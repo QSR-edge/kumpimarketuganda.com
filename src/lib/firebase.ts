@@ -1,0 +1,303 @@
+import { initializeApp, getApps, getApp } from 'firebase/app';
+import {
+  getAuth,
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  GoogleAuthProvider,
+  signOut as firebaseSignOut,
+  sendPasswordResetEmail,
+  updateProfile,
+  onAuthStateChanged as onFirebaseAuthChanged,
+  User as FirebaseUser
+} from 'firebase/auth';
+import {
+  getFirestore,
+  doc,
+  getDoc,
+  setDoc,
+  updateDoc,
+  getDocFromServer,
+  collection,
+  getDocs
+} from 'firebase/firestore';
+import firebaseConfig from '../../firebase-applet-config.json';
+import { User, UserRole, Advertisement } from '../types';
+
+// Initialize Firebase App
+const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
+
+// CRITICAL: Must pass firestoreDatabaseId according to Firebase integration guidelines
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const auth = getAuth(app);
+
+// Google Auth Provider
+export const googleProvider = new GoogleAuthProvider();
+
+// Error handling types required by Firebase Integration Skill
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo: auth.currentUser?.providerData?.map(provider => ({
+        providerId: provider.providerId,
+        email: provider.email,
+      })) || []
+    },
+    operationType,
+    path
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+function isOfflineOrTokenError(err: unknown): boolean {
+  if (!err) return false;
+  const msg = ((err as any)?.message || String(err)).toLowerCase();
+  const code = (err as any)?.code;
+  return (
+    msg.includes('offline') ||
+    msg.includes('token') ||
+    msg.includes('token-service-api') ||
+    msg.includes('fetching auth token failed') ||
+    msg.includes('securetoken') ||
+    msg.includes('disabled') ||
+    msg.includes('unavailable') ||
+    msg.includes('network') ||
+    msg.includes('failed to get document') ||
+    code === 'unavailable' ||
+    code === 'unknown'
+  );
+}
+
+/**
+ * Fetch or initialize a User document in Firestore for a given Firebase User
+ */
+export async function getUserProfile(uid: string): Promise<User | null> {
+  const path = `users/${uid}`;
+  // Fast path: if already cached in browser, return immediately
+  try {
+    const stored = localStorage.getItem('findit_auth_user');
+    if (stored) {
+      const parsed = JSON.parse(stored);
+      if (parsed && (parsed.id === uid || parsed.email === auth.currentUser?.email)) {
+        if (parsed.email?.toLowerCase() === 'saviorquest3@gmail.com') {
+          parsed.role = 'admin';
+        }
+        return parsed;
+      }
+    }
+  } catch {}
+
+  try {
+    const docRef = doc(db, 'users', uid);
+    // 600ms fast timeout to ensure initial app load never stalls on Firestore connection
+    const snap = await Promise.race([
+      getDoc(docRef),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('offline-timeout')), 600))
+    ]);
+    if (!snap.exists()) {
+      return null;
+    }
+    const data = snap.data();
+    const isAdmin = data.email?.toLowerCase() === 'saviorquest3@gmail.com';
+    return {
+      id: uid,
+      email: data.email || '',
+      name: data.name || '',
+      role: isAdmin ? 'admin' : ((data.role as UserRole) || 'buyer'),
+      phone: data.phone || '',
+      whatsapp: data.whatsapp || '',
+      district: data.district || 'Kampala Capital City',
+      businessName: data.businessName || '',
+      isVerified: Boolean(data.isVerified),
+      joinedDate: data.joinedDate || new Date().toISOString().split('T')[0],
+      avatarUrl: data.avatarUrl || ''
+    };
+  } catch (err: any) {
+    if (isOfflineOrTokenError(err) || (err?.message && err.message.includes('timeout'))) {
+      console.warn('Firestore is in offline mode or token service pending. Providing resilient user profile fallback.');
+      try {
+        const stored = localStorage.getItem('findit_auth_user');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (parsed && (parsed.id === uid || parsed.email === auth.currentUser?.email)) {
+            if (parsed.email?.toLowerCase() === 'saviorquest3@gmail.com') {
+              parsed.role = 'admin';
+            }
+            return parsed;
+          }
+        }
+      } catch {}
+
+      const user = auth.currentUser;
+      if (user) {
+        const fallbackName = user.displayName?.trim() || user.email?.split('@')[0] || 'User';
+        const isAdmin = user.email?.toLowerCase() === 'saviorquest3@gmail.com';
+        return {
+          id: user.uid,
+          email: user.email || '',
+          name: fallbackName,
+          role: isAdmin ? 'admin' : 'buyer',
+          phone: user.phoneNumber || '',
+          whatsapp: '',
+          district: localStorage.getItem('findit_user_location') || 'Kampala Capital City',
+          businessName: '',
+          isVerified: Boolean(user.emailVerified),
+          joinedDate: new Date().toISOString().split('T')[0],
+          avatarUrl: user.photoURL || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(fallbackName)}&backgroundColor=059669`
+        };
+      }
+      return null;
+    }
+
+    handleFirestoreError(err, OperationType.GET, path);
+    return null;
+  }
+}
+
+/**
+ * Create or save a new User profile in Firestore
+ */
+export async function saveUserProfile(user: User): Promise<void> {
+  const path = `users/${user.id}`;
+  try {
+    const docRef = doc(db, 'users', user.id);
+    const isAdmin = user.email?.toLowerCase() === 'saviorquest3@gmail.com';
+    const payload = {
+      id: user.id,
+      email: (user.email || '').trim().toLowerCase().slice(0, 256),
+      name: (user.name?.trim() || 'User').slice(0, 120),
+      role: isAdmin ? 'admin' : (user.role === 'seller' ? 'seller' : 'buyer'),
+      phone: (user.phone || '').slice(0, 50),
+      whatsapp: (user.whatsapp || '').slice(0, 50),
+      district: (user.district || 'Kampala Capital City').slice(0, 100),
+      businessName: (user.businessName || '').slice(0, 150),
+      isVerified: Boolean(user.isVerified),
+      joinedDate: (user.joinedDate || new Date().toISOString().split('T')[0]).slice(0, 50),
+      avatarUrl: (user.avatarUrl || '').slice(0, 2048)
+    };
+    await setDoc(docRef, payload);
+  } catch (err: any) {
+    if (isOfflineOrTokenError(err)) {
+      console.warn('Firestore is in offline mode or token service pending; profile cached in browser storage.');
+      try {
+        localStorage.setItem('findit_auth_user', JSON.stringify(user));
+      } catch {}
+      return;
+    }
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+/**
+ * Update an existing user profile in Firestore
+ */
+export async function updateUserProfile(uid: string, updates: Partial<User>): Promise<void> {
+  const path = `users/${uid}`;
+  try {
+    const docRef = doc(db, 'users', uid);
+    const cleanUpdates: Record<string, any> = {};
+    for (const [k, v] of Object.entries(updates)) {
+      if (v !== undefined) {
+        cleanUpdates[k] = v;
+      }
+    }
+    await updateDoc(docRef, cleanUpdates);
+  } catch (err: any) {
+    if (isOfflineOrTokenError(err)) {
+      console.warn('Firestore is in offline mode or token service pending; update cached.');
+      try {
+        const stored = localStorage.getItem('findit_auth_user');
+        if (stored) {
+          const parsed = JSON.parse(stored);
+          if (parsed && parsed.id === uid) {
+            localStorage.setItem('findit_auth_user', JSON.stringify({ ...parsed, ...updates }));
+          }
+        }
+      } catch {}
+      return;
+    }
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+/**
+ * Mirror advertisement and uploaded photos to Google Cloud Firestore for permanent storage
+ */
+export async function saveListingToFirestore(listing: Advertisement): Promise<void> {
+  const path = `listings/${listing.id}`;
+  try {
+    const docRef = doc(db, 'listings', listing.id);
+    await setDoc(docRef, {
+      ...listing,
+      updatedAt: new Date().toISOString()
+    }, { merge: true });
+  } catch (err: any) {
+    console.warn('Could not mirror listing to Firestore:', err?.message || err);
+  }
+}
+
+/**
+ * Fetch all persistent listings directly from Google Cloud Firestore
+ * Crucial for Vercel and serverless hosting environments with no persistent server disk
+ */
+export async function getListingsFromFirestore(): Promise<Advertisement[]> {
+  try {
+    const colRef = collection(db, 'listings');
+    const snap = await getDocs(colRef);
+    const results: Advertisement[] = [];
+    snap.forEach((d) => {
+      if (d.exists()) {
+        results.push(d.data() as Advertisement);
+      }
+    });
+    return results;
+  } catch (err: any) {
+    console.warn('Could not read listings from Firestore:', err?.message || err);
+    return [];
+  }
+}
+
+export {
+  createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  firebaseSignOut,
+  sendPasswordResetEmail,
+  updateProfile,
+  onFirebaseAuthChanged
+};
+
+export type { FirebaseUser };

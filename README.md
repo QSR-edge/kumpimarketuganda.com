@@ -1,11 +1,102 @@
-<div align="center">
+# FindIt Market Uganda - Paid Classifieds & Buyer Discovery Platform
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+FindIt Market is a modern, mobile-first web platform connecting sellers, businesses, farmers, and entrepreneurs across Uganda directly with active buyers.
 
-  <h1>Built with AI Studio</h2>
+> **Important Platform Model**: This is **NOT** a traditional e-commerce store. The platform does not hold inventory, operate virtual storefronts, or process shopping cart payments between buyers and sellers. Instead, **sellers pay a publication fee to list advertisements**, and **buyers discover listings and contact sellers directly via Phone and WhatsApp** to inspect items in person and complete their own transactions with 0% middleman commission.
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+---
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+## 1. Key Features
 
-</div>
+### A. Paid Advertisement Publishing & Monetization
+- **Pre-Publication Payment Requirement**: Ads require paid confirmation before public activation.
+- **Configurable Promotion Packages**:
+  - **Standard Ad**: UGX 5,000 for 30 days active listing.
+  - **Featured Ad**: UGX 15,000 for 30 days (highlighted in carousel & top of category).
+  - **Boosted Ad**: UGX 10,000 for 14 days (prioritized discovery rank).
+  - **Urgent Ad**: UGX 8,000 for 14 days (urgent deals badge).
+  - **Business Pro Pack**: UGX 35,000 for 45 days (verified seller showcase).
+- **Ugandan Mobile Money Support**:
+  - **MTN Mobile Money Uganda** (*165# push prompts).
+  - **Airtel Money Uganda** (*185# USSD prompts).
+  - Visa / Mastercard card payments.
+  - Sandbox mode with test approvals/rejections and idempotent transaction references.
+  - Official printable receipts (`RCP-2026-XXXXX`).
+
+### B. Intelligent Search & Buyer Discovery
+- Full-text search with partial keyword and synonym matching.
+- Location discovery for major districts: **Kampala, Wakiso, Mukono, Jinja, Mbarara, Gulu, Lira, Masaka, Fort Portal, Entebbe, Arua, Mbale**, etc.
+- Multi-attribute filtering: Category, condition (Brand New, Used - Like New, Good, Fair), and price range in UGX.
+- Sorting by Relevance & Promoted, Newest, Price Low-to-High, Price High-to-Low, and Most Viewed.
+- Saved Searches with automated alert notifications.
+- Zero-result search tracking to identify unfulfilled buyer demand.
+
+### C. Buyer Intent & "Wanted" Requests
+- Buyers post specific requests (e.g., *"Looking for 50 bags of maize in Lira"* or *"Need used laptop under UGX 800,000 in Kampala"*).
+- Distinguishable from seller advertisements, allowing verified sellers to contact buyers directly.
+
+### D. Direct Communication & Trust
+- Click-to-call phone reveal.
+- Direct WhatsApp deep-link (`https://wa.me/...`) with pre-filled listing inquiries.
+- Private on-platform messaging thread associated with specific advertisements.
+- Verified seller badges with shop/business profiles.
+- Community reporting system for fraudulent, prohibited, or misleading listings.
+
+### E. Seller & Admin Dashboards
+- **Seller Dashboard**: Real-time listing performance (impressions, views, phone clicks, WhatsApp clicks, inquiry counts), ad lifecycle management (pause, resume, mark sold, renew), and downloadable tax-compliant receipts.
+- **Admin Dashboard**: System KPIs (revenue in UGX, active ads, paid ads, reports queue), moderation queue (approve/reject with reason), dynamic pricing & duration editor, category manager, and audit logs.
+
+---
+
+## 2. Technology Stack
+
+- **Frontend**: React 19, TypeScript, Tailwind CSS, Lucide Icons, Plus Jakarta Sans & JetBrains Mono typography.
+- **Backend**: Node.js, Express, TypeScript (`tsx`).
+- **Data Persistence**: In-memory persistent database engine with JSON disk storage (`data/database.json`).
+- **Server Middleware**: Vite Dev Server middleware in dev; static serving in production.
+
+---
+
+## 3. Environment Variables
+
+Create a `.env` file using `.env.example`:
+
+```env
+# Optional Port (defaults to 3000)
+PORT=3000
+
+# Application URL
+APP_URL="https://your-domain.com"
+```
+
+---
+
+## 4. Getting Started
+
+### Installation
+```bash
+npm install
+```
+
+### Development
+```bash
+npm run dev
+```
+The server will start on `http://localhost:3000`.
+
+### Production Build
+```bash
+npm run build
+npm start
+```
+
+---
+
+## 5. Pre-Seeded Demo Personas
+
+Use the Persona Switcher in the top right header to test different user journeys:
+1. **Public Guest**: Public browsing without registration.
+2. **Sarah Namubiru (Buyer)**: Has saved searches, favorites, and wanted requests.
+3. **Dennis Okello (Seller - Kampala Gadget Masters)**: Verified seller with MacBook and RAV4 listings, performance metrics, and WhatsApp leads.
+4. **Joseph Mwesigwa (Seller - Western Organic Farms)**: Verified agricultural supplier with organic coffee and solar systems.
+5. **Grace Kyomugisha (Admin)**: Full administrative dashboard, moderation queue, pricing editor, and payment audit logs.

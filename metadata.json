@@ -1,0 +1,6 @@
+{
+  "name": "FindIt Market Uganda - Paid Classifieds & Buyer Discovery",
+  "description": "Uganda's premier paid classifieds platform connecting buyers and sellers directly for electronics, vehicles, property, agriculture, and services.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

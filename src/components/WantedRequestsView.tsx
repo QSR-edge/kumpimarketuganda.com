@@ -1,0 +1,350 @@
+import React, { useState, useEffect } from 'react';
+import { useApp } from '../context/AppContext';
+import { WantedRequest } from '../types';
+import { api } from '../lib/api';
+import { UGANDA_DISTRICTS, UGANDA_REGIONS } from './HeroSearch';
+import {
+  Bell,
+  PlusCircle,
+  MapPin,
+  Tag,
+  Phone,
+  MessageCircle,
+  Clock,
+  CheckCircle2,
+  X
+} from 'lucide-react';
+
+export const WantedRequestsView: React.FC = () => {
+  const { categories, currentUser, addToast, refreshDataCounter, openLoginModal } = useApp();
+  const [wantedList, setWantedList] = useState<WantedRequest[]>([]);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [selectedDistrict, setSelectedDistrict] = useState('all');
+  const [selectedCategory, setSelectedCategory] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
+
+  // Form State
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [formCategory, setFormCategory] = useState('');
+  const [formDistrict, setFormDistrict] = useState('Kampala');
+  const [budgetUgx, setBudgetUgx] = useState('');
+
+  const loadRequests = async () => {
+    setIsLoading(true);
+    try {
+      const data = await api.getWantedRequests({
+        district: selectedDistrict,
+        categoryId: selectedCategory
+      });
+      setWantedList(data);
+    } catch (e) {
+      console.error('Failed to load wanted requests', e);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadRequests();
+  }, [selectedDistrict, selectedCategory, refreshDataCounter]);
+
+  const handleCreateWanted = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim() || !formCategory || !formDistrict) {
+      addToast('Please fill in title, category, and district', 'error');
+      return;
+    }
+
+    if (!currentUser) {
+      addToast('Please sign in to post a wanted request', 'info');
+      return;
+    }
+
+    try {
+      await api.createWantedRequest(
+        {
+          title: title.trim(),
+          description: description.trim(),
+          categoryId: formCategory,
+          district: formDistrict,
+          budgetUgx: budgetUgx ? Number(budgetUgx) : undefined
+        },
+        currentUser
+      );
+      addToast('Your Buyer Wanted Request is published! Relevant sellers can contact you.', 'success');
+      setIsModalOpen(false);
+      setTitle('');
+      setDescription('');
+      setBudgetUgx('');
+      loadRequests();
+    } catch (err: any) {
+      addToast(err.message || 'Failed to submit request', 'error');
+    }
+  };
+
+  const handleContactBuyer = (req: WantedRequest, channel: 'phone' | 'whatsapp') => {
+    if (channel === 'phone') {
+      window.location.href = `tel:${req.buyerPhone}`;
+    } else {
+      const cleanPhone = (req.buyerWhatsapp || req.buyerPhone).replace(/[^0-9]/g, '');
+      const text = encodeURIComponent(`Hello ${req.buyerName}, I am contacting you regarding your Wanted request on FindIt Market: "${req.title}". I have what you are looking for.`);
+      window.open(`https://wa.me/${cleanPhone}?text=${text}`, '_blank', 'noopener,noreferrer');
+    }
+  };
+
+  return (
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      {/* Top Banner */}
+      <div className="bg-slate-900 text-white rounded-2xl p-6 md:p-8 mb-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+        <div>
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-500/20 text-emerald-300 text-xs font-bold uppercase tracking-wider mb-2">
+            <Bell className="w-3.5 h-3.5" />
+            <span>Buyer Intent & Direct Leads</span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
+            Buyer Wanted Requests
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-300 max-w-xl mt-1 leading-relaxed">
+            Can't find what you're looking for? Post a request with your budget and location. Verified sellers and suppliers will contact you directly.
+          </p>
+        </div>
+
+        <button
+          onClick={() => {
+            if (!currentUser) {
+              addToast('Please sign in or create an account to post a Wanted Request', 'info');
+              openLoginModal();
+            } else {
+              setIsModalOpen(true);
+            }
+          }}
+          className="px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-md flex items-center gap-2 shrink-0 cursor-pointer"
+        >
+          <PlusCircle className="w-4 h-4" />
+          <span>Post a Wanted Request</span>
+        </button>
+      </div>
+
+      {/* Filter Row */}
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-6 bg-white p-3.5 rounded-xl border border-slate-200">
+        <div className="flex items-center gap-3">
+          <select
+            value={selectedDistrict}
+            onChange={(e) => setSelectedDistrict(e.target.value)}
+            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-medium text-slate-700 cursor-pointer"
+          >
+            <option value="all">All Uganda / Districts</option>
+            {UGANDA_REGIONS.map((group) => (
+              <optgroup key={group.region} label={group.region}>
+                {group.districts.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+
+          <select
+            value={selectedCategory}
+            onChange={(e) => setSelectedCategory(e.target.value)}
+            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-medium text-slate-700"
+          >
+            <option value="">All Categories</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <span className="text-xs text-slate-500 font-medium tabular-nums">
+          {wantedList.length} active wanted leads
+        </span>
+      </div>
+
+      {/* Requests Feed */}
+      {isLoading ? (
+        <div className="py-20 text-center text-xs text-slate-400">Loading buyer requests...</div>
+      ) : wantedList.length === 0 ? (
+        <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center max-w-md mx-auto">
+          <Bell className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+          <h3 className="text-base font-bold text-slate-900">No active wanted requests found</h3>
+          <p className="text-xs text-slate-500 mt-1 mb-4">
+            Be the first to post what you need, and local sellers will reach out.
+          </p>
+          <button
+            onClick={() => setIsModalOpen(true)}
+            className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-semibold"
+          >
+            Create Wanted Request
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {wantedList.map((req) => (
+            <div
+              key={req.id}
+              className="bg-white rounded-xl border border-slate-200 p-5 hover:border-slate-300 hover:shadow-sm transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            >
+              <div className="space-y-1.5 max-w-2xl">
+                <div className="flex items-center gap-2 text-xs text-slate-500 font-medium">
+                  <span className="text-emerald-700 font-semibold">{req.categoryName}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="flex items-center gap-0.5">
+                    <MapPin className="w-3 h-3 text-slate-400" />
+                    {req.district}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span className="flex items-center gap-0.5">
+                    <Clock className="w-3 h-3 text-slate-400" />
+                    {new Date(req.createdAt).toLocaleDateString()}
+                  </span>
+                </div>
+
+                <h3 className="text-base font-bold text-slate-900">{req.title}</h3>
+                <p className="text-xs text-slate-600 leading-relaxed">{req.description}</p>
+
+                <div className="pt-1 flex items-center gap-3">
+                  <span className="text-xs text-slate-500">
+                    Buyer: <strong className="text-slate-800">{req.buyerName}</strong>
+                  </span>
+                  {req.budgetUgx && (
+                    <span className="text-xs font-extrabold text-slate-900 tabular-nums bg-slate-100 px-2 py-0.5 rounded">
+                      Budget: UGX {req.budgetUgx.toLocaleString()}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Action buttons for Sellers to contact Buyer */}
+              <div className="flex sm:flex-col items-center sm:items-end gap-2 shrink-0">
+                <button
+                  onClick={() => handleContactBuyer(req, 'phone')}
+                  className="w-full flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors"
+                >
+                  <Phone className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Call Buyer</span>
+                </button>
+
+                <button
+                  onClick={() => handleContactBuyer(req, 'whatsapp')}
+                  className="w-full flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>WhatsApp</span>
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Post Wanted Request Modal */}
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
+              <h3 className="text-base font-bold text-slate-900">Post a Buyer Wanted Request</h3>
+              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-600">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateWanted} className="space-y-4">
+              <div>
+                <label className="text-xs font-bold text-slate-800 block mb-1">
+                  What are you looking for? *
+                </label>
+                <input
+                  type="text"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="e.g. Need 40 bags of dry white maize or used Dell Core i7"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-xs font-medium text-slate-900 focus:outline-none focus:border-emerald-600"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-800 block mb-1">Category *</label>
+                  <select
+                    value={formCategory}
+                    onChange={(e) => setFormCategory(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2 text-xs font-medium"
+                  >
+                    <option value="">Select Category</option>
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-800 block mb-1">District *</label>
+                  <select
+                    value={formDistrict}
+                    onChange={(e) => setFormDistrict(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2 text-xs font-medium cursor-pointer"
+                  >
+                    {UGANDA_REGIONS.map((group) => (
+                      <optgroup key={group.region} label={group.region}>
+                        {group.districts.map((d) => (
+                          <option key={d} value={d}>{d}</option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-800 block mb-1">
+                  Budget (UGX, Optional)
+                </label>
+                <input
+                  type="number"
+                  value={budgetUgx}
+                  onChange={(e) => setBudgetUgx(e.target.value)}
+                  placeholder="e.g. 1500000"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2 text-xs font-bold tabular-nums"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-800 block mb-1">
+                  Specific Requirements or Details
+                </label>
+                <textarea
+                  rows={3}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Provide specifications, required delivery timeline, inspection terms..."
+                  className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-xs font-medium"
+                />
+              </div>
+
+              <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-5 py-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow-sm"
+                >
+                  Publish Wanted Request
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

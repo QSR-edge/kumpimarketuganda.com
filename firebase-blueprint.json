@@ -1,0 +1,32 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User profile data linked to Firebase Authentication UID",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "maxLength": 256 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["buyer", "seller", "admin"] },
+        "phone": { "type": "string", "maxLength": 50 },
+        "whatsapp": { "type": "string", "maxLength": 50 },
+        "district": { "type": "string", "maxLength": 100 },
+        "businessName": { "type": "string", "maxLength": 150 },
+        "isVerified": { "type": "boolean" },
+        "joinedDate": { "type": "string", "maxLength": 50 },
+        "avatarUrl": { "type": "string", "maxLength": 2048 }
+      },
+      "required": ["id", "email", "name", "role", "district"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserProfile" },
+      "description": "Stores user profiles keyed by their Firebase Auth UID"
+    },
+    "/listings/{listingId}": {
+      "description": "Stores advertisements and uploaded photos permanently in Google Cloud Firestore"
+    }
+  }
+}
