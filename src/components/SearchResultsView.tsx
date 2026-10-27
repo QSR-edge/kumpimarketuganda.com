@@ -42,7 +42,11 @@ export const SearchResultsView: React.FC = () => {
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return sortListingsByRecommendation(parsed, userLocation, searchState.sort);
+          const normalized = parsed.map((item: Advertisement) => ({
+            ...item,
+            images: Array.isArray(item.images) ? item.images.map(img => img.replace('/src/assets/', '/assets/')) : ['/assets/images/hero_marketplace_uganda_1792597314940.jpg']
+          }));
+          return sortListingsByRecommendation(normalized, userLocation, searchState.sort);
         }
       }
     } catch {}

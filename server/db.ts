@@ -363,7 +363,7 @@ const defaultListings: Advertisement[] = [
     condition: 'used_like_new',
     district: 'Kampala',
     town: 'Nakawa',
-    images: ['/src/assets/images/cat_electronics_laptop_1792597315709.jpg'],
+    images: ['/assets/images/cat_electronics_laptop_1792597315709.jpg'],
     attributes: {
       brand: 'Apple',
       model: 'MacBook Pro 14" M2 Pro',
@@ -402,7 +402,7 @@ const defaultListings: Advertisement[] = [
     condition: 'new',
     district: 'Mbarara',
     town: 'Kakoba',
-    images: ['/src/assets/images/cat_agriculture_produce_1792597316634.jpg'],
+    images: ['/assets/images/cat_agriculture_produce_1792597316634.jpg'],
     attributes: {
       produceType: 'Arabica Coffee Beans Grade AA',
       quantityAvailable: '120 Bags (50kg each)',
@@ -439,7 +439,7 @@ const defaultListings: Advertisement[] = [
     condition: 'used_like_new',
     district: 'Kampala',
     town: 'Central Division',
-    images: ['/src/assets/images/cat_vehicle_boda_car_1792597317526.jpg'],
+    images: ['/assets/images/cat_vehicle_boda_car_1792597317526.jpg'],
     attributes: {
       make: 'Toyota',
       model: 'RAV4 Hybrid AWD',
@@ -479,7 +479,7 @@ const defaultListings: Advertisement[] = [
     condition: 'new',
     district: 'Jinja',
     town: 'Jinja Central',
-    images: ['/src/assets/images/hero_marketplace_uganda_1792597314940.jpg'],
+    images: ['/assets/images/hero_marketplace_uganda_1792597314940.jpg'],
     attributes: {
       material: 'Grade A Monocrystalline & Aluminum Enclosure',
       powerSource: 'Solar DC'
@@ -515,7 +515,7 @@ const defaultListings: Advertisement[] = [
     condition: 'used_like_new',
     district: 'Kampala',
     town: 'Pioneer Mall, Kampala Road',
-    images: ['/src/assets/images/cat_electronics_laptop_1792597315709.jpg'],
+    images: ['/assets/images/cat_electronics_laptop_1792597315709.jpg'],
     attributes: {
       brand: 'Apple',
       storage: '256GB',
@@ -552,7 +552,7 @@ const defaultListings: Advertisement[] = [
     condition: 'new',
     district: 'Kampala',
     town: 'Ntinda Industrial Area',
-    images: ['/src/assets/images/hero_marketplace_uganda_1792597314940.jpg'],
+    images: ['/assets/images/hero_marketplace_uganda_1792597314940.jpg'],
     attributes: {
       material: 'Treated Eucalyptus Wood & Washable Linen',
       powerSource: 'Not Applicable'
@@ -588,7 +588,7 @@ const defaultListings: Advertisement[] = [
     condition: 'used_good',
     district: 'Lira',
     town: 'Lira Industrial Area, Obote Avenue',
-    images: ['/src/assets/images/cat_vehicle_boda_car_1792597317526.jpg'],
+    images: ['/assets/images/cat_vehicle_boda_car_1792597317526.jpg'],
     attributes: {
       make: 'Massey Ferguson',
       model: 'MF 375 4WD',

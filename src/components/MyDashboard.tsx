@@ -512,11 +512,15 @@ export const MyDashboard: React.FC = () => {
                       <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl bg-slate-100 overflow-hidden shrink-0 border border-slate-200">
                         {ad.images && ad.images.length > 0 ? (
                           <img
-                            src={ad.images[0]}
+                            src={ad.images[0].replace('/src/assets/', '/assets/')}
                             alt={ad.title}
                             className="w-full h-full object-cover"
                             onError={(e) => {
-                              (e.target as HTMLElement).style.display = 'none';
+                              const target = e.target as HTMLImageElement;
+                              if (!target.dataset.triedFallback) {
+                                target.dataset.triedFallback = 'true';
+                                target.src = '/assets/images/hero_marketplace_uganda_1792597314940.jpg';
+                              }
                             }}
                           />
                         ) : (

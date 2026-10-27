@@ -706,7 +706,7 @@
       "district": "Kampala",
       "town": "Kalerwe Market",
       "images": [
-        "/src/assets/images/hero_marketplace_uganda_1792597314940.jpg"
+        "/assets/images/hero_marketplace_uganda_1792597314940.jpg"
       ],
       "attributes": {},
       "status": "active",
@@ -741,7 +741,7 @@
       "district": "Kampala",
       "town": "Kalerwe Market",
       "images": [
-        "/src/assets/images/hero_marketplace_uganda_1792597314940.jpg"
+        "/assets/images/hero_marketplace_uganda_1792597314940.jpg"
       ],
       "attributes": {},
       "status": "awaiting_payment",
@@ -776,7 +776,7 @@
       "district": "Kampala",
       "town": "",
       "images": [
-        "/src/assets/images/hero_marketplace_uganda_1792597314940.jpg"
+        "/assets/images/hero_marketplace_uganda_1792597314940.jpg"
       ],
       "attributes": {},
       "status": "active",
@@ -812,7 +812,7 @@
       "district": "Kampala",
       "town": "Nakawa",
       "images": [
-        "/src/assets/images/cat_electronics_laptop_1792597315709.jpg"
+        "/assets/images/cat_electronics_laptop_1792597315709.jpg"
       ],
       "attributes": {
         "brand": "Apple",
@@ -853,7 +853,7 @@
       "district": "Mbarara",
       "town": "Kakoba",
       "images": [
-        "/src/assets/images/cat_agriculture_produce_1792597316634.jpg"
+        "/assets/images/cat_agriculture_produce_1792597316634.jpg"
       ],
       "attributes": {
         "produceType": "Arabica Coffee Beans Grade AA",
@@ -892,7 +892,7 @@
       "district": "Kampala",
       "town": "Central Division",
       "images": [
-        "/src/assets/images/cat_vehicle_boda_car_1792597317526.jpg"
+        "/assets/images/cat_vehicle_boda_car_1792597317526.jpg"
       ],
       "attributes": {
         "make": "Toyota",
@@ -934,7 +934,7 @@
       "district": "Jinja",
       "town": "Jinja Central",
       "images": [
-        "/src/assets/images/hero_marketplace_uganda_1792597314940.jpg"
+        "/assets/images/hero_marketplace_uganda_1792597314940.jpg"
       ],
       "attributes": {
         "material": "Grade A Monocrystalline & Aluminum Enclosure",
@@ -972,7 +972,7 @@
       "district": "Kampala",
       "town": "Pioneer Mall, Kampala Road",
       "images": [
-        "/src/assets/images/cat_electronics_laptop_1792597315709.jpg"
+        "/assets/images/cat_electronics_laptop_1792597315709.jpg"
       ],
       "attributes": {
         "brand": "Apple",
@@ -1011,7 +1011,7 @@
       "district": "Kampala",
       "town": "Ntinda Industrial Area",
       "images": [
-        "/src/assets/images/hero_marketplace_uganda_1792597314940.jpg"
+        "/assets/images/hero_marketplace_uganda_1792597314940.jpg"
       ],
       "attributes": {
         "material": "Treated Eucalyptus Wood & Washable Linen",
@@ -1049,7 +1049,7 @@
       "district": "Lira",
       "town": "Lira Industrial Area, Obote Avenue",
       "images": [
-        "/src/assets/images/cat_vehicle_boda_car_1792597317526.jpg"
+        "/assets/images/cat_vehicle_boda_car_1792597317526.jpg"
       ],
       "attributes": {
         "make": "Massey Ferguson",
@@ -1091,7 +1091,7 @@
       "district": "Lira",
       "town": "Lira City Centre",
       "images": [
-        "/src/assets/images/hero_marketplace_uganda_1792597314940.jpg"
+        "/assets/images/hero_marketplace_uganda_1792597314940.jpg"
       ],
       "attributes": {
         "material": "Stainless Steel Impeller & Anodized Rack",
@@ -1129,7 +1129,7 @@
       "district": "Lira",
       "town": "Railway Quarters, Lira",
       "images": [
-        "/src/assets/images/cat_agriculture_produce_1792597316634.jpg"
+        "/assets/images/cat_agriculture_produce_1792597316634.jpg"
       ],
       "attributes": {
         "produceType": "Hybrid High-Oil Sunflower Seed",
@@ -1169,7 +1169,7 @@
       "district": "Lira",
       "town": "Lira Main Market area",
       "images": [
-        "/src/assets/images/cat_vehicle_boda_car_1792597317526.jpg"
+        "/assets/images/cat_vehicle_boda_car_1792597317526.jpg"
       ],
       "attributes": {
         "make": "Bajaj",
@@ -1211,7 +1211,7 @@
       "district": "Gulu",
       "town": "Bardege-Layibi Division, Gulu",
       "images": [
-        "/src/assets/images/cat_agriculture_produce_1792597316634.jpg"
+        "/assets/images/cat_agriculture_produce_1792597316634.jpg"
       ],
       "attributes": {
         "plotSize": "1.5 Acres Surveyed",

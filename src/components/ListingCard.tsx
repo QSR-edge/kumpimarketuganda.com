@@ -53,7 +53,11 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
             onError={(e) => {
-              (e.target as HTMLElement).style.display = 'none';
+              const target = e.target as HTMLImageElement;
+              if (!target.dataset.triedFallback) {
+                target.dataset.triedFallback = 'true';
+                target.src = '/assets/images/hero_marketplace_uganda_1792597314940.jpg';
+              }
             }}
           />
         ) : (

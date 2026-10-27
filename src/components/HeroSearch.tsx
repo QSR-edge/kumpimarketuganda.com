@@ -36,7 +36,7 @@ export const HeroSearch: React.FC = () => {
       <div className="absolute inset-0 bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 opacity-95 pointer-events-none" />
       <div
         className="absolute inset-0 opacity-15 bg-cover bg-center mix-blend-overlay pointer-events-none"
-        style={{ backgroundImage: `url('/src/assets/images/hero_marketplace_uganda_1792597314940.jpg')` }}
+        style={{ backgroundImage: `url('/assets/images/hero_marketplace_uganda_1792597314940.jpg')` }}
       />
 
       <div className="relative max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center">

@@ -225,7 +225,7 @@ export const INITIAL_LISTINGS: Advertisement[] = [
     condition: 'used_like_new',
     district: 'Kampala',
     town: 'Nakawa',
-    images: ['/src/assets/images/cat_electronics_laptop_1792597315709.jpg'],
+    images: ['/assets/images/cat_electronics_laptop_1792597315709.jpg'],
     attributes: {
       brand: 'Apple',
       model: 'MacBook Pro 14" M2 Pro',
@@ -264,7 +264,7 @@ export const INITIAL_LISTINGS: Advertisement[] = [
     condition: 'new',
     district: 'Mbarara',
     town: 'Kakoba',
-    images: ['/src/assets/images/cat_agriculture_produce_1792597316634.jpg'],
+    images: ['/assets/images/cat_agriculture_produce_1792597316634.jpg'],
     attributes: {
       produceType: 'Arabica Coffee Beans Grade AA',
       quantityAvailable: '120 Bags (50kg each)',
@@ -301,7 +301,7 @@ export const INITIAL_LISTINGS: Advertisement[] = [
     condition: 'used_like_new',
     district: 'Kampala',
     town: 'Central Division',
-    images: ['/src/assets/images/cat_vehicle_boda_car_1792597317526.jpg'],
+    images: ['/assets/images/cat_vehicle_boda_car_1792597317526.jpg'],
     attributes: {
       make: 'Toyota',
       model: 'RAV4 Hybrid AWD',
@@ -341,7 +341,7 @@ export const INITIAL_LISTINGS: Advertisement[] = [
     condition: 'new',
     district: 'Lira',
     town: 'Railway Quarters, Lira',
-    images: ['/src/assets/images/cat_agriculture_produce_1792597316634.jpg'],
+    images: ['/assets/images/cat_agriculture_produce_1792597316634.jpg'],
     attributes: {
       produceType: 'Hybrid High-Oil Sunflower Seed',
       quantityAvailable: '200 Bags (70kg each)',
@@ -379,7 +379,7 @@ export const INITIAL_LISTINGS: Advertisement[] = [
     condition: 'used_good',
     district: 'Lira',
     town: 'Lira Main Market area',
-    images: ['/src/assets/images/cat_vehicle_boda_car_1792597317526.jpg'],
+    images: ['/assets/images/cat_vehicle_boda_car_1792597317526.jpg'],
     attributes: {
       make: 'Bajaj',
       model: 'Boxer BM150 X',
@@ -419,7 +419,7 @@ export const INITIAL_LISTINGS: Advertisement[] = [
     condition: 'new',
     district: 'Kampala',
     town: 'Pioneer Mall, Kampala Road',
-    images: ['/src/assets/images/cat_electronics_laptop_1792597315709.jpg'],
+    images: ['/assets/images/cat_electronics_laptop_1792597315709.jpg'],
     attributes: {
       brand: 'Samsung',
       storage: '512GB',

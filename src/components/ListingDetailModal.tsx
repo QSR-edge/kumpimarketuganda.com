@@ -158,6 +158,13 @@ export const ListingDetailModal: React.FC = () => {
                     alt={listing.title}
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover"
+                    onError={(e) => {
+                      const target = e.target as HTMLImageElement;
+                      if (!target.dataset.triedFallback) {
+                        target.dataset.triedFallback = 'true';
+                        target.src = '/assets/images/hero_marketplace_uganda_1792597314940.jpg';
+                      }
+                    }}
                   />
                   {listing.packageId === 'featured' && (
                     <span className="absolute top-3 left-3 px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-amber-950 bg-amber-400 rounded shadow-sm">
@@ -176,7 +183,18 @@ export const ListingDetailModal: React.FC = () => {
                           activeImageIndex === idx ? 'border-emerald-600 ring-2 ring-emerald-100' : 'border-slate-200 opacity-70 hover:opacity-100'
                         }`}
                       >
-                        <img src={img} alt="" className="w-full h-full object-cover" />
+                        <img
+                          src={img}
+                          alt=""
+                          className="w-full h-full object-cover"
+                          onError={(e) => {
+                            const target = e.target as HTMLImageElement;
+                            if (!target.dataset.triedFallback) {
+                              target.dataset.triedFallback = 'true';
+                              target.src = '/assets/images/hero_marketplace_uganda_1792597314940.jpg';
+                            }
+                          }}
+                        />
                       </button>
                     ))}
                   </div>
