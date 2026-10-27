@@ -60,19 +60,15 @@ export const Header: React.FC = () => {
             >
               <img
                 src="/assets/aistudio/Kumpi_Market_Uganda_Classifieds_Poster_d5f297fe.png"
-                alt="Kumpi Market Uganda Logo"
-                className="w-10 h-10 sm:w-11 sm:h-11 object-contain rounded-xl shadow-xs border border-slate-100 bg-white"
+                alt="Kumpi Market Uganda"
+                className="w-12 h-12 sm:w-13 sm:h-13 object-contain shrink-0 rounded-lg drop-shadow-xs"
+                style={{ imageRendering: '-webkit-optimize-contrast' }}
               />
               <div className="flex flex-col">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-base sm:text-lg font-black tracking-tight text-emerald-800 group-hover:text-emerald-900 transition-colors whitespace-nowrap">
-                    Kumpi Market
-                  </span>
-                  <span className="text-[10px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 border border-amber-200">
-                    Uganda
-                  </span>
-                </div>
-                <span className="text-[10px] sm:text-[11px] text-amber-600 font-bold tracking-normal -mt-0.5">
+                <span className="text-base sm:text-lg font-black tracking-tight text-emerald-900 group-hover:text-emerald-700 transition-colors whitespace-nowrap">
+                  Kumpi Market Uganda
+                </span>
+                <span className="text-[10px] sm:text-[11px] text-emerald-700 font-semibold tracking-normal -mt-0.5">
                   Buy &amp; Sell. Connect. Grow.
                 </span>
               </div>

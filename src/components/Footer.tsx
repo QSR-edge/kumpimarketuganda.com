@@ -21,11 +21,12 @@ export const Footer: React.FC = () => {
               <img
                 src="/assets/aistudio/Kumpi_Market_Uganda_Classifieds_Poster_d5f297fe.png"
                 alt="Kumpi Market Uganda"
-                className="w-12 h-12 object-contain rounded-xl bg-white p-1 border border-slate-800 shadow-sm"
+                className="w-14 h-14 object-contain rounded-xl bg-white p-1 border border-slate-700 shadow-md shrink-0"
+                style={{ imageRendering: '-webkit-optimize-contrast' }}
               />
               <div>
                 <span className="text-base font-black text-white tracking-tight block">Kumpi Market Uganda</span>
-                <span className="text-[11px] font-semibold text-amber-400">Buy &amp; Sell. Connect. Grow.</span>
+                <span className="text-[11px] font-semibold text-emerald-400">Buy &amp; Sell. Connect. Grow.</span>
               </div>
             </div>
             <p className="text-xs text-slate-400 leading-relaxed">
