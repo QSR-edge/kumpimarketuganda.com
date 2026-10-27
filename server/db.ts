@@ -31,8 +31,8 @@ export interface DatabaseSchema {
 }
 
 const defaultSettings: PlatformSettings = {
-  siteName: 'FindIt Market Uganda',
-  tagline: 'Connect directly with verified sellers & buyers across Uganda',
+  siteName: 'Kumpi Market Uganda',
+  tagline: 'Buy & Sell. Connect. Grow. Anyone can post • Buyers connect directly with sellers',
   defaultCurrency: 'UGX',
   standardListingFeeUgx: 5000,
   renewalFeeUgx: 2000,

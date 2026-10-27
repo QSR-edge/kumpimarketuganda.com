@@ -20,10 +20,10 @@ export const HowItWorksModal: React.FC = () => {
         <div className="space-y-6">
           <div>
             <span className="text-xs font-bold text-emerald-600 uppercase tracking-wider">
-              About FindIt Market Uganda
+              About Kumpi Market Uganda
             </span>
             <h2 className="text-2xl font-extrabold text-slate-900 mt-1">
-              How FindIt Market Works
+              How Kumpi Market Works
             </h2>
             <p className="text-xs sm:text-sm text-slate-600 mt-2 leading-relaxed">
               We connect Ugandan sellers, farmers, entrepreneurs, and service providers directly with serious buyers. <strong>This is not an online store</strong> — buyers pay no checkout fees, and sellers keep 100% of their sale.

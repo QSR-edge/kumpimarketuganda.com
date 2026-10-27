@@ -76,7 +76,7 @@ export const ListingDetailModal: React.FC = () => {
     if (!listing) return;
     api.trackContact(listing.id, 'whatsapp').catch(() => {});
     const cleanPhone = (listing.sellerWhatsapp || listing.sellerPhone).replace(/[^0-9]/g, '');
-    const text = encodeURIComponent(`Hello ${listing.sellerName}, I am contacting you regarding your listing "${listing.title}" on FindIt Market Uganda. Is it still available?`);
+    const text = encodeURIComponent(`Hello ${listing.sellerName}, I am contacting you regarding your listing "${listing.title}" on Kumpi Market Uganda. Is it still available?`);
     window.open(`https://wa.me/${cleanPhone}?text=${text}`, '_blank', 'noopener,noreferrer');
   };
 

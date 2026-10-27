@@ -1,6 +1,6 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
-import { Search, MapPin, Tag, ArrowRight } from 'lucide-react';
+import { Search, MapPin, Tag, ArrowRight, PlusCircle, MessageCircle, ShieldCheck } from 'lucide-react';
 
 import { UGANDA_DISTRICTS, UGANDA_REGIONS, ALL_DISTRICTS } from '../data/districts';
 
@@ -31,7 +31,7 @@ export const HeroSearch: React.FC = () => {
   };
 
   return (
-    <section className="relative bg-slate-900 text-white overflow-hidden py-14 md:py-20">
+    <section className="relative bg-slate-900 text-white overflow-hidden py-12 md:py-16">
       {/* Background Subtle Gradient & Scrim */}
       <div className="absolute inset-0 bg-gradient-to-r from-slate-950 via-slate-900 to-slate-950 opacity-95 pointer-events-none" />
       <div
@@ -40,12 +40,22 @@ export const HeroSearch: React.FC = () => {
       />
 
       <div className="relative max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
+        {/* Official Brand Badge */}
+        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-950/90 border border-emerald-500/40 text-emerald-300 text-xs font-bold mb-4 shadow-sm">
+          <img
+            src="/assets/aistudio/Kumpi_Market_Uganda_Classifieds_Poster_d5f297fe.png"
+            alt="Kumpi Market Uganda Logo"
+            className="w-5 h-5 object-contain rounded"
+          />
+          <span>Kumpi Market Uganda • Buy &amp; Sell. Connect. Grow.</span>
+        </div>
+
         {/* Headline */}
         <h1 className="text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight text-white max-w-3xl mx-auto text-balance">
-          Find What You Need. Connect With the Right Seller.
+          Buy &amp; Sell. Connect. Grow.
         </h1>
-        <p className="mt-3.5 text-base sm:text-lg text-slate-300 max-w-2xl mx-auto font-normal">
-          Discover products, vehicles, agriculture, property, and services across Uganda. No middleman store markups — direct seller contact.
+        <p className="mt-3 text-base sm:text-lg text-slate-300 max-w-2xl mx-auto font-normal">
+          Anyone can post • Buyers connect directly with sellers across Uganda with zero middleman markups.
         </p>
 
         {/* Search Bar Form */}
@@ -150,6 +160,49 @@ export const HeroSearch: React.FC = () => {
           >
             Organic Coffee
           </button>
+        </div>
+
+        {/* Official Poster 5 Core Pillars */}
+        <div className="mt-8 pt-6 border-t border-slate-800/80 grid grid-cols-2 sm:grid-cols-5 gap-2.5 max-w-4xl mx-auto">
+          <div className="flex flex-col items-center text-center p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/60">
+            <div className="w-8 h-8 rounded-full bg-emerald-600 flex items-center justify-center text-white mb-1.5 shadow-xs">
+              <PlusCircle className="w-4 h-4" />
+            </div>
+            <span className="text-xs font-bold text-white">Post Your Ad</span>
+            <span className="text-[10px] text-slate-400">Easy 2-min post</span>
+          </div>
+
+          <div className="flex flex-col items-center text-center p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/60">
+            <div className="w-8 h-8 rounded-full bg-amber-500 flex items-center justify-center text-white mb-1.5 shadow-xs">
+              <Search className="w-4 h-4" />
+            </div>
+            <span className="text-xs font-bold text-white">Find What You Need</span>
+            <span className="text-[10px] text-slate-400">Across 136+ districts</span>
+          </div>
+
+          <div className="flex flex-col items-center text-center p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/60">
+            <div className="w-8 h-8 rounded-full bg-sky-500 flex items-center justify-center text-white mb-1.5 shadow-xs">
+              <MessageCircle className="w-4 h-4" />
+            </div>
+            <span className="text-xs font-bold text-white">Contact Sellers</span>
+            <span className="text-[10px] text-slate-400">Direct phone &amp; WhatsApp</span>
+          </div>
+
+          <div className="flex flex-col items-center text-center p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/60">
+            <div className="w-8 h-8 rounded-full bg-purple-600 flex items-center justify-center text-white mb-1.5 shadow-xs">
+              <ShieldCheck className="w-4 h-4" />
+            </div>
+            <span className="text-xs font-bold text-white">Deal Directly</span>
+            <span className="text-[10px] text-slate-400">No middleman fees</span>
+          </div>
+
+          <div className="col-span-2 sm:col-span-1 flex flex-col items-center text-center p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/60">
+            <div className="w-8 h-8 rounded-full bg-rose-600 flex items-center justify-center text-white mb-1.5 shadow-xs">
+              <MapPin className="w-4 h-4" />
+            </div>
+            <span className="text-xs font-bold text-white">Across Uganda</span>
+            <span className="text-[10px] text-slate-400">All regions covered</span>
+          </div>
         </div>
       </div>
     </section>

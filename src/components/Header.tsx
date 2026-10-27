@@ -52,21 +52,28 @@ export const Header: React.FC = () => {
     <header className="sticky top-0 z-40 bg-white border-b border-slate-200">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between gap-3 sm:gap-4 lg:gap-6 h-16">
-          {/* Zone 1: Brand Wordmark */}
+          {/* Zone 1: Brand Wordmark & Official Logo */}
           <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
             <button
               onClick={() => handleNav('home')}
-              className="flex items-center gap-2.5 text-left focus:outline-none group"
+              className="flex items-center gap-2.5 sm:gap-3 text-left focus:outline-none group cursor-pointer"
             >
-              <div className="w-9 h-9 rounded-lg bg-emerald-600 flex items-center justify-center text-white font-black text-lg shadow-sm">
-                F
-              </div>
+              <img
+                src="/assets/aistudio/Kumpi_Market_Uganda_Classifieds_Poster_d5f297fe.png"
+                alt="Kumpi Market Uganda Logo"
+                className="w-10 h-10 sm:w-11 sm:h-11 object-contain rounded-xl shadow-xs border border-slate-100 bg-white"
+              />
               <div className="flex flex-col">
-                <span className="text-base sm:text-lg font-bold tracking-tight text-slate-900 group-hover:text-emerald-700 transition-colors whitespace-nowrap">
-                  FindIt Market
-                </span>
-                <span className="text-[10px] sm:text-[11px] text-slate-500 font-medium tracking-normal -mt-1">
-                  Uganda Classifieds
+                <div className="flex items-center gap-1.5">
+                  <span className="text-base sm:text-lg font-black tracking-tight text-emerald-800 group-hover:text-emerald-900 transition-colors whitespace-nowrap">
+                    Kumpi Market
+                  </span>
+                  <span className="text-[10px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-amber-100 text-amber-900 border border-amber-200">
+                    Uganda
+                  </span>
+                </div>
+                <span className="text-[10px] sm:text-[11px] text-amber-600 font-bold tracking-normal -mt-0.5">
+                  Buy &amp; Sell. Connect. Grow.
                 </span>
               </div>
             </button>

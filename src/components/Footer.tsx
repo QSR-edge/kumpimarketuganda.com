@@ -17,14 +17,19 @@ export const Footer: React.FC = () => {
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8 pb-8 border-b border-slate-800">
           {/* Brand & Overview */}
           <div className="space-y-3">
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-lg bg-emerald-600 flex items-center justify-center text-white font-black text-sm">
-                F
+            <div className="flex items-center gap-3">
+              <img
+                src="/assets/aistudio/Kumpi_Market_Uganda_Classifieds_Poster_d5f297fe.png"
+                alt="Kumpi Market Uganda"
+                className="w-12 h-12 object-contain rounded-xl bg-white p-1 border border-slate-800 shadow-sm"
+              />
+              <div>
+                <span className="text-base font-black text-white tracking-tight block">Kumpi Market Uganda</span>
+                <span className="text-[11px] font-semibold text-amber-400">Buy &amp; Sell. Connect. Grow.</span>
               </div>
-              <span className="text-base font-bold text-white tracking-tight">FindIt Market Uganda</span>
             </div>
             <p className="text-xs text-slate-400 leading-relaxed">
-              Uganda's paid classifieds platform connecting buyers and sellers directly for electronics, vehicles, property, agriculture, and services with zero sales commissions.
+              Uganda's trusted classifieds marketplace connecting buyers and sellers directly across Kampala, Wakiso, Jinja, Mbarara, Gulu, and all 136+ districts with zero sales commissions.
             </p>
             <div className="flex items-center gap-2 text-[11px] text-slate-500">
               <MapPin className="w-3.5 h-3.5" />
