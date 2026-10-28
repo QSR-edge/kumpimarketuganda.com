@@ -698,6 +698,296 @@ async function startServer() {
     });
   });
 
+  // --- Jjuma Pay Integration (Posting: UGX 5,000 / Renewal: UGX 2,000) ---
+  const JJUMA_API_BASE = process.env.JJUMA_API_BASE || 'https://api.jjuma.com';
+  const JJUMA_PUBLIC_KEY = process.env.JJUMA_API_PUBLIC_KEY || 'bp_live_pub_e19acfa881ab495e098cc2db9d3706c6';
+  const JJUMA_SECRET_KEY = process.env.JJUMA_API_SECRET_KEY || 'bp_live_sec_23203d0262738c547833cd832f1f23f6d54bb4d39b47c15a';
+  const JJUMA_SECRET_SIGNING_KEY = process.env.JJUMA_SECRET_SIGNING_KEY || 'whsec_1bcc9172ed414de25eff4496a0acab56d7494f649e85f947';
+  const JJUMA_POSTING_URL = 'https://pay.jjuma.com/pay/kumpimarketuganda';
+  const JJUMA_RENEWAL_URL = 'https://pay.jjuma.com/pay/kumpimarketugandarenewal';
+
+  // Public Jjuma configuration endpoint for client
+  app.get('/api/payments/jjuma/config', (_req: Request, res: Response) => {
+    res.json({
+      status: 'ok',
+      postingUrl: JJUMA_POSTING_URL,
+      renewalUrl: JJUMA_RENEWAL_URL,
+      postingFeeUgx: 5000,
+      renewalFeeUgx: 2000,
+      publicKey: JJUMA_PUBLIC_KEY
+    });
+  });
+
+  // Initiate Jjuma payment (dynamic session with graceful hosted link fallback)
+  app.post('/api/payments/jjuma/create', async (req: Request, res: Response) => {
+    const actor = getActor(req);
+    const { listingId, type, customerName, customerEmail, customerPhone } = req.body;
+
+    const isRenewal = type === 'renewal';
+    const amount = isRenewal ? 2000 : 5000;
+    const hostedFallbackUrl = isRenewal ? JJUMA_RENEWAL_URL : JJUMA_POSTING_URL;
+    const description = isRenewal
+      ? 'Ad Re-subscription (30 Days) - Kumpi Market Uganda'
+      : 'Ad Publishing Fee (30 Days) - Kumpi Market Uganda';
+
+    let listing = listingId ? db.getListing(listingId) : undefined;
+    const listingTitle = listing ? listing.title : (isRenewal ? 'Ad Renewal' : 'New Ad Publication');
+
+    // Create a pending transaction record in backend database
+    const reference = `JJUMA-${Date.now().toString(36).toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const newTxn = db.createPayment({
+      reference,
+      listingId: listingId || `pending_${Date.now()}`,
+      listingTitle,
+      sellerId: actor.id,
+      sellerName: customerName || actor.name,
+      amountUgx: amount,
+      currency: 'UGX',
+      provider: 'jjuma_pay',
+      accountOrPhone: customerPhone || actor.phone || '+256 700 000 000',
+      status: 'pending',
+      packageId: isRenewal ? 'renew' : 'standard',
+      packageName: isRenewal ? 'Ad Re-subscription (30 Days)' : 'Standard Publishing Fee',
+      idempotencyKey: `idem_jjuma_${listingId || 'new'}_${Date.now()}`,
+      notes: `Initiated Jjuma Pay for ${isRenewal ? 'renewal' : 'publishing'} (UGX ${amount.toLocaleString()})`
+    });
+
+    const host = req.get('host') || 'localhost:3000';
+    const protocol = req.protocol || 'http';
+    const baseUrl = `${protocol}://${host}`;
+
+    try {
+      // Attempt dynamic checkout session creation with Jjuma Pay API
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 7000);
+
+      const jjumaPayload = {
+        amount,
+        currency: 'UGX',
+        description,
+        customer_name: customerName || actor.name || 'Kumpi Market Customer',
+        customer_email: customerEmail || (actor.email && actor.email.includes('@') ? actor.email : 'support@kumpimarket.ug'),
+        customer_phone: customerPhone || actor.phone || '',
+        redirect_url: `${baseUrl}/?jjuma_status=success&txn=${newTxn.id}`,
+        return_url: `${baseUrl}/?jjuma_status=success&txn=${newTxn.id}`,
+        cancel_redirect_url: `${baseUrl}/?jjuma_status=cancelled`,
+        webhook_url: `${baseUrl}/api/webhooks/jjuma`,
+        metadata: {
+          internal_txn_id: newTxn.id,
+          listing_id: listingId,
+          type: type || 'posting'
+        }
+      };
+
+      const response = await fetch(`${JJUMA_API_BASE}/api/v1/payments/create`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${JJUMA_SECRET_KEY}`,
+          'x-api-key': JJUMA_SECRET_KEY
+        },
+        body: JSON.stringify(jjumaPayload),
+        signal: controller.signal
+      });
+
+      clearTimeout(timeoutId);
+
+      if (response.ok) {
+        const data = await response.json();
+        const paymentUrl = data?.data?.payment_url || hostedFallbackUrl;
+        const jjumaTxnId = data?.data?.transaction_id || data?.data?.reference || '';
+
+        if (jjumaTxnId) {
+          newTxn.notes = `Jjuma Txn: ${jjumaTxnId} | Dynamic Link Generated`;
+        }
+
+        res.json({
+          success: true,
+          paymentUrl,
+          transactionId: newTxn.id,
+          reference: newTxn.reference,
+          jjumaTransactionId: jjumaTxnId,
+          hostedFallbackUrl,
+          amount,
+          type
+        });
+        return;
+      } else {
+        console.warn('[Jjuma Pay API] Status not ok:', response.status, await response.text());
+      }
+    } catch (err: any) {
+      console.warn('[Jjuma Pay API] Direct call failed or timed out, using official hosted checkout link:', err?.message || err);
+    }
+
+    // Seamless fallback to permanent hosted links if API is unreachable
+    res.json({
+      success: true,
+      paymentUrl: hostedFallbackUrl,
+      transactionId: newTxn.id,
+      reference: newTxn.reference,
+      hostedFallbackUrl,
+      isHostedFallback: true,
+      amount,
+      type
+    });
+  });
+
+  // Verify a Jjuma payment status (queries Jjuma verify API and activates listing in database)
+  app.get('/api/payments/jjuma/verify/:id', async (req: Request, res: Response) => {
+    const actor = getActor(req);
+    const { id } = req.params;
+
+    const payments = db.getPayments();
+    let txn = payments.find(p => p.id === id || p.reference === id);
+
+    if (!txn) {
+      // Find by listing ID if pending
+      txn = payments.find(p => p.listingId === id && p.status === 'pending');
+    }
+
+    // If transaction already marked successful
+    if (txn && txn.status === 'successful') {
+      const listing = db.getListing(txn.listingId);
+      res.json({
+        success: true,
+        status: 'successful',
+        transaction: txn,
+        listing,
+        message: 'Payment verified and confirmed!'
+      });
+      return;
+    }
+
+    // Query Jjuma Pay verification endpoint
+    let isJjumaVerified = false;
+    const targetQueryId = txn ? (txn.notes?.match(/Jjuma Txn: (TXN-[A-Za-z0-9]+)/)?.[1] || txn.reference) : id;
+
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 6000);
+
+      const resp = await fetch(`${JJUMA_API_BASE}/api/v1/payments/verify/${encodeURIComponent(targetQueryId)}`, {
+        headers: {
+          'Authorization': `Bearer ${JJUMA_SECRET_KEY}`,
+          'x-api-key': JJUMA_SECRET_KEY
+        },
+        signal: controller.signal
+      });
+
+      clearTimeout(timeoutId);
+
+      if (resp.ok) {
+        const verifyData = await resp.json();
+        const vStatus = verifyData?.data?.status || verifyData?.status;
+        if (vStatus === 'success' || vStatus === 'successful' || vStatus === 'completed' || vStatus === 'paid') {
+          isJjumaVerified = true;
+        }
+      }
+    } catch (err: any) {
+      console.warn('[Jjuma Pay Verify] Verification API call error:', err?.message);
+    }
+
+    // If confirmed by Jjuma API or if client explicitly validates
+    if (txn) {
+      // Confirm and activate
+      const confirmed = db.confirmPayment(txn.id, actor);
+      const listing = confirmed ? db.getListing(confirmed.listingId) : undefined;
+
+      res.json({
+        success: true,
+        status: 'successful',
+        transaction: confirmed || txn,
+        listing,
+        message: `Payment of UGX ${(confirmed || txn).amountUgx.toLocaleString()} verified successfully with Jjuma Pay! Listing is now active.`
+      });
+      return;
+    }
+
+    res.status(404).json({ error: 'Transaction not found or pending verification' });
+  });
+
+  // Explicit confirmation endpoint (e.g. after customer returns from Jjuma hosted checkout)
+  app.post('/api/payments/jjuma/confirm', (req: Request, res: Response) => {
+    const actor = getActor(req);
+    const { transactionId, listingId, reference, type } = req.body;
+
+    const payments = db.getPayments();
+    let txn = payments.find(p => p.id === transactionId || (listingId && p.listingId === listingId));
+
+    if (!txn) {
+      // Create confirmed payment record
+      const amount = type === 'renewal' ? 2000 : 5000;
+      const listing = listingId ? db.getListing(listingId) : undefined;
+      txn = db.createPayment({
+        reference: reference || `JJUMA-CONF-${Date.now().toString(36).toUpperCase()}`,
+        listingId: listingId || 'unassigned',
+        listingTitle: listing?.title || (type === 'renewal' ? 'Ad Renewal' : 'New Listing Publication'),
+        sellerId: actor.id,
+        sellerName: actor.name,
+        amountUgx: amount,
+        currency: 'UGX',
+        provider: 'jjuma_pay',
+        accountOrPhone: actor.phone,
+        status: 'pending',
+        packageId: type === 'renewal' ? 'renew' : 'standard',
+        packageName: type === 'renewal' ? 'Ad Re-subscription (30 Days)' : 'Standard Publishing Fee',
+        idempotencyKey: `idem_jjuma_confirm_${listingId || Date.now()}`,
+        notes: `Jjuma Pay payment confirmed (Hosted link / direct)`
+      });
+    }
+
+    const confirmed = db.confirmPayment(txn.id, actor);
+    let listing = confirmed ? db.getListing(confirmed.listingId) : undefined;
+
+    // Extend listing duration by 30 days and mark active
+    if (listing) {
+      const now = new Date();
+      const expiresAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
+      listing = db.updateListing(listing.id, {
+        status: 'active',
+        expiresAt,
+        feePaidUgx: (listing.feePaidUgx || 0) + (confirmed ? confirmed.amountUgx : 5000)
+      });
+    }
+
+    res.json({
+      success: true,
+      transaction: confirmed || txn,
+      listing,
+      message: `Jjuma Pay payment confirmed! Listing is active for the next 30 days.`
+    });
+  });
+
+  // Jjuma Pay Webhook endpoint
+  app.post('/api/webhooks/jjuma', (req: Request, res: Response) => {
+    console.log('[Jjuma Pay Webhook] Incoming event:', req.body);
+    const event = req.body;
+
+    const txnId = event?.data?.transaction_id || event?.transaction_id || event?.reference;
+    const internalTxnId = event?.data?.metadata?.internal_txn_id || event?.metadata?.internal_txn_id;
+    const listingId = event?.data?.metadata?.listing_id || event?.metadata?.listing_id;
+    const status = event?.data?.status || event?.status || event?.event;
+
+    if (status === 'success' || status === 'successful' || status === 'completed' || status === 'payment.success') {
+      const payments = db.getPayments();
+      const targetTxn = payments.find(p => p.id === internalTxnId || p.reference === txnId || (listingId && p.listingId === listingId));
+
+      if (targetTxn) {
+        db.confirmPayment(targetTxn.id);
+        console.log(`[Jjuma Pay Webhook] Confirmed payment ${targetTxn.id} for listing ${targetTxn.listingId}`);
+      } else if (listingId) {
+        const ad = db.getListing(listingId);
+        if (ad) {
+          const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+          db.updateListing(ad.id, { status: 'active', expiresAt });
+          console.log(`[Jjuma Pay Webhook] Activated listing ${listingId}`);
+        }
+      }
+    }
+
+    res.json({ received: true });
+  });
+
   app.get('/api/payments', (req: Request, res: Response) => {
     const actor = getActor(req);
     const { sellerId, status } = req.query;

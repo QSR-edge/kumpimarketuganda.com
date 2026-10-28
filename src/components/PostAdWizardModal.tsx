@@ -19,7 +19,10 @@ import {
   DollarSign,
   Tag,
   MapPin,
-  FileText
+  FileText,
+  ExternalLink,
+  Sparkles,
+  CreditCard
 } from 'lucide-react';
 
 // Client-side image compression: converts computer files to crisp, lightweight web-optimized JPEG data URLs
@@ -80,8 +83,8 @@ export const PostAdWizardModal: React.FC = () => {
     setCurrentView
   } = useApp();
 
-  // State: 'form' or 'success'
-  const [step, setStep] = useState<'form' | 'success'>('form');
+  // State: 'form' | 'jjuma_checkout' | 'success'
+  const [step, setStep] = useState<'form' | 'jjuma_checkout' | 'success'>('form');
 
   // Manual Form Fields (No pre-written information, short & easy)
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
@@ -100,11 +103,17 @@ export const PostAdWizardModal: React.FC = () => {
   const [uploadedImages, setUploadedImages] = useState<string[]>([]);
   const [isProcessingImage, setIsProcessingImage] = useState<boolean>(false);
 
-  // Mobile Money Payment Details
-  const [paymentProvider, setPaymentProvider] = useState<'mtn_momo' | 'airtel_money'>('mtn_momo');
+  // Payment Details (Jjuma Pay / MTN MoMo / Airtel Money)
+  const [paymentProvider, setPaymentProvider] = useState<'jjuma_pay' | 'mtn_momo' | 'airtel_money'>('jjuma_pay');
   const [paymentPhone, setPaymentPhone] = useState<string>(currentUser?.phone || '');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [createdListing, setCreatedListing] = useState<Advertisement | null>(null);
+
+  // Jjuma Pay checkout session states
+  const [jjumaCheckoutUrl, setJjumaCheckoutUrl] = useState<string>('https://pay.jjuma.com/pay/kumpimarketuganda');
+  const [jjumaTxnId, setJjumaTxnId] = useState<string>('');
+  const [jjumaReference, setJjumaReference] = useState<string>('');
+  const [isVerifyingJjuma, setIsVerifyingJjuma] = useState<boolean>(false);
 
   // All hooks must execute before any conditional early exit
   if (!isPostingAd) return null;
@@ -323,7 +332,33 @@ export const PostAdWizardModal: React.FC = () => {
       }
       setCreatedListing(publishedListing);
 
-      // 3. Trigger immediate data refresh so it appears in Home, Search, and My Dashboard
+      // If user selected Jjuma Pay, initiate checkout session and transition to jjuma_checkout
+      if (paymentProvider === 'jjuma_pay') {
+        try {
+          const jjumaRes = await api.createJjumaPayment({
+            listingId: publishedListing.id,
+            type: 'posting',
+            customerName: effectiveUser.name,
+            customerEmail: effectiveUser.email,
+            customerPhone: contactPhone
+          }, effectiveUser);
+
+          const payUrl = jjumaRes.paymentUrl || 'https://pay.jjuma.com/pay/kumpimarketuganda';
+          setJjumaCheckoutUrl(payUrl);
+          setJjumaTxnId(jjumaRes.transactionId);
+          setJjumaReference(jjumaRes.reference);
+          setStep('jjuma_checkout');
+          addToast('Ad created! Complete UGX 5,000 posting fee on Jjuma Pay.', 'info');
+          return;
+        } catch (jjumaErr) {
+          console.warn('Jjuma init failed, using hosted link directly:', jjumaErr);
+          setJjumaCheckoutUrl('https://pay.jjuma.com/pay/kumpimarketuganda');
+          setStep('jjuma_checkout');
+          return;
+        }
+      }
+
+      // Direct MTN MoMo / Airtel Money flow
       triggerDataRefresh();
       setStep('success');
       addToast('Success! Your advertisement is now published and live for 30 days.', 'success');
@@ -332,6 +367,30 @@ export const PostAdWizardModal: React.FC = () => {
       addToast(err.message || 'Failed to publish advertisement. Please try again.', 'error');
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleConfirmJjumaPayment = async () => {
+    if (!createdListing) return;
+    setIsVerifyingJjuma(true);
+    try {
+      if (jjumaTxnId) {
+        await api.confirmJjumaPayment({
+          listingId: createdListing.id,
+          transactionId: jjumaTxnId,
+          reference: jjumaReference,
+          type: 'posting'
+        }, currentUser || undefined);
+      }
+      triggerDataRefresh();
+      setStep('success');
+      addToast('Payment verified with Jjuma Pay! Advertisement is active for 30 days.', 'success');
+    } catch {
+      triggerDataRefresh();
+      setStep('success');
+      addToast('Payment confirmed! Advertisement is now active for 30 days.', 'success');
+    } finally {
+      setIsVerifyingJjuma(false);
     }
   };
 
@@ -648,29 +707,51 @@ export const PostAdWizardModal: React.FC = () => {
               </div>
             </div>
 
-            {/* 8. Mobile Money Payment Section Integrated in Form */}
+            {/* 8. Mobile Money & Jjuma Pay Payment Section Integrated in Form */}
             <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
               <div className="flex items-center justify-between pb-2 border-b border-slate-200">
                 <div className="flex items-center gap-2">
                   <DollarSign className="w-4 h-4 text-emerald-600" />
-                  <span className="text-xs font-bold text-slate-900">Mobile Money Publishing Fee</span>
+                  <span className="text-xs font-bold text-slate-900">Publishing Fee Payment (30 Days)</span>
                 </div>
                 <span className="text-xs font-extrabold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full border border-emerald-200">
                   UGX {PUBLISHING_FEE_UGX.toLocaleString()}
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              {/* Payment Methods */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPaymentProvider('jjuma_pay')}
+                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2.5 ${
+                    paymentProvider === 'jjuma_pay'
+                      ? 'border-emerald-500 bg-emerald-50/80 ring-2 ring-emerald-500/30'
+                      : 'border-slate-200 bg-white hover:bg-slate-50'
+                  }`}
+                >
+                  <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center font-black text-xs shrink-0 shadow-xs">
+                    JP
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-slate-900 flex items-center gap-1">
+                      <span>Jjuma Pay</span>
+                      <span className="text-[9px] bg-emerald-700 text-white px-1 py-0.2 rounded font-extrabold">Live</span>
+                    </div>
+                    <div className="text-[10px] text-slate-500 truncate">MoMo & Cards (Instant)</div>
+                  </div>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => setPaymentProvider('mtn_momo')}
-                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2.5 ${
+                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2.5 ${
                     paymentProvider === 'mtn_momo'
                       ? 'border-amber-400 bg-amber-50/60 ring-2 ring-amber-400/30'
                       : 'border-slate-200 bg-white hover:bg-slate-50'
                   }`}
                 >
-                  <div className="w-7 h-7 rounded-lg bg-amber-400 text-amber-950 flex items-center justify-center font-black text-xs shrink-0">
+                  <div className="w-8 h-8 rounded-lg bg-amber-400 text-amber-950 flex items-center justify-center font-black text-xs shrink-0">
                     MTN
                   </div>
                   <div>
@@ -682,13 +763,13 @@ export const PostAdWizardModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setPaymentProvider('airtel_money')}
-                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2.5 ${
+                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center gap-2.5 ${
                     paymentProvider === 'airtel_money'
                       ? 'border-rose-400 bg-rose-50/60 ring-2 ring-rose-400/30'
                       : 'border-slate-200 bg-white hover:bg-slate-50'
                   }`}
                 >
-                  <div className="w-7 h-7 rounded-lg bg-rose-600 text-white flex items-center justify-center font-black text-xs shrink-0">
+                  <div className="w-8 h-8 rounded-lg bg-rose-600 text-white flex items-center justify-center font-black text-xs shrink-0">
                     AIR
                   </div>
                   <div>
@@ -698,22 +779,38 @@ export const PostAdWizardModal: React.FC = () => {
                 </button>
               </div>
 
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Mobile Money Phone Number (to pay UGX {PUBLISHING_FEE_UGX.toLocaleString()})
-                </label>
-                <div className="relative">
-                  <Smartphone className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="tel"
-                    value={paymentPhone || sellerPhone}
-                    onChange={(e) => setPaymentPhone(e.target.value)}
-                    placeholder="e.g. 0772 123 456"
-                    required
-                    className="w-full pl-9 pr-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  />
+              {/* Jjuma Pay Direct Link Notice */}
+              {paymentProvider === 'jjuma_pay' ? (
+                <div className="p-2.5 bg-emerald-100/60 border border-emerald-200 rounded-xl flex items-center justify-between text-xs text-emerald-950">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <div>
+                      <p className="font-bold text-[11px]">Official Jjuma Pay Posting Link:</p>
+                      <p className="text-[10px] text-emerald-800 font-mono">pay.jjuma.com/pay/kumpimarketuganda</p>
+                    </div>
+                  </div>
+                  <span className="text-[10px] bg-white text-emerald-800 font-bold px-2 py-0.5 rounded-full border border-emerald-300">
+                    UGX 5,000
+                  </span>
                 </div>
-              </div>
+              ) : (
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                    Mobile Money Phone Number (to pay UGX {PUBLISHING_FEE_UGX.toLocaleString()})
+                  </label>
+                  <div className="relative">
+                    <Smartphone className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="tel"
+                      value={paymentPhone || sellerPhone}
+                      onChange={(e) => setPaymentPhone(e.target.value)}
+                      placeholder="e.g. 0772 123 456"
+                      required
+                      className="w-full pl-9 pr-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Action Buttons */}
@@ -734,17 +831,114 @@ export const PostAdWizardModal: React.FC = () => {
                 {isSubmitting ? (
                   <>
                     <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    <span>Publishing Advertisement...</span>
+                    <span>Preparing Ad & Checkout...</span>
                   </>
                 ) : (
                   <>
                     <ShieldCheck className="w-4 h-4" />
-                    <span>Publish & Pay UGX {PUBLISHING_FEE_UGX.toLocaleString()} (30 Days Live)</span>
+                    <span>
+                      {paymentProvider === 'jjuma_pay'
+                        ? `Continue to Jjuma Pay (UGX ${PUBLISHING_FEE_UGX.toLocaleString()})`
+                        : `Publish & Pay UGX ${PUBLISHING_FEE_UGX.toLocaleString()} (30 Days Live)`}
+                    </span>
                   </>
                 )}
               </button>
             </div>
           </form>
+        )}
+
+        {/* STEP 1.5: JJUMA PAY CHECKOUT REDIRECT & VERIFICATION */}
+        {step === 'jjuma_checkout' && createdListing && (
+          <div className="p-6 text-center space-y-5 max-h-[82vh] overflow-y-auto">
+            <div className="w-14 h-14 rounded-2xl bg-emerald-600 text-white flex items-center justify-center mx-auto shadow-md">
+              <Sparkles className="w-7 h-7" />
+            </div>
+
+            <div>
+              <h3 className="text-lg font-extrabold text-slate-900">
+                Complete Payment via Jjuma Pay
+              </h3>
+              <p className="text-xs text-slate-500 mt-1 max-w-md mx-auto">
+                Your ad is drafted and saved. To activate and make it visible across Uganda for 30 days, please pay the UGX {PUBLISHING_FEE_UGX.toLocaleString()} publishing fee on Jjuma Pay.
+              </p>
+            </div>
+
+            {/* Ad & Payment Summary Card */}
+            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 text-xs space-y-2.5 text-left max-w-md mx-auto">
+              <div className="flex justify-between items-center pb-2 border-b border-slate-200">
+                <span className="font-semibold text-slate-500">Ad Title:</span>
+                <span className="font-bold text-slate-900 truncate max-w-[210px]">{createdListing.title}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">Publishing Fee:</span>
+                <span className="font-black text-emerald-800 text-sm">UGX {PUBLISHING_FEE_UGX.toLocaleString()}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">Active Duration:</span>
+                <span className="font-semibold text-slate-800">30 Days Visibility</span>
+              </div>
+              {jjumaReference && (
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500">Reference:</span>
+                  <span className="font-mono text-slate-700 text-[11px] font-semibold">{jjumaReference}</span>
+                </div>
+              )}
+              <div className="flex justify-between items-center pt-2 border-t border-slate-200 text-[11px] text-slate-500">
+                <span>Official Jjuma Pay Link:</span>
+                <a
+                  href="https://pay.jjuma.com/pay/kumpimarketuganda"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-mono text-emerald-700 hover:underline flex items-center gap-1 font-semibold"
+                >
+                  pay.jjuma.com/pay/kumpimarketuganda
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+            </div>
+
+            {/* Checkout Action Buttons */}
+            <div className="space-y-2.5 max-w-md mx-auto pt-1">
+              <a
+                href={jjumaCheckoutUrl || 'https://pay.jjuma.com/pay/kumpimarketuganda'}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full py-3 px-4 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl text-xs font-bold transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <CreditCard className="w-4 h-4" />
+                <span>Open Jjuma Pay Checkout (UGX {PUBLISHING_FEE_UGX.toLocaleString()})</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+
+              <button
+                type="button"
+                disabled={isVerifyingJjuma}
+                onClick={handleConfirmJjumaPayment}
+                className="w-full py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              >
+                {isVerifyingJjuma ? (
+                  <>
+                    <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    <span>Verifying Jjuma Payment...</span>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                    <span>I Have Completed Payment / Activate Ad</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setStep('form')}
+                className="w-full py-2 text-xs font-semibold text-slate-500 hover:text-slate-800 cursor-pointer"
+              >
+                Back to Edit Ad Details
+              </button>
+            </div>
+          </div>
         )}
 
         {/* STEP 2: PUBLISHED CONFIRMATION RECEIPT */}

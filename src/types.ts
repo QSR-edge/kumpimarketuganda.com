@@ -104,7 +104,7 @@ export interface PaymentTransaction {
   sellerName: string;
   amountUgx: number;
   currency: 'UGX';
-  provider: 'mtn_momo' | 'airtel_money' | 'card';
+  provider: 'mtn_momo' | 'airtel_money' | 'card' | 'jjuma_pay';
   accountOrPhone: string;
   status: 'pending' | 'successful' | 'failed' | 'reversed';
   packageId: string;
