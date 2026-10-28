@@ -274,19 +274,76 @@ export async function saveListingToFirestore(listing: Advertisement): Promise<vo
 }
 
 /**
- * Fetch all persistent listings directly from Google Cloud Firestore
- * Crucial for Vercel and serverless hosting environments with no persistent server disk
+ * Permanently delete advertisements from Google Cloud Firestore that have been expired for 3 or more days.
+ * 3-day post-expiration auto-deletion rule.
+ */
+export async function purgeExpiredListingsFromFirestore(): Promise<string[]> {
+  try {
+    const colRef = collection(db, 'listings');
+    const snap = await getDocs(colRef);
+    const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const purgedIds: string[] = [];
+
+    for (const d of snap.docs) {
+      if (d.exists()) {
+        const ad = d.data() as Advertisement;
+        if (ad.expiresAt) {
+          const expMs = new Date(ad.expiresAt).getTime();
+          if (!isNaN(expMs) && now >= expMs + threeDaysMs) {
+            await deleteDoc(doc(db, 'listings', d.id));
+            purgedIds.push(d.id);
+          }
+        }
+      }
+    }
+
+    if (purgedIds.length > 0) {
+      console.log(`[Firestore Auto-Purge] Permanently removed ${purgedIds.length} expired ad(s) older than 3 days:`, purgedIds);
+    }
+    return purgedIds;
+  } catch (err: any) {
+    console.warn('Firestore purgeExpiredListings warning:', err?.message || err);
+    return [];
+  }
+}
+
+/**
+ * Fetch all persistent listings directly from Google Cloud Firestore.
+ * Automatically purges and filters out any ad that has exceeded the 3-day post-expiration cutoff.
  */
 export async function getListingsFromFirestore(): Promise<Advertisement[]> {
   try {
     const colRef = collection(db, 'listings');
     const snap = await getDocs(colRef);
     const results: Advertisement[] = [];
+    const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+    const now = Date.now();
+    const toDeleteIds: string[] = [];
+
     snap.forEach((d) => {
       if (d.exists()) {
-        results.push(d.data() as Advertisement);
+        const ad = d.data() as Advertisement;
+        if (ad.expiresAt) {
+          const expMs = new Date(ad.expiresAt).getTime();
+          if (!isNaN(expMs) && now >= expMs + threeDaysMs) {
+            toDeleteIds.push(d.id);
+            return;
+          }
+        }
+        results.push(ad);
       }
     });
+
+    // Auto-delete records that have passed the 3-day post-expiration mark
+    if (toDeleteIds.length > 0) {
+      toDeleteIds.forEach(id => {
+        deleteDoc(doc(db, 'listings', id)).catch(err => {
+          console.warn(`Firestore auto-delete failed for expired doc ${id}:`, err);
+        });
+      });
+    }
+
     return results;
   } catch (err: any) {
     console.warn('Could not read listings from Firestore:', err?.message || err);

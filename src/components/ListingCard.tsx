@@ -1,7 +1,7 @@
 import React from 'react';
 import { Advertisement } from '../types';
 import { useApp } from '../context/AppContext';
-import { Phone, MessageCircle, Heart, CheckCircle2, MapPin } from 'lucide-react';
+import { Phone, MessageCircle, Heart, CheckCircle2, MapPin, Share2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { isSameDistrict } from '../lib/location';
 
@@ -31,6 +31,26 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
   const handleToggleFav = (e: React.MouseEvent) => {
     e.stopPropagation();
     toggleFavorite(listing.id);
+  };
+
+  const handleShare = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    api.trackContact(listing.id, 'share').catch(() => {});
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://kumpimarket.ug';
+    const url = `${origin}/?ad=${listing.id}`;
+    const text = `Check out this listing on Kumpi Market Uganda:\n*${listing.title}*\nPrice: UGX ${listing.price.toLocaleString()} (${listing.district})\n${url}`;
+
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      navigator.share({
+        title: listing.title,
+        text,
+        url
+      }).catch(() => {});
+    } else {
+      const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
+      window.open(waUrl, '_blank', 'noopener,noreferrer');
+      addToast('Opening WhatsApp to share ad...', 'info');
+    }
   };
 
   return (
@@ -66,16 +86,32 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
           </div>
         )}
 
-        {/* Favorite Button */}
-        <button
-          onClick={handleToggleFav}
-          aria-label="Save to favorites"
-          className={`absolute rounded-full bg-white/90 backdrop-blur-xs text-slate-600 hover:text-rose-500 hover:scale-105 shadow-2xs transition-all ${
-            compact ? 'top-1 right-1 p-1' : 'top-1.5 right-1.5 p-1.5'
-          }`}
-        >
-          <Heart className={`${compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} ${favorite ? 'fill-rose-500 text-rose-500' : ''}`} />
-        </button>
+        {/* Top-Right Action Buttons: Share & Favorite */}
+        <div className={`absolute flex items-center gap-1 z-10 ${
+          compact ? 'top-1 right-1' : 'top-1.5 right-1.5'
+        }`}>
+          <button
+            onClick={handleShare}
+            aria-label="Share listing to WhatsApp or social media"
+            title="Share listing"
+            className={`rounded-full bg-white/90 backdrop-blur-xs text-slate-600 hover:text-emerald-600 hover:scale-105 shadow-2xs transition-all cursor-pointer ${
+              compact ? 'p-1' : 'p-1.5'
+            }`}
+          >
+            <Share2 className={`${compact ? 'w-3 h-3' : 'w-3.5 h-3.5'}`} />
+          </button>
+
+          <button
+            onClick={handleToggleFav}
+            aria-label="Save to favorites"
+            title="Save to favorites"
+            className={`rounded-full bg-white/90 backdrop-blur-xs text-slate-600 hover:text-rose-500 hover:scale-105 shadow-2xs transition-all cursor-pointer ${
+              compact ? 'p-1' : 'p-1.5'
+            }`}
+          >
+            <Heart className={`${compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} ${favorite ? 'fill-rose-500 text-rose-500' : ''}`} />
+          </button>
+        </div>
 
         {/* Very Small, Compact Featured Badge */}
         {listing.packageId === 'featured' && (

@@ -497,10 +497,26 @@ export const MyDashboard: React.FC = () => {
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-4">
+            <div className="space-y-4">
+              <div className="bg-amber-50/90 border border-amber-200/90 rounded-xl p-3 text-xs text-amber-950 flex items-start gap-2.5">
+                <Clock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <div className="leading-relaxed">
+                  <span className="font-bold">Automated Database Cleanup Rule: </span>
+                  Ads remain active for 30 days. When an ad expires, the poster has a <strong>3-day renewal grace period</strong> to reactivate it for UGX 2,000. Exactly 3 days after expiration, the system <strong>automatically and permanently deletes</strong> the ad and its uploaded photos from the real database.
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4">
               {listings.map((ad) => {
                 const daysRemaining = getDaysRemaining(ad);
                 const isExpired = ad.status === 'expired' || daysRemaining <= 0;
+                const nowMs = Date.now();
+                const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : 0;
+                const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+                const autoDeleteAtMs = expMs ? expMs + threeDaysMs : 0;
+                const msUntilDelete = autoDeleteAtMs - nowMs;
+                const hoursUntilDelete = Math.max(0, Math.ceil(msUntilDelete / (1000 * 60 * 60)));
+                const daysUntilDelete = Math.max(0, Math.ceil(msUntilDelete / (1000 * 60 * 60 * 24)));
 
                 return (
                   <div
@@ -565,7 +581,7 @@ export const MyDashboard: React.FC = () => {
                             </span>
                           )}
 
-                          {/* 30-Day Expiry Indicator */}
+                          {/* 30-Day Expiry Indicator & 3-Day Auto-Delete Countdown */}
                           <span className={`text-[11px] font-semibold flex items-center gap-1 ${
                             isExpired
                               ? 'text-rose-600 font-bold'
@@ -575,7 +591,7 @@ export const MyDashboard: React.FC = () => {
                           }`}>
                             <Clock className="w-3 h-3" />
                             {isExpired
-                              ? 'Expired after 30 days'
+                              ? `Expired • Auto-deletes in ${hoursUntilDelete <= 24 ? `${hoursUntilDelete}h` : `${daysUntilDelete} days`}`
                               : `${daysRemaining} days visibility left`}
                           </span>
 
@@ -677,6 +693,7 @@ export const MyDashboard: React.FC = () => {
                   </div>
                 );
               })}
+              </div>
             </div>
           )}
         </div>

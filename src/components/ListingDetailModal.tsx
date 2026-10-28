@@ -15,9 +15,29 @@ import {
   Eye,
   Send,
   ShieldAlert,
-  ArrowRight
+  ArrowRight,
+  Copy,
+  Check
 } from 'lucide-react';
 import { ListingCard } from './ListingCard';
+
+const WhatsAppIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <svg className={className} viewBox="0 0 24 24" fill="currentColor">
+    <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91C2.13 13.66 2.59 15.36 3.45 16.86L2.05 22L7.3 20.62C8.75 21.41 10.38 21.83 12.04 21.83C17.5 21.83 21.95 17.38 21.95 11.92C21.95 9.27 20.92 6.78 19.05 4.91C17.18 3.03 14.69 2 12.04 2ZM12.05 3.67C14.25 3.67 16.31 4.53 17.87 6.09C19.42 7.65 20.28 9.72 20.28 11.92C20.28 16.46 16.58 20.16 12.04 20.16C10.56 20.16 9.13 19.76 7.89 19.03L7.59 18.85L4.47 19.67L5.3 16.63L5.1 16.31C4.31 15.05 3.8 13.51 3.8 11.91C3.81 7.37 7.5 3.67 12.05 3.67ZM9.11 7.51C8.94 7.51 8.67 7.57 8.44 7.82C8.21 8.07 7.56 8.68 7.56 9.93C7.56 11.18 8.47 12.39 8.6 12.56C8.73 12.73 10.4 15.3 12.96 16.41C13.57 16.67 14.04 16.83 14.42 16.95C15.03 17.14 15.58 17.11 16.02 17.05C16.51 16.98 17.53 16.43 17.74 15.84C17.95 15.25 17.95 14.75 17.89 14.64C17.83 14.53 17.66 14.47 17.41 14.34C17.16 14.22 15.93 13.61 15.7 13.53C15.47 13.45 15.31 13.41 15.14 13.66C14.97 13.91 14.49 14.47 14.35 14.64C14.2 14.81 14.06 14.83 13.81 14.7C13.56 14.58 12.52 14.24 11.28 13.14C10.32 12.28 9.68 11.22 9.49 10.89C9.3 10.56 9.47 10.38 9.6 10.25C9.71 10.14 9.85 9.96 9.98 9.81C10.11 9.66 10.15 9.56 10.23 9.39C10.31 9.22 10.27 9.07 10.21 8.95C10.15 8.83 9.68 7.68 9.49 7.2C9.3 6.74 9.11 6.8 8.96 6.8C8.82 6.8 8.65 6.79 8.48 6.79L9.11 7.51Z"/>
+  </svg>
+);
+
+const FacebookIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <svg className={className} viewBox="0 0 24 24" fill="currentColor">
+    <path d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073C0 18.1 4.388 23.094 10.125 24V15.563H7.078V12.073H10.125V9.413C10.125 6.388 11.917 4.717 14.658 4.717C15.97 4.717 17.344 4.953 17.344 4.953V7.931H15.83C14.339 7.931 13.875 8.862 13.875 9.819V12.073H17.203L16.671 15.563H13.875V24C19.612 23.094 24 18.1 24 12.073Z"/>
+  </svg>
+);
+
+const TwitterXIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <svg className={className} viewBox="0 0 24 24" fill="currentColor">
+    <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
+  </svg>
+);
 
 export const ListingDetailModal: React.FC = () => {
   const {
@@ -38,6 +58,7 @@ export const ListingDetailModal: React.FC = () => {
   const [isSendingMessage, setIsSendingMessage] = useState(false);
   const [isPhoneRevealed, setIsPhoneRevealed] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
 
   useEffect(() => {
     if (!selectedListingId) {
@@ -65,6 +86,15 @@ export const ListingDetailModal: React.FC = () => {
 
   const favorite = listing ? isFavorite(listing.id) : false;
 
+  const getShareDetails = () => {
+    if (!listing) return { url: '', text: '', title: '' };
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://kumpimarket.ug';
+    const url = `${origin}/?ad=${listing.id}`;
+    const title = `${listing.title} - UGX ${listing.price.toLocaleString()}`;
+    const text = `Check out this listing on Kumpi Market Uganda:\n*${listing.title}*\nPrice: UGX ${listing.price.toLocaleString()} (${listing.priceType || 'negotiable'})\nLocation: ${listing.district}${listing.town ? `, ${listing.town}` : ''}\n\n👉 View details:\n${url}`;
+    return { url, text, title };
+  };
+
   const handleCall = () => {
     if (!listing) return;
     setIsPhoneRevealed(true);
@@ -80,11 +110,63 @@ export const ListingDetailModal: React.FC = () => {
     window.open(`https://wa.me/${cleanPhone}?text=${text}`, '_blank', 'noopener,noreferrer');
   };
 
-  const handleShare = () => {
+  const handleShareWhatsApp = () => {
     if (!listing) return;
-    navigator.clipboard.writeText(window.location.href);
     api.trackContact(listing.id, 'share').catch(() => {});
-    addToast('Listing link copied to clipboard!', 'success');
+    const { text } = getShareDetails();
+    const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
+    addToast('Opening WhatsApp to share ad...', 'info');
+  };
+
+  const handleShareFacebook = () => {
+    if (!listing) return;
+    api.trackContact(listing.id, 'share').catch(() => {});
+    const { url, title } = getShareDetails();
+    const fbUrl = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}&quote=${encodeURIComponent(title)}`;
+    window.open(fbUrl, '_blank', 'noopener,noreferrer,width=620,height=520');
+    addToast('Opening Facebook to share ad...', 'info');
+  };
+
+  const handleShareTwitter = () => {
+    if (!listing) return;
+    api.trackContact(listing.id, 'share').catch(() => {});
+    const { url, title } = getShareDetails();
+    const twUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(title)}&url=${encodeURIComponent(url)}`;
+    window.open(twUrl, '_blank', 'noopener,noreferrer,width=620,height=520');
+  };
+
+  const handleCopyLink = () => {
+    if (!listing) return;
+    const { url } = getShareDetails();
+    navigator.clipboard.writeText(url);
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 2500);
+    api.trackContact(listing.id, 'share').catch(() => {});
+    addToast('Ad link copied to clipboard!', 'success');
+  };
+
+  const handleNativeShare = async () => {
+    if (!listing) return;
+    const { url, text, title } = getShareDetails();
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share({
+          title,
+          text,
+          url
+        });
+        api.trackContact(listing.id, 'share').catch(() => {});
+        addToast('Shared successfully!', 'success');
+        return;
+      } catch (err: any) {
+        if (err.name !== 'AbortError') {
+          handleCopyLink();
+        }
+        return;
+      }
+    }
+    handleCopyLink();
   };
 
   const handleSendInquiry = async (e: React.FormEvent) => {
@@ -120,23 +202,46 @@ export const ListingDetailModal: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2">
+            {/* Quick Social Share in Top Bar */}
             <button
-              onClick={handleShare}
-              className="p-2 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors"
-              title="Share listing"
+              onClick={handleShareWhatsApp}
+              className="px-2.5 py-1.5 text-xs font-bold text-white bg-[#25D366] hover:bg-[#20ba59] rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
+              title="Share ad to WhatsApp"
             >
-              <Share2 className="w-4 h-4" />
+              <WhatsAppIcon className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">WhatsApp</span>
             </button>
+
+            <button
+              onClick={handleShareFacebook}
+              className="px-2.5 py-1.5 text-xs font-bold text-white bg-[#1877F2] hover:bg-[#166fe5] rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
+              title="Share ad to Facebook"
+            >
+              <FacebookIcon className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Facebook</span>
+            </button>
+
+            <button
+              onClick={handleCopyLink}
+              className={`p-2 rounded-lg transition-colors cursor-pointer ${
+                copiedLink ? 'bg-emerald-100 text-emerald-700' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'
+              }`}
+              title="Copy direct link"
+            >
+              {copiedLink ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+            </button>
+
             <button
               onClick={() => listing && toggleFavorite(listing.id)}
-              className="p-2 text-slate-500 hover:text-rose-600 hover:bg-slate-100 rounded-lg transition-colors"
+              className="p-2 text-slate-500 hover:text-rose-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
               title="Save to favorites"
             >
               <Heart className={`w-4 h-4 ${favorite ? 'fill-rose-500 text-rose-500' : ''}`} />
             </button>
+
             <button
               onClick={() => setSelectedListingId(null)}
-              className="p-2 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors"
+              className="p-2 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
               title="Close modal"
             >
               <X className="w-5 h-5" />
@@ -268,12 +373,94 @@ export const ListingDetailModal: React.FC = () => {
                       {listing.sellerWhatsapp && (
                         <button
                           onClick={handleWhatsApp}
-                          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg font-bold text-xs text-white bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-sm"
+                          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg font-bold text-xs text-white bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-sm cursor-pointer"
                         >
                           <MessageCircle className="w-4 h-4" />
                           <span>Chat on WhatsApp</span>
                         </button>
                       )}
+                    </div>
+
+                    {/* Social Media Share Section */}
+                    <div className="pt-3 mt-3 border-t border-slate-200 space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                          <Share2 className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>Share this Advertisement:</span>
+                        </span>
+                        <span className="text-[10px] text-slate-500 font-medium">Post to your audience</span>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        {/* WhatsApp Share Button */}
+                        <button
+                          type="button"
+                          onClick={handleShareWhatsApp}
+                          className="flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-bold text-white bg-[#25D366] hover:bg-[#20ba59] transition-all shadow-xs cursor-pointer active:scale-95"
+                          title="Share to WhatsApp chat, group, or status"
+                        >
+                          <WhatsAppIcon className="w-4 h-4" />
+                          <span>Post to WhatsApp</span>
+                        </button>
+
+                        {/* Facebook Share Button */}
+                        <button
+                          type="button"
+                          onClick={handleShareFacebook}
+                          className="flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-bold text-white bg-[#1877F2] hover:bg-[#166fe5] transition-all shadow-xs cursor-pointer active:scale-95"
+                          title="Post to Facebook profile, page, or group"
+                        >
+                          <FacebookIcon className="w-4 h-4" />
+                          <span>Post to Facebook</span>
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 pt-0.5">
+                        {/* Twitter / X */}
+                        <button
+                          type="button"
+                          onClick={handleShareTwitter}
+                          className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white transition-colors cursor-pointer"
+                          title="Post on X (Twitter)"
+                        >
+                          <TwitterXIcon className="w-3.5 h-3.5" />
+                        </button>
+
+                        {/* Copy Link Button */}
+                        <button
+                          type="button"
+                          onClick={handleCopyLink}
+                          className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all border cursor-pointer ${
+                            copiedLink
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                              : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          {copiedLink ? (
+                            <>
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              <span className="font-bold">Link Copied!</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3.5 h-3.5 text-slate-500" />
+                              <span>Copy Ad Link</span>
+                            </>
+                          )}
+                        </button>
+
+                        {/* Native Device Share Sheet */}
+                        {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
+                          <button
+                            type="button"
+                            onClick={handleNativeShare}
+                            className="p-2 rounded-lg bg-slate-200/80 hover:bg-slate-300 text-slate-700 transition-colors cursor-pointer"
+                            title="More share options (Instagram, Telegram, SMS)"
+                          >
+                            <Share2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>

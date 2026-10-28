@@ -445,6 +445,16 @@ async function startServer() {
     res.json({ success: true, message: 'Advertisement deleted' });
   });
 
+  // Auto-purge ads that are 3 days past their expiration date from the backend database
+  app.post('/api/listings/purge-expired', (_req: Request, res: Response) => {
+    const purgedCount = db.purgeExpiredListings();
+    res.json({
+      success: true,
+      purgedCount,
+      message: `Auto-purged ${purgedCount} expired listing(s) older than 3 days from database.`
+    });
+  });
+
   app.post('/api/listings/:id/action', (req: Request, res: Response) => {
     const actor = getActor(req);
     const { id } = req.params;
@@ -868,8 +878,18 @@ async function startServer() {
     });
   }
 
+  // Background job: automatically purge expired ads past 3-day grace period every 30 minutes
+  setInterval(() => {
+    try {
+      db.purgeExpiredListings();
+    } catch (e) {
+      console.error('Scheduled purge error:', e);
+    }
+  }, 30 * 60 * 1000);
+
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`FindIt Market Server running on port ${PORT}`);
+    db.purgeExpiredListings();
   });
 }
 

@@ -954,6 +954,7 @@ class Database {
 
   constructor() {
     this.data = this.loadData();
+    this.purgeExpiredListings();
   }
 
   private loadData(): DatabaseSchema {
@@ -1155,6 +1156,7 @@ class Database {
     verifiedOnly?: boolean;
     sort?: 'relevance' | 'newest' | 'price_asc' | 'price_desc' | 'views';
   }): Advertisement[] {
+    this.purgeExpiredListings();
     let results = [...this.data.listings];
     const now = new Date();
     const isDashboardOwnerQuery = Boolean(filters?.sellerId || filters?.phone);
@@ -1378,6 +1380,47 @@ class Database {
     });
     this.persist();
     return true;
+  }
+
+  /**
+   * Automatically and permanently purges listings from the database if they have been
+   * expired for 3 or more days (3-day post-expiration auto-deletion rule).
+   */
+  purgeExpiredListings(): number {
+    const now = Date.now();
+    const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+    const initialCount = this.data.listings.length;
+    const purged: Advertisement[] = [];
+
+    this.data.listings = this.data.listings.filter(ad => {
+      if (!ad.expiresAt) return true;
+      const expMs = new Date(ad.expiresAt).getTime();
+      if (isNaN(expMs)) return true;
+      // Auto-delete if 3 full days have elapsed since expiration date
+      if (now >= expMs + threeDaysMs) {
+        purged.push(ad);
+        return false;
+      }
+      return true;
+    });
+
+    if (purged.length > 0) {
+      purged.forEach(ad => {
+        this.addAuditLog({
+          actorId: 'system_auto_purge',
+          actorName: 'System Auto Purge',
+          actorRole: 'admin',
+          action: 'DELETE_EXPIRED_LISTING',
+          targetType: 'listing',
+          targetId: ad.id,
+          details: `Auto-deleted listing "${ad.title}" (ID: ${ad.id}) permanently from database: 3 days elapsed since expiration (${ad.expiresAt})`
+        });
+      });
+      this.persist();
+      console.log(`[Auto-Purge] Deleted ${purged.length} expired listing(s) past 3 days grace period from database.`);
+    }
+
+    return initialCount - this.data.listings.length;
   }
 
   // --- Payments ---

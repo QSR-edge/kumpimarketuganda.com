@@ -15,6 +15,7 @@ import {
   saveListingToFirestore,
   getListingsFromFirestore,
   deleteListingFromFirestore,
+  purgeExpiredListingsFromFirestore,
   saveUserProfile
 } from './firebase';
 
@@ -227,14 +228,34 @@ export const api = {
       apiItems.forEach(item => map.set(item.id, item));
     }
 
-    let all = Array.from(map.values()).map(item => ({
-      ...item,
-      images: Array.isArray(item.images) && item.images.length > 0
-        ? item.images.map(normalizeImageUrl)
-        : [normalizeImageUrl(undefined)]
-    }));
+    // Auto-delete ads that have exceeded 3 days past their expiration date from the real database
+    const now = Date.now();
+    const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+    const expiredToPurge: string[] = [];
 
-    // Cache updated list in localStorage
+    // Trigger background sweep in Firestore
+    purgeExpiredListingsFromFirestore().catch(() => {});
+
+    let all: Advertisement[] = [];
+    Array.from(map.values()).forEach(item => {
+      if (item.expiresAt) {
+        const expMs = new Date(item.expiresAt).getTime();
+        if (!isNaN(expMs) && now >= expMs + threeDaysMs) {
+          // 3 days past expiration: permanently delete from real database and exclude from UI
+          expiredToPurge.push(item.id);
+          deleteListingFromFirestore(item.id).catch(() => {});
+          return;
+        }
+      }
+      all.push({
+        ...item,
+        images: Array.isArray(item.images) && item.images.length > 0
+          ? item.images.map(normalizeImageUrl)
+          : [normalizeImageUrl(undefined)]
+      });
+    });
+
+    // Update local cache without the auto-deleted records
     try {
       localStorage.setItem('findit_cached_listings', JSON.stringify(all));
     } catch {}
