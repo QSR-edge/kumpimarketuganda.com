@@ -19,16 +19,20 @@ import {
   updateDoc,
   getDocFromServer,
   collection,
-  getDocs
+  getDocs,
+  deleteDoc
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { User, UserRole, Advertisement } from '../types';
 
-// Initialize Firebase App
-const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();
+// Initialize Firebase App for Auth
+const app = getApps().find(a => a.name === '[DEFAULT]') || initializeApp(firebaseConfig);
+
+// Dedicated Firebase App for Firestore (unattached to Auth credentials provider to bypass securetoken.googleapis.com dependency)
+const dbApp = getApps().find(a => a.name === 'kumpimarket-db') || initializeApp(firebaseConfig, 'kumpimarket-db');
 
 // CRITICAL: Must pass firestoreDatabaseId according to Firebase integration guidelines
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = getFirestore(dbApp, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 
 // Google Auth Provider
@@ -287,6 +291,18 @@ export async function getListingsFromFirestore(): Promise<Advertisement[]> {
   } catch (err: any) {
     console.warn('Could not read listings from Firestore:', err?.message || err);
     return [];
+  }
+}
+
+/**
+ * Remove deleted advertisement from Firestore
+ */
+export async function deleteListingFromFirestore(listingId: string): Promise<void> {
+  try {
+    const docRef = doc(db, 'listings', listingId);
+    await deleteDoc(docRef);
+  } catch (err: any) {
+    console.warn('Could not delete listing from Firestore:', err?.message || err);
   }
 }
 

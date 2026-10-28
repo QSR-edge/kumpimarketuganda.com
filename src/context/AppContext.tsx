@@ -649,37 +649,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     refreshCategories();
 
     // Sync with Firebase Auth state
-    const unsubscribe = onFirebaseAuthChanged(auth, async (fbUser) => {
-      if (fbUser) {
-        const stored = localStorage.getItem('findit_auth_user');
-        if (!currentUser || currentUser.id !== fbUser.uid) {
-          if (stored) {
-            try {
-              const parsed = JSON.parse(stored);
-              if (parsed.id === fbUser.uid) {
-                if (fbUser.email?.toLowerCase() === 'saviorquest3@gmail.com') {
-                  parsed.role = 'admin';
+    const unsubscribe = onFirebaseAuthChanged(
+      auth,
+      async (fbUser) => {
+        if (fbUser) {
+          const stored = localStorage.getItem('findit_auth_user');
+          if (!currentUser || currentUser.id !== fbUser.uid) {
+            if (stored) {
+              try {
+                const parsed = JSON.parse(stored);
+                if (parsed.id === fbUser.uid) {
+                  if (fbUser.email?.toLowerCase() === 'saviorquest3@gmail.com') {
+                    parsed.role = 'admin';
+                  }
+                  setCurrentUser(parsed);
+                  return;
                 }
-                setCurrentUser(parsed);
-                return;
-              }
-            } catch {}
-          }
-          try {
-            const profile = await getUserProfile(fbUser.uid);
-            if (profile) {
-              if (fbUser.email?.toLowerCase() === 'saviorquest3@gmail.com' || profile.email?.toLowerCase() === 'saviorquest3@gmail.com') {
-                profile.role = 'admin';
-              }
-              setCurrentUser(profile);
-              localStorage.setItem('findit_auth_user', JSON.stringify(profile));
+              } catch {}
             }
-          } catch (e) {
-            console.warn('Could not sync user profile from Firestore in onAuthStateChanged:', e);
+            try {
+              const profile = await getUserProfile(fbUser.uid);
+              if (profile) {
+                if (fbUser.email?.toLowerCase() === 'saviorquest3@gmail.com' || profile.email?.toLowerCase() === 'saviorquest3@gmail.com') {
+                  profile.role = 'admin';
+                }
+                setCurrentUser(profile);
+                localStorage.setItem('findit_auth_user', JSON.stringify(profile));
+              }
+            } catch (e) {
+              console.warn('Could not sync user profile from Firestore in onAuthStateChanged:', e);
+            }
           }
         }
+      },
+      (err) => {
+        console.warn('Firebase Auth token service notice:', err?.message || err);
       }
-    });
+    );
 
     return () => unsubscribe();
   }, []);
