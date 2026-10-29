@@ -134,6 +134,44 @@ export const MyDashboard: React.FC = () => {
     loadDashboardData();
   }, [currentUser, effectivePhone, refreshDataCounter]);
 
+  // Auto-detect PIN entry during ad renewal
+  useEffect(() => {
+    if (!renewingAd) return;
+
+    let isMounted = true;
+    const interval = setInterval(async () => {
+      try {
+        const res = await api.verifyJjumaPayment(renewingAd.id, currentUser || undefined);
+        if (res.verified || res.status === 'successful') {
+          if (!isMounted) return;
+          clearInterval(interval);
+          setRenewingAd(null);
+          loadDashboardData();
+          triggerDataRefresh();
+          addToast('Renewal PIN confirmed! Ad is active for another 30 days.', 'success');
+          return;
+        }
+
+        const updated = await api.getListing(renewingAd.id);
+        if (updated && updated.status === 'active' && updated.expiresAt && new Date(updated.expiresAt).getTime() > Date.now()) {
+          if (!isMounted) return;
+          clearInterval(interval);
+          setRenewingAd(null);
+          loadDashboardData();
+          triggerDataRefresh();
+          addToast('Renewal detected! Ad is active for 30 more days.', 'success');
+        }
+      } catch {
+        // silent polling
+      }
+    }, 2000);
+
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
+  }, [renewingAd, currentUser]);
+
   // Aggregate metrics
   const totalViews = listings.reduce((sum, l) => sum + (l.viewsCount || 0), 0);
   const totalPhoneClicks = listings.reduce((sum, l) => sum + (l.phoneClicksCount || 0), 0);

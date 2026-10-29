@@ -865,14 +865,39 @@ async function startServer() {
     const txn = payments.find(p => 
       p.id === identifier || 
       p.reference === identifier || 
+      p.listingId === identifier ||
       (p.notes && p.notes.includes(identifier))
     );
+
+    const listingIdToCheck = txn ? txn.listingId : identifier;
+    const currentListing = db.getListing(listingIdToCheck);
+
+    // If listing is already active, return success immediately
+    if (currentListing && currentListing.status === 'active' && currentListing.feePaidUgx >= 2000) {
+      res.json({
+        success: true,
+        verified: true,
+        status: 'successful',
+        transaction: txn,
+        listing: currentListing,
+        message: 'Payment verified and confirmed! Ad is active.'
+      });
+      return;
+    }
 
     let verifiedOnUpstream = false;
     let upstreamDetails: any = null;
 
+    let checkUpstreamId = identifier;
+    if (txn && txn.notes) {
+      const matchTxn = txn.notes.match(/Jjuma Txn:\s*([^\s|]+)/);
+      if (matchTxn && matchTxn[1]) {
+        checkUpstreamId = matchTxn[1];
+      }
+    }
+
     try {
-      const upstreamRes = await fetch(`${JJUMA_CONFIG.apiBase}/api/v1/payments/verify/${encodeURIComponent(identifier)}`, {
+      const upstreamRes = await fetch(`${JJUMA_CONFIG.apiBase}/api/v1/payments/verify/${encodeURIComponent(checkUpstreamId)}`, {
         method: 'GET',
         headers: {
           'Accept': 'application/json',
@@ -895,22 +920,35 @@ async function startServer() {
       if (txn) {
         db.confirmPayment(txn.id, actor);
       }
+      if (listingIdToCheck) {
+        const isRenewal = txn?.packageId === 'renew';
+        const fee = isRenewal ? JJUMA_CONFIG.renewalFeeUgx : JJUMA_CONFIG.postingFeeUgx;
+        db.updateListing(listingIdToCheck, {
+          status: 'active',
+          expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+          feePaidUgx: fee
+        });
+      }
+      const updatedListing = db.getListing(listingIdToCheck);
       res.json({
         success: true,
         verified: true,
         status: 'successful',
         transaction: txn,
+        listing: updatedListing,
         message: 'Payment verified and confirmed by Jjuma Pay! Ad is live for 30 days.'
       });
       return;
     }
 
     if (txn && txn.status === 'successful') {
+      const updatedListing = db.getListing(txn.listingId);
       res.json({
         success: true,
         verified: true,
         status: 'successful',
         transaction: txn,
+        listing: updatedListing,
         message: 'Transaction already confirmed and active.'
       });
       return;
@@ -921,7 +959,7 @@ async function startServer() {
       verified: false,
       status: 'pending',
       transaction: txn,
-      message: 'Payment verification pending. If you just entered your PIN, please wait a few seconds and check again.'
+      message: 'Payment verification pending. If you just entered your PIN, please wait a moment while the network confirms.'
     });
   });
 

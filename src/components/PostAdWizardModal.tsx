@@ -128,32 +128,93 @@ export const PostAdWizardModal: React.FC = () => {
   const VISIBILITY_DAYS = 30;
   const RENEWAL_FEE_UGX = 2000;
 
-  // Auto-polling for payment confirmation while in-app browser is open
+  // Auto-polling for payment confirmation: once PIN is entered, auto-detects and redirects to My Dashboard
   useEffect(() => {
     if (step !== 'jjuma_checkout' || !createdListing) return;
 
     let isMounted = true;
     const interval = setInterval(async () => {
       try {
+        const checkId = jjumaSession?.transactionId || jjumaSession?.reference || createdListing.id;
+        const res = await api.verifyJjumaPayment(checkId, currentUser || undefined);
+
+        if (res.verified || res.status === 'successful') {
+          if (!isMounted) return;
+          clearInterval(interval);
+
+          const updatedAd: Advertisement = {
+            ...createdListing,
+            status: 'active',
+            expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+            feePaidUgx: PUBLISHING_FEE_UGX
+          };
+          saveListingToFirestore(updatedAd).catch(() => {});
+
+          try {
+            const stored = localStorage.getItem('findit_cached_listings');
+            const existing = stored ? JSON.parse(stored) : [];
+            const idx = existing.findIndex((l: Advertisement) => l.id === updatedAd.id);
+            if (idx !== -1) existing[idx] = updatedAd;
+            else existing.unshift(updatedAd);
+            localStorage.setItem('findit_cached_listings', JSON.stringify(existing));
+          } catch {}
+
+          const phoneToSave = paymentPhone.trim() || createdListing.sellerPhone || '';
+          if (phoneToSave) {
+            try {
+              localStorage.setItem('findit_dashboard_phone', phoneToSave);
+            } catch {}
+          }
+
+          triggerDataRefresh();
+          setIsPostingAd(false);
+          setCurrentView('my_dashboard');
+          addToast('PIN confirmed! Payment auto-detected and advertisement is now live for 30 days.', 'success');
+          return;
+        }
+
         const updated = await api.getListing(createdListing.id);
         if (updated && (updated.status === 'active' || (updated.feePaidUgx && updated.feePaidUgx >= PUBLISHING_FEE_UGX))) {
           if (!isMounted) return;
           clearInterval(interval);
-          setCreatedListing(updated);
+
+          const phoneToSave = paymentPhone.trim() || createdListing.sellerPhone || '';
+          if (phoneToSave) {
+            try {
+              localStorage.setItem('findit_dashboard_phone', phoneToSave);
+            } catch {}
+          }
+
           triggerDataRefresh();
-          setStep('success');
-          addToast('Payment received! Your advertisement is now live for 30 days.', 'success');
+          setIsPostingAd(false);
+          setCurrentView('my_dashboard');
+          addToast('Payment detected! Redirecting back to My Dashboard...', 'success');
         }
       } catch {
-        // silent background check
+        // silent check during active polling
       }
-    }, 4000);
+    }, 2000);
+
+    // Also listen to window postMessage from payment checkout
+    const handleMessage = (e: MessageEvent) => {
+      if (
+        e.data &&
+        (e.data.status === 'success' ||
+          e.data.status === 'completed' ||
+          e.data.event === 'payment.success' ||
+          e.data.type === 'jjuma_payment_success')
+      ) {
+        handleVerifyJjuma();
+      }
+    };
+    window.addEventListener('message', handleMessage);
 
     return () => {
       isMounted = false;
       clearInterval(interval);
+      window.removeEventListener('message', handleMessage);
     };
-  }, [step, createdListing]);
+  }, [step, createdListing, jjumaSession, paymentPhone, currentUser]);
 
   // All hooks must execute before any conditional early exit
   if (!isPostingAd) return null;
@@ -437,9 +498,18 @@ export const PostAdWizardModal: React.FC = () => {
           else existing.unshift(updatedAd);
           localStorage.setItem('findit_cached_listings', JSON.stringify(existing));
         } catch {}
+
+        const phoneToSave = paymentPhone.trim() || createdListing.sellerPhone || '';
+        if (phoneToSave) {
+          try {
+            localStorage.setItem('findit_dashboard_phone', phoneToSave);
+          } catch {}
+        }
         triggerDataRefresh();
-        setStep('success');
-        addToast('Payment verified via Jjuma Pay! Your ad is now active for 30 days.', 'success');
+        setIsPostingAd(false);
+        setCurrentView('my_dashboard');
+        addToast('Payment verified via Jjuma Pay! Redirected to My Dashboard.', 'success');
+        return;
       } else {
         addToast(res.message || 'Payment not yet confirmed. Please complete checkout on Jjuma Pay and click verify again.', 'info');
       }
@@ -475,9 +545,16 @@ export const PostAdWizardModal: React.FC = () => {
           else existing.unshift(res.listing);
           localStorage.setItem('findit_cached_listings', JSON.stringify(existing));
         } catch {}
+        const phoneToSave = paymentPhone.trim() || createdListing.sellerPhone || '';
+        if (phoneToSave) {
+          try {
+            localStorage.setItem('findit_dashboard_phone', phoneToSave);
+          } catch {}
+        }
         triggerDataRefresh();
-        setStep('success');
-        addToast('Jjuma Pay confirmed! Ad is live for 30 days.', 'success');
+        setIsPostingAd(false);
+        setCurrentView('my_dashboard');
+        addToast('Jjuma Pay confirmed! Redirected to My Dashboard.', 'success');
       }
     } catch (err: any) {
       addToast(err.message || 'Failed to confirm reference', 'error');
@@ -979,9 +1056,13 @@ export const PostAdWizardModal: React.FC = () => {
               <div className="flex items-center gap-2 truncate">
                 <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
                 <span className="font-semibold text-emerald-100 text-[11px] truncate">
-                  Publishing: <strong className="text-white">{createdListing.title}</strong> • Fee: <strong className="text-emerald-300">UGX {PUBLISHING_FEE_UGX.toLocaleString()}</strong> (30 Days Live)
+                  Publishing: <strong className="text-white">{createdListing.title}</strong> • Fee: <strong className="text-emerald-300">UGX {PUBLISHING_FEE_UGX.toLocaleString()}</strong>
                 </span>
               </div>
+              <span className="text-[10px] text-emerald-300 font-semibold flex items-center gap-1.5 shrink-0">
+                <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
+                <span>Auto-detects PIN & redirects to My Dashboard</span>
+              </span>
             </div>
 
             {/* Embedded In-System Browser Viewport */}
@@ -1017,7 +1098,7 @@ export const PostAdWizardModal: React.FC = () => {
                   className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm transition-all"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Done Paying? Activate Ad</span>
+                  <span>I've Entered PIN • Go to Dashboard</span>
                 </button>
               </div>
             </div>

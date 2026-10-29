@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
+import { api } from './lib/api';
 import { Header } from './components/Header';
 import { HomeView } from './components/HomeView';
 import { SearchResultsView } from './components/SearchResultsView';
@@ -17,7 +18,29 @@ import { ToastContainer } from './components/ToastContainer';
 import { Footer } from './components/Footer';
 
 const AppContent: React.FC = () => {
-  const { currentView } = useApp();
+  const { currentView, setCurrentView, setIsPostingAd, triggerDataRefresh, addToast } = useApp();
+
+  // Auto-detect redirect from Jjuma or payment gateway URL callbacks
+  useEffect(() => {
+    try {
+      const search = window.location.search;
+      if (!search) return;
+      const params = new URLSearchParams(search);
+      if (params.get('jjuma_verified') === 'true' || params.get('view') === 'dashboard' || params.get('status') === 'success') {
+        const listingId = params.get('listing_id');
+        if (listingId) {
+          api.verifyJjumaPayment(listingId).catch(() => {});
+        }
+        setIsPostingAd(false);
+        setCurrentView('my_dashboard');
+        triggerDataRefresh();
+        addToast('Payment detected! Redirected to My Dashboard.', 'success');
+        window.history.replaceState({}, document.title, window.location.pathname);
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-800">
