@@ -1019,7 +1019,7 @@ class Database {
     }
   }
 
-  private persist() {
+  public persist() {
     if (this.persistTimeout) return;
     this.persistTimeout = setTimeout(() => {
       this.persistTimeout = null;
@@ -1449,6 +1449,14 @@ class Database {
     this.data.payments.unshift(newTxn);
     this.persist();
     return newTxn;
+  }
+
+  updatePayment(id: string, patch: Partial<PaymentTransaction>): PaymentTransaction | undefined {
+    const idx = this.data.payments.findIndex(p => p.id === id);
+    if (idx === -1) return undefined;
+    this.data.payments[idx] = { ...this.data.payments[idx], ...patch };
+    this.persist();
+    return this.data.payments[idx];
   }
 
   confirmPayment(paymentId: string, actor?: User): PaymentTransaction | undefined {

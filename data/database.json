@@ -981,7 +981,7 @@
       },
       "status": "active",
       "packageId": "standard",
-      "feePaidUgx": 5000,
+      "feePaidUgx": 9000,
       "viewsCount": 440,
       "impressionsCount": 1890,
       "phoneClicksCount": 39,
@@ -990,7 +990,7 @@
       "favoritesCount": 32,
       "sharesCount": 12,
       "createdAt": "2026-10-20T12:00:00.000Z",
-      "expiresAt": "2026-11-03T12:00:00.000Z",
+      "expiresAt": "2026-11-28T08:47:44.537Z",
       "isPromoted": true
     },
     {
@@ -1235,6 +1235,45 @@
   ],
   "payments": [
     {
+      "reference": "JJPAY-POST-ee_002-1793264796258",
+      "listingId": "ad_agri_coffee_002",
+      "listingTitle": "Grade AA Dried Organic Arabica Coffee Beans - 50kg Bags in Stock",
+      "sellerId": "usr_guest",
+      "sellerName": "Joseph Mwesigwa",
+      "amountUgx": 5000,
+      "currency": "UGX",
+      "provider": "jjuma_pay",
+      "accountOrPhone": "+256 700 000 000",
+      "status": "pending",
+      "packageId": "standard",
+      "packageName": "Ad Posting (30 Days)",
+      "idempotencyKey": "idem_jjuma_ad_agri_coffee_002_1793264796258",
+      "notes": "Jjuma Txn: TXN-A868F7EBA2FC | Ref: REF-5CA241BA",
+      "id": "pay_1793264796258_ptxo",
+      "createdAt": "2026-10-29T09:06:36.258Z",
+      "receiptNumber": "RCP-2026-87462"
+    },
+    {
+      "reference": "JJUMA-MVTAV79R-4185",
+      "listingId": "ad_kampala_urgent_iphone",
+      "listingTitle": "iPhone 15 Pro Max 256GB Natural Titanium (Quick Sale Urgent Deal)",
+      "sellerId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
+      "sellerName": "Dennis Okello",
+      "amountUgx": 2000,
+      "currency": "UGX",
+      "provider": "mtn_momo",
+      "accountOrPhone": "+256 772 450 120",
+      "status": "successful",
+      "packageId": "renew",
+      "packageName": "Ad Re-subscription (30 Days)",
+      "idempotencyKey": "idem_momo_ad_kampala_urgent_iphone_1793263633551",
+      "notes": "MoMo Renewal Confirmed",
+      "id": "pay_1793263633558_b8o2",
+      "createdAt": "2026-10-29T08:47:13.558Z",
+      "receiptNumber": "RCP-2026-26252",
+      "completedAt": "2026-10-29T08:47:44.537Z"
+    },
+    {
       "reference": "MOMO-UG-6731096",
       "listingId": "ad_1792919869933_5cml",
       "listingTitle": "Brand New Yamaha Crux 110cc Boda",
@@ -1449,6 +1488,17 @@
     }
   ],
   "auditLogs": [
+    {
+      "actorId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
+      "actorName": "Savior Quest",
+      "actorRole": "admin",
+      "action": "PAYMENT_CONFIRMED",
+      "targetType": "payment",
+      "targetId": "pay_1793263633558_b8o2",
+      "details": "Confirmed payment of UGX 2,000 for listing iPhone 15 Pro Max 256GB Natural Titanium (Quick Sale Urgent Deal) via mtn_momo",
+      "id": "log_1793263664537_bqqc",
+      "timestamp": "2026-10-29T08:47:44.537Z"
+    },
     {
       "actorId": "usr_guest",
       "actorName": "Guest User",

@@ -336,6 +336,15 @@ export const api = {
     }
   },
 
+  getListing: async (id: string, user?: User | null): Promise<Advertisement | null> => {
+    try {
+      const details = await api.getListingDetails(id, user);
+      return details?.listing || null;
+    } catch {
+      return null;
+    }
+  },
+
   createListing: async (data: Partial<Advertisement> & { paymentProvider?: string; paymentPhone?: string }, user: User): Promise<Advertisement> => {
     let createdAd: Advertisement | null = null;
     try {
@@ -454,86 +463,62 @@ export const api = {
   verifyPayment: (transactionId: string, simulateSuccess: boolean, user?: User) =>
     fetchApi<{ success: boolean; transaction: PaymentTransaction; listing: Advertisement; message: string }>('/payments/verify', { method: 'POST', body: JSON.stringify({ transactionId, simulateSuccess }) }, user),
   renewListing: (payload: { listingId: string; provider: string; accountOrPhone: string }, user: User) =>
-    fetchApi<{ transaction: PaymentTransaction; instruction: string; amountUgx: number }>(`/listings/${payload.listingId}/renew`, { method: 'POST', body: JSON.stringify(payload) }, user),
+    fetchApi<{ transaction: PaymentTransaction; instruction: string; amountUgx: number; paymentUrl?: string }>(`/listings/${payload.listingId}/renew`, { method: 'POST', body: JSON.stringify(payload) }, user),
   getPayments: (params: Record<string, string> = {}, user: User) => {
     const qs = new URLSearchParams(params).toString();
     return fetchApi<PaymentTransaction[]>(`/payments${qs ? `?${qs}` : ''}`, {}, user);
   },
 
-  // Jjuma Pay (Posting: UGX 5,000 | Renewal: UGX 2,000)
-  getJjumaConfig: async () => {
-    try {
-      return await fetchApi<{
-        status: string;
-        postingUrl: string;
-        renewalUrl: string;
-        postingFeeUgx: number;
-        renewalFeeUgx: number;
-        publicKey: string;
-      }>('/payments/jjuma/config');
-    } catch {
-      return {
-        status: 'ok',
-        postingUrl: 'https://pay.jjuma.com/pay/kumpimarketuganda',
-        renewalUrl: 'https://pay.jjuma.com/pay/kumpimarketugandarenewal',
-        postingFeeUgx: 5000,
-        renewalFeeUgx: 2000,
-        publicKey: 'bp_live_pub_e19acfa881ab495e098cc2db9d3706c6'
-      };
-    }
-  },
+  // Jjuma Pay Dedicated Gateway Methods
+  getJjumaConfig: () =>
+    fetchApi<{ publicKey: string; postingUrl: string; renewalUrl: string; postingFeeUgx: number; renewalFeeUgx: number }>('/payments/jjuma/config'),
 
-  createJjumaPayment: async (payload: {
-    listingId?: string;
-    type: 'posting' | 'renewal';
-    customerName?: string;
-    customerEmail?: string;
-    customerPhone?: string;
-  }, user?: User) => {
-    try {
-      return await fetchApi<{
-        success: boolean;
-        paymentUrl: string;
-        transactionId: string;
-        reference: string;
-        jjumaTransactionId?: string;
-        hostedFallbackUrl: string;
-        isHostedFallback?: boolean;
-        amount: number;
-        type: string;
-      }>('/payments/jjuma/create', { method: 'POST', body: JSON.stringify(payload) }, user);
-    } catch (err) {
-      console.warn('Backend Jjuma create unavailable, using direct hosted checkout:', err);
-      const isRenewal = payload.type === 'renewal';
-      const fallbackUrl = isRenewal
-        ? 'https://pay.jjuma.com/pay/kumpimarketugandarenewal'
-        : 'https://pay.jjuma.com/pay/kumpimarketuganda';
-      return {
-        success: true,
-        paymentUrl: fallbackUrl,
-        transactionId: `pay_jjuma_${Date.now()}`,
-        reference: `JJUMA-${Date.now().toString(36).toUpperCase()}`,
-        hostedFallbackUrl: fallbackUrl,
-        isHostedFallback: true,
-        amount: isRenewal ? 2000 : 5000,
-        type: payload.type
-      };
-    }
-  },
+  createJjumaPayment: (
+    payload: {
+      listingId: string;
+      type?: 'posting' | 'renewal';
+      customerName?: string;
+      customerEmail?: string;
+      customerPhone?: string;
+    },
+    user?: User
+  ) =>
+    fetchApi<{
+      success: boolean;
+      transaction: PaymentTransaction;
+      paymentUrl: string;
+      transactionId: string;
+      reference: string;
+      fallbackUrl: string;
+      amountUgx: number;
+      isHostedFallback?: boolean;
+    }>('/payments/jjuma/create', { method: 'POST', body: JSON.stringify(payload) }, user),
 
-  verifyJjumaPayment: (id: string, user?: User) =>
-    fetchApi<{ success: boolean; status: string; transaction: PaymentTransaction; listing?: Advertisement; message: string }>(
-      `/payments/jjuma/verify/${encodeURIComponent(id)}`,
-      {},
-      user
-    ),
+  verifyJjumaPayment: (identifier: string, user?: User) =>
+    fetchApi<{
+      success: boolean;
+      verified: boolean;
+      status: string;
+      transaction?: PaymentTransaction;
+      message: string;
+    }>(`/payments/jjuma/verify/${encodeURIComponent(identifier)}`, {}, user),
 
-  confirmJjumaPayment: (payload: { transactionId?: string; listingId?: string; reference?: string; type?: 'posting' | 'renewal' }, user?: User) =>
-    fetchApi<{ success: boolean; transaction: PaymentTransaction; listing?: Advertisement; message: string }>(
-      '/payments/jjuma/confirm',
-      { method: 'POST', body: JSON.stringify(payload) },
-      user
-    ),
+  confirmJjumaManual: (
+    payload: {
+      listingId: string;
+      reference?: string;
+      transactionId?: string;
+      type?: 'posting' | 'renewal';
+    },
+    user?: User
+  ) =>
+    fetchApi<{
+      success: boolean;
+      verified: boolean;
+      transaction: PaymentTransaction;
+      listing: Advertisement;
+      message: string;
+    }>('/payments/jjuma/confirm-manual', { method: 'POST', body: JSON.stringify(payload) }, user),
 
   // Wanted Requests
   getWantedRequests: (params: Record<string, string> = {}) => {
