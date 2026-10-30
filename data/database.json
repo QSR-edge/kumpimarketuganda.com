@@ -1235,6 +1235,25 @@
   ],
   "payments": [
     {
+      "reference": "JJPAY-POST-886293-9600",
+      "listingId": "draft_1793351886293_vcf1",
+      "listingTitle": "Genuine iPhone 14 Pro",
+      "sellerId": "usr_guest",
+      "sellerName": "Savior Test",
+      "amountUgx": 5000,
+      "currency": "UGX",
+      "provider": "jjuma_pay",
+      "accountOrPhone": "+256772123456",
+      "status": "pending",
+      "packageId": "standard",
+      "packageName": "Ad Posting (30 Days)",
+      "idempotencyKey": "idem_jjuma_draft_1793351886293_vcf1_1793351886293",
+      "notes": "Jjuma Pay initialized. Direct link: https://pay.jjuma.com/pay/kumpimarketuganda",
+      "id": "pay_1793351886294_ayru",
+      "createdAt": "2026-10-30T09:18:06.294Z",
+      "receiptNumber": "RCP-2026-38796"
+    },
+    {
       "reference": "JJPAY-POST-ee_002-1793264796258",
       "listingId": "ad_agri_coffee_002",
       "listingTitle": "Grade AA Dried Organic Arabica Coffee Beans - 50kg Bags in Stock",

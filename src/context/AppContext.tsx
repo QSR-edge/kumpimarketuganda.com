@@ -171,7 +171,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const [availableUsers, setAvailableUsers] = useState<User[]>([]);
-  const [settings, setSettings] = useState<PlatformSettings | null>(INITIAL_SETTINGS);
+  const [settings, setSettings] = useState<PlatformSettings | null>(() => {
+    try {
+      const stored = localStorage.getItem('findit_settings');
+      return stored ? JSON.parse(stored) : INITIAL_SETTINGS;
+    } catch {
+      return INITIAL_SETTINGS;
+    }
+  });
   const [categories, setCategories] = useState<Category[]>(INITIAL_CATEGORIES);
   const [favorites, setFavorites] = useState<string[]>(() => {
     try {
@@ -649,7 +656,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const refreshSettings = async () => {
     try {
-      const s = await api.getSettings();
+      const s = await api.getSettings(true);
       setSettings(s);
     } catch (e) {
       console.error('Failed to load settings', e);
@@ -669,6 +676,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     refreshUsers();
     refreshSettings();
     refreshCategories();
+
+    // Listen to real-time settings updates across components
+    const handleSettingsUpdated = (e: any) => {
+      if (e.detail) {
+        setSettings(e.detail);
+      } else {
+        refreshSettings();
+      }
+    };
+    window.addEventListener('findit_settings_updated', handleSettingsUpdated);
 
     // Sync with Firebase Auth state
     const unsubscribe = onFirebaseAuthChanged(
@@ -709,7 +726,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     );
 
-    return () => unsubscribe();
+    return () => {
+      window.removeEventListener('findit_settings_updated', handleSettingsUpdated);
+      unsubscribe();
+    };
   }, []);
 
   return (

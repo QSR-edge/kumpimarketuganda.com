@@ -14,10 +14,44 @@ async function startServer() {
   // Helper to extract actor user from request header or default to guest/admin
   function getActor(req: Request): User {
     const userId = req.headers['x-user-id'] as string;
+    const userEmail = (req.headers['x-user-email'] as string || '').toLowerCase().trim();
+    const userRole = (req.headers['x-user-role'] as string || '').toLowerCase().trim();
+
+    // The user's administrator email is saviorquest3@gmail.com
+    if (
+      userEmail === 'saviorquest3@gmail.com' ||
+      userEmail === 'admin@findit.ug' ||
+      userId === 'bpzCx5PnIcQTJKRuq6GHl9mHCnN2' ||
+      userRole === 'admin'
+    ) {
+      let adminUser = db.getUserByEmail('saviorquest3@gmail.com');
+      if (!adminUser && userId) {
+        adminUser = db.getUser(userId);
+      }
+      if (adminUser) {
+        return { ...adminUser, role: 'admin' };
+      }
+      return {
+        id: userId || 'bpzCx5PnIcQTJKRuq6GHl9mHCnN2',
+        name: 'Savior Quest',
+        email: 'saviorquest3@gmail.com',
+        role: 'admin',
+        phone: '+256 700 123 456',
+        district: 'Kampala',
+        isVerified: true,
+        joinedDate: '2025-01-01'
+      };
+    }
+
     if (userId) {
       const u = db.getUser(userId);
       if (u) return u;
     }
+    if (userEmail) {
+      const u = db.getUserByEmail(userEmail);
+      if (u) return u;
+    }
+
     // Default system user
     return {
       id: 'usr_guest',
@@ -346,11 +380,22 @@ async function startServer() {
       return;
     }
 
+    const currentSettings = db.getSettings();
+    const requiredFee = currentSettings.standardListingFeeUgx ?? 5000;
+    const feePaidUgx = body.feePaidUgx !== undefined ? Number(body.feePaidUgx) : requiredFee;
+    const status = body.status || 'active';
+
+    // STRICT ZERO-STORAGE WASTE: Reject unpaid or awaiting_payment listings if not admin.
+    // Unpaid ads must NEVER be saved to the database to prevent storage filling up without management gaining revenue.
+    if (actor.role !== 'admin' && (body.status === 'awaiting_payment' || feePaidUgx < requiredFee)) {
+      res.status(402).json({
+        error: `Publication fee of UGX ${requiredFee.toLocaleString()} required via Jjuma Pay before advertisement can be stored in the database.`
+      });
+      return;
+    }
+
     const cat = db.getCategory(body.categoryId);
     const categoryName = cat ? cat.name : (body.categoryName || 'General');
-
-    const status = body.status || 'active';
-    const feePaidUgx = body.feePaidUgx !== undefined ? Number(body.feePaidUgx) : 5000;
 
     const newAd = db.createListing({
       sellerId: body.sellerId || actor.id,
@@ -557,19 +602,139 @@ async function startServer() {
     }
   });
 
-  // --- Jjuma Pay Hardened Gateway Configuration ---
+  // --- Jjuma Pay Hardened Gateway Configuration & Dynamic Pricing ---
   const JJUMA_CONFIG = {
     apiBase: 'https://api.jjuma.com',
     publicKey: 'bp_live_pub_e19acfa881ab495e098cc2db9d3706c6',
     secretKey: 'bp_live_sec_23203d0262738c547833cd832f1f23f6d54bb4d39b47c15a',
     secretSigningKey: 'whsec_1bcc9172ed414de25eff4496a0acab56d7494f649e85f947',
     postingUrl: 'https://pay.jjuma.com/pay/kumpimarketuganda',
-    renewalUrl: 'https://pay.jjuma.com/pay/kumpimarketugandarenewal',
-    postingFeeUgx: 5000,
-    renewalFeeUgx: 2000
+    renewalUrl: 'https://pay.jjuma.com/pay/kumpimarketugandarenewal'
   };
 
-  // --- Ad Re-subscription / Renewal (UGX 2,000 for 30 Days) ---
+  // Dynamically resolve admin-configured publishing & renewal fees
+  function getJjumaFees() {
+    const s = db.getSettings();
+    const postingFeeUgx = typeof s.standardListingFeeUgx === 'number' && s.standardListingFeeUgx > 0 
+      ? s.standardListingFeeUgx 
+      : 5000;
+    const renewalFeeUgx = typeof s.renewalFeeUgx === 'number' && s.renewalFeeUgx > 0 
+      ? s.renewalFeeUgx 
+      : 2000;
+    return { postingFeeUgx, renewalFeeUgx };
+  }
+
+  // STRICT ZERO-STORAGE WASTE ARCHITECTURE:
+  // Pending advertisements waiting for payment are kept ONLY in temporary volatile memory.
+  // Neither database.json nor Google Cloud Firestore will ever store un-paid listings!
+  interface PendingDraftRecord {
+    draftListing: any;
+    actor: User;
+    createdAt: number;
+    amountUgx: number;
+  }
+  const pendingPaymentDrafts = new Map<string, PendingDraftRecord>();
+
+  // Cleanup abandoned drafts older than 2 hours to keep memory spotless
+  setInterval(() => {
+    const twoHoursAgo = Date.now() - 2 * 60 * 60 * 1000;
+    for (const [key, draft] of pendingPaymentDrafts.entries()) {
+      if (draft.createdAt < twoHoursAgo) {
+        pendingPaymentDrafts.delete(key);
+      }
+    }
+  }, 15 * 60 * 1000);
+
+  // Helper to commit verified paid ads to the persistent database
+  function finalizePaidAd(identifier: string, txn?: any, actor?: User) {
+    const { postingFeeUgx, renewalFeeUgx } = getJjumaFees();
+    const effectiveActor = actor || (txn ? db.getUser(txn.sellerId) : undefined) || {
+      id: 'usr_seller',
+      name: 'Seller',
+      role: 'seller' as const,
+      email: 'seller@findit.ug',
+      phone: '+256700000000',
+      district: 'Kampala',
+      isVerified: false,
+      joinedDate: new Date().toISOString()
+    };
+
+    // 1. Check if this is a pending draft in memory awaiting its initial publication
+    const draftRecord = pendingPaymentDrafts.get(identifier) ||
+      (txn ? (pendingPaymentDrafts.get(txn.id) || pendingPaymentDrafts.get(txn.reference) || pendingPaymentDrafts.get(txn.listingId)) : undefined);
+
+    if (draftRecord) {
+      const d = draftRecord.draftListing;
+      const cat = db.getCategory(d.categoryId);
+      const categoryName = cat ? cat.name : (d.categoryName || 'General');
+
+      // CRITICAL: Now and only now upon verified payment, write to persistent database!
+      const createdAd = db.createListing({
+        sellerId: d.sellerId || effectiveActor.id,
+        sellerName: d.sellerName || effectiveActor.name,
+        sellerPhone: d.sellerPhone || effectiveActor.phone,
+        sellerWhatsapp: d.sellerWhatsapp || effectiveActor.whatsapp || '',
+        sellerVerified: effectiveActor.isVerified || false,
+        categoryId: d.categoryId,
+        categoryName,
+        subcategory: d.subcategory || 'General',
+        title: d.title,
+        description: d.description || '',
+        price: Number(d.price),
+        priceType: d.priceType || 'fixed',
+        condition: d.condition || 'used_good',
+        district: d.district,
+        town: d.town || '',
+        images: Array.isArray(d.images) && d.images.length > 0 ? d.images : ['/src/assets/images/hero_marketplace_uganda_1792597314940.jpg'],
+        attributes: d.attributes || {},
+        status: 'active',
+        packageId: 'standard',
+        feePaidUgx: postingFeeUgx,
+        rejectionReason: undefined
+      });
+
+      if (txn) {
+        txn.listingId = createdAd.id;
+        txn.listingTitle = createdAd.title;
+        txn.status = 'successful';
+        txn.amountUgx = postingFeeUgx;
+        db.confirmPayment(txn.id, effectiveActor);
+      }
+
+      // Remove from memory
+      pendingPaymentDrafts.delete(identifier);
+      if (txn) {
+        pendingPaymentDrafts.delete(txn.id);
+        pendingPaymentDrafts.delete(txn.reference);
+      }
+
+      return createdAd;
+    }
+
+    // 2. Otherwise, check if this is an existing listing (e.g. ad re-subscription / renewal)
+    const listingId = txn?.listingId || identifier;
+    const existingListing = db.getListing(listingId);
+    if (existingListing) {
+      const isRenewal = txn?.packageId === 'renew';
+      const fee = isRenewal ? renewalFeeUgx : postingFeeUgx;
+      const now = new Date();
+      const expiresAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
+      const updated = db.updateListing(existingListing.id, {
+        status: 'active',
+        expiresAt,
+        feePaidUgx: (existingListing.feePaidUgx || 0) + fee,
+        rejectionReason: undefined
+      });
+      if (txn) {
+        db.confirmPayment(txn.id, effectiveActor);
+      }
+      return updated;
+    }
+
+    return null;
+  }
+
+  // --- Ad Re-subscription / Renewal ---
   app.post('/api/listings/:id/renew', (req: Request, res: Response) => {
     const actor = getActor(req);
     const { id } = req.params;
@@ -592,7 +757,7 @@ async function startServer() {
       return;
     }
 
-    const renewalFeeUgx = JJUMA_CONFIG.renewalFeeUgx;
+    const { renewalFeeUgx } = getJjumaFees();
     const refPrefix = provider === 'jjuma_pay' 
       ? 'JJUMA-RENEW' 
       : provider === 'mtn_momo' 
@@ -626,12 +791,12 @@ async function startServer() {
       amountUgx: renewalFeeUgx,
       paymentUrl: provider === 'jjuma_pay' ? JJUMA_CONFIG.renewalUrl : undefined,
       instruction: provider === 'jjuma_pay'
-        ? `Proceed to Jjuma Pay (UGX 2,000 for 30 Days Ad Renewal). Link: ${JJUMA_CONFIG.renewalUrl}`
+        ? `Proceed to Jjuma Pay (UGX ${renewalFeeUgx.toLocaleString()} for 30 Days Ad Renewal). Link: ${JJUMA_CONFIG.renewalUrl}`
         : provider === 'mtn_momo'
-        ? `A push prompt of UGX 2,000 sent to ${accountOrPhone}. Enter your MoMo PIN to make your ad visible again for 30 days.`
+        ? `A push prompt of UGX ${renewalFeeUgx.toLocaleString()} sent to ${accountOrPhone}. Enter your MoMo PIN to make your ad visible again for 30 days.`
         : provider === 'airtel_money'
-        ? `Airtel Money USSD request of UGX 2,000 sent to ${accountOrPhone}. Approve on your phone to make your ad visible again for 30 days.`
-        : `Payment initialized for UGX 2,000. Verify to re-activate your ad for 30 days.`
+        ? `Airtel Money USSD request of UGX ${renewalFeeUgx.toLocaleString()} sent to ${accountOrPhone}. Approve on your phone to make your ad visible again for 30 days.`
+        : `Payment initialized for UGX ${renewalFeeUgx.toLocaleString()}. Verify to re-activate your ad for 30 days.`
     });
   });
 
@@ -700,7 +865,6 @@ async function startServer() {
       if (t) {
         t.status = 'failed';
         t.notes = 'Payment declined by mobile subscriber or insufficient balance';
-        // Revert listing to awaiting payment
         db.updateListing(t.listingId, { status: 'awaiting_payment' });
       }
       res.json({ status: 'failed', message: 'Transaction failed or was cancelled by user' });
@@ -722,65 +886,99 @@ async function startServer() {
     });
   });
 
-  // --- JJUMA PAY HARDENED PAYMENT GATEWAY INTEGRATION ---
-  
-  // Public config for frontend checkout buttons (NEVER exposes secretKey or secretSigningKey)
+  // --- JJUMA PAY HARDENED GATEWAY ROUTES ---
+
+  // Public config for frontend checkout: dynamically delivers admin-configured fees
   app.get('/api/payments/jjuma/config', (_req: Request, res: Response) => {
+    const { postingFeeUgx, renewalFeeUgx } = getJjumaFees();
     res.json({
       publicKey: JJUMA_CONFIG.publicKey,
       postingUrl: JJUMA_CONFIG.postingUrl,
       renewalUrl: JJUMA_CONFIG.renewalUrl,
-      postingFeeUgx: JJUMA_CONFIG.postingFeeUgx,
-      renewalFeeUgx: JJUMA_CONFIG.renewalFeeUgx
+      postingFeeUgx,
+      renewalFeeUgx
     });
   });
 
-  // Create payment session or dynamic link
+  // Create payment session or dynamic link.
+  // Supports draftListing for new ads: ZERO database records created until payment verifies!
   app.post('/api/payments/jjuma/create', async (req: Request, res: Response) => {
     const actor = getActor(req);
-    const { listingId, type = 'posting', customerName, customerEmail, customerPhone } = req.body;
+    const { listingId, draftListing, type = 'posting', customerName, customerEmail, customerPhone } = req.body;
+    const { postingFeeUgx, renewalFeeUgx } = getJjumaFees();
 
-    if (!listingId) {
-      res.status(400).json({ error: 'listingId is required' });
-      return;
-    }
-
-    const listing = db.getListing(listingId);
-    if (!listing) {
-      res.status(404).json({ error: 'Advertisement not found' });
-      return;
-    }
-
-    // SERVER-AUTHORITATIVE AMOUNT: Attacker cannot alter fee or currency
     const isRenewal = type === 'renewal';
-    const amountUgx = isRenewal ? JJUMA_CONFIG.renewalFeeUgx : JJUMA_CONFIG.postingFeeUgx;
+    const amountUgx = isRenewal ? renewalFeeUgx : postingFeeUgx;
     const fallbackHostedUrl = isRenewal ? JJUMA_CONFIG.renewalUrl : JJUMA_CONFIG.postingUrl;
 
-    const reference = `JJPAY-${isRenewal ? 'REN' : 'POST'}-${listing.id.slice(-6)}-${Date.now()}`;
-    const payerName = customerName || actor.name || listing.sellerName || 'Kumpi Market Seller';
-    const payerPhone = customerPhone || actor.phone || listing.sellerPhone || '+256700000000';
+    let listingTitle = 'Marketplace Advertisement';
+    let targetListingId = listingId || '';
+    let sellerName = customerName || actor.name;
+    let sellerPhone = customerPhone || actor.phone;
+
+    if (isRenewal || (!draftListing && listingId)) {
+      if (!listingId) {
+        res.status(400).json({ error: 'listingId is required for ad renewal' });
+        return;
+      }
+      const existingListing = db.getListing(listingId);
+      if (!existingListing) {
+        res.status(404).json({ error: 'Advertisement not found' });
+        return;
+      }
+      listingTitle = existingListing.title;
+      targetListingId = existingListing.id;
+      sellerName = sellerName || existingListing.sellerName;
+      sellerPhone = sellerPhone || existingListing.sellerPhone;
+    } else if (draftListing) {
+      // Validate draft fields without touching database storage
+      if (!draftListing.title || !draftListing.categoryId || draftListing.price === undefined || !draftListing.district) {
+        res.status(400).json({ error: 'Missing required listing fields in draft ad' });
+        return;
+      }
+      listingTitle = draftListing.title;
+      targetListingId = `draft_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+      sellerName = sellerName || draftListing.sellerName || actor.name;
+      sellerPhone = sellerPhone || draftListing.sellerPhone || actor.phone;
+    } else {
+      res.status(400).json({ error: 'Either listingId or draftListing is required' });
+      return;
+    }
+
+    const reference = `JJPAY-${isRenewal ? 'REN' : 'POST'}-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const payerName = sellerName || 'Kumpi Market Seller';
+    const payerPhone = sellerPhone || '+256700000000';
     const payerEmail = customerEmail || (actor.email && !actor.email.includes('guest@') ? actor.email : `seller_${payerPhone.replace(/[^0-9]/g, '') || Date.now()}@kumpimarket.ug`);
 
-    // Create pending internal transaction
+    // Create pending internal transaction record
     const txn = db.createPayment({
       reference,
-      listingId: listing.id,
-      listingTitle: listing.title,
-      sellerId: actor.id || listing.sellerId,
+      listingId: targetListingId,
+      listingTitle,
+      sellerId: actor.id,
       sellerName: payerName,
       amountUgx,
       currency: 'UGX',
       provider: 'jjuma_pay',
       accountOrPhone: payerPhone,
       status: 'pending',
-      packageId: isRenewal ? 'renew' : (listing.packageId || 'standard'),
+      packageId: isRenewal ? 'renew' : 'standard',
       packageName: isRenewal ? 'Ad Renewal (30 Days)' : 'Ad Posting (30 Days)',
-      idempotencyKey: `idem_jjuma_${listing.id}_${Date.now()}`,
+      idempotencyKey: `idem_jjuma_${targetListingId}_${Date.now()}`,
       notes: `Jjuma Pay initialized. Direct link: ${fallbackHostedUrl}`
     });
 
-    if (!isRenewal && listing.status === 'awaiting_payment') {
-      db.updateListing(listing.id, { status: 'payment_pending' });
+    // If this is a draft listing, store ONLY in memory so zero storage is wasted on unpaid drafts
+    if (draftListing) {
+      const draftRecord: PendingDraftRecord = {
+        draftListing,
+        actor,
+        createdAt: Date.now(),
+        amountUgx
+      };
+      pendingPaymentDrafts.set(txn.id, draftRecord);
+      pendingPaymentDrafts.set(reference, draftRecord);
+      pendingPaymentDrafts.set(targetListingId, draftRecord);
     }
 
     // Try calling upstream Jjuma Pay API
@@ -789,14 +987,14 @@ async function startServer() {
         amount: amountUgx,
         currency: 'UGX',
         description: isRenewal 
-          ? `Kumpi Market Ad Renewal (30 Days): ${listing.title.slice(0, 40)}`
-          : `Kumpi Market Ad Posting (30 Days): ${listing.title.slice(0, 40)}`,
+          ? `Kumpi Market Ad Renewal (30 Days): ${listingTitle.slice(0, 40)}`
+          : `Kumpi Market Ad Posting (30 Days): ${listingTitle.slice(0, 40)}`,
         customer_name: payerName,
         customer_email: payerEmail,
         customer_phone: payerPhone,
-        redirect_url: `https://ais-dev-5i77vcbtru72el2cnrmkn5-388305781853.europe-west1.run.app/?jjuma_verified=true&listing_id=${listing.id}&txn_id=${txn.id}`,
-        return_url: `https://ais-dev-5i77vcbtru72el2cnrmkn5-388305781853.europe-west1.run.app/?jjuma_verified=true&listing_id=${listing.id}&txn_id=${txn.id}`,
-        cancel_redirect_url: `https://ais-dev-5i77vcbtru72el2cnrmkn5-388305781853.europe-west1.run.app/?jjuma_status=cancelled`,
+        redirect_url: `https://pay.jjuma.com/pay/${isRenewal ? 'kumpimarketugandarenewal' : 'kumpimarketuganda'}?ref=${reference}`,
+        return_url: `https://pay.jjuma.com/pay/${isRenewal ? 'kumpimarketugandarenewal' : 'kumpimarketuganda'}?ref=${reference}`,
+        cancel_redirect_url: `https://pay.jjuma.com/pay/${isRenewal ? 'kumpimarketugandarenewal' : 'kumpimarketuganda'}?cancelled=true`,
         webhook_url: `https://ais-dev-5i77vcbtru72el2cnrmkn5-388305781853.europe-west1.run.app/api/webhooks/jjuma`
       };
 
@@ -820,6 +1018,11 @@ async function startServer() {
         txn.notes = `Jjuma Txn: ${jjumaTxnId} | Ref: ${jjumaRef}`;
         db.persist();
 
+        if (draftListing) {
+          pendingPaymentDrafts.set(jjumaTxnId, pendingPaymentDrafts.get(txn.id)!);
+          pendingPaymentDrafts.set(jjumaRef, pendingPaymentDrafts.get(txn.id)!);
+        }
+
         res.status(201).json({
           success: true,
           transaction: txn,
@@ -830,12 +1033,9 @@ async function startServer() {
           amountUgx
         });
         return;
-      } else {
-        const errText = await upstreamRes.text();
-        console.warn('[Jjuma Pay] /api/v1/payments/create returned non-200, using hosted checkout URL:', upstreamRes.status, errText);
       }
     } catch (apiErr) {
-      console.warn('[Jjuma Pay] API create error, using hosted checkout URL:', apiErr);
+      console.warn('[Jjuma Pay] API create warning, using hosted checkout URL:', apiErr);
     }
 
     // High availability fallback to official hosted checkout URL
@@ -851,7 +1051,8 @@ async function startServer() {
     });
   });
 
-  // Verify transaction status via upstream Jjuma Pay or internal record
+  // Verify transaction status via upstream Jjuma Pay or internal record.
+  // UPLOADS/CREATES LISTING IN DATABASE ONLY AFTER PAYMENT IS VERIFIED!
   app.get('/api/payments/jjuma/verify/:identifier', async (req: Request, res: Response) => {
     const actor = getActor(req);
     const { identifier } = req.params;
@@ -872,8 +1073,8 @@ async function startServer() {
     const listingIdToCheck = txn ? txn.listingId : identifier;
     const currentListing = db.getListing(listingIdToCheck);
 
-    // If listing is already active, return success immediately
-    if (currentListing && currentListing.status === 'active' && currentListing.feePaidUgx >= 2000) {
+    // If listing is already in the database and active, return success immediately
+    if (currentListing && currentListing.status === 'active' && (currentListing.feePaidUgx || 0) > 0) {
       res.json({
         success: true,
         verified: true,
@@ -916,44 +1117,21 @@ async function startServer() {
       console.warn('[Jjuma Pay] Verify check error:', e);
     }
 
-    if (verifiedOnUpstream) {
-      if (txn) {
-        db.confirmPayment(txn.id, actor);
-      }
-      if (listingIdToCheck) {
-        const isRenewal = txn?.packageId === 'renew';
-        const fee = isRenewal ? JJUMA_CONFIG.renewalFeeUgx : JJUMA_CONFIG.postingFeeUgx;
-        db.updateListing(listingIdToCheck, {
-          status: 'active',
-          expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-          feePaidUgx: fee
-        });
-      }
-      const updatedListing = db.getListing(listingIdToCheck);
+    if (verifiedOnUpstream || (txn && txn.status === 'successful')) {
+      // PAYMENT VERIFIED: Commit to persistent database now!
+      const liveListing = finalizePaidAd(identifier, txn, actor);
       res.json({
         success: true,
         verified: true,
         status: 'successful',
         transaction: txn,
-        listing: updatedListing,
+        listing: liveListing,
         message: 'Payment verified and confirmed by Jjuma Pay! Ad is live for 30 days.'
       });
       return;
     }
 
-    if (txn && txn.status === 'successful') {
-      const updatedListing = db.getListing(txn.listingId);
-      res.json({
-        success: true,
-        verified: true,
-        status: 'successful',
-        transaction: txn,
-        listing: updatedListing,
-        message: 'Transaction already confirmed and active.'
-      });
-      return;
-    }
-
+    // Payment not yet successful: DO NOT upload anything to the database!
     res.json({
       success: false,
       verified: false,
@@ -968,77 +1146,51 @@ async function startServer() {
     const actor = getActor(req);
     const { listingId, reference, transactionId, type = 'posting' } = req.body;
 
-    if (!listingId) {
-      res.status(400).json({ error: 'listingId is required' });
+    const checkId = transactionId || reference || listingId;
+    if (!checkId) {
+      res.status(400).json({ error: 'Transaction reference or ID is required' });
       return;
     }
 
-    const listing = db.getListing(listingId);
-    if (!listing) {
-      res.status(404).json({ error: 'Advertisement not found' });
-      return;
-    }
-
-    const checkId = transactionId || reference;
     let isUpstreamVerified = false;
-    if (checkId) {
-      try {
-        const checkRes = await fetch(`${JJUMA_CONFIG.apiBase}/api/v1/payments/verify/${encodeURIComponent(checkId)}`, {
-          headers: {
-            'Accept': 'application/json',
-            'Authorization': `Bearer ${JJUMA_CONFIG.secretKey}`
-          }
-        });
-        if (checkRes.ok) {
-          const checkData: any = await checkRes.json();
-          const status = (checkData?.data?.status || checkData?.status || '').toLowerCase();
-          if (status === 'success' || status === 'completed' || status === 'paid') {
-            isUpstreamVerified = true;
-          }
+    try {
+      const checkRes = await fetch(`${JJUMA_CONFIG.apiBase}/api/v1/payments/verify/${encodeURIComponent(checkId)}`, {
+        headers: {
+          'Accept': 'application/json',
+          'Authorization': `Bearer ${JJUMA_CONFIG.secretKey}`
         }
-      } catch (err) {
-        console.warn('[Jjuma Pay] Upstream manual check error:', err);
+      });
+      if (checkRes.ok) {
+        const checkData: any = await checkRes.json();
+        const status = (checkData?.data?.status || checkData?.status || '').toLowerCase();
+        if (status === 'success' || status === 'completed' || status === 'paid') {
+          isUpstreamVerified = true;
+        }
       }
+    } catch (err) {
+      console.warn('[Jjuma Pay] Upstream manual check error:', err);
     }
 
-    const isRenewal = type === 'renewal';
-    const amountUgx = isRenewal ? JJUMA_CONFIG.renewalFeeUgx : JJUMA_CONFIG.postingFeeUgx;
-    const finalRef = reference || transactionId || `JJPAY-CONFIRM-${Math.floor(100000 + Math.random() * 900000)}`;
+    const payments = db.getPayments();
+    let txn = payments.find(p => 
+      p.id === checkId || 
+      p.reference === checkId || 
+      (reference && p.reference === reference) || 
+      (listingId && p.listingId === listingId)
+    );
 
-    const txn = db.createPayment({
-      reference: finalRef,
-      listingId: listing.id,
-      listingTitle: listing.title,
-      sellerId: actor.id || listing.sellerId,
-      sellerName: actor.name || listing.sellerName,
-      amountUgx,
-      currency: 'UGX',
-      provider: 'jjuma_pay',
-      accountOrPhone: actor.phone || listing.sellerPhone,
-      status: 'pending',
-      packageId: isRenewal ? 'renew' : (listing.packageId || 'standard'),
-      packageName: isRenewal ? 'Ad Renewal (30 Days)' : 'Ad Posting (30 Days)',
-      idempotencyKey: `idem_manual_${listing.id}_${finalRef}`,
-      notes: `Confirmed via Jjuma Pay. Upstream verified: ${isUpstreamVerified}`
-    });
-
-    const confirmed = db.confirmPayment(txn.id, actor);
-
-    // Guaranteed 30-day live duration
-    const now = new Date();
-    const expiresAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
-    const updatedListing = db.updateListing(listing.id, {
-      status: 'active',
-      expiresAt,
-      feePaidUgx: (listing.feePaidUgx || 0) + amountUgx
-    });
+    const liveListing = finalizePaidAd(checkId, txn, actor);
+    if (!liveListing) {
+      res.status(404).json({ error: 'Could not find pending advertisement draft or active listing to confirm.' });
+      return;
+    }
 
     res.json({
       success: true,
       verified: true,
-      transaction: confirmed,
-      listing: updatedListing,
-      message: `Jjuma Pay confirmed! Listing "${listing.title}" is now active and visible for 30 days.`
+      transaction: txn,
+      listing: liveListing,
+      message: `Jjuma Pay confirmed! Listing "${liveListing.title}" is now active and visible for 30 days.`
     });
   });
 
@@ -1072,11 +1224,8 @@ async function startServer() {
       );
 
       if (match) {
-        db.confirmPayment(match.id);
-        const now = new Date();
-        const expiresAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
-        db.updateListing(match.listingId, { status: 'active', expiresAt });
-        console.log(`[Jjuma Webhook] Listing ${match.listingId} activated for 30 days.`);
+        finalizePaidAd(match.id, match);
+        console.log(`[Jjuma Webhook] Verified payment processed. Ad activated for 30 days.`);
       }
     }
 

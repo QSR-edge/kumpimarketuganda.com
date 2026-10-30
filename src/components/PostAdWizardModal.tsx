@@ -83,8 +83,17 @@ export const PostAdWizardModal: React.FC = () => {
     addToast,
     triggerDataRefresh,
     setSelectedListingId,
-    setCurrentView
+    setCurrentView,
+    settings,
+    refreshSettings
   } = useApp();
+
+  // Refresh latest admin settings when wizard opens
+  useEffect(() => {
+    if (isPostingAd) {
+      refreshSettings();
+    }
+  }, [isPostingAd, refreshSettings]);
 
   // State: 'form' | 'jjuma_checkout' | 'success'
   const [step, setStep] = useState<'form' | 'jjuma_checkout' | 'success'>('form');
@@ -110,6 +119,7 @@ export const PostAdWizardModal: React.FC = () => {
   const [paymentProvider, setPaymentProvider] = useState<'jjuma_pay' | 'mtn_momo' | 'airtel_money'>('jjuma_pay');
   const [paymentPhone, setPaymentPhone] = useState<string>(currentUser?.phone || '');
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [draftAd, setDraftAd] = useState<any>(null);
   const [createdListing, setCreatedListing] = useState<Advertisement | null>(null);
 
   // Jjuma Pay Session & Verification State
@@ -124,42 +134,44 @@ export const PostAdWizardModal: React.FC = () => {
   const [manualRefInput, setManualRefInput] = useState<string>('');
   const [browserKey, setBrowserKey] = useState<number>(0);
 
-  const PUBLISHING_FEE_UGX = 5000;
+  // Dynamic fees configured by the administrator
+  const PUBLISHING_FEE_UGX = settings?.standardListingFeeUgx || settings?.packages?.standard?.feeUgx || 5000;
   const VISIBILITY_DAYS = 30;
-  const RENEWAL_FEE_UGX = 2000;
+  const RENEWAL_FEE_UGX = settings?.renewalFeeUgx || settings?.packages?.renew?.feeUgx || 2000;
 
   // Auto-polling for payment confirmation: once PIN is entered, auto-detects and redirects to My Dashboard
+  // STRICT ZERO-STORAGE WASTE: Listings are uploaded to persistent DB and Firestore ONLY upon verified payment!
   useEffect(() => {
-    if (step !== 'jjuma_checkout' || !createdListing) return;
+    if (step !== 'jjuma_checkout' || (!jjumaSession && !createdListing)) return;
 
     let isMounted = true;
     const interval = setInterval(async () => {
       try {
-        const checkId = jjumaSession?.transactionId || jjumaSession?.reference || createdListing.id;
+        const checkId = jjumaSession?.transactionId || jjumaSession?.reference || (createdListing ? createdListing.id : '');
+        if (!checkId) return;
+
         const res = await api.verifyJjumaPayment(checkId, currentUser || undefined);
 
-        if (res.verified || res.status === 'successful') {
+        if ((res.verified || res.status === 'successful') && res.listing) {
           if (!isMounted) return;
           clearInterval(interval);
 
-          const updatedAd: Advertisement = {
-            ...createdListing,
-            status: 'active',
-            expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-            feePaidUgx: PUBLISHING_FEE_UGX
-          };
-          saveListingToFirestore(updatedAd).catch(() => {});
+          const liveAd = res.listing;
+          setCreatedListing(liveAd);
+
+          // NOW AND ONLY NOW: Payment verified! Upload to Firestore and local storage.
+          saveListingToFirestore(liveAd).catch(() => {});
 
           try {
             const stored = localStorage.getItem('findit_cached_listings');
             const existing = stored ? JSON.parse(stored) : [];
-            const idx = existing.findIndex((l: Advertisement) => l.id === updatedAd.id);
-            if (idx !== -1) existing[idx] = updatedAd;
-            else existing.unshift(updatedAd);
+            const idx = existing.findIndex((l: Advertisement) => l.id === liveAd.id);
+            if (idx !== -1) existing[idx] = liveAd;
+            else existing.unshift(liveAd);
             localStorage.setItem('findit_cached_listings', JSON.stringify(existing));
           } catch {}
 
-          const phoneToSave = paymentPhone.trim() || createdListing.sellerPhone || '';
+          const phoneToSave = paymentPhone.trim() || liveAd.sellerPhone || '';
           if (phoneToSave) {
             try {
               localStorage.setItem('findit_dashboard_phone', phoneToSave);
@@ -171,24 +183,6 @@ export const PostAdWizardModal: React.FC = () => {
           setCurrentView('my_dashboard');
           addToast('PIN confirmed! Payment auto-detected and advertisement is now live for 30 days.', 'success');
           return;
-        }
-
-        const updated = await api.getListing(createdListing.id);
-        if (updated && (updated.status === 'active' || (updated.feePaidUgx && updated.feePaidUgx >= PUBLISHING_FEE_UGX))) {
-          if (!isMounted) return;
-          clearInterval(interval);
-
-          const phoneToSave = paymentPhone.trim() || createdListing.sellerPhone || '';
-          if (phoneToSave) {
-            try {
-              localStorage.setItem('findit_dashboard_phone', phoneToSave);
-            } catch {}
-          }
-
-          triggerDataRefresh();
-          setIsPostingAd(false);
-          setCurrentView('my_dashboard');
-          addToast('Payment detected! Redirecting back to My Dashboard...', 'success');
         }
       } catch {
         // silent check during active polling
@@ -354,9 +348,9 @@ export const PostAdWizardModal: React.FC = () => {
         finalImages.push('/assets/images/hero_marketplace_uganda_1792597314940.jpg');
       }
 
-      // 2. Prepare listing data
+      // 2. Prepare listing draft (strictly preserved in memory, NEVER uploaded to database until paid)
       const isJjuma = paymentProvider === 'jjuma_pay';
-      const listingData: Partial<Advertisement> & { paymentProvider?: string; paymentPhone?: string } = {
+      const draftData = {
         categoryId: selectedCategoryId,
         categoryName: selectedCat ? selectedCat.name : 'General',
         subcategory: 'General',
@@ -373,67 +367,23 @@ export const PostAdWizardModal: React.FC = () => {
         sellerName: effectiveUser.name,
         sellerPhone: contactPhone,
         sellerWhatsapp: sellerWhatsapp.trim() || undefined,
+        sellerVerified: effectiveUser.isVerified || false,
         packageId: 'standard',
-        status: isJjuma ? 'awaiting_payment' : 'active',
-        feePaidUgx: isJjuma ? 0 : PUBLISHING_FEE_UGX,
+        status: 'active' as const,
+        feePaidUgx: PUBLISHING_FEE_UGX,
         paymentProvider,
         paymentPhone: effectivePaymentPhone
       };
+      setDraftAd(draftData);
 
-      let publishedListing: Advertisement;
-      try {
-        publishedListing = await api.createListing(listingData, effectiveUser);
-      } catch (createErr) {
-        console.warn('api.createListing threw in modal, using in-modal Firestore fallback:', createErr);
-        const now = new Date();
-        const fallbackId = `ad_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-        publishedListing = {
-          id: fallbackId,
-          categoryId: selectedCategoryId,
-          categoryName: selectedCat ? selectedCat.name : 'General',
-          subcategory: 'General',
-          title: title.trim(),
-          description: description.trim(),
-          price: Number(price),
-          priceType,
-          condition,
-          district,
-          town: town.trim(),
-          images: finalImages,
-          attributes: {},
-          sellerId: effectiveUser.id,
-          sellerName: effectiveUser.name,
-          sellerPhone: contactPhone,
-          sellerWhatsapp: sellerWhatsapp.trim() || undefined,
-          sellerVerified: effectiveUser.isVerified || false,
-          packageId: 'standard',
-          status: isJjuma ? 'awaiting_payment' : 'active',
-          isPromoted: false,
-          createdAt: now.toISOString(),
-          expiresAt: new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-          viewsCount: 1,
-          impressionsCount: 5,
-          phoneClicksCount: 0,
-          whatsappClicksCount: 0,
-          inquiriesCount: 0,
-          favoritesCount: 0,
-          sharesCount: 0,
-          feePaidUgx: isJjuma ? 0 : PUBLISHING_FEE_UGX
-        };
-        saveListingToFirestore(publishedListing).catch(() => {});
-        try {
-          const stored = localStorage.getItem('findit_cached_listings');
-          const existing = stored ? JSON.parse(stored) : [];
-          localStorage.setItem('findit_cached_listings', JSON.stringify([publishedListing, ...existing]));
-        } catch {}
-      }
-      setCreatedListing(publishedListing);
-
-      // If user chose Jjuma Pay: create checkout session and advance to Jjuma payment step
+      // ZERO DATABASE STORAGE WASTE:
+      // We DO NOT call api.createListing or saveListingToFirestore here!
+      // The ad is preserved in memory as a draft. It will ONLY be written to the database
+      // after Jjuma Pay payment is confirmed successful.
       if (isJjuma) {
         try {
           const jjumaRes = await api.createJjumaPayment({
-            listingId: publishedListing.id,
+            draftListing: draftData,
             type: 'posting',
             customerName: effectiveUser.name,
             customerPhone: effectivePaymentPhone
@@ -448,21 +398,24 @@ export const PostAdWizardModal: React.FC = () => {
           });
         } catch (jErr) {
           console.warn('Jjuma create error, using direct link:', jErr);
+          const refId = `JJPAY-POST-${Date.now().toString().slice(-6)}`;
           setJjumaSession({
             paymentUrl: 'https://pay.jjuma.com/pay/kumpimarketuganda',
-            transactionId: `JJ-${Date.now()}`,
-            reference: `REF-${Date.now()}`,
+            transactionId: refId,
+            reference: refId,
             fallbackUrl: 'https://pay.jjuma.com/pay/kumpimarketuganda',
             amountUgx: PUBLISHING_FEE_UGX
           });
         }
 
         setStep('jjuma_checkout');
-        addToast('Ad created! Please complete payment of UGX 5,000 via Jjuma Pay to activate for 30 days.', 'info');
+        addToast(`Ad draft ready! Please complete payment of UGX ${PUBLISHING_FEE_UGX.toLocaleString()} via Jjuma Pay to activate for 30 days.`, 'info');
         return;
       }
 
-      // Direct MTN MoMo / Airtel Money flow
+      // Direct Mobile Money flow: create listing with payment
+      const published = await api.createListing({ ...draftData, feePaidUgx: PUBLISHING_FEE_UGX }, effectiveUser);
+      setCreatedListing(published);
       triggerDataRefresh();
       setStep('success');
       addToast('Success! Your advertisement is now published and live for 30 days.', 'success');
@@ -475,31 +428,31 @@ export const PostAdWizardModal: React.FC = () => {
   };
 
   const handleVerifyJjuma = async () => {
-    if (!createdListing) return;
     setIsVerifyingJjuma(true);
     try {
-      const checkId = jjumaSession?.transactionId || jjumaSession?.reference || createdListing.id;
+      const checkId = jjumaSession?.transactionId || jjumaSession?.reference || (createdListing ? createdListing.id : '');
+      if (!checkId) {
+        addToast('No active checkout session found to verify.', 'error');
+        return;
+      }
       const res = await api.verifyJjumaPayment(checkId, currentUser || undefined);
 
-      if (res.verified || res.status === 'successful') {
-        const updatedAd: Advertisement = {
-          ...createdListing,
-          status: 'active',
-          expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-          feePaidUgx: PUBLISHING_FEE_UGX
-        };
-        setCreatedListing(updatedAd);
-        saveListingToFirestore(updatedAd).catch(() => {});
+      if ((res.verified || res.status === 'successful') && res.listing) {
+        const liveAd = res.listing;
+        setCreatedListing(liveAd);
+
+        // Upload to Firestore and local storage ONLY after verified payment
+        saveListingToFirestore(liveAd).catch(() => {});
         try {
           const stored = localStorage.getItem('findit_cached_listings');
           const existing = stored ? JSON.parse(stored) : [];
-          const idx = existing.findIndex((l: Advertisement) => l.id === updatedAd.id);
-          if (idx !== -1) existing[idx] = updatedAd;
-          else existing.unshift(updatedAd);
+          const idx = existing.findIndex((l: Advertisement) => l.id === liveAd.id);
+          if (idx !== -1) existing[idx] = liveAd;
+          else existing.unshift(liveAd);
           localStorage.setItem('findit_cached_listings', JSON.stringify(existing));
         } catch {}
 
-        const phoneToSave = paymentPhone.trim() || createdListing.sellerPhone || '';
+        const phoneToSave = paymentPhone.trim() || liveAd.sellerPhone || '';
         if (phoneToSave) {
           try {
             localStorage.setItem('findit_dashboard_phone', phoneToSave);
@@ -508,7 +461,7 @@ export const PostAdWizardModal: React.FC = () => {
         triggerDataRefresh();
         setIsPostingAd(false);
         setCurrentView('my_dashboard');
-        addToast('Payment verified via Jjuma Pay! Redirected to My Dashboard.', 'success');
+        addToast(`Payment verified! Advertisement "${liveAd.title}" is now active and live for 30 days.`, 'success');
         return;
       } else {
         addToast(res.message || 'Payment not yet confirmed. Please complete checkout on Jjuma Pay and click verify again.', 'info');
@@ -521,31 +474,32 @@ export const PostAdWizardModal: React.FC = () => {
   };
 
   const handleManualConfirmJjuma = async () => {
-    if (!createdListing) return;
     if (!manualRefInput.trim()) {
       addToast('Please enter your Jjuma reference or transaction ID', 'error');
       return;
     }
     setIsVerifyingJjuma(true);
     try {
+      const checkId = jjumaSession?.transactionId || jjumaSession?.reference || manualRefInput.trim();
       const res = await api.confirmJjumaManual({
-        listingId: createdListing.id,
+        listingId: checkId,
         reference: manualRefInput.trim(),
         type: 'posting'
       }, currentUser || undefined);
 
       if (res.success && res.listing) {
-        setCreatedListing(res.listing);
-        saveListingToFirestore(res.listing).catch(() => {});
+        const liveAd = res.listing;
+        setCreatedListing(liveAd);
+        saveListingToFirestore(liveAd).catch(() => {});
         try {
           const stored = localStorage.getItem('findit_cached_listings');
           const existing = stored ? JSON.parse(stored) : [];
-          const idx = existing.findIndex((l: Advertisement) => l.id === res.listing.id);
-          if (idx !== -1) existing[idx] = res.listing;
-          else existing.unshift(res.listing);
+          const idx = existing.findIndex((l: Advertisement) => l.id === liveAd.id);
+          if (idx !== -1) existing[idx] = liveAd;
+          else existing.unshift(liveAd);
           localStorage.setItem('findit_cached_listings', JSON.stringify(existing));
         } catch {}
-        const phoneToSave = paymentPhone.trim() || createdListing.sellerPhone || '';
+        const phoneToSave = paymentPhone.trim() || liveAd.sellerPhone || '';
         if (phoneToSave) {
           try {
             localStorage.setItem('findit_dashboard_phone', phoneToSave);
@@ -555,6 +509,8 @@ export const PostAdWizardModal: React.FC = () => {
         setIsPostingAd(false);
         setCurrentView('my_dashboard');
         addToast('Jjuma Pay confirmed! Redirected to My Dashboard.', 'success');
+      } else {
+        addToast(res.message || 'Payment reference could not be confirmed.', 'error');
       }
     } catch (err: any) {
       addToast(err.message || 'Failed to confirm reference', 'error');
@@ -566,6 +522,7 @@ export const PostAdWizardModal: React.FC = () => {
   const handleClose = () => {
     setIsPostingAd(false);
     setStep('form');
+    setDraftAd(null);
     setCreatedListing(null);
     setJjumaSession(null);
     setManualRefInput('');
@@ -587,9 +544,6 @@ export const PostAdWizardModal: React.FC = () => {
             </div>
             <div>
               <h3 className="text-base font-bold text-white">Post an Advertisement</h3>
-              <p className="text-[11px] text-emerald-400 font-medium">
-                UGX {PUBLISHING_FEE_UGX.toLocaleString()} publishing fee • Visible for {VISIBILITY_DAYS} days
-              </p>
             </div>
           </div>
           <button
@@ -603,19 +557,6 @@ export const PostAdWizardModal: React.FC = () => {
         {/* STEP 1: SHORT & EASY MANUAL AD FORM */}
         {step === 'form' && (
           <form onSubmit={handlePublishAd} className="p-5 sm:p-6 space-y-4 max-h-[82vh] overflow-y-auto">
-            {/* Transparent Pricing Notice Banner */}
-            <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200 flex items-start gap-2.5 text-xs text-emerald-900">
-              <Info className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-              <div className="space-y-0.5">
-                <p className="font-bold">
-                  All categories are UGX {PUBLISHING_FEE_UGX.toLocaleString()} to publish.
-                </p>
-                <p className="text-emerald-800 text-[11px] leading-relaxed">
-                  Your ad stays visible for <strong>{VISIBILITY_DAYS} days</strong>. After {VISIBILITY_DAYS} days, it becomes invisible and can be re-subscribed anytime in My Dashboard for only <strong>UGX {RENEWAL_FEE_UGX.toLocaleString()}</strong>.
-                </p>
-              </div>
-            </div>
-
             {/* 1. Category */}
             <div>
               <label className="block text-xs font-bold text-slate-800 mb-1">
@@ -627,7 +568,7 @@ export const PostAdWizardModal: React.FC = () => {
                 required
                 className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-all cursor-pointer font-medium"
               >
-                <option value="">-- Select Category (UGX 5,000 for 30 days) --</option>
+                <option value="">-- Select Category (UGX {PUBLISHING_FEE_UGX.toLocaleString()} for 30 days) --</option>
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
@@ -1001,7 +942,7 @@ export const PostAdWizardModal: React.FC = () => {
         )}
 
         {/* STEP: JJUMA PAY EMBEDDED IN-SYSTEM BROWSER */}
-        {step === 'jjuma_checkout' && createdListing && (
+        {step === 'jjuma_checkout' && (createdListing || draftAd) && (
           <div className="flex flex-col h-[75vh] max-h-[680px] bg-slate-900 overflow-hidden">
             {/* In-App Browser Title & Address Bar */}
             {/* In-App Browser Title & Actions Bar */}
@@ -1056,7 +997,7 @@ export const PostAdWizardModal: React.FC = () => {
               <div className="flex items-center gap-2 truncate">
                 <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
                 <span className="font-semibold text-emerald-100 text-[11px] truncate">
-                  Publishing: <strong className="text-white">{createdListing.title}</strong> • Fee: <strong className="text-emerald-300">UGX {PUBLISHING_FEE_UGX.toLocaleString()}</strong>
+                  Publishing: <strong className="text-white">{(createdListing || draftAd)?.title}</strong> • Fee: <strong className="text-emerald-300">UGX {PUBLISHING_FEE_UGX.toLocaleString()}</strong>
                 </span>
               </div>
               <span className="text-[10px] text-emerald-300 font-semibold flex items-center gap-1.5 shrink-0">
@@ -1080,7 +1021,7 @@ export const PostAdWizardModal: React.FC = () => {
             <div className="bg-slate-900 border-t border-slate-800 px-4 py-2.5 flex items-center justify-between text-xs shrink-0">
               <span className="text-[11px] text-slate-400 flex items-center gap-1.5">
                 <Smartphone className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>Payer phone: <strong className="text-white font-mono">{paymentPhone || createdListing.sellerPhone}</strong></span>
+                <span>Payer phone: <strong className="text-white font-mono">{paymentPhone || (createdListing || draftAd)?.sellerPhone}</strong></span>
               </span>
 
               <div className="flex items-center gap-2">
@@ -1089,7 +1030,7 @@ export const PostAdWizardModal: React.FC = () => {
                   onClick={handleClose}
                   className="px-3 py-1.5 text-xs font-semibold text-slate-400 hover:text-white cursor-pointer"
                 >
-                  Close & Save Draft
+                  Close & Cancel
                 </button>
                 <button
                   type="button"

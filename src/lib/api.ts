@@ -48,6 +48,12 @@ export async function fetchApi<T>(path: string, options: RequestInit = {}, user?
   if (user?.id) {
     headers.set('x-user-id', user.id);
   }
+  if (user?.email) {
+    headers.set('x-user-email', user.email);
+  }
+  if (user?.role) {
+    headers.set('x-user-role', user.role);
+  }
 
   const response = await fetch(`${API_BASE}${path}`, {
     ...options,
@@ -84,20 +90,31 @@ let cachedSettings: PlatformSettings | null = null;
 let cachedCategories: Category[] | null = null;
 
 export const api = {
-  // Settings with in-memory caching and resilient fallback
-  getSettings: async (): Promise<PlatformSettings> => {
-    if (cachedSettings) return cachedSettings;
+  // Settings with real-time cache refresh and local persistence
+  getSettings: async (forceRefresh = false): Promise<PlatformSettings> => {
+    if (cachedSettings && !forceRefresh) return cachedSettings;
     try {
       const res = await fetchApi<PlatformSettings>('/settings');
       cachedSettings = res;
+      try {
+        localStorage.setItem('findit_settings', JSON.stringify(res));
+      } catch {}
       return res;
     } catch {
-      return INITIAL_SETTINGS;
+      try {
+        const stored = localStorage.getItem('findit_settings');
+        if (stored) return JSON.parse(stored);
+      } catch {}
+      return cachedSettings || INITIAL_SETTINGS;
     }
   },
   updateSettings: async (settings: Partial<PlatformSettings>, user: User) => {
     const res = await fetchApi<PlatformSettings>('/settings', { method: 'PUT', body: JSON.stringify(settings) }, user);
     cachedSettings = res;
+    try {
+      localStorage.setItem('findit_settings', JSON.stringify(res));
+      window.dispatchEvent(new CustomEvent('findit_settings_updated', { detail: res }));
+    } catch {}
     return res;
   },
 
@@ -475,7 +492,8 @@ export const api = {
 
   createJjumaPayment: (
     payload: {
-      listingId: string;
+      listingId?: string;
+      draftListing?: any;
       type?: 'posting' | 'renewal';
       customerName?: string;
       customerEmail?: string;
@@ -500,6 +518,7 @@ export const api = {
       verified: boolean;
       status: string;
       transaction?: PaymentTransaction;
+      listing?: Advertisement;
       message: string;
     }>(`/payments/jjuma/verify/${encodeURIComponent(identifier)}`, {}, user),
 

@@ -3,9 +3,11 @@ import { useApp } from '../context/AppContext';
 import { X, CheckCircle, Shield, Phone, DollarSign, Search, Users } from 'lucide-react';
 
 export const HowItWorksModal: React.FC = () => {
-  const { isHowItWorksOpen, setIsHowItWorksOpen, setIsPostingAd } = useApp();
+  const { isHowItWorksOpen, setIsHowItWorksOpen, setIsPostingAd, settings } = useApp();
 
   if (!isHowItWorksOpen) return null;
+
+  const publishingFee = settings?.standardListingFeeUgx || settings?.packages?.standard?.feeUgx || 5000;
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
@@ -70,7 +72,7 @@ export const HowItWorksModal: React.FC = () => {
               Why do we charge a listing fee?
             </h4>
             <p className="text-xs leading-relaxed text-emerald-800">
-              Free platforms get flooded with fake ads, duplicate spam, and scammers. The small fee (starting from UGX 5,000) guarantees that only genuine, serious sellers advertise, protecting buyers and keeping the marketplace safe.
+              Free platforms get flooded with fake ads, duplicate spam, and scammers. The small fee (starting from UGX {publishingFee.toLocaleString()}) guarantees that only genuine, serious sellers advertise, protecting buyers and keeping the marketplace safe.
             </p>
           </div>
 

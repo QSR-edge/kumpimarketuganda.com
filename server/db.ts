@@ -981,6 +981,12 @@ class Database {
             modified = true;
           }
         }
+        // STRICT ZERO-STORAGE WASTE: Purge any unpaid listings where status is awaiting_payment and feePaidUgx is 0
+        const beforeCount = (raw.listings || []).length;
+        raw.listings = (raw.listings || []).filter((l: any) => !(l.status === 'awaiting_payment' && (!l.feePaidUgx || l.feePaidUgx === 0)));
+        if (raw.listings.length !== beforeCount) {
+          modified = true;
+        }
         if (modified) {
           this.saveData(raw);
         }
@@ -1052,7 +1058,7 @@ class Database {
       targetId: 'settings',
       details: `Updated settings: ${Object.keys(patch).join(', ')}`
     });
-    this.persist();
+    this.saveData(this.data);
     return this.data.settings;
   }
 

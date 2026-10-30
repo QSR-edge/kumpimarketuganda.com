@@ -29,8 +29,11 @@ export const SellerDashboard: React.FC = () => {
     setIsPostingAd,
     addToast,
     refreshDataCounter,
-    triggerDataRefresh
+    triggerDataRefresh,
+    settings
   } = useApp();
+
+  const renewalFeeUgx = settings?.renewalFeeUgx || settings?.packages?.renew?.feeUgx || 2000;
 
   const [listings, setListings] = useState<Advertisement[]>([]);
   const [payments, setPayments] = useState<PaymentTransaction[]>([]);
@@ -336,7 +339,7 @@ export const SellerDashboard: React.FC = () => {
                           className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold shadow-sm flex items-center gap-1.5 transition-all cursor-pointer"
                         >
                           <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                          <span>Re-subscribe (UGX 2,000 / 30 Days)</span>
+                          <span>Re-subscribe (UGX {renewalFeeUgx.toLocaleString()} / 30 Days)</span>
                         </button>
                       ) : (
                         ad.status === 'active' && daysRemaining <= 7 && (
@@ -349,7 +352,7 @@ export const SellerDashboard: React.FC = () => {
                             title="Renew visibility for another 30 days"
                           >
                             <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-                            <span>Renew (UGX 2,000)</span>
+                            <span>Renew (UGX {renewalFeeUgx.toLocaleString()})</span>
                           </button>
                         )
                       )}
@@ -627,7 +630,7 @@ export const SellerDashboard: React.FC = () => {
               <div className="font-bold text-slate-900 truncate">{renewingAd.title}</div>
               <div className="flex justify-between text-slate-500">
                 <span>Re-subscription Fee:</span>
-                <span className="font-bold text-emerald-700 text-sm">UGX 2,000</span>
+                <span className="font-bold text-emerald-700 text-sm">UGX {renewalFeeUgx.toLocaleString()}</span>
               </div>
               <div className="flex justify-between text-slate-500">
                 <span>Duration:</span>
@@ -693,7 +696,7 @@ export const SellerDashboard: React.FC = () => {
                 disabled={isProcessingRenew}
                 className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all cursor-pointer disabled:opacity-60 flex items-center gap-1.5"
               >
-                {isProcessingRenew ? 'Processing UGX 2,000...' : 'Pay UGX 2,000 & Make Visible for 30 Days'}
+                {isProcessingRenew ? `Processing UGX ${renewalFeeUgx.toLocaleString()}...` : `Pay UGX ${renewalFeeUgx.toLocaleString()} & Make Visible for 30 Days`}
               </button>
             </div>
           </div>

@@ -43,8 +43,12 @@ export const MyDashboard: React.FC = () => {
     refreshDataCounter,
     triggerDataRefresh,
     openLoginModal,
-    openRegisterModal
+    openRegisterModal,
+    settings
   } = useApp();
+
+  const renewalFeeUgx = settings?.renewalFeeUgx || settings?.packages?.renew?.feeUgx || 2000;
+  const publishingFeeUgx = settings?.standardListingFeeUgx || settings?.packages?.standard?.feeUgx || 5000;
 
   const [listings, setListings] = useState<Advertisement[]>([]);
   const [payments, setPayments] = useState<PaymentTransaction[]>([]);
@@ -403,7 +407,7 @@ export const MyDashboard: React.FC = () => {
             className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer"
           >
             <PlusCircle className="w-4 h-4" />
-            <span>Post New Advertisement (UGX 5,000)</span>
+            <span>Post New Advertisement (UGX {publishingFeeUgx.toLocaleString()})</span>
           </button>
         </div>
       </div>
@@ -420,7 +424,7 @@ export const MyDashboard: React.FC = () => {
                 </h2>
               </div>
               <p className="text-xs text-slate-600 max-w-xl">
-                Did you post an ad using MTN or Airtel Mobile Money? Enter your contact phone number below to instantly view, manage, and renew your ads for UGX 2,000 without requiring a password.
+                Did you post an ad using MTN or Airtel Mobile Money? Enter your contact phone number below to instantly view, manage, and renew your ads for UGX {renewalFeeUgx.toLocaleString()} without requiring a password.
               </p>
             </div>
 
@@ -562,7 +566,7 @@ export const MyDashboard: React.FC = () => {
                 </h3>
                 <p className="text-xs text-slate-500 leading-relaxed">
                   {!currentUser && !effectivePhone
-                    ? 'Enter your phone number above or sign in to load your posted items. If you haven\'t published an ad yet, post today for only UGX 5,000 for 30 full days of active visibility across Uganda.'
+                    ? `Enter your phone number above or sign in to load your posted items. If you haven't published an ad yet, post today for only UGX ${publishingFeeUgx.toLocaleString()} for 30 full days of active visibility across Uganda.`
                     : 'You currently have no advertisements listed under this account or phone. Post your first ad today!'}
                 </p>
               </div>
@@ -573,7 +577,7 @@ export const MyDashboard: React.FC = () => {
                   className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer"
                 >
                   <PlusCircle className="w-4 h-4" />
-                  <span>Post Advertisement (UGX 5,000)</span>
+                  <span>Post Advertisement (UGX {publishingFeeUgx.toLocaleString()})</span>
                 </button>
 
                 {!currentUser && (
@@ -593,7 +597,7 @@ export const MyDashboard: React.FC = () => {
                 <Clock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                 <div className="leading-relaxed">
                   <span className="font-bold">Automated Database Cleanup Rule: </span>
-                  Ads remain active for 30 days. When an ad expires, the poster has a <strong>3-day renewal grace period</strong> to reactivate it for UGX 2,000. Exactly 3 days after expiration, the system <strong>automatically and permanently deletes</strong> the ad and its uploaded photos from the real database.
+                  Ads remain active for 30 days. When an ad expires, the poster has a <strong>3-day renewal grace period</strong> to reactivate it for UGX {renewalFeeUgx.toLocaleString()}. Exactly 3 days after expiration, the system <strong>automatically and permanently deletes</strong> the ad and its uploaded photos from the real database.
                 </div>
               </div>
 
@@ -668,7 +672,7 @@ export const MyDashboard: React.FC = () => {
 
                           {ad.status === 'awaiting_payment' && (
                             <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
-                              Awaiting UGX 5,000 Fee
+                              Awaiting UGX {publishingFeeUgx.toLocaleString()} Fee
                             </span>
                           )}
 
@@ -730,7 +734,7 @@ export const MyDashboard: React.FC = () => {
                           className="px-3.5 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-bold rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
                         >
                           <Sparkles className="w-3.5 h-3.5" />
-                          <span>Re-subscribe (UGX 2,000)</span>
+                          <span>Re-subscribe (UGX {renewalFeeUgx.toLocaleString()})</span>
                         </button>
                       )}
 
@@ -975,7 +979,7 @@ export const MyDashboard: React.FC = () => {
             <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-emerald-900">Ad Re-subscription Fee:</span>
-                <span className="text-base font-black text-emerald-800 tabular-nums">UGX 2,000</span>
+                <span className="text-base font-black text-emerald-800 tabular-nums">UGX {renewalFeeUgx.toLocaleString()}</span>
               </div>
               <p className="text-[11px] text-emerald-700 leading-tight">
                 Your ad will become publicly visible again for the next <strong>30 days</strong>. You keep all your existing views and past buyer inquiries!
@@ -990,7 +994,7 @@ export const MyDashboard: React.FC = () => {
 
             {/* Provider Selection */}
             <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-700 block">Payment Method (UGX 2,000 for 30 Days)</label>
+              <label className="text-xs font-bold text-slate-700 block">Payment Method (UGX {renewalFeeUgx.toLocaleString()} for 30 Days)</label>
               <div className="grid grid-cols-1 gap-2">
                 <button
                   type="button"
@@ -1096,7 +1100,7 @@ export const MyDashboard: React.FC = () => {
                   className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-md flex items-center gap-2 cursor-pointer"
                 >
                   <Sparkles className="w-4 h-4" />
-                  <span>{isProcessingRenew ? 'Processing Renewal...' : 'Pay UGX 2,000 via MoMo'}</span>
+                  <span>{isProcessingRenew ? 'Processing Renewal...' : `Pay UGX ${renewalFeeUgx.toLocaleString()} via MoMo`}</span>
                 </button>
               )}
             </div>

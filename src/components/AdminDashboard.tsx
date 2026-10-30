@@ -41,6 +41,8 @@ export const AdminDashboard: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'overview' | 'moderation' | 'pricing' | 'categories' | 'payments' | 'audit'>('overview');
 
   // Pricing & Settings Edit Form
+  const [standardListingFeeUgx, setStandardListingFeeUgx] = useState(settings?.standardListingFeeUgx ?? 5000);
+  const [renewalFeeUgx, setRenewalFeeUgx] = useState(settings?.renewalFeeUgx ?? 2000);
   const [editedPackages, setEditedPackages] = useState<any>(settings?.packages || {});
   const [autoApprove, setAutoApprove] = useState(settings?.autoApprovePaidListings ?? true);
   const [sandboxMode, setSandboxMode] = useState(settings?.sandboxMode ?? true);
@@ -66,8 +68,10 @@ export const AdminDashboard: React.FC = () => {
       setReports(reps);
       setPayments(pays);
       setAuditLogs(logs);
-      if (settings?.packages) {
-        setEditedPackages(settings.packages);
+      if (settings) {
+        setEditedPackages(settings.packages || {});
+        setStandardListingFeeUgx(settings.standardListingFeeUgx ?? 5000);
+        setRenewalFeeUgx(settings.renewalFeeUgx ?? 2000);
         setAutoApprove(settings.autoApprovePaidListings);
         setSandboxMode(settings.sandboxMode);
         setHeroNotice(settings.heroNotice);
@@ -95,16 +99,30 @@ export const AdminDashboard: React.FC = () => {
   const handleSaveSettings = async () => {
     if (!currentUser) return;
     try {
+      const updatedPackages = {
+        ...editedPackages,
+        standard: {
+          ...(editedPackages?.standard || {}),
+          feeUgx: Number(standardListingFeeUgx)
+        },
+        renew: {
+          ...(editedPackages?.renew || {}),
+          feeUgx: Number(renewalFeeUgx)
+        }
+      };
+
       await api.updateSettings(
         {
-          packages: editedPackages,
+          standardListingFeeUgx: Number(standardListingFeeUgx),
+          renewalFeeUgx: Number(renewalFeeUgx),
+          packages: updatedPackages,
           autoApprovePaidListings: autoApprove,
           sandboxMode,
           heroNotice
         },
         currentUser
       );
-      addToast('Platform settings and package fees updated!', 'success');
+      addToast('Publishing fee and re-subscription fee updated successfully!', 'success');
       refreshSettings();
       triggerDataRefresh();
     } catch (err: any) {
@@ -398,22 +416,89 @@ export const AdminDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 3: PRICING & SETTINGS CONFIGURATION (Requirement: Section 7 & 12) */}
+      {/* TAB 3: PRICING & SETTINGS CONFIGURATION (Admin Publishing & Subscription Controls) */}
       {activeTab === 'pricing' && (
         <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-6 max-w-4xl">
           <div>
             <h3 className="text-base font-bold text-slate-900">
-              Dynamic Pricing & Visibility Package Editor
+              Marketplace Fee Configuration & Policy Settings
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Administrators can adjust listing fees, active durations, and platform policy settings without code modification.
+              Administrators configure the exact publishing and renewal fees. Changes immediately govern all Jjuma Pay checkouts and database uploads.
             </p>
+          </div>
+
+          {/* Core Administrator Fee Controls (Publishing & Subscription Fees) */}
+          <div className="p-5 rounded-2xl bg-gradient-to-r from-emerald-50 via-teal-50 to-slate-50 border-2 border-emerald-500/30 shadow-xs space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h4 className="text-sm font-black text-emerald-950 flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 animate-pulse"></span>
+                  Publishing Fee & Subscription Fee Configuration
+                </h4>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  The admin sets both fees below. Unpaid ads are prevented from uploading to the database until payment is verified.
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="bg-white p-4 rounded-xl border border-emerald-200 shadow-2xs space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-slate-800">
+                    New Ad Publishing Fee (UGX)
+                  </label>
+                  <span className="text-[10px] px-2 py-0.5 rounded font-bold bg-emerald-100 text-emerald-800">
+                    Posting Link
+                  </span>
+                </div>
+                <div className="relative">
+                  <span className="absolute left-3 top-2.5 text-xs font-bold text-slate-400">UGX</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="500"
+                    value={standardListingFeeUgx}
+                    onChange={(e) => setStandardListingFeeUgx(Number(e.target.value))}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg pl-12 pr-3 py-2 text-base font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-emerald-500 focus:bg-white"
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Charged on pay.jjuma.com/pay/kumpimarketuganda when a seller publishes a new ad.
+                </p>
+              </div>
+
+              <div className="bg-white p-4 rounded-xl border border-teal-200 shadow-2xs space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-slate-800">
+                    Ad Re-subscription / Renewal Fee (UGX)
+                  </label>
+                  <span className="text-[10px] px-2 py-0.5 rounded font-bold bg-teal-100 text-teal-800">
+                    Renewal Link
+                  </span>
+                </div>
+                <div className="relative">
+                  <span className="absolute left-3 top-2.5 text-xs font-bold text-slate-400">UGX</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="500"
+                    value={renewalFeeUgx}
+                    onChange={(e) => setRenewalFeeUgx(Number(e.target.value))}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg pl-12 pr-3 py-2 text-base font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-emerald-500 focus:bg-white"
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Charged on pay.jjuma.com/pay/kumpimarketugandarenewal when an expired ad is renewed for 30 days.
+                </p>
+              </div>
+            </div>
           </div>
 
           {/* Visibility Packages Configuration */}
           <div className="space-y-4">
             <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-              Package Fees (in Ugandan Shillings - UGX)
+              Promotional Visibility Package Tiers (UGX)
             </h4>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {editedPackages &&
