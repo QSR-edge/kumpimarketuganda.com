@@ -62,7 +62,7 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
     >
       {/* Listing Image Container */}
       <div className={`relative w-full min-w-0 bg-slate-100 overflow-hidden shrink-0 ${
-        compact ? 'aspect-[16/10] max-h-32 sm:max-h-36' : 'aspect-[4/3]'
+        compact ? 'aspect-[16/10] max-h-28 sm:max-h-32' : 'aspect-[4/3] max-h-40 sm:max-h-44'
       }`}>
         {listing.images && listing.images.length > 0 ? (
           <img
@@ -87,96 +87,103 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
         )}
 
         {/* Top-Right Action Buttons: Share & Favorite */}
-        <div className={`absolute flex items-center gap-1 z-10 ${
-          compact ? 'top-1 right-1' : 'top-1.5 right-1.5'
-        }`}>
+        <div className="absolute top-1 right-1 flex items-center gap-1 z-10">
           <button
             onClick={handleShare}
-            aria-label="Share listing to WhatsApp or social media"
+            aria-label="Share listing"
             title="Share listing"
-            className={`rounded-full bg-white/90 backdrop-blur-xs text-slate-600 hover:text-emerald-600 hover:scale-105 shadow-2xs transition-all cursor-pointer ${
-              compact ? 'p-1' : 'p-1.5'
-            }`}
+            className="w-5.5 h-5.5 rounded-full bg-white/90 backdrop-blur-xs text-slate-600 hover:text-emerald-600 shadow-2xs transition-all cursor-pointer flex items-center justify-center"
           >
-            <Share2 className={`${compact ? 'w-3 h-3' : 'w-3.5 h-3.5'}`} />
+            <Share2 className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
           </button>
 
           <button
             onClick={handleToggleFav}
             aria-label="Save to favorites"
             title="Save to favorites"
-            className={`rounded-full bg-white/90 backdrop-blur-xs text-slate-600 hover:text-rose-500 hover:scale-105 shadow-2xs transition-all cursor-pointer ${
-              compact ? 'p-1' : 'p-1.5'
-            }`}
+            className="w-5.5 h-5.5 rounded-full bg-white/90 backdrop-blur-xs text-slate-600 hover:text-rose-500 shadow-2xs transition-all cursor-pointer flex items-center justify-center"
           >
-            <Heart className={`${compact ? 'w-3 h-3' : 'w-3.5 h-3.5'} ${favorite ? 'fill-rose-500 text-rose-500' : ''}`} />
+            <Heart className={`w-2.5 h-2.5 sm:w-3 sm:h-3 ${favorite ? 'fill-rose-500 text-rose-500' : ''}`} />
           </button>
         </div>
 
-        {/* Very Small, Compact Featured Badge */}
+        {/* Package Badges */}
         {listing.packageId === 'featured' && (
-          <span className={`absolute font-bold uppercase tracking-tight text-amber-950 bg-amber-400/95 rounded-xs shadow-2xs ${
-            compact ? 'top-1 left-1 px-1 py-0.2 text-[8px]' : 'top-1.5 left-1.5 px-1.5 py-0.5 text-[8px] sm:text-[9px]'
-          }`}>
+          <span className="absolute top-1 left-1 font-bold uppercase tracking-tight text-amber-950 bg-amber-400/95 rounded-xs shadow-2xs px-1 py-0.2 text-[7.5px] sm:text-[8px]">
             Featured
+          </span>
+        )}
+        {listing.packageId === 'urgent' && (
+          <span className="absolute top-1 left-1 font-bold uppercase tracking-tight text-white bg-rose-600 rounded-xs shadow-2xs px-1 py-0.2 text-[7.5px] sm:text-[8px]">
+            Urgent
+          </span>
+        )}
+        {listing.packageId === 'boosted' && (
+          <span className="absolute top-1 left-1 font-bold uppercase tracking-tight text-white bg-indigo-600 rounded-xs shadow-2xs px-1 py-0.2 text-[7.5px] sm:text-[8px]">
+            Boosted
+          </span>
+        )}
+        {listing.packageId === 'business' && (
+          <span className="absolute top-1 left-1 font-bold uppercase tracking-tight text-white bg-emerald-700 rounded-xs shadow-2xs px-1 py-0.2 text-[7.5px] sm:text-[8px]">
+            Business
           </span>
         )}
       </div>
 
       {/* Card Content */}
-      <div className={`${compact ? 'p-2' : 'p-3'} flex-1 flex flex-col justify-between min-w-0`}>
+      <div className={`${compact ? 'p-1.5' : 'p-2 sm:p-2.5'} flex-1 flex flex-col justify-between min-w-0`}>
         <div>
           {/* Metadata line: Location and Subcategory / Near you */}
-          <div className="flex items-center justify-between gap-1 text-[10px] text-slate-500 font-medium min-w-0">
+          <div className="flex items-center justify-between gap-1 text-[9.5px] text-slate-500 font-medium min-w-0">
             <span className="flex items-center gap-0.5 truncate min-w-0">
               <MapPin className="w-2.5 h-2.5 text-slate-400 shrink-0" />
               <span className="truncate">{listing.district}</span>
             </span>
             {isNearUser ? (
-              <span className="px-1 py-0.2 rounded text-[8px] font-bold text-emerald-800 bg-emerald-100 shrink-0">
+              <span className="px-1 py-0.2 rounded text-[7.5px] font-bold text-emerald-800 bg-emerald-100 shrink-0">
                 Near you
               </span>
             ) : (
-              <span className="truncate text-[9px] text-slate-400 shrink-0 max-w-[80px]">
+              <span className="truncate text-[8.5px] text-slate-400 shrink-0 max-w-[70px]">
                 {listing.subcategory}
               </span>
             )}
           </div>
 
           {/* Title */}
-          <h3 className={`mt-1 font-bold text-slate-900 group-hover:text-emerald-700 transition-colors break-words min-w-0 ${
-            compact ? 'text-[11px] sm:text-xs line-clamp-1 leading-tight' : 'text-xs sm:text-[13px] line-clamp-2 leading-snug'
+          <h3 className={`mt-0.5 font-bold text-slate-900 group-hover:text-emerald-700 transition-colors break-words min-w-0 ${
+            compact ? 'text-[11px] line-clamp-1 leading-tight' : 'text-xs line-clamp-1 sm:line-clamp-2 leading-snug'
           }`}>
             {listing.title}
           </h3>
 
           {/* Price with Tabular Numerals */}
-          <div className="mt-1 flex items-baseline justify-between gap-1 min-w-0">
+          <div className="mt-0.5 flex items-baseline justify-between gap-1 min-w-0">
             <span className={`font-extrabold text-slate-900 tabular-nums truncate ${
-              compact ? 'text-xs sm:text-[13px]' : 'text-xs sm:text-sm'
+              compact ? 'text-[11px] sm:text-xs' : 'text-xs sm:text-[13px]'
             }`}>
               {formatPrice(listing.price)}
             </span>
             {listing.priceType === 'negotiable' && (
-              <span className="text-[9px] text-slate-500 font-medium shrink-0">Neg.</span>
+              <span className="text-[8.5px] text-slate-500 font-medium shrink-0">Neg.</span>
             )}
             {listing.priceType === 'contact_for_price' && (
-              <span className="text-[9px] text-slate-500 font-medium shrink-0">Contact</span>
+              <span className="text-[8.5px] text-slate-500 font-medium shrink-0">Contact</span>
             )}
           </div>
         </div>
 
         {/* Footer: Seller name & Direct Quick Contact Buttons */}
-        <div className={`border-t border-slate-100 flex items-center justify-between gap-1.5 min-w-0 ${
-          compact ? 'mt-1.5 pt-1.5' : 'mt-3 pt-2.5'
+        <div className={`border-t border-slate-100 flex items-center justify-between gap-1 min-w-0 ${
+          compact ? 'mt-1 pt-1' : 'mt-1.5 pt-1.5'
         }`}>
           <div className="flex items-center gap-0.5 min-w-0 flex-1">
-            <span className="text-[10px] text-slate-600 truncate font-medium">
+            <span className="text-[9.5px] text-slate-600 truncate font-medium">
               {listing.sellerName}
             </span>
             {listing.sellerVerified && (
               <span title="Verified Seller" className="inline-flex shrink-0">
-                <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600" />
               </span>
             )}
           </div>
@@ -186,21 +193,17 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
               <button
                 onClick={handleWhatsApp}
                 title="Direct WhatsApp"
-                className={`rounded-md bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors shrink-0 cursor-pointer ${
-                  compact ? 'p-1' : 'p-1.5'
-                }`}
+                className="p-1 rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors shrink-0 cursor-pointer"
               >
-                <MessageCircle className={compact ? 'w-3 h-3 text-emerald-600' : 'w-3.5 h-3.5 text-emerald-600'} />
+                <MessageCircle className="w-3 h-3 text-emerald-600" />
               </button>
             )}
             <button
               onClick={handleCall}
               title={`Call ${listing.sellerPhone}`}
-              className={`rounded-md bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors shrink-0 cursor-pointer ${
-                compact ? 'p-1' : 'p-1.5'
-              }`}
+              className="p-1 rounded bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors shrink-0 cursor-pointer"
             >
-              <Phone className={compact ? 'w-3 h-3 text-slate-600' : 'w-3.5 h-3.5 text-slate-600'} />
+              <Phone className="w-3 h-3 text-slate-600" />
             </button>
           </div>
         </div>

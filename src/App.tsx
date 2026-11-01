@@ -16,9 +16,10 @@ import { ReportListingModal } from './components/ReportListingModal';
 import { AuthModal } from './components/AuthModal';
 import { ToastContainer } from './components/ToastContainer';
 import { Footer } from './components/Footer';
+import { Home, Compass, PlusCircle, Bell, LayoutDashboard } from 'lucide-react';
 
 const AppContent: React.FC = () => {
-  const { currentView, setCurrentView, setIsPostingAd, triggerDataRefresh, addToast } = useApp();
+  const { currentView, setCurrentView, setIsPostingAd, triggerDataRefresh, addToast, resetSearch } = useApp();
 
   // Auto-detect redirect from Jjuma or payment gateway URL callbacks
   useEffect(() => {
@@ -48,7 +49,7 @@ const AppContent: React.FC = () => {
       <Header />
 
       {/* Main Page Content by Active View */}
-      <main className="flex-1">
+      <main className="flex-1 pb-16 md:pb-0">
         {currentView === 'home' && <HomeView />}
         {currentView === 'search' && <SearchResultsView />}
         {currentView === 'wanted' && <WantedRequestsView />}
@@ -56,6 +57,58 @@ const AppContent: React.FC = () => {
         {currentView === 'buyer_dashboard' && <BuyerDashboard />}
         {currentView === 'admin_dashboard' && <AdminDashboard />}
       </main>
+
+      {/* Native-feeling Mobile Bottom Navigation Bar (Phone mode) */}
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-3 py-1.5 flex items-center justify-around shadow-lg">
+        <button
+          onClick={() => { resetSearch(); setCurrentView('home'); }}
+          className={`flex flex-col items-center justify-center py-0.5 px-2 rounded-lg text-[10px] font-bold transition-colors cursor-pointer ${
+            currentView === 'home' ? 'text-emerald-700' : 'text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Home className="w-4.5 h-4.5 mb-0.5" />
+          <span>Home</span>
+        </button>
+
+        <button
+          onClick={() => { resetSearch(); setCurrentView('search'); }}
+          className={`flex flex-col items-center justify-center py-0.5 px-2 rounded-lg text-[10px] font-bold transition-colors cursor-pointer ${
+            currentView === 'search' ? 'text-emerald-700' : 'text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Compass className="w-4.5 h-4.5 mb-0.5" />
+          <span>Browse</span>
+        </button>
+
+        {/* Center Prominent Post Ad Button */}
+        <button
+          onClick={() => setIsPostingAd(true)}
+          className="flex flex-col items-center justify-center -mt-5 bg-emerald-600 hover:bg-emerald-700 text-white w-12 h-12 rounded-full shadow-lg active:scale-95 transition-transform cursor-pointer border-2 border-white shrink-0"
+          aria-label="Post an Ad"
+        >
+          <PlusCircle className="w-6 h-6" />
+        </button>
+
+        <button
+          onClick={() => setCurrentView('wanted')}
+          className={`flex flex-col items-center justify-center py-0.5 px-2 rounded-lg text-[10px] font-bold transition-colors cursor-pointer ${
+            currentView === 'wanted' ? 'text-emerald-700' : 'text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Bell className="w-4.5 h-4.5 mb-0.5" />
+          <span>Wanted</span>
+        </button>
+
+        <button
+          onClick={() => setCurrentView('my_dashboard')}
+          className={`flex flex-col items-center justify-center py-0.5 px-2 rounded-lg text-[10px] font-bold transition-colors cursor-pointer ${
+            currentView === 'my_dashboard' || currentView === 'seller_dashboard' ? 'text-emerald-700' : 'text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <LayoutDashboard className="w-4.5 h-4.5 mb-0.5" />
+          <span>Dashboard</span>
+        </button>
+      </nav>
 
       {/* Modals & Overlays */}
       <ListingDetailModal />

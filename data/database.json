@@ -11,7 +11,7 @@
     "airtelMoneyEnabled": true,
     "cardPaymentsEnabled": true,
     "sandboxMode": true,
-    "heroNotice": "Notice: Platform requires small publication fee to stop spam & fraud. Buyers contact sellers directly with zero middleman fees.",
+    "heroNotice": "Official Notice: Platform fee is active. Ads visible for 30 days.",
     "packages": {
       "standard": {
         "id": "standard",
@@ -722,41 +722,6 @@
       "sharesCount": 0,
       "createdAt": "2026-10-25T09:17:49.933Z",
       "expiresAt": "2026-11-24T09:17:49.933Z",
-      "isPromoted": false
-    },
-    {
-      "sellerId": "usr_guest",
-      "sellerName": "Guest User",
-      "sellerPhone": "+256 775 551 234",
-      "sellerWhatsapp": "",
-      "sellerVerified": false,
-      "categoryId": "cat_vehicles",
-      "categoryName": "Vehicles and motorcycles",
-      "subcategory": "General",
-      "title": "Brand New Yamaha Crux 110cc Boda",
-      "description": "Yamaha Crux 110cc in excellent running condition with complete genuine registration paperwork.",
-      "price": 2800000,
-      "priceType": "fixed",
-      "condition": "used_good",
-      "district": "Kampala",
-      "town": "Kalerwe Market",
-      "images": [
-        "/assets/images/hero_marketplace_uganda_1792597314940.jpg"
-      ],
-      "attributes": {},
-      "status": "awaiting_payment",
-      "packageId": "standard",
-      "feePaidUgx": 0,
-      "id": "ad_1792919862484_4q6x",
-      "viewsCount": 0,
-      "impressionsCount": 0,
-      "phoneClicksCount": 0,
-      "whatsappClicksCount": 0,
-      "inquiriesCount": 0,
-      "favoritesCount": 0,
-      "sharesCount": 0,
-      "createdAt": "2026-10-25T09:17:42.484Z",
-      "expiresAt": "2026-11-24T09:17:42.484Z",
       "isPromoted": false
     },
     {
@@ -1507,6 +1472,39 @@
     }
   ],
   "auditLogs": [
+    {
+      "actorId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
+      "actorName": "Savior Quest",
+      "actorRole": "admin",
+      "action": "UPDATE_SETTINGS",
+      "targetType": "setting",
+      "targetId": "settings",
+      "details": "Updated settings: standardListingFeeUgx, renewalFeeUgx",
+      "id": "log_1793435591003_gax4",
+      "timestamp": "2026-10-31T08:33:11.003Z"
+    },
+    {
+      "actorId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
+      "actorName": "Savior Quest",
+      "actorRole": "admin",
+      "action": "UPDATE_SETTINGS",
+      "targetType": "setting",
+      "targetId": "settings",
+      "details": "Updated settings: standardListingFeeUgx, renewalFeeUgx",
+      "id": "log_1793435587357_xx57",
+      "timestamp": "2026-10-31T08:33:07.357Z"
+    },
+    {
+      "actorId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
+      "actorName": "Savior Quest",
+      "actorRole": "admin",
+      "action": "UPDATE_SETTINGS",
+      "targetType": "setting",
+      "targetId": "settings",
+      "details": "Updated settings: standardListingFeeUgx, renewalFeeUgx, heroNotice",
+      "id": "log_1793435580219_a3o1",
+      "timestamp": "2026-10-31T08:33:00.219Z"
+    },
     {
       "actorId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
       "actorName": "Savior Quest",

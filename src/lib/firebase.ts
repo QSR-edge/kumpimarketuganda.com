@@ -23,7 +23,7 @@ import {
   deleteDoc
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { User, UserRole, Advertisement } from '../types';
+import { User, UserRole, Advertisement, PlatformSettings, Category } from '../types';
 
 // Initialize Firebase App for Auth
 const app = getApps().find(a => a.name === '[DEFAULT]') || initializeApp(firebaseConfig);
@@ -360,6 +360,79 @@ export async function deleteListingFromFirestore(listingId: string): Promise<voi
     await deleteDoc(docRef);
   } catch (err: any) {
     console.warn('Could not delete listing from Firestore:', err?.message || err);
+  }
+}
+
+/**
+ * Persist platform settings (publishing fee, renewal fee, etc.) to Firestore
+ */
+export async function saveSettingsToFirestore(settings: PlatformSettings): Promise<void> {
+  try {
+    const docRef = doc(db, 'settings', 'platform');
+    await setDoc(docRef, {
+      ...settings,
+      updatedAt: new Date().toISOString()
+    }, { merge: true });
+  } catch (err: any) {
+    console.warn('Could not mirror settings to Firestore:', err?.message || err);
+  }
+}
+
+/**
+ * Retrieve platform settings from Firestore
+ */
+export async function getSettingsFromFirestore(): Promise<PlatformSettings | null> {
+  try {
+    const docRef = doc(db, 'settings', 'platform');
+    const snap = await getDoc(docRef);
+    if (snap.exists()) {
+      return snap.data() as PlatformSettings;
+    }
+    return null;
+  } catch (err: any) {
+    console.warn('Could not load settings from Firestore:', err?.message || err);
+    return null;
+  }
+}
+
+/**
+ * Persist category to Firestore
+ */
+export async function saveCategoryToFirestore(category: Category): Promise<void> {
+  try {
+    const docRef = doc(db, 'categories', category.id);
+    await setDoc(docRef, category, { merge: true });
+  } catch (err: any) {
+    console.warn('Could not mirror category to Firestore:', err?.message || err);
+  }
+}
+
+/**
+ * Retrieve categories from Firestore
+ */
+export async function getCategoriesFromFirestore(): Promise<Category[]> {
+  try {
+    const snap = await getDocs(collection(db, 'categories'));
+    const results: Category[] = [];
+    snap.forEach((d) => {
+      if (d.exists()) results.push(d.data() as Category);
+    });
+    return results;
+  } catch (err: any) {
+    console.warn('Could not load categories from Firestore:', err?.message || err);
+    return [];
+  }
+}
+
+/**
+ * Delete category from Firestore
+ */
+export async function deleteCategoryFromFirestore(categoryId: string): Promise<void> {
+  try {
+    const docRef = doc(db, 'categories', categoryId);
+    await deleteDoc(docRef);
+  } catch (err: any) {
+    console.warn('Could not delete category from Firestore:', err?.message || err);
   }
 }
 

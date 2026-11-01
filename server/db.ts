@@ -973,14 +973,6 @@ class Database {
             modified = true;
           }
         }
-        // Migrate any previous boosted or urgent listings to standard
-        for (const l of (raw.listings || [])) {
-          if (l.packageId === 'boosted' || l.packageId === 'urgent') {
-            l.packageId = 'standard';
-            l.isPromoted = false;
-            modified = true;
-          }
-        }
         // STRICT ZERO-STORAGE WASTE: Purge any unpaid listings where status is awaiting_payment and feePaidUgx is 0
         const beforeCount = (raw.listings || []).length;
         raw.listings = (raw.listings || []).filter((l: any) => !(l.status === 'awaiting_payment' && (!l.feePaidUgx || l.feePaidUgx === 0)));
@@ -1048,7 +1040,23 @@ class Database {
   }
 
   updateSettings(patch: Partial<PlatformSettings>, actor: User): PlatformSettings {
-    this.data.settings = { ...this.data.settings, ...patch };
+    const existingPackages = this.data.settings.packages || {};
+    let mergedPackages = existingPackages;
+    if (patch.packages) {
+      mergedPackages = { ...existingPackages };
+      for (const [key, pkgVal] of Object.entries(patch.packages)) {
+        mergedPackages[key] = {
+          ...(existingPackages[key] || {}),
+          ...(pkgVal as any)
+        };
+      }
+    }
+
+    this.data.settings = {
+      ...this.data.settings,
+      ...patch,
+      packages: mergedPackages
+    };
     this.addAuditLog({
       actorId: actor.id,
       actorName: actor.name,

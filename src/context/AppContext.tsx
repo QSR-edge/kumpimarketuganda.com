@@ -65,6 +65,10 @@ interface AppContextType {
   isPricingOpen: boolean;
   setIsPricingOpen: (open: boolean) => void;
 
+  selectedPackageForPost: string;
+  setSelectedPackageForPost: (packageId: string) => void;
+  openPostAdWithPackage: (packageId?: string) => void;
+
   reportListingTarget: Advertisement | null;
   setReportListingTarget: (ad: Advertisement | null) => void;
 
@@ -234,6 +238,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isPostingAd, setIsPostingAd] = useState<boolean>(false);
   const [isHowItWorksOpen, setIsHowItWorksOpen] = useState<boolean>(false);
   const [isPricingOpen, setIsPricingOpen] = useState<boolean>(false);
+  const [selectedPackageForPost, setSelectedPackageForPost] = useState<string>('standard');
+
+  const openPostAdWithPackage = (packageId: string = 'standard') => {
+    setSelectedPackageForPost(packageId);
+    setIsPricingOpen(false);
+    setIsPostingAd(true);
+  };
   const [reportListingTarget, setReportListingTarget] = useState<Advertisement | null>(null);
 
   const [searchState, setSearchState] = useState(INITIAL_SEARCH_STATE);
@@ -771,6 +782,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setIsHowItWorksOpen,
         isPricingOpen,
         setIsPricingOpen,
+        selectedPackageForPost,
+        setSelectedPackageForPost,
+        openPostAdWithPackage,
         reportListingTarget,
         setReportListingTarget,
         searchState,

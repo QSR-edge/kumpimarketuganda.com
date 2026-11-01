@@ -70,6 +70,11 @@ async function startServer() {
     res.json({ status: 'ok', service: 'FindIt Market Uganda API', timestamp: new Date().toISOString() });
   });
 
+  // Google Search Console Site Verification
+  app.get('/google840ccda15201f04d.html', (_req: Request, res: Response) => {
+    res.type('text/html').send('google-site-verification: google840ccda15201f04d.html');
+  });
+
   // --- Settings ---
   app.get('/api/settings', (_req: Request, res: Response) => {
     res.json(db.getSettings());
@@ -1411,8 +1416,18 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distPath));
+    app.use(express.static(distPath, {
+      maxAge: '1y',
+      immutable: true,
+      etag: true,
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith('.html')) {
+          res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate, s-maxage=3600, stale-while-revalidate=86400');
+        }
+      }
+    }));
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate, s-maxage=3600, stale-while-revalidate=86400');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }

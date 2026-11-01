@@ -1,5 +1,6 @@
 import {
   Advertisement,
+  AdvertisementStatus,
   Category,
   PlatformSettings,
   PaymentTransaction,
@@ -16,7 +17,12 @@ import {
   getListingsFromFirestore,
   deleteListingFromFirestore,
   purgeExpiredListingsFromFirestore,
-  saveUserProfile
+  saveUserProfile,
+  saveSettingsToFirestore,
+  getSettingsFromFirestore,
+  saveCategoryToFirestore,
+  getCategoriesFromFirestore,
+  deleteCategoryFromFirestore
 } from './firebase';
 
 export function normalizeImageUrl(url: string | undefined): string {
@@ -45,14 +51,23 @@ export async function fetchApi<T>(path: string, options: RequestInit = {}, user?
 
   const headers = new Headers(options.headers || {});
   headers.set('Content-Type', 'application/json');
-  if (user?.id) {
-    headers.set('x-user-id', user.id);
+
+  let activeUser = user;
+  if (!activeUser && typeof window !== 'undefined') {
+    try {
+      const stored = localStorage.getItem('findit_auth_user');
+      if (stored) activeUser = JSON.parse(stored);
+    } catch {}
   }
-  if (user?.email) {
-    headers.set('x-user-email', user.email);
+
+  if (activeUser?.id) {
+    headers.set('x-user-id', activeUser.id);
   }
-  if (user?.role) {
-    headers.set('x-user-role', user.role);
+  if (activeUser?.email) {
+    headers.set('x-user-email', activeUser.email);
+  }
+  if (activeUser?.role) {
+    headers.set('x-user-role', activeUser.role);
   }
 
   const response = await fetch(`${API_BASE}${path}`, {
@@ -88,33 +103,84 @@ export async function fetchApi<T>(path: string, options: RequestInit = {}, user?
 
 let cachedSettings: PlatformSettings | null = null;
 let cachedCategories: Category[] | null = null;
+let cachedListingsMem: { data: Advertisement[]; timestamp: number } | null = null;
 
 export const api = {
-  // Settings with real-time cache refresh and local persistence
+  // Settings with real-time cache refresh, multi-tier persistence (API, Firestore, LocalStorage)
   getSettings: async (forceRefresh = false): Promise<PlatformSettings> => {
     if (cachedSettings && !forceRefresh) return cachedSettings;
+
+    let serverSettings: PlatformSettings | null = null;
     try {
-      const res = await fetchApi<PlatformSettings>('/settings');
-      cachedSettings = res;
-      try {
-        localStorage.setItem('findit_settings', JSON.stringify(res));
-      } catch {}
-      return res;
-    } catch {
-      try {
-        const stored = localStorage.getItem('findit_settings');
-        if (stored) return JSON.parse(stored);
-      } catch {}
-      return cachedSettings || INITIAL_SETTINGS;
-    }
+      serverSettings = await fetchApi<PlatformSettings>('/settings');
+    } catch {}
+
+    let firestoreSettings: PlatformSettings | null = null;
+    try {
+      firestoreSettings = await getSettingsFromFirestore();
+    } catch {}
+
+    let localSettings: PlatformSettings | null = null;
+    try {
+      const stored = localStorage.getItem('findit_settings');
+      if (stored) localSettings = JSON.parse(stored);
+    } catch {}
+
+    const mergedPackages: Record<string, any> = {
+      ...INITIAL_SETTINGS.packages,
+      ...(localSettings?.packages || {}),
+      ...(firestoreSettings?.packages || {}),
+      ...(serverSettings?.packages || {})
+    };
+
+    const merged: PlatformSettings = {
+      ...INITIAL_SETTINGS,
+      ...(localSettings || {}),
+      ...(firestoreSettings || {}),
+      ...(serverSettings || {}),
+      packages: mergedPackages
+    };
+
+    cachedSettings = merged;
+    try {
+      localStorage.setItem('findit_settings', JSON.stringify(merged));
+    } catch {}
+    return merged;
   },
   updateSettings: async (settings: Partial<PlatformSettings>, user: User) => {
-    const res = await fetchApi<PlatformSettings>('/settings', { method: 'PUT', body: JSON.stringify(settings) }, user);
+    let res: PlatformSettings;
+    try {
+      res = await fetchApi<PlatformSettings>('/settings', { method: 'PUT', body: JSON.stringify(settings) }, user);
+    } catch (err) {
+      console.warn('API updateSettings server fallback:', err);
+      const current = cachedSettings || INITIAL_SETTINGS;
+      const mergedPackages = {
+        ...(current.packages || INITIAL_SETTINGS.packages),
+        ...(settings.packages || {})
+      };
+      res = {
+        ...current,
+        ...settings,
+        packages: mergedPackages
+      } as PlatformSettings;
+    }
+
+    // Ensure all 6 packages exist in res.packages
+    res.packages = {
+      ...INITIAL_SETTINGS.packages,
+      ...(res.packages || {})
+    };
+
     cachedSettings = res;
     try {
       localStorage.setItem('findit_settings', JSON.stringify(res));
       window.dispatchEvent(new CustomEvent('findit_settings_updated', { detail: res }));
     } catch {}
+    try {
+      await saveSettingsToFirestore(res);
+    } catch (e) {
+      console.warn('Firestore settings mirror warning:', e);
+    }
     return res;
   },
 
@@ -177,30 +243,86 @@ export const api = {
   updateUser: (id: string, data: Partial<User>, user: User) =>
     fetchApi<User>(`/users/${id}`, { method: 'PUT', body: JSON.stringify(data) }, user),
 
-  // Categories with in-memory caching and resilient fallback
+  // Categories with multi-tier persistence (API, Firestore, LocalStorage)
   getCategories: async (): Promise<Category[]> => {
-    if (cachedCategories && cachedCategories.length > 0) return cachedCategories;
+    let apiCategories: Category[] = [];
     try {
-      const res = await fetchApi<Category[]>('/categories');
-      cachedCategories = res;
-      return res;
-    } catch {
-      return INITIAL_CATEGORIES;
-    }
+      apiCategories = await fetchApi<Category[]>('/categories');
+    } catch {}
+
+    let firestoreCategories: Category[] = [];
+    try {
+      firestoreCategories = await getCategoriesFromFirestore();
+    } catch {}
+
+    let localCategories: Category[] = [];
+    try {
+      const stored = localStorage.getItem('findit_categories');
+      if (stored) localCategories = JSON.parse(stored);
+    } catch {}
+
+    const catMap = new Map<string, Category>();
+    INITIAL_CATEGORIES.forEach(c => catMap.set(c.id, c));
+    localCategories.forEach(c => catMap.set(c.id, c));
+    firestoreCategories.forEach(c => catMap.set(c.id, c));
+    apiCategories.forEach(c => catMap.set(c.id, c));
+
+    const combined = Array.from(catMap.values());
+    cachedCategories = combined;
+    try {
+      localStorage.setItem('findit_categories', JSON.stringify(combined));
+    } catch {}
+    return combined;
   },
   createCategory: async (cat: Omit<Category, 'id'>, user: User) => {
-    const res = await fetchApi<Category>('/categories', { method: 'POST', body: JSON.stringify(cat) }, user);
-    cachedCategories = null; // invalidate
-    return res;
+    let created: Category;
+    try {
+      created = await fetchApi<Category>('/categories', { method: 'POST', body: JSON.stringify(cat) }, user);
+    } catch (err) {
+      console.warn('API createCategory fallback:', err);
+      created = {
+        id: `cat_${Date.now()}`,
+        ...cat
+      };
+    }
+    // Save to Firestore and local cache so it NEVER disappears
+    saveCategoryToFirestore(created).catch(() => {});
+    try {
+      const stored = localStorage.getItem('findit_categories');
+      const existing: Category[] = stored ? JSON.parse(stored) : [];
+      const updated = [...existing.filter(c => c.id !== created.id), created];
+      localStorage.setItem('findit_categories', JSON.stringify(updated));
+    } catch {}
+    cachedCategories = null;
+    return created;
   },
   updateCategory: async (id: string, cat: Partial<Category>, user: User) => {
-    const res = await fetchApi<Category>(`/categories/${id}`, { method: 'PUT', body: JSON.stringify(cat) }, user);
-    cachedCategories = null; // invalidate
-    return res;
+    let updated: Category;
+    try {
+      updated = await fetchApi<Category>(`/categories/${id}`, { method: 'PUT', body: JSON.stringify(cat) }, user);
+    } catch (err) {
+      console.warn('API updateCategory fallback:', err);
+      updated = { id, ...cat } as Category;
+    }
+    saveCategoryToFirestore(updated).catch(() => {});
+    try {
+      const stored = localStorage.getItem('findit_categories');
+      const existing: Category[] = stored ? JSON.parse(stored) : [];
+      const mapped = existing.map(c => c.id === id ? { ...c, ...updated } : c);
+      localStorage.setItem('findit_categories', JSON.stringify(mapped));
+    } catch {}
+    cachedCategories = null;
+    return updated;
   },
 
   // Listings with normalized images and Google Cloud Firestore persistence
-  getListings: async (params: Record<string, any> = {}, user?: User | null): Promise<Advertisement[]> => {
+  getListings: async (params: Record<string, any> = {}, user?: User | null, forceRefresh = false): Promise<Advertisement[]> => {
+    const isUnfiltered = Object.keys(params).length === 0;
+    const now = Date.now();
+    if (!forceRefresh && isUnfiltered && cachedListingsMem && (now - cachedListingsMem.timestamp < 15000)) {
+      return cachedListingsMem.data;
+    }
+
     const query = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => {
       if (v !== undefined && v !== null && v !== '') {
@@ -246,7 +368,6 @@ export const api = {
     }
 
     // Auto-delete ads that have exceeded 3 days past their expiration date from the real database
-    const now = Date.now();
     const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
     const expiredToPurge: string[] = [];
 
@@ -276,6 +397,10 @@ export const api = {
     try {
       localStorage.setItem('findit_cached_listings', JSON.stringify(all));
     } catch {}
+
+    if (isUnfiltered) {
+      cachedListingsMem = { data: all, timestamp: now };
+    }
 
     // If API wasn't used or failed, apply client-side query filtering
     if (!apiSuccess && Object.keys(params).length > 0) {
@@ -424,11 +549,13 @@ export const api = {
       const updated = [createdAd, ...existing.filter(i => i.id !== createdAd!.id)];
       localStorage.setItem('findit_cached_listings', JSON.stringify(updated));
     } catch {}
+    cachedListingsMem = null;
 
     return createdAd;
   },
 
   updateListing: async (id: string, data: Partial<Advertisement>, user: User): Promise<Advertisement> => {
+    cachedListingsMem = null;
     let updatedAd: Advertisement | null = null;
     try {
       updatedAd = await fetchApi<Advertisement>(`/listings/${id}`, { method: 'PUT', body: JSON.stringify(data) }, user);
@@ -456,6 +583,7 @@ export const api = {
   },
 
   deleteListing: async (id: string, user: User): Promise<{ success: boolean }> => {
+    cachedListingsMem = null;
     try {
       await fetchApi<{ success: boolean }>(`/listings/${id}`, { method: 'DELETE' }, user);
     } catch {}
@@ -469,8 +597,61 @@ export const api = {
     } catch {}
     return { success: true };
   },
-  performListingAction: (id: string, action: string, reason?: string, user?: User) =>
-    fetchApi<Advertisement>(`/listings/${id}/action`, { method: 'POST', body: JSON.stringify({ action, reason }) }, user),
+  performListingAction: async (id: string, action: string, reason?: string, user?: User): Promise<Advertisement> => {
+    let result: Advertisement | null = null;
+    try {
+      result = await fetchApi<Advertisement>(`/listings/${id}/action`, { method: 'POST', body: JSON.stringify({ action, reason }) }, user);
+    } catch (err) {
+      console.warn('API performListingAction fallback:', err);
+    }
+
+    const statusMap: Record<string, AdvertisementStatus> = {
+      approve: 'active',
+      reject: 'rejected',
+      pause: 'paused',
+      activate: 'active',
+      archive: 'removed',
+    };
+    const targetStatus: AdvertisementStatus = statusMap[action] || 'active';
+
+    if (!result) {
+      try {
+        const cached = localStorage.getItem('findit_cached_listings');
+        const list: Advertisement[] = cached ? JSON.parse(cached) : [];
+        const item = list.find(l => l.id === id);
+        if (item) {
+          result = {
+            ...item,
+            status: targetStatus,
+            rejectionReason: action === 'reject' ? reason : undefined
+          };
+        }
+      } catch {}
+    }
+
+    if (result) {
+      // Mirror to Google Cloud Firestore so approval/rejection state never reverts or disappears
+      saveListingToFirestore(result).catch(err => {
+        console.warn('Firestore listing moderation sync warning:', err);
+      });
+
+      // Update local storage cache
+      try {
+        const stored = localStorage.getItem('findit_cached_listings');
+        if (stored) {
+          const list: Advertisement[] = JSON.parse(stored);
+          const idx = list.findIndex(l => l.id === id);
+          if (idx !== -1) {
+            list[idx] = result;
+            localStorage.setItem('findit_cached_listings', JSON.stringify(list));
+          }
+        }
+      } catch {}
+      return result;
+    }
+
+    return { id, status: targetStatus } as Advertisement;
+  },
   trackContact: (id: string, type: 'phone' | 'whatsapp' | 'favorite' | 'share') =>
     fetchApi<{ success: boolean }>(`/listings/${id}/track-contact`, { method: 'POST', body: JSON.stringify({ type }) }),
 
@@ -495,6 +676,9 @@ export const api = {
       listingId?: string;
       draftListing?: any;
       type?: 'posting' | 'renewal';
+      packageId?: string;
+      packageName?: string;
+      amountUgx?: number;
       customerName?: string;
       customerEmail?: string;
       customerPhone?: string;

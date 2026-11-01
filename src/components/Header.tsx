@@ -16,7 +16,8 @@ import {
   LogIn,
   LogOut,
   UserPlus,
-  LayoutDashboard
+  LayoutDashboard,
+  Sparkles
 } from 'lucide-react';
 
 export const Header: React.FC = () => {
@@ -50,84 +51,87 @@ export const Header: React.FC = () => {
 
   return (
     <header className="sticky top-0 z-40 bg-white border-b border-slate-200">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between gap-3 sm:gap-4 lg:gap-6 h-16">
+      <div className="max-w-7xl mx-auto px-3 sm:px-5 lg:px-8">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 sm:gap-x-4 gap-y-1.5 py-2">
           {/* Zone 1: Brand Wordmark & Official Logo */}
-          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-2 shrink-0 min-w-0 order-1">
             <button
               onClick={() => handleNav('home')}
-              className="flex items-center gap-2.5 sm:gap-3 text-left focus:outline-none group cursor-pointer"
+              className="flex items-center gap-2 text-left focus:outline-none group cursor-pointer min-w-0"
             >
               <img
                 src="/assets/aistudio/Kumpi_Market_Uganda_Classifieds_Poster_d5f297fe.png"
                 alt="Kumpi Market Uganda"
-                className="w-12 h-12 sm:w-13 sm:h-13 object-contain shrink-0 rounded-lg drop-shadow-xs"
+                className="w-8 h-8 sm:w-10 sm:h-10 object-contain shrink-0 rounded-lg drop-shadow-2xs"
                 style={{ imageRendering: '-webkit-optimize-contrast' }}
               />
-              <div className="flex flex-col">
-                <span className="text-base sm:text-lg font-black tracking-tight text-emerald-900 group-hover:text-emerald-700 transition-colors whitespace-nowrap">
+              <div className="flex flex-col min-w-0">
+                <span className="text-xs xs:text-sm sm:text-base font-black tracking-tight text-emerald-900 group-hover:text-emerald-700 transition-colors whitespace-nowrap truncate max-w-[125px] xs:max-w-none">
                   Kumpi Market Uganda
                 </span>
-                <span className="text-[10px] sm:text-[11px] text-emerald-700 font-semibold tracking-normal -mt-0.5">
+                <span className="text-[9px] sm:text-[10px] text-emerald-700 font-semibold tracking-normal -mt-0.5 truncate hidden xs:inline">
                   Buy &amp; Sell. Connect. Grow.
                 </span>
               </div>
             </button>
           </div>
 
-          {/* Zone 2: Clean Nav Links */}
-          <nav className="hidden xl:flex items-center gap-5 text-sm font-medium text-slate-600 shrink-0">
+          {/* Zone 2: Clean Nav Links - Sleek app-bar category pills on mobile, elegant navbar on desktop */}
+          <nav className="order-3 xl:order-2 w-full xl:w-auto flex items-center gap-1.5 sm:gap-2 text-xs font-semibold text-slate-600 shrink-0 pt-1.5 pb-0.5 xl:py-0 border-t border-slate-100 xl:border-0 overflow-x-auto no-scrollbar">
             <button
               onClick={() => handleNav('search')}
-              className={`hover:text-emerald-700 transition-colors whitespace-nowrap flex items-center gap-1.5 ${
-                currentView === 'search' ? 'text-emerald-700 font-semibold' : ''
+              className={`px-3 py-1 rounded-full xl:rounded-md transition-colors whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
+                currentView === 'search'
+                  ? 'bg-emerald-100 text-emerald-800 font-bold border border-emerald-300/60'
+                  : 'bg-slate-100 xl:bg-transparent hover:bg-slate-200 xl:hover:bg-slate-50 text-slate-700 hover:text-emerald-700'
               }`}
             >
-              <Compass className="w-4 h-4" />
+              <Compass className="w-3.5 h-3.5 shrink-0" />
               <span>Browse Listings</span>
             </button>
 
-
             <button
               onClick={() => handleNav('wanted')}
-              className={`hover:text-emerald-700 transition-colors whitespace-nowrap flex items-center gap-1.5 ${
-                currentView === 'wanted' ? 'text-emerald-700 font-semibold' : ''
+              className={`px-3 py-1 rounded-full xl:rounded-md transition-colors whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
+                currentView === 'wanted'
+                  ? 'bg-emerald-100 text-emerald-800 font-bold border border-emerald-300/60'
+                  : 'bg-slate-100 xl:bg-transparent hover:bg-slate-200 xl:hover:bg-slate-50 text-slate-700 hover:text-emerald-700'
               }`}
             >
-              <Bell className="w-4 h-4" />
+              <Bell className="w-3.5 h-3.5 shrink-0" />
               <span>Buyer Wanted</span>
             </button>
 
             <button
               onClick={() => setIsHowItWorksOpen(true)}
-              className="hover:text-emerald-700 transition-colors whitespace-nowrap flex items-center gap-1.5"
+              className="px-3 py-1 rounded-full xl:rounded-md bg-slate-100 xl:bg-transparent hover:bg-slate-200 xl:hover:bg-slate-50 text-slate-700 hover:text-emerald-700 transition-colors whitespace-nowrap flex items-center gap-1.5 shrink-0"
             >
-              <HelpCircle className="w-4 h-4" />
+              <HelpCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
               <span>How It Works</span>
             </button>
 
             <button
               onClick={() => setIsPricingOpen(true)}
-              className="hover:text-emerald-700 transition-colors whitespace-nowrap flex items-center gap-1.5"
+              className="px-3 py-1 rounded-full xl:rounded-md bg-amber-50 xl:bg-transparent hover:bg-amber-100 xl:hover:bg-amber-50 text-amber-900 xl:text-slate-700 hover:text-emerald-700 border border-amber-200 xl:border-0 transition-colors whitespace-nowrap flex items-center gap-1.5 shrink-0"
             >
-              <DollarSign className="w-4 h-4" />
-              <span>Listing Fees</span>
+              <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              <span>Visibility Packages</span>
             </button>
           </nav>
 
           {/* Zone 3: Primary Action & Role Switcher */}
-          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-            {/* Direct My Dashboard Button visible to EVERYBODY on tablet/desktop */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 order-2 xl:order-3">
+            {/* Direct My Dashboard Button */}
             <button
               onClick={() => handleNav('my_dashboard')}
-              className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl border transition-all cursor-pointer ${
+              className={`flex items-center gap-1 px-2 sm:px-2.5 py-1.5 text-xs font-bold rounded-lg border transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                 currentView === 'my_dashboard' || currentView === 'seller_dashboard'
                   ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
                   : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
               }`}
               title="My Dashboard: Manage your ads & renewals"
             >
-              <LayoutDashboard className="w-3.5 h-3.5 text-emerald-600" />
+              <LayoutDashboard className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
               <span>My Dashboard</span>
             </button>
 
@@ -135,11 +139,11 @@ export const Header: React.FC = () => {
             <button
               onClick={() => handleNav('buyer_dashboard')}
               title="Saved Favorites"
-              className="relative p-2 text-slate-500 hover:text-rose-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+              className="relative p-1.5 text-slate-500 hover:text-rose-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer shrink-0"
             >
-              <Bookmark className="w-5 h-5" />
+              <Bookmark className="w-4 h-4" />
               {favorites.length > 0 && (
-                <span className="absolute top-1 right-1 w-4 h-4 text-[10px] font-bold bg-rose-500 text-white rounded-full flex items-center justify-center tabular-nums">
+                <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 text-[9px] font-bold bg-rose-500 text-white rounded-full flex items-center justify-center tabular-nums">
                   {favorites.length}
                 </span>
               )}
@@ -147,27 +151,27 @@ export const Header: React.FC = () => {
 
             {/* Authenticated User Menu or Guest Auth Buttons */}
             {currentUser ? (
-              <div className="relative">
+              <div className="relative shrink-0">
                 <button
                   onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-                  className="flex items-center gap-2 py-1.5 px-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 transition-colors text-xs font-medium text-slate-700 shadow-2xs"
+                  className="flex items-center gap-1 sm:gap-1.5 py-1 px-1.5 sm:py-1.5 sm:px-2.5 rounded-lg sm:rounded-xl border border-slate-200 hover:bg-slate-50 transition-colors text-[10px] sm:text-xs font-medium text-slate-700 shadow-2xs shrink-0"
                 >
-                  <div className="w-7 h-7 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-xs uppercase overflow-hidden border border-emerald-200">
+                  <div className="w-5 h-5 sm:w-6 sm:h-6 md:w-7 md:h-7 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-[10px] sm:text-xs uppercase overflow-hidden border border-emerald-200 shrink-0">
                     {currentUser.avatarUrl ? (
                       <img src={currentUser.avatarUrl} alt={currentUser.name} className="w-full h-full object-cover" />
                     ) : (
                       currentUser.name.charAt(0)
                     )}
                   </div>
-                  <div className="hidden sm:flex flex-col text-left">
-                    <span className="font-bold text-slate-900 truncate max-w-[110px]">
+                  <div className="hidden md:flex flex-col text-left">
+                    <span className="font-bold text-slate-900 truncate max-w-[90px] lg:max-w-[110px]">
                       {currentUser.name.split(' ')[0]}
                     </span>
-                    <span className="text-[10px] text-slate-500 capitalize leading-tight">
-                      {isAdminUser ? 'Administrator' : currentUser.role}
+                    <span className="text-[9px] text-slate-500 capitalize leading-tight">
+                      {isAdminUser ? 'Admin' : currentUser.role}
                     </span>
                   </div>
-                  <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                  <ChevronDown className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-400 shrink-0" />
                 </button>
 
                 {isUserMenuOpen && (
@@ -264,21 +268,21 @@ export const Header: React.FC = () => {
                 )}
               </div>
             ) : (
-              /* Unauthenticated Guest Actions */
-              <div className="hidden sm:flex items-center gap-2">
+              /* Unauthenticated Guest Actions - ALWAYS visible on phone and desktop */
+              <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
                 <button
                   onClick={openLoginModal}
-                  className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 hover:text-emerald-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+                  className="flex items-center gap-0.5 sm:gap-1 px-1.5 xs:px-2 sm:px-2.5 py-1 sm:py-1.5 text-[10px] xs:text-[11px] sm:text-xs font-semibold text-slate-700 hover:text-emerald-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <LogIn className="w-3.5 h-3.5" />
+                  <LogIn className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                   <span>Log In</span>
                 </button>
 
                 <button
                   onClick={openRegisterModal}
-                  className="flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer"
+                  className="hidden xs:flex items-center gap-0.5 sm:gap-1 px-1.5 sm:px-2 py-1 sm:py-1.5 text-[10px] sm:text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <UserPlus className="w-3.5 h-3.5 text-emerald-700" />
+                  <UserPlus className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-700 shrink-0" />
                   <span>Register</span>
                 </button>
               </div>
@@ -287,19 +291,19 @@ export const Header: React.FC = () => {
             {/* Primary CTA: Post an Ad */}
             <button
               onClick={() => setIsPostingAd(true)}
-              className="flex items-center gap-1.5 px-3.5 sm:px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] rounded-xl shadow-sm hover:shadow transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              className="flex items-center gap-1 px-2 xs:px-2.5 sm:px-3 py-1 sm:py-1.5 text-[10px] xs:text-[11px] sm:text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] rounded-lg shadow-2xs hover:shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <PlusCircle className="w-4 h-4" />
+              <PlusCircle className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
               <span>Post an Ad</span>
             </button>
 
-            {/* Responsive Menu Toggle (Visible below xl screens where full nav is packed away) */}
+            {/* Responsive Menu Toggle */}
             <button
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              className="xl:hidden p-2 text-slate-600 hover:text-slate-900 focus:outline-none"
+              className="xl:hidden p-1 sm:p-1.5 text-slate-600 hover:text-slate-900 focus:outline-none rounded-lg hover:bg-slate-100 shrink-0"
               aria-label="Toggle menu"
             >
-              {isMobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+              {isMobileMenuOpen ? <X className="w-4 h-4 sm:w-5 sm:h-5" /> : <Menu className="w-4 h-4 sm:w-5 sm:h-5" />}
             </button>
           </div>
         </div>

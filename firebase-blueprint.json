@@ -18,6 +18,32 @@
         "avatarUrl": { "type": "string", "maxLength": 2048 }
       },
       "required": ["id", "email", "name", "role", "district"]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Persistent marketplace settings and fees",
+      "type": "object",
+      "properties": {
+        "siteName": { "type": "string" },
+        "standardListingFeeUgx": { "type": "number" },
+        "renewalFeeUgx": { "type": "number" },
+        "standardDurationDays": { "type": "number" },
+        "autoApprovePaidListings": { "type": "boolean" },
+        "sandboxMode": { "type": "boolean" },
+        "heroNotice": { "type": "string" }
+      }
+    },
+    "CategoryItem": {
+      "title": "CategoryItem",
+      "description": "Marketplace category entity",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "slug": { "type": "string", "maxLength": 120 },
+        "listingFeeUgx": { "type": "number" }
+      },
+      "required": ["id", "name", "slug"]
     }
   },
   "firestore": {
@@ -27,6 +53,14 @@
     },
     "/listings/{listingId}": {
       "description": "Stores advertisements and uploaded photos permanently in Google Cloud Firestore"
+    },
+    "/settings/{docId}": {
+      "schema": { "$ref": "PlatformSettings" },
+      "description": "Stores platform fees, visibility package tiers, and configuration"
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "CategoryItem" },
+      "description": "Stores marketplace categories created by admin"
     }
   }
 }

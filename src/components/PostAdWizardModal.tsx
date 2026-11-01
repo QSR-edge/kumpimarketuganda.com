@@ -4,6 +4,7 @@ import { Advertisement, PriceType, ItemCondition, User } from '../types';
 import { api } from '../lib/api';
 import { saveListingToFirestore } from '../lib/firebase';
 import { ALL_DISTRICTS } from '../data/districts';
+import { INITIAL_SETTINGS } from '../data/initialData';
 import {
   X,
   CheckCircle2,
@@ -25,7 +26,11 @@ import {
   CreditCard,
   ArrowLeft,
   RotateCw,
-  Lock
+  Lock,
+  Zap,
+  Flame,
+  Briefcase,
+  Layers
 } from 'lucide-react';
 
 // Client-side image compression: converts computer files to crisp, lightweight web-optimized JPEG data URLs
@@ -85,15 +90,22 @@ export const PostAdWizardModal: React.FC = () => {
     setSelectedListingId,
     setCurrentView,
     settings,
-    refreshSettings
+    refreshSettings,
+    selectedPackageForPost
   } = useApp();
 
-  // Refresh latest admin settings when wizard opens
+  // Selected visibility & promotion package
+  const [selectedPackageId, setSelectedPackageId] = useState<string>('standard');
+
+  // Refresh latest admin settings when wizard opens & sync preselected package
   useEffect(() => {
     if (isPostingAd) {
       refreshSettings();
+      if (selectedPackageForPost) {
+        setSelectedPackageId(selectedPackageForPost);
+      }
     }
-  }, [isPostingAd, refreshSettings]);
+  }, [isPostingAd, selectedPackageForPost, refreshSettings]);
 
   // State: 'form' | 'jjuma_checkout' | 'success'
   const [step, setStep] = useState<'form' | 'jjuma_checkout' | 'success'>('form');
@@ -134,9 +146,68 @@ export const PostAdWizardModal: React.FC = () => {
   const [manualRefInput, setManualRefInput] = useState<string>('');
   const [browserKey, setBrowserKey] = useState<number>(0);
 
-  // Dynamic fees configured by the administrator
-  const PUBLISHING_FEE_UGX = settings?.standardListingFeeUgx || settings?.packages?.standard?.feeUgx || 5000;
-  const VISIBILITY_DAYS = 30;
+  // All 5 active publishable visibility packages
+  const allPackages = {
+    ...INITIAL_SETTINGS.packages,
+    ...(settings?.packages || {})
+  };
+
+  const publishablePackageList = [
+    {
+      id: 'standard',
+      name: allPackages.standard?.name || 'Standard Ad',
+      feeUgx: settings?.standardListingFeeUgx || allPackages.standard?.feeUgx || 5000,
+      durationDays: allPackages.standard?.durationDays || 30,
+      badge: 'Standard',
+      badgeColor: 'bg-slate-800 text-white',
+      icon: Layers,
+      highlight: 'Standard 30 days public visibility across Uganda'
+    },
+    {
+      id: 'featured',
+      name: allPackages.featured?.name || 'Featured Ad',
+      feeUgx: allPackages.featured?.feeUgx || 15000,
+      durationDays: allPackages.featured?.durationDays || 30,
+      badge: 'Featured 🔥',
+      badgeColor: 'bg-amber-500 text-slate-950 font-bold',
+      icon: Sparkles,
+      highlight: 'Homepage carousel & top of category rank'
+    },
+    {
+      id: 'boosted',
+      name: allPackages.boosted?.name || 'Boosted Ad',
+      feeUgx: allPackages.boosted?.feeUgx || 10000,
+      durationDays: allPackages.boosted?.durationDays || 14,
+      badge: 'Boosted ⚡',
+      badgeColor: 'bg-indigo-600 text-white font-bold',
+      icon: Zap,
+      highlight: 'Accelerated discovery in district & search'
+    },
+    {
+      id: 'urgent',
+      name: allPackages.urgent?.name || 'Urgent Ad',
+      feeUgx: allPackages.urgent?.feeUgx || 8000,
+      durationDays: allPackages.urgent?.durationDays || 14,
+      badge: 'Urgent Deal 🚨',
+      badgeColor: 'bg-rose-600 text-white font-bold',
+      icon: Flame,
+      highlight: 'Red Urgent badge & urgent deals section'
+    },
+    {
+      id: 'business',
+      name: allPackages.business?.name || 'Business Pro',
+      feeUgx: allPackages.business?.feeUgx || 35000,
+      durationDays: allPackages.business?.durationDays || 45,
+      badge: 'Business Pro 💼',
+      badgeColor: 'bg-emerald-700 text-white font-bold',
+      icon: Briefcase,
+      highlight: '45 days duration, verified business badge'
+    }
+  ];
+
+  const currentPkg = publishablePackageList.find(p => p.id === selectedPackageId) || publishablePackageList[0];
+  const PUBLISHING_FEE_UGX = currentPkg.feeUgx;
+  const VISIBILITY_DAYS = currentPkg.durationDays;
   const RENEWAL_FEE_UGX = settings?.renewalFeeUgx || settings?.packages?.renew?.feeUgx || 2000;
 
   // Auto-polling for payment confirmation: once PIN is entered, auto-detects and redirects to My Dashboard
@@ -368,9 +439,10 @@ export const PostAdWizardModal: React.FC = () => {
         sellerPhone: contactPhone,
         sellerWhatsapp: sellerWhatsapp.trim() || undefined,
         sellerVerified: effectiveUser.isVerified || false,
-        packageId: 'standard',
+        packageId: selectedPackageId,
         status: 'active' as const,
         feePaidUgx: PUBLISHING_FEE_UGX,
+        isPromoted: selectedPackageId !== 'standard',
         paymentProvider,
         paymentPhone: effectivePaymentPhone
       };
@@ -385,6 +457,9 @@ export const PostAdWizardModal: React.FC = () => {
           const jjumaRes = await api.createJjumaPayment({
             draftListing: draftData,
             type: 'posting',
+            packageId: selectedPackageId,
+            packageName: currentPkg.name,
+            amountUgx: PUBLISHING_FEE_UGX,
             customerName: effectiveUser.name,
             customerPhone: effectivePaymentPhone
           }, effectiveUser);
@@ -409,7 +484,7 @@ export const PostAdWizardModal: React.FC = () => {
         }
 
         setStep('jjuma_checkout');
-        addToast(`Ad draft ready! Please complete payment of UGX ${PUBLISHING_FEE_UGX.toLocaleString()} via Jjuma Pay to activate for 30 days.`, 'info');
+        addToast(`Ad draft ready! Please complete payment of UGX ${PUBLISHING_FEE_UGX.toLocaleString()} (${currentPkg.name}) via Jjuma Pay to activate for ${VISIBILITY_DAYS} days.`, 'info');
         return;
       }
 
@@ -418,7 +493,7 @@ export const PostAdWizardModal: React.FC = () => {
       setCreatedListing(published);
       triggerDataRefresh();
       setStep('success');
-      addToast('Success! Your advertisement is now published and live for 30 days.', 'success');
+      addToast(`Success! Your advertisement is now published with ${currentPkg.name} for ${VISIBILITY_DAYS} days.`, 'success');
     } catch (err: any) {
       console.error('Failed to post ad', err);
       addToast(err.message || 'Failed to publish advertisement. Please try again.', 'error');
@@ -534,39 +609,39 @@ export const PostAdWizardModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-      <div className={`relative bg-white w-full ${step === 'jjuma_checkout' ? 'max-w-3xl' : 'max-w-xl'} rounded-2xl shadow-2xl border border-slate-200 overflow-hidden my-4 animate-fade-in text-slate-800 transition-all`}>
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4">
+      <div className={`relative bg-white w-full ${step === 'jjuma_checkout' ? 'max-w-2xl' : 'max-w-lg'} rounded-xl shadow-2xl border border-slate-200 overflow-hidden my-3 animate-fade-in text-slate-800 transition-all`}>
         {/* Modal Header */}
-        <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-emerald-600 flex items-center justify-center text-white font-bold text-sm">
+        <div className="bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-6 rounded-md bg-emerald-600 flex items-center justify-center text-white font-black text-xs">
               UGX
             </div>
             <div>
-              <h3 className="text-base font-bold text-white">Post an Advertisement</h3>
+              <h3 className="text-sm font-bold text-white">Post an Advertisement</h3>
             </div>
           </div>
           <button
             onClick={handleClose}
-            className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
+            className="p-1 text-slate-400 hover:text-white rounded-md hover:bg-slate-800 transition-colors cursor-pointer"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* STEP 1: SHORT & EASY MANUAL AD FORM */}
         {step === 'form' && (
-          <form onSubmit={handlePublishAd} className="p-5 sm:p-6 space-y-4 max-h-[82vh] overflow-y-auto">
+          <form onSubmit={handlePublishAd} className="p-3.5 sm:p-4 space-y-2.5 max-h-[82vh] overflow-y-auto text-xs">
             {/* 1. Category */}
             <div>
-              <label className="block text-xs font-bold text-slate-800 mb-1">
+              <label className="block text-[11px] font-bold text-slate-800 mb-0.5">
                 Category <span className="text-rose-500">*</span>
               </label>
               <select
                 value={selectedCategoryId}
                 onChange={(e) => setSelectedCategoryId(e.target.value)}
                 required
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-all cursor-pointer font-medium"
+                className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all cursor-pointer font-medium"
               >
                 <option value="">-- Select Category (UGX {PUBLISHING_FEE_UGX.toLocaleString()} for 30 days) --</option>
                 {categories.map((c) => (
@@ -579,7 +654,7 @@ export const PostAdWizardModal: React.FC = () => {
 
             {/* 2. Ad Title */}
             <div>
-              <label className="block text-xs font-bold text-slate-800 mb-1">
+              <label className="block text-[11px] font-bold text-slate-800 mb-0.5">
                 Ad Title <span className="text-rose-500">*</span>
               </label>
               <input
@@ -588,18 +663,18 @@ export const PostAdWizardModal: React.FC = () => {
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="e.g. Toyota Fielder 2015 or iPhone 13 Pro 128GB"
                 required
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-all"
+                className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all"
               />
             </div>
 
             {/* 3. Price & Price Type */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
-                <label className="block text-xs font-bold text-slate-800 mb-1">
+                <label className="block text-[11px] font-bold text-slate-800 mb-0.5">
                   Price in UGX <span className="text-rose-500">*</span>
                 </label>
                 <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">
+                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">
                     UGX
                   </span>
                   <input
@@ -609,20 +684,20 @@ export const PostAdWizardModal: React.FC = () => {
                     placeholder="e.g. 850000"
                     min="1"
                     required
-                    className="w-full pl-12 pr-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-all font-semibold"
+                    className="w-full pl-10 pr-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all font-semibold"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-800 mb-1">
+                <label className="block text-[11px] font-bold text-slate-800 mb-0.5">
                   Pricing Type
                 </label>
-                <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 rounded-xl text-xs">
+                <div className="grid grid-cols-2 gap-1 p-0.5 bg-slate-100 rounded-lg text-xs">
                   <button
                     type="button"
                     onClick={() => setPriceType('negotiable')}
-                    className={`py-1.5 px-2 rounded-lg font-bold transition-colors cursor-pointer ${
+                    className={`py-1 px-2 rounded-md font-bold text-[11px] transition-colors cursor-pointer ${
                       priceType === 'negotiable' ? 'bg-white text-emerald-800 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
@@ -631,7 +706,7 @@ export const PostAdWizardModal: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setPriceType('fixed')}
-                    className={`py-1.5 px-2 rounded-lg font-bold transition-colors cursor-pointer ${
+                    className={`py-1 px-2 rounded-md font-bold text-[11px] transition-colors cursor-pointer ${
                       priceType === 'fixed' ? 'bg-white text-emerald-800 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
@@ -642,16 +717,16 @@ export const PostAdWizardModal: React.FC = () => {
             </div>
 
             {/* 4. District & Town */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
-                <label className="block text-xs font-bold text-slate-800 mb-1">
+                <label className="block text-[11px] font-bold text-slate-800 mb-0.5">
                   District in Uganda <span className="text-rose-500">*</span>
                 </label>
                 <select
                   value={district}
                   onChange={(e) => setDistrict(e.target.value)}
                   required
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-all cursor-pointer font-medium"
+                  className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all cursor-pointer font-medium"
                 >
                   {ALL_DISTRICTS.map((d) => (
                     <option key={d} value={d}>
@@ -662,7 +737,7 @@ export const PostAdWizardModal: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-800 mb-1">
+                <label className="block text-[11px] font-bold text-slate-800 mb-0.5">
                   Area / Town / Landmark
                 </label>
                 <input
@@ -670,19 +745,19 @@ export const PostAdWizardModal: React.FC = () => {
                   value={town}
                   onChange={(e) => setTown(e.target.value)}
                   placeholder="e.g. Ntinda, Bugolobi, Kireka"
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-all"
+                  className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all"
                 />
               </div>
             </div>
 
             {/* 5. Direct Contact Numbers */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <div>
-                <label className="block text-xs font-bold text-slate-800 mb-1">
+                <label className="block text-[11px] font-bold text-slate-800 mb-0.5">
                   Phone Number for Calls <span className="text-rose-500">*</span>
                 </label>
                 <div className="relative">
-                  <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="tel"
                     value={sellerPhone}
@@ -692,23 +767,23 @@ export const PostAdWizardModal: React.FC = () => {
                     }}
                     placeholder="e.g. 0772 123 456"
                     required
-                    className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-all"
+                    className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-800 mb-1">
+                <label className="block text-[11px] font-bold text-slate-800 mb-0.5">
                   WhatsApp Number (Optional)
                 </label>
                 <div className="relative">
-                  <MessageCircle className="w-3.5 h-3.5 text-emerald-600 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <MessageCircle className="w-3.5 h-3.5 text-emerald-600 absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="tel"
                     value={sellerWhatsapp}
                     onChange={(e) => setSellerWhatsapp(e.target.value)}
                     placeholder="e.g. 0772 123 456"
-                    className="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-all"
+                    className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all"
                   />
                 </div>
               </div>
@@ -716,47 +791,44 @@ export const PostAdWizardModal: React.FC = () => {
 
             {/* 6. Description (Manual) */}
             <div>
-              <label className="block text-xs font-bold text-slate-800 mb-1">
+              <label className="block text-[11px] font-bold text-slate-800 mb-0.5">
                 Description & Specifications <span className="text-rose-500">*</span>
               </label>
               <textarea
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                rows={3}
-                placeholder="Enter details manually: item condition, specifications, warranty, included accessories, reason for selling..."
+                rows={2}
+                placeholder="Item condition, specs, warranty, included accessories..."
                 required
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-all resize-none"
+                className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all resize-none"
               />
             </div>
 
-            {/* 7. Item Photos (Computer Upload & Image Link) */}
+            {/* 7. Item Photos */}
             <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-bold text-slate-800">
-                  Item Photos <span className="text-slate-400 font-normal">(Uploaded from your computer or phone)</span>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-[11px] font-bold text-slate-800">
+                  Item Photos <span className="text-slate-400 font-normal">({uploadedImages.length}/4 attached)</span>
                 </label>
-                <span className="text-[11px] text-emerald-700 font-medium">
-                  {uploadedImages.length}/4 photos attached
-                </span>
               </div>
 
-              <div className="space-y-3">
-                <div className="flex flex-col sm:flex-row gap-2.5">
-                  <label className={`flex-1 flex items-center justify-center gap-2 py-3 px-4 border border-dashed rounded-xl bg-slate-50 transition-colors ${
+              <div className="space-y-2">
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <label className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 border border-dashed rounded-lg bg-slate-50 transition-colors ${
                     uploadedImages.length >= 4
                       ? 'opacity-50 cursor-not-allowed border-slate-300'
                       : 'border-emerald-400 hover:border-emerald-600 hover:bg-emerald-50/50 cursor-pointer'
                   }`}>
                     {isProcessingImage ? (
                       <>
-                        <div className="w-4 h-4 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin" />
-                        <span className="text-xs font-bold text-emerald-800">Optimizing & uploading...</span>
+                        <div className="w-3.5 h-3.5 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin" />
+                        <span className="text-xs font-bold text-emerald-800">Uploading...</span>
                       </>
                     ) : (
                       <>
-                        <Upload className="w-4 h-4 text-emerald-600" />
+                        <Upload className="w-3.5 h-3.5 text-emerald-600" />
                         <span className="text-xs font-bold text-slate-800">
-                          {uploadedImages.length === 0 ? 'Choose Photos from Computer' : '+ Add Another Photo'}
+                          {uploadedImages.length === 0 ? 'Upload Photos' : '+ Add Photo'}
                         </span>
                       </>
                     )}
@@ -775,35 +847,31 @@ export const PostAdWizardModal: React.FC = () => {
                       type="url"
                       value={imageUrl}
                       onChange={(e) => handleUrlChange(e.target.value)}
-                      placeholder="Or paste external image URL..."
-                      className="w-full px-3 py-2.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white"
+                      placeholder="Or paste image URL..."
+                      className="w-full px-2.5 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white"
                     />
                   </div>
                 </div>
 
                 {/* Uploaded Photos Grid Preview */}
                 {uploadedImages.length > 0 && (
-                  <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl">
-                    <p className="text-[11px] font-semibold text-slate-600 mb-2 flex items-center gap-1.5">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Photos saved & stored for this listing:</span>
-                    </p>
-                    <div className="grid grid-cols-4 gap-2">
+                  <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg">
+                    <div className="grid grid-cols-4 gap-1.5">
                       {uploadedImages.map((img, idx) => (
                         <div
                           key={idx}
-                          className="relative aspect-square rounded-lg overflow-hidden border border-slate-300 bg-white group shadow-2xs"
+                          className="relative aspect-square rounded-md overflow-hidden border border-slate-300 bg-white group shadow-2xs"
                         >
                           <img src={img} alt={`Uploaded ${idx + 1}`} className="w-full h-full object-cover" />
                           {idx === 0 && (
-                            <span className="absolute top-1 left-1 bg-emerald-700 text-white text-[8px] font-black px-1.5 py-0.5 rounded shadow-2xs uppercase">
+                            <span className="absolute top-0.5 left-0.5 bg-emerald-700 text-white text-[7px] font-black px-1 py-0.2 rounded shadow-2xs uppercase">
                               Main
                             </span>
                           )}
                           <button
                             type="button"
                             onClick={() => handleRemoveImage(idx)}
-                            className="absolute top-1 right-1 p-1 bg-rose-600 text-white rounded-full shadow hover:bg-rose-700 transition-colors"
+                            className="absolute top-0.5 right-0.5 p-0.5 bg-rose-600 text-white rounded-full shadow hover:bg-rose-700 transition-colors"
                             title="Remove photo"
                           >
                             <X className="w-2.5 h-2.5" />
@@ -813,105 +881,130 @@ export const PostAdWizardModal: React.FC = () => {
                     </div>
                   </div>
                 )}
-                <p className="text-[11px] text-slate-400">
-                  Tip: Photos uploaded from your computer are automatically optimized and permanently saved with your advertisement across Uganda.
-                </p>
               </div>
             </div>
 
-            {/* 8. Payment Gateway Selection Section Integrated in Form */}
-            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
-              <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-                <div className="flex items-center gap-2">
-                  <DollarSign className="w-4 h-4 text-emerald-600" />
-                  <span className="text-xs font-bold text-slate-900">Publishing Fee Payment (30 Days)</span>
+            {/* 7.5 Choose Advertisement Visibility Package */}
+            <div className="p-2.5 bg-slate-50/80 rounded-xl border border-slate-200 space-y-2">
+              <div className="flex items-center justify-between pb-1 border-b border-slate-200">
+                <div className="flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                  <span className="text-[11px] font-bold text-slate-900">Select Visibility Package</span>
                 </div>
-                <span className="text-xs font-extrabold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                <span className="text-[9px] font-bold text-emerald-800 bg-emerald-100 px-1.5 py-0.2 rounded-full uppercase tracking-wider">
+                  All Active
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                {publishablePackageList.map((pkg) => {
+                  const isSelected = selectedPackageId === pkg.id;
+                  const IconComp = pkg.icon;
+                  return (
+                    <button
+                      key={pkg.id}
+                      type="button"
+                      onClick={() => setSelectedPackageId(pkg.id)}
+                      className={`p-2 rounded-lg border text-left transition-all cursor-pointer flex flex-col justify-between relative ${
+                        isSelected
+                          ? 'border-emerald-600 bg-white ring-1 ring-emerald-500/40 shadow-xs'
+                          : 'border-slate-200 bg-white/70 hover:border-slate-300 hover:bg-white'
+                      }`}
+                    >
+                      <div>
+                        <div className="flex items-center justify-between gap-1 mb-1">
+                          <span className={`text-[8px] px-1 py-0.2 rounded uppercase font-bold tracking-wider ${pkg.badgeColor}`}>
+                            {pkg.badge}
+                          </span>
+                          {isSelected && (
+                            <span className="w-3.5 h-3.5 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                              <CheckCircle2 className="w-2.5 h-2.5 text-white" />
+                            </span>
+                          )}
+                        </div>
+                        <div className="font-bold text-[11px] text-slate-900 flex items-center gap-1">
+                          <IconComp className="w-3 h-3 text-slate-600 shrink-0" />
+                          <span className="truncate">{pkg.name}</span>
+                        </div>
+                        <p className="text-[9.5px] text-slate-500 mt-0.5 line-clamp-1 leading-tight">
+                          {pkg.highlight}
+                        </p>
+                      </div>
+
+                      <div className="mt-1.5 pt-1 border-t border-slate-100 flex items-baseline justify-between text-[11px]">
+                        <span className="font-black text-slate-900 tabular-nums">
+                          UGX {pkg.feeUgx.toLocaleString()}
+                        </span>
+                        <span className="text-[9.5px] font-bold text-emerald-800">
+                          {pkg.durationDays}d
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 8. Payment Gateway Selection Section */}
+            <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
+              <div className="flex items-center justify-between pb-1 border-b border-slate-200">
+                <div className="flex items-center gap-1.5">
+                  <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
+                  <span className="text-[11px] font-bold text-slate-900">
+                    {currentPkg.name} ({VISIBILITY_DAYS} Days)
+                  </span>
+                </div>
+                <span className="text-xs font-black text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-md border border-emerald-200 tabular-nums">
                   UGX {PUBLISHING_FEE_UGX.toLocaleString()}
                 </span>
               </div>
 
-              {/* Payment Method - Jjuma Pay Gateway */}
-              <div className="grid grid-cols-1 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPaymentProvider('jjuma_pay')}
-                  className="p-3 rounded-xl border border-emerald-500 bg-emerald-50/80 ring-2 ring-emerald-500/30 text-left transition-all cursor-pointer flex flex-col justify-between relative"
-                >
-                  <div className="flex items-center gap-2 mb-1">
-                    <div className="w-7 h-7 rounded-lg bg-emerald-700 text-white flex items-center justify-center font-black text-xs shrink-0 shadow-xs">
-                      JP
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-slate-900 flex items-center gap-1">
-                        <span>Jjuma Pay</span>
-                      </div>
-                      <div className="text-[9px] text-emerald-800 font-bold uppercase tracking-wider">Official Payment Gateway</div>
-                    </div>
-                  </div>
-                  <div className="text-[10px] text-slate-600">
-                    MTN Mobile Money, Airtel Money, Visa & Mastercard supported (pay.jjuma.com)
-                  </div>
-                </button>
-              </div>
-
               {/* Dedicated Payment Phone Number Field */}
-              <div className="p-3.5 bg-white rounded-xl border border-emerald-200/90 shadow-2xs space-y-2">
+              <div className="p-2.5 bg-white rounded-lg border border-emerald-200 shadow-2xs space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label className="block text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                    <Smartphone className="w-4 h-4 text-emerald-600" />
-                    <span>Payment Phone Number (Mobile Money)</span>
+                  <label className="block text-[11px] font-bold text-slate-900 flex items-center gap-1">
+                    <Smartphone className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Payment Phone (Mobile Money)</span>
                     <span className="text-rose-500 font-bold">*</span>
                   </label>
                   {sellerPhone.trim() && paymentPhone !== sellerPhone.trim() && (
                     <button
                       type="button"
                       onClick={() => setPaymentPhone(sellerPhone.trim())}
-                      className="text-[10px] font-bold text-emerald-700 hover:text-emerald-900 hover:underline cursor-pointer"
+                      className="text-[9.5px] font-bold text-emerald-700 hover:text-emerald-900 hover:underline cursor-pointer"
                     >
-                      Use contact phone ({sellerPhone.trim()})
+                      Use {sellerPhone.trim()}
                     </button>
                   )}
                 </div>
                 <div className="relative">
-                  <Smartphone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Smartphone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="tel"
                     value={paymentPhone}
                     onChange={(e) => setPaymentPhone(e.target.value)}
                     placeholder="e.g. 0772 123 456 or 0701 234 567"
                     required
-                    className="w-full pl-9 pr-3 py-2.5 text-xs font-medium bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white focus:border-emerald-500 transition-all"
+                    className="w-full pl-8 pr-2.5 py-1.5 text-xs font-medium bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all"
                   />
                 </div>
-                <p className="text-[11px] text-slate-500">
-                  Enter the <strong className="text-slate-700 font-semibold">MTN MoMo</strong> or <strong className="text-slate-700 font-semibold">Airtel Money</strong> phone number that will be used to pay the UGX {PUBLISHING_FEE_UGX.toLocaleString()} posting fee.
+                <p className="text-[10px] text-slate-500">
+                  MTN MoMo or Airtel Money phone number used to pay the posting fee.
                 </p>
               </div>
 
-              <div className="p-2.5 bg-emerald-50/60 rounded-xl border border-emerald-200/80 text-[11px] text-emerald-900 flex items-start gap-2">
-                <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-                <div>
-                  <span className="font-bold">Official Jjuma Pay Gateway: </span>
-                  <span>Supports MTN MoMo, Airtel Money, Visa & Mastercard. Direct link: </span>
-                  <a
-                    href="https://pay.jjuma.com/pay/kumpimarketuganda"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="font-bold underline text-emerald-800 hover:text-emerald-950"
-                  >
-                    pay.jjuma.com/pay/kumpimarketuganda
-                  </a>
-                </div>
+              <div className="p-2 bg-emerald-50/70 rounded-lg border border-emerald-200/80 text-[10px] text-emerald-900 flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                <span>Supports MTN MoMo, Airtel Money, Visa &amp; Mastercard via Jjuma Pay.</span>
               </div>
             </div>
 
-            {/* Action Buttons */}
-            <div className="pt-2 border-t border-slate-200 flex items-center justify-between gap-3">
+            {/* Action Buttons (Div 9) */}
+            <div className="pt-2 border-t border-slate-200 flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={handleClose}
-                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer"
+                className="px-3 py-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
               >
                 Cancel
               </button>
@@ -919,21 +1012,17 @@ export const PostAdWizardModal: React.FC = () => {
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="flex items-center justify-center gap-2 px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-md hover:shadow-lg transition-all cursor-pointer disabled:opacity-60"
+                className="flex items-center justify-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg shadow-xs hover:shadow transition-all cursor-pointer disabled:opacity-60 shrink-0 whitespace-nowrap"
               >
                 {isSubmitting ? (
                   <>
-                    <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    <span>Preparing Payment...</span>
+                    <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
+                    <span>Preparing...</span>
                   </>
                 ) : (
                   <>
-                    <ShieldCheck className="w-4 h-4" />
-                    <span>
-                      {paymentProvider === 'jjuma_pay'
-                        ? `Continue to Jjuma Pay (UGX ${PUBLISHING_FEE_UGX.toLocaleString()})`
-                        : `Publish & Pay UGX ${PUBLISHING_FEE_UGX.toLocaleString()} (30 Days Live)`}
-                    </span>
+                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                    <span>Pay UGX {PUBLISHING_FEE_UGX.toLocaleString()} &amp; Publish</span>
                   </>
                 )}
               </button>
@@ -997,7 +1086,7 @@ export const PostAdWizardModal: React.FC = () => {
               <div className="flex items-center gap-2 truncate">
                 <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
                 <span className="font-semibold text-emerald-100 text-[11px] truncate">
-                  Publishing: <strong className="text-white">{(createdListing || draftAd)?.title}</strong> • Fee: <strong className="text-emerald-300">UGX {PUBLISHING_FEE_UGX.toLocaleString()}</strong>
+                  Publishing: <strong className="text-white">{(createdListing || draftAd)?.title}</strong> • Package: <strong className="text-amber-300">{currentPkg.name}</strong> • Fee: <strong className="text-emerald-300">UGX {PUBLISHING_FEE_UGX.toLocaleString()}</strong>
                 </span>
               </div>
               <span className="text-[10px] text-emerald-300 font-semibold flex items-center gap-1.5 shrink-0">
