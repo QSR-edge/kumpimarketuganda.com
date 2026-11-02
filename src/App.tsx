@@ -15,11 +15,9 @@ import { PricingPackagesModal } from './components/PricingPackagesModal';
 import { ReportListingModal } from './components/ReportListingModal';
 import { AuthModal } from './components/AuthModal';
 import { ToastContainer } from './components/ToastContainer';
-import { InstallAppBanner } from './components/InstallAppBanner';
 import { InstallAppModal } from './components/InstallAppModal';
 import { Footer } from './components/Footer';
-import { usePWAInstall } from './hooks/usePWAInstall';
-import { Home, Compass, PlusCircle, Bell, LayoutDashboard, Download } from 'lucide-react';
+import { Home, Compass, PlusCircle, Bell, LayoutDashboard } from 'lucide-react';
 
 const AppContent: React.FC = () => {
   const {
@@ -32,15 +30,6 @@ const AppContent: React.FC = () => {
     isInstallModalOpen,
     setIsInstallModalOpen
   } = useApp();
-
-  const { isInstalled, install: triggerInstall } = usePWAInstall();
-
-  const handleMobileBottomInstall = async () => {
-    const outcome = await triggerInstall();
-    if (outcome === 'manual_needed') {
-      setIsInstallModalOpen(true);
-    }
-  };
 
   // Auto-detect redirect from Jjuma or payment gateway URL callbacks
   useEffect(() => {
@@ -112,32 +101,15 @@ const AppContent: React.FC = () => {
           <span className="text-[8px] font-black text-white leading-none -mt-0.5 tracking-tight">POST</span>
         </button>
 
-        {/* Dynamic 4th Tab: Install App (if uninstalled) or Wanted */}
-        {!isInstalled ? (
-          <button
-            onClick={handleMobileBottomInstall}
-            className="flex flex-col items-center justify-center py-0.5 px-2 rounded-lg text-[10px] font-black transition-all cursor-pointer text-amber-600 hover:text-amber-700 active:scale-95"
-            title="Install App to phone"
-          >
-            <div className="relative">
-              <Download className="w-5 h-5 mb-0.5 text-amber-500 stroke-[2.5]" />
-              <span className="absolute -top-1 -right-2 bg-amber-400 text-slate-950 font-black text-[8px] px-1 rounded-full uppercase leading-tight shadow-2xs">
-                App
-              </span>
-            </div>
-            <span>Install</span>
-          </button>
-        ) : (
-          <button
-            onClick={() => setCurrentView('wanted')}
-            className={`flex flex-col items-center justify-center py-0.5 px-2 rounded-lg text-[10px] font-bold transition-colors cursor-pointer ${
-              currentView === 'wanted' ? 'text-emerald-700' : 'text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            <Bell className="w-5 h-5 mb-0.5" />
-            <span>Wanted</span>
-          </button>
-        )}
+        <button
+          onClick={() => setCurrentView('wanted')}
+          className={`flex flex-col items-center justify-center py-0.5 px-2 rounded-lg text-[10px] font-bold transition-colors cursor-pointer ${
+            currentView === 'wanted' ? 'text-emerald-700' : 'text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Bell className="w-5 h-5 mb-0.5" />
+          <span>Wanted</span>
+        </button>
 
         <button
           onClick={() => setCurrentView('my_dashboard')}
@@ -159,9 +131,6 @@ const AppContent: React.FC = () => {
       <AuthModal />
       <InstallAppModal isOpen={isInstallModalOpen} onClose={() => setIsInstallModalOpen(false)} />
       <ToastContainer />
-
-      {/* Floating Install App Banner */}
-      <InstallAppBanner onOpenModal={() => setIsInstallModalOpen(true)} />
 
       {/* Footer */}
       <Footer />

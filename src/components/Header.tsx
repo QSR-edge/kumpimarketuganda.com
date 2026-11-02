@@ -64,29 +64,6 @@ export const Header: React.FC = () => {
 
   return (
     <header className="sticky top-0 z-40 bg-white border-b border-slate-200">
-      {/* 1. Mobile High-Visibility Sticky Install Bar - 100% visible on phone screens */}
-      {!isInstalled && (
-        <div
-          className="text-white px-3 py-1.5 flex items-center justify-between text-xs font-semibold shadow-xs"
-          style={{ backgroundColor: '#064e3b' }}
-        >
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="text-sm shrink-0">📲</span>
-            <span className="truncate text-[11px] sm:text-xs font-bold text-white drop-shadow-xs">
-              Install Kumpi Market App on Phone
-            </span>
-          </div>
-          <button
-            onClick={handleInstallApp}
-            className="ml-2 px-3 py-1 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] rounded-lg shadow-sm shrink-0 flex items-center gap-1 active:scale-95 cursor-pointer uppercase tracking-tight"
-            style={{ backgroundColor: '#f59e0b', color: '#020617' }}
-          >
-            <Download className="w-3 h-3 stroke-[2.5]" />
-            <span>Install</span>
-          </button>
-        </div>
-      )}
-
       <div className="max-w-7xl mx-auto px-3 sm:px-5 lg:px-8">
         <div className="flex flex-wrap items-center justify-between gap-x-2 sm:gap-x-4 gap-y-1.5 py-2">
           {/* Zone 1: Brand Wordmark & Official Logo */}
@@ -342,11 +319,10 @@ export const Header: React.FC = () => {
             {!isInstalled && (
               <button
                 onClick={handleInstallApp}
-                className="flex items-center gap-1 px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-black text-slate-950 bg-amber-400 hover:bg-amber-300 active:scale-[0.98] rounded-lg shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer uppercase tracking-tight"
-                style={{ backgroundColor: '#f59e0b', color: '#020617' }}
-                title="Install Kumpi Market App to your home screen"
+                className="flex items-center gap-1 px-2 py-1 text-[11px] sm:text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg shadow-2xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                title="Install Kumpi Market App to your device"
               >
-                <Download className="w-3.5 h-3.5 stroke-[2.5]" />
+                <Download className="w-3.5 h-3.5 text-emerald-700" />
                 <span>Install</span>
               </button>
             )}
@@ -377,37 +353,20 @@ export const Header: React.FC = () => {
       {/* Responsive Drawer for Tablet & Mobile screens */}
       {isMobileMenuOpen && (
         <div className="xl:hidden border-t border-slate-200 bg-white px-4 pt-3 pb-6 space-y-3">
-          {/* Top Drawer Install App Action (1-Tap Home Screen) */}
+          {/* Top Drawer Clean Install App Action */}
           {!isInstalled && (
             <button
               onClick={async () => {
                 setIsMobileMenuOpen(false);
                 await handleInstallApp();
               }}
-              className="w-full p-3 rounded-xl text-left flex items-center justify-between transition-all cursor-pointer shadow-sm border border-emerald-400/60"
-              style={{ backgroundColor: '#064e3b', color: '#ffffff' }}
+              className="w-full text-left px-3.5 py-2.5 text-xs font-bold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 rounded-xl flex items-center justify-between border border-emerald-200 transition-colors cursor-pointer"
             >
-              <div className="flex items-center gap-2.5">
-                <img
-                  src="/pwa-192x192.png"
-                  alt="App Icon"
-                  className="w-9 h-9 rounded-lg bg-white p-0.5 object-contain shrink-0 shadow-xs"
-                />
-                <div>
-                  <div className="text-xs font-black text-white flex items-center gap-1.5">
-                    <span>Install Kumpi Market App</span>
-                    <span className="text-[9px] font-black bg-amber-400 text-slate-950 px-1.5 py-0.2 rounded-full uppercase">1-Tap</span>
-                  </div>
-                  <p className="text-[10px] text-emerald-100">Add to home screen for instant phone access</p>
-                </div>
+              <div className="flex items-center gap-2">
+                <Smartphone className="w-4 h-4 text-emerald-700" />
+                <span>Install App (Add to Home Screen)</span>
               </div>
-              <div
-                className="px-3 py-1.5 rounded-lg font-black text-xs uppercase tracking-tight flex items-center gap-1 shrink-0 shadow-xs"
-                style={{ backgroundColor: '#f59e0b', color: '#020617' }}
-              >
-                <Download className="w-3.5 h-3.5 stroke-[2.5]" />
-                <span>Install</span>
-              </div>
+              <Download className="w-4 h-4 text-emerald-700" />
             </button>
           )}
 

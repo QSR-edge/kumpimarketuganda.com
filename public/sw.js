@@ -1,10 +1,11 @@
-// Kumpi Market Uganda Service Worker
-const CACHE_NAME = 'kumpimarket-ug-v1';
-const PRECACHE_ASSETS = [
+// Kumpi Market Uganda Service Worker - Reliable PWA Engine
+const CACHE_NAME = 'kumpimarket-ug-v3';
+const OFFLINE_URL = '/index.html';
+
+const STATIC_PRECACHE = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
-  '/manifest.json',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
   '/pwa-maskable-512x512.png',
@@ -13,10 +14,11 @@ const PRECACHE_ASSETS = [
 ];
 
 self.addEventListener('install', (event) => {
+  self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(PRECACHE_ASSETS).catch(() => {});
-    }).then(() => self.skipWaiting())
+      return cache.addAll(STATIC_PRECACHE).catch(() => {});
+    })
   );
 });
 
@@ -35,40 +37,66 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  // Only handle GET requests and http/https schemes
+  // Only handle standard GET requests
   if (event.request.method !== 'GET') return;
+
   const url = new URL(event.request.url);
+
+  // Ignore non-http/https schemes
   if (!url.protocol.startsWith('http')) return;
 
-  // For API and dynamic data requests, go to network first
-  if (url.pathname.startsWith('/api/')) {
+  // 1. NEVER intercept backend API calls
+  if (url.pathname.startsWith('/api/')) return;
+
+  // 2. NEVER intercept Vite dev-server modules or hot-reloading
+  if (
+    url.pathname.startsWith('/@') ||
+    url.pathname.startsWith('/src/') ||
+    url.pathname.includes('node_modules') ||
+    url.search.includes('t=') ||
+    url.search.includes('import')
+  ) {
     return;
   }
 
-  event.respondWith(
-    caches.match(event.request).then((cachedResponse) => {
-      if (cachedResponse) {
-        return cachedResponse;
-      }
-      return fetch(event.request).then((networkResponse) => {
-        // Cache static static assets dynamically if valid
-        if (
-          networkResponse &&
-          networkResponse.status === 200 &&
-          (url.pathname.match(/\.(png|jpg|jpeg|svg|webp|ico|woff|woff2|css|js)$/) || url.origin === self.origin)
-        ) {
-          const responseToCache = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => {
-            cache.put(event.request, responseToCache).catch(() => {});
-          });
+  // 3. Navigation requests (App Launch / Refresh / Route change)
+  // Use NETWORK-FIRST so the phone app always launches the live, working app!
+  if (event.request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
+    event.respondWith(
+      fetch(event.request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const copy = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return networkResponse;
+        })
+        .catch(() => {
+          // Fallback to cached index.html only when truly offline
+          return caches.match(OFFLINE_URL).then((cached) => cached || caches.match('/'));
+        })
+    );
+    return;
+  }
+
+  // 4. Static icons and images - Cache-first with network fallback
+  if (url.pathname.match(/\.(png|jpg|jpeg|svg|webp|ico|woff|woff2)$/)) {
+    event.respondWith(
+      caches.match(event.request).then((cachedResponse) => {
+        if (cachedResponse) {
+          return cachedResponse;
         }
-        return networkResponse;
-      }).catch(() => {
-        // Offline navigation fallback
-        if (event.request.mode === 'navigate') {
-          return caches.match('/index.html');
-        }
-      });
-    })
-  );
+        return fetch(event.request).then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200) {
+            const copy = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return networkResponse;
+        }).catch(() => null);
+      })
+    );
+    return;
+  }
+
+  // All other requests pass straight to the network without interference
 });

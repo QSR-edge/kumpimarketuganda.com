@@ -1408,14 +1408,19 @@ async function startServer() {
   });
 
   // Explicit PWA Service Worker & Manifest routes to ensure correct MIME types
-  app.get(['/sw.js', '/registerSW.js'], (_req: Request, res: Response) => {
+  app.get('/sw.js', (_req: Request, res: Response) => {
     res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
-    const swPath = path.resolve(process.cwd(), 'public/sw.js');
-    res.sendFile(swPath);
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    const distSw = path.resolve(process.cwd(), 'dist/sw.js');
+    const publicSw = path.resolve(process.cwd(), 'public/sw.js');
+    if (process.env.NODE_ENV === 'production' && require('fs').existsSync(distSw)) {
+      res.sendFile(distSw);
+    } else {
+      res.sendFile(publicSw);
+    }
   });
 
-  app.get('/manifest.webmanifest', (_req: Request, res: Response) => {
+  app.get(['/manifest.webmanifest', '/manifest.json'], (_req: Request, res: Response) => {
     res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
     res.sendFile(path.resolve(process.cwd(), 'public/manifest.webmanifest'));

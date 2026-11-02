@@ -201,7 +201,7 @@ export const HomeView: React.FC = () => {
         <div className="p-3 sm:p-3.5 rounded-xl bg-gradient-to-r from-emerald-900 via-slate-900 to-slate-900 text-white shadow-sm border border-emerald-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-lg bg-emerald-600/30 border border-emerald-500/40 flex items-center justify-center text-emerald-400 shrink-0">
-              <Navigation className="w-4 h-4 animate-pulse" />
+              <Navigation className="w-4 h-4 text-emerald-400" />
             </div>
             <div>
               <div className="flex items-center gap-1.5">
