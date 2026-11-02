@@ -17,7 +17,8 @@ import {
   LogOut,
   UserPlus,
   LayoutDashboard,
-  Sparkles
+  Sparkles,
+  Smartphone
 } from 'lucide-react';
 
 export const Header: React.FC = () => {
@@ -28,6 +29,7 @@ export const Header: React.FC = () => {
     setIsPostingAd,
     setIsHowItWorksOpen,
     setIsPricingOpen,
+    setIsInstallModalOpen,
     favorites,
     resetSearch,
     openLoginModal,
@@ -251,8 +253,22 @@ export const Header: React.FC = () => {
                       )}
                     </div>
 
+                    {/* Install App button in user menu */}
+                    <div className="pt-1.5 border-t border-slate-100 px-2">
+                      <button
+                        onClick={() => {
+                          setIsInstallModalOpen(true);
+                          setIsUserMenuOpen(false);
+                        }}
+                        className="w-full text-left px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 rounded-lg flex items-center gap-2 transition-colors cursor-pointer"
+                      >
+                        <Smartphone className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span>Install App (Home Screen)</span>
+                      </button>
+                    </div>
+
                     {/* Log Out button */}
-                    <div className="pt-2 mt-2 border-t border-slate-100 px-2">
+                    <div className="pt-1 mt-1 border-t border-slate-100 px-2">
                       <button
                         onClick={() => {
                           logout();
@@ -412,6 +428,20 @@ export const Header: React.FC = () => {
               Admin Dashboard
             </button>
           )}
+
+          {/* Prominent Install App CTA in Mobile Drawer */}
+          <div className="pt-3 border-t border-slate-100">
+            <button
+              onClick={() => {
+                setIsInstallModalOpen(true);
+                setIsMobileMenuOpen(false);
+              }}
+              className="w-full py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
+            >
+              <Smartphone className="w-4 h-4" />
+              <span>Install App on Home Screen</span>
+            </button>
+          </div>
         </div>
       )}
     </header>

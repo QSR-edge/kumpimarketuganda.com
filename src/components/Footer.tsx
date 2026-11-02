@@ -1,9 +1,9 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
-import { Shield, HelpCircle, FileText, Phone, Mail, MapPin } from 'lucide-react';
+import { Shield, HelpCircle, FileText, Phone, Mail, MapPin, Smartphone } from 'lucide-react';
 
 export const Footer: React.FC = () => {
-  const { setCurrentView, setIsHowItWorksOpen, setIsPricingOpen, setSearchState } = useApp();
+  const { setCurrentView, setIsHowItWorksOpen, setIsPricingOpen, setIsInstallModalOpen, setSearchState } = useApp();
 
   const handleCategoryLink = (catId: string) => {
     setSearchState(prev => ({ ...prev, category: catId }));
@@ -105,6 +105,15 @@ export const Footer: React.FC = () => {
                 >
                   <FileText className="w-3.5 h-3.5 text-slate-500" />
                   <span>Listing Fees & Promotion Packages</span>
+                </button>
+              </li>
+              <li>
+                <button
+                  onClick={() => setIsInstallModalOpen(true)}
+                  className="hover:text-emerald-400 text-emerald-300 font-semibold transition-colors flex items-center gap-1.5"
+                >
+                  <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>Install App (Add to Home Screen)</span>
                 </button>
               </li>
               <li>

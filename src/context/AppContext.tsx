@@ -65,6 +65,9 @@ interface AppContextType {
   isPricingOpen: boolean;
   setIsPricingOpen: (open: boolean) => void;
 
+  isInstallModalOpen: boolean;
+  setIsInstallModalOpen: (open: boolean) => void;
+
   selectedPackageForPost: string;
   setSelectedPackageForPost: (packageId: string) => void;
   openPostAdWithPackage: (packageId?: string) => void;
@@ -238,6 +241,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isPostingAd, setIsPostingAd] = useState<boolean>(false);
   const [isHowItWorksOpen, setIsHowItWorksOpen] = useState<boolean>(false);
   const [isPricingOpen, setIsPricingOpen] = useState<boolean>(false);
+  const [isInstallModalOpen, setIsInstallModalOpen] = useState<boolean>(false);
   const [selectedPackageForPost, setSelectedPackageForPost] = useState<string>('standard');
 
   const openPostAdWithPackage = (packageId: string = 'standard') => {
@@ -777,6 +781,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setIsHowItWorksOpen,
         isPricingOpen,
         setIsPricingOpen,
+        isInstallModalOpen,
+        setIsInstallModalOpen,
         selectedPackageForPost,
         setSelectedPackageForPost,
         openPostAdWithPackage,

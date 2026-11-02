@@ -1421,8 +1421,8 @@ async function startServer() {
       immutable: true,
       etag: true,
       setHeaders: (res, filePath) => {
-        if (filePath.endsWith('.html')) {
-          res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate, s-maxage=3600, stale-while-revalidate=86400');
+        if (filePath.endsWith('.html') || filePath.endsWith('sw.js') || filePath.endsWith('.webmanifest') || filePath.endsWith('manifest.json')) {
+          res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
         }
       }
     }));

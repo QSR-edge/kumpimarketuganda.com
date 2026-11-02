@@ -15,11 +15,22 @@ import { PricingPackagesModal } from './components/PricingPackagesModal';
 import { ReportListingModal } from './components/ReportListingModal';
 import { AuthModal } from './components/AuthModal';
 import { ToastContainer } from './components/ToastContainer';
+import { InstallAppBanner } from './components/InstallAppBanner';
+import { InstallAppModal } from './components/InstallAppModal';
 import { Footer } from './components/Footer';
 import { Home, Compass, PlusCircle, Bell, LayoutDashboard } from 'lucide-react';
 
 const AppContent: React.FC = () => {
-  const { currentView, setCurrentView, setIsPostingAd, triggerDataRefresh, addToast, resetSearch } = useApp();
+  const {
+    currentView,
+    setCurrentView,
+    setIsPostingAd,
+    triggerDataRefresh,
+    addToast,
+    resetSearch,
+    isInstallModalOpen,
+    setIsInstallModalOpen
+  } = useApp();
 
   // Auto-detect redirect from Jjuma or payment gateway URL callbacks
   useEffect(() => {
@@ -117,7 +128,11 @@ const AppContent: React.FC = () => {
       <PricingPackagesModal />
       <ReportListingModal />
       <AuthModal />
+      <InstallAppModal isOpen={isInstallModalOpen} onClose={() => setIsInstallModalOpen(false)} />
       <ToastContainer />
+
+      {/* Floating Install App Banner */}
+      <InstallAppBanner onOpenModal={() => setIsInstallModalOpen(true)} />
 
       {/* Footer */}
       <Footer />
