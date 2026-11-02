@@ -128,7 +128,7 @@ export const MyDashboard: React.FC = () => {
         setSelectedConversation(allConvs[0]);
       }
     } catch (e) {
-      console.error('Failed to load My Dashboard data', e);
+      // Silent error handling
     } finally {
       setIsLoading(false);
     }

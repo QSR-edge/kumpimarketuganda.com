@@ -167,7 +167,6 @@ export function detectBrowserGpsLocation(): Promise<GpsDetectionResult | null> {
           });
         },
         (error) => {
-          console.warn('Geolocation warning (permission denied or unavailable):', error.message || error.code);
           // Gracefully resolve null so no unhandled promise rejection error occurs
           resolve(null);
         },
@@ -178,7 +177,6 @@ export function detectBrowserGpsLocation(): Promise<GpsDetectionResult | null> {
         }
       );
     } catch (syncErr) {
-      console.warn('Geolocation call prevented by iframe permissions policy:', syncErr);
       resolve(null);
     }
   });

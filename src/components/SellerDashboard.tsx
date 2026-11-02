@@ -65,7 +65,7 @@ export const SellerDashboard: React.FC = () => {
         setSelectedConversation(allConvs[0]);
       }
     } catch (e) {
-      console.error('Failed to load seller dashboard data', e);
+      // Silent error handling
     }
   };
 

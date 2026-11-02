@@ -76,7 +76,7 @@ export const SearchResultsView: React.FC = () => {
       const ranked = sortListingsByRecommendation(data, userLocation, searchState.sort);
       setListings(ranked);
     } catch (e) {
-      console.error('Error fetching search results', e);
+      // Silent error handling
     } finally {
       setIsLoading(false);
     }

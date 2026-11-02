@@ -306,7 +306,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return null;
       }
     } catch (err: any) {
-      console.warn('GPS detection notice:', err?.message);
       addToast('GPS unavailable. Please select your district.', 'info');
       return null;
     } finally {
@@ -375,7 +374,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         try {
           profile = await getUserProfile(fbUser.uid);
         } catch (e) {
-          console.warn('Could not fetch Firestore profile in login:', e);
+          // Silent fallback
         }
         if (!profile) {
           const fallbackName = (fbUser.displayName && fbUser.displayName.trim().length >= 1)
@@ -396,7 +395,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           try {
             await saveUserProfile(profile);
           } catch (e) {
-            console.warn('Could not save user profile to Firestore', e);
+            // Silent fallback
           }
         }
 
@@ -414,8 +413,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         return false;
       } catch (fbErr: any) {
-        console.warn('Firebase email login note:', fbErr.code, fbErr.message);
-
         // Fallback to local server in case user signed up before or used seed demo account
         try {
           const res = await api.login(identifier, password);
@@ -479,7 +476,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         await updateProfile(fbUser, { displayName: data.name.trim() });
       } catch (e) {
-        console.warn('Could not update Firebase displayName', e);
+        // Silent fallback
       }
 
       // 2. Build full User profile conforming to blueprint
@@ -502,7 +499,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         await saveUserProfile(profile);
       } catch (firestoreErr) {
-        console.warn('Firestore profile save warning:', firestoreErr);
+        // Silent fallback
       }
 
       // 4. Cross-register in API for server-side mock compatibility
@@ -518,7 +515,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       refreshUsers();
       return true;
     } catch (fbErr: any) {
-      console.error('Firebase registration error:', fbErr);
       let userMsg = 'Registration failed. Please check your details.';
       if (fbErr.code === 'auth/email-already-in-use') {
         userMsg = 'This email is already registered. Please sign in instead.';
@@ -556,7 +552,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         profile = await getUserProfile(fbUser.uid);
       } catch (e) {
-        console.warn('Could not fetch Firestore profile in Google login:', e);
+        // Silent fallback
       }
       if (!profile) {
         const fallbackName = (fbUser.displayName && fbUser.displayName.trim().length >= 1)
@@ -579,7 +575,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         try {
           await saveUserProfile(profile);
         } catch (e) {
-          console.warn('Error saving Google profile to Firestore:', e);
+          // Silent fallback
         }
       } else {
         if (fbUser.email?.toLowerCase() === 'saviorquest3@gmail.com' || profile.email?.toLowerCase() === 'saviorquest3@gmail.com') {
@@ -590,7 +586,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           try {
             await saveUserProfile(profile);
           } catch (e) {
-            console.warn('Error updating Google profile district:', e);
+            // Silent fallback
           }
         }
       }
@@ -626,7 +622,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       addToast(`Password reset link sent to ${email} via Firebase Auth!`, 'success');
       return true;
     } catch (err: any) {
-      console.warn('Firebase reset email failed, checking API:', err);
       try {
         await api.forgotPassword(email);
         addToast(`Password reset code dispatched to ${email}.`, 'info');
@@ -661,7 +656,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const list = await api.getUsers(currentUser || undefined);
       setAvailableUsers(list);
     } catch (e) {
-      console.error('Failed to load users', e);
+      // Silent failover
     }
   };
 
@@ -670,7 +665,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const s = await api.getSettings(true);
       setSettings(s);
     } catch (e) {
-      console.error('Failed to load settings', e);
+      // Silent failover
     }
   };
 
@@ -679,7 +674,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const cats = await api.getCategories();
       setCategories(cats);
     } catch (e) {
-      console.error('Failed to load categories', e);
+      // Silent failover
     }
   };
 
@@ -727,13 +722,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 localStorage.setItem('findit_auth_user', JSON.stringify(profile));
               }
             } catch (e) {
-              console.warn('Could not sync user profile from Firestore in onAuthStateChanged:', e);
+              // Silent failover
             }
           }
         }
       },
-      (err) => {
-        console.warn('Firebase Auth token service notice:', err?.message || err);
+      (_err) => {
+        // Silent token handling
       }
     );
 

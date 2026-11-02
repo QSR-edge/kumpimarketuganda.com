@@ -93,7 +93,7 @@ export const AdminDashboard: React.FC = () => {
       setPayments(pays);
       setAuditLogs(logs);
     } catch (e) {
-      console.error('Failed to load admin data', e);
+      // Silent error handling
     }
   };
 

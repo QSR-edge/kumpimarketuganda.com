@@ -153,7 +153,7 @@ export const HomeView: React.FC = () => {
         });
         setDistrictListings([...distMatches].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
       })
-      .catch(console.error)
+      .catch(() => {})
       .finally(() => {
         if (!isCancelled) setIsLoading(false);
       });
@@ -178,9 +178,9 @@ export const HomeView: React.FC = () => {
       {/* 1. Hero Search Section */}
       <HeroSearch />
 
-      {/* Hero Notice Banner if configured */}
+      {/* Hero Notice Banner if configured (hidden on phone mode for balanced UI) */}
       {settings?.heroNotice && (
-        <div className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-6 lg:px-8">
+        <div className="hidden sm:block max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-6 lg:px-8">
           <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-900 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xs">
             <div className="flex items-center gap-2 font-medium">
               <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />

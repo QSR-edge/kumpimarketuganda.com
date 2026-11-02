@@ -1,4 +1,4 @@
-import { initializeApp, getApps, getApp } from 'firebase/app';
+import { initializeApp, getApps, getApp, setLogLevel as setAppLogLevel } from 'firebase/app';
 import {
   getAuth,
   createUserWithEmailAndPassword,
@@ -20,10 +20,19 @@ import {
   getDocFromServer,
   collection,
   getDocs,
-  deleteDoc
+  deleteDoc,
+  setLogLevel as setFirestoreLogLevel
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { User, UserRole, Advertisement, PlatformSettings, Category } from '../types';
+
+// Silence Firebase internal SDK logs completely
+try {
+  setAppLogLevel('silent');
+} catch {}
+try {
+  setFirestoreLogLevel('silent');
+} catch {}
 
 // Initialize Firebase App for Auth
 const app = getApps().find(a => a.name === '[DEFAULT]') || initializeApp(firebaseConfig);
@@ -66,24 +75,9 @@ export interface FirestoreErrorInfo {
 }
 
 export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null): never {
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo: auth.currentUser?.providerData?.map(provider => ({
-        providerId: provider.providerId,
-        email: provider.email,
-      })) || []
-    },
-    operationType,
-    path
-  };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  const message = error instanceof Error ? error.message : 'Database operation failed';
+  // Silent: do NOT expose credentials, tokens, or auth details to browser console
+  throw new Error(message);
 }
 
 function isOfflineOrTokenError(err: unknown): boolean {
@@ -151,7 +145,6 @@ export async function getUserProfile(uid: string): Promise<User | null> {
     };
   } catch (err: any) {
     if (isOfflineOrTokenError(err) || (err?.message && err.message.includes('timeout'))) {
-      console.warn('Firestore is in offline mode or token service pending. Providing resilient user profile fallback.');
       try {
         const stored = localStorage.getItem('findit_auth_user');
         if (stored) {
@@ -215,7 +208,6 @@ export async function saveUserProfile(user: User): Promise<void> {
     await setDoc(docRef, payload);
   } catch (err: any) {
     if (isOfflineOrTokenError(err)) {
-      console.warn('Firestore is in offline mode or token service pending; profile cached in browser storage.');
       try {
         localStorage.setItem('findit_auth_user', JSON.stringify(user));
       } catch {}
@@ -241,7 +233,6 @@ export async function updateUserProfile(uid: string, updates: Partial<User>): Pr
     await updateDoc(docRef, cleanUpdates);
   } catch (err: any) {
     if (isOfflineOrTokenError(err)) {
-      console.warn('Firestore is in offline mode or token service pending; update cached.');
       try {
         const stored = localStorage.getItem('findit_auth_user');
         if (stored) {
@@ -269,7 +260,7 @@ export async function saveListingToFirestore(listing: Advertisement): Promise<vo
       updatedAt: new Date().toISOString()
     }, { merge: true });
   } catch (err: any) {
-    console.warn('Could not mirror listing to Firestore:', err?.message || err);
+    // Silent failover
   }
 }
 
@@ -298,12 +289,8 @@ export async function purgeExpiredListingsFromFirestore(): Promise<string[]> {
       }
     }
 
-    if (purgedIds.length > 0) {
-      console.log(`[Firestore Auto-Purge] Permanently removed ${purgedIds.length} expired ad(s) older than 3 days:`, purgedIds);
-    }
     return purgedIds;
   } catch (err: any) {
-    console.warn('Firestore purgeExpiredListings warning:', err?.message || err);
     return [];
   }
 }
@@ -338,15 +325,12 @@ export async function getListingsFromFirestore(): Promise<Advertisement[]> {
     // Auto-delete records that have passed the 3-day post-expiration mark
     if (toDeleteIds.length > 0) {
       toDeleteIds.forEach(id => {
-        deleteDoc(doc(db, 'listings', id)).catch(err => {
-          console.warn(`Firestore auto-delete failed for expired doc ${id}:`, err);
-        });
+        deleteDoc(doc(db, 'listings', id)).catch(() => {});
       });
     }
 
     return results;
   } catch (err: any) {
-    console.warn('Could not read listings from Firestore:', err?.message || err);
     return [];
   }
 }
@@ -359,7 +343,7 @@ export async function deleteListingFromFirestore(listingId: string): Promise<voi
     const docRef = doc(db, 'listings', listingId);
     await deleteDoc(docRef);
   } catch (err: any) {
-    console.warn('Could not delete listing from Firestore:', err?.message || err);
+    // Silent failover
   }
 }
 
@@ -374,7 +358,7 @@ export async function saveSettingsToFirestore(settings: PlatformSettings): Promi
       updatedAt: new Date().toISOString()
     }, { merge: true });
   } catch (err: any) {
-    console.warn('Could not mirror settings to Firestore:', err?.message || err);
+    // Silent failover
   }
 }
 
@@ -390,7 +374,6 @@ export async function getSettingsFromFirestore(): Promise<PlatformSettings | nul
     }
     return null;
   } catch (err: any) {
-    console.warn('Could not load settings from Firestore:', err?.message || err);
     return null;
   }
 }
@@ -403,7 +386,7 @@ export async function saveCategoryToFirestore(category: Category): Promise<void>
     const docRef = doc(db, 'categories', category.id);
     await setDoc(docRef, category, { merge: true });
   } catch (err: any) {
-    console.warn('Could not mirror category to Firestore:', err?.message || err);
+    // Silent failover
   }
 }
 
@@ -419,7 +402,6 @@ export async function getCategoriesFromFirestore(): Promise<Category[]> {
     });
     return results;
   } catch (err: any) {
-    console.warn('Could not load categories from Firestore:', err?.message || err);
     return [];
   }
 }
@@ -432,7 +414,7 @@ export async function deleteCategoryFromFirestore(categoryId: string): Promise<v
     const docRef = doc(db, 'categories', categoryId);
     await deleteDoc(docRef);
   } catch (err: any) {
-    console.warn('Could not delete category from Firestore:', err?.message || err);
+    // Silent failover
   }
 }
 

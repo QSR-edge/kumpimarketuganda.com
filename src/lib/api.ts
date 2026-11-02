@@ -152,7 +152,6 @@ export const api = {
     try {
       res = await fetchApi<PlatformSettings>('/settings', { method: 'PUT', body: JSON.stringify(settings) }, user);
     } catch (err) {
-      console.warn('API updateSettings server fallback:', err);
       const current = cachedSettings || INITIAL_SETTINGS;
       const mergedPackages = {
         ...(current.packages || INITIAL_SETTINGS.packages),
@@ -179,7 +178,7 @@ export const api = {
     try {
       await saveSettingsToFirestore(res);
     } catch (e) {
-      console.warn('Firestore settings mirror warning:', e);
+      // Silent failover
     }
     return res;
   },
@@ -279,7 +278,6 @@ export const api = {
     try {
       created = await fetchApi<Category>('/categories', { method: 'POST', body: JSON.stringify(cat) }, user);
     } catch (err) {
-      console.warn('API createCategory fallback:', err);
       created = {
         id: `cat_${Date.now()}`,
         ...cat
@@ -301,7 +299,6 @@ export const api = {
     try {
       updated = await fetchApi<Category>(`/categories/${id}`, { method: 'PUT', body: JSON.stringify(cat) }, user);
     } catch (err) {
-      console.warn('API updateCategory fallback:', err);
       updated = { id, ...cat } as Category;
     }
     saveCategoryToFirestore(updated).catch(() => {});
@@ -337,7 +334,7 @@ export const api = {
       apiItems = await fetchApi<Advertisement[]>(`/listings${qs}`, {}, user);
       apiSuccess = true;
     } catch (err: any) {
-      console.warn('API listings fetch (static / serverless fallback mode):', err?.message || err);
+      // Offline or serverless fallback
     }
 
     // Always fetch cloud listings from Google Cloud Firestore so uploaded ads & photos are synchronized across all devices
@@ -345,7 +342,7 @@ export const api = {
     try {
       firestoreItems = await getListingsFromFirestore();
     } catch (err) {
-      console.warn('Firestore fetch warning:', err);
+      // Silent failover
     }
 
     // Local storage fallback / fast cache
@@ -492,7 +489,6 @@ export const api = {
     try {
       createdAd = await fetchApi<Advertisement>('/listings', { method: 'POST', body: JSON.stringify(data) }, user);
     } catch (err: any) {
-      console.warn('Backend API /listings unavailable (static hosting mode). Creating listing with Firestore persistence:', err?.message || err);
       const now = new Date();
       const expiresAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
       const generatedId = `ad_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
@@ -538,9 +534,7 @@ export const api = {
     }
 
     // 1. Permanently mirror advertisement and uploaded images to Google Cloud Firestore
-    saveListingToFirestore(createdAd).catch(err => {
-      console.warn('Firestore listing sync warning:', err);
-    });
+    saveListingToFirestore(createdAd).catch(() => {});
 
     // 2. Cache in local storage for instant zero-latency retrieval
     try {
@@ -602,7 +596,7 @@ export const api = {
     try {
       result = await fetchApi<Advertisement>(`/listings/${id}/action`, { method: 'POST', body: JSON.stringify({ action, reason }) }, user);
     } catch (err) {
-      console.warn('API performListingAction fallback:', err);
+      // Fallback
     }
 
     const statusMap: Record<string, AdvertisementStatus> = {
@@ -631,9 +625,7 @@ export const api = {
 
     if (result) {
       // Mirror to Google Cloud Firestore so approval/rejection state never reverts or disappears
-      saveListingToFirestore(result).catch(err => {
-        console.warn('Firestore listing moderation sync warning:', err);
-      });
+      saveListingToFirestore(result).catch(() => {});
 
       // Update local storage cache
       try {

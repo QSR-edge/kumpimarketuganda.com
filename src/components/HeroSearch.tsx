@@ -163,8 +163,8 @@ export const HeroSearch: React.FC = () => {
           </button>
         </div>
 
-        {/* Official Poster 5 Core Pillars */}
-        <div className="mt-4 sm:mt-7 pt-3 sm:pt-5 border-t border-slate-800/80 grid grid-cols-2 sm:grid-cols-5 gap-2 sm:gap-2.5 max-w-4xl mx-auto">
+        {/* Official Poster 5 Core Pillars (hidden on phone mode to balance the UI) */}
+        <div className="hidden sm:grid mt-4 sm:mt-7 pt-3 sm:pt-5 border-t border-slate-800/80 sm:grid-cols-5 gap-2 sm:gap-2.5 max-w-4xl mx-auto">
           <div className="flex flex-col items-center text-center p-2 sm:p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/60">
             <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-emerald-600 flex items-center justify-center text-white mb-1.5 shadow-xs">
               <PlusCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4" />

@@ -308,7 +308,6 @@ export const PostAdWizardModal: React.FC = () => {
         addToast(`Uploaded ${newImages.length} photo(s) from computer!`, 'success');
       }
     } catch (err) {
-      console.error('Image upload failed', err);
       addToast('Could not process uploaded photo. Please try another image.', 'error');
     } finally {
       setIsProcessingImage(false);
@@ -472,7 +471,6 @@ export const PostAdWizardModal: React.FC = () => {
             amountUgx: jjumaRes.amountUgx || PUBLISHING_FEE_UGX
           });
         } catch (jErr) {
-          console.warn('Jjuma create error, using direct link:', jErr);
           const refId = `JJPAY-POST-${Date.now().toString().slice(-6)}`;
           setJjumaSession({
             paymentUrl: 'https://pay.jjuma.com/pay/kumpimarketuganda',
@@ -495,7 +493,6 @@ export const PostAdWizardModal: React.FC = () => {
       setStep('success');
       addToast(`Success! Your advertisement is now published with ${currentPkg.name} for ${VISIBILITY_DAYS} days.`, 'success');
     } catch (err: any) {
-      console.error('Failed to post ad', err);
       addToast(err.message || 'Failed to publish advertisement. Please try again.', 'error');
     } finally {
       setIsSubmitting(false);

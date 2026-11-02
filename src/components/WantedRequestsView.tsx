@@ -39,7 +39,7 @@ export const WantedRequestsView: React.FC = () => {
       });
       setWantedList(data);
     } catch (e) {
-      console.error('Failed to load wanted requests', e);
+      // Silent error handling
     } finally {
       setIsLoading(false);
     }

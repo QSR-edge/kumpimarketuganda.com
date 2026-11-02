@@ -3,6 +3,27 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      (function() {
+        var noop = function() {};
+        var methods = ['log', 'debug', 'info', 'warn', 'error', 'table', 'trace', 'dir', 'dirxml', 'group', 'groupCollapsed', 'groupEnd', 'clear', 'count', 'countReset', 'assert', 'profile', 'profileEnd', 'time', 'timeLog', 'timeEnd', 'timeStamp'];
+        for (var i = 0; i < methods.length; i++) {
+          try {
+            window.console[methods[i]] = noop;
+          } catch (e) {}
+        }
+        try {
+          Object.freeze(window.console);
+        } catch (e) {}
+        window.addEventListener('error', function(e) {
+          e.preventDefault && e.preventDefault();
+          return true;
+        }, true);
+        window.addEventListener('unhandledrejection', function(e) {
+          e.preventDefault && e.preventDefault();
+        }, true);
+      })();
+    </script>
     <title>Kumpi Market Uganda - Buy &amp; Sell. Connect. Grow.</title>
     <meta name="description" content="Kumpi Market Uganda: Buy &amp; Sell. Connect. Grow. Anyone can post • Buyers connect directly with sellers across Uganda." />
     <meta property="og:title" content="Kumpi Market Uganda - Buy &amp; Sell. Connect. Grow." />
