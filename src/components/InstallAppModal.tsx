@@ -14,7 +14,7 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({ isOpen, onClos
 
   const handleInstallClick = async () => {
     const outcome = await install();
-    if (outcome === 'accepted') {
+    if (outcome === 'accepted' || outcome === 'dismissed') {
       onClose();
     }
   };

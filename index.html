@@ -22,6 +22,29 @@
         window.addEventListener('unhandledrejection', function(e) {
           e.preventDefault && e.preventDefault();
         }, true);
+
+        // Immediate PWA Install Prompt Capture - ensures 1-tap install is never missed
+        window.deferredPrompt = null;
+        window.addEventListener('beforeinstallprompt', function(e) {
+          e.preventDefault();
+          window.deferredPrompt = e;
+          try {
+            window.dispatchEvent(new CustomEvent('pwa-prompt-available', { detail: e }));
+          } catch (_) {}
+        });
+        window.addEventListener('appinstalled', function() {
+          window.deferredPrompt = null;
+          try {
+            window.dispatchEvent(new CustomEvent('pwa-installed'));
+          } catch (_) {}
+        });
+
+        // Register Service Worker early
+        if ('serviceWorker' in navigator) {
+          window.addEventListener('load', function() {
+            navigator.serviceWorker.register('/sw.js').catch(function() {});
+          });
+        }
       })();
     </script>
     <title>Kumpi Market Uganda - Buy &amp; Sell. Connect. Grow.</title>

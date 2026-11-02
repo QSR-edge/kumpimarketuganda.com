@@ -18,7 +18,8 @@ import { ToastContainer } from './components/ToastContainer';
 import { InstallAppBanner } from './components/InstallAppBanner';
 import { InstallAppModal } from './components/InstallAppModal';
 import { Footer } from './components/Footer';
-import { Home, Compass, PlusCircle, Bell, LayoutDashboard } from 'lucide-react';
+import { usePWAInstall } from './hooks/usePWAInstall';
+import { Home, Compass, PlusCircle, Bell, LayoutDashboard, Download } from 'lucide-react';
 
 const AppContent: React.FC = () => {
   const {
@@ -31,6 +32,15 @@ const AppContent: React.FC = () => {
     isInstallModalOpen,
     setIsInstallModalOpen
   } = useApp();
+
+  const { isInstalled, install: triggerInstall } = usePWAInstall();
+
+  const handleMobileBottomInstall = async () => {
+    const outcome = await triggerInstall();
+    if (outcome === 'manual_needed') {
+      setIsInstallModalOpen(true);
+    }
+  };
 
   // Auto-detect redirect from Jjuma or payment gateway URL callbacks
   useEffect(() => {
@@ -70,14 +80,14 @@ const AppContent: React.FC = () => {
       </main>
 
       {/* Native-feeling Mobile Bottom Navigation Bar (Phone mode) */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-3 py-1.5 flex items-center justify-around shadow-lg">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/98 backdrop-blur-md border-t border-slate-200 px-3 py-1.5 flex items-center justify-around shadow-xl">
         <button
           onClick={() => { resetSearch(); setCurrentView('home'); }}
           className={`flex flex-col items-center justify-center py-0.5 px-2 rounded-lg text-[10px] font-bold transition-colors cursor-pointer ${
             currentView === 'home' ? 'text-emerald-700' : 'text-slate-500 hover:text-slate-800'
           }`}
         >
-          <Home className="w-4.5 h-4.5 mb-0.5" />
+          <Home className="w-5 h-5 mb-0.5" />
           <span>Home</span>
         </button>
 
@@ -87,28 +97,47 @@ const AppContent: React.FC = () => {
             currentView === 'search' ? 'text-emerald-700' : 'text-slate-500 hover:text-slate-800'
           }`}
         >
-          <Compass className="w-4.5 h-4.5 mb-0.5" />
+          <Compass className="w-5 h-5 mb-0.5" />
           <span>Browse</span>
         </button>
 
-        {/* Center Prominent Post Ad Button */}
+        {/* Center Prominent Post Ad Button - High Contrast Emerald Circle */}
         <button
           onClick={() => setIsPostingAd(true)}
-          className="flex flex-col items-center justify-center -mt-5 bg-emerald-600 hover:bg-emerald-700 text-white w-12 h-12 rounded-full shadow-lg active:scale-95 transition-transform cursor-pointer border-2 border-white shrink-0"
+          className="flex flex-col items-center justify-center -mt-6 w-13 h-13 rounded-full shadow-xl active:scale-95 transition-transform cursor-pointer border-3 border-white shrink-0"
+          style={{ backgroundColor: '#059669', color: '#ffffff' }}
           aria-label="Post an Ad"
         >
-          <PlusCircle className="w-6 h-6" />
+          <PlusCircle className="w-6 h-6 text-white stroke-[2.5]" style={{ color: '#ffffff' }} />
+          <span className="text-[8px] font-black text-white leading-none -mt-0.5 tracking-tight">POST</span>
         </button>
 
-        <button
-          onClick={() => setCurrentView('wanted')}
-          className={`flex flex-col items-center justify-center py-0.5 px-2 rounded-lg text-[10px] font-bold transition-colors cursor-pointer ${
-            currentView === 'wanted' ? 'text-emerald-700' : 'text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          <Bell className="w-4.5 h-4.5 mb-0.5" />
-          <span>Wanted</span>
-        </button>
+        {/* Dynamic 4th Tab: Install App (if uninstalled) or Wanted */}
+        {!isInstalled ? (
+          <button
+            onClick={handleMobileBottomInstall}
+            className="flex flex-col items-center justify-center py-0.5 px-2 rounded-lg text-[10px] font-black transition-all cursor-pointer text-amber-600 hover:text-amber-700 active:scale-95"
+            title="Install App to phone"
+          >
+            <div className="relative">
+              <Download className="w-5 h-5 mb-0.5 text-amber-500 stroke-[2.5]" />
+              <span className="absolute -top-1 -right-2 bg-amber-400 text-slate-950 font-black text-[8px] px-1 rounded-full uppercase leading-tight shadow-2xs">
+                App
+              </span>
+            </div>
+            <span>Install</span>
+          </button>
+        ) : (
+          <button
+            onClick={() => setCurrentView('wanted')}
+            className={`flex flex-col items-center justify-center py-0.5 px-2 rounded-lg text-[10px] font-bold transition-colors cursor-pointer ${
+              currentView === 'wanted' ? 'text-emerald-700' : 'text-slate-500 hover:text-slate-800'
+            }`}
+          >
+            <Bell className="w-5 h-5 mb-0.5" />
+            <span>Wanted</span>
+          </button>
+        )}
 
         <button
           onClick={() => setCurrentView('my_dashboard')}
@@ -116,7 +145,7 @@ const AppContent: React.FC = () => {
             currentView === 'my_dashboard' || currentView === 'seller_dashboard' ? 'text-emerald-700' : 'text-slate-500 hover:text-slate-800'
           }`}
         >
-          <LayoutDashboard className="w-4.5 h-4.5 mb-0.5" />
+          <LayoutDashboard className="w-5 h-5 mb-0.5" />
           <span>Dashboard</span>
         </button>
       </nav>

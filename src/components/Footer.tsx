@@ -1,9 +1,18 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 import { Shield, HelpCircle, FileText, Phone, Mail, MapPin, Smartphone } from 'lucide-react';
 
 export const Footer: React.FC = () => {
   const { setCurrentView, setIsHowItWorksOpen, setIsPricingOpen, setIsInstallModalOpen, setSearchState } = useApp();
+  const { install: triggerInstall } = usePWAInstall();
+
+  const handleInstallApp = async () => {
+    const outcome = await triggerInstall();
+    if (outcome === 'manual_needed') {
+      setIsInstallModalOpen(true);
+    }
+  };
 
   const handleCategoryLink = (catId: string) => {
     setSearchState(prev => ({ ...prev, category: catId }));
@@ -109,8 +118,8 @@ export const Footer: React.FC = () => {
               </li>
               <li>
                 <button
-                  onClick={() => setIsInstallModalOpen(true)}
-                  className="hover:text-emerald-400 text-emerald-300 font-semibold transition-colors flex items-center gap-1.5"
+                  onClick={handleInstallApp}
+                  className="hover:text-emerald-400 text-emerald-300 font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
                 >
                   <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
                   <span>Install App (Add to Home Screen)</span>

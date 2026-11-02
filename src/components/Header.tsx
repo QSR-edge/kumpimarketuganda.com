@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { usePWAInstall } from '../hooks/usePWAInstall';
 import {
   PlusCircle,
   User,
@@ -18,7 +19,8 @@ import {
   UserPlus,
   LayoutDashboard,
   Sparkles,
-  Smartphone
+  Smartphone,
+  Download
 } from 'lucide-react';
 
 export const Header: React.FC = () => {
@@ -37,6 +39,15 @@ export const Header: React.FC = () => {
     logout
   } = useApp();
 
+  const { install: triggerInstall, isInstalled, isIOS } = usePWAInstall();
+
+  const handleInstallApp = async () => {
+    const outcome = await triggerInstall();
+    if (outcome === 'manual_needed') {
+      setIsInstallModalOpen(true);
+    }
+  };
+
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
@@ -53,6 +64,29 @@ export const Header: React.FC = () => {
 
   return (
     <header className="sticky top-0 z-40 bg-white border-b border-slate-200">
+      {/* 1. Mobile High-Visibility Sticky Install Bar - 100% visible on phone screens */}
+      {!isInstalled && (
+        <div
+          className="text-white px-3 py-1.5 flex items-center justify-between text-xs font-semibold shadow-xs"
+          style={{ backgroundColor: '#064e3b' }}
+        >
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-sm shrink-0">📲</span>
+            <span className="truncate text-[11px] sm:text-xs font-bold text-white drop-shadow-xs">
+              Install Kumpi Market App on Phone
+            </span>
+          </div>
+          <button
+            onClick={handleInstallApp}
+            className="ml-2 px-3 py-1 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] rounded-lg shadow-sm shrink-0 flex items-center gap-1 active:scale-95 cursor-pointer uppercase tracking-tight"
+            style={{ backgroundColor: '#f59e0b', color: '#020617' }}
+          >
+            <Download className="w-3 h-3 stroke-[2.5]" />
+            <span>Install</span>
+          </button>
+        </div>
+      )}
+
       <div className="max-w-7xl mx-auto px-3 sm:px-5 lg:px-8">
         <div className="flex flex-wrap items-center justify-between gap-x-2 sm:gap-x-4 gap-y-1.5 py-2">
           {/* Zone 1: Brand Wordmark & Official Logo */}
@@ -123,10 +157,10 @@ export const Header: React.FC = () => {
 
           {/* Zone 3: Primary Action & Role Switcher */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 order-2 xl:order-3">
-            {/* Direct My Dashboard Button */}
+            {/* Direct My Dashboard Button (visible on sm+ screens, mobile has it in bottom nav) */}
             <button
               onClick={() => handleNav('my_dashboard')}
-              className={`flex items-center gap-1 px-2 sm:px-2.5 py-1.5 text-xs font-bold rounded-lg border transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`hidden sm:flex items-center gap-1 px-2 sm:px-2.5 py-1.5 text-xs font-bold rounded-lg border transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                 currentView === 'my_dashboard' || currentView === 'seller_dashboard'
                   ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
                   : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
@@ -137,11 +171,11 @@ export const Header: React.FC = () => {
               <span>My Dashboard</span>
             </button>
 
-            {/* Quick Favorites icon */}
+            {/* Quick Favorites icon (visible on sm+ screens) */}
             <button
               onClick={() => handleNav('buyer_dashboard')}
               title="Saved Favorites"
-              className="relative p-1.5 text-slate-500 hover:text-rose-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer shrink-0"
+              className="hidden sm:flex relative p-1.5 text-slate-500 hover:text-rose-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer shrink-0"
             >
               <Bookmark className="w-4 h-4" />
               {favorites.length > 0 && (
@@ -256,9 +290,9 @@ export const Header: React.FC = () => {
                     {/* Install App button in user menu */}
                     <div className="pt-1.5 border-t border-slate-100 px-2">
                       <button
-                        onClick={() => {
-                          setIsInstallModalOpen(true);
+                        onClick={async () => {
                           setIsUserMenuOpen(false);
+                          await handleInstallApp();
                         }}
                         className="w-full text-left px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 rounded-lg flex items-center gap-2 transition-colors cursor-pointer"
                       >
@@ -304,13 +338,28 @@ export const Header: React.FC = () => {
               </div>
             )}
 
+            {/* Direct 1-Tap Install App Button (if not already installed) */}
+            {!isInstalled && (
+              <button
+                onClick={handleInstallApp}
+                className="flex items-center gap-1 px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-black text-slate-950 bg-amber-400 hover:bg-amber-300 active:scale-[0.98] rounded-lg shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer uppercase tracking-tight"
+                style={{ backgroundColor: '#f59e0b', color: '#020617' }}
+                title="Install Kumpi Market App to your home screen"
+              >
+                <Download className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>Install</span>
+              </button>
+            )}
+
             {/* Primary CTA: Post an Ad */}
             <button
               onClick={() => setIsPostingAd(true)}
-              className="flex items-center gap-1 px-2 xs:px-2.5 sm:px-3 py-1 sm:py-1.5 text-[10px] xs:text-[11px] sm:text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] rounded-lg shadow-2xs hover:shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              className="flex items-center gap-1 px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] rounded-lg shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              style={{ backgroundColor: '#059669', color: '#ffffff' }}
             >
-              <PlusCircle className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-              <span>Post an Ad</span>
+              <PlusCircle className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
+              <span className="hidden xs:inline">Post an Ad</span>
+              <span className="xs:hidden">+ Ad</span>
             </button>
 
             {/* Responsive Menu Toggle */}
@@ -328,6 +377,40 @@ export const Header: React.FC = () => {
       {/* Responsive Drawer for Tablet & Mobile screens */}
       {isMobileMenuOpen && (
         <div className="xl:hidden border-t border-slate-200 bg-white px-4 pt-3 pb-6 space-y-3">
+          {/* Top Drawer Install App Action (1-Tap Home Screen) */}
+          {!isInstalled && (
+            <button
+              onClick={async () => {
+                setIsMobileMenuOpen(false);
+                await handleInstallApp();
+              }}
+              className="w-full p-3 rounded-xl text-left flex items-center justify-between transition-all cursor-pointer shadow-sm border border-emerald-400/60"
+              style={{ backgroundColor: '#064e3b', color: '#ffffff' }}
+            >
+              <div className="flex items-center gap-2.5">
+                <img
+                  src="/pwa-192x192.png"
+                  alt="App Icon"
+                  className="w-9 h-9 rounded-lg bg-white p-0.5 object-contain shrink-0 shadow-xs"
+                />
+                <div>
+                  <div className="text-xs font-black text-white flex items-center gap-1.5">
+                    <span>Install Kumpi Market App</span>
+                    <span className="text-[9px] font-black bg-amber-400 text-slate-950 px-1.5 py-0.2 rounded-full uppercase">1-Tap</span>
+                  </div>
+                  <p className="text-[10px] text-emerald-100">Add to home screen for instant phone access</p>
+                </div>
+              </div>
+              <div
+                className="px-3 py-1.5 rounded-lg font-black text-xs uppercase tracking-tight flex items-center gap-1 shrink-0 shadow-xs"
+                style={{ backgroundColor: '#f59e0b', color: '#020617' }}
+              >
+                <Download className="w-3.5 h-3.5 stroke-[2.5]" />
+                <span>Install</span>
+              </div>
+            </button>
+          )}
+
           {/* Mobile Auth Banner */}
           {currentUser ? (
             <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
@@ -432,9 +515,9 @@ export const Header: React.FC = () => {
           {/* Prominent Install App CTA in Mobile Drawer */}
           <div className="pt-3 border-t border-slate-100">
             <button
-              onClick={() => {
-                setIsInstallModalOpen(true);
+              onClick={async () => {
                 setIsMobileMenuOpen(false);
+                await handleInstallApp();
               }}
               className="w-full py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
             >

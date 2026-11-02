@@ -1407,6 +1407,20 @@ async function startServer() {
     res.status(404).json({ error: 'API route not found' });
   });
 
+  // Explicit PWA Service Worker & Manifest routes to ensure correct MIME types
+  app.get(['/sw.js', '/registerSW.js'], (_req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+    const swPath = path.resolve(process.cwd(), 'public/sw.js');
+    res.sendFile(swPath);
+  });
+
+  app.get('/manifest.webmanifest', (_req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+    res.sendFile(path.resolve(process.cwd(), 'public/manifest.webmanifest'));
+  });
+
   // --- Vite Dev Middleware or Production Static Serving ---
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
