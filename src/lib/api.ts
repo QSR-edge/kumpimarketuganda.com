@@ -70,15 +70,21 @@ export async function fetchApi<T>(path: string, options: RequestInit = {}, user?
     headers.set('x-user-role', activeUser.role);
   }
 
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers
+    });
+  } catch {
+    isServerBackendAvailable = false;
+    throw new Error(`API endpoint ${path} unreachable (offline or static hosting)`);
+  }
 
   const contentType = response.headers.get('content-type') || '';
-  if (contentType.includes('text/html') || response.status === 405) {
+  if (contentType.includes('text/html') || response.status === 404 || response.status === 405) {
     isServerBackendAvailable = false;
-    throw new Error(`API endpoint ${path} returned ${response.status === 405 ? '405 Method Not Allowed' : 'HTML'} (static server mode)`);
+    throw new Error(`API endpoint ${path} returned ${response.status === 405 ? '405 Method Not Allowed' : 'HTML/404'} (static server mode)`);
   }
 
   if (!response.ok) {

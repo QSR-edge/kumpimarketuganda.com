@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { Component, ErrorInfo, ReactNode, useEffect } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { api } from './lib/api';
 import { Header } from './components/Header';
@@ -18,6 +18,64 @@ import { ToastContainer } from './components/ToastContainer';
 import { InstallAppModal } from './components/InstallAppModal';
 import { Footer } from './components/Footer';
 import { Home, Compass, PlusCircle, Bell, LayoutDashboard } from 'lucide-react';
+
+interface ErrorBoundaryProps {
+  children: ReactNode;
+}
+
+interface ErrorBoundaryState {
+  hasError: boolean;
+}
+
+class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
+  constructor(props: ErrorBoundaryProps) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError(_error: Error): ErrorBoundaryState {
+    return { hasError: true };
+  }
+
+  componentDidCatch(_error: Error, _errorInfo: ErrorInfo) {
+    // Silent: do NOT expose errors to console
+  }
+
+  handleReload = () => {
+    try {
+      if (typeof window !== 'undefined') {
+        window.location.reload();
+      }
+    } catch {}
+  };
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-6 text-center">
+          <div className="max-w-md w-full bg-white rounded-2xl shadow-xl border border-slate-200 p-6 flex flex-col items-center">
+            <img
+              src="/assets/aistudio/Kumpi_Market_Uganda_Classifieds_Poster_d5f297fe.png"
+              alt="Kumpi Market Uganda"
+              className="w-16 h-16 rounded-xl object-contain mb-4 shadow-xs"
+            />
+            <h2 className="text-base font-black text-slate-900 mb-1">Kumpi Market Uganda</h2>
+            <p className="text-xs text-slate-600 mb-4">
+              Tap reload to refresh the marketplace.
+            </p>
+            <button
+              onClick={this.handleReload}
+              className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition-all cursor-pointer"
+            >
+              Reload Application
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const AppContent: React.FC = () => {
   const {
@@ -140,8 +198,10 @@ const AppContent: React.FC = () => {
 
 export default function App() {
   return (
-    <AppProvider>
-      <AppContent />
-    </AppProvider>
+    <ErrorBoundary>
+      <AppProvider>
+        <AppContent />
+      </AppProvider>
+    </ErrorBoundary>
   );
 }

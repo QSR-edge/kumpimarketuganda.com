@@ -65,9 +65,9 @@ export const Header: React.FC = () => {
   return (
     <header className="sticky top-0 z-40 bg-white border-b border-slate-200">
       <div className="max-w-7xl mx-auto px-3 sm:px-5 lg:px-8">
-        <div className="flex flex-wrap items-center justify-between gap-x-2 sm:gap-x-4 gap-y-1.5 py-2">
+        <div className="flex items-center justify-between gap-x-2 sm:gap-x-4 py-2 sm:py-2.5">
           {/* Zone 1: Brand Wordmark & Official Logo */}
-          <div className="flex items-center gap-2 shrink-0 min-w-0 order-1">
+          <div className="flex items-center gap-2 shrink-0 min-w-0">
             <button
               onClick={() => handleNav('home')}
               className="flex items-center gap-2 text-left focus:outline-none group cursor-pointer min-w-0"
@@ -89,14 +89,14 @@ export const Header: React.FC = () => {
             </button>
           </div>
 
-          {/* Zone 2: Clean Nav Links - Sleek app-bar category pills on mobile, elegant navbar on desktop */}
-          <nav className="order-3 xl:order-2 w-full xl:w-auto flex items-center gap-1.5 sm:gap-2 text-xs font-semibold text-slate-600 shrink-0 pt-1.5 pb-0.5 xl:py-0 border-t border-slate-100 xl:border-0 overflow-x-auto no-scrollbar">
+          {/* Zone 2: Clean Nav Links - Shown on desktop/tablet, mobile drawer handles phone */}
+          <nav className="hidden lg:flex items-center gap-1.5 sm:gap-2 text-xs font-semibold text-slate-600 shrink-0">
             <button
               onClick={() => handleNav('search')}
-              className={`px-3 py-1 rounded-full xl:rounded-md transition-colors whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
+              className={`px-3 py-1.5 rounded-md transition-colors whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
                 currentView === 'search'
                   ? 'bg-emerald-100 text-emerald-800 font-bold border border-emerald-300/60'
-                  : 'bg-slate-100 xl:bg-transparent hover:bg-slate-200 xl:hover:bg-slate-50 text-slate-700 hover:text-emerald-700'
+                  : 'hover:bg-slate-50 text-slate-700 hover:text-emerald-700'
               }`}
             >
               <Compass className="w-3.5 h-3.5 shrink-0" />
@@ -105,10 +105,10 @@ export const Header: React.FC = () => {
 
             <button
               onClick={() => handleNav('wanted')}
-              className={`px-3 py-1 rounded-full xl:rounded-md transition-colors whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
+              className={`px-3 py-1.5 rounded-md transition-colors whitespace-nowrap flex items-center gap-1.5 shrink-0 ${
                 currentView === 'wanted'
                   ? 'bg-emerald-100 text-emerald-800 font-bold border border-emerald-300/60'
-                  : 'bg-slate-100 xl:bg-transparent hover:bg-slate-200 xl:hover:bg-slate-50 text-slate-700 hover:text-emerald-700'
+                  : 'hover:bg-slate-50 text-slate-700 hover:text-emerald-700'
               }`}
             >
               <Bell className="w-3.5 h-3.5 shrink-0" />
@@ -117,7 +117,7 @@ export const Header: React.FC = () => {
 
             <button
               onClick={() => setIsHowItWorksOpen(true)}
-              className="px-3 py-1 rounded-full xl:rounded-md bg-slate-100 xl:bg-transparent hover:bg-slate-200 xl:hover:bg-slate-50 text-slate-700 hover:text-emerald-700 transition-colors whitespace-nowrap flex items-center gap-1.5 shrink-0"
+              className="px-3 py-1.5 rounded-md hover:bg-slate-50 text-slate-700 hover:text-emerald-700 transition-colors whitespace-nowrap flex items-center gap-1.5 shrink-0"
             >
               <HelpCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
               <span>How It Works</span>
@@ -125,7 +125,7 @@ export const Header: React.FC = () => {
 
             <button
               onClick={() => setIsPricingOpen(true)}
-              className="px-3 py-1 rounded-full xl:rounded-md bg-amber-50 xl:bg-transparent hover:bg-amber-100 xl:hover:bg-amber-50 text-amber-900 xl:text-slate-700 hover:text-emerald-700 border border-amber-200 xl:border-0 transition-colors whitespace-nowrap flex items-center gap-1.5 shrink-0"
+              className="px-3 py-1.5 rounded-md hover:bg-amber-50 text-slate-700 hover:text-emerald-700 transition-colors whitespace-nowrap flex items-center gap-1.5 shrink-0"
             >
               <Sparkles className="w-3.5 h-3.5 text-amber-500 shrink-0" />
               <span>Visibility Packages</span>
@@ -133,7 +133,7 @@ export const Header: React.FC = () => {
           </nav>
 
           {/* Zone 3: Primary Action & Role Switcher */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 order-2 xl:order-3">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {/* Direct My Dashboard Button (visible on sm+ screens, mobile has it in bottom nav) */}
             <button
               onClick={() => handleNav('my_dashboard')}
@@ -341,7 +341,7 @@ export const Header: React.FC = () => {
             {/* Responsive Menu Toggle */}
             <button
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              className="xl:hidden p-1 sm:p-1.5 text-slate-600 hover:text-slate-900 focus:outline-none rounded-lg hover:bg-slate-100 shrink-0"
+              className="lg:hidden p-1 sm:p-1.5 text-slate-600 hover:text-slate-900 focus:outline-none rounded-lg hover:bg-slate-100 shrink-0"
               aria-label="Toggle menu"
             >
               {isMobileMenuOpen ? <X className="w-4 h-4 sm:w-5 sm:h-5" /> : <Menu className="w-4 h-4 sm:w-5 sm:h-5" />}
@@ -352,7 +352,7 @@ export const Header: React.FC = () => {
 
       {/* Responsive Drawer for Tablet & Mobile screens */}
       {isMobileMenuOpen && (
-        <div className="xl:hidden border-t border-slate-200 bg-white px-4 pt-3 pb-6 space-y-3">
+        <div className="lg:hidden border-t border-slate-200 bg-white px-4 pt-3 pb-6 space-y-3">
           {/* Top Drawer Clean Install App Action */}
           {!isInstalled && (
             <button

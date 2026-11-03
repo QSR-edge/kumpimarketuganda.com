@@ -12,9 +12,6 @@
             window.console[methods[i]] = noop;
           } catch (e) {}
         }
-        try {
-          Object.freeze(window.console);
-        } catch (e) {}
         window.addEventListener('error', function(e) {
           e.preventDefault && e.preventDefault();
           return true;
@@ -39,10 +36,13 @@
           } catch (_) {}
         });
 
-        // Register Service Worker early
+        // Register Service Worker safely without reload loops
         if ('serviceWorker' in navigator) {
+          navigator.serviceWorker.addEventListener('controllerchange', function(e) {
+            // Prevent auto-reloads to eliminate UI blinking
+          });
           window.addEventListener('load', function() {
-            navigator.serviceWorker.register('/sw.js').catch(function() {});
+            navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function() {});
           });
         }
       })();

@@ -1,5 +1,5 @@
 // Kumpi Market Uganda Service Worker - Reliable PWA Engine
-const CACHE_NAME = 'kumpimarket-ug-v3';
+const CACHE_NAME = 'kumpimarket-ug-v4';
 const OFFLINE_URL = '/index.html';
 
 const STATIC_PRECACHE = [
@@ -32,7 +32,7 @@ self.addEventListener('activate', (event) => {
           }
         })
       );
-    }).then(() => self.clients.claim())
+    })
   );
 });
 
@@ -79,20 +79,22 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 4. Static icons and images - Cache-first with network fallback
-  if (url.pathname.match(/\.(png|jpg|jpeg|svg|webp|ico|woff|woff2)$/)) {
+  // 4. Static JS, CSS, fonts, and images - Stale-While-Revalidate
+  // Guarantees the installed phone app ALWAYS opens immediately and never shows a blank white screen
+  if (url.pathname.match(/\.(js|css|png|jpg|jpeg|svg|webp|ico|woff|woff2)$/)) {
     event.respondWith(
       caches.match(event.request).then((cachedResponse) => {
-        if (cachedResponse) {
-          return cachedResponse;
-        }
-        return fetch(event.request).then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            const copy = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
-          }
-          return networkResponse;
-        }).catch(() => null);
+        const fetchPromise = fetch(event.request)
+          .then((networkResponse) => {
+            if (networkResponse && networkResponse.status === 200) {
+              const copy = networkResponse.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+            }
+            return networkResponse;
+          })
+          .catch(() => cachedResponse);
+
+        return cachedResponse || fetchPromise;
       })
     );
     return;

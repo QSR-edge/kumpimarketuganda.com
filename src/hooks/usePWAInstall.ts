@@ -44,14 +44,14 @@ export function usePWAInstall() {
       e.preventDefault();
       const promptEvent = e as BeforeInstallPromptEvent;
       (window as any).deferredPrompt = promptEvent;
-      setDeferredPrompt(promptEvent);
+      setDeferredPrompt(prev => (prev === promptEvent ? prev : promptEvent));
     };
 
     const handlePromptAvailable = (e: Event) => {
       const customEvent = e as CustomEvent<BeforeInstallPromptEvent>;
       const promptEvent = customEvent.detail || (window as any).deferredPrompt;
       if (promptEvent) {
-        setDeferredPrompt(promptEvent);
+        setDeferredPrompt(prev => (prev === promptEvent ? prev : promptEvent));
       }
     };
 
