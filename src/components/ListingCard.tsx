@@ -10,8 +10,12 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
   const favorite = isFavorite(listing.id);
   const isNearUser = userLocation ? isSameDistrict(listing.district, userLocation) : false;
 
-  const formatPrice = (amount: number) => {
-    return `UGX ${amount.toLocaleString()}`;
+  const formatPrice = (amount?: number) => {
+    const num = Number(amount);
+    if (amount === undefined || amount === null || isNaN(num)) {
+      return 'UGX Negotiable';
+    }
+    return `UGX ${num.toLocaleString()}`;
   };
 
   const handleCall = (e: React.MouseEvent) => {
@@ -38,7 +42,8 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
     api.trackContact(listing.id, 'share').catch(() => {});
     const origin = typeof window !== 'undefined' ? window.location.origin : 'https://kumpimarket.ug';
     const url = `${origin}/?ad=${listing.id}`;
-    const text = `Check out this listing on Kumpi Market Uganda:\n*${listing.title}*\nPrice: UGX ${listing.price.toLocaleString()} (${listing.district})\n${url}`;
+    const priceDisplay = listing.price ? Number(listing.price).toLocaleString() : 'Negotiable';
+    const text = `Check out this listing on Kumpi Market Uganda:\n*${listing.title}*\nPrice: UGX ${priceDisplay} (${listing.district})\n${url}`;
 
     if (typeof navigator !== 'undefined' && navigator.share) {
       navigator.share({

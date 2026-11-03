@@ -7,6 +7,7 @@ import { ListingCard } from './ListingCard';
 import { UGANDA_REGIONS } from '../data/districts';
 import { sortListingsByRecommendation } from '../lib/recommendations';
 import { isSameDistrict } from '../lib/location';
+import { INITIAL_LISTINGS } from '../data/initialData';
 import {
   Laptop,
   Smartphone,
@@ -47,8 +48,6 @@ const CATEGORY_ICON_MAP: Record<string, any> = {
   Briefcase,
   Wrench
 };
-
-import { INITIAL_LISTINGS } from '../data/initialData';
 
 const getInitialListings = (): Advertisement[] => {
   try {

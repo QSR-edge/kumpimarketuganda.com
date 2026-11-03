@@ -90,8 +90,9 @@ export const ListingDetailModal: React.FC = () => {
     if (!listing) return { url: '', text: '', title: '' };
     const origin = typeof window !== 'undefined' ? window.location.origin : 'https://kumpimarket.ug';
     const url = `${origin}/?ad=${listing.id}`;
-    const title = `${listing.title} - UGX ${listing.price.toLocaleString()}`;
-    const text = `Check out this listing on Kumpi Market Uganda:\n*${listing.title}*\nPrice: UGX ${listing.price.toLocaleString()} (${listing.priceType || 'negotiable'})\nLocation: ${listing.district}${listing.town ? `, ${listing.town}` : ''}\n\n👉 View details:\n${url}`;
+    const priceDisplay = listing.price ? Number(listing.price).toLocaleString() : 'Negotiable';
+    const title = `${listing.title} - UGX ${priceDisplay}`;
+    const text = `Check out this listing on Kumpi Market Uganda:\n*${listing.title}*\nPrice: UGX ${priceDisplay} (${listing.priceType || 'negotiable'})\nLocation: ${listing.district}${listing.town ? `, ${listing.town}` : ''}\n\n👉 View details:\n${url}`;
     return { url, text, title };
   };
 
@@ -354,7 +355,7 @@ export const ListingDetailModal: React.FC = () => {
 
                   <div className="mt-4 pb-4 border-b border-slate-100">
                     <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
-                      UGX {listing.price.toLocaleString()}
+                      UGX {listing.price ? Number(listing.price).toLocaleString() : 'Negotiable'}
                     </div>
                     <div className="text-xs text-slate-500 font-medium mt-0.5">
                       {listing.priceType === 'negotiable' && 'Price is negotiable'}

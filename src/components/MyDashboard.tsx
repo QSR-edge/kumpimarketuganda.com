@@ -700,7 +700,7 @@ export const MyDashboard: React.FC = () => {
 
                         <div className="flex items-center gap-3">
                           <span className="text-sm font-black text-emerald-800 tabular-nums">
-                            UGX {ad.price.toLocaleString()}
+                            UGX {ad.price ? Number(ad.price).toLocaleString() : 'Negotiable'}
                           </span>
                           <span className="text-[11px] text-slate-500 capitalize">
                             {ad.categoryName || 'General'}

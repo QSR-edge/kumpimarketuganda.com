@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { ListingCard } from './ListingCard';
 import { UGANDA_DISTRICTS, UGANDA_REGIONS } from './HeroSearch';
 import { sortListingsByRecommendation } from '../lib/recommendations';
+import { INITIAL_LISTINGS } from '../data/initialData';
 import {
   Search,
   Filter,
@@ -17,8 +18,6 @@ import {
   Navigation,
   Compass
 } from 'lucide-react';
-
-import { INITIAL_LISTINGS } from '../data/initialData';
 
 export const SearchResultsView: React.FC = () => {
   const {
