@@ -6,19 +6,12 @@
     <script>
       (function() {
         var noop = function() {};
-        var methods = ['log', 'debug', 'info', 'warn', 'error', 'table', 'trace', 'dir', 'dirxml', 'group', 'groupCollapsed', 'groupEnd', 'clear', 'count', 'countReset', 'assert', 'profile', 'profileEnd', 'time', 'timeLog', 'timeEnd', 'timeStamp'];
+        var methods = ['log', 'debug', 'info', 'table', 'trace', 'dir', 'dirxml', 'group', 'groupCollapsed', 'groupEnd', 'count', 'time', 'timeEnd'];
         for (var i = 0; i < methods.length; i++) {
           try {
-            window.console[methods[i]] = noop;
+            if (window.console) window.console[methods[i]] = noop;
           } catch (e) {}
         }
-        window.addEventListener('error', function(e) {
-          e.preventDefault && e.preventDefault();
-          return true;
-        }, true);
-        window.addEventListener('unhandledrejection', function(e) {
-          e.preventDefault && e.preventDefault();
-        }, true);
 
         // Immediate PWA Install Prompt Capture - ensures 1-tap install is never missed
         window.deferredPrompt = null;

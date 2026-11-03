@@ -2,13 +2,15 @@
 (() => {
   const noop = () => {};
   const methods = [
-    'log', 'debug', 'info', 'warn', 'error', 'table', 'trace',
+    'log', 'debug', 'info', 'table', 'trace',
     'dir', 'dirxml', 'group', 'groupCollapsed', 'groupEnd',
-    'clear', 'count', 'countReset', 'assert', 'time', 'timeEnd'
+    'count', 'time', 'timeEnd'
   ] as const;
   methods.forEach((method) => {
     try {
-      (console as any)[method] = noop;
+      if (console && (console as any)[method]) {
+        (console as any)[method] = noop;
+      }
     } catch {}
   });
 })();
