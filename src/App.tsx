@@ -37,12 +37,13 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
     return { hasError: true };
   }
 
-  componentDidCatch(_error: Error, _errorInfo: ErrorInfo) {
-    // Silent: do NOT expose errors to console
+  componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+    console.error('ErrorBoundary caught:', error, errorInfo);
   }
 
   handleReload = () => {
     try {
+      this.setState({ hasError: false });
       if (typeof window !== 'undefined') {
         window.location.reload();
       }

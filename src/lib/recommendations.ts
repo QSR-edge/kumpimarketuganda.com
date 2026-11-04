@@ -1,6 +1,12 @@
 import { Advertisement } from '../types';
 import { isSameDistrict } from './location';
 
+const getTime = (d: any): number => {
+  if (!d) return 0;
+  const t = new Date(d).getTime();
+  return isNaN(t) ? 0 : t;
+};
+
 /**
  * Calculates discovery score according to FindIt Market Uganda rules:
  *
@@ -12,7 +18,8 @@ import { isSameDistrict } from './location';
  * 4. Standard listings from other regions appear after local products.
  */
 export function calculateListingScore(listing: Advertisement, userDistrict?: string): number {
-  const isLocal = userDistrict ? isSameDistrict(listing.district, userDistrict) : false;
+  if (!listing) return 0;
+  const isLocal = userDistrict && listing.district ? isSameDistrict(listing.district, userDistrict) : false;
   const isFeatured = listing.packageId === 'featured';
 
   // Tier 1: Featured (10,000+) - Stays first at the top
@@ -40,20 +47,21 @@ export function sortListingsByRecommendation(
   userDistrict?: string,
   sortOverride?: 'relevance' | 'newest' | 'price_asc' | 'price_desc' | 'views'
 ): Advertisement[] {
-  const list = [...listings];
+  if (!Array.isArray(listings)) return [];
+  const list = listings.filter(Boolean);
 
   // If user selected an explicit metric like price or raw views, honor it
   if (sortOverride === 'price_asc') {
-    return list.sort((a, b) => a.price - b.price);
+    return list.sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0));
   }
   if (sortOverride === 'price_desc') {
-    return list.sort((a, b) => b.price - a.price);
+    return list.sort((a, b) => (Number(b.price) || 0) - (Number(a.price) || 0));
   }
   if (sortOverride === 'views') {
-    return list.sort((a, b) => (b.viewsCount || 0) - (a.viewsCount || 0));
+    return list.sort((a, b) => (Number(b.viewsCount) || 0) - (Number(a.viewsCount) || 0));
   }
   if (sortOverride === 'newest') {
-    return list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    return list.sort((a, b) => getTime(b.createdAt) - getTime(a.createdAt));
   }
 
   // Default 'relevance' / smart discovery recommendation:
@@ -67,7 +75,7 @@ export function sortListingsByRecommendation(
     }
 
     // Tie-breaker: newest listing first
-    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    return getTime(b.createdAt) - getTime(a.createdAt);
   });
 }
 
@@ -75,20 +83,23 @@ export function sortListingsByRecommendation(
  * Categorizes listings into visual discovery groups for the home feed
  */
 export function segmentListingsForHomeFeed(listings: Advertisement[], userDistrict?: string) {
+  if (!Array.isArray(listings)) return { featured: [], nearest: [], allRecommended: [] };
+  const valid = listings.filter(Boolean);
+
   // 1. Featured listings (stay first)
   const featured = sortListingsByRecommendation(
-    listings.filter(a => a.packageId === 'featured'),
+    valid.filter(a => a.packageId === 'featured'),
     userDistrict
   );
 
   // 2. Nearest products to user (appear right below featured)
   const nearest = userDistrict
-    ? listings.filter(a => isSameDistrict(a.district, userDistrict) && a.packageId !== 'featured')
+    ? valid.filter(a => isSameDistrict(a.district, userDistrict) && a.packageId !== 'featured')
     : [];
 
   return {
     featured,
     nearest,
-    allRecommended: sortListingsByRecommendation(listings, userDistrict, 'relevance')
+    allRecommended: sortListingsByRecommendation(valid, userDistrict, 'relevance')
   };
 }

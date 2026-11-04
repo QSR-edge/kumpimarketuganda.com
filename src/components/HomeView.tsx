@@ -49,6 +49,12 @@ const CATEGORY_ICON_MAP: Record<string, any> = {
   Wrench
 };
 
+const getTime = (v: any): number => {
+  if (!v) return 0;
+  const t = new Date(v).getTime();
+  return isNaN(t) ? 0 : t;
+};
+
 const getInitialListings = (): Advertisement[] => {
   try {
     const cached = localStorage.getItem('findit_cached_listings');
@@ -81,20 +87,20 @@ export const HomeView: React.FC = () => {
 
   const [featuredListings, setFeaturedListings] = useState<Advertisement[]>(() => {
     const all = getInitialListings();
-    const feat = all.filter(a => a.packageId === 'featured');
+    const feat = all.filter(a => a && a.packageId === 'featured');
     return sortListingsByRecommendation(feat, userLocation || 'Kampala Capital City');
   });
 
   const [nearestListings, setNearestListings] = useState<Advertisement[]>(() => {
     const all = getInitialListings();
     const loc = userLocation || 'Kampala Capital City';
-    const local = all.filter(a => isSameDistrict(a.district, loc) && a.packageId !== 'featured');
-    return local.length > 0 ? local : all.filter(a => isSameDistrict(a.district, loc));
+    const local = all.filter(a => a && isSameDistrict(a.district, loc) && a.packageId !== 'featured');
+    return local.length > 0 ? local : all.filter(a => a && isSameDistrict(a.district, loc));
   });
 
   const [recentListings, setRecentListings] = useState<Advertisement[]>(() => {
     const all = getInitialListings();
-    const sorted = [...all].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    const sorted = [...all].sort((a, b) => getTime(b?.createdAt) - getTime(a?.createdAt));
     return sorted.slice(0, 8);
   });
 
@@ -104,16 +110,17 @@ export const HomeView: React.FC = () => {
     const all = getInitialListings();
     const target = (userLocation || 'Kampala Capital City').toLowerCase().trim();
     const distMatches = all.filter(a => {
-      const d = a.district.toLowerCase();
-      return d === target || d.includes(target) || target.includes(d);
+      if (!a) return false;
+      const d = (a.district || '').toLowerCase().trim();
+      return !target || d === target || d.includes(target) || target.includes(d);
     });
-    return [...distMatches].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    return [...distMatches].sort((a, b) => getTime(b?.createdAt) - getTime(a?.createdAt));
   });
 
   const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
-    setSelectedDistrictFilter(userLocation);
+    setSelectedDistrictFilter(userLocation || 'Kampala Capital City');
   }, [userLocation]);
 
   useEffect(() => {
@@ -125,32 +132,33 @@ export const HomeView: React.FC = () => {
 
     api.getListings({ status: 'active', nearDistrict: userLocation }, currentUser)
       .then((all) => {
-        if (isCancelled) return;
+        if (isCancelled || !Array.isArray(all)) return;
         try {
           localStorage.setItem('findit_cached_listings', JSON.stringify(all));
         } catch {}
 
         // 1. Featured products stay first at the very top (local featured lead)
-        const featured = all.filter(a => a.packageId === 'featured');
+        const featured = all.filter(a => a && a.packageId === 'featured');
         const prioritizedFeatured = sortListingsByRecommendation(featured, userLocation);
         setFeaturedListings(prioritizedFeatured);
 
         // 2. Nearest products to user appear right below featured products (newest first)
-        const local = all.filter(a => isSameDistrict(a.district, userLocation) && a.packageId !== 'featured');
-        const localSorted = [...local].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-        setNearestListings(localSorted.length > 0 ? localSorted : all.filter(a => isSameDistrict(a.district, userLocation)));
+        const local = all.filter(a => a && isSameDistrict(a.district, userLocation) && a.packageId !== 'featured');
+        const localSorted = [...local].sort((a, b) => getTime(b?.createdAt) - getTime(a?.createdAt));
+        setNearestListings(localSorted.length > 0 ? localSorted : all.filter(a => a && isSameDistrict(a.district, userLocation)));
 
         // 3. Recent listings across Uganda (Newest first so freshly posted ads appear immediately)
-        const sortedRecent = [...all].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        const sortedRecent = [...all].sort((a, b) => getTime(b?.createdAt) - getTime(a?.createdAt));
         setRecentListings(sortedRecent.slice(0, 8));
 
         // 4. District selector query (newest first)
-        const target = (selectedDistrictFilter || userLocation).toLowerCase().trim();
+        const target = (selectedDistrictFilter || userLocation || '').toLowerCase().trim();
         const distMatches = all.filter(a => {
-          const d = a.district.toLowerCase();
-          return d === target || d.includes(target) || target.includes(d);
+          if (!a) return false;
+          const d = (a.district || '').toLowerCase().trim();
+          return !target || d === target || d.includes(target) || target.includes(d);
         });
-        setDistrictListings([...distMatches].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
+        setDistrictListings([...distMatches].sort((a, b) => getTime(b?.createdAt) - getTime(a?.createdAt)));
       })
       .catch(() => {})
       .finally(() => {
@@ -228,7 +236,7 @@ export const HomeView: React.FC = () => {
                 key={city}
                 onClick={() => setUserLocation(city, 'manual')}
                 className={`px-2.5 py-1 rounded-md text-xs font-semibold transition-all cursor-pointer ${
-                  userLocation.toLowerCase().includes(city.toLowerCase())
+                  (userLocation || '').toLowerCase().includes(city.toLowerCase())
                     ? 'bg-emerald-500 text-slate-950 font-bold shadow-2xs'
                     : 'bg-white/10 text-white hover:bg-white/20 border border-white/10'
                 }`}
@@ -377,8 +385,9 @@ export const HomeView: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2 sm:gap-2.5">
-          {categories.slice(0, 12).map((cat) => {
-            const IconComponent = CATEGORY_ICON_MAP[cat.icon] || Tag;
+          {(categories || []).slice(0, 12).map((cat) => {
+            if (!cat) return null;
+            const IconComponent = (cat.icon && CATEGORY_ICON_MAP[cat.icon]) || Tag;
             return (
               <button
                 key={cat.id}
@@ -390,10 +399,10 @@ export const HomeView: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="font-bold text-[11px] sm:text-xs text-slate-900 group-hover:text-emerald-700 transition-colors line-clamp-1">
-                    {cat.name}
+                    {cat.name || 'Category'}
                   </h3>
                   <span className="text-[10px] text-slate-400 block mt-0.5">
-                    {cat.subcategories.length} subcategories
+                    {cat.subcategories?.length || 0} subcategories
                   </span>
                 </div>
               </button>
@@ -455,7 +464,7 @@ export const HomeView: React.FC = () => {
                   key={d}
                   onClick={() => handleDistrictChange(d)}
                   className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                    selectedDistrictFilter.toLowerCase().includes(d.toLowerCase())
+                    (selectedDistrictFilter || '').toLowerCase().includes(d.toLowerCase())
                       ? 'bg-slate-900 text-white shadow-xs'
                       : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
                   }`}

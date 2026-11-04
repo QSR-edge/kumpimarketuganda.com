@@ -21,14 +21,18 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
   const handleCall = (e: React.MouseEvent) => {
     e.stopPropagation();
     api.trackContact(listing.id, 'phone').catch(() => {});
-    window.location.href = `tel:${listing.sellerPhone}`;
+    if (listing.sellerPhone) {
+      window.location.href = `tel:${listing.sellerPhone}`;
+    }
   };
 
   const handleWhatsApp = (e: React.MouseEvent) => {
     e.stopPropagation();
     api.trackContact(listing.id, 'whatsapp').catch(() => {});
-    const cleanPhone = (listing.sellerWhatsapp || listing.sellerPhone).replace(/[^0-9]/g, '');
-    const text = encodeURIComponent(`Hello, I saw your advertisement "${listing.title}" on FindIt Market Uganda and would like to inquire about it.`);
+    const rawPhone = listing.sellerWhatsapp || listing.sellerPhone || '';
+    const cleanPhone = rawPhone.replace(/[^0-9]/g, '');
+    const titleText = listing.title || 'Listing';
+    const text = encodeURIComponent(`Hello, I saw your advertisement "${titleText}" on FindIt Market Uganda and would like to inquire about it.`);
     window.open(`https://wa.me/${cleanPhone}?text=${text}`, '_blank', 'noopener,noreferrer');
   };
 
@@ -43,11 +47,13 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
     const origin = typeof window !== 'undefined' ? window.location.origin : 'https://kumpimarket.ug';
     const url = `${origin}/?ad=${listing.id}`;
     const priceDisplay = listing.price ? Number(listing.price).toLocaleString() : 'Negotiable';
-    const text = `Check out this listing on Kumpi Market Uganda:\n*${listing.title}*\nPrice: UGX ${priceDisplay} (${listing.district})\n${url}`;
+    const titleText = listing.title || 'Listing';
+    const districtText = listing.district || 'Uganda';
+    const text = `Check out this listing on Kumpi Market Uganda:\n*${titleText}*\nPrice: UGX ${priceDisplay} (${districtText})\n${url}`;
 
     if (typeof navigator !== 'undefined' && navigator.share) {
       navigator.share({
-        title: listing.title,
+        title: titleText,
         text,
         url
       }).catch(() => {});
@@ -142,7 +148,7 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
           <div className="flex items-center justify-between gap-1 text-[9.5px] text-slate-500 font-medium min-w-0">
             <span className="flex items-center gap-0.5 truncate min-w-0">
               <MapPin className="w-2.5 h-2.5 text-slate-400 shrink-0" />
-              <span className="truncate">{listing.district}</span>
+              <span className="truncate">{listing.district || 'Uganda'}</span>
             </span>
             {isNearUser ? (
               <span className="px-1 py-0.2 rounded text-[7.5px] font-bold text-emerald-800 bg-emerald-100 shrink-0">
@@ -150,7 +156,7 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
               </span>
             ) : (
               <span className="truncate text-[8.5px] text-slate-400 shrink-0 max-w-[70px]">
-                {listing.subcategory}
+                {listing.subcategory || 'General'}
               </span>
             )}
           </div>
@@ -159,7 +165,7 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
           <h3 className={`mt-0.5 font-bold text-slate-900 group-hover:text-emerald-700 transition-colors break-words min-w-0 ${
             compact ? 'text-[11px] line-clamp-1 leading-tight' : 'text-xs line-clamp-1 sm:line-clamp-2 leading-snug'
           }`}>
-            {listing.title}
+            {listing.title || 'Untitled Listing'}
           </h3>
 
           {/* Price with Tabular Numerals */}
@@ -184,7 +190,7 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
         }`}>
           <div className="flex items-center gap-0.5 min-w-0 flex-1">
             <span className="text-[9.5px] text-slate-600 truncate font-medium">
-              {listing.sellerName}
+              {listing.sellerName || 'Verified Seller'}
             </span>
             {listing.sellerVerified && (
               <span title="Verified Seller" className="inline-flex shrink-0">
@@ -205,7 +211,7 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
             )}
             <button
               onClick={handleCall}
-              title={`Call ${listing.sellerPhone}`}
+              title={listing.sellerPhone ? `Call ${listing.sellerPhone}` : 'Call Seller'}
               className="p-1 rounded bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors shrink-0 cursor-pointer"
             >
               <Phone className="w-3 h-3 text-slate-600" />

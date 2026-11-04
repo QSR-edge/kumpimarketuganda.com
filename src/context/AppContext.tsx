@@ -676,7 +676,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const refreshCategories = async () => {
     try {
       const cats = await api.getCategories();
-      setCategories(cats);
+      if (Array.isArray(cats) && cats.length > 0) {
+        const sanitized = cats.map(c => ({
+          ...c,
+          subcategories: Array.isArray(c.subcategories) ? c.subcategories : []
+        }));
+        setCategories(sanitized);
+      }
     } catch (e) {
       // Silent failover
     }

@@ -781,7 +781,7 @@ export const AdminDashboard: React.FC = () => {
                         </div>
                       )}
                     </td>
-                    <td className="p-3.5 text-slate-500">{c.subcategories.join(', ')}</td>
+                    <td className="p-3.5 text-slate-500">{Array.isArray(c.subcategories) ? c.subcategories.join(', ') : 'None'}</td>
                   </tr>
                 ))}
               </tbody>
