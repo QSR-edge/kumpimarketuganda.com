@@ -29,13 +29,46 @@
           } catch (_) {}
         });
 
-        // Register Service Worker safely without reload loops
+        // Register Service Worker with silent Over-The-Air auto-updates
         if ('serviceWorker' in navigator) {
-          navigator.serviceWorker.addEventListener('controllerchange', function(e) {
-            // Prevent auto-reloads to eliminate UI blinking
-          });
           window.addEventListener('load', function() {
-            navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(function() {});
+            navigator.serviceWorker.register('/sw.js', { scope: '/' }).then(function(reg) {
+              try { reg.update(); } catch (_) {}
+              if (reg.waiting) {
+                reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+              }
+              reg.addEventListener('updatefound', function() {
+                var installing = reg.installing;
+                if (installing) {
+                  installing.addEventListener('statechange', function() {
+                    if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+                      installing.postMessage({ type: 'SKIP_WAITING' });
+                    }
+                  });
+                }
+              });
+
+              // Silent check every time the user brings the installed app to foreground
+              document.addEventListener('visibilitychange', function() {
+                if (document.visibilityState === 'visible') {
+                  try { reg.update(); } catch (_) {}
+                }
+              });
+
+              // Periodic silent background update check every 15 minutes
+              setInterval(function() {
+                try { reg.update(); } catch (_) {}
+              }, 15 * 60 * 1000);
+            }).catch(function() {});
+          });
+
+          // Reload smoothly when new version takes control so updates apply seamlessly
+          var refreshing = false;
+          navigator.serviceWorker.addEventListener('controllerchange', function() {
+            if (!refreshing) {
+              refreshing = true;
+              window.location.reload();
+            }
           });
         }
       })();

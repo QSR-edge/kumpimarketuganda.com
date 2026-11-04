@@ -41,13 +41,27 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
     console.error('ErrorBoundary caught:', error, errorInfo);
   }
 
-  handleReload = () => {
+  handleReload = async () => {
     try {
       this.setState({ hasError: false });
       if (typeof window !== 'undefined') {
+        if ('caches' in window) {
+          try {
+            const keys = await window.caches.keys();
+            await Promise.all(keys.map(k => window.caches.delete(k)));
+          } catch {}
+        }
+        if ('serviceWorker' in navigator) {
+          try {
+            const regs = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(regs.map(r => r.unregister()));
+          } catch {}
+        }
         window.location.reload();
       }
-    } catch {}
+    } catch {
+      window.location.reload();
+    }
   };
 
   render() {

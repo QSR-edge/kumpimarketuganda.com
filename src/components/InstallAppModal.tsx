@@ -151,6 +151,22 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({ isOpen, onClos
             </div>
           )}
 
+          {/* Direct Android APK Download Option */}
+          <div className="pt-2 border-t border-slate-100 flex flex-col items-center gap-1.5 text-center">
+            <span className="text-[11px] text-slate-500 font-medium">Prefer an installable Android APK file?</span>
+            <a
+              href="/kumpi-market.apk"
+              download="KumpiMarketUganda.apk"
+              className="w-full py-2.5 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer shadow-2xs"
+            >
+              <Smartphone className="w-4 h-4 text-emerald-600" />
+              <span>Download Android APK (Direct .apk)</span>
+            </a>
+            <span className="text-[10px] text-emerald-700 font-semibold">
+              ✓ Auto-updates live from website • No manual re-downloads needed
+            </span>
+          </div>
+
           {/* Action buttons */}
           <div className="flex gap-2 pt-1">
             <button

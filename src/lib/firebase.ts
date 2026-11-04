@@ -34,14 +34,11 @@ try {
   setFirestoreLogLevel('silent');
 } catch {}
 
-// Initialize Firebase App for Auth
+// Initialize Firebase App
 const app = getApps().find(a => a.name === '[DEFAULT]') || initializeApp(firebaseConfig);
 
-// Dedicated Firebase App for Firestore (unattached to Auth credentials provider to bypass securetoken.googleapis.com dependency)
-const dbApp = getApps().find(a => a.name === 'kumpimarket-db') || initializeApp(firebaseConfig, 'kumpimarket-db');
-
 // CRITICAL: Must pass firestoreDatabaseId according to Firebase integration guidelines
-export const db = getFirestore(dbApp, firebaseConfig.firestoreDatabaseId);
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 
 // Google Auth Provider

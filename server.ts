@@ -1426,6 +1426,13 @@ async function startServer() {
     res.sendFile(path.resolve(process.cwd(), 'public/manifest.webmanifest'));
   });
 
+  app.get(['/kumpi-market.apk', '/KumpiMarketUganda.apk'], (_req: Request, res: Response) => {
+    const apkPath = path.resolve(process.cwd(), 'public/kumpi-market.apk');
+    res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+    res.setHeader('Content-Disposition', 'attachment; filename="KumpiMarketUganda.apk"');
+    res.sendFile(apkPath);
+  });
+
   // --- Vite Dev Middleware or Production Static Serving ---
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
