@@ -29,6 +29,13 @@ export const WantedRequestsView: React.FC = () => {
   const [formCategory, setFormCategory] = useState('');
   const [formDistrict, setFormDistrict] = useState('Kampala');
   const [budgetUgx, setBudgetUgx] = useState('');
+  const [contactPhone, setContactPhone] = useState(currentUser?.phone || currentUser?.whatsapp || '');
+
+  useEffect(() => {
+    if (currentUser?.phone || currentUser?.whatsapp) {
+      setContactPhone(currentUser.phone || currentUser.whatsapp || '');
+    }
+  }, [currentUser]);
 
   const loadRequests = async () => {
     setIsLoading(true);
@@ -62,13 +69,16 @@ export const WantedRequestsView: React.FC = () => {
     }
 
     try {
+      const finalPhone = contactPhone.trim() || currentUser.phone || currentUser.whatsapp || '+256 700 000 000';
       await api.createWantedRequest(
         {
           title: title.trim(),
           description: description.trim(),
           categoryId: formCategory,
           district: formDistrict,
-          budgetUgx: budgetUgx ? Number(budgetUgx) : undefined
+          budgetUgx: budgetUgx ? Number(budgetUgx) : undefined,
+          buyerPhone: finalPhone,
+          buyerWhatsapp: finalPhone
         },
         currentUser
       );
@@ -298,6 +308,19 @@ export const WantedRequestsView: React.FC = () => {
                     ))}
                   </select>
                 </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-slate-800 block mb-1">
+                  Your Phone / WhatsApp Number for Sellers *
+                </label>
+                <input
+                  type="text"
+                  value={contactPhone}
+                  onChange={(e) => setContactPhone(e.target.value)}
+                  placeholder="e.g. +256 772 123 456 or 0701234567"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2 text-xs font-semibold text-slate-900 focus:outline-none focus:border-emerald-600"
+                />
               </div>
 
               <div>

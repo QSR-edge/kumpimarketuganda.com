@@ -24,7 +24,7 @@ import {
   setLogLevel as setFirestoreLogLevel
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { User, UserRole, Advertisement, PlatformSettings, Category } from '../types';
+import { User, UserRole, Advertisement, PlatformSettings, Category, WantedRequest } from '../types';
 
 // Silence Firebase internal SDK logs completely
 try {
@@ -409,6 +409,46 @@ export async function getCategoriesFromFirestore(): Promise<Category[]> {
 export async function deleteCategoryFromFirestore(categoryId: string): Promise<void> {
   try {
     const docRef = doc(db, 'categories', categoryId);
+    await deleteDoc(docRef);
+  } catch (err: any) {
+    // Silent failover
+  }
+}
+
+/**
+ * Persist Buyer Wanted Request to Firestore
+ */
+export async function saveWantedRequestToFirestore(request: WantedRequest): Promise<void> {
+  try {
+    const docRef = doc(db, 'wanted_requests', request.id);
+    await setDoc(docRef, request, { merge: true });
+  } catch (err: any) {
+    // Silent failover
+  }
+}
+
+/**
+ * Retrieve Wanted Requests from Firestore
+ */
+export async function getWantedRequestsFromFirestore(): Promise<WantedRequest[]> {
+  try {
+    const snap = await getDocs(collection(db, 'wanted_requests'));
+    const results: WantedRequest[] = [];
+    snap.forEach((d) => {
+      if (d.exists()) results.push(d.data() as WantedRequest);
+    });
+    return results.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  } catch (err: any) {
+    return [];
+  }
+}
+
+/**
+ * Delete Wanted Request from Firestore
+ */
+export async function deleteWantedRequestFromFirestore(requestId: string): Promise<void> {
+  try {
+    const docRef = doc(db, 'wanted_requests', requestId);
     await deleteDoc(docRef);
   } catch (err: any) {
     // Silent failover

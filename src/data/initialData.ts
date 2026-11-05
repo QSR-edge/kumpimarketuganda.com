@@ -1,4 +1,4 @@
-import { Category, PlatformSettings, Advertisement } from '../types';
+import { Category, PlatformSettings, Advertisement, WantedRequest } from '../types';
 
 export const INITIAL_SETTINGS: PlatformSettings = {
   siteName: 'Kumpi Market Uganda',
@@ -438,6 +438,57 @@ export const INITIAL_LISTINGS: Advertisement[] = [
     createdAt: '2026-10-22T09:30:00.000Z',
     expiresAt: '2026-11-22T09:30:00.000Z',
     isPromoted: true
+  }
+];
+
+export const INITIAL_WANTED_REQUESTS: WantedRequest[] = [
+  {
+    id: 'wnt_initial_1',
+    buyerId: 'usr_buyer_1',
+    buyerName: 'Grace Nakato',
+    buyerPhone: '+256 701 234 567',
+    buyerWhatsapp: '256701234567',
+    title: 'Looking for a clean Toyota RAV4 2012-2015 in Kampala',
+    description: 'Looking to purchase a well-maintained Toyota RAV4 or Harrier, automatic transmission, clean interior and original engine. Ready to pay immediately in cash after mechanic inspection.',
+    categoryId: 'cat_vehicles',
+    categoryName: 'Vehicles, cars, trucks & boda bodas',
+    district: 'Kampala',
+    budgetUgx: 35000000,
+    status: 'active',
+    createdAt: '2026-10-25T10:00:00.000Z',
+    responsesCount: 3
+  },
+  {
+    id: 'wnt_initial_2',
+    buyerId: 'usr_buyer_2',
+    buyerName: 'Brian Mukasa',
+    buyerPhone: '+256 772 987 654',
+    buyerWhatsapp: '256772987654',
+    title: 'Urgent: Commercial plot 50x100ft along Entebbe Road or Namugongo',
+    description: 'Looking for titled commercial or residential 50x100ft land with ready private mailo title, accessible roads and electricity. Serious sellers or agents with direct mandates only.',
+    categoryId: 'cat_property',
+    categoryName: 'Property, real estate & land',
+    district: 'Wakiso',
+    budgetUgx: 60000000,
+    status: 'active',
+    createdAt: '2026-10-26T14:30:00.000Z',
+    responsesCount: 5
+  },
+  {
+    id: 'wnt_initial_3',
+    buyerId: 'usr_buyer_3',
+    buyerName: 'Sarah Namagembe',
+    buyerPhone: '+256 750 334 455',
+    buyerWhatsapp: '256750334455',
+    title: 'Need wholesale supply of 50 bags of Super Rice (Kassanda / Mbale)',
+    description: 'Retail grocery shop looking for consistent weekly supplier of high quality sorted rice and beans at wholesale prices delivered in Mukono.',
+    categoryId: 'cat_agriculture',
+    categoryName: 'Agriculture, produce & livestock',
+    district: 'Mukono',
+    budgetUgx: 8000000,
+    status: 'active',
+    createdAt: '2026-10-28T09:15:00.000Z',
+    responsesCount: 2
   }
 ];
 

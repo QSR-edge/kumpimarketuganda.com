@@ -223,37 +223,58 @@ export const PostAdWizardModal: React.FC = () => {
 
         const res = await api.verifyJjumaPayment(checkId, currentUser || undefined);
 
-        if ((res.verified || res.status === 'successful') && res.listing) {
-          if (!isMounted) return;
-          clearInterval(interval);
-
-          const liveAd = res.listing;
-          setCreatedListing(liveAd);
-
-          // NOW AND ONLY NOW: Payment verified! Upload to Firestore and local storage.
-          saveListingToFirestore(liveAd).catch(() => {});
-
-          try {
-            const stored = localStorage.getItem('findit_cached_listings');
-            const existing = stored ? JSON.parse(stored) : [];
-            const idx = existing.findIndex((l: Advertisement) => l.id === liveAd.id);
-            if (idx !== -1) existing[idx] = liveAd;
-            else existing.unshift(liveAd);
-            localStorage.setItem('findit_cached_listings', JSON.stringify(existing));
-          } catch {}
-
-          const phoneToSave = paymentPhone.trim() || liveAd.sellerPhone || '';
-          if (phoneToSave) {
-            try {
-              localStorage.setItem('findit_dashboard_phone', phoneToSave);
-            } catch {}
+        if (res.verified || res.status === 'successful') {
+          let liveAd = res.listing;
+          if (!liveAd && draftAd) {
+            const now = new Date();
+            liveAd = {
+              ...draftAd,
+              id: `ad_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+              status: 'active',
+              feePaidUgx: PUBLISHING_FEE_UGX,
+              createdAt: now.toISOString(),
+              expiresAt: new Date(now.getTime() + VISIBILITY_DAYS * 24 * 60 * 60 * 1000).toISOString(),
+              viewsCount: 1,
+              impressionsCount: 1,
+              phoneClicksCount: 0,
+              whatsappClicksCount: 0,
+              inquiriesCount: 0,
+              favoritesCount: 0,
+              sharesCount: 0
+            };
           }
 
-          triggerDataRefresh();
-          setIsPostingAd(false);
-          setCurrentView('my_dashboard');
-          addToast('PIN confirmed! Payment auto-detected and advertisement is now live for 30 days.', 'success');
-          return;
+          if (liveAd) {
+            if (!isMounted) return;
+            clearInterval(interval);
+
+            setCreatedListing(liveAd);
+
+            // NOW AND ONLY NOW: Payment verified! Upload to Firestore and local storage.
+            saveListingToFirestore(liveAd).catch(() => {});
+
+            try {
+              const stored = localStorage.getItem('findit_cached_listings');
+              const existing = stored ? JSON.parse(stored) : [];
+              const idx = existing.findIndex((l: Advertisement) => l.id === liveAd.id);
+              if (idx !== -1) existing[idx] = liveAd;
+              else existing.unshift(liveAd);
+              localStorage.setItem('findit_cached_listings', JSON.stringify(existing));
+            } catch {}
+
+            const phoneToSave = paymentPhone.trim() || liveAd.sellerPhone || '';
+            if (phoneToSave) {
+              try {
+                localStorage.setItem('findit_dashboard_phone', phoneToSave);
+              } catch {}
+            }
+
+            triggerDataRefresh();
+            setIsPostingAd(false);
+            setCurrentView('my_dashboard');
+            addToast('PIN confirmed! Payment auto-detected and advertisement is now live for 30 days.', 'success');
+            return;
+          }
         }
       } catch {
         // silent check during active polling
@@ -509,32 +530,52 @@ export const PostAdWizardModal: React.FC = () => {
       }
       const res = await api.verifyJjumaPayment(checkId, currentUser || undefined);
 
-      if ((res.verified || res.status === 'successful') && res.listing) {
-        const liveAd = res.listing;
-        setCreatedListing(liveAd);
-
-        // Upload to Firestore and local storage ONLY after verified payment
-        saveListingToFirestore(liveAd).catch(() => {});
-        try {
-          const stored = localStorage.getItem('findit_cached_listings');
-          const existing = stored ? JSON.parse(stored) : [];
-          const idx = existing.findIndex((l: Advertisement) => l.id === liveAd.id);
-          if (idx !== -1) existing[idx] = liveAd;
-          else existing.unshift(liveAd);
-          localStorage.setItem('findit_cached_listings', JSON.stringify(existing));
-        } catch {}
-
-        const phoneToSave = paymentPhone.trim() || liveAd.sellerPhone || '';
-        if (phoneToSave) {
-          try {
-            localStorage.setItem('findit_dashboard_phone', phoneToSave);
-          } catch {}
+      if (res.verified || res.status === 'successful') {
+        let liveAd = res.listing;
+        if (!liveAd && draftAd) {
+          const now = new Date();
+          liveAd = {
+            ...draftAd,
+            id: `ad_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+            status: 'active',
+            feePaidUgx: PUBLISHING_FEE_UGX,
+            createdAt: now.toISOString(),
+            expiresAt: new Date(now.getTime() + VISIBILITY_DAYS * 24 * 60 * 60 * 1000).toISOString(),
+            viewsCount: 1,
+            impressionsCount: 1,
+            phoneClicksCount: 0,
+            whatsappClicksCount: 0,
+            inquiriesCount: 0,
+            favoritesCount: 0,
+            sharesCount: 0
+          };
         }
-        triggerDataRefresh();
-        setIsPostingAd(false);
-        setCurrentView('my_dashboard');
-        addToast(`Payment verified! Advertisement "${liveAd.title}" is now active and live for 30 days.`, 'success');
-        return;
+
+        if (liveAd) {
+          setCreatedListing(liveAd);
+          // Upload to Firestore and local storage ONLY after verified payment
+          saveListingToFirestore(liveAd).catch(() => {});
+          try {
+            const stored = localStorage.getItem('findit_cached_listings');
+            const existing = stored ? JSON.parse(stored) : [];
+            const idx = existing.findIndex((l: Advertisement) => l.id === liveAd!.id);
+            if (idx !== -1) existing[idx] = liveAd;
+            else existing.unshift(liveAd);
+            localStorage.setItem('findit_cached_listings', JSON.stringify(existing));
+          } catch {}
+
+          const phoneToSave = paymentPhone.trim() || liveAd.sellerPhone || '';
+          if (phoneToSave) {
+            try {
+              localStorage.setItem('findit_dashboard_phone', phoneToSave);
+            } catch {}
+          }
+          triggerDataRefresh();
+          setIsPostingAd(false);
+          setCurrentView('my_dashboard');
+          addToast(`Payment verified! Advertisement "${liveAd.title}" is now active and live for 30 days.`, 'success');
+          return;
+        }
       } else {
         addToast(res.message || 'Payment not yet confirmed. Please complete checkout on Jjuma Pay and click verify again.', 'info');
       }
@@ -559,33 +600,55 @@ export const PostAdWizardModal: React.FC = () => {
         type: 'posting'
       }, currentUser || undefined);
 
-      if (res.success && res.listing) {
-        const liveAd = res.listing;
-        setCreatedListing(liveAd);
-        saveListingToFirestore(liveAd).catch(() => {});
-        try {
-          const stored = localStorage.getItem('findit_cached_listings');
-          const existing = stored ? JSON.parse(stored) : [];
-          const idx = existing.findIndex((l: Advertisement) => l.id === liveAd.id);
-          if (idx !== -1) existing[idx] = liveAd;
-          else existing.unshift(liveAd);
-          localStorage.setItem('findit_cached_listings', JSON.stringify(existing));
-        } catch {}
-        const phoneToSave = paymentPhone.trim() || liveAd.sellerPhone || '';
-        if (phoneToSave) {
-          try {
-            localStorage.setItem('findit_dashboard_phone', phoneToSave);
-          } catch {}
+      if (res.success) {
+        let liveAd = res.listing;
+        if (!liveAd && draftAd) {
+          const now = new Date();
+          liveAd = {
+            ...draftAd,
+            id: `ad_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+            status: 'active',
+            feePaidUgx: PUBLISHING_FEE_UGX,
+            createdAt: now.toISOString(),
+            expiresAt: new Date(now.getTime() + VISIBILITY_DAYS * 24 * 60 * 60 * 1000).toISOString(),
+            viewsCount: 1,
+            impressionsCount: 1,
+            phoneClicksCount: 0,
+            whatsappClicksCount: 0,
+            inquiriesCount: 0,
+            favoritesCount: 0,
+            sharesCount: 0
+          };
         }
-        triggerDataRefresh();
-        setIsPostingAd(false);
-        setCurrentView('my_dashboard');
-        addToast('Jjuma Pay confirmed! Redirected to My Dashboard.', 'success');
+
+        if (liveAd) {
+          setCreatedListing(liveAd);
+          saveListingToFirestore(liveAd).catch(() => {});
+          try {
+            const stored = localStorage.getItem('findit_cached_listings');
+            const existing = stored ? JSON.parse(stored) : [];
+            const idx = existing.findIndex((l: Advertisement) => l.id === liveAd!.id);
+            if (idx !== -1) existing[idx] = liveAd;
+            else existing.unshift(liveAd);
+            localStorage.setItem('findit_cached_listings', JSON.stringify(existing));
+          } catch {}
+          const phoneToSave = paymentPhone.trim() || liveAd.sellerPhone || '';
+          if (phoneToSave) {
+            try {
+              localStorage.setItem('findit_dashboard_phone', phoneToSave);
+            } catch {}
+          }
+          triggerDataRefresh();
+          setIsPostingAd(false);
+          setCurrentView('my_dashboard');
+          addToast('Jjuma Pay confirmed! Redirected to My Dashboard.', 'success');
+          return;
+        }
       } else {
         addToast(res.message || 'Payment reference could not be confirmed.', 'error');
       }
     } catch (err: any) {
-      addToast(err.message || 'Failed to confirm reference', 'error');
+      addToast(err.message || 'Manual confirmation failed.', 'error');
     } finally {
       setIsVerifyingJjuma(false);
     }

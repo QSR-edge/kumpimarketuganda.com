@@ -44,6 +44,28 @@
         "listingFeeUgx": { "type": "number" }
       },
       "required": ["id", "name", "slug"]
+    },
+    "WantedRequest": {
+      "title": "WantedRequest",
+      "description": "Buyer wanted item request / lead",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "buyerId": { "type": "string", "maxLength": 128 },
+        "buyerName": { "type": "string", "maxLength": 120 },
+        "buyerPhone": { "type": "string", "maxLength": 50 },
+        "buyerWhatsapp": { "type": "string", "maxLength": 50 },
+        "title": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "categoryName": { "type": "string", "maxLength": 120 },
+        "district": { "type": "string", "maxLength": 100 },
+        "budgetUgx": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "fulfilled", "closed"] },
+        "createdAt": { "type": "string", "maxLength": 50 },
+        "responsesCount": { "type": "number" }
+      },
+      "required": ["id", "buyerId", "buyerName", "buyerPhone", "title", "categoryId", "district"]
     }
   },
   "firestore": {
@@ -61,6 +83,10 @@
     "/categories/{categoryId}": {
       "schema": { "$ref": "CategoryItem" },
       "description": "Stores marketplace categories created by admin"
+    },
+    "/wanted_requests/{requestId}": {
+      "schema": { "$ref": "WantedRequest" },
+      "description": "Stores buyer wanted item requests and direct leads"
     }
   }
 }

@@ -79,5 +79,26 @@ service cloud.firestore {
       allow read: if true;
       allow write: if true;
     }
+
+    match /wanted_requests/{requestId} {
+      allow read: if true;
+      allow create: if true;
+      allow update: if true;
+      allow delete: if true;
+    }
+
+    match /reports/{reportId} {
+      allow read: if true;
+      allow write: if true;
+    }
+
+    match /conversations/{conversationId} {
+      allow read: if true;
+      allow write: if true;
+      match /messages/{messageId} {
+        allow read: if true;
+        allow write: if true;
+      }
+    }
   }
 }
