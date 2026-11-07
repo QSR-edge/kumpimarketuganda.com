@@ -104,9 +104,9 @@ export const WantedRequestsView: React.FC = () => {
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <div className="max-w-6xl mx-auto px-2 sm:px-4 lg:px-8 py-3 sm:py-6 w-full min-w-0">
       {/* Top Banner */}
-      <div className="bg-slate-900 text-white rounded-2xl p-6 md:p-8 mb-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+      <div className="bg-slate-900 text-white rounded-xl p-3.5 sm:p-6 mb-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-500/20 text-emerald-300 text-xs font-bold uppercase tracking-wider mb-2">
             <Bell className="w-3.5 h-3.5" />

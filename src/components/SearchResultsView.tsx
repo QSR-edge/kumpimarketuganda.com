@@ -139,9 +139,9 @@ export const SearchResultsView: React.FC = () => {
   };
 
   return (
-    <div className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full min-w-0">
+    <div className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-8 py-3 sm:py-6 w-full min-w-0">
       {/* Top Search & Filter Bar */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm mb-6">
+      <div className="bg-white rounded-xl border border-slate-200 p-2.5 sm:p-4 shadow-2xs mb-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-center">
           {/* Main search text */}
           <div className="col-span-1 sm:col-span-2 lg:col-span-5 relative">
