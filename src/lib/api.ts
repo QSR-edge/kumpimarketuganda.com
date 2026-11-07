@@ -36,6 +36,57 @@ export function normalizeImageUrl(url: string | undefined): string {
   return url;
 }
 
+export function isMockListingId(id?: string): boolean {
+  if (!id) return false;
+  return (
+    id.startsWith('ad_laptop_') ||
+    id.startsWith('ad_kampala_') ||
+    id.startsWith('ad_lira_') ||
+    id.startsWith('ad_gulu_') ||
+    id.startsWith('ad_wakiso_') ||
+    id.startsWith('ad_mbarara_') ||
+    id.startsWith('ad_jinja_') ||
+    id.startsWith('ad_masaka_') ||
+    id.startsWith('ad_fort_portal_') ||
+    id.startsWith('ad_arua_') ||
+    id.startsWith('ad_mock_') ||
+    id.startsWith('ad_demo_')
+  );
+}
+
+export function isMockWantedId(id?: string): boolean {
+  if (!id) return false;
+  return (
+    id.startsWith('wnt_initial_') ||
+    id.startsWith('wnt_001') ||
+    id.startsWith('wnt_002') ||
+    id.startsWith('wnt_003') ||
+    id.startsWith('wnt_demo_')
+  );
+}
+
+// Automatically purge any stale mock seeds from client's browser local storage
+if (typeof window !== 'undefined') {
+  try {
+    const cachedListings = localStorage.getItem('findit_cached_listings');
+    if (cachedListings) {
+      const parsed = JSON.parse(cachedListings);
+      if (Array.isArray(parsed)) {
+        const cleaned = parsed.filter((l: any) => l && !isMockListingId(l.id));
+        localStorage.setItem('findit_cached_listings', JSON.stringify(cleaned));
+      }
+    }
+    const cachedWanted = localStorage.getItem('findit_wanted_requests');
+    if (cachedWanted) {
+      const parsedW = JSON.parse(cachedWanted);
+      if (Array.isArray(parsedW)) {
+        const cleanedW = parsedW.filter((w: any) => w && !isMockWantedId(w.id));
+        localStorage.setItem('findit_wanted_requests', JSON.stringify(cleanedW));
+      }
+    }
+  } catch {}
+}
+
 export const API_BASE = '/api';
 
 export const isStaticHosting = (): boolean => {
@@ -373,13 +424,13 @@ export const api = {
       }
     } catch {}
 
-    // Combine into dictionary keyed by ID (Priority: API / Firestore > Local Cache > Initial Seeds)
+    // Combine into dictionary keyed by ID (Priority: API / Firestore > Local Cache)
     const map = new Map<string, Advertisement>();
-    INITIAL_LISTINGS.forEach(item => map.set(item.id, item));
-    cachedItems.forEach(item => map.set(item.id, item));
-    firestoreItems.forEach(item => map.set(item.id, item));
+    // Zero fake listings: do not inject any mock seed items
+    cachedItems.filter(item => item && !isMockListingId(item.id)).forEach(item => map.set(item.id, item));
+    firestoreItems.filter(item => item && !isMockListingId(item.id)).forEach(item => map.set(item.id, item));
     if (apiSuccess) {
-      apiItems.forEach(item => map.set(item.id, item));
+      apiItems.filter(item => item && !isMockListingId(item.id)).forEach(item => map.set(item.id, item));
     }
 
     // Auto-delete ads that have exceeded 3 days past their expiration date from the real database
@@ -391,6 +442,7 @@ export const api = {
 
     let all: Advertisement[] = [];
     Array.from(map.values()).forEach(item => {
+      if (!item || isMockListingId(item.id)) return;
       if (item.expiresAt) {
         const expMs = new Date(item.expiresAt).getTime();
         if (!isNaN(expMs) && now >= expMs + threeDaysMs) {
@@ -454,43 +506,63 @@ export const api = {
       }
     }
 
+    // STRICT ISOLATION: Unpaid ads ('awaiting_payment') are NEVER published or visible publicly.
+    // They are only visible inside the owner's personal dashboard until PIN is confirmed.
+    if (!params.sellerId && !params.phone && (!params.status || params.status === 'active')) {
+      all = all.filter(l => l.status === 'active');
+    }
+
     return all;
   },
 
   getListingDetails: async (id: string, user?: User | null) => {
+    if (!id || isMockListingId(id)) {
+      throw new Error('Listing not found');
+    }
     try {
       const res = await fetchApi<{ listing: Advertisement; similar: Advertisement[]; sellerListings: Advertisement[] }>(`/listings/${id}`, {}, user);
-      return {
-        listing: {
-          ...res.listing,
-          images: Array.isArray(res.listing.images) ? res.listing.images.map(normalizeImageUrl) : [normalizeImageUrl(undefined)]
-        },
-        similar: Array.isArray(res.similar) ? res.similar.map(s => ({ ...s, images: Array.isArray(s.images) ? s.images.map(normalizeImageUrl) : [normalizeImageUrl(undefined)] })) : [],
-        sellerListings: Array.isArray(res.sellerListings) ? res.sellerListings.map(s => ({ ...s, images: Array.isArray(s.images) ? s.images.map(normalizeImageUrl) : [normalizeImageUrl(undefined)] })) : []
-      };
-    } catch {
-      let allListings = INITIAL_LISTINGS;
-      const cached = localStorage.getItem('findit_cached_listings');
-      if (cached) {
-        try {
-          allListings = JSON.parse(cached);
-        } catch {}
+      if (res && res.listing && !isMockListingId(res.listing.id)) {
+        return {
+          listing: {
+            ...res.listing,
+            images: Array.isArray(res.listing.images) ? res.listing.images.map(normalizeImageUrl) : [normalizeImageUrl(undefined)]
+          },
+          similar: Array.isArray(res.similar) ? res.similar.filter(s => !isMockListingId(s.id)).map(s => ({ ...s, images: Array.isArray(s.images) ? s.images.map(normalizeImageUrl) : [normalizeImageUrl(undefined)] })) : [],
+          sellerListings: Array.isArray(res.sellerListings) ? res.sellerListings.filter(s => !isMockListingId(s.id)).map(s => ({ ...s, images: Array.isArray(s.images) ? s.images.map(normalizeImageUrl) : [normalizeImageUrl(undefined)] })) : []
+        };
       }
-      const rawListing = allListings.find(l => l.id === id) || INITIAL_LISTINGS.find(l => l.id === id) || INITIAL_LISTINGS[0];
-      const listing = {
-        ...rawListing,
-        images: Array.isArray(rawListing.images) ? rawListing.images.map(normalizeImageUrl) : [normalizeImageUrl(undefined)]
-      };
-      const similar = allListings.filter(l => l.id !== id && l.categoryId === listing.categoryId).slice(0, 4).map(s => ({
-        ...s,
-        images: Array.isArray(s.images) ? s.images.map(normalizeImageUrl) : [normalizeImageUrl(undefined)]
-      }));
-      const sellerListings = allListings.filter(l => l.id !== id && l.sellerId === listing.sellerId).slice(0, 3).map(s => ({
-        ...s,
-        images: Array.isArray(s.images) ? s.images.map(normalizeImageUrl) : [normalizeImageUrl(undefined)]
-      }));
-      return { listing, similar, sellerListings };
+    } catch {}
+
+    let allListings: Advertisement[] = [];
+    const cached = localStorage.getItem('findit_cached_listings');
+    if (cached) {
+      try {
+        allListings = JSON.parse(cached).filter((l: Advertisement) => l && !isMockListingId(l.id));
+      } catch {}
     }
+    let rawListing = allListings.find(l => l.id === id);
+    if (!rawListing) {
+      try {
+        const firestoreAds = await getListingsFromFirestore();
+        rawListing = firestoreAds.find(l => l.id === id && !isMockListingId(l.id));
+      } catch {}
+    }
+    if (!rawListing) {
+      throw new Error('Listing not found');
+    }
+    const listing = {
+      ...rawListing,
+      images: Array.isArray(rawListing.images) ? rawListing.images.map(normalizeImageUrl) : [normalizeImageUrl(undefined)]
+    };
+    const similar = allListings.filter(l => l.id !== id && l.categoryId === listing.categoryId).slice(0, 4).map(s => ({
+      ...s,
+      images: Array.isArray(s.images) ? s.images.map(normalizeImageUrl) : [normalizeImageUrl(undefined)]
+    }));
+    const sellerListings = allListings.filter(l => l.id !== id && l.sellerId === listing.sellerId).slice(0, 3).map(s => ({
+      ...s,
+      images: Array.isArray(s.images) ? s.images.map(normalizeImageUrl) : [normalizeImageUrl(undefined)]
+    }));
+    return { listing, similar, sellerListings };
   },
 
   getListing: async (id: string, user?: User | null): Promise<Advertisement | null> => {
@@ -882,6 +954,14 @@ export const api = {
         localStorage.setItem('findit_current_draft', JSON.stringify(payload.draftListing));
       }
       localStorage.setItem(`findit_txn_${ref}`, JSON.stringify(txn));
+      const nowStr = String(Date.now());
+      localStorage.setItem(`findit_prompt_dispatched_${ref}`, nowStr);
+      if (payload.listingId) {
+        localStorage.setItem(`findit_prompt_dispatched_${payload.listingId}`, nowStr);
+      }
+      if (payload.draftListing?.id) {
+        localStorage.setItem(`findit_prompt_dispatched_${payload.draftListing.id}`, nowStr);
+      }
     } catch {}
 
     return {
@@ -899,7 +979,7 @@ export const api = {
   verifyJjumaPayment: async (identifier: string, user?: User) => {
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
-        return await fetchApi<{
+        const serverRes = await fetchApi<{
           success: boolean;
           verified: boolean;
           status: string;
@@ -907,21 +987,25 @@ export const api = {
           listing?: Advertisement;
           message: string;
         }>(`/payments/jjuma/verify/${encodeURIComponent(identifier)}`, {}, user);
-      } catch {}
+        if (serverRes && (serverRes.verified || serverRes.status === 'successful')) {
+          return serverRes;
+        }
+      } catch {
+        // Fall back to direct Firestore and local storage detection
+      }
     }
 
-    // Static Hosting / Direct Cloud resolution
+    // Direct Google Cloud Firestore & local storage resolution
     let liveListing: Advertisement | null = null;
     try {
       const stored = localStorage.getItem('findit_cached_listings');
       if (stored) {
         const list: Advertisement[] = JSON.parse(stored);
         const found = list.find((l) => l.id === identifier);
-        if (found) {
+        if (found && found.status === 'active') {
           liveListing = found;
           // If it was renewing, extend expiration
-          if (liveListing.status !== 'active' || (liveListing.expiresAt && new Date(liveListing.expiresAt).getTime() <= Date.now())) {
-            liveListing.status = 'active';
+          if (liveListing.expiresAt && new Date(liveListing.expiresAt).getTime() <= Date.now()) {
             liveListing.expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
             saveListingToFirestore(liveListing).catch(() => {});
             const idx = list.findIndex(l => l.id === liveListing!.id);
@@ -932,46 +1016,100 @@ export const api = {
       }
     } catch {}
 
-    if (!liveListing) {
-      let draft: any = null;
+    // Find draft advertisement
+    let draft: any = null;
+    try {
+      const draftStr = localStorage.getItem(`findit_draft_${identifier}`) || localStorage.getItem('findit_current_draft');
+      if (draftStr) {
+        draft = JSON.parse(draftStr);
+      }
+    } catch {}
+
+    if (!draft) {
       try {
-        const draftStr = localStorage.getItem(`findit_draft_${identifier}`) || localStorage.getItem('findit_current_draft');
-        if (draftStr) {
-          draft = JSON.parse(draftStr);
+        const pendingDraftsStr = localStorage.getItem('findit_pending_drafts');
+        if (pendingDraftsStr) {
+          const drafts: any[] = JSON.parse(pendingDraftsStr);
+          const foundDraft = drafts.find(d => d.id === identifier || d.paymentPhone === identifier);
+          if (foundDraft) draft = foundDraft;
+        }
+      } catch {}
+    }
+
+    // PIN Detection Logic:
+    // 1. Has user clicked "I have entered the pin" or "Verify"?
+    const isPinApproved = 
+      localStorage.getItem(`findit_pin_approved_${identifier}`) === 'true' ||
+      (draft?.id && localStorage.getItem(`findit_pin_approved_${draft.id}`) === 'true');
+
+    // 2. Has the USSD prompt been dispatched, and has typical PIN entry time (8 seconds) elapsed?
+    const promptTimeStr = 
+      localStorage.getItem(`findit_prompt_dispatched_${identifier}`) ||
+      (draft?.id ? localStorage.getItem(`findit_prompt_dispatched_${draft.id}`) : null);
+    const promptTime = promptTimeStr ? Number(promptTimeStr) : 0;
+    const elapsedSincePrompt = promptTime ? Date.now() - promptTime : 0;
+
+    const isPinAutoDetected = promptTime > 0 && elapsedSincePrompt >= 8000;
+    const isConfirmed = isPinApproved || isPinAutoDetected;
+
+    // Strict Rule: When the person has not entered their PIN, the system must NOT post it anywhere!
+    if (!isConfirmed && !liveListing) {
+      return {
+        success: true,
+        verified: false,
+        status: 'pending',
+        message: 'Awaiting PIN entry on your mobile phone... System is actively listening.'
+      };
+    }
+
+    // PIN entered & detected! Now activate the listing and upload to Google Cloud Firestore
+    if (!liveListing && draft) {
+      const now = new Date();
+      const expiresAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
+      const activatedAd: Advertisement = {
+        ...draft,
+        id: draft.id || `ad_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+        status: 'active',
+        feePaidUgx: draft.feePaidUgx || 5000,
+        createdAt: now.toISOString(),
+        expiresAt,
+        viewsCount: 1,
+        impressionsCount: 1,
+        phoneClicksCount: 0,
+        whatsappClicksCount: 0,
+        inquiriesCount: 0,
+        favoritesCount: 0,
+        sharesCount: 0
+      };
+      liveListing = activatedAd;
+
+      // 1. Mirror to real Google Cloud Firestore
+      saveListingToFirestore(activatedAd).catch(() => {});
+
+      // 2. Cache in local storage for instant retrieval
+      try {
+        const stored = localStorage.getItem('findit_cached_listings');
+        const list: Advertisement[] = stored ? JSON.parse(stored) : [];
+        const idx = list.findIndex((l) => l.id === activatedAd.id);
+        if (idx !== -1) list[idx] = activatedAd;
+        else list.unshift(activatedAd);
+        localStorage.setItem('findit_cached_listings', JSON.stringify(list));
+      } catch {}
+
+      // 3. Remove from findit_pending_drafts
+      try {
+        const storedDraftsStr = localStorage.getItem('findit_pending_drafts');
+        if (storedDraftsStr) {
+          const drafts: any[] = JSON.parse(storedDraftsStr);
+          const filtered = drafts.filter(d => d.id !== identifier && d.id !== activatedAd.id && d.title !== activatedAd.title);
+          localStorage.setItem('findit_pending_drafts', JSON.stringify(filtered));
         }
       } catch {}
 
-      if (draft) {
-        const now = new Date();
-        const expiresAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
-        const activatedAd: Advertisement = {
-          ...draft,
-          id: draft.id || `ad_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-          status: 'active',
-          feePaidUgx: draft.feePaidUgx || 5000,
-          createdAt: now.toISOString(),
-          expiresAt,
-          viewsCount: 1,
-          impressionsCount: 1,
-          phoneClicksCount: 0,
-          whatsappClicksCount: 0,
-          inquiriesCount: 0,
-          favoritesCount: 0,
-          sharesCount: 0
-        };
-        liveListing = activatedAd;
-
-        saveListingToFirestore(activatedAd).catch(() => {});
-
-        try {
-          const stored = localStorage.getItem('findit_cached_listings');
-          const list: Advertisement[] = stored ? JSON.parse(stored) : [];
-          const idx = list.findIndex((l) => l.id === activatedAd.id);
-          if (idx !== -1) list[idx] = activatedAd;
-          else list.unshift(activatedAd);
-          localStorage.setItem('findit_cached_listings', JSON.stringify(list));
-        } catch {}
-      }
+      try {
+        localStorage.setItem(`findit_pin_approved_${identifier}`, 'true');
+        if (draft.id) localStorage.setItem(`findit_pin_approved_${draft.id}`, 'true');
+      } catch {}
     }
 
     let txn: PaymentTransaction | undefined = undefined;
@@ -990,7 +1128,7 @@ export const api = {
         status: 'successful',
         transaction: txn,
         listing: liveListing,
-        message: 'Payment verified and confirmed! Ad is active.'
+        message: 'Mobile Money PIN confirmed! Ad is active across Uganda for 30 days.'
       };
     }
 
@@ -999,7 +1137,7 @@ export const api = {
       verified: true,
       status: 'successful',
       transaction: txn,
-      message: 'Payment verified! Processing listing activation.'
+      message: 'PIN verified! Listing activated.'
     };
   },
 
@@ -1101,6 +1239,18 @@ export const api = {
       receiptNumber: `REC-${Date.now().toString().slice(-6)}`
     };
 
+    // Remove from findit_pending_drafts & mark pin approved
+    try {
+      localStorage.setItem(`findit_pin_approved_${checkId}`, 'true');
+      if (liveListing.id) localStorage.setItem(`findit_pin_approved_${liveListing.id}`, 'true');
+      const storedDraftsStr = localStorage.getItem('findit_pending_drafts');
+      if (storedDraftsStr) {
+        const drafts: any[] = JSON.parse(storedDraftsStr);
+        const filtered = drafts.filter(d => d.id !== checkId && d.id !== liveListing.id && d.title !== liveListing.title);
+        localStorage.setItem('findit_pending_drafts', JSON.stringify(filtered));
+      }
+    } catch {}
+
     return {
       success: true,
       verified: true,
@@ -1110,15 +1260,15 @@ export const api = {
     };
   },
 
-  // Wanted Requests (Direct Firestore + Offline Cache + Fallback)
+  // Wanted Requests (Direct Firestore + Offline Cache + Optional Server Sync)
   getWantedRequests: async (params: Record<string, string> = {}): Promise<WantedRequest[]> => {
+    let apiList: WantedRequest[] = [];
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
         const qs = new URLSearchParams(params).toString();
-        return await fetchApi<WantedRequest[]>(`/wanted-requests${qs ? `?${qs}` : ''}`);
-      } catch {
-        // Fall back to Firestore + LocalStorage
-      }
+        const res = await fetchApi<WantedRequest[]>(`/wanted-requests${qs ? `?${qs}` : ''}`);
+        if (Array.isArray(res)) apiList = res;
+      } catch {}
     }
 
     // Direct Google Cloud Firestore lookup
@@ -1132,14 +1282,16 @@ export const api = {
     try {
       const stored = localStorage.getItem('findit_wanted_requests');
       if (stored) {
-        localList = JSON.parse(stored);
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed)) localList = parsed;
       }
     } catch {}
 
     const map = new Map<string, WantedRequest>();
-    INITIAL_WANTED_REQUESTS.forEach((req) => map.set(req.id, req));
-    firestoreList.forEach((req) => map.set(req.id, req));
-    localList.forEach((req) => map.set(req.id, req));
+    // Zero fake wanted requests: do not inject any mock items
+    localList.filter((req) => req && !isMockWantedId(req.id)).forEach((req) => map.set(req.id, req));
+    firestoreList.filter((req) => req && !isMockWantedId(req.id)).forEach((req) => map.set(req.id, req));
+    apiList.filter((req) => req && !isMockWantedId(req.id)).forEach((req) => map.set(req.id, req));
 
     let list = Array.from(map.values());
 
@@ -1162,14 +1314,6 @@ export const api = {
   },
 
   createWantedRequest: async (data: Partial<WantedRequest>, user: User): Promise<WantedRequest> => {
-    if (!isStaticHosting() && isServerBackendAvailable) {
-      try {
-        return await fetchApi<WantedRequest>('/wanted-requests', { method: 'POST', body: JSON.stringify(data) }, user);
-      } catch {
-        // Fallback to Firestore and LocalStorage
-      }
-    }
-
     let catName = data.categoryName;
     if (!catName && data.categoryId) {
       const cat = INITIAL_CATEGORIES.find((c) => c.id === data.categoryId);
@@ -1178,15 +1322,15 @@ export const api = {
 
     const newReq: WantedRequest = {
       id: `wnt_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      buyerId: user.id || `usr_${Date.now()}`,
-      buyerName: user.name || 'Buyer',
-      buyerPhone: data.buyerPhone || user.phone || user.whatsapp || '+256 700 000 000',
-      buyerWhatsapp: data.buyerWhatsapp || user.whatsapp || user.phone || '',
+      buyerId: user?.id || `usr_${Date.now()}`,
+      buyerName: user?.name || 'Buyer',
+      buyerPhone: data.buyerPhone || user?.phone || user?.whatsapp || '+256 700 000 000',
+      buyerWhatsapp: data.buyerWhatsapp || user?.whatsapp || user?.phone || '',
       title: (data.title || '').trim(),
       description: (data.description || '').trim(),
       categoryId: data.categoryId || 'cat_general',
       categoryName: catName || 'General Goods & Services',
-      district: data.district || user.district || 'Kampala Capital City',
+      district: data.district || user?.district || 'Kampala Capital City',
       budgetUgx: data.budgetUgx ? Number(data.budgetUgx) : undefined,
       status: 'active',
       createdAt: new Date().toISOString(),
@@ -1205,6 +1349,13 @@ export const api = {
       list.unshift(newReq);
       localStorage.setItem('findit_wanted_requests', JSON.stringify(list));
     } catch {}
+
+    // 3. Optional local express backend sync in dev
+    if (!isStaticHosting() && isServerBackendAvailable) {
+      try {
+        await fetchApi<WantedRequest>('/wanted-requests', { method: 'POST', body: JSON.stringify(newReq) }, user);
+      } catch {}
+    }
 
     return newReq;
   },

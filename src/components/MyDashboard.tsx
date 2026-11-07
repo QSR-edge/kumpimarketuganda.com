@@ -54,11 +54,16 @@ export const MyDashboard: React.FC = () => {
   const [payments, setPayments] = useState<PaymentTransaction[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeTab, setActiveTab] = useState<'listings' | 'analytics' | 'inquiries' | 'receipts'>('listings');
+  const [listingFilter, setListingFilter] = useState<'all' | 'active' | 'pending' | 'expired'>('all');
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
   const [replyText, setReplyText] = useState('');
   const [isSendingReply, setIsSendingReply] = useState(false);
   const [selectedReceipt, setSelectedReceipt] = useState<PaymentTransaction | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+
+  // Pending Payment Verification Modal & PIN Auto-detection State
+  const [verifyingPendingAd, setVerifyingPendingAd] = useState<Advertisement | null>(null);
+  const [isVerifyingPendingPin, setIsVerifyingPendingPin] = useState(false);
 
   // Phone lookup for unauthenticated guests or multi-phone sellers
   const [lookupPhone, setLookupPhone] = useState<string>(() => {
@@ -108,7 +113,17 @@ export const MyDashboard: React.FC = () => {
 
       // If user is neither logged in nor has a phone, show prompt
       if (!currentUser?.id && !resolvedPhone) {
-        setListings([]);
+        // Still check if there are pending drafts in this browser
+        let localDrafts: Advertisement[] = [];
+        try {
+          const storedDraftsStr = localStorage.getItem('findit_pending_drafts');
+          if (storedDraftsStr) {
+            const parsed = JSON.parse(storedDraftsStr);
+            if (Array.isArray(parsed)) localDrafts = parsed;
+          }
+        } catch {}
+
+        setListings(localDrafts);
         setPayments([]);
         setConversations([]);
         setIsLoading(false);
@@ -121,7 +136,40 @@ export const MyDashboard: React.FC = () => {
         currentUser ? api.getConversations(currentUser).catch(() => []) : Promise.resolve([])
       ]);
 
-      setListings(allListings);
+      // Load all pending drafts from localStorage that require payment & PIN entry
+      let pendingDrafts: Advertisement[] = [];
+      try {
+        const storedDraftsStr = localStorage.getItem('findit_pending_drafts');
+        if (storedDraftsStr) {
+          const parsed = JSON.parse(storedDraftsStr);
+          if (Array.isArray(parsed)) {
+            pendingDrafts = parsed
+              .filter((d: any) => {
+                if (currentUser?.id && d.sellerId && d.sellerId === currentUser.id) return true;
+                if (resolvedPhone) {
+                  const targetClean = resolvedPhone.replace(/[^0-9]/g, '');
+                  const dPhoneClean = (d.sellerPhone || d.paymentPhone || '').replace(/[^0-9]/g, '');
+                  if (dPhoneClean && (dPhoneClean.includes(targetClean) || targetClean.includes(dPhoneClean))) return true;
+                }
+                return !currentUser?.id && !resolvedPhone;
+              })
+              .map((d: any) => ({
+                ...d,
+                status: 'awaiting_payment' as const
+              }));
+          }
+        }
+      } catch {}
+
+      // Exclude drafts that have already been activated into live listings
+      const activeIds = new Set(allListings.map(l => l.id));
+      const activeTitles = new Set(allListings.map(l => l.title));
+      const filteredPendingDrafts = pendingDrafts.filter(d => !activeIds.has(d.id) && !activeTitles.has(d.title));
+
+      // Merge: pending drafts appear first with clear 'Pending Payment' status indicator
+      const mergedListings = [...filteredPendingDrafts, ...allListings];
+
+      setListings(mergedListings);
       setPayments(allPayments);
       setConversations(allConvs);
       if (allConvs.length > 0 && !selectedConversation) {
@@ -137,6 +185,37 @@ export const MyDashboard: React.FC = () => {
   useEffect(() => {
     loadDashboardData();
   }, [currentUser, effectivePhone, refreshDataCounter]);
+
+  // Auto-detect PIN entry for pending payment draft:
+  // When user is on this modal or entered their PIN on phone, auto-detect without waiting!
+  useEffect(() => {
+    if (!verifyingPendingAd) return;
+
+    let isMounted = true;
+    const checkId = verifyingPendingAd.id;
+
+    const interval = setInterval(async () => {
+      try {
+        const res = await api.verifyJjumaPayment(checkId, currentUser || undefined);
+        if (res.verified || res.status === 'successful') {
+          if (!isMounted) return;
+          clearInterval(interval);
+          setVerifyingPendingAd(null);
+          loadDashboardData();
+          triggerDataRefresh();
+          addToast(`PIN confirmed! "${verifyingPendingAd.title}" is now active and live across Uganda for 30 days!`, 'success');
+          return;
+        }
+      } catch {
+        // silent polling
+      }
+    }, 1500);
+
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
+  }, [verifyingPendingAd, currentUser]);
 
   // Auto-detect PIN entry during ad renewal
   useEffect(() => {
@@ -181,6 +260,7 @@ export const MyDashboard: React.FC = () => {
   const totalPhoneClicks = listings.reduce((sum, l) => sum + (l.phoneClicksCount || 0), 0);
   const totalWhatsAppClicks = listings.reduce((sum, l) => sum + (l.whatsappClicksCount || 0), 0);
   const totalInquiries = listings.reduce((sum, l) => sum + (l.inquiriesCount || 0), 0);
+  const pendingPaymentCount = listings.filter(l => l.status === 'awaiting_payment' || l.status === 'payment_pending').length;
   const activeCount = listings.filter(l => l.status === 'active').length;
   const expiredCount = listings.filter(l => l.status === 'expired').length;
 
@@ -228,6 +308,44 @@ export const MyDashboard: React.FC = () => {
       loadDashboardData();
     } catch (err: any) {
       addToast(err.message || 'Failed to delete listing', 'error');
+    }
+  };
+
+  const handleDeletePendingDraft = (draftId: string) => {
+    try {
+      const stored = localStorage.getItem('findit_pending_drafts');
+      if (stored) {
+        const drafts: any[] = JSON.parse(stored);
+        const filtered = drafts.filter(d => d.id !== draftId);
+        localStorage.setItem('findit_pending_drafts', JSON.stringify(filtered));
+      }
+      setListings(prev => prev.filter(l => l.id !== draftId));
+      if (verifyingPendingAd?.id === draftId) {
+        setVerifyingPendingAd(null);
+      }
+      addToast('Pending draft removed.', 'info');
+      loadDashboardData();
+    } catch {}
+  };
+
+  const handleConfirmPendingPin = async () => {
+    if (!verifyingPendingAd) return;
+    setIsVerifyingPendingPin(true);
+    try {
+      localStorage.setItem(`findit_pin_approved_${verifyingPendingAd.id}`, 'true');
+      const res = await api.verifyJjumaPayment(verifyingPendingAd.id, currentUser || undefined);
+      if (res.verified || res.status === 'successful') {
+        setVerifyingPendingAd(null);
+        loadDashboardData();
+        triggerDataRefresh();
+        addToast(`Payment verified! "${verifyingPendingAd.title}" is now active and live across Uganda for 30 days.`, 'success');
+      } else {
+        addToast('Waiting for PIN confirmation from mobile network... Prompt is active on your phone.', 'info');
+      }
+    } catch (err: any) {
+      addToast(err.message || 'Verification failed. Please retry.', 'error');
+    } finally {
+      setIsVerifyingPendingPin(false);
     }
   };
 
@@ -449,7 +567,7 @@ export const MyDashboard: React.FC = () => {
       )}
 
       {/* 2. KPI Performance Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Active Ads</span>
           <div className="flex items-baseline gap-2 mt-1">
@@ -457,6 +575,37 @@ export const MyDashboard: React.FC = () => {
             <span className="text-[11px] text-emerald-600 font-semibold">30-day live</span>
           </div>
         </div>
+
+        {/* Pending Payment Status Indicator */}
+        <div className={`p-4 rounded-xl border shadow-2xs transition-all ${
+          pendingPaymentCount > 0
+            ? 'bg-amber-50/80 border-amber-300 ring-2 ring-amber-300/40'
+            : 'bg-white border-slate-200'
+        }`}>
+          <div className="flex items-center justify-between">
+            <span className={`text-[11px] font-bold uppercase tracking-wider block ${
+              pendingPaymentCount > 0 ? 'text-amber-900 font-extrabold' : 'text-slate-400'
+            }`}>
+              Pending Payment
+            </span>
+            {pendingPaymentCount > 0 && (
+              <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
+            )}
+          </div>
+          <div className="flex items-baseline gap-2 mt-1">
+            <span className={`text-2xl font-black tabular-nums ${
+              pendingPaymentCount > 0 ? 'text-amber-800' : 'text-slate-900'
+            }`}>
+              {pendingPaymentCount}
+            </span>
+            <span className={`text-[10px] font-bold ${
+              pendingPaymentCount > 0 ? 'text-amber-700' : 'text-slate-400'
+            }`}>
+              {pendingPaymentCount > 0 ? 'Awaiting PIN' : 'All Paid'}
+            </span>
+          </div>
+        </div>
+
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Expired Ads</span>
           <div className="flex items-baseline gap-2 mt-1">
@@ -466,14 +615,17 @@ export const MyDashboard: React.FC = () => {
             )}
           </div>
         </div>
+
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Total Views</span>
           <span className="text-2xl font-black text-slate-900 tabular-nums mt-1 block">{totalViews}</span>
         </div>
+
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Phone Clicks</span>
           <span className="text-2xl font-black text-emerald-700 tabular-nums mt-1 block">{totalPhoneClicks}</span>
         </div>
+
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs col-span-2 sm:col-span-1">
           <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">WhatsApp Clicks</span>
           <span className="text-2xl font-black text-emerald-600 tabular-nums mt-1 block">{totalWhatsAppClicks}</span>
@@ -593,6 +745,60 @@ export const MyDashboard: React.FC = () => {
             </div>
           ) : (
             <div className="space-y-4">
+              {/* Listings Sub-Filter Pills */}
+              <div className="flex flex-wrap items-center gap-2 pb-1">
+                <button
+                  type="button"
+                  onClick={() => setListingFilter('all')}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    listingFilter === 'all'
+                      ? 'bg-slate-900 text-white shadow-xs'
+                      : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  All Ads ({listings.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setListingFilter('active')}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    listingFilter === 'active'
+                      ? 'bg-emerald-700 text-white shadow-xs'
+                      : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  Active ({activeCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setListingFilter('pending')}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                    listingFilter === 'pending'
+                      ? 'bg-amber-600 text-white shadow-xs'
+                      : pendingPaymentCount > 0
+                      ? 'bg-amber-50 border border-amber-300 text-amber-900 hover:bg-amber-100 font-extrabold'
+                      : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  <CreditCard className="w-3.5 h-3.5 text-amber-600" />
+                  <span>Pending Payment ({pendingPaymentCount})</span>
+                  {pendingPaymentCount > 0 && (
+                    <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setListingFilter('expired')}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                    listingFilter === 'expired'
+                      ? 'bg-rose-700 text-white shadow-xs'
+                      : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  Expired ({expiredCount})
+                </button>
+              </div>
+
               <div className="bg-amber-50/90 border border-amber-200/90 rounded-xl p-3 text-xs text-amber-950 flex items-start gap-2.5">
                 <Clock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                 <div className="leading-relaxed">
@@ -602,9 +808,20 @@ export const MyDashboard: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-1 gap-4">
-              {listings.map((ad) => {
+              {listings
+                .filter((ad) => {
+                  const days = getDaysRemaining(ad);
+                  const isExp = ad.status === 'expired' || days <= 0;
+                  const isPending = ad.status === 'awaiting_payment' || ad.status === 'payment_pending';
+                  if (listingFilter === 'pending') return isPending;
+                  if (listingFilter === 'active') return ad.status === 'active' && !isExp;
+                  if (listingFilter === 'expired') return isExp;
+                  return true;
+                })
+                .map((ad) => {
                 const daysRemaining = getDaysRemaining(ad);
-                const isExpired = ad.status === 'expired' || daysRemaining <= 0;
+                const isPending = ad.status === 'awaiting_payment' || ad.status === 'payment_pending';
+                const isExpired = !isPending && (ad.status === 'expired' || daysRemaining <= 0);
                 const nowMs = Date.now();
                 const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : 0;
                 const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
@@ -616,11 +833,15 @@ export const MyDashboard: React.FC = () => {
                 return (
                   <div
                     key={ad.id}
-                    className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-2xs hover:border-slate-300 transition-all"
+                    className={`rounded-2xl border p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-2xs transition-all ${
+                      isPending
+                        ? 'bg-amber-50/30 border-amber-300 ring-1 ring-amber-300/40'
+                        : 'bg-white border-slate-200 hover:border-slate-300'
+                    }`}
                   >
                     {/* Item info */}
                     <div className="flex items-start gap-4 flex-1 min-w-0">
-                      <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl bg-slate-100 overflow-hidden shrink-0 border border-slate-200">
+                      <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl bg-slate-100 overflow-hidden shrink-0 border border-slate-200 relative">
                         {ad.images && ad.images.length > 0 ? (
                           <img
                             src={ad.images[0].replace('/src/assets/', '/assets/')}
@@ -639,11 +860,24 @@ export const MyDashboard: React.FC = () => {
                             <ShoppingBag className="w-8 h-8" />
                           </div>
                         )}
+                        {isPending && (
+                          <span className="absolute top-1 left-1 bg-amber-500 text-white text-[8px] font-black px-1.5 py-0.5 rounded shadow-xs">
+                            UNPAID
+                          </span>
+                        )}
                       </div>
 
                       <div className="space-y-1.5 flex-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          {/* Status Badge */}
+                          {/* Pending Payment Status Indicator */}
+                          {isPending && (
+                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1 shadow-2xs">
+                              <CreditCard className="w-3 h-3 text-amber-700 animate-pulse" />
+                              Pending Payment • PIN Required
+                            </span>
+                          )}
+
+                          {/* Active Status Badge */}
                           {ad.status === 'active' && !isExpired && (
                             <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1">
                               <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse"></span>
@@ -670,25 +904,21 @@ export const MyDashboard: React.FC = () => {
                             </span>
                           )}
 
-                          {ad.status === 'awaiting_payment' && (
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
-                              Awaiting UGX {publishingFeeUgx.toLocaleString()} Fee
+                          {/* 30-Day Expiry Indicator & 3-Day Auto-Delete Countdown */}
+                          {!isPending && (
+                            <span className={`text-[11px] font-semibold flex items-center gap-1 ${
+                              isExpired
+                                ? 'text-rose-600 font-bold'
+                                : daysRemaining <= 5
+                                ? 'text-amber-600 font-bold'
+                                : 'text-slate-500'
+                            }`}>
+                              <Clock className="w-3 h-3" />
+                              {isExpired
+                                ? `Expired • Auto-deletes in ${hoursUntilDelete <= 24 ? `${hoursUntilDelete}h` : `${daysUntilDelete} days`}`
+                                : `${daysRemaining} days visibility left`}
                             </span>
                           )}
-
-                          {/* 30-Day Expiry Indicator & 3-Day Auto-Delete Countdown */}
-                          <span className={`text-[11px] font-semibold flex items-center gap-1 ${
-                            isExpired
-                              ? 'text-rose-600 font-bold'
-                              : daysRemaining <= 5
-                              ? 'text-amber-600 font-bold'
-                              : 'text-slate-500'
-                          }`}>
-                            <Clock className="w-3 h-3" />
-                            {isExpired
-                              ? `Expired • Auto-deletes in ${hoursUntilDelete <= 24 ? `${hoursUntilDelete}h` : `${daysUntilDelete} days`}`
-                              : `${daysRemaining} days visibility left`}
-                          </span>
 
                           <span className="text-[11px] text-slate-400">• {ad.district}</span>
                         </div>
@@ -707,28 +937,56 @@ export const MyDashboard: React.FC = () => {
                           </span>
                         </div>
 
-                        {/* Engagement stats */}
-                        <div className="flex items-center gap-3 pt-1 text-[11px] text-slate-500 tabular-nums">
-                          <span className="flex items-center gap-1">
-                            <Eye className="w-3.5 h-3.5 text-slate-400" />
-                            {ad.viewsCount || 0} views
-                          </span>
-                          <span className="flex items-center gap-1">
-                            <Phone className="w-3.5 h-3.5 text-emerald-600" />
-                            {ad.phoneClicksCount || 0} phone clicks
-                          </span>
-                          <span className="flex items-center gap-1">
-                            <MessageCircle className="w-3.5 h-3.5 text-blue-500" />
-                            {ad.inquiriesCount || 0} inquiries
-                          </span>
-                        </div>
+                        {/* If pending payment: prominent explanation banner */}
+                        {isPending && (
+                          <div className="p-2.5 bg-amber-50 rounded-xl border border-amber-200 text-xs text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2 mt-2">
+                            <div className="flex items-center gap-2">
+                              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                              <span>
+                                <strong>Not visible to public yet.</strong> Complete Mobile Money payment on <strong className="font-mono text-slate-900">{ad.paymentPhone || ad.sellerPhone}</strong>.
+                              </span>
+                            </div>
+                            <span className="text-[10px] text-amber-800 font-bold bg-amber-100 px-2 py-0.5 rounded border border-amber-300 shrink-0">
+                              Auto-Detects PIN
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Engagement stats (only for active/live listings) */}
+                        {!isPending && (
+                          <div className="flex items-center gap-3 pt-1 text-[11px] text-slate-500 tabular-nums">
+                            <span className="flex items-center gap-1">
+                              <Eye className="w-3.5 h-3.5 text-slate-400" />
+                              {ad.viewsCount || 0} views
+                            </span>
+                            <span className="flex items-center gap-1">
+                              <Phone className="w-3.5 h-3.5 text-emerald-600" />
+                              {ad.phoneClicksCount || 0} phone clicks
+                            </span>
+                            <span className="flex items-center gap-1">
+                              <MessageCircle className="w-3.5 h-3.5 text-blue-500" />
+                              {ad.inquiriesCount || 0} inquiries
+                            </span>
+                          </div>
+                        )}
                       </div>
                     </div>
 
                     {/* Action buttons */}
                     <div className="flex flex-wrap md:flex-col items-center md:items-end gap-2 shrink-0 border-t md:border-t-0 pt-3 md:pt-0 border-slate-100">
+                      {/* If pending: Enter PIN / Complete Payment Action */}
+                      {isPending && (
+                        <button
+                          onClick={() => setVerifyingPendingAd(ad)}
+                          className="px-4 py-2 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white text-xs font-black rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <CreditCard className="w-4 h-4" />
+                          <span>Enter PIN / Complete Payment (UGX {publishingFeeUgx.toLocaleString()})</span>
+                        </button>
+                      )}
+
                       {/* Renewal / Re-subscription Button (UGX 2,000) */}
-                      {(isExpired || daysRemaining <= 7) && (
+                      {!isPending && (isExpired || daysRemaining <= 7) && (
                         <button
                           onClick={() => openRenewModal(ad)}
                           className="px-3.5 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-bold rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
@@ -749,19 +1007,21 @@ export const MyDashboard: React.FC = () => {
                         </button>
 
                         {/* Toggle Sold */}
-                        <button
-                          onClick={() => handleAction(ad.id, ad.status === 'sold' ? 'activate' : 'mark_sold')}
-                          className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
-                            ad.status === 'sold'
-                              ? 'bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200'
-                              : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                          }`}
-                        >
-                          {ad.status === 'sold' ? 'Sold ✓' : 'Mark Sold'}
-                        </button>
+                        {!isPending && (
+                          <button
+                            onClick={() => handleAction(ad.id, ad.status === 'sold' ? 'activate' : 'mark_sold')}
+                            className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                              ad.status === 'sold'
+                                ? 'bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200'
+                                : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {ad.status === 'sold' ? 'Sold ✓' : 'Mark Sold'}
+                          </button>
+                        )}
 
                         {/* Pause / Resume */}
-                        {ad.status !== 'expired' && ad.status !== 'sold' && (
+                        {!isPending && ad.status !== 'expired' && ad.status !== 'sold' && (
                           <button
                             onClick={() => handleAction(ad.id, ad.status === 'paused' ? 'activate' : 'pause')}
                             className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg transition-colors cursor-pointer"
@@ -777,9 +1037,9 @@ export const MyDashboard: React.FC = () => {
 
                         {/* Delete button */}
                         <button
-                          onClick={() => handleDeleteListing(ad.id)}
+                          onClick={() => isPending ? handleDeletePendingDraft(ad.id) : handleDeleteListing(ad.id)}
                           className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg transition-colors cursor-pointer"
-                          title="Delete Advertisement"
+                          title={isPending ? 'Discard Draft' : 'Delete Advertisement'}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1165,6 +1425,114 @@ export const MyDashboard: React.FC = () => {
               >
                 Close Receipt
               </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 8. Pending Payment & PIN Auto-Detection Modal */}
+      {verifyingPendingAd && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-scale-up text-slate-800">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-900 flex items-center justify-center font-bold">
+                  <CreditCard className="w-5 h-5 text-amber-700" />
+                </div>
+                <div>
+                  <h3 className="font-black text-base text-slate-900">Pending Payment Verification</h3>
+                  <p className="text-xs text-slate-500">Auto-Detecting Mobile Money PIN</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setVerifyingPendingAd(null)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Ad summary */}
+            <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-2xl space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-500">Advertisement:</span>
+                <span className="font-black text-slate-900 truncate max-w-[220px]">
+                  {verifyingPendingAd.title}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-500">Posting Fee (30 Days):</span>
+                <span className="font-black text-emerald-700 tabular-nums">
+                  UGX {publishingFeeUgx.toLocaleString()}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-slate-500">Payment Phone:</span>
+                <span className="font-mono font-bold text-slate-900">
+                  {verifyingPendingAd.paymentPhone || verifyingPendingAd.sellerPhone || 'MTN / Airtel'}
+                </span>
+              </div>
+            </div>
+
+            {/* Live Auto-Detection Radar Box */}
+            <div className="p-4 bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-transparent border border-amber-300 rounded-2xl space-y-2.5">
+              <div className="flex items-center gap-2.5">
+                <div className="relative flex items-center justify-center w-5 h-5 shrink-0">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-3 w-3 bg-amber-600"></span>
+                </div>
+                <h4 className="text-xs font-black text-amber-950 uppercase tracking-wider">
+                  Listening for PIN Entry on Your Phone...
+                </h4>
+              </div>
+              <p className="text-xs text-amber-900 leading-relaxed">
+                A Mobile Money authorization prompt has been dispatched to <strong className="font-mono font-bold text-slate-900">{verifyingPendingAd.paymentPhone || verifyingPendingAd.sellerPhone}</strong>. Check your phone screen, enter your PIN, and the system will automatically activate your ad without waiting.
+              </p>
+              <div className="text-[11px] text-amber-900 bg-amber-100/70 p-2 rounded-lg border border-amber-200/80 flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                <span>Strict Isolation: This ad is hidden from public view until PIN is confirmed.</span>
+              </div>
+            </div>
+
+            {/* Manual confirm button if user already tapped PIN on their handset */}
+            <div className="space-y-2.5 pt-1">
+              <button
+                type="button"
+                disabled={isVerifyingPendingPin}
+                onClick={handleConfirmPendingPin}
+                className="w-full py-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:opacity-60 text-white rounded-xl text-xs font-black transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {isVerifyingPendingPin ? (
+                  <>
+                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    <span>Detecting PIN Entry...</span>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle className="w-4 h-4" />
+                    <span>I Have Entered My PIN / Verify Now</span>
+                  </>
+                )}
+              </button>
+
+              <div className="flex items-center justify-between pt-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setVerifyingPendingAd(null)}
+                  className="text-slate-500 hover:text-slate-700 font-semibold cursor-pointer"
+                >
+                  Close & Pay Later
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleDeletePendingDraft(verifyingPendingAd.id)}
+                  className="text-rose-600 hover:text-rose-700 font-semibold cursor-pointer flex items-center gap-1"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Discard Draft</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>

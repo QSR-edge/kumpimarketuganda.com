@@ -21,40 +21,40 @@ export const Footer: React.FC = () => {
   };
 
   return (
-    <footer className="bg-slate-900 text-slate-400 text-xs border-t border-slate-800">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-8 pb-8 border-b border-slate-800">
+    <footer className="bg-slate-900 text-slate-400 text-[10px] border-t border-slate-800">
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-6">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-6 pb-4 border-b border-slate-800/80">
           {/* Brand & Overview */}
-          <div className="space-y-3">
-            <div className="flex items-center gap-3">
+          <div className="col-span-2 md:col-span-1 space-y-1.5">
+            <div className="flex items-center gap-2">
               <img
                 src="/assets/aistudio/Kumpi_Market_Uganda_Classifieds_Poster_d5f297fe.png"
                 alt="Kumpi Market Uganda"
-                className="w-14 h-14 object-contain rounded-xl bg-white p-1 border border-slate-700 shadow-md shrink-0"
+                className="w-8 h-8 object-contain rounded-lg bg-white p-0.5 border border-slate-700 shadow-xs shrink-0"
                 style={{ imageRendering: '-webkit-optimize-contrast' }}
               />
-              <div>
-                <span className="text-base font-black text-white tracking-tight block">Kumpi Market Uganda</span>
-                <span className="text-[11px] font-semibold text-emerald-400">Buy &amp; Sell. Connect. Grow.</span>
+              <div className="leading-tight">
+                <span className="text-xs font-black text-white tracking-tight block">Kumpi Market Uganda</span>
+                <span className="text-[9px] font-semibold text-emerald-400">Buy &amp; Sell. Connect. Grow.</span>
               </div>
             </div>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Uganda's trusted classifieds marketplace connecting buyers and sellers directly across Kampala, Wakiso, Jinja, Mbarara, Gulu, and all 136+ districts with zero sales commissions.
+            <p className="text-[10px] text-slate-400 leading-snug">
+              Uganda's trusted classifieds connecting buyers and sellers directly across Kampala, Wakiso, Jinja, Mbarara, Gulu, and all 136+ districts.
             </p>
-            <div className="flex items-center gap-2 text-[11px] text-slate-500">
-              <MapPin className="w-3.5 h-3.5" />
+            <div className="flex items-center gap-1.5 text-[9px] text-slate-500">
+              <MapPin className="w-2.5 h-2.5 text-slate-400 shrink-0" />
               <span>Kampala · Wakiso · Jinja · Mbarara · Gulu · Lira</span>
             </div>
           </div>
 
           {/* Quick Categories */}
-          <div className="space-y-3">
-            <h4 className="text-xs font-bold text-white uppercase tracking-wider">Top Categories</h4>
-            <ul className="space-y-2">
+          <div className="space-y-1.5">
+            <h4 className="text-[10px] font-bold text-white uppercase tracking-wider">Top Categories</h4>
+            <ul className="space-y-1 text-[10px]">
               <li>
                 <button
                   onClick={() => handleCategoryLink('cat_electronics')}
-                  className="hover:text-white transition-colors"
+                  className="hover:text-white transition-colors cursor-pointer"
                 >
                   Electronics & Computers
                 </button>
@@ -62,7 +62,7 @@ export const Footer: React.FC = () => {
               <li>
                 <button
                   onClick={() => handleCategoryLink('cat_vehicles')}
-                  className="hover:text-white transition-colors"
+                  className="hover:text-white transition-colors cursor-pointer"
                 >
                   Vehicles & Motorcycles
                 </button>
@@ -70,7 +70,7 @@ export const Footer: React.FC = () => {
               <li>
                 <button
                   onClick={() => handleCategoryLink('cat_property_sale')}
-                  className="hover:text-white transition-colors"
+                  className="hover:text-white transition-colors cursor-pointer"
                 >
                   Property & Houses for Sale
                 </button>
@@ -78,15 +78,15 @@ export const Footer: React.FC = () => {
               <li>
                 <button
                   onClick={() => handleCategoryLink('cat_agriculture')}
-                  className="hover:text-white transition-colors"
+                  className="hover:text-white transition-colors cursor-pointer"
                 >
-                  Agriculture & Farm Produce
+                  Agriculture & Produce
                 </button>
               </li>
               <li>
                 <button
                   onClick={() => handleCategoryLink('cat_furniture')}
-                  className="hover:text-white transition-colors"
+                  className="hover:text-white transition-colors cursor-pointer"
                 >
                   Solar Power Systems
                 </button>
@@ -95,34 +95,34 @@ export const Footer: React.FC = () => {
           </div>
 
           {/* Platform & Trust */}
-          <div className="space-y-3">
-            <h4 className="text-xs font-bold text-white uppercase tracking-wider">Platform & Trust</h4>
-            <ul className="space-y-2">
+          <div className="space-y-1.5">
+            <h4 className="text-[10px] font-bold text-white uppercase tracking-wider">Platform & Trust</h4>
+            <ul className="space-y-1 text-[10px]">
               <li>
                 <button
                   onClick={() => setIsHowItWorksOpen(true)}
-                  className="hover:text-white transition-colors flex items-center gap-1.5"
+                  className="hover:text-white transition-colors flex items-center gap-1 cursor-pointer"
                 >
-                  <HelpCircle className="w-3.5 h-3.5 text-slate-500" />
-                  <span>How Posting & Buying Works</span>
+                  <HelpCircle className="w-2.5 h-2.5 text-slate-500 shrink-0" />
+                  <span>How It Works</span>
                 </button>
               </li>
               <li>
                 <button
                   onClick={() => setIsPricingOpen(true)}
-                  className="hover:text-white transition-colors flex items-center gap-1.5"
+                  className="hover:text-white transition-colors flex items-center gap-1 cursor-pointer"
                 >
-                  <FileText className="w-3.5 h-3.5 text-slate-500" />
-                  <span>Listing Fees & Promotion Packages</span>
+                  <FileText className="w-2.5 h-2.5 text-slate-500 shrink-0" />
+                  <span>Listing Fees & Packages</span>
                 </button>
               </li>
               <li>
                 <button
                   onClick={handleInstallApp}
-                  className="hover:text-emerald-400 text-emerald-300 font-semibold transition-colors flex items-center gap-1.5 cursor-pointer"
+                  className="hover:text-emerald-400 text-emerald-300 font-semibold transition-colors flex items-center gap-1 cursor-pointer"
                 >
-                  <Smartphone className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Install App (Add to Home Screen)</span>
+                  <Smartphone className="w-2.5 h-2.5 text-emerald-400 shrink-0" />
+                  <span>Install App (Home Screen)</span>
                 </button>
               </li>
               <li>
@@ -131,18 +131,18 @@ export const Footer: React.FC = () => {
                     setCurrentView('my_dashboard');
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
-                  className="hover:text-white transition-colors flex items-center gap-1.5"
+                  className="hover:text-white transition-colors flex items-center gap-1 cursor-pointer"
                 >
-                  <Shield className="w-3.5 h-3.5 text-emerald-500" />
-                  <span>My Dashboard (Manage Ads)</span>
+                  <Shield className="w-2.5 h-2.5 text-emerald-500 shrink-0" />
+                  <span>My Dashboard</span>
                 </button>
               </li>
               <li>
                 <button
                   onClick={() => setCurrentView('wanted')}
-                  className="hover:text-white transition-colors flex items-center gap-1.5"
+                  className="hover:text-white transition-colors flex items-center gap-1 cursor-pointer"
                 >
-                  <Shield className="w-3.5 h-3.5 text-slate-500" />
+                  <Shield className="w-2.5 h-2.5 text-slate-500 shrink-0" />
                   <span>Buyer Wanted Leads</span>
                 </button>
               </li>
@@ -150,20 +150,20 @@ export const Footer: React.FC = () => {
           </div>
 
           {/* Support & Safety */}
-          <div className="space-y-3">
-            <h4 className="text-xs font-bold text-white uppercase tracking-wider">Safety & Payments</h4>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Always inspect goods in person before paying. FindIt Market does not process payments between buyers and sellers.
+          <div className="col-span-2 md:col-span-1 space-y-1.5">
+            <h4 className="text-[10px] font-bold text-white uppercase tracking-wider">Safety & Payments</h4>
+            <p className="text-[10px] text-slate-400 leading-snug">
+              Always inspect goods in person before paying. Transact safely with direct contact.
             </p>
-            <div className="pt-1 text-[11px] text-slate-400 space-y-1">
-              <div>Payments accepted: MTN Mobile Money (*165#), Airtel Money (*185#), Cards.</div>
+            <div className="text-[9px] text-slate-400 space-y-0.5">
+              <div>MTN Mobile Money (*165#) · Airtel Money (*185#)</div>
               <div className="text-emerald-400 font-semibold">UGX Currency Guaranteed</div>
             </div>
           </div>
         </div>
 
         {/* Bottom copyright line */}
-        <div className="pt-6 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-500 gap-2">
+        <div className="pt-3 flex flex-col sm:flex-row items-center justify-between text-[9px] text-slate-500 gap-1">
           <p>© {new Date().getFullYear()} FindIt Market Uganda. All rights reserved.</p>
           <p>Connecting verified sellers with active buyers nationwide.</p>
         </div>

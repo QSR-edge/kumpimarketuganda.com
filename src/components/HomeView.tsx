@@ -1,13 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Advertisement, Category } from '../types';
-import { api } from '../lib/api';
+import { api, isMockListingId } from '../lib/api';
 import { HeroSearch } from './HeroSearch';
 import { ListingCard } from './ListingCard';
 import { UGANDA_REGIONS } from '../data/districts';
 import { sortListingsByRecommendation } from '../lib/recommendations';
 import { isSameDistrict } from '../lib/location';
-import { INITIAL_LISTINGS } from '../data/initialData';
 import {
   Laptop,
   Smartphone,
@@ -30,8 +29,9 @@ import {
   Navigation,
   Compass,
   Zap,
-  Flame,
-  CheckCircle2
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 
 const CATEGORY_ICON_MAP: Record<string, any> = {
@@ -61,11 +61,11 @@ const getInitialListings = (): Advertisement[] => {
     if (cached) {
       const parsed = JSON.parse(cached);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed;
+        return parsed.filter(a => a && !isMockListingId(a.id));
       }
     }
   } catch {}
-  return INITIAL_LISTINGS;
+  return [];
 };
 
 export const HomeView: React.FC = () => {
@@ -98,10 +98,21 @@ export const HomeView: React.FC = () => {
     return local.length > 0 ? local : all.filter(a => a && isSameDistrict(a.district, loc));
   });
 
+  const [windowWidth, setWindowWidth] = useState<number>(() => (typeof window !== 'undefined' ? window.innerWidth : 1200));
+
+  useEffect(() => {
+    const handleResize = () => setWindowWidth(window.innerWidth);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  // 4 rows downward: 6 on big screen (24), 4 on medium screen (16), 2 on phone screen (8)
+  const itemsPerPage = windowWidth >= 1200 ? 24 : windowWidth >= 768 ? 16 : 8;
+  const [districtPage, setDistrictPage] = useState(1);
+
   const [recentListings, setRecentListings] = useState<Advertisement[]>(() => {
     const all = getInitialListings();
-    const sorted = [...all].sort((a, b) => getTime(b?.createdAt) - getTime(a?.createdAt));
-    return sorted.slice(0, 8);
+    return [...all].sort((a, b) => getTime(b?.createdAt) - getTime(a?.createdAt));
   });
 
   const [selectedDistrictFilter, setSelectedDistrictFilter] = useState<string>(userLocation || 'Kampala Capital City');
@@ -121,6 +132,7 @@ export const HomeView: React.FC = () => {
 
   useEffect(() => {
     setSelectedDistrictFilter(userLocation || 'Kampala Capital City');
+    setDistrictPage(1);
   }, [userLocation]);
 
   useEffect(() => {
@@ -439,17 +451,34 @@ export const HomeView: React.FC = () => {
               </div>
             ))}
           </div>
-        ) : (
+        ) : recentListings.length > 0 ? (
           <div className="listing-grid">
             {recentListings.map((ad) => (
               <ListingCard key={ad.id} listing={ad} />
             ))}
           </div>
+        ) : (
+          <div className="p-8 text-center bg-white rounded-2xl border border-slate-200 text-xs text-slate-500 space-y-3">
+            <div className="w-12 h-12 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
+              <PlusCircle className="w-6 h-6" />
+            </div>
+            <p className="font-bold text-slate-800 text-sm">No advertisements published yet</p>
+            <p className="text-slate-500 max-w-md mx-auto">
+              Be the first to post an ad in Uganda! Buyers across Kampala, Wakiso, Jinja, Mbarara, Gulu and all 146 districts are ready to connect directly.
+            </p>
+            <button
+              onClick={() => setIsPostingAd(true)}
+              className="mt-2 inline-flex items-center gap-1.5 px-5 py-2.5 bg-emerald-600 text-white rounded-xl font-bold text-xs shadow-md hover:bg-emerald-700 transition-all cursor-pointer"
+            >
+              <PlusCircle className="w-4 h-4" />
+              <span>Post an Advertisement (UGX 5,000)</span>
+            </button>
+          </div>
         )}
       </section>
 
       {/* 7. Popular Listings by District Selector */}
-      <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8">
+      <section id="district-listings-section" className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
           <div>
             <h2 className="text-xl font-bold text-slate-900">Explore by Specific District</h2>
@@ -495,10 +524,80 @@ export const HomeView: React.FC = () => {
         </div>
 
         {districtListings.length > 0 ? (
-          <div className="listing-grid">
-            {districtListings.map((ad) => (
-              <ListingCard key={ad.id} listing={ad} />
-            ))}
+          <div className="space-y-4">
+            <div className="listing-grid">
+              {districtListings
+                .slice((districtPage - 1) * itemsPerPage, districtPage * itemsPerPage)
+                .map((ad) => (
+                  <ListingCard key={ad.id} listing={ad} />
+                ))}
+            </div>
+
+            {/* Pagination Controls */}
+            {Math.ceil(districtListings.length / itemsPerPage) > 1 && (
+              <div className="pt-3 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+                <span className="text-slate-500 font-medium">
+                  Showing <strong className="text-slate-800">{(districtPage - 1) * itemsPerPage + 1}</strong>–<strong className="text-slate-800">{Math.min(districtPage * itemsPerPage, districtListings.length)}</strong> of <strong className="text-slate-800">{districtListings.length}</strong> ads in {selectedDistrictFilter}
+                </span>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => {
+                      setDistrictPage(p => Math.max(1, p - 1));
+                      document.getElementById('district-listings-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                    disabled={districtPage <= 1}
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-slate-700 flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <span>Previous</span>
+                  </button>
+
+                  <div className="flex items-center gap-1">
+                    {Array.from({ length: Math.ceil(districtListings.length / itemsPerPage) }, (_, i) => i + 1).map((pg) => {
+                      const total = Math.ceil(districtListings.length / itemsPerPage);
+                      if (pg === 1 || pg === total || Math.abs(pg - districtPage) <= 1) {
+                        return (
+                          <button
+                            key={pg}
+                            onClick={() => {
+                              setDistrictPage(pg);
+                              document.getElementById('district-listings-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            }}
+                            className={`w-8 h-8 rounded-lg font-bold text-xs transition-all cursor-pointer flex items-center justify-center ${
+                              pg === districtPage
+                                ? 'bg-emerald-600 text-white shadow-xs'
+                                : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            {pg}
+                          </button>
+                        );
+                      }
+                      if (pg === 2 && districtPage > 3) {
+                        return <span key={pg} className="px-1 text-slate-400">...</span>;
+                      }
+                      if (pg === total - 1 && districtPage < total - 2) {
+                        return <span key={pg} className="px-1 text-slate-400">...</span>;
+                      }
+                      return null;
+                    })}
+                  </div>
+
+                  <button
+                    onClick={() => {
+                      setDistrictPage(p => Math.min(Math.ceil(districtListings.length / itemsPerPage), p + 1));
+                      document.getElementById('district-listings-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                    disabled={districtPage >= Math.ceil(districtListings.length / itemsPerPage)}
+                    className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-slate-700 flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
+                  >
+                    <span>Next Page</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <div className="p-8 text-center bg-white rounded-xl border border-slate-200 text-xs text-slate-500">
@@ -509,54 +608,54 @@ export const HomeView: React.FC = () => {
 
       {/* 6. How it works / Platform Transparency Banner */}
       <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="bg-slate-900 text-white rounded-3xl p-8 md:p-12 shadow-xl grid grid-cols-1 md:grid-cols-12 gap-8 items-center">
-          <div className="md:col-span-7 space-y-4">
-            <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider">
+        <div className="bg-slate-900 text-white rounded-2xl p-4 sm:p-5 shadow-lg grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+          <div className="md:col-span-7 space-y-2">
+            <span className="text-[9px] font-bold text-emerald-400 uppercase tracking-wider">
               Direct Marketplace Advantage
             </span>
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-white leading-tight">
+            <h2 className="text-sm sm:text-base font-extrabold text-white leading-tight">
               Sellers Advertise. Buyers Discover. Transact Directly.
             </h2>
-            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+            <p className="text-[11px] text-slate-300 leading-relaxed">
               FindIt Market gives you the reach of a national advertising platform with none of the middleman friction. Buyers call and message sellers directly on WhatsApp to inspect items in person.
             </p>
-            <div className="pt-2 flex flex-wrap gap-4">
+            <div className="pt-1 flex flex-wrap gap-2">
               <button
                 onClick={() => setIsPostingAd(true)}
-                className="px-6 py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-md flex items-center gap-2 cursor-pointer"
+                className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
               >
-                <PlusCircle className="w-4 h-4" />
+                <PlusCircle className="w-3.5 h-3.5" />
                 <span>Post an Advertisement</span>
               </button>
               <button
                 onClick={() => setIsHowItWorksOpen(true)}
-                className="px-6 py-3 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-semibold transition-all border border-slate-700 cursor-pointer"
+                className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg text-[11px] font-semibold transition-all border border-slate-700 cursor-pointer"
               >
                 How It Works
               </button>
             </div>
           </div>
 
-          <div className="md:col-span-5 grid grid-cols-2 gap-3">
-            <div className="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-1">
-              <span className="text-2xl font-black text-emerald-400 tabular-nums">0%</span>
-              <p className="text-xs font-bold text-white">Sales Commission</p>
-              <p className="text-[11px] text-slate-400">Keep 100% of whatever price you agree upon</p>
+          <div className="md:col-span-5 grid grid-cols-2 gap-2">
+            <div className="p-2.5 rounded-xl bg-white/5 border border-white/10 space-y-0.5">
+              <span className="text-sm font-black text-emerald-400 tabular-nums">0%</span>
+              <p className="text-[10px] font-bold text-white leading-tight">Sales Commission</p>
+              <p className="text-[9px] text-slate-400 leading-tight">Keep 100% of price agreed</p>
             </div>
-            <div className="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-1">
-              <span className="text-2xl font-black text-amber-400 tabular-nums">1-Tap</span>
-              <p className="text-xs font-bold text-white">Direct WhatsApp</p>
-              <p className="text-[11px] text-slate-400">Buyers click to start chat instantly</p>
+            <div className="p-2.5 rounded-xl bg-white/5 border border-white/10 space-y-0.5">
+              <span className="text-sm font-black text-amber-400 tabular-nums">1-Tap</span>
+              <p className="text-[10px] font-bold text-white leading-tight">Direct WhatsApp</p>
+              <p className="text-[9px] text-slate-400 leading-tight">Instant direct buyer chats</p>
             </div>
-            <div className="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-1">
-              <span className="text-2xl font-black text-blue-400 tabular-nums">MoMo</span>
-              <p className="text-xs font-bold text-white">Instant Listing Fee</p>
-              <p className="text-[11px] text-slate-400">MTN & Airtel Money quick publishing</p>
+            <div className="p-2.5 rounded-xl bg-white/5 border border-white/10 space-y-0.5">
+              <span className="text-sm font-black text-blue-400 tabular-nums">MoMo</span>
+              <p className="text-[10px] font-bold text-white leading-tight">Listing Fee</p>
+              <p className="text-[9px] text-slate-400 leading-tight">MTN &amp; Airtel publishing</p>
             </div>
-            <div className="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-1">
-              <span className="text-2xl font-black text-rose-400 tabular-nums">Verified</span>
-              <p className="text-xs font-bold text-white">Spam Free</p>
-              <p className="text-[11px] text-slate-400">Paid model stops bulk bots and scammers</p>
+            <div className="p-2.5 rounded-xl bg-white/5 border border-white/10 space-y-0.5">
+              <span className="text-sm font-black text-rose-400 tabular-nums">Verified</span>
+              <p className="text-[10px] font-bold text-white leading-tight">Spam Free</p>
+              <p className="text-[9px] text-slate-400 leading-tight">Paid model stops bulk bots</p>
             </div>
           </div>
         </div>

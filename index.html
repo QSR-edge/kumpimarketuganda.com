@@ -31,45 +31,57 @@
 
         // Register Service Worker with silent Over-The-Air auto-updates
         if ('serviceWorker' in navigator) {
-          window.addEventListener('load', function() {
-            navigator.serviceWorker.register('/sw.js', { scope: '/' }).then(function(reg) {
-              try { reg.update(); } catch (_) {}
-              if (reg.waiting) {
-                reg.waiting.postMessage({ type: 'SKIP_WAITING' });
-              }
-              reg.addEventListener('updatefound', function() {
-                var installing = reg.installing;
-                if (installing) {
-                  installing.addEventListener('statechange', function() {
-                    if (installing.state === 'installed' && navigator.serviceWorker.controller) {
-                      installing.postMessage({ type: 'SKIP_WAITING' });
-                    }
-                  });
+          var isDevIframe = (window.location.hostname.includes('.run.app') || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && window.self !== window.top;
+          if (isDevIframe) {
+            // Unregister any stale worker inside the dev environment preview iframe to prevent proxy collisions
+            try {
+              navigator.serviceWorker.getRegistrations().then(function(registrations) {
+                for (var i = 0; i < registrations.length; i++) {
+                  registrations[i].unregister();
                 }
-              });
-
-              // Silent check every time the user brings the installed app to foreground
-              document.addEventListener('visibilitychange', function() {
-                if (document.visibilityState === 'visible') {
-                  try { reg.update(); } catch (_) {}
-                }
-              });
-
-              // Periodic silent background update check every 15 minutes
-              setInterval(function() {
+              }).catch(function() {});
+            } catch (_) {}
+          } else {
+            window.addEventListener('load', function() {
+              navigator.serviceWorker.register('/sw.js', { scope: '/' }).then(function(reg) {
                 try { reg.update(); } catch (_) {}
-              }, 15 * 60 * 1000);
-            }).catch(function() {});
-          });
+                if (reg.waiting) {
+                  reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+                }
+                reg.addEventListener('updatefound', function() {
+                  var installing = reg.installing;
+                  if (installing) {
+                    installing.addEventListener('statechange', function() {
+                      if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+                        installing.postMessage({ type: 'SKIP_WAITING' });
+                      }
+                    });
+                  }
+                });
 
-          // Reload smoothly when new version takes control so updates apply seamlessly
-          var refreshing = false;
-          navigator.serviceWorker.addEventListener('controllerchange', function() {
-            if (!refreshing) {
-              refreshing = true;
-              window.location.reload();
-            }
-          });
+                // Silent check every time the user brings the installed app to foreground
+                document.addEventListener('visibilitychange', function() {
+                  if (document.visibilityState === 'visible') {
+                    try { reg.update(); } catch (_) {}
+                  }
+                });
+
+                // Periodic silent background update check every 15 minutes
+                setInterval(function() {
+                  try { reg.update(); } catch (_) {}
+                }, 15 * 60 * 1000);
+              }).catch(function() {});
+            });
+
+            // Reload smoothly when new version takes control so updates apply seamlessly
+            var refreshing = false;
+            navigator.serviceWorker.addEventListener('controllerchange', function() {
+              if (!refreshing) {
+                refreshing = true;
+                window.location.reload();
+              }
+            });
+          }
         }
       })();
     </script>

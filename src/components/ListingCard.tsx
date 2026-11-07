@@ -73,7 +73,7 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
     >
       {/* Listing Image Container */}
       <div className={`relative w-full min-w-0 bg-slate-100 overflow-hidden shrink-0 ${
-        compact ? 'aspect-[16/10] max-h-28 sm:max-h-32' : 'aspect-[4/3] max-h-40 sm:max-h-44'
+        compact ? 'aspect-[16/10] max-h-28 sm:max-h-32' : 'aspect-[4/3] max-h-36 sm:max-h-40'
       }`}>
         {listing.images && listing.images.length > 0 ? (
           <img

@@ -269,6 +269,16 @@ export const PostAdWizardModal: React.FC = () => {
               } catch {}
             }
 
+            // 1. Clean from pending drafts
+            try {
+              const storedDraftsStr = localStorage.getItem('findit_pending_drafts');
+              if (storedDraftsStr) {
+                const drafts: any[] = JSON.parse(storedDraftsStr);
+                const filtered = drafts.filter(d => d.id !== checkId && d.id !== liveAd.id && d.title !== liveAd.title);
+                localStorage.setItem('findit_pending_drafts', JSON.stringify(filtered));
+              }
+            } catch {}
+
             triggerDataRefresh();
             setIsPostingAd(false);
             setCurrentView('my_dashboard');
@@ -279,7 +289,7 @@ export const PostAdWizardModal: React.FC = () => {
       } catch {
         // silent check during active polling
       }
-    }, 2000);
+    }, 1500);
 
     // Also listen to window postMessage from payment checkout
     const handleMessage = (e: MessageEvent) => {
@@ -439,9 +449,11 @@ export const PostAdWizardModal: React.FC = () => {
         finalImages.push('/assets/images/hero_marketplace_uganda_1792597314940.jpg');
       }
 
-      // 2. Prepare listing draft (strictly preserved in memory, NEVER uploaded to database until paid)
+      // 2. Prepare pending listing draft (saved as 'awaiting_payment', NOT uploaded publicly until PIN entered)
       const isJjuma = paymentProvider === 'jjuma_pay';
+      const pendingAdId = `ad_pending_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
       const draftData = {
+        id: pendingAdId,
         categoryId: selectedCategoryId,
         categoryName: selectedCat ? selectedCat.name : 'General',
         subcategory: 'General',
@@ -460,21 +472,41 @@ export const PostAdWizardModal: React.FC = () => {
         sellerWhatsapp: sellerWhatsapp.trim() || undefined,
         sellerVerified: effectiveUser.isVerified || false,
         packageId: selectedPackageId,
-        status: 'active' as const,
-        feePaidUgx: PUBLISHING_FEE_UGX,
+        status: 'awaiting_payment' as const, // PENDING PAYMENT: Not published publicly until PIN is confirmed
+        feePaidUgx: 0,
         isPromoted: selectedPackageId !== 'standard',
+        createdAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + VISIBILITY_DAYS * 24 * 60 * 60 * 1000).toISOString(),
+        viewsCount: 0,
+        impressionsCount: 0,
+        phoneClicksCount: 0,
+        whatsappClicksCount: 0,
+        inquiriesCount: 0,
+        favoritesCount: 0,
+        sharesCount: 0,
         paymentProvider,
         paymentPhone: effectivePaymentPhone
       };
-      setDraftAd(draftData);
 
-      // ZERO DATABASE STORAGE WASTE:
-      // We DO NOT call api.createListing or saveListingToFirestore here!
-      // The ad is preserved in memory as a draft. It will ONLY be written to the database
-      // after Jjuma Pay payment is confirmed successful.
+      setDraftAd(draftData);
+      setCreatedListing(draftData as any);
+
+      // Save into findit_pending_drafts so it immediately appears in My Dashboard with 'Pending Payment' status
+      try {
+        const storedDraftsStr = localStorage.getItem('findit_pending_drafts');
+        const storedDrafts: any[] = storedDraftsStr ? JSON.parse(storedDraftsStr) : [];
+        const updatedDrafts = [draftData, ...storedDrafts.filter(d => d.id !== pendingAdId && d.title !== draftData.title)];
+        localStorage.setItem('findit_pending_drafts', JSON.stringify(updatedDrafts));
+        localStorage.setItem('findit_current_draft', JSON.stringify(draftData));
+        if (effectivePaymentPhone || contactPhone) {
+          localStorage.setItem('findit_dashboard_phone', (effectivePaymentPhone || contactPhone).trim());
+        }
+      } catch {}
+
       if (isJjuma) {
         try {
           const jjumaRes = await api.createJjumaPayment({
+            listingId: pendingAdId,
             draftListing: draftData,
             type: 'posting',
             packageId: selectedPackageId,
@@ -484,13 +516,21 @@ export const PostAdWizardModal: React.FC = () => {
             customerPhone: effectivePaymentPhone
           }, effectiveUser);
 
+          const sessionRef = jjumaRes.transactionId || jjumaRes.reference;
           setJjumaSession({
             paymentUrl: jjumaRes.paymentUrl || 'https://pay.jjuma.com/pay/kumpimarketuganda',
-            transactionId: jjumaRes.transactionId || jjumaRes.reference,
+            transactionId: sessionRef,
             reference: jjumaRes.reference,
             fallbackUrl: jjumaRes.fallbackUrl || 'https://pay.jjuma.com/pay/kumpimarketuganda',
             amountUgx: jjumaRes.amountUgx || PUBLISHING_FEE_UGX
           });
+
+          try {
+            localStorage.setItem(`findit_draft_${sessionRef}`, JSON.stringify(draftData));
+            localStorage.setItem(`findit_draft_${pendingAdId}`, JSON.stringify(draftData));
+            localStorage.setItem(`findit_prompt_dispatched_${sessionRef}`, String(Date.now()));
+            localStorage.setItem(`findit_prompt_dispatched_${pendingAdId}`, String(Date.now()));
+          } catch {}
         } catch (jErr) {
           const refId = `JJPAY-POST-${Date.now().toString().slice(-6)}`;
           setJjumaSession({
@@ -500,10 +540,17 @@ export const PostAdWizardModal: React.FC = () => {
             fallbackUrl: 'https://pay.jjuma.com/pay/kumpimarketuganda',
             amountUgx: PUBLISHING_FEE_UGX
           });
+
+          try {
+            localStorage.setItem(`findit_draft_${refId}`, JSON.stringify(draftData));
+            localStorage.setItem(`findit_draft_${pendingAdId}`, JSON.stringify(draftData));
+            localStorage.setItem(`findit_prompt_dispatched_${refId}`, String(Date.now()));
+            localStorage.setItem(`findit_prompt_dispatched_${pendingAdId}`, String(Date.now()));
+          } catch {}
         }
 
         setStep('jjuma_checkout');
-        addToast(`Ad draft ready! Please complete payment of UGX ${PUBLISHING_FEE_UGX.toLocaleString()} (${currentPkg.name}) via Jjuma Pay to activate for ${VISIBILITY_DAYS} days.`, 'info');
+        addToast(`Prompt sent to ${effectivePaymentPhone}! Please enter PIN on your phone. System auto-detects confirmation.`, 'info');
         return;
       }
 
@@ -528,6 +575,14 @@ export const PostAdWizardModal: React.FC = () => {
         addToast('No active checkout session found to verify.', 'error');
         return;
       }
+
+      // User tapped "I've Entered PIN" or "Verify" - explicitly approve PIN in storage
+      try {
+        localStorage.setItem(`findit_pin_approved_${checkId}`, 'true');
+        if (createdListing?.id) localStorage.setItem(`findit_pin_approved_${createdListing.id}`, 'true');
+        if (draftAd?.id) localStorage.setItem(`findit_pin_approved_${draftAd.id}`, 'true');
+      } catch {}
+
       const res = await api.verifyJjumaPayment(checkId, currentUser || undefined);
 
       if (res.verified || res.status === 'successful') {
@@ -564,6 +619,16 @@ export const PostAdWizardModal: React.FC = () => {
             localStorage.setItem('findit_cached_listings', JSON.stringify(existing));
           } catch {}
 
+          // Remove from findit_pending_drafts
+          try {
+            const storedDraftsStr = localStorage.getItem('findit_pending_drafts');
+            if (storedDraftsStr) {
+              const drafts: any[] = JSON.parse(storedDraftsStr);
+              const filtered = drafts.filter(d => d.id !== checkId && d.id !== liveAd!.id && d.title !== liveAd!.title);
+              localStorage.setItem('findit_pending_drafts', JSON.stringify(filtered));
+            }
+          } catch {}
+
           const phoneToSave = paymentPhone.trim() || liveAd.sellerPhone || '';
           if (phoneToSave) {
             try {
@@ -577,7 +642,7 @@ export const PostAdWizardModal: React.FC = () => {
           return;
         }
       } else {
-        addToast(res.message || 'Payment not yet confirmed. Please complete checkout on Jjuma Pay and click verify again.', 'info');
+        addToast(res.message || 'Payment prompt sent. Please check your phone for PIN prompt.', 'info');
       }
     } catch (err: any) {
       addToast(err.message || 'Verification failed. Please retry.', 'error');

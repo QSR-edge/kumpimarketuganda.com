@@ -93,6 +93,8 @@ export interface Advertisement {
   expiresAt: string;
   rejectionReason?: string;
   isPromoted?: boolean;
+  paymentPhone?: string;
+  paymentProvider?: string;
 }
 
 export interface PaymentTransaction {

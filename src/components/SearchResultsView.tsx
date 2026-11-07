@@ -1,11 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Advertisement } from '../types';
-import { api } from '../lib/api';
+import { api, isMockListingId } from '../lib/api';
 import { ListingCard } from './ListingCard';
 import { UGANDA_DISTRICTS, UGANDA_REGIONS } from './HeroSearch';
 import { sortListingsByRecommendation } from '../lib/recommendations';
-import { INITIAL_LISTINGS } from '../data/initialData';
 import {
   Search,
   Filter,
@@ -16,7 +15,9 @@ import {
   Sparkles,
   MapPin,
   Navigation,
-  Compass
+  Compass,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 
 export const SearchResultsView: React.FC = () => {
@@ -41,20 +42,37 @@ export const SearchResultsView: React.FC = () => {
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const normalized = parsed.map((item: Advertisement) => ({
-            ...item,
-            images: Array.isArray(item.images)
-              ? item.images.map(img => (typeof img === 'string' ? img.replace('/src/assets/', '/assets/') : '/assets/images/hero_marketplace_uganda_1792597314940.jpg'))
-              : ['/assets/images/hero_marketplace_uganda_1792597314940.jpg']
-          }));
+          const normalized = parsed
+            .filter((item: Advertisement) => item && !isMockListingId(item.id))
+            .map((item: Advertisement) => ({
+              ...item,
+              images: Array.isArray(item.images)
+                ? item.images.map(img => (typeof img === 'string' ? img.replace('/src/assets/', '/assets/') : '/assets/images/hero_marketplace_uganda_1792597314940.jpg'))
+                : ['/assets/images/hero_marketplace_uganda_1792597314940.jpg']
+            }));
           return sortListingsByRecommendation(normalized, userLocation, searchState.sort);
         }
       }
     } catch {}
-    return sortListingsByRecommendation(INITIAL_LISTINGS, userLocation, searchState.sort);
+    return [];
   });
   const [isLoading, setIsLoading] = useState(false);
   const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [windowWidth, setWindowWidth] = useState<number>(() => (typeof window !== 'undefined' ? window.innerWidth : 1200));
+
+  useEffect(() => {
+    const handleResize = () => setWindowWidth(window.innerWidth);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  // 4 rows downward: 6 on big screen (24), 4 on medium screen (16), 2 on phone screen (8)
+  const itemsPerPage = windowWidth >= 1200 ? 24 : windowWidth >= 768 ? 16 : 8;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchState.query, searchState.category, searchState.district, searchState.minPrice, searchState.maxPrice, searchState.sort]);
 
   const fetchResults = async () => {
     if (listings.length === 0) {
@@ -344,10 +362,80 @@ export const SearchResultsView: React.FC = () => {
           </div>
         </div>
       ) : (
-        <div className="listing-grid">
-          {listings.map((ad) => (
-            <ListingCard key={ad.id} listing={ad} />
-          ))}
+        <div className="space-y-5">
+          <div className="listing-grid">
+            {listings
+              .slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage)
+              .map((ad) => (
+                <ListingCard key={ad.id} listing={ad} />
+              ))}
+          </div>
+
+          {/* Pagination: 4 rows downward then Next Page */}
+          {Math.ceil(listings.length / itemsPerPage) > 1 && (
+            <div className="pt-4 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+              <span className="text-slate-500 font-medium">
+                Showing <strong className="text-slate-800">{(currentPage - 1) * itemsPerPage + 1}</strong>–<strong className="text-slate-800">{Math.min(currentPage * itemsPerPage, listings.length)}</strong> of <strong className="text-slate-800">{listings.length}</strong> listings
+              </span>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() => {
+                    setCurrentPage(p => Math.max(1, p - 1));
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  disabled={currentPage <= 1}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-slate-700 flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span>Previous</span>
+                </button>
+
+                <div className="flex items-center gap-1">
+                  {Array.from({ length: Math.ceil(listings.length / itemsPerPage) }, (_, i) => i + 1).map((pg) => {
+                    const total = Math.ceil(listings.length / itemsPerPage);
+                    if (pg === 1 || pg === total || Math.abs(pg - currentPage) <= 1) {
+                      return (
+                        <button
+                          key={pg}
+                          onClick={() => {
+                            setCurrentPage(pg);
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
+                          className={`w-8 h-8 rounded-lg font-bold text-xs transition-all cursor-pointer flex items-center justify-center ${
+                            pg === currentPage
+                              ? 'bg-emerald-600 text-white shadow-xs'
+                              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          {pg}
+                        </button>
+                      );
+                    }
+                    if (pg === 2 && currentPage > 3) {
+                      return <span key={pg} className="px-1 text-slate-400">...</span>;
+                    }
+                    if (pg === total - 1 && currentPage < total - 2) {
+                      return <span key={pg} className="px-1 text-slate-400">...</span>;
+                    }
+                    return null;
+                  })}
+                </div>
+
+                <button
+                  onClick={() => {
+                    setCurrentPage(p => Math.min(Math.ceil(listings.length / itemsPerPage), p + 1));
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  disabled={currentPage >= Math.ceil(listings.length / itemsPerPage)}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-slate-700 flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
+                >
+                  <span>Next Page</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

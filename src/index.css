@@ -19,42 +19,39 @@
   font-family: 'JetBrains Mono', monospace;
 }
 
-/* Advertisement listing grid: Mobile 2 columns, Tablet 3 columns, Desktop 4 columns, Ultrawide 5 columns */
+/* Advertisement listing grid:
+   Small screen (phone screen): 2 across
+   Medium screen (tablet/laptop): 4 across
+   Big screen (desktop/large screen): 6 across
+*/
 .listing-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px;
   width: 100%;
   min-width: 0;
 }
 
-/* Tablet: 2-3 columns with neat spacing */
 @media (min-width: 640px) {
   .listing-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+
+/* Medium screen: 4 across */
+@media (min-width: 768px) {
+  .listing-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 12px;
   }
 }
 
-@media (min-width: 768px) {
+/* Big screen: 6 across */
+@media (min-width: 1200px) {
   .listing-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 14px;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 12px;
   }
 }
 
-/* Desktop: 4 columns so titles, prices, badges and buttons never overlap */
-@media (min-width: 1024px) {
-  .listing-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 16px;
-  }
-}
-
-/* Wide Desktop: 5 columns */
-@media (min-width: 1440px) {
-  .listing-grid {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 18px;
-  }
-}

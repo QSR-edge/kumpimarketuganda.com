@@ -64,8 +64,8 @@ export const Header: React.FC = () => {
 
   return (
     <header className="sticky top-0 z-40 bg-white border-b border-slate-200">
-      <div className="max-w-7xl mx-auto px-3 sm:px-5 lg:px-8">
-        <div className="flex items-center justify-between gap-x-2 sm:gap-x-4 py-2 sm:py-2.5">
+      <div className="max-w-7xl mx-auto px-2.5 sm:px-4 lg:px-8">
+        <div className="h-14 sm:h-16 flex items-center justify-between gap-x-2 sm:gap-x-4">
           {/* Zone 1: Brand Wordmark & Official Logo */}
           <div className="flex items-center gap-2 shrink-0 min-w-0">
             <button
@@ -78,11 +78,11 @@ export const Header: React.FC = () => {
                 className="w-8 h-8 sm:w-10 sm:h-10 object-contain shrink-0 rounded-lg drop-shadow-2xs"
                 style={{ imageRendering: '-webkit-optimize-contrast' }}
               />
-              <div className="flex flex-col min-w-0">
-                <span className="text-xs xs:text-sm sm:text-base font-black tracking-tight text-emerald-900 group-hover:text-emerald-700 transition-colors whitespace-nowrap truncate max-w-[125px] xs:max-w-none">
-                  Kumpi Market Uganda
+              <div className="flex flex-col min-w-0 justify-center">
+                <span className="text-xs xs:text-sm sm:text-base font-black tracking-tight text-emerald-950 group-hover:text-emerald-700 transition-colors whitespace-nowrap">
+                  Kumpi Market<span className="hidden xs:inline text-emerald-900"> Uganda</span>
                 </span>
-                <span className="text-[9px] sm:text-[10px] text-emerald-700 font-semibold tracking-normal -mt-0.5 truncate hidden xs:inline">
+                <span className="text-[9px] sm:text-[10px] text-emerald-700 font-semibold tracking-normal -mt-0.5 truncate hidden sm:inline">
                   Buy &amp; Sell. Connect. Grow.
                 </span>
               </div>
@@ -134,10 +134,10 @@ export const Header: React.FC = () => {
 
           {/* Zone 3: Primary Action & Role Switcher */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* Direct My Dashboard Button (visible on sm+ screens, mobile has it in bottom nav) */}
+            {/* Direct My Dashboard Button (visible on md+ screens, mobile has it in bottom nav) */}
             <button
               onClick={() => handleNav('my_dashboard')}
-              className={`hidden sm:flex items-center gap-1 px-2 sm:px-2.5 py-1.5 text-xs font-bold rounded-lg border transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`hidden md:flex items-center gap-1.5 h-9 px-2.5 sm:px-3 text-xs font-bold rounded-lg border transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                 currentView === 'my_dashboard' || currentView === 'seller_dashboard'
                   ? 'bg-slate-900 text-white border-slate-900 shadow-2xs'
                   : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-200'
@@ -148,15 +148,15 @@ export const Header: React.FC = () => {
               <span>My Dashboard</span>
             </button>
 
-            {/* Quick Favorites icon (visible on sm+ screens) */}
+            {/* Quick Favorites icon (visible on md+ screens) */}
             <button
               onClick={() => handleNav('buyer_dashboard')}
               title="Saved Favorites"
-              className="hidden sm:flex relative p-1.5 text-slate-500 hover:text-rose-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer shrink-0"
+              className="hidden md:flex relative h-9 w-9 items-center justify-center text-slate-500 hover:text-rose-600 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer shrink-0"
             >
               <Bookmark className="w-4 h-4" />
               {favorites.length > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 w-3.5 h-3.5 text-[9px] font-bold bg-rose-500 text-white rounded-full flex items-center justify-center tabular-nums">
+                <span className="absolute top-1 right-1 w-3.5 h-3.5 text-[9px] font-bold bg-rose-500 text-white rounded-full flex items-center justify-center tabular-nums">
                   {favorites.length}
                 </span>
               )}
@@ -167,32 +167,42 @@ export const Header: React.FC = () => {
               <div className="relative shrink-0">
                 <button
                   onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-                  className="flex items-center gap-1 sm:gap-1.5 py-1 px-1.5 sm:py-1.5 sm:px-2.5 rounded-lg sm:rounded-xl border border-slate-200 hover:bg-slate-50 transition-colors text-[10px] sm:text-xs font-medium text-slate-700 shadow-2xs shrink-0"
+                  className="flex items-center gap-1.5 h-9 px-1.5 sm:px-2.5 rounded-full sm:rounded-xl border border-slate-200 bg-white hover:bg-slate-50 active:bg-slate-100 transition-colors text-xs font-medium text-slate-700 shadow-2xs shrink-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                  aria-expanded={isUserMenuOpen}
+                  aria-label="User profile menu"
                 >
-                  <div className="w-5 h-5 sm:w-6 sm:h-6 md:w-7 md:h-7 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-[10px] sm:text-xs uppercase overflow-hidden border border-emerald-200 shrink-0">
+                  <div className="w-7 h-7 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-xs uppercase overflow-hidden border border-emerald-200 shrink-0">
                     {currentUser.avatarUrl ? (
                       <img src={currentUser.avatarUrl} alt={currentUser.name} className="w-full h-full object-cover" />
                     ) : (
                       currentUser.name.charAt(0)
                     )}
                   </div>
-                  <div className="hidden md:flex flex-col text-left">
+                  <div className="hidden md:flex flex-col text-left leading-tight">
                     <span className="font-bold text-slate-900 truncate max-w-[90px] lg:max-w-[110px]">
                       {currentUser.name.split(' ')[0]}
                     </span>
-                    <span className="text-[9px] text-slate-500 capitalize leading-tight">
+                    <span className="text-[9px] text-slate-500 capitalize">
                       {isAdminUser ? 'Admin' : currentUser.role}
                     </span>
                   </div>
-                  <ChevronDown className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-400 shrink-0" />
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                 </button>
 
+                {/* Click outside dismiss backdrop */}
                 {isUserMenuOpen && (
-                  <div className="absolute right-0 mt-2 w-72 bg-white rounded-2xl shadow-xl border border-slate-200 py-2 z-50 animate-fade-in">
+                  <div
+                    className="fixed inset-0 z-40 bg-transparent"
+                    onClick={() => setIsUserMenuOpen(false)}
+                  />
+                )}
+
+                {isUserMenuOpen && (
+                  <div className="absolute right-0 top-full mt-2 w-72 max-w-[calc(100vw-24px)] bg-white rounded-2xl shadow-xl border border-slate-200 py-2 z-50 animate-fade-in">
                     {/* User profile banner */}
                     <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/70">
                       <div className="flex items-center gap-2.5">
-                        <div className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold text-sm shadow-xs overflow-hidden">
+                        <div className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold text-sm shadow-xs overflow-hidden shrink-0">
                           {currentUser.avatarUrl ? (
                             <img src={currentUser.avatarUrl} alt={currentUser.name} className="w-full h-full object-cover" />
                           ) : (
@@ -222,7 +232,7 @@ export const Header: React.FC = () => {
                           handleNav('my_dashboard');
                           setIsUserMenuOpen(false);
                         }}
-                        className={`w-full text-left px-4 py-2.5 text-xs font-bold flex items-center gap-2.5 transition-colors ${
+                        className={`w-full text-left px-4 py-2.5 text-xs font-bold flex items-center gap-2.5 transition-colors cursor-pointer ${
                           currentView === 'my_dashboard' || currentView === 'seller_dashboard'
                             ? 'bg-emerald-50 text-emerald-800'
                             : 'text-slate-800 hover:bg-slate-50'
@@ -240,9 +250,9 @@ export const Header: React.FC = () => {
                           handleNav('buyer_dashboard');
                           setIsUserMenuOpen(false);
                         }}
-                        className="w-full text-left px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 transition-colors"
+                        className="w-full text-left px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 transition-colors cursor-pointer"
                       >
-                        <User className="w-4 h-4 text-blue-600" />
+                        <User className="w-4 h-4 text-blue-600 shrink-0" />
                         <span>Saved Ads & Wanted Requests</span>
                       </button>
 
@@ -252,7 +262,7 @@ export const Header: React.FC = () => {
                             handleNav('admin_dashboard');
                             setIsUserMenuOpen(false);
                           }}
-                          className={`w-full text-left px-4 py-2 text-xs font-semibold flex items-center gap-2.5 transition-colors ${
+                          className={`w-full text-left px-4 py-2 text-xs font-semibold flex items-center gap-2.5 transition-colors cursor-pointer ${
                             currentView === 'admin_dashboard'
                               ? 'bg-indigo-50 text-indigo-700 font-bold'
                               : 'text-indigo-600 hover:bg-indigo-50'
@@ -287,7 +297,7 @@ export const Header: React.FC = () => {
                         }}
                         className="w-full text-left px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded-lg flex items-center gap-2 transition-colors cursor-pointer"
                       >
-                        <LogOut className="w-4 h-4 text-rose-500" />
+                        <LogOut className="w-4 h-4 text-rose-500 shrink-0" />
                         <span>Sign Out of FindIt Market</span>
                       </button>
                     </div>
@@ -295,56 +305,55 @@ export const Header: React.FC = () => {
                 )}
               </div>
             ) : (
-              /* Unauthenticated Guest Actions - ALWAYS visible on phone and desktop */
-              <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
+              /* Unauthenticated Guest Actions */
+              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                 <button
                   onClick={openLoginModal}
-                  className="flex items-center gap-0.5 sm:gap-1 px-1.5 xs:px-2 sm:px-2.5 py-1 sm:py-1.5 text-[10px] xs:text-[11px] sm:text-xs font-semibold text-slate-700 hover:text-emerald-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="h-9 flex items-center gap-1 px-2 xs:px-2.5 sm:px-3 text-xs font-semibold text-slate-700 hover:text-emerald-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <LogIn className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                  <LogIn className="w-3.5 h-3.5 shrink-0" />
                   <span>Log In</span>
                 </button>
 
                 <button
                   onClick={openRegisterModal}
-                  className="hidden xs:flex items-center gap-0.5 sm:gap-1 px-1.5 sm:px-2 py-1 sm:py-1.5 text-[10px] sm:text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="hidden sm:flex h-9 items-center gap-1 px-2.5 sm:px-3 text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
-                  <UserPlus className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-700 shrink-0" />
+                  <UserPlus className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                   <span>Register</span>
                 </button>
               </div>
             )}
 
-            {/* Direct 1-Tap Install App Button (if not already installed) */}
+            {/* Direct 1-Tap Install App Button (hidden on phone screens to prevent crowding; available in mobile drawer & user menu) */}
             {!isInstalled && (
               <button
                 onClick={handleInstallApp}
-                className="flex items-center gap-1 px-2 py-1 text-[11px] sm:text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg shadow-2xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="hidden md:flex h-9 items-center gap-1 px-2.5 text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg shadow-2xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 title="Install Kumpi Market App to your device"
               >
-                <Download className="w-3.5 h-3.5 text-emerald-700" />
+                <Download className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                 <span>Install</span>
               </button>
             )}
 
-            {/* Primary CTA: Post an Ad */}
+            {/* Primary CTA: Post an Ad (visible on sm+; phone screen uses the fixed bottom navigation '+ POST' floating button) */}
             <button
               onClick={() => setIsPostingAd(true)}
-              className="flex items-center gap-1 px-2.5 py-1 sm:py-1.5 text-[11px] sm:text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] rounded-lg shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              className="hidden sm:flex h-9 items-center gap-1.5 px-3 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] rounded-lg shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer"
               style={{ backgroundColor: '#059669', color: '#ffffff' }}
             >
               <PlusCircle className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />
-              <span className="hidden xs:inline">Post an Ad</span>
-              <span className="xs:hidden">+ Ad</span>
+              <span>Post an Ad</span>
             </button>
 
             {/* Responsive Menu Toggle */}
             <button
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              className="lg:hidden p-1 sm:p-1.5 text-slate-600 hover:text-slate-900 focus:outline-none rounded-lg hover:bg-slate-100 shrink-0"
+              className="lg:hidden h-9 w-9 flex items-center justify-center text-slate-600 hover:text-slate-900 focus:outline-none rounded-lg hover:bg-slate-100 shrink-0 cursor-pointer"
               aria-label="Toggle menu"
             >
-              {isMobileMenuOpen ? <X className="w-4 h-4 sm:w-5 sm:h-5" /> : <Menu className="w-4 h-4 sm:w-5 sm:h-5" />}
+              {isMobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
             </button>
           </div>
         </div>
