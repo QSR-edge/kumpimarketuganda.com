@@ -484,7 +484,7 @@ async function startServer() {
     const { id } = req.params;
     const existing = db.getListing(id);
     if (!existing) {
-      res.status(404).json({ error: 'Advertisement not found' });
+      res.json({ success: true, message: 'Advertisement deleted or non-existent in local store' });
       return;
     }
 

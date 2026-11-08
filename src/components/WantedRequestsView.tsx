@@ -170,19 +170,19 @@ export const WantedRequestsView: React.FC = () => {
           </select>
         </div>
 
-        <span className="text-xs text-slate-500 font-medium tabular-nums">
+        <span className="text-xs text-slate-800 font-bold tabular-nums">
           {wantedList.length} active wanted leads
         </span>
       </div>
 
       {/* Requests Feed */}
       {isLoading ? (
-        <div className="py-20 text-center text-xs text-slate-400">Loading buyer requests...</div>
+        <div className="py-20 text-center text-xs text-slate-700 font-bold">Loading buyer requests...</div>
       ) : wantedList.length === 0 ? (
         <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center max-w-md mx-auto">
-          <Bell className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+          <Bell className="w-10 h-10 text-slate-400 mx-auto mb-3" />
           <h3 className="text-base font-bold text-slate-900">No active wanted requests found</h3>
-          <p className="text-xs text-slate-500 mt-1 mb-4">
+          <p className="text-xs text-slate-700 mt-1 mb-4 font-medium">
             Be the first to post what you need, and local sellers will reach out.
           </p>
           <button
@@ -200,29 +200,29 @@ export const WantedRequestsView: React.FC = () => {
               className="bg-white rounded-xl border border-slate-200 p-5 hover:border-slate-300 hover:shadow-sm transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4"
             >
               <div className="space-y-1.5 max-w-2xl">
-                <div className="flex items-center gap-2 text-xs text-slate-500 font-medium">
-                  <span className="text-emerald-700 font-semibold">{req.categoryName}</span>
+                <div className="flex items-center gap-2 text-xs text-slate-700 font-semibold">
+                  <span className="text-emerald-800 font-bold">{req.categoryName}</span>
                   <span aria-hidden="true">·</span>
                   <span className="flex items-center gap-0.5">
-                    <MapPin className="w-3 h-3 text-slate-400" />
+                    <MapPin className="w-3 h-3 text-slate-600" />
                     {req.district}
                   </span>
                   <span aria-hidden="true">·</span>
                   <span className="flex items-center gap-0.5">
-                    <Clock className="w-3 h-3 text-slate-400" />
+                    <Clock className="w-3 h-3 text-slate-600" />
                     {new Date(req.createdAt).toLocaleDateString()}
                   </span>
                 </div>
 
                 <h3 className="text-base font-bold text-slate-900">{req.title}</h3>
-                <p className="text-xs text-slate-600 leading-relaxed">{req.description}</p>
+                <p className="text-xs text-slate-800 leading-relaxed font-medium">{req.description}</p>
 
                 <div className="pt-1 flex items-center gap-3">
-                  <span className="text-xs text-slate-500">
-                    Buyer: <strong className="text-slate-800">{req.buyerName}</strong>
+                  <span className="text-xs text-slate-700 font-medium">
+                    Buyer: <strong className="text-slate-900 font-bold">{req.buyerName}</strong>
                   </span>
                   {req.budgetUgx && (
-                    <span className="text-xs font-extrabold text-slate-900 tabular-nums bg-slate-100 px-2 py-0.5 rounded">
+                    <span className="text-xs font-extrabold text-slate-900 tabular-nums bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
                       Budget: UGX {req.budgetUgx.toLocaleString()}
                     </span>
                   )}

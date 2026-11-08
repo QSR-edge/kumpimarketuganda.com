@@ -293,7 +293,7 @@ export const HomeView: React.FC = () => {
                     Featured
                   </span>
                 </h2>
-                <p className="text-[9.5px] text-slate-500">
+                <p className="text-[9.5px] text-slate-700 font-semibold">
                   Verified highlights across Uganda
                 </p>
               </div>
@@ -327,7 +327,7 @@ export const HomeView: React.FC = () => {
               <h2 className="text-xs sm:text-sm md:text-base font-bold text-slate-900 truncate">
                 Nearest to You in {userLocation}
               </h2>
-              <p className="text-[9.5px] text-slate-500 truncate">
+              <p className="text-[9.5px] text-slate-700 font-semibold truncate">
                 Direct physical inspection &amp; instant local pickup
               </p>
             </div>
@@ -363,9 +363,9 @@ export const HomeView: React.FC = () => {
             ))}
           </div>
         ) : (
-          <div className="p-5 text-center bg-white rounded-xl border border-slate-200 text-[11px] text-slate-500 space-y-1.5">
-            <p className="font-semibold text-slate-700">No active local ads yet in {userLocation}.</p>
-            <p>Be the first seller in {userLocation} to publish a listing, or switch your area above.</p>
+          <div className="p-5 text-center bg-white rounded-xl border border-slate-200 text-[11px] text-slate-700 space-y-1.5">
+            <p className="font-bold text-slate-900">No active local ads yet in {userLocation}.</p>
+            <p className="text-slate-700 font-medium">Be the first seller in {userLocation} to publish a listing, or switch your area above.</p>
             <button
               onClick={() => setIsPostingAd(true)}
               className="mt-1 inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-600 text-white rounded-lg font-bold text-[10px] shadow-xs hover:bg-emerald-700 cursor-pointer"
@@ -382,7 +382,7 @@ export const HomeView: React.FC = () => {
         <div className="flex items-center justify-between mb-2">
           <div>
             <h2 className="text-xs sm:text-sm font-bold text-slate-900">Explore by Category</h2>
-            <p className="text-[9.5px] text-slate-500">Find items &amp; verified sellers by sector</p>
+            <p className="text-[9.5px] text-slate-700 font-semibold">Find items &amp; verified sellers by sector</p>
           </div>
 
           <button
@@ -402,16 +402,16 @@ export const HomeView: React.FC = () => {
               <button
                 key={cat.id}
                 onClick={() => handleCategoryClick(cat.id)}
-                className="p-1.5 sm:p-2.5 rounded-lg bg-white border border-slate-200 hover:border-emerald-600 hover:shadow-2xs transition-all text-left flex flex-col justify-between group cursor-pointer"
+                className="p-1.5 sm:p-2.5 rounded-lg bg-white border border-slate-300 hover:border-emerald-600 hover:shadow-2xs transition-all text-left flex flex-col justify-between group cursor-pointer"
               >
-                <div className="w-6 h-6 rounded-md bg-slate-100 group-hover:bg-emerald-50 text-slate-700 group-hover:text-emerald-700 flex items-center justify-center transition-colors mb-1.5">
+                <div className="w-6 h-6 rounded-md bg-slate-100 group-hover:bg-emerald-50 text-slate-800 group-hover:text-emerald-700 flex items-center justify-center transition-colors mb-1.5">
                   <IconComponent className="w-3.5 h-3.5" />
                 </div>
                 <div>
                   <h3 className="font-bold text-[9.5px] sm:text-[10.5px] text-slate-900 group-hover:text-emerald-700 transition-colors line-clamp-1">
                     {cat.name || 'Category'}
                   </h3>
-                  <span className="text-[8px] text-slate-400 block mt-0.5">
+                  <span className="text-[8.5px] font-bold text-slate-700 block mt-0.5">
                     {cat.subcategories?.length || 0} items
                   </span>
                 </div>
@@ -426,7 +426,7 @@ export const HomeView: React.FC = () => {
         <div className="flex items-center justify-between mb-2">
           <div>
             <h2 className="text-xs sm:text-sm font-bold text-slate-900">Recent Ads Across Uganda</h2>
-            <p className="text-[9.5px] text-slate-500">Fresh listings published today across all districts</p>
+            <p className="text-[9.5px] text-slate-700 font-semibold">Fresh listings published today across all districts</p>
           </div>
 
           <button
@@ -480,7 +480,7 @@ export const HomeView: React.FC = () => {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
           <div>
             <h2 className="text-xs sm:text-sm font-bold text-slate-900">Explore by Specific District</h2>
-            <p className="text-[9.5px] text-slate-500">Filter active listings by any of the 135+ Ugandan districts</p>
+            <p className="text-[9.5px] text-slate-700 font-semibold">Filter active listings by any of the 135+ Ugandan districts</p>
           </div>
 
           {/* District Filter Controls */}
@@ -490,10 +490,10 @@ export const HomeView: React.FC = () => {
                 <button
                   key={d}
                   onClick={() => handleDistrictChange(d)}
-                  className={`px-2 py-0.5 text-[9.5px] font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`px-2 py-0.5 text-[9.5px] font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     (selectedDistrictFilter || '').toLowerCase().includes(d.toLowerCase())
                       ? 'bg-slate-900 text-white shadow-xs'
-                      : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+                      : 'bg-white border border-slate-300 text-slate-900 hover:bg-slate-50'
                   }`}
                 >
                   {d}
@@ -505,7 +505,7 @@ export const HomeView: React.FC = () => {
               value={selectedDistrictFilter}
               onChange={(e) => handleDistrictChange(e.target.value)}
               aria-label="Select any Uganda district"
-              className="bg-white border border-slate-200 text-slate-800 text-[10px] font-medium rounded-md px-2 py-1 focus:outline-none focus:border-emerald-600 cursor-pointer shadow-2xs"
+              className="bg-white border border-slate-300 text-slate-900 text-[10px] font-bold rounded-md px-2 py-1 focus:outline-none focus:border-emerald-600 cursor-pointer shadow-2xs"
             >
               <option value="" disabled>More Districts...</option>
               {UGANDA_REGIONS.map((group) => (
@@ -534,8 +534,8 @@ export const HomeView: React.FC = () => {
             {/* Pagination Controls */}
             {Math.ceil(districtListings.length / itemsPerPage) > 1 && (
               <div className="pt-2 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-2 text-[10px]">
-                <span className="text-slate-500 font-medium">
-                  Showing <strong className="text-slate-800">{(districtPage - 1) * itemsPerPage + 1}</strong>–<strong className="text-slate-800">{Math.min(districtPage * itemsPerPage, districtListings.length)}</strong> of <strong className="text-slate-800">{districtListings.length}</strong> ads in {selectedDistrictFilter}
+                <span className="text-slate-800 font-bold">
+                  Showing <strong className="text-slate-950 font-black">{(districtPage - 1) * itemsPerPage + 1}</strong>–<strong className="text-slate-950 font-black">{Math.min(districtPage * itemsPerPage, districtListings.length)}</strong> of <strong className="text-slate-950 font-black">{districtListings.length}</strong> ads in {selectedDistrictFilter}
                 </span>
 
                 <div className="flex items-center gap-1">
@@ -545,7 +545,7 @@ export const HomeView: React.FC = () => {
                       document.getElementById('district-listings-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }}
                     disabled={districtPage <= 1}
-                    className="px-2 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-slate-700 flex items-center gap-0.5 transition-all cursor-pointer shadow-2xs"
+                    className="px-2 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-slate-900 flex items-center gap-0.5 transition-all cursor-pointer shadow-2xs"
                   >
                     <ChevronLeft className="w-3 h-3" />
                     <span>Prev</span>
@@ -562,10 +562,10 @@ export const HomeView: React.FC = () => {
                               setDistrictPage(pg);
                               document.getElementById('district-listings-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                             }}
-                            className={`w-6 h-6 rounded-md font-bold text-[10px] transition-all cursor-pointer flex items-center justify-center ${
+                            className={`w-6 h-6 rounded-md font-black text-[10px] transition-all cursor-pointer flex items-center justify-center ${
                               pg === districtPage
                                 ? 'bg-emerald-600 text-white shadow-2xs'
-                                : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+                                : 'bg-white border border-slate-300 text-slate-900 hover:bg-slate-50'
                             }`}
                           >
                             {pg}
@@ -573,10 +573,10 @@ export const HomeView: React.FC = () => {
                         );
                       }
                       if (pg === 2 && districtPage > 3) {
-                        return <span key={pg} className="px-0.5 text-slate-400">..</span>;
+                        return <span key={pg} className="px-0.5 text-slate-700 font-black">..</span>;
                       }
                       if (pg === total - 1 && districtPage < total - 2) {
-                        return <span key={pg} className="px-0.5 text-slate-400">..</span>;
+                        return <span key={pg} className="px-0.5 text-slate-700 font-black">..</span>;
                       }
                       return null;
                     })}
@@ -588,7 +588,7 @@ export const HomeView: React.FC = () => {
                       document.getElementById('district-listings-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }}
                     disabled={districtPage >= Math.ceil(districtListings.length / itemsPerPage)}
-                    className="px-2 py-1 rounded-md border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-semibold text-slate-700 flex items-center gap-0.5 transition-all cursor-pointer shadow-2xs"
+                    className="px-2 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-slate-900 flex items-center gap-0.5 transition-all cursor-pointer shadow-2xs"
                   >
                     <span>Next</span>
                     <ChevronRight className="w-3 h-3" />
@@ -598,7 +598,7 @@ export const HomeView: React.FC = () => {
             )}
           </div>
         ) : (
-          <div className="p-5 text-center bg-white rounded-xl border border-slate-200 text-[10.5px] text-slate-500">
+          <div className="p-5 text-center bg-white rounded-xl border border-slate-200 text-[10.5px] text-slate-700 font-semibold">
             No listings currently active in {selectedDistrictFilter}. Be the first to advertise there!
           </div>
         )}
@@ -614,7 +614,7 @@ export const HomeView: React.FC = () => {
             <h2 className="text-xs sm:text-sm font-extrabold text-white leading-tight">
               Sellers Advertise. Buyers Discover. Transact Directly.
             </h2>
-            <p className="text-[10px] text-slate-300 leading-relaxed">
+            <p className="text-[10px] text-slate-200 leading-relaxed font-medium">
               FindIt Market gives you the reach of a national advertising platform with none of the middleman friction. Buyers call and message sellers directly on WhatsApp to inspect items in person.
             </p>
             <div className="pt-0.5 flex flex-wrap gap-1.5">
@@ -638,22 +638,22 @@ export const HomeView: React.FC = () => {
             <div className="p-2 rounded-lg bg-white/5 border border-white/10 space-y-0.5">
               <span className="text-xs font-black text-emerald-400 tabular-nums">0%</span>
               <p className="text-[9.5px] font-bold text-white leading-tight">Commission</p>
-              <p className="text-[8px] text-slate-400 leading-tight">Keep 100% of price</p>
+              <p className="text-[8px] text-slate-200 font-semibold leading-tight">Keep 100% of price</p>
             </div>
             <div className="p-2 rounded-lg bg-white/5 border border-white/10 space-y-0.5">
               <span className="text-xs font-black text-amber-400 tabular-nums">1-Tap</span>
               <p className="text-[9.5px] font-bold text-white leading-tight">WhatsApp</p>
-              <p className="text-[8px] text-slate-400 leading-tight">Instant direct chats</p>
+              <p className="text-[8px] text-slate-200 font-semibold leading-tight">Instant direct chats</p>
             </div>
             <div className="p-2 rounded-lg bg-white/5 border border-white/10 space-y-0.5">
               <span className="text-xs font-black text-blue-400 tabular-nums">MoMo</span>
               <p className="text-[9.5px] font-bold text-white leading-tight">Listing Fee</p>
-              <p className="text-[8px] text-slate-400 leading-tight">MTN &amp; Airtel pay</p>
+              <p className="text-[8px] text-slate-200 font-semibold leading-tight">MTN &amp; Airtel pay</p>
             </div>
             <div className="p-2 rounded-lg bg-white/5 border border-white/10 space-y-0.5">
               <span className="text-xs font-black text-rose-400 tabular-nums">Verified</span>
               <p className="text-[9.5px] font-bold text-white leading-tight">Spam Free</p>
-              <p className="text-[8px] text-slate-400 leading-tight">Zero bulk spam bots</p>
+              <p className="text-[8px] text-slate-200 font-semibold leading-tight">Zero bulk spam bots</p>
             </div>
           </div>
         </div>

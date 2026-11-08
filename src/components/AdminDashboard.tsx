@@ -112,6 +112,20 @@ export const AdminDashboard: React.FC = () => {
     }
   };
 
+  const handleDeleteListing = async (listingId: string, title: string) => {
+    if (!window.confirm(`Permanently delete "${title}" from Firebase Firestore database? This action cannot be undone.`)) {
+      return;
+    }
+    try {
+      await api.deleteListing(listingId, currentUser);
+      addToast(`Listing "${title}" permanently deleted from Firebase!`, 'success');
+      loadAdminData();
+      triggerDataRefresh();
+    } catch (err: any) {
+      addToast(err?.message || 'Failed to delete listing from Firebase', 'error');
+    }
+  };
+
   const handleSaveSettings = async () => {
     if (!currentUser) return;
     setIsSaving(true);
@@ -452,6 +466,13 @@ export const AdminDashboard: React.FC = () => {
                           Reject
                         </button>
                       )}
+                      <button
+                        onClick={() => handleDeleteListing(ad.id, ad.title)}
+                        className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded font-bold text-[10px] cursor-pointer"
+                        title="Permanently delete from Firebase"
+                      >
+                        Delete
+                      </button>
                     </td>
                   </tr>
                 ))}

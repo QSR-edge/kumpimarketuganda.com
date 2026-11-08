@@ -234,37 +234,37 @@ export const AuthModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 sm:p-6 animate-fade-in">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-3 animate-fade-in">
       <div
-        className="relative bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200 transition-all max-h-[92vh] flex flex-col"
+        className="relative bg-white rounded-xl shadow-xl max-w-md w-full overflow-hidden border border-slate-200 transition-all max-h-[92vh] flex flex-col text-slate-800"
         onClick={e => e.stopPropagation()}
       >
         {/* Header / Tabs Banner */}
-        <div className="bg-slate-900 text-white p-5 sm:p-6 relative shrink-0">
+        <div className="bg-slate-900 text-white p-3 sm:p-3.5 relative shrink-0">
           <button
             onClick={closeAuthModal}
-            className="absolute top-4 right-4 p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-full transition-colors"
+            className="absolute top-2.5 right-2.5 p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded-md transition-colors"
             aria-label="Close modal"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
 
-          <div className="flex items-center gap-3 mb-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500 text-white font-black text-xl flex items-center justify-center shadow-md">
-              F
+          <div className="flex items-center gap-2 mb-2">
+            <div className="w-7 h-7 rounded-lg bg-emerald-500 text-white font-black text-sm flex items-center justify-center shadow-xs">
+              K
             </div>
             <div>
-              <h2 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
-                FindIt Market Uganda
+              <h2 className="text-sm sm:text-base font-bold tracking-tight text-white flex items-center gap-1.5">
+                Kumpi Market Uganda
               </h2>
-              <p className="text-xs text-slate-300">
-                Connect directly with sellers & buyers across Uganda
+              <p className="text-[10px] text-slate-300">
+                Connect directly with sellers &amp; buyers across Uganda
               </p>
             </div>
           </div>
 
           {/* Navigation Tabs */}
-          <div className="flex rounded-xl bg-slate-800/90 p-1 border border-slate-700/80">
+          <div className="flex rounded-lg bg-slate-800/90 p-0.5 border border-slate-700/80">
             <button
               type="button"
               onClick={() => {
@@ -272,13 +272,13 @@ export const AuthModal: React.FC = () => {
                 setAuthModalMode('login');
                 setIsForgotPassword(false);
               }}
-              className={`flex-1 py-2 text-sm font-semibold rounded-lg transition-all flex items-center justify-center gap-2 ${
+              className={`flex-1 py-1 text-xs font-semibold rounded-md transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                 activeTab === 'login'
-                  ? 'bg-emerald-600 text-white shadow-sm'
+                  ? 'bg-emerald-600 text-white shadow-xs'
                   : 'text-slate-300 hover:text-white hover:bg-slate-700/50'
               }`}
             >
-              <Lock className="w-4 h-4" />
+              <Lock className="w-3.5 h-3.5" />
               <span>Sign In</span>
             </button>
             <button
@@ -288,20 +288,20 @@ export const AuthModal: React.FC = () => {
                 setAuthModalMode('register');
                 setIsForgotPassword(false);
               }}
-              className={`flex-1 py-2 text-sm font-semibold rounded-lg transition-all flex items-center justify-center gap-2 ${
+              className={`flex-1 py-1 text-xs font-semibold rounded-md transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                 activeTab === 'register'
-                  ? 'bg-emerald-600 text-white shadow-sm'
+                  ? 'bg-emerald-600 text-white shadow-xs'
                   : 'text-slate-300 hover:text-white hover:bg-slate-700/50'
               }`}
             >
-              <User className="w-4 h-4" />
+              <User className="w-3.5 h-3.5" />
               <span>Create Account</span>
             </button>
           </div>
         </div>
 
         {/* Modal Body (Scrollable) */}
-        <div className="p-6 overflow-y-auto flex-1">
+        <div className="p-3 sm:p-4 overflow-y-auto flex-1">
           {/* ======================= TAB 1: LOGIN ======================= */}
           {activeTab === 'login' && !isForgotPassword && (
             <form onSubmit={handleLoginSubmit} className="space-y-4">

@@ -666,12 +666,20 @@ export const api = {
     return { id, ...data } as Advertisement;
   },
 
-  deleteListing: async (id: string, user: User): Promise<{ success: boolean }> => {
+  deleteListing: async (id: string, user?: User | null): Promise<{ success: boolean }> => {
     cachedListingsMem = null;
     try {
-      await fetchApi<{ success: boolean }>(`/listings/${id}`, { method: 'DELETE' }, user);
-    } catch {}
-    deleteListingFromFirestore(id).catch(() => {});
+      await fetchApi<{ success: boolean }>(`/listings/${id}`, { method: 'DELETE' }, user || undefined);
+    } catch (e) {
+      console.warn('Backend API deleteListing notice:', e);
+    }
+
+    try {
+      await deleteListingFromFirestore(id);
+    } catch (e) {
+      console.error('deleteListingFromFirestore error:', e);
+    }
+
     try {
       const stored = localStorage.getItem('findit_cached_listings');
       if (stored) {
@@ -679,6 +687,8 @@ export const api = {
         localStorage.setItem('findit_cached_listings', JSON.stringify(existing.filter(l => l.id !== id)));
       }
     } catch {}
+
+    cachedListingsMem = null;
     return { success: true };
   },
   performListingAction: async (id: string, action: string, reason?: string, user?: User): Promise<Advertisement> => {

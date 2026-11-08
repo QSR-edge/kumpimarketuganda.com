@@ -335,12 +335,15 @@ export async function getListingsFromFirestore(): Promise<Advertisement[]> {
 /**
  * Remove deleted advertisement from Firestore
  */
-export async function deleteListingFromFirestore(listingId: string): Promise<void> {
+export async function deleteListingFromFirestore(listingId: string): Promise<boolean> {
+  const path = `listings/${listingId}`;
   try {
     const docRef = doc(db, 'listings', listingId);
     await deleteDoc(docRef);
+    return true;
   } catch (err: any) {
-    // Silent failover
+    console.error(`Error deleting listing ${listingId} from Firestore:`, err);
+    return false;
   }
 }
 

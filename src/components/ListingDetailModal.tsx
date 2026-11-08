@@ -17,7 +17,8 @@ import {
   ShieldAlert,
   ArrowRight,
   Copy,
-  Check
+  Check,
+  Trash2
 } from 'lucide-react';
 import { ListingCard } from './ListingCard';
 
@@ -47,12 +48,34 @@ export const ListingDetailModal: React.FC = () => {
     isFavorite,
     currentUser,
     setReportListingTarget,
-    addToast
+    addToast,
+    triggerDataRefresh
   } = useApp();
 
   const [listing, setListing] = useState<Advertisement | null>(null);
   const [similar, setSimilar] = useState<Advertisement[]>([]);
   const [sellerListings, setSellerListings] = useState<Advertisement[]>([]);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  const isAdmin = currentUser?.role === 'admin' || currentUser?.email?.toLowerCase() === 'saviorquest3@gmail.com';
+  const canDelete = isAdmin || (currentUser && listing && currentUser.id === listing.sellerId);
+
+  const handleDeleteListing = async () => {
+    if (!listing || isDeleting) return;
+    const confirmDelete = window.confirm(`Permanently delete "${listing.title}" from Firebase Firestore? This action cannot be undone.`);
+    if (!confirmDelete) return;
+
+    setIsDeleting(true);
+    try {
+      await api.deleteListing(listing.id, currentUser);
+      addToast(`Listing "${listing.title}" permanently deleted from Firebase!`, 'success');
+      setSelectedListingId(null);
+      triggerDataRefresh();
+    } catch (err: any) {
+      addToast(err?.message || 'Failed to delete listing', 'error');
+      setIsDeleting(false);
+    }
+  };
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [inquiryText, setInquiryText] = useState('');
   const [isSendingMessage, setIsSendingMessage] = useState(false);
@@ -195,73 +218,85 @@ export const ListingDetailModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-start justify-center p-3 sm:p-4 md:p-6 animate-in fade-in duration-200">
-      <div className="relative bg-white w-full max-w-4xl rounded-2xl shadow-2xl border border-slate-200 my-8 overflow-hidden">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-start justify-center p-1.5 sm:p-3 animate-in fade-in duration-200">
+      <div className="relative bg-white w-full max-w-xl rounded-xl shadow-xl border border-slate-200 my-1.5 sm:my-3 overflow-hidden text-slate-800">
         {/* Top Sticky Bar inside modal */}
-        <div className="sticky top-0 z-10 bg-white/95 backdrop-blur-sm border-b border-slate-200 px-4 py-2.5 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-xs text-slate-500 font-medium truncate min-w-0">
+        <div className="sticky top-0 z-10 bg-white/95 backdrop-blur-xs border-b border-slate-200 px-2.5 py-1 flex items-center justify-between gap-1.5">
+          <div className="flex items-center gap-1 text-[11px] text-slate-700 font-bold truncate min-w-0">
             <span className="truncate">{listing?.categoryName}</span>
             <span aria-hidden="true">·</span>
             <span className="truncate">{listing?.subcategory}</span>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
+            {canDelete && (
+              <button
+                onClick={handleDeleteListing}
+                disabled={isDeleting}
+                className="px-2 py-0.5 text-[10px] font-bold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-50 rounded transition-colors flex items-center gap-1 cursor-pointer shadow-2xs shrink-0"
+                title="Permanently delete from Firebase"
+              >
+                <Trash2 className="w-3 h-3" />
+                <span className="hidden xs:inline">{isDeleting ? 'Deleting...' : 'Delete Post'}</span>
+              </button>
+            )}
+
             {/* Quick Social Share in Top Bar */}
             <button
               onClick={handleShareWhatsApp}
-              className="px-2 py-1 text-xs font-bold text-white bg-[#25D366] hover:bg-[#20ba59] rounded-md transition-colors flex items-center gap-1 cursor-pointer shadow-2xs shrink-0"
+              className="px-1.5 py-0.5 text-[10px] font-bold text-white bg-[#25D366] hover:bg-[#20ba59] rounded transition-colors flex items-center gap-1 cursor-pointer shadow-2xs shrink-0"
               title="Share ad to WhatsApp"
             >
-              <WhatsAppIcon className="w-3.5 h-3.5" />
+              <WhatsAppIcon className="w-3 h-3" />
               <span className="hidden sm:inline">WhatsApp</span>
             </button>
 
             <button
               onClick={handleShareFacebook}
-              className="px-2 py-1 text-xs font-bold text-white bg-[#1877F2] hover:bg-[#166fe5] rounded-md transition-colors flex items-center gap-1 cursor-pointer shadow-2xs shrink-0"
+              className="px-1.5 py-0.5 text-[10px] font-bold text-white bg-[#1877F2] hover:bg-[#166fe5] rounded transition-colors flex items-center gap-1 cursor-pointer shadow-2xs shrink-0"
               title="Share ad to Facebook"
             >
-              <FacebookIcon className="w-3.5 h-3.5" />
+              <FacebookIcon className="w-3 h-3" />
               <span className="hidden sm:inline">Facebook</span>
             </button>
 
             <button
               onClick={handleCopyLink}
-              className={`p-1.5 rounded-md transition-colors cursor-pointer shrink-0 ${
-                copiedLink ? 'bg-emerald-100 text-emerald-700' : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'
+              className={`p-1 rounded transition-colors cursor-pointer shrink-0 ${
+                copiedLink ? 'bg-emerald-100 text-emerald-800' : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100'
               }`}
               title="Copy direct link"
             >
-              {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+              {copiedLink ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
             </button>
 
             <button
               onClick={() => listing && toggleFavorite(listing.id)}
-              className="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-slate-100 rounded-md transition-colors cursor-pointer shrink-0"
+              className="p-1 text-slate-700 hover:text-rose-600 hover:bg-slate-100 rounded transition-colors cursor-pointer shrink-0"
               title="Save to favorites"
             >
-              <Heart className={`w-3.5 h-3.5 ${favorite ? 'fill-rose-500 text-rose-500' : ''}`} />
+              <Heart className={`w-3 h-3 ${favorite ? 'fill-rose-500 text-rose-500' : ''}`} />
             </button>
 
             <button
               onClick={() => setSelectedListingId(null)}
-              className="p-1.5 text-slate-400 hover:text-slate-800 hover:bg-slate-100 rounded-md transition-colors cursor-pointer shrink-0"
+              className="p-1 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded transition-colors cursor-pointer shrink-0"
               title="Close modal"
             >
-              <X className="w-4 h-4" />
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
 
         {isLoading || !listing ? (
-          <div className="p-12 text-center text-slate-400">Loading advertisement details...</div>
+          <div className="p-6 text-center text-xs text-slate-700 font-bold">Loading advertisement details...</div>
         ) : (
-          <div className="p-6 md:p-8 space-y-8">
+          <div className="p-2.5 sm:p-3.5 space-y-3">
             {/* Split Top Layout: Images left, Main Details right */}
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-8">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
               {/* Left Column: Image Gallery */}
-              <div className="md:col-span-7 space-y-3">
-                <div className="aspect-[4/3] rounded-xl bg-slate-100 overflow-hidden border border-slate-200 relative">
+              <div className="md:col-span-6 space-y-2">
+                <div className="aspect-[16/10] max-h-48 sm:max-h-52 rounded-lg bg-slate-100 overflow-hidden border border-slate-200 relative flex items-center justify-center">
                   <img
                     src={listing.images[activeImageIndex] || listing.images[0]}
                     alt={listing.title}
@@ -276,20 +311,20 @@ export const ListingDetailModal: React.FC = () => {
                     }}
                   />
                   {listing.packageId === 'featured' && (
-                    <span className="absolute top-3 left-3 px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-amber-950 bg-amber-400 rounded shadow-sm">
+                    <span className="absolute top-2 left-2 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-950 bg-amber-400 rounded shadow-xs">
                       Featured Ad
                     </span>
                   )}
                 </div>
 
                 {listing.images.length > 1 && (
-                  <div className="flex gap-2 overflow-x-auto pb-1">
+                  <div className="flex gap-1.5 overflow-x-auto pb-0.5">
                     {listing.images.map((img, idx) => (
                       <button
                         key={idx}
                         onClick={() => setActiveImageIndex(idx)}
-                        className={`w-16 h-16 rounded-lg overflow-hidden border-2 shrink-0 transition-all ${
-                          activeImageIndex === idx ? 'border-emerald-600 ring-2 ring-emerald-100' : 'border-slate-200 opacity-70 hover:opacity-100'
+                        className={`w-9 h-9 rounded-md overflow-hidden border shrink-0 transition-all ${
+                          activeImageIndex === idx ? 'border-emerald-600 ring-1 ring-emerald-200' : 'border-slate-200 opacity-70 hover:opacity-100'
                         }`}
                       >
                         <img
@@ -310,153 +345,149 @@ export const ListingDetailModal: React.FC = () => {
                 )}
 
                 {/* View count & posting date */}
-                <div className="flex items-center justify-between text-xs text-slate-400 pt-2 border-t border-slate-100 font-medium">
-                  <div className="flex items-center gap-1.5">
-                    <Calendar className="w-3.5 h-3.5" />
+                <div className="flex items-center justify-between text-[10px] text-slate-700 pt-1.5 border-t border-slate-200 font-bold">
+                  <div className="flex items-center gap-1">
+                    <Calendar className="w-3 h-3 text-slate-600" />
                     <span>Posted {new Date(listing.createdAt).toLocaleDateString()}</span>
                   </div>
-                  <div className="flex items-center gap-1.5 tabular-nums">
-                    <Eye className="w-3.5 h-3.5" />
+                  <div className="flex items-center gap-1 tabular-nums">
+                    <Eye className="w-3 h-3 text-slate-600" />
                     <span>{listing.viewsCount} views</span>
                   </div>
                 </div>
               </div>
 
               {/* Right Column: Title, Price, Direct Actions */}
-              <div className="md:col-span-5 flex flex-col justify-between space-y-6">
+              <div className="md:col-span-6 flex flex-col justify-between space-y-2.5">
                 <div>
-                  <div className="flex items-center justify-between gap-2 text-xs text-slate-500 font-medium mb-1">
-                    <div className="flex items-center gap-1.5 truncate">
-                      <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <div className="flex items-center justify-between gap-1.5 text-[10.5px] text-slate-700 font-semibold mb-1">
+                    <div className="flex items-center gap-1 truncate">
+                      <MapPin className="w-3 h-3 text-slate-600 shrink-0" />
                       <span className="truncate">{listing.district}{listing.town ? `, ${listing.town}` : ''}</span>
                     </div>
                     {listing.packageId === 'featured' && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-400 text-amber-950 shrink-0 shadow-2xs">
-                        Featured Ad 🔥
+                      <span className="px-1.5 py-0.2 rounded-full text-[9px] font-black uppercase tracking-wider bg-amber-400 text-amber-950 shrink-0">
+                        Featured 🔥
                       </span>
                     )}
                     {listing.packageId === 'urgent' && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-rose-600 text-white shrink-0 shadow-2xs">
-                        Urgent Deal 🚨
+                      <span className="px-1.5 py-0.2 rounded-full text-[9px] font-black uppercase tracking-wider bg-rose-600 text-white shrink-0">
+                        Urgent 🚨
                       </span>
                     )}
                     {listing.packageId === 'boosted' && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-indigo-600 text-white shrink-0 shadow-2xs">
+                      <span className="px-1.5 py-0.2 rounded-full text-[9px] font-black uppercase tracking-wider bg-indigo-600 text-white shrink-0">
                         Boosted ⚡
                       </span>
                     )}
                     {listing.packageId === 'business' && (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-700 text-white shrink-0 shadow-2xs">
-                        Business Pro 💼
+                      <span className="px-1.5 py-0.2 rounded-full text-[9px] font-black uppercase tracking-wider bg-emerald-700 text-white shrink-0">
+                        Business 💼
                       </span>
                     )}
                   </div>
 
-                  <h1 className="text-xl sm:text-2xl font-bold text-slate-900 leading-tight">
+                  <h1 className="text-xs sm:text-sm font-bold text-slate-900 leading-snug">
                     {listing.title}
                   </h1>
 
-                  <div className="mt-4 pb-4 border-b border-slate-100">
-                    <div className="text-2xl font-extrabold text-slate-900 tabular-nums">
+                  <div className="mt-1.5 pb-2 border-b border-slate-200">
+                    <div className="text-sm sm:text-base font-black text-slate-900 tabular-nums">
                       UGX {listing.price ? Number(listing.price).toLocaleString() : 'Negotiable'}
                     </div>
-                    <div className="text-xs text-slate-500 font-medium mt-0.5">
+                    <div className="text-[10px] text-slate-700 font-semibold">
                       {listing.priceType === 'negotiable' && 'Price is negotiable'}
                       {listing.priceType === 'fixed' && 'Fixed price'}
-                      {listing.priceType === 'contact_for_price' && 'Contact seller for pricing details'}
+                      {listing.priceType === 'contact_for_price' && 'Contact seller for pricing'}
                     </div>
                   </div>
 
                   {/* Seller Info Card */}
-                  <div className="mt-4 p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                  <div className="mt-2 p-2 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
                     <div className="flex items-center justify-between">
                       <div>
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-bold text-slate-900 text-sm">{listing.sellerName}</span>
+                        <div className="flex items-center gap-1">
+                          <span className="font-bold text-slate-900 text-xs">{listing.sellerName}</span>
                           {listing.sellerVerified && (
                             <span title="Verified Seller">
-                              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-slate-500">Based in {listing.district}</p>
+                        <p className="text-[10px] text-slate-700 font-medium">{listing.district}</p>
                       </div>
-                      <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
+                      <span className="text-[9px] font-bold text-slate-600 uppercase tracking-wider">
                         Seller
                       </span>
                     </div>
 
                     {/* Direct Contact Buttons */}
-                    <div className="space-y-2 pt-1">
+                    <div className="space-y-1 pt-0.5">
                       <button
                         onClick={handleCall}
-                        className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg font-bold text-xs text-white bg-slate-900 hover:bg-slate-800 transition-colors shadow-sm"
+                        className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-md font-bold text-[10.5px] text-white bg-slate-900 hover:bg-slate-800 transition-colors shadow-2xs"
                       >
-                        <Phone className="w-4 h-4 text-emerald-400" />
+                        <Phone className="w-3.5 h-3.5 text-emerald-400" />
                         <span>{isPhoneRevealed ? listing.sellerPhone : 'Call Seller (Show Number)'}</span>
                       </button>
 
                       {listing.sellerWhatsapp && (
                         <button
                           onClick={handleWhatsApp}
-                          className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg font-bold text-xs text-white bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-sm cursor-pointer"
+                          className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-md font-bold text-[10.5px] text-white bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-2xs cursor-pointer"
                         >
-                          <MessageCircle className="w-4 h-4" />
+                          <MessageCircle className="w-3.5 h-3.5" />
                           <span>Chat on WhatsApp</span>
                         </button>
                       )}
                     </div>
 
                     {/* Social Media Share Section */}
-                    <div className="pt-3 mt-3 border-t border-slate-200 space-y-2.5">
+                    <div className="pt-1.5 mt-1 border-t border-slate-200 space-y-1">
                       <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                          <Share2 className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Share this Advertisement:</span>
+                        <span className="text-[10px] font-bold text-slate-800 flex items-center gap-1">
+                          <Share2 className="w-3 h-3 text-emerald-600" />
+                          <span>Share Ad:</span>
                         </span>
-                        <span className="text-[10px] text-slate-500 font-medium">Post to your audience</span>
+                        <span className="text-[9px] text-slate-600 font-semibold">WhatsApp & Facebook</span>
                       </div>
 
-                      <div className="grid grid-cols-2 gap-2">
-                        {/* WhatsApp Share Button */}
+                      <div className="grid grid-cols-2 gap-1.5">
                         <button
                           type="button"
                           onClick={handleShareWhatsApp}
-                          className="flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-bold text-white bg-[#25D366] hover:bg-[#20ba59] transition-all shadow-xs cursor-pointer active:scale-95"
-                          title="Share to WhatsApp chat, group, or status"
+                          className="flex items-center justify-center gap-1 py-1 px-2 rounded-md text-[10px] font-bold text-white bg-[#25D366] hover:bg-[#20ba59] transition-all cursor-pointer active:scale-95"
+                          title="Share to WhatsApp"
                         >
-                          <WhatsAppIcon className="w-4 h-4" />
-                          <span>Post to WhatsApp</span>
+                          <WhatsAppIcon className="w-3 h-3" />
+                          <span>WhatsApp</span>
                         </button>
 
-                        {/* Facebook Share Button */}
                         <button
                           type="button"
                           onClick={handleShareFacebook}
-                          className="flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-bold text-white bg-[#1877F2] hover:bg-[#166fe5] transition-all shadow-xs cursor-pointer active:scale-95"
-                          title="Post to Facebook profile, page, or group"
+                          className="flex items-center justify-center gap-1 py-1 px-2 rounded-md text-[10px] font-bold text-white bg-[#1877F2] hover:bg-[#166fe5] transition-all cursor-pointer active:scale-95"
+                          title="Post to Facebook"
                         >
-                          <FacebookIcon className="w-4 h-4" />
-                          <span>Post to Facebook</span>
+                          <FacebookIcon className="w-3 h-3" />
+                          <span>Facebook</span>
                         </button>
                       </div>
 
-                      <div className="flex items-center gap-1.5 pt-0.5">
-                        {/* Twitter / X */}
+                      <div className="flex items-center gap-1 pt-0.5">
                         <button
                           type="button"
                           onClick={handleShareTwitter}
-                          className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white transition-colors cursor-pointer"
-                          title="Post on X (Twitter)"
+                          className="p-1 rounded-md bg-slate-900 hover:bg-slate-800 text-white transition-colors cursor-pointer"
+                          title="Post on X"
                         >
-                          <TwitterXIcon className="w-3.5 h-3.5" />
+                          <TwitterXIcon className="w-3 h-3" />
                         </button>
 
-                        {/* Copy Link Button */}
                         <button
                           type="button"
                           onClick={handleCopyLink}
-                          className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-xs font-semibold transition-all border cursor-pointer ${
+                          className={`flex-1 flex items-center justify-center gap-1 py-1 px-2 rounded-md text-[10px] font-semibold transition-all border cursor-pointer ${
                             copiedLink
                               ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
                               : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'
@@ -464,26 +495,25 @@ export const ListingDetailModal: React.FC = () => {
                         >
                           {copiedLink ? (
                             <>
-                              <Check className="w-3.5 h-3.5 text-emerald-600" />
-                              <span className="font-bold">Link Copied!</span>
+                              <Check className="w-3 h-3 text-emerald-600" />
+                              <span className="font-bold">Copied!</span>
                             </>
                           ) : (
                             <>
-                              <Copy className="w-3.5 h-3.5 text-slate-500" />
-                              <span>Copy Ad Link</span>
+                              <Copy className="w-3 h-3 text-slate-500" />
+                              <span>Copy Link</span>
                             </>
                           )}
                         </button>
 
-                        {/* Native Device Share Sheet */}
                         {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
                           <button
                             type="button"
                             onClick={handleNativeShare}
-                            className="p-2 rounded-lg bg-slate-200/80 hover:bg-slate-300 text-slate-700 transition-colors cursor-pointer"
-                            title="More share options (Instagram, Telegram, SMS)"
+                            className="p-1 rounded-md bg-slate-200/80 hover:bg-slate-300 text-slate-700 transition-colors cursor-pointer"
+                            title="More share options"
                           >
-                            <Share2 className="w-3.5 h-3.5" />
+                            <Share2 className="w-3 h-3" />
                           </button>
                         )}
                       </div>
@@ -492,10 +522,10 @@ export const ListingDetailModal: React.FC = () => {
                 </div>
 
                 {/* Safety Warning */}
-                <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 text-amber-900 text-xs flex items-start gap-2.5">
-                  <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                  <p className="leading-relaxed">
-                    <strong>Safety First:</strong> Meet in a safe public place to inspect items before exchanging money. Never pay in advance before seeing the product or property.
+                <div className="p-2 rounded-lg bg-amber-50/70 border border-amber-200 text-amber-900 text-[10px] flex items-start gap-1.5">
+                  <ShieldAlert className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                  <p className="leading-snug">
+                    <strong>Safety First:</strong> Inspect items in person before paying. Never pay in advance.
                   </p>
                 </div>
               </div>
@@ -503,17 +533,17 @@ export const ListingDetailModal: React.FC = () => {
 
             {/* Specifications / Category Attributes */}
             {listing.attributes && Object.keys(listing.attributes).length > 0 && (
-              <div className="pt-4 border-t border-slate-200">
-                <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-3">
+              <div className="pt-2 border-t border-slate-200">
+                <h3 className="text-[11px] font-bold text-slate-900 uppercase tracking-wider mb-1.5">
                   Attributes & Specifications
                 </h3>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                   {Object.entries(listing.attributes).map(([key, val]) => (
-                    <div key={key} className="p-3 rounded-lg bg-slate-50 border border-slate-100">
-                      <span className="text-[11px] font-medium text-slate-400 capitalize block">
+                    <div key={key} className="p-1.5 rounded-md bg-slate-50 border border-slate-200">
+                      <span className="text-[9.5px] font-bold text-slate-700 capitalize block">
                         {key.replace(/([A-Z])/g, ' $1')}
                       </span>
-                      <span className="text-xs font-bold text-slate-800 block mt-0.5">
+                      <span className="text-[10.5px] font-bold text-slate-900 block mt-0.5 truncate">
                         {String(val)}
                       </span>
                     </div>
@@ -523,57 +553,75 @@ export const ListingDetailModal: React.FC = () => {
             )}
 
             {/* Description */}
-            <div className="pt-4 border-t border-slate-200">
-              <h3 className="text-sm font-bold text-slate-900 uppercase tracking-wider mb-2">
+            <div className="pt-2 border-t border-slate-200">
+              <h3 className="text-[11px] font-bold text-slate-900 uppercase tracking-wider mb-1">
                 Description
               </h3>
-              <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">
+              <p className="text-[10.5px] text-slate-800 leading-relaxed whitespace-pre-line font-medium">
                 {listing.description}
               </p>
             </div>
 
             {/* On-Platform Inquiry Form */}
-            <div className="pt-6 border-t border-slate-200 bg-slate-50 -mx-6 md:-mx-8 p-6 md:p-8 rounded-b-2xl">
-              <h3 className="text-sm font-bold text-slate-900 mb-1">
-                Send a Direct Message to {listing.sellerName}
+            <div className="pt-3 border-t border-slate-200 bg-slate-50 -mx-2.5 sm:-mx-3.5 p-2.5 sm:p-3 rounded-b-xl">
+              <h3 className="text-xs font-bold text-slate-900 mb-0.5">
+                Send a Message to {listing.sellerName}
               </h3>
-              <p className="text-xs text-slate-500 mb-3">
-                Inquiries are sent directly to the seller's dashboard inbox.
+              <p className="text-[10px] text-slate-700 font-medium mb-2">
+                Inquiries are sent directly to the seller's dashboard.
               </p>
-              <form onSubmit={handleSendInquiry} className="flex gap-2">
+              <form onSubmit={handleSendInquiry} className="flex gap-1.5">
                 <input
                   type="text"
                   value={inquiryText}
                   onChange={(e) => setInquiryText(e.target.value)}
-                  placeholder={`Hi ${listing.sellerName}, is this still available? Can we negotiate?`}
-                  className="flex-1 bg-white border border-slate-200 rounded-lg px-3.5 py-2 text-xs font-medium text-slate-800 focus:outline-none focus:border-emerald-600"
+                  placeholder={`Hi ${listing.sellerName}, is this available? Can we negotiate?`}
+                  className="flex-1 bg-white border border-slate-300 rounded-md px-2.5 py-1.5 text-[10px] font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-emerald-600"
                 />
                 <button
                   type="submit"
                   disabled={isSendingMessage || !inquiryText.trim()}
-                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors"
+                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-md text-[10px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
                 >
-                  <Send className="w-3.5 h-3.5" />
+                  <Send className="w-3 h-3" />
                   <span>Send</span>
                 </button>
               </form>
 
               {/* Report button */}
-              <div className="mt-4 flex justify-end">
+              <div className="mt-2 flex justify-end">
                 <button
                   onClick={() => setReportListingTarget(listing)}
-                  className="text-xs text-slate-400 hover:text-rose-600 flex items-center gap-1 transition-colors"
+                  className="text-[10px] text-slate-600 font-semibold hover:text-rose-600 flex items-center gap-1 transition-colors cursor-pointer"
                 >
-                  <Flag className="w-3.5 h-3.5" />
-                  <span>Report suspicious listing</span>
+                  <Flag className="w-3 h-3 text-slate-500" />
+                  <span>Report listing</span>
                 </button>
               </div>
             </div>
 
+            {/* Admin / Owner Permanent Deletion Banner */}
+            {canDelete && (
+              <div className="p-2 sm:p-2.5 rounded-lg bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-2xs">
+                <div className="min-w-0">
+                  <span className="text-[10.5px] font-bold text-rose-950 block">Administrator Controls</span>
+                  <span className="text-[9.5px] text-rose-700 font-medium block">Permanently delete this advertisement from Google Cloud Firestore database</span>
+                </div>
+                <button
+                  onClick={handleDeleteListing}
+                  disabled={isDeleting}
+                  className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded text-[10px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer shrink-0"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>{isDeleting ? 'Deleting...' : 'Delete from Firebase'}</span>
+                </button>
+              </div>
+            )}
+
             {/* Similar Listings */}
             {similar.length > 0 && (
-              <div className="pt-6">
-                <h3 className="text-sm font-bold text-slate-900 mb-4">
+              <div className="pt-3">
+                <h3 className="text-xs font-bold text-slate-900 mb-2">
                   Similar Listings in {listing.categoryName}
                 </h3>
                 <div className="listing-grid">

@@ -734,23 +734,23 @@ export const PostAdWizardModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4">
-      <div className={`relative bg-white w-full ${step === 'jjuma_checkout' ? 'max-w-2xl' : 'max-w-lg'} rounded-xl shadow-2xl border border-slate-200 overflow-hidden my-3 animate-fade-in text-slate-800 transition-all`}>
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-1.5 sm:p-3">
+      <div className={`relative bg-white w-full ${step === 'jjuma_checkout' ? 'max-w-xl' : 'max-w-md'} rounded-xl shadow-xl border border-slate-200 overflow-hidden my-2 animate-fade-in text-slate-800 transition-all`}>
         {/* Modal Header */}
-        <div className="bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-6 h-6 rounded-md bg-emerald-600 flex items-center justify-center text-white font-black text-xs">
+        <div className="bg-slate-900 text-white px-3 py-1.5 flex items-center justify-between">
+          <div className="flex items-center gap-1.5">
+            <div className="w-5 h-5 rounded bg-emerald-600 flex items-center justify-center text-white font-black text-[10px]">
               UGX
             </div>
             <div>
-              <h3 className="text-sm font-bold text-white">Post an Advertisement</h3>
+              <h3 className="text-xs sm:text-sm font-bold text-white">Post an Advertisement</h3>
             </div>
           </div>
           <button
             onClick={handleClose}
-            className="p-1 text-slate-400 hover:text-white rounded-md hover:bg-slate-800 transition-colors cursor-pointer"
+            className="p-1 text-slate-400 hover:text-white rounded hover:bg-slate-800 transition-colors cursor-pointer"
           >
-            <X className="w-4 h-4" />
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
 

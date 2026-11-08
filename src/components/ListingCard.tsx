@@ -1,14 +1,35 @@
 import React from 'react';
 import { Advertisement } from '../types';
 import { useApp } from '../context/AppContext';
-import { Phone, MessageCircle, Heart, CheckCircle2, MapPin, Share2 } from 'lucide-react';
+import { Phone, MessageCircle, Heart, CheckCircle2, MapPin, Share2, Trash2 } from 'lucide-react';
 import { api } from '../lib/api';
 import { isSameDistrict } from '../lib/location';
 
 export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }> = ({ listing, compact = false }) => {
-  const { setSelectedListingId, toggleFavorite, isFavorite, addToast, userLocation } = useApp();
+  const { setSelectedListingId, toggleFavorite, isFavorite, addToast, userLocation, currentUser, triggerDataRefresh } = useApp();
   const favorite = isFavorite(listing.id);
   const isNearUser = userLocation ? isSameDistrict(listing.district, userLocation) : false;
+  const [isDeleting, setIsDeleting] = React.useState(false);
+
+  const isAdmin = currentUser?.role === 'admin' || currentUser?.email?.toLowerCase() === 'saviorquest3@gmail.com';
+  const canDelete = isAdmin || (currentUser && currentUser.id === listing.sellerId);
+
+  const handleDelete = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (isDeleting) return;
+    const confirmDelete = window.confirm(`Permanently delete "${listing.title}" from Firebase Firestore? This cannot be undone.`);
+    if (!confirmDelete) return;
+
+    setIsDeleting(true);
+    try {
+      await api.deleteListing(listing.id, currentUser);
+      triggerDataRefresh();
+      addToast(`Listing "${listing.title}" deleted from Firebase permanently!`, 'success');
+    } catch (err: any) {
+      addToast(err?.message || 'Failed to delete listing from Firebase', 'error');
+      setIsDeleting(false);
+    }
+  };
 
   const formatPrice = (amount?: number) => {
     const num = Number(amount);
@@ -88,18 +109,30 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
             }}
           />
         ) : (
-          <div className="w-full h-full flex items-center justify-center bg-slate-100 text-slate-400 text-[10px] font-medium">
+          <div className="w-full h-full flex items-center justify-center bg-slate-100 text-slate-600 text-[10px] font-bold">
             No image
           </div>
         )}
 
-        {/* Top-Right Action Buttons: Share & Favorite */}
+        {/* Top-Right Action Buttons: Delete (Admin/Owner), Share & Favorite */}
         <div className="absolute top-1 right-1 flex items-center gap-0.5 z-10">
+          {canDelete && (
+            <button
+              onClick={handleDelete}
+              disabled={isDeleting}
+              aria-label="Delete from Firebase"
+              title="Permanently delete from Firebase"
+              className="w-5 h-5 rounded-full bg-rose-600 text-white hover:bg-rose-700 shadow-xs border border-rose-700 transition-all cursor-pointer flex items-center justify-center shrink-0"
+            >
+              <Trash2 className="w-2.5 h-2.5 text-white" />
+            </button>
+          )}
+
           <button
             onClick={handleShare}
             aria-label="Share listing"
             title="Share listing"
-            className="w-5 h-5 rounded-full bg-white/90 backdrop-blur-xs text-slate-600 hover:text-emerald-600 shadow-2xs transition-all cursor-pointer flex items-center justify-center"
+            className="w-5 h-5 rounded-full bg-white text-slate-800 hover:text-emerald-700 shadow-xs border border-slate-200 transition-all cursor-pointer flex items-center justify-center"
           >
             <Share2 className="w-2.5 h-2.5" />
           </button>
@@ -108,7 +141,7 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
             onClick={handleToggleFav}
             aria-label="Save to favorites"
             title="Save to favorites"
-            className="w-5 h-5 rounded-full bg-white/90 backdrop-blur-xs text-slate-600 hover:text-rose-500 shadow-2xs transition-all cursor-pointer flex items-center justify-center"
+            className="w-5 h-5 rounded-full bg-white text-slate-800 hover:text-rose-600 shadow-xs border border-slate-200 transition-all cursor-pointer flex items-center justify-center"
           >
             <Heart className={`w-2.5 h-2.5 ${favorite ? 'fill-rose-500 text-rose-500' : ''}`} />
           </button>
@@ -141,9 +174,9 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
       <div className="p-1.5 sm:p-2 flex-1 flex flex-col justify-between min-w-0">
         <div>
           {/* Metadata line: Location and Subcategory / Near you */}
-          <div className="flex items-center justify-between gap-1 text-[8.5px] sm:text-[9px] text-slate-500 font-medium min-w-0">
+          <div className="flex items-center justify-between gap-1 text-[8.5px] sm:text-[9px] text-slate-700 font-semibold min-w-0">
             <span className="flex items-center gap-0.5 truncate min-w-0">
-              <MapPin className="w-2 h-2 text-slate-400 shrink-0" />
+              <MapPin className="w-2 h-2 text-slate-600 shrink-0" />
               <span className="truncate">{listing.district || 'Uganda'}</span>
             </span>
             {isNearUser ? (
@@ -151,7 +184,7 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
                 Near you
               </span>
             ) : (
-              <span className="truncate text-[7.5px] sm:text-[8px] text-slate-400 shrink-0 max-w-[55px]">
+              <span className="truncate text-[7.5px] sm:text-[8px] text-slate-600 font-medium shrink-0 max-w-[55px]">
                 {listing.subcategory || 'General'}
               </span>
             )}
@@ -168,10 +201,10 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
               {formatPrice(listing.price)}
             </span>
             {listing.priceType === 'negotiable' && (
-              <span className="text-[7.5px] text-slate-500 font-medium shrink-0">Neg.</span>
+              <span className="text-[7.5px] text-slate-700 font-bold shrink-0">Neg.</span>
             )}
             {listing.priceType === 'contact_for_price' && (
-              <span className="text-[7.5px] text-slate-500 font-medium shrink-0">Contact</span>
+              <span className="text-[7.5px] text-slate-700 font-bold shrink-0">Contact</span>
             )}
           </div>
         </div>
@@ -179,7 +212,7 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
         {/* Footer: Seller name & Direct Quick Contact Buttons */}
         <div className="mt-1 pt-1 border-t border-slate-100 flex items-center justify-between gap-1 min-w-0">
           <div className="flex items-center gap-0.5 min-w-0 flex-1">
-            <span className="text-[8px] sm:text-[8.5px] text-slate-600 truncate font-medium">
+            <span className="text-[8px] sm:text-[8.5px] text-slate-800 truncate font-bold">
               {listing.sellerName || 'Verified'}
             </span>
             {listing.sellerVerified && (
@@ -194,17 +227,17 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
               <button
                 onClick={handleWhatsApp}
                 title="Direct WhatsApp"
-                className="p-1 rounded bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition-colors shrink-0 cursor-pointer"
+                className="p-1 rounded bg-emerald-100 text-emerald-800 border border-emerald-300 hover:bg-emerald-200 transition-colors shrink-0 cursor-pointer"
               >
-                <MessageCircle className="w-2.5 h-2.5 text-emerald-600" />
+                <MessageCircle className="w-2.5 h-2.5 text-emerald-700" />
               </button>
             )}
             <button
               onClick={handleCall}
               title={listing.sellerPhone ? `Call ${listing.sellerPhone}` : 'Call Seller'}
-              className="p-1 rounded bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors shrink-0 cursor-pointer"
+              className="p-1 rounded bg-slate-100 text-slate-800 border border-slate-300 hover:bg-slate-200 transition-colors shrink-0 cursor-pointer"
             >
-              <Phone className="w-2.5 h-2.5 text-slate-600" />
+              <Phone className="w-2.5 h-2.5 text-slate-700" />
             </button>
           </div>
         </div>

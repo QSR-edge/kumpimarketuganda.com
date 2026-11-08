@@ -127,12 +127,12 @@ const AppContent: React.FC = () => {
   }, []);
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-800 w-full max-w-full overflow-x-hidden min-w-0">
+    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-800 w-full max-w-full overflow-x-clip min-w-0">
       {/* Top Bar */}
       <Header />
 
       {/* Main Page Content by Active View */}
-      <main className="flex-1 pb-16 md:pb-0 w-full max-w-full min-w-0 overflow-x-hidden">
+      <main className="flex-1 pb-16 md:pb-0 w-full max-w-full min-w-0 overflow-x-clip">
         {currentView === 'home' && <HomeView />}
         {currentView === 'search' && <SearchResultsView />}
         {currentView === 'wanted' && <WantedRequestsView />}
@@ -142,11 +142,11 @@ const AppContent: React.FC = () => {
       </main>
 
       {/* Native-feeling Mobile Bottom Navigation Bar (Phone mode) */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/98 backdrop-blur-md border-t border-slate-200 px-1.5 py-1 flex items-center justify-around shadow-xl max-w-full">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/98 backdrop-blur-md border-t border-slate-300 px-1.5 py-1 flex items-center justify-around shadow-xl max-w-full">
         <button
           onClick={() => { resetSearch(); setCurrentView('home'); }}
           className={`flex flex-col items-center justify-center py-0.5 px-1.5 rounded-lg text-[9px] font-bold transition-colors cursor-pointer ${
-            currentView === 'home' ? 'text-emerald-700' : 'text-slate-500 hover:text-slate-800'
+            currentView === 'home' ? 'text-orange-600 font-black' : 'text-slate-800 hover:text-slate-950'
           }`}
         >
           <Home className="w-4 h-4 mb-0.5" />
@@ -156,7 +156,7 @@ const AppContent: React.FC = () => {
         <button
           onClick={() => { resetSearch(); setCurrentView('search'); }}
           className={`flex flex-col items-center justify-center py-0.5 px-1.5 rounded-lg text-[9px] font-bold transition-colors cursor-pointer ${
-            currentView === 'search' ? 'text-emerald-700' : 'text-slate-500 hover:text-slate-800'
+            currentView === 'search' ? 'text-orange-600 font-black' : 'text-slate-800 hover:text-slate-950'
           }`}
         >
           <Compass className="w-4 h-4 mb-0.5" />
@@ -177,7 +177,7 @@ const AppContent: React.FC = () => {
         <button
           onClick={() => setCurrentView('wanted')}
           className={`flex flex-col items-center justify-center py-0.5 px-1.5 rounded-lg text-[9px] font-bold transition-colors cursor-pointer ${
-            currentView === 'wanted' ? 'text-emerald-700' : 'text-slate-500 hover:text-slate-800'
+            currentView === 'wanted' ? 'text-orange-600 font-black' : 'text-slate-800 hover:text-slate-950'
           }`}
         >
           <Bell className="w-4 h-4 mb-0.5" />
@@ -187,7 +187,7 @@ const AppContent: React.FC = () => {
         <button
           onClick={() => setCurrentView('my_dashboard')}
           className={`flex flex-col items-center justify-center py-0.5 px-1.5 rounded-lg text-[9px] font-bold transition-colors cursor-pointer ${
-            currentView === 'my_dashboard' || currentView === 'seller_dashboard' ? 'text-emerald-700' : 'text-slate-500 hover:text-slate-800'
+            currentView === 'my_dashboard' || currentView === 'seller_dashboard' ? 'text-orange-600 font-black' : 'text-slate-800 hover:text-slate-950'
           }`}
         >
           <LayoutDashboard className="w-4 h-4 mb-0.5" />
