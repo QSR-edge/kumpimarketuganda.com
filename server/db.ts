@@ -833,11 +833,10 @@ class Database {
     const purged: Advertisement[] = [];
 
     this.data.listings = this.data.listings.filter(ad => {
-      if (!ad.expiresAt) return true;
-      const expMs = new Date(ad.expiresAt).getTime();
-      if (isNaN(expMs)) return true;
-      // Auto-delete if 3 full days have elapsed since expiration date
-      if (now >= expMs + threeDaysMs) {
+      const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
+      // Permanent auto-deletion triggers after the 3-day grace period has passed
+      const shouldPurge = !isNaN(expMs) && now >= expMs + threeDaysMs;
+      if (shouldPurge) {
         purged.push(ad);
         return false;
       }

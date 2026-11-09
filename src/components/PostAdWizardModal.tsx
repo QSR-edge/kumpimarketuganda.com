@@ -503,63 +503,56 @@ export const PostAdWizardModal: React.FC = () => {
         }
       } catch {}
 
-      if (isJjuma) {
+      // Mobile Money Checkout Dispatch (MTN MoMo, Airtel Money, Jjuma Pay)
+      // STRICT REQUIREMENT: No advertisement is ever stored in Firestore or made active before PIN is confirmed!
+      try {
+        const jjumaRes = await api.createJjumaPayment({
+          listingId: pendingAdId,
+          draftListing: draftData,
+          type: 'posting',
+          packageId: selectedPackageId,
+          packageName: currentPkg.name,
+          amountUgx: PUBLISHING_FEE_UGX,
+          customerName: effectiveUser.name,
+          customerPhone: effectivePaymentPhone
+        }, effectiveUser);
+
+        const sessionRef = jjumaRes.transactionId || jjumaRes.reference;
+        setJjumaSession({
+          paymentUrl: jjumaRes.paymentUrl || 'https://pay.jjuma.com/pay/kumpimarketuganda',
+          transactionId: sessionRef,
+          reference: jjumaRes.reference,
+          fallbackUrl: jjumaRes.fallbackUrl || 'https://pay.jjuma.com/pay/kumpimarketuganda',
+          amountUgx: jjumaRes.amountUgx || PUBLISHING_FEE_UGX
+        });
+
         try {
-          const jjumaRes = await api.createJjumaPayment({
-            listingId: pendingAdId,
-            draftListing: draftData,
-            type: 'posting',
-            packageId: selectedPackageId,
-            packageName: currentPkg.name,
-            amountUgx: PUBLISHING_FEE_UGX,
-            customerName: effectiveUser.name,
-            customerPhone: effectivePaymentPhone
-          }, effectiveUser);
+          localStorage.setItem(`findit_draft_${sessionRef}`, JSON.stringify(draftData));
+          localStorage.setItem(`findit_draft_${pendingAdId}`, JSON.stringify(draftData));
+          localStorage.setItem(`findit_prompt_dispatched_${sessionRef}`, String(Date.now()));
+          localStorage.setItem(`findit_prompt_dispatched_${pendingAdId}`, String(Date.now()));
+        } catch {}
+      } catch (jErr) {
+        const refId = `MOMO-PAY-${Date.now().toString().slice(-6)}`;
+        setJjumaSession({
+          paymentUrl: 'https://pay.jjuma.com/pay/kumpimarketuganda',
+          transactionId: refId,
+          reference: refId,
+          fallbackUrl: 'https://pay.jjuma.com/pay/kumpimarketuganda',
+          amountUgx: PUBLISHING_FEE_UGX
+        });
 
-          const sessionRef = jjumaRes.transactionId || jjumaRes.reference;
-          setJjumaSession({
-            paymentUrl: jjumaRes.paymentUrl || 'https://pay.jjuma.com/pay/kumpimarketuganda',
-            transactionId: sessionRef,
-            reference: jjumaRes.reference,
-            fallbackUrl: jjumaRes.fallbackUrl || 'https://pay.jjuma.com/pay/kumpimarketuganda',
-            amountUgx: jjumaRes.amountUgx || PUBLISHING_FEE_UGX
-          });
-
-          try {
-            localStorage.setItem(`findit_draft_${sessionRef}`, JSON.stringify(draftData));
-            localStorage.setItem(`findit_draft_${pendingAdId}`, JSON.stringify(draftData));
-            localStorage.setItem(`findit_prompt_dispatched_${sessionRef}`, String(Date.now()));
-            localStorage.setItem(`findit_prompt_dispatched_${pendingAdId}`, String(Date.now()));
-          } catch {}
-        } catch (jErr) {
-          const refId = `JJPAY-POST-${Date.now().toString().slice(-6)}`;
-          setJjumaSession({
-            paymentUrl: 'https://pay.jjuma.com/pay/kumpimarketuganda',
-            transactionId: refId,
-            reference: refId,
-            fallbackUrl: 'https://pay.jjuma.com/pay/kumpimarketuganda',
-            amountUgx: PUBLISHING_FEE_UGX
-          });
-
-          try {
-            localStorage.setItem(`findit_draft_${refId}`, JSON.stringify(draftData));
-            localStorage.setItem(`findit_draft_${pendingAdId}`, JSON.stringify(draftData));
-            localStorage.setItem(`findit_prompt_dispatched_${refId}`, String(Date.now()));
-            localStorage.setItem(`findit_prompt_dispatched_${pendingAdId}`, String(Date.now()));
-          } catch {}
-        }
-
-        setStep('jjuma_checkout');
-        addToast(`Prompt sent to ${effectivePaymentPhone}! Please enter PIN on your phone. System auto-detects confirmation.`, 'info');
-        return;
+        try {
+          localStorage.setItem(`findit_draft_${refId}`, JSON.stringify(draftData));
+          localStorage.setItem(`findit_draft_${pendingAdId}`, JSON.stringify(draftData));
+          localStorage.setItem(`findit_prompt_dispatched_${refId}`, String(Date.now()));
+          localStorage.setItem(`findit_prompt_dispatched_${pendingAdId}`, String(Date.now()));
+        } catch {}
       }
 
-      // Direct Mobile Money flow: create listing with payment
-      const published = await api.createListing({ ...draftData, feePaidUgx: PUBLISHING_FEE_UGX }, effectiveUser);
-      setCreatedListing(published);
-      triggerDataRefresh();
-      setStep('success');
-      addToast(`Success! Your advertisement is now published with ${currentPkg.name} for ${VISIBILITY_DAYS} days.`, 'success');
+      setStep('jjuma_checkout');
+      addToast(`Prompt sent to ${effectivePaymentPhone}! Please confirm PIN on your phone to complete payment.`, 'info');
+      return;
     } catch (err: any) {
       addToast(err.message || 'Failed to publish advertisement. Please try again.', 'error');
     } finally {
@@ -1215,8 +1208,8 @@ export const PostAdWizardModal: React.FC = () => {
                 </span>
               </div>
               <span className="text-[10px] text-emerald-300 font-semibold flex items-center gap-1.5 shrink-0">
-                <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
-                <span>Auto-detects PIN & redirects to My Dashboard</span>
+                <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                <span>Enter PIN on phone to activate</span>
               </span>
             </div>
 
@@ -1244,7 +1237,7 @@ export const PostAdWizardModal: React.FC = () => {
                   onClick={handleClose}
                   className="px-3 py-1.5 text-xs font-semibold text-slate-400 hover:text-white cursor-pointer"
                 >
-                  Close & Cancel
+                  Close &amp; Cancel
                 </button>
                 <button
                   type="button"
@@ -1253,7 +1246,7 @@ export const PostAdWizardModal: React.FC = () => {
                   className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm transition-all"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>I've Entered PIN • Go to Dashboard</span>
+                  <span>I've Entered PIN on Phone • Activate Ad</span>
                 </button>
               </div>
             </div>

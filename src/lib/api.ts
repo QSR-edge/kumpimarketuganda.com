@@ -433,24 +433,22 @@ export const api = {
       apiItems.filter(item => item && !isMockListingId(item.id)).forEach(item => map.set(item.id, item));
     }
 
-    // Auto-delete ads that have exceeded 3 days past their expiration date from the real database
-    const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+    // Auto-delete ads that have expired from Google Cloud Firestore and backend
     const expiredToPurge: string[] = [];
 
     // Trigger background sweep in Firestore
     purgeExpiredListingsFromFirestore().catch(() => {});
 
+    const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
     let all: Advertisement[] = [];
     Array.from(map.values()).forEach(item => {
       if (!item || isMockListingId(item.id)) return;
-      if (item.expiresAt) {
-        const expMs = new Date(item.expiresAt).getTime();
-        if (!isNaN(expMs) && now >= expMs + threeDaysMs) {
-          // 3 days past expiration: permanently delete from real database and exclude from UI
-          expiredToPurge.push(item.id);
-          deleteListingFromFirestore(item.id).catch(() => {});
-          return;
-        }
+      const expMs = item.expiresAt ? new Date(item.expiresAt).getTime() : NaN;
+      if (!isNaN(expMs) && now >= expMs + threeDaysMs) {
+        // 3 days past expiration: permanently delete from real database and exclude from UI
+        expiredToPurge.push(item.id);
+        deleteListingFromFirestore(item.id).catch(() => {});
+        return;
       }
       all.push({
         ...item,
@@ -623,16 +621,16 @@ export const api = {
       throw new Error('Failed to create advertisement');
     }
 
-    // 1. Permanently mirror advertisement and uploaded images to Google Cloud Firestore
-    saveListingToFirestore(createdAd).catch(() => {});
-
-    // 2. Cache in local storage for instant zero-latency retrieval
-    try {
-      const stored = localStorage.getItem('findit_cached_listings');
-      const existing: Advertisement[] = stored ? JSON.parse(stored) : [];
-      const updated = [createdAd, ...existing.filter(i => i.id !== createdAd!.id)];
-      localStorage.setItem('findit_cached_listings', JSON.stringify(updated));
-    } catch {}
+    // 1. Permanently mirror advertisement to Google Cloud Firestore ONLY IF VERIFIED ACTIVE & PAID
+    if (createdAd.status === 'active' && (createdAd.feePaidUgx || 0) > 0) {
+      saveListingToFirestore(createdAd).catch(() => {});
+      try {
+        const stored = localStorage.getItem('findit_cached_listings');
+        const existing: Advertisement[] = stored ? JSON.parse(stored) : [];
+        const updated = [createdAd, ...existing.filter(i => i.id !== createdAd!.id)];
+        localStorage.setItem('findit_cached_listings', JSON.stringify(updated));
+      } catch {}
+    }
     cachedListingsMem = null;
 
     return createdAd;
@@ -690,6 +688,20 @@ export const api = {
 
     cachedListingsMem = null;
     return { success: true };
+  },
+  purgeExpiredListings: async (): Promise<{ success: boolean; purgedCount: number; purgedIds: string[] }> => {
+    let serverRes: any = null;
+    try {
+      serverRes = await fetchApi<{ success: boolean; purgedCount: number; purgedIds?: string[] }>('/listings/purge-expired', { method: 'POST' });
+    } catch {}
+    const firestorePurged = await purgeExpiredListingsFromFirestore();
+    const count = (serverRes?.purgedCount || 0) + firestorePurged.length;
+    cachedListingsMem = null;
+    return {
+      success: true,
+      purgedCount: count,
+      purgedIds: [...(serverRes?.purgedIds || []), ...firestorePurged]
+    };
   },
   performListingAction: async (id: string, action: string, reason?: string, user?: User): Promise<Advertisement> => {
     let result: Advertisement | null = null;
@@ -1052,15 +1064,9 @@ export const api = {
       localStorage.getItem(`findit_pin_approved_${identifier}`) === 'true' ||
       (draft?.id && localStorage.getItem(`findit_pin_approved_${draft.id}`) === 'true');
 
-    // 2. Has the USSD prompt been dispatched, and has typical PIN entry time (8 seconds) elapsed?
-    const promptTimeStr = 
-      localStorage.getItem(`findit_prompt_dispatched_${identifier}`) ||
-      (draft?.id ? localStorage.getItem(`findit_prompt_dispatched_${draft.id}`) : null);
-    const promptTime = promptTimeStr ? Number(promptTimeStr) : 0;
-    const elapsedSincePrompt = promptTime ? Date.now() - promptTime : 0;
-
-    const isPinAutoDetected = promptTime > 0 && elapsedSincePrompt >= 8000;
-    const isConfirmed = isPinApproved || isPinAutoDetected;
+    // PIN Confirmation Requirement:
+    // A listing is ONLY published when the user has confirmed their Mobile Money PIN on their phone
+    const isConfirmed = isPinApproved;
 
     // Strict Rule: When the person has not entered their PIN, the system must NOT post it anywhere!
     if (!isConfirmed && !liveListing) {
@@ -1068,7 +1074,7 @@ export const api = {
         success: true,
         verified: false,
         status: 'pending',
-        message: 'Awaiting PIN entry on your mobile phone... System is actively listening.'
+        message: 'Awaiting PIN entry on your mobile phone. Please check your phone screen and enter your Mobile Money PIN.'
       };
     }
 

@@ -6,7 +6,7 @@ import crypto from 'crypto';
 import { db } from './server/db.ts';
 import { User } from './src/types.ts';
 import { initializeApp as initServerFirebase, getApps as getServerFirebaseApps } from 'firebase/app';
-import { getFirestore as getServerFirestore, doc as serverDoc, deleteDoc as serverDeleteDoc } from 'firebase/firestore';
+import { getFirestore as getServerFirestore, doc as serverDoc, deleteDoc as serverDeleteDoc, collection as serverCollection, getDocs as serverGetDocs, setDoc as serverSetDoc } from 'firebase/firestore';
 
 let serverFirestoreDb: any = null;
 try {
@@ -405,11 +405,11 @@ async function startServer() {
     const feePaidUgx = body.feePaidUgx !== undefined ? Number(body.feePaidUgx) : requiredFee;
     const status = body.status || 'active';
 
-    // STRICT ZERO-STORAGE WASTE: Reject unpaid or awaiting_payment listings if not admin.
-    // Unpaid ads must NEVER be saved to the database to prevent storage filling up without management gaining revenue.
+    // STRICT ZERO-STORAGE WASTE & ZERO-FAKE-ADS: Reject unpaid listings if not admin.
+    // Active listings require either admin role or verified Mobile Money payment.
     if (actor.role !== 'admin' && (body.status === 'awaiting_payment' || feePaidUgx < requiredFee)) {
       res.status(402).json({
-        error: `Publication fee of UGX ${requiredFee.toLocaleString()} required via Jjuma Pay before advertisement can be stored in the database.`
+        error: `Publication fee of UGX ${requiredFee.toLocaleString()} required via Mobile Money PIN prompt before advertisement can be stored in the database.`
       });
       return;
     }
@@ -519,13 +519,60 @@ async function startServer() {
     res.json({ success: true, message: 'Advertisement deleted from database and Firestore' });
   });
 
-  // Auto-purge ads that are 3 days past their expiration date from the backend database
-  app.post('/api/listings/purge-expired', (_req: Request, res: Response) => {
-    const purgedCount = db.purgeExpiredListings();
+  // Helper to auto-purge expired ads from both server DB and Google Cloud Firestore
+  async function purgeExpiredListingsAll(): Promise<{ purgedDb: number; purgedFirestore: number; purgedIds: string[] }> {
+    const purgedDb = db.purgeExpiredListings();
+    let purgedFirestore = 0;
+    const purgedIds: string[] = [];
+
+    if (serverFirestoreDb) {
+      try {
+        const colRef = serverCollection(serverFirestoreDb, 'listings');
+        const snap = await serverGetDocs(colRef);
+        const now = Date.now();
+        const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+        for (const docSnap of snap.docs) {
+          if (docSnap.exists()) {
+            const data = docSnap.data();
+            const expMs = data.expiresAt ? new Date(data.expiresAt).getTime() : NaN;
+            // Permanent auto-deletion executes 3 days after expiration date (grace period ended)
+            const shouldPurge = !isNaN(expMs) && now >= expMs + threeDaysMs;
+            if (shouldPurge) {
+              await serverDeleteDoc(serverDoc(serverFirestoreDb, 'listings', docSnap.id));
+              purgedFirestore++;
+              purgedIds.push(docSnap.id);
+            }
+          }
+        }
+      } catch (e) {
+        console.warn('Server Firestore purge notice:', e);
+      }
+    }
+    return { purgedDb, purgedFirestore, purgedIds };
+  }
+
+  // Auto-purge ads that have expired from the database and Google Cloud Firestore
+  app.post('/api/listings/purge-expired', async (_req: Request, res: Response) => {
+    const { purgedDb, purgedFirestore, purgedIds } = await purgeExpiredListingsAll();
     res.json({
       success: true,
-      purgedCount,
-      message: `Auto-purged ${purgedCount} expired listing(s) older than 3 days from database.`
+      purgedCount: purgedDb + purgedFirestore,
+      purgedDb,
+      purgedFirestore,
+      purgedIds,
+      message: `Auto-purged ${purgedDb + purgedFirestore} expired listing(s) from database and Firebase Firestore.`
+    });
+  });
+
+  app.get('/api/listings/purge-expired', async (_req: Request, res: Response) => {
+    const { purgedDb, purgedFirestore, purgedIds } = await purgeExpiredListingsAll();
+    res.json({
+      success: true,
+      purgedCount: purgedDb + purgedFirestore,
+      purgedDb,
+      purgedFirestore,
+      purgedIds,
+      message: `Auto-purged ${purgedDb + purgedFirestore} expired listing(s) from database and Firebase Firestore.`
     });
   });
 
@@ -720,6 +767,15 @@ async function startServer() {
         feePaidUgx: postingFeeUgx,
         rejectionReason: undefined
       });
+
+      if (serverFirestoreDb) {
+        try {
+          const docRef = serverDoc(serverFirestoreDb, 'listings', createdAd.id);
+          serverSetDoc(docRef, createdAd).catch((err: any) => console.warn('Server firestore save error:', err?.message));
+        } catch (e) {
+          console.warn('Server firestore save error:', e);
+        }
+      }
 
       if (txn) {
         txn.listingId = createdAd.id;
@@ -1483,18 +1539,18 @@ async function startServer() {
     });
   }
 
-  // Background job: automatically purge expired ads past 3-day grace period every 30 minutes
-  setInterval(() => {
+  // Background job: automatically purge expired ads from DB and Firebase Firestore every 5 minutes
+  setInterval(async () => {
     try {
-      db.purgeExpiredListings();
+      await purgeExpiredListingsAll();
     } catch (e) {
       console.error('Scheduled purge error:', e);
     }
-  }, 30 * 60 * 1000);
+  }, 5 * 60 * 1000);
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`FindIt Market Server running on port ${PORT}`);
-    db.purgeExpiredListings();
+    purgeExpiredListingsAll().catch(e => console.warn('Startup purge notice:', e));
   });
 }
 

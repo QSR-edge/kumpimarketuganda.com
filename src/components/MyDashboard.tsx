@@ -811,7 +811,7 @@ export const MyDashboard: React.FC = () => {
                 <Clock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                 <div className="leading-relaxed">
                   <span className="font-bold">Automated Database Cleanup Rule: </span>
-                  Ads remain active for 30 days. When an ad expires, the poster has a <strong>3-day renewal grace period</strong> to reactivate it for UGX {renewalFeeUgx.toLocaleString()}. Exactly 3 days after expiration, the system <strong>automatically and permanently deletes</strong> the ad and its uploaded photos from the real database.
+                  Ads remain active for 30 days. When an ad expires, it is immediately hidden from buyers, and the seller has a <strong>3-day renewal grace period</strong> to reactivate it for only UGX {renewalFeeUgx.toLocaleString()} without having to re-create it. Exactly 3 days after expiration, the system <strong>automatically and permanently deletes</strong> the ad and its uploaded photos from Google Cloud Firestore and the marketplace database.
                 </div>
               </div>
 

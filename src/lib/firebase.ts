@@ -262,7 +262,7 @@ export async function saveListingToFirestore(listing: Advertisement): Promise<vo
 }
 
 /**
- * Permanently delete advertisements from Google Cloud Firestore that have been expired for 3 or more days.
+ * Permanently delete advertisements from Google Cloud Firestore after their 3-day grace period.
  * 3-day post-expiration auto-deletion rule.
  */
 export async function purgeExpiredListingsFromFirestore(): Promise<string[]> {
@@ -276,12 +276,10 @@ export async function purgeExpiredListingsFromFirestore(): Promise<string[]> {
     for (const d of snap.docs) {
       if (d.exists()) {
         const ad = d.data() as Advertisement;
-        if (ad.expiresAt) {
-          const expMs = new Date(ad.expiresAt).getTime();
-          if (!isNaN(expMs) && now >= expMs + threeDaysMs) {
-            await deleteDoc(doc(db, 'listings', d.id));
-            purgedIds.push(d.id);
-          }
+        const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
+        if (!isNaN(expMs) && now >= expMs + threeDaysMs) {
+          await deleteDoc(doc(db, 'listings', d.id));
+          purgedIds.push(d.id);
         }
       }
     }
@@ -294,7 +292,7 @@ export async function purgeExpiredListingsFromFirestore(): Promise<string[]> {
 
 /**
  * Fetch all persistent listings directly from Google Cloud Firestore.
- * Automatically purges and filters out any ad that has exceeded the 3-day post-expiration cutoff.
+ * Automatically purges and filters out any ad that has passed its 3-day grace period.
  */
 export async function getListingsFromFirestore(): Promise<Advertisement[]> {
   try {
@@ -308,12 +306,10 @@ export async function getListingsFromFirestore(): Promise<Advertisement[]> {
     snap.forEach((d) => {
       if (d.exists()) {
         const ad = d.data() as Advertisement;
-        if (ad.expiresAt) {
-          const expMs = new Date(ad.expiresAt).getTime();
-          if (!isNaN(expMs) && now >= expMs + threeDaysMs) {
-            toDeleteIds.push(d.id);
-            return;
-          }
+        const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
+        if (!isNaN(expMs) && now >= expMs + threeDaysMs) {
+          toDeleteIds.push(d.id);
+          return;
         }
         results.push(ad);
       }

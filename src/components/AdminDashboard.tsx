@@ -20,7 +20,8 @@ import {
   Save,
   Plus,
   Pencil,
-  Trash2
+  Trash2,
+  RotateCw
 } from 'lucide-react';
 
 export const AdminDashboard: React.FC = () => {
@@ -136,6 +137,27 @@ export const AdminDashboard: React.FC = () => {
       addToast(err?.message || 'Failed to delete listing from Firebase', 'error');
     } finally {
       setIsDeletingId(null);
+    }
+  };
+
+  const [isPurgingExpired, setIsPurgingExpired] = useState(false);
+
+  const handleRunAutoPurge = async () => {
+    setIsPurgingExpired(true);
+    try {
+      const res = await api.purgeExpiredListings();
+      addToast(
+        res.purgedCount > 0
+          ? `Auto-purge complete! Permanently deleted ${res.purgedCount} expired listing(s) from Firebase.`
+          : 'Auto-purge complete: No expired listings found. Database and Firebase are clean!',
+        'success'
+      );
+      await loadAdminData();
+      triggerDataRefresh();
+    } catch (err: any) {
+      addToast(err?.message || 'Failed to run auto-purge', 'error');
+    } finally {
+      setIsPurgingExpired(false);
     }
   };
 
@@ -441,18 +463,40 @@ export const AdminDashboard: React.FC = () => {
         <div className="space-y-4">
           {/* Dedicated Admin Manual Deletion Tool */}
           <div className="bg-gradient-to-r from-rose-950 via-slate-900 to-slate-900 text-white rounded-2xl p-4 sm:p-5 shadow-sm border border-rose-900/40">
-            <div className="flex items-center gap-2.5 mb-2">
-              <div className="w-8 h-8 rounded-lg bg-rose-600/30 border border-rose-500/40 flex items-center justify-center text-rose-400 shrink-0">
-                <Trash2 className="w-4 h-4 text-rose-400" />
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-rose-600/30 border border-rose-500/40 flex items-center justify-center text-rose-400 shrink-0">
+                  <Trash2 className="w-4 h-4 text-rose-400" />
+                </div>
+                <div>
+                  <h3 className="text-xs sm:text-sm font-black text-white">
+                    Admin Deletion &amp; Auto-Cleanup Tools (Cloud Firestore &amp; System)
+                  </h3>
+                  <p className="text-[10px] text-rose-200">
+                    Purge specific posts or sweep all expired ads across the platform and Firebase
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="text-xs sm:text-sm font-black text-white">
-                  Admin Manual Deletion Tool (Cloud Firestore &amp; System)
-                </h3>
-                <p className="text-[10px] text-rose-200">
-                  Search by listing ID, title keyword, or seller phone to permanently purge any post from Firebase
-                </p>
-              </div>
+
+              <button
+                type="button"
+                onClick={handleRunAutoPurge}
+                disabled={isPurgingExpired}
+                className="px-3 py-1.5 bg-rose-600/80 hover:bg-rose-600 text-white rounded-xl text-xs font-bold border border-rose-500/50 cursor-pointer shrink-0 transition-colors flex items-center gap-1.5 shadow-xs disabled:opacity-50"
+                title="Automatically purge all expired ads from Firebase Firestore and Database"
+              >
+                {isPurgingExpired ? (
+                  <>
+                    <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    <span>Running Sweep...</span>
+                  </>
+                ) : (
+                  <>
+                    <RotateCw className="w-3.5 h-3.5 text-rose-200" />
+                    <span>Run Auto-Deletion Sweep</span>
+                  </>
+                )}
+              </button>
             </div>
 
             <div className="flex flex-col sm:flex-row gap-2 mt-3">
