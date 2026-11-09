@@ -5,6 +5,20 @@ import fs from 'fs';
 import crypto from 'crypto';
 import { db } from './server/db.ts';
 import { User } from './src/types.ts';
+import { initializeApp as initServerFirebase, getApps as getServerFirebaseApps } from 'firebase/app';
+import { getFirestore as getServerFirestore, doc as serverDoc, deleteDoc as serverDeleteDoc } from 'firebase/firestore';
+
+let serverFirestoreDb: any = null;
+try {
+  const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+  if (fs.existsSync(cfgPath)) {
+    const firebaseConfig = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
+    const serverApp = getServerFirebaseApps().find(a => a.name === '[DEFAULT]') || initServerFirebase(firebaseConfig);
+    serverFirestoreDb = getServerFirestore(serverApp, firebaseConfig.firestoreDatabaseId);
+  }
+} catch (e) {
+  console.warn('Server Firestore initialization note:', e);
+}
 
 async function startServer() {
   const app = express();
@@ -479,22 +493,30 @@ async function startServer() {
     res.json(updated);
   });
 
-  app.delete('/api/listings/:id', (req: Request, res: Response) => {
+  app.delete('/api/listings/:id', async (req: Request, res: Response) => {
     const actor = getActor(req);
     const { id } = req.params;
     const existing = db.getListing(id);
-    if (!existing) {
-      res.json({ success: true, message: 'Advertisement deleted or non-existent in local store' });
-      return;
-    }
 
-    if (actor.role !== 'admin' && actor.id !== existing.sellerId) {
+    if (existing && actor.role !== 'admin' && actor.id !== existing.sellerId) {
       res.status(403).json({ error: 'Unauthorized to delete this advertisement' });
       return;
     }
 
-    db.deleteListing(id, actor);
-    res.json({ success: true, message: 'Advertisement deleted' });
+    if (existing) {
+      db.deleteListing(id, actor);
+    }
+
+    if (serverFirestoreDb) {
+      try {
+        const docRef = serverDoc(serverFirestoreDb, 'listings', id);
+        await serverDeleteDoc(docRef);
+      } catch (err: any) {
+        console.warn(`Server firestore delete note for ${id}:`, err?.message);
+      }
+    }
+
+    res.json({ success: true, message: 'Advertisement deleted from database and Firestore' });
   });
 
   // Auto-purge ads that are 3 days past their expiration date from the backend database

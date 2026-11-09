@@ -54,22 +54,23 @@ export const ListingDetailModal: React.FC = () => {
 
   const [listing, setListing] = useState<Advertisement | null>(null);
   const [similar, setSimilar] = useState<Advertisement[]>([]);
-  const [sellerListings, setSellerListings] = useState<Advertisement[]>([]);
+  const [, setSellerListings] = useState<Advertisement[]>([]);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const isAdmin = currentUser?.role === 'admin' || currentUser?.email?.toLowerCase() === 'saviorquest3@gmail.com';
-  const canDelete = isAdmin || (currentUser && listing && currentUser.id === listing.sellerId);
+  const isAdmin = Boolean(currentUser && (currentUser.role === 'admin' || currentUser.email?.toLowerCase().trim() === 'saviorquest3@gmail.com'));
+  const isOwner = Boolean(currentUser && listing?.sellerId && currentUser.id === listing.sellerId);
+  const canDelete = isAdmin || isOwner;
 
-  const handleDeleteListing = async () => {
+  const handleExecuteDelete = async () => {
     if (!listing || isDeleting) return;
-    const confirmDelete = window.confirm(`Permanently delete "${listing.title}" from Firebase Firestore? This action cannot be undone.`);
-    if (!confirmDelete) return;
 
     setIsDeleting(true);
     try {
       await api.deleteListing(listing.id, currentUser);
       addToast(`Listing "${listing.title}" permanently deleted from Firebase!`, 'success');
       setSelectedListingId(null);
+      setShowDeleteConfirm(false);
       triggerDataRefresh();
     } catch (err: any) {
       addToast(err?.message || 'Failed to delete listing', 'error');
@@ -231,13 +232,14 @@ export const ListingDetailModal: React.FC = () => {
           <div className="flex items-center gap-1 shrink-0">
             {canDelete && (
               <button
-                onClick={handleDeleteListing}
+                type="button"
+                onClick={() => setShowDeleteConfirm(true)}
                 disabled={isDeleting}
                 className="px-2 py-0.5 text-[10px] font-bold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-50 rounded transition-colors flex items-center gap-1 cursor-pointer shadow-2xs shrink-0"
                 title="Permanently delete from Firebase"
               >
                 <Trash2 className="w-3 h-3" />
-                <span className="hidden xs:inline">{isDeleting ? 'Deleting...' : 'Delete Post'}</span>
+                <span className="hidden xs:inline">Delete Post</span>
               </button>
             )}
 
@@ -604,17 +606,65 @@ export const ListingDetailModal: React.FC = () => {
             {canDelete && (
               <div className="p-2 sm:p-2.5 rounded-lg bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-2xs">
                 <div className="min-w-0">
-                  <span className="text-[10.5px] font-bold text-rose-950 block">Administrator Controls</span>
-                  <span className="text-[9.5px] text-rose-700 font-medium block">Permanently delete this advertisement from Google Cloud Firestore database</span>
+                  <span className="text-[10.5px] font-bold text-rose-950 block">
+                    {isAdmin ? 'Administrator Controls' : 'Author Controls'}
+                  </span>
+                  <span className="text-[9.5px] text-rose-700 font-medium block">
+                    Permanently delete this advertisement from Google Cloud Firestore database
+                  </span>
                 </div>
                 <button
-                  onClick={handleDeleteListing}
+                  type="button"
+                  onClick={() => setShowDeleteConfirm(true)}
                   disabled={isDeleting}
                   className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded text-[10px] font-bold flex items-center justify-center gap-1 transition-colors cursor-pointer shrink-0"
                 >
                   <Trash2 className="w-3 h-3" />
-                  <span>{isDeleting ? 'Deleting...' : 'Delete from Firebase'}</span>
+                  <span>Delete from Firebase</span>
                 </button>
+              </div>
+            )}
+
+            {/* In-App Confirmation Modal Dialog (No window.confirm!) */}
+            {showDeleteConfirm && (
+              <div className="fixed inset-0 z-[60] bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-3 animate-in fade-in duration-150">
+                <div className="bg-white rounded-xl max-w-sm w-full p-4 border border-rose-200 shadow-2xl space-y-3">
+                  <div className="flex items-center gap-2 text-rose-600 font-bold text-sm">
+                    <Trash2 className="w-4 h-4 shrink-0" />
+                    <span>Confirm Permanent Deletion</span>
+                  </div>
+                  <p className="text-xs text-slate-700 leading-relaxed">
+                    Are you sure you want to permanently delete <strong>"{listing.title}"</strong> from Firebase Cloud Firestore? This action is irreversible.
+                  </p>
+                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() => setShowDeleteConfirm(false)}
+                      disabled={isDeleting}
+                      className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExecuteDelete}
+                      disabled={isDeleting}
+                      className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-xs"
+                    >
+                      {isDeleting ? (
+                        <>
+                          <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                          <span>Deleting...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Yes, Delete Now</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
               </div>
             )}
 

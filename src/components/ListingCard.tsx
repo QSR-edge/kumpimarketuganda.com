@@ -5,28 +5,39 @@ import { Phone, MessageCircle, Heart, CheckCircle2, MapPin, Share2, Trash2 } fro
 import { api } from '../lib/api';
 import { isSameDistrict } from '../lib/location';
 
-export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }> = ({ listing, compact = false }) => {
+export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }> = ({ listing, compact: _compact }) => {
   const { setSelectedListingId, toggleFavorite, isFavorite, addToast, userLocation, currentUser, triggerDataRefresh } = useApp();
   const favorite = isFavorite(listing.id);
   const isNearUser = userLocation ? isSameDistrict(listing.district, userLocation) : false;
   const [isDeleting, setIsDeleting] = React.useState(false);
+  const [isConfirmingDelete, setIsConfirmingDelete] = React.useState(false);
+  const confirmTimeoutRef = React.useRef<any>(null);
 
-  const isAdmin = currentUser?.role === 'admin' || currentUser?.email?.toLowerCase() === 'saviorquest3@gmail.com';
-  const canDelete = isAdmin || (currentUser && currentUser.id === listing.sellerId);
+  // Strictly visible only to Admin and the verified author/seller who posted this ad
+  const isAdmin = Boolean(currentUser && (currentUser.role === 'admin' || currentUser.email?.toLowerCase().trim() === 'saviorquest3@gmail.com'));
+  const isOwner = Boolean(currentUser && listing.sellerId && currentUser.id === listing.sellerId);
+  const canDelete = isAdmin || isOwner;
 
-  const handleDelete = async (e: React.MouseEvent) => {
+  const handleDeleteClick = async (e: React.MouseEvent) => {
     e.stopPropagation();
     if (isDeleting) return;
-    const confirmDelete = window.confirm(`Permanently delete "${listing.title}" from Firebase Firestore? This cannot be undone.`);
-    if (!confirmDelete) return;
 
+    if (!isConfirmingDelete) {
+      setIsConfirmingDelete(true);
+      if (confirmTimeoutRef.current) clearTimeout(confirmTimeoutRef.current);
+      confirmTimeoutRef.current = setTimeout(() => setIsConfirmingDelete(false), 4000);
+      return;
+    }
+
+    if (confirmTimeoutRef.current) clearTimeout(confirmTimeoutRef.current);
+    setIsConfirmingDelete(false);
     setIsDeleting(true);
     try {
       await api.deleteListing(listing.id, currentUser);
       triggerDataRefresh();
-      addToast(`Listing "${listing.title}" deleted from Firebase permanently!`, 'success');
+      addToast(`Listing "${listing.title}" permanently deleted!`, 'success');
     } catch (err: any) {
-      addToast(err?.message || 'Failed to delete listing from Firebase', 'error');
+      addToast(err?.message || 'Failed to delete listing', 'error');
       setIsDeleting(false);
     }
   };
@@ -118,13 +129,23 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
         <div className="absolute top-1 right-1 flex items-center gap-0.5 z-10">
           {canDelete && (
             <button
-              onClick={handleDelete}
+              onClick={handleDeleteClick}
               disabled={isDeleting}
-              aria-label="Delete from Firebase"
-              title="Permanently delete from Firebase"
-              className="w-5 h-5 rounded-full bg-rose-600 text-white hover:bg-rose-700 shadow-xs border border-rose-700 transition-all cursor-pointer flex items-center justify-center shrink-0"
+              aria-label={isConfirmingDelete ? 'Click again to confirm delete' : 'Delete listing'}
+              title={isConfirmingDelete ? 'Click again to confirm deletion' : (isAdmin ? 'Admin: Delete listing' : 'Delete your listing')}
+              className={`rounded-full shadow-xs transition-all cursor-pointer flex items-center justify-center shrink-0 ${
+                isConfirmingDelete
+                  ? 'bg-rose-700 text-white px-1.5 h-5 text-[8px] font-black border border-rose-800 animate-pulse'
+                  : 'w-5 h-5 bg-rose-600 text-white hover:bg-rose-700 border border-rose-700'
+              }`}
             >
-              <Trash2 className="w-2.5 h-2.5 text-white" />
+              {isDeleting ? (
+                <div className="w-2 h-2 border border-white border-t-transparent rounded-full animate-spin" />
+              ) : isConfirmingDelete ? (
+                <span>Confirm?</span>
+              ) : (
+                <Trash2 className="w-2.5 h-2.5 text-white" />
+              )}
             </button>
           )}
 

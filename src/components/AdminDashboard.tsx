@@ -19,7 +19,8 @@ import {
   Eye,
   Save,
   Plus,
-  Pencil
+  Pencil,
+  Trash2
 } from 'lucide-react';
 
 export const AdminDashboard: React.FC = () => {
@@ -112,17 +113,49 @@ export const AdminDashboard: React.FC = () => {
     }
   };
 
-  const handleDeleteListing = async (listingId: string, title: string) => {
-    if (!window.confirm(`Permanently delete "${title}" from Firebase Firestore database? This action cannot be undone.`)) {
-      return;
-    }
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
+  const [isDeletingId, setIsDeletingId] = useState<string | null>(null);
+
+  // Dedicated Admin Manual Delete Tool State
+  const [manualDeleteInput, setManualDeleteInput] = useState('');
+  const [manualFoundListing, setManualFoundListing] = useState<Advertisement | null>(null);
+
+  const executeDeleteListing = async (listingId: string, title: string) => {
+    setIsDeletingId(listingId);
     try {
       await api.deleteListing(listingId, currentUser);
       addToast(`Listing "${title}" permanently deleted from Firebase!`, 'success');
-      loadAdminData();
+      setDeleteTarget(null);
+      if (manualFoundListing?.id === listingId) {
+        setManualFoundListing(null);
+        setManualDeleteInput('');
+      }
+      await loadAdminData();
       triggerDataRefresh();
     } catch (err: any) {
       addToast(err?.message || 'Failed to delete listing from Firebase', 'error');
+    } finally {
+      setIsDeletingId(null);
+    }
+  };
+
+  const handleManualSearch = () => {
+    const q = manualDeleteInput.trim().toLowerCase();
+    if (!q) {
+      addToast('Please enter a listing ID or keyword to search', 'error');
+      return;
+    }
+    const found = listings.find(l =>
+      l.id.toLowerCase() === q ||
+      l.id.toLowerCase().includes(q) ||
+      l.title.toLowerCase().includes(q) ||
+      (l.sellerPhone && l.sellerPhone.replace(/[^0-9]/g, '').includes(q.replace(/[^0-9]/g, '')))
+    );
+    if (found) {
+      setManualFoundListing(found);
+    } else {
+      setManualFoundListing(null);
+      addToast(`No matching listing found for "${manualDeleteInput}"`, 'error');
     }
   };
 
@@ -405,79 +438,152 @@ export const AdminDashboard: React.FC = () => {
 
       {/* TAB 2: MODERATION & ALL LISTINGS */}
       {activeTab === 'moderation' && (
-        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
-          <div className="p-4 border-b border-slate-200 flex items-center justify-between">
-            <h3 className="text-sm font-bold text-slate-900">
-              Marketplace Advertisements Moderation Queue
-            </h3>
-            <span className="text-xs text-slate-500 font-medium">
-              Review, approve, reject, or remove advertisements
-            </span>
+        <div className="space-y-4">
+          {/* Dedicated Admin Manual Deletion Tool */}
+          <div className="bg-gradient-to-r from-rose-950 via-slate-900 to-slate-900 text-white rounded-2xl p-4 sm:p-5 shadow-sm border border-rose-900/40">
+            <div className="flex items-center gap-2.5 mb-2">
+              <div className="w-8 h-8 rounded-lg bg-rose-600/30 border border-rose-500/40 flex items-center justify-center text-rose-400 shrink-0">
+                <Trash2 className="w-4 h-4 text-rose-400" />
+              </div>
+              <div>
+                <h3 className="text-xs sm:text-sm font-black text-white">
+                  Admin Manual Deletion Tool (Cloud Firestore &amp; System)
+                </h3>
+                <p className="text-[10px] text-rose-200">
+                  Search by listing ID, title keyword, or seller phone to permanently purge any post from Firebase
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2 mt-3">
+              <div className="relative flex-1">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                <input
+                  type="text"
+                  value={manualDeleteInput}
+                  onChange={(e) => setManualDeleteInput(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') handleManualSearch(); }}
+                  placeholder="Paste Listing ID (e.g. ad_1793266041358_mxhi) or search title/phone..."
+                  className="w-full bg-slate-800/90 border border-slate-700 rounded-xl pl-9 pr-3 py-1.5 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-rose-500"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleManualSearch}
+                className="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-bold border border-slate-700 cursor-pointer shrink-0 transition-colors"
+              >
+                Find Listing
+              </button>
+            </div>
+
+            {/* Found Listing Preview with 1-Click Delete */}
+            {manualFoundListing && (
+              <div className="mt-3 p-3 rounded-xl bg-slate-800/90 border border-rose-500/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3 animate-fade-in">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-black text-white truncate max-w-xs">{manualFoundListing.title}</span>
+                    <span className="text-[9px] font-mono bg-slate-900 px-1.5 py-0.5 rounded text-rose-300 border border-rose-800/40">{manualFoundListing.id}</span>
+                    <span className="text-[9px] font-bold uppercase px-1.5 py-0.2 rounded bg-amber-400/20 text-amber-300">{manualFoundListing.status}</span>
+                  </div>
+                  <p className="text-[10px] text-slate-300 mt-0.5">
+                    Seller: <strong className="text-white">{manualFoundListing.sellerName}</strong> • {manualFoundListing.district} • UGX {manualFoundListing.price?.toLocaleString()}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    onClick={() => setManualFoundListing(null)}
+                    className="px-2.5 py-1 text-[10px] font-bold text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                  <button
+                    onClick={() => setDeleteTarget({ id: manualFoundListing.id, title: manualFoundListing.title })}
+                    disabled={isDeletingId === manualFoundListing.id}
+                    className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete from Firebase</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs min-w-[680px]">
-              <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider font-semibold border-b border-slate-200">
-                <tr>
-                  <th className="p-2.5">Listing Title</th>
-                  <th className="p-2.5">Seller</th>
-                  <th className="p-2.5">Category</th>
-                  <th className="p-2.5">Price (UGX)</th>
-                  <th className="p-2.5">Status</th>
-                  <th className="p-2.5">Package</th>
-                  <th className="p-2.5 text-right whitespace-nowrap">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {listings.map((ad) => (
-                  <tr key={ad.id} className="hover:bg-slate-50 transition-colors">
-                    <td className="p-2.5 font-bold text-slate-900 max-w-[200px] truncate">{ad.title}</td>
-                    <td className="p-2.5 text-slate-600 truncate max-w-[120px]">{ad.sellerName}</td>
-                    <td className="p-2.5 text-slate-600 truncate">{ad.categoryName}</td>
-                    <td className="p-2.5 font-extrabold text-slate-900 tabular-nums whitespace-nowrap">
-                      UGX {ad.price.toLocaleString()}
-                    </td>
-                    <td className="p-2.5 whitespace-nowrap">
-                      <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${
-                        ad.status === 'active' ? 'bg-emerald-100 text-emerald-800' :
-                        ad.status === 'pending_moderation' ? 'bg-amber-100 text-amber-800' :
-                        ad.status === 'awaiting_payment' ? 'bg-blue-100 text-blue-800' :
-                        ad.status === 'rejected' ? 'bg-rose-100 text-rose-800' :
-                        'bg-slate-100 text-slate-700'
-                      }`}>
-                        {ad.status.replace('_', ' ')}
-                      </span>
-                    </td>
-                    <td className="p-2.5 capitalize text-slate-700 font-medium whitespace-nowrap">{ad.packageId}</td>
-                    <td className="p-2.5 text-right space-x-1 whitespace-nowrap">
-                      {ad.status !== 'active' && (
-                        <button
-                          onClick={() => handleModerate(ad.id, 'approve')}
-                          className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-bold text-[10px] cursor-pointer"
-                        >
-                          Approve
-                        </button>
-                      )}
-                      {ad.status !== 'rejected' && (
-                        <button
-                          onClick={() => handleModerate(ad.id, 'reject', 'Policy violation')}
-                          className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded font-bold text-[10px] cursor-pointer"
-                        >
-                          Reject
-                        </button>
-                      )}
-                      <button
-                        onClick={() => handleDeleteListing(ad.id, ad.title)}
-                        className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded font-bold text-[10px] cursor-pointer"
-                        title="Permanently delete from Firebase"
-                      >
-                        Delete
-                      </button>
-                    </td>
+          {/* Moderation Queue Table */}
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+            <div className="p-4 border-b border-slate-200 flex items-center justify-between">
+              <h3 className="text-sm font-bold text-slate-900">
+                Marketplace Advertisements Moderation Queue ({listings.length})
+              </h3>
+              <span className="text-xs text-slate-500 font-medium">
+                Review, approve, reject, or remove advertisements
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs min-w-[680px]">
+                <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider font-semibold border-b border-slate-200">
+                  <tr>
+                    <th className="p-2.5">Listing Title</th>
+                    <th className="p-2.5">Seller</th>
+                    <th className="p-2.5">Category</th>
+                    <th className="p-2.5">Price (UGX)</th>
+                    <th className="p-2.5">Status</th>
+                    <th className="p-2.5">Package</th>
+                    <th className="p-2.5 text-right whitespace-nowrap">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {listings.map((ad) => (
+                    <tr key={ad.id} className="hover:bg-slate-50 transition-colors">
+                      <td className="p-2.5 font-bold text-slate-900 max-w-[200px] truncate">{ad.title}</td>
+                      <td className="p-2.5 text-slate-600 truncate max-w-[120px]">{ad.sellerName}</td>
+                      <td className="p-2.5 text-slate-600 truncate">{ad.categoryName}</td>
+                      <td className="p-2.5 font-extrabold text-slate-900 tabular-nums whitespace-nowrap">
+                        UGX {ad.price.toLocaleString()}
+                      </td>
+                      <td className="p-2.5 whitespace-nowrap">
+                        <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${
+                          ad.status === 'active' ? 'bg-emerald-100 text-emerald-800' :
+                          ad.status === 'pending_moderation' ? 'bg-amber-100 text-amber-800' :
+                          ad.status === 'awaiting_payment' ? 'bg-blue-100 text-blue-800' :
+                          ad.status === 'rejected' ? 'bg-rose-100 text-rose-800' :
+                          'bg-slate-100 text-slate-700'
+                        }`}>
+                          {ad.status.replace('_', ' ')}
+                        </span>
+                      </td>
+                      <td className="p-2.5 capitalize text-slate-700 font-medium whitespace-nowrap">{ad.packageId}</td>
+                      <td className="p-2.5 text-right space-x-1 whitespace-nowrap">
+                        {ad.status !== 'active' && (
+                          <button
+                            onClick={() => handleModerate(ad.id, 'approve')}
+                            className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-bold text-[10px] cursor-pointer"
+                          >
+                            Approve
+                          </button>
+                        )}
+                        {ad.status !== 'rejected' && (
+                          <button
+                            onClick={() => handleModerate(ad.id, 'reject', 'Policy violation')}
+                            className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded font-bold text-[10px] cursor-pointer"
+                          >
+                            Reject
+                          </button>
+                        )}
+                        <button
+                          onClick={() => setDeleteTarget({ id: ad.id, title: ad.title })}
+                          className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded font-bold text-[10px] cursor-pointer"
+                          title="Permanently delete from Firebase"
+                        >
+                          Delete
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -892,6 +998,56 @@ export const AdminDashboard: React.FC = () => {
                 </span>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* In-App Confirmation Modal (Does not use window.confirm which is blocked in iframes) */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center gap-3 text-rose-600 mb-3">
+              <div className="w-10 h-10 rounded-full bg-rose-100 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5 text-rose-600" />
+              </div>
+              <div>
+                <h3 className="text-sm font-black text-slate-900">Confirm Permanent Deletion</h3>
+                <p className="text-[11px] text-slate-500 font-medium">Google Cloud Firestore &amp; System</p>
+              </div>
+            </div>
+            <p className="text-xs text-slate-700 leading-relaxed mb-4">
+              Are you sure you want to permanently delete <strong className="text-slate-900">"{deleteTarget.title}"</strong> (ID: <code className="text-[10px] bg-slate-100 px-1 py-0.5 rounded text-rose-700 font-mono">{deleteTarget.id}</code>)?
+              <br /><br />
+              This will immediately purge the record and its images from Cloud Firestore and cannot be undone.
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                disabled={Boolean(isDeletingId)}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 font-bold text-xs cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => executeDeleteListing(deleteTarget.id, deleteTarget.title)}
+                disabled={Boolean(isDeletingId)}
+                className="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-50"
+              >
+                {isDeletingId === deleteTarget.id ? (
+                  <>
+                    <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    <span>Deleting from Firebase...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Permanently Delete</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}

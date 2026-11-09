@@ -64,6 +64,8 @@ export const MyDashboard: React.FC = () => {
   // Pending Payment Verification Modal & PIN Auto-detection State
   const [verifyingPendingAd, setVerifyingPendingAd] = useState<Advertisement | null>(null);
   const [isVerifyingPendingPin, setIsVerifyingPendingPin] = useState(false);
+  const [listingToDelete, setListingToDelete] = useState<Advertisement | null>(null);
+  const [isDeletingListing, setIsDeletingListing] = useState(false);
 
   // Phone lookup for unauthenticated guests or multi-phone sellers
   const [lookupPhone, setLookupPhone] = useState<string>(() => {
@@ -297,17 +299,23 @@ export const MyDashboard: React.FC = () => {
     }
   };
 
-  const handleDeleteListing = async (listingId: string) => {
-    if (!window.confirm('Are you sure you want to delete this advertisement? This action cannot be undone.')) {
-      return;
-    }
+  const handleDeleteListing = (ad: Advertisement) => {
+    setListingToDelete(ad);
+  };
+
+  const handleConfirmDeleteListing = async () => {
+    if (!listingToDelete || isDeletingListing) return;
+    setIsDeletingListing(true);
     try {
-      await api.deleteListing(listingId, currentUser || { id: 'guest', name: 'Seller' } as any);
-      addToast('Advertisement deleted successfully.', 'success');
+      await api.deleteListing(listingToDelete.id, currentUser || { id: 'guest', name: 'Seller' } as any);
+      addToast(`Advertisement "${listingToDelete.title}" deleted successfully.`, 'success');
+      setListingToDelete(null);
       triggerDataRefresh();
       loadDashboardData();
     } catch (err: any) {
       addToast(err.message || 'Failed to delete listing', 'error');
+    } finally {
+      setIsDeletingListing(false);
     }
   };
 
@@ -1037,7 +1045,7 @@ export const MyDashboard: React.FC = () => {
 
                         {/* Delete button */}
                         <button
-                          onClick={() => isPending ? handleDeletePendingDraft(ad.id) : handleDeleteListing(ad.id)}
+                          onClick={() => isPending ? handleDeletePendingDraft(ad.id) : handleDeleteListing(ad)}
                           className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg transition-colors cursor-pointer"
                           title={isPending ? 'Discard Draft' : 'Delete Advertisement'}
                         >
@@ -1533,6 +1541,51 @@ export const MyDashboard: React.FC = () => {
                   <span>Discard Draft</span>
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 9. Delete Confirmation Modal (In-App Dialog, No window.confirm) */}
+      {listingToDelete && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-rose-200 space-y-4 animate-scale-up text-slate-800">
+            <div className="flex items-center gap-2.5 text-rose-600 font-bold text-sm">
+              <div className="w-8 h-8 rounded-full bg-rose-100 flex items-center justify-center shrink-0">
+                <Trash2 className="w-4 h-4 text-rose-600" />
+              </div>
+              <span>Delete Advertisement</span>
+            </div>
+            <p className="text-xs text-slate-700 leading-relaxed">
+              Are you sure you want to permanently delete <strong>"{listingToDelete.title}"</strong>? This will remove it from all buyer feeds, searches, and Firebase Cloud Firestore.
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setListingToDelete(null)}
+                disabled={isDeletingListing}
+                className="px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteListing}
+                disabled={isDeletingListing}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-xs"
+              >
+                {isDeletingListing ? (
+                  <>
+                    <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete Permanently</span>
+                  </>
+                )}
+              </button>
             </div>
           </div>
         </div>
