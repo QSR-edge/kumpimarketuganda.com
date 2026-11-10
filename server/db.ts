@@ -834,9 +834,11 @@ class Database {
 
     this.data.listings = this.data.listings.filter(ad => {
       const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
-      // Permanent auto-deletion triggers after the 3-day grace period has passed
-      const shouldPurge = !isNaN(expMs) && now >= expMs + threeDaysMs;
-      if (shouldPurge) {
+      // Permanent auto-deletion triggers after the 3-day grace period has passed,
+      // or if any unverified unpaid fake listing with awaiting_payment is detected.
+      const isPastGrace = !isNaN(expMs) && now >= expMs + threeDaysMs;
+      const isUnpaidFake = ad.status === 'awaiting_payment' || !ad.feePaidUgx || Number(ad.feePaidUgx) <= 0;
+      if (isPastGrace || isUnpaidFake) {
         purged.push(ad);
         return false;
       }

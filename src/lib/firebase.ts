@@ -249,6 +249,14 @@ export async function updateUserProfile(uid: string, updates: Partial<User>): Pr
  * Mirror advertisement and uploaded photos to Google Cloud Firestore for permanent storage
  */
 export async function saveListingToFirestore(listing: Advertisement): Promise<void> {
+  // CRITICAL PAYMENT SECURITY GUARD:
+  // Strictly prohibit storing fake, unverified, or unpaid listings in Firestore.
+  // Ads must have status === 'active' and feePaidUgx > 0 to be saved to database.
+  if (listing.status !== 'active' || !listing.feePaidUgx || Number(listing.feePaidUgx) <= 0) {
+    console.warn(`[Firestore Security] Rejected saving unverified or unpaid ad "${listing.id}". Status must be active and fee paid.`);
+    return;
+  }
+
   const path = `listings/${listing.id}`;
   try {
     const docRef = doc(db, 'listings', listing.id);
@@ -262,8 +270,8 @@ export async function saveListingToFirestore(listing: Advertisement): Promise<vo
 }
 
 /**
- * Permanently delete advertisements from Google Cloud Firestore after their 3-day grace period.
- * 3-day post-expiration auto-deletion rule.
+ * Permanently delete advertisements from Google Cloud Firestore after their 3-day grace period,
+ * or purge any unverified/unpaid fake listings that lack payment confirmation.
  */
 export async function purgeExpiredListingsFromFirestore(): Promise<string[]> {
   try {
@@ -277,7 +285,10 @@ export async function purgeExpiredListingsFromFirestore(): Promise<string[]> {
       if (d.exists()) {
         const ad = d.data() as Advertisement;
         const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
-        if (!isNaN(expMs) && now >= expMs + threeDaysMs) {
+        const isPastGrace = !isNaN(expMs) && now >= expMs + threeDaysMs;
+        const isUnverifiedUnpaid = ad.status === 'awaiting_payment' || !ad.feePaidUgx || Number(ad.feePaidUgx) <= 0;
+
+        if (isPastGrace || isUnverifiedUnpaid) {
           await deleteDoc(doc(db, 'listings', d.id));
           purgedIds.push(d.id);
         }
@@ -292,7 +303,8 @@ export async function purgeExpiredListingsFromFirestore(): Promise<string[]> {
 
 /**
  * Fetch all persistent listings directly from Google Cloud Firestore.
- * Automatically purges and filters out any ad that has passed its 3-day grace period.
+ * Automatically purges and filters out any ad that has passed its 3-day grace period,
+ * and auto-purges any unverified or unpaid listing to guarantee 0 fake listings.
  */
 export async function getListingsFromFirestore(): Promise<Advertisement[]> {
   try {
@@ -306,6 +318,12 @@ export async function getListingsFromFirestore(): Promise<Advertisement[]> {
     snap.forEach((d) => {
       if (d.exists()) {
         const ad = d.data() as Advertisement;
+        // Strict guard: Purge any fake or unverified listing without payment
+        if (ad.status === 'awaiting_payment' || !ad.feePaidUgx || Number(ad.feePaidUgx) <= 0) {
+          toDeleteIds.push(d.id);
+          return;
+        }
+
         const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
         if (!isNaN(expMs) && now >= expMs + threeDaysMs) {
           toDeleteIds.push(d.id);
@@ -315,7 +333,7 @@ export async function getListingsFromFirestore(): Promise<Advertisement[]> {
       }
     });
 
-    // Auto-delete records that have passed the 3-day post-expiration mark
+    // Auto-delete records that are fake/unpaid or have passed the 3-day post-expiration mark
     if (toDeleteIds.length > 0) {
       toDeleteIds.forEach(id => {
         deleteDoc(doc(db, 'listings', id)).catch(() => {});

@@ -691,6 +691,25 @@
   "listings": [],
   "payments": [
     {
+      "reference": "JJPAY-POST-115404-1738",
+      "listingId": "draft_1794347115404_dm4c",
+      "listingTitle": "Genuine Toyota Harrier 2018",
+      "sellerId": "usr_guest",
+      "sellerName": "Denis Okello",
+      "amountUgx": 5000,
+      "currency": "UGX",
+      "provider": "jjuma_pay",
+      "accountOrPhone": "+256772123456",
+      "status": "pending",
+      "packageId": "standard",
+      "packageName": "Ad Posting (30 Days)",
+      "idempotencyKey": "idem_jjuma_draft_1794347115404_dm4c_1794347115404",
+      "notes": "Jjuma Pay initialized. Direct link: https://pay.jjuma.com/pay/kumpimarketuganda",
+      "id": "pay_1794347115404_betv",
+      "createdAt": "2026-11-10T21:45:15.404Z",
+      "receiptNumber": "RCP-2026-97626"
+    },
+    {
       "reference": "JJPAY-POST-886293-9600",
       "listingId": "draft_1793351886293_vcf1",
       "listingTitle": "Genuine iPhone 14 Pro",

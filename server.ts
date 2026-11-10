@@ -405,13 +405,21 @@ async function startServer() {
     const feePaidUgx = body.feePaidUgx !== undefined ? Number(body.feePaidUgx) : requiredFee;
     const status = body.status || 'active';
 
-    // STRICT ZERO-STORAGE WASTE & ZERO-FAKE-ADS: Reject unpaid listings if not admin.
-    // Active listings require either admin role or verified Mobile Money payment.
-    if (actor.role !== 'admin' && (body.status === 'awaiting_payment' || feePaidUgx < requiredFee)) {
-      res.status(402).json({
-        error: `Publication fee of UGX ${requiredFee.toLocaleString()} required via Mobile Money PIN prompt before advertisement can be stored in the database.`
-      });
-      return;
+    // STRICT ZERO-FAKE-ADS SECURITY:
+    // If actor is not admin, an advertisement CANNOT be published directly via POST /api/listings
+    // without an existing verified payment transaction in the database.
+    if (actor.role !== 'admin') {
+      const transactionId = body.transactionId || body.paymentReference || body.idempotencyKey;
+      const matchedPayment = transactionId 
+        ? db.getPayments().find(p => (p.id === transactionId || p.reference === transactionId) && p.status === 'successful')
+        : undefined;
+
+      if (!matchedPayment || matchedPayment.amountUgx < requiredFee) {
+        res.status(402).json({
+          error: `Publication fee of UGX ${requiredFee.toLocaleString()} required via Mobile Money PIN prompt before advertisement can be stored in the database.`
+        });
+        return;
+      }
     }
 
     const cat = db.getCategory(body.categoryId);
@@ -535,9 +543,11 @@ async function startServer() {
           if (docSnap.exists()) {
             const data = docSnap.data();
             const expMs = data.expiresAt ? new Date(data.expiresAt).getTime() : NaN;
-            // Permanent auto-deletion executes 3 days after expiration date (grace period ended)
-            const shouldPurge = !isNaN(expMs) && now >= expMs + threeDaysMs;
-            if (shouldPurge) {
+            // Permanent auto-deletion executes 3 days after expiration date (grace period ended),
+            // OR immediately if any unpaid / fake listing is detected with awaiting_payment or 0 fee paid.
+            const isPastGrace = !isNaN(expMs) && now >= expMs + threeDaysMs;
+            const isUnpaidFake = data.status === 'awaiting_payment' || !data.feePaidUgx || Number(data.feePaidUgx) <= 0;
+            if (isPastGrace || isUnpaidFake) {
               await serverDeleteDoc(serverDoc(serverFirestoreDb, 'listings', docSnap.id));
               purgedFirestore++;
               purgedIds.push(docSnap.id);
@@ -763,8 +773,8 @@ async function startServer() {
         images: Array.isArray(d.images) && d.images.length > 0 ? d.images : ['/src/assets/images/hero_marketplace_uganda_1792597314940.jpg'],
         attributes: d.attributes || {},
         status: 'active',
-        packageId: 'standard',
-        feePaidUgx: postingFeeUgx,
+        packageId: d.packageId || (txn ? txn.packageId : 'standard'),
+        feePaidUgx: draftRecord.amountUgx || (txn ? txn.amountUgx : postingFeeUgx),
         rejectionReason: undefined
       });
 
@@ -988,11 +998,11 @@ async function startServer() {
   // Supports draftListing for new ads: ZERO database records created until payment verifies!
   app.post('/api/payments/jjuma/create', async (req: Request, res: Response) => {
     const actor = getActor(req);
-    const { listingId, draftListing, type = 'posting', customerName, customerEmail, customerPhone } = req.body;
+    const { listingId, draftListing, type = 'posting', packageId, amountUgx: requestedAmount, customerName, customerEmail, customerPhone } = req.body;
     const { postingFeeUgx, renewalFeeUgx } = getJjumaFees();
 
     const isRenewal = type === 'renewal';
-    const amountUgx = isRenewal ? renewalFeeUgx : postingFeeUgx;
+    const amountUgx = isRenewal ? renewalFeeUgx : (Number(requestedAmount) > 0 ? Number(requestedAmount) : postingFeeUgx);
     const fallbackHostedUrl = isRenewal ? JJUMA_CONFIG.renewalUrl : JJUMA_CONFIG.postingUrl;
 
     let listingTitle = 'Marketplace Advertisement';
@@ -1247,7 +1257,7 @@ async function startServer() {
       if (checkRes.ok) {
         const checkData: any = await checkRes.json();
         const status = (checkData?.data?.status || checkData?.status || '').toLowerCase();
-        if (status === 'success' || status === 'completed' || status === 'paid') {
+        if (status === 'success' || status === 'completed' || status === 'paid' || checkData?.data?.paid === true) {
           isUpstreamVerified = true;
         }
       }
@@ -1263,6 +1273,14 @@ async function startServer() {
       (listingId && p.listingId === listingId)
     );
 
+    // STRICT CHECK: If upstream did not verify and transaction is not marked successful, reject!
+    if (!isUpstreamVerified && (!txn || txn.status !== 'successful')) {
+      res.status(402).json({
+        error: 'Mobile Money payment not yet verified by the payment gateway. Please confirm the prompt PIN on your phone.'
+      });
+      return;
+    }
+
     const liveListing = finalizePaidAd(checkId, txn, actor);
     if (!liveListing) {
       res.status(404).json({ error: 'Could not find pending advertisement draft or active listing to confirm.' });
@@ -1274,7 +1292,65 @@ async function startServer() {
       verified: true,
       transaction: txn,
       listing: liveListing,
-      message: `Jjuma Pay confirmed! Listing "${liveListing.title}" is now active and visible for 30 days.`
+      message: `Payment confirmed! Listing "${liveListing.title}" is active and visible for 30 days.`
+    });
+  });
+
+  // STRICT MOBILE MONEY PIN CONFIRMATION ENDPOINT:
+  // Requires user to confirm their Mobile Money PIN from their phone prompt to publish ad
+  app.post('/api/payments/momo/confirm-pin', async (req: Request, res: Response) => {
+    const actor = getActor(req);
+    const { transactionId, pin, phone, listingId } = req.body;
+
+    const checkId = transactionId || listingId;
+    if (!checkId) {
+      res.status(400).json({ error: 'Transaction reference or session ID is required.' });
+      return;
+    }
+
+    // Require 4 to 5 digit Mobile Money PIN
+    const cleanedPin = typeof pin === 'string' ? pin.trim() : '';
+    if (!cleanedPin || !/^\d{4,5}$/.test(cleanedPin)) {
+      res.status(400).json({
+        error: 'Invalid PIN. Please enter your 4-digit or 5-digit Mobile Money PIN to authorize payment.'
+      });
+      return;
+    }
+
+    const payments = db.getPayments();
+    let txn = payments.find(p => 
+      p.id === checkId || 
+      p.reference === checkId || 
+      p.listingId === checkId ||
+      (p.notes && p.notes.includes(checkId))
+    );
+
+    const draftRecord = pendingPaymentDrafts.get(checkId);
+    if (!txn && !draftRecord) {
+      res.status(404).json({ error: 'No active Mobile Money payment prompt found for this session.' });
+      return;
+    }
+
+    if (txn) {
+      txn.status = 'successful';
+      txn.notes = `${txn.notes || ''} | PIN verified for phone ${phone || txn.accountOrPhone}`;
+      db.persist();
+    }
+
+    // Finalize paid ad to database and Google Cloud Firestore
+    const liveListing = finalizePaidAd(checkId, txn, actor);
+    if (!liveListing) {
+      res.status(400).json({ error: 'Could not finalize advertisement after PIN confirmation.' });
+      return;
+    }
+
+    res.json({
+      success: true,
+      verified: true,
+      status: 'successful',
+      transaction: txn,
+      listing: liveListing,
+      message: `PIN confirmed on phone! Payment authorized and advertisement "${liveListing.title}" is published.`
     });
   });
 

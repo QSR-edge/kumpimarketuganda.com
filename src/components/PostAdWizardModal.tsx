@@ -95,17 +95,16 @@ export const PostAdWizardModal: React.FC = () => {
   } = useApp();
 
   // Selected visibility & promotion package
-  const [selectedPackageId, setSelectedPackageId] = useState<string>('standard');
+  const [selectedPackageId, setSelectedPackageId] = useState<string>(selectedPackageForPost || 'standard');
 
-  // Refresh latest admin settings when wizard opens & sync preselected package
+  // Sync preselected package ONLY once when wizard modal opens
   useEffect(() => {
     if (isPostingAd) {
-      refreshSettings();
       if (selectedPackageForPost) {
         setSelectedPackageId(selectedPackageForPost);
       }
     }
-  }, [isPostingAd, selectedPackageForPost, refreshSettings]);
+  }, [isPostingAd]);
 
   // State: 'form' | 'jjuma_checkout' | 'success'
   const [step, setStep] = useState<'form' | 'jjuma_checkout' | 'success'>('form');
@@ -145,6 +144,8 @@ export const PostAdWizardModal: React.FC = () => {
   const [isVerifyingJjuma, setIsVerifyingJjuma] = useState<boolean>(false);
   const [manualRefInput, setManualRefInput] = useState<string>('');
   const [browserKey, setBrowserKey] = useState<number>(0);
+  const [pinInput, setPinInput] = useState<string>('');
+  const [isSubmittingPin, setIsSubmittingPin] = useState<boolean>(false);
 
   // All 5 active publishable visibility packages
   const allPackages = {
@@ -223,32 +224,12 @@ export const PostAdWizardModal: React.FC = () => {
 
         const res = await api.verifyJjumaPayment(checkId, currentUser || undefined);
 
-        if (res.verified || res.status === 'successful') {
-          let liveAd = res.listing;
-          if (!liveAd && draftAd) {
-            const now = new Date();
-            liveAd = {
-              ...draftAd,
-              id: `ad_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-              status: 'active',
-              feePaidUgx: PUBLISHING_FEE_UGX,
-              createdAt: now.toISOString(),
-              expiresAt: new Date(now.getTime() + VISIBILITY_DAYS * 24 * 60 * 60 * 1000).toISOString(),
-              viewsCount: 1,
-              impressionsCount: 1,
-              phoneClicksCount: 0,
-              whatsappClicksCount: 0,
-              inquiriesCount: 0,
-              favoritesCount: 0,
-              sharesCount: 0
-            };
-          }
+        if (res.verified && res.listing) {
+          const liveAd = res.listing;
+          if (!isMounted) return;
+          clearInterval(interval);
 
-          if (liveAd) {
-            if (!isMounted) return;
-            clearInterval(interval);
-
-            setCreatedListing(liveAd);
+          setCreatedListing(liveAd);
 
             // NOW AND ONLY NOW: Payment verified! Upload to Firestore and local storage.
             saveListingToFirestore(liveAd).catch(() => {});
@@ -284,7 +265,6 @@ export const PostAdWizardModal: React.FC = () => {
             setCurrentView('my_dashboard');
             addToast('PIN confirmed! Payment auto-detected and advertisement is now live for 30 days.', 'success');
             return;
-          }
         }
       } catch {
         // silent check during active polling
@@ -560,6 +540,46 @@ export const PostAdWizardModal: React.FC = () => {
     }
   };
 
+  // Handle genuine Mobile Money PIN authorization from prompt
+  const handleConfirmPin = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const checkId = jjumaSession?.transactionId || jjumaSession?.reference || (createdListing ? createdListing.id : '');
+    if (!checkId) {
+      addToast('No active Mobile Money checkout session found.', 'error');
+      return;
+    }
+
+    const trimmedPin = pinInput.trim();
+    if (!trimmedPin || !/^\d{4,5}$/.test(trimmedPin)) {
+      addToast('Please enter your 4-digit or 5-digit Mobile Money PIN to authorize payment.', 'error');
+      return;
+    }
+
+    setIsSubmittingPin(true);
+    try {
+      const res = await api.confirmMomoPin({
+        transactionId: checkId,
+        pin: trimmedPin,
+        phone: paymentPhone.trim() || sellerPhone.trim(),
+        listingId: draftAd?.id || (createdListing ? createdListing.id : '')
+      }, currentUser || undefined);
+
+      if (res && res.verified && res.listing) {
+        setCreatedListing(res.listing);
+        saveListingToFirestore(res.listing).catch(() => {});
+        triggerDataRefresh();
+        setStep('success');
+        addToast(`PIN confirmed on phone! Payment verified and advertisement "${res.listing.title}" is published for 30 days.`, 'success');
+      } else {
+        addToast(res.message || 'Payment not verified. Please check your phone for PIN prompt.', 'error');
+      }
+    } catch (err: any) {
+      addToast(err.message || 'PIN confirmation failed. Please check your PIN and retry.', 'error');
+    } finally {
+      setIsSubmittingPin(false);
+    }
+  };
+
   const handleVerifyJjuma = async () => {
     setIsVerifyingJjuma(true);
     try {
@@ -569,73 +589,17 @@ export const PostAdWizardModal: React.FC = () => {
         return;
       }
 
-      // User tapped "I've Entered PIN" or "Verify" - explicitly approve PIN in storage
-      try {
-        localStorage.setItem(`findit_pin_approved_${checkId}`, 'true');
-        if (createdListing?.id) localStorage.setItem(`findit_pin_approved_${createdListing.id}`, 'true');
-        if (draftAd?.id) localStorage.setItem(`findit_pin_approved_${draftAd.id}`, 'true');
-      } catch {}
-
       const res = await api.verifyJjumaPayment(checkId, currentUser || undefined);
 
-      if (res.verified || res.status === 'successful') {
-        let liveAd = res.listing;
-        if (!liveAd && draftAd) {
-          const now = new Date();
-          liveAd = {
-            ...draftAd,
-            id: `ad_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-            status: 'active',
-            feePaidUgx: PUBLISHING_FEE_UGX,
-            createdAt: now.toISOString(),
-            expiresAt: new Date(now.getTime() + VISIBILITY_DAYS * 24 * 60 * 60 * 1000).toISOString(),
-            viewsCount: 1,
-            impressionsCount: 1,
-            phoneClicksCount: 0,
-            whatsappClicksCount: 0,
-            inquiriesCount: 0,
-            favoritesCount: 0,
-            sharesCount: 0
-          };
-        }
-
-        if (liveAd) {
-          setCreatedListing(liveAd);
-          // Upload to Firestore and local storage ONLY after verified payment
-          saveListingToFirestore(liveAd).catch(() => {});
-          try {
-            const stored = localStorage.getItem('findit_cached_listings');
-            const existing = stored ? JSON.parse(stored) : [];
-            const idx = existing.findIndex((l: Advertisement) => l.id === liveAd!.id);
-            if (idx !== -1) existing[idx] = liveAd;
-            else existing.unshift(liveAd);
-            localStorage.setItem('findit_cached_listings', JSON.stringify(existing));
-          } catch {}
-
-          // Remove from findit_pending_drafts
-          try {
-            const storedDraftsStr = localStorage.getItem('findit_pending_drafts');
-            if (storedDraftsStr) {
-              const drafts: any[] = JSON.parse(storedDraftsStr);
-              const filtered = drafts.filter(d => d.id !== checkId && d.id !== liveAd!.id && d.title !== liveAd!.title);
-              localStorage.setItem('findit_pending_drafts', JSON.stringify(filtered));
-            }
-          } catch {}
-
-          const phoneToSave = paymentPhone.trim() || liveAd.sellerPhone || '';
-          if (phoneToSave) {
-            try {
-              localStorage.setItem('findit_dashboard_phone', phoneToSave);
-            } catch {}
-          }
-          triggerDataRefresh();
-          setIsPostingAd(false);
-          setCurrentView('my_dashboard');
-          addToast(`Payment verified! Advertisement "${liveAd.title}" is now active and live for 30 days.`, 'success');
-          return;
-        }
+      if (res.verified && res.listing) {
+        setCreatedListing(res.listing);
+        saveListingToFirestore(res.listing).catch(() => {});
+        triggerDataRefresh();
+        setStep('success');
+        addToast(`Payment verified! Advertisement "${res.listing.title}" is now active and live for 30 days.`, 'success');
+        return;
       } else {
-        addToast(res.message || 'Payment prompt sent. Please check your phone for PIN prompt.', 'info');
+        addToast(res.message || 'Payment is still awaiting PIN confirmation on your phone. Please confirm the prompt.', 'info');
       }
     } catch (err: any) {
       addToast(err.message || 'Verification failed. Please retry.', 'error');
@@ -658,30 +622,10 @@ export const PostAdWizardModal: React.FC = () => {
         type: 'posting'
       }, currentUser || undefined);
 
-      if (res.success) {
-        let liveAd = res.listing;
-        if (!liveAd && draftAd) {
-          const now = new Date();
-          liveAd = {
-            ...draftAd,
-            id: `ad_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-            status: 'active',
-            feePaidUgx: PUBLISHING_FEE_UGX,
-            createdAt: now.toISOString(),
-            expiresAt: new Date(now.getTime() + VISIBILITY_DAYS * 24 * 60 * 60 * 1000).toISOString(),
-            viewsCount: 1,
-            impressionsCount: 1,
-            phoneClicksCount: 0,
-            whatsappClicksCount: 0,
-            inquiriesCount: 0,
-            favoritesCount: 0,
-            sharesCount: 0
-          };
-        }
-
-        if (liveAd) {
-          setCreatedListing(liveAd);
-          saveListingToFirestore(liveAd).catch(() => {});
+      if (res.success && res.listing) {
+        const liveAd = res.listing;
+        setCreatedListing(liveAd);
+        saveListingToFirestore(liveAd).catch(() => {});
           try {
             const stored = localStorage.getItem('findit_cached_listings');
             const existing = stored ? JSON.parse(stored) : [];
@@ -701,7 +645,6 @@ export const PostAdWizardModal: React.FC = () => {
           setCurrentView('my_dashboard');
           addToast('Jjuma Pay confirmed! Redirected to My Dashboard.', 'success');
           return;
-        }
       } else {
         addToast(res.message || 'Payment reference could not be confirmed.', 'error');
       }
@@ -1014,7 +957,7 @@ export const PostAdWizardModal: React.FC = () => {
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2" role="radiogroup" aria-label="Visibility packages">
                 {publishablePackageList.map((pkg) => {
                   const isSelected = selectedPackageId === pkg.id;
                   const IconComp = pkg.icon;
@@ -1022,44 +965,65 @@ export const PostAdWizardModal: React.FC = () => {
                     <button
                       key={pkg.id}
                       type="button"
-                      onClick={() => setSelectedPackageId(pkg.id)}
-                      className={`p-2 rounded-lg border text-left transition-all cursor-pointer flex flex-col justify-between relative ${
+                      role="radio"
+                      aria-checked={isSelected}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setSelectedPackageId(pkg.id);
+                      }}
+                      className={`p-2.5 rounded-xl border-2 text-left transition-colors duration-100 cursor-pointer flex flex-col justify-between relative select-none ${
                         isSelected
-                          ? 'border-emerald-600 bg-white ring-1 ring-emerald-500/40 shadow-xs'
-                          : 'border-slate-200 bg-white/70 hover:border-slate-300 hover:bg-white'
+                          ? 'border-emerald-600 bg-emerald-50/90 shadow-xs'
+                          : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/80 shadow-2xs'
                       }`}
                     >
-                      <div>
-                        <div className="flex items-center justify-between gap-1 mb-1">
-                          <span className={`text-[8px] px-1 py-0.2 rounded uppercase font-bold tracking-wider ${pkg.badgeColor}`}>
+                      <div className="pointer-events-none w-full">
+                        <div className="flex items-center justify-between gap-1 mb-1.5">
+                          <span className={`text-[9px] px-1.5 py-0.5 rounded-full uppercase font-bold tracking-wider ${pkg.badgeColor}`}>
                             {pkg.badge}
                           </span>
-                          {isSelected && (
-                            <span className="w-3.5 h-3.5 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                          <span className={`w-3.5 h-3.5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
+                            isSelected
+                              ? 'border-emerald-600 bg-emerald-600 text-white'
+                              : 'border-slate-300 bg-white'
+                          }`}>
+                            {isSelected && (
                               <CheckCircle2 className="w-2.5 h-2.5 text-white" />
-                            </span>
-                          )}
+                            )}
+                          </span>
                         </div>
-                        <div className="font-bold text-[11px] text-slate-900 flex items-center gap-1">
-                          <IconComp className="w-3 h-3 text-slate-600 shrink-0" />
-                          <span className="truncate">{pkg.name}</span>
+                        <div className="font-extrabold text-xs text-slate-900 flex items-center gap-1 break-words">
+                          <IconComp className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-emerald-700' : 'text-slate-600'}`} />
+                          <span className="break-words leading-tight">{pkg.name}</span>
                         </div>
-                        <p className="text-[9.5px] text-slate-500 mt-0.5 line-clamp-1 leading-tight">
+                        <p className="text-[10.5px] text-slate-600 mt-1 leading-snug break-words">
                           {pkg.highlight}
                         </p>
                       </div>
 
-                      <div className="mt-1.5 pt-1 border-t border-slate-100 flex items-baseline justify-between text-[11px]">
-                        <span className="font-black text-slate-900 tabular-nums">
+                      <div className="mt-2 pt-1.5 border-t border-slate-200/80 flex items-baseline justify-between text-xs pointer-events-none w-full">
+                        <span className={`font-black text-xs tabular-nums ${isSelected ? 'text-emerald-800' : 'text-slate-900'}`}>
                           UGX {pkg.feeUgx.toLocaleString()}
                         </span>
-                        <span className="text-[9.5px] font-bold text-emerald-800">
-                          {pkg.durationDays}d
+                        <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100/80 px-1.5 py-0.2 rounded whitespace-nowrap">
+                          {pkg.durationDays} Days
                         </span>
                       </div>
                     </button>
                   );
                 })}
+              </div>
+
+              {/* Active Selection Confirmation Chip */}
+              <div className="mt-2 p-2.5 bg-emerald-100/80 rounded-xl border border-emerald-300 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs">
+                <span className="text-xs text-emerald-950 font-bold flex items-center gap-1.5 break-words">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <span>Selected Package: <strong className="text-emerald-900">{currentPkg.name}</strong> ({VISIBILITY_DAYS} Days)</span>
+                </span>
+                <span className="font-black text-emerald-900 text-xs sm:text-sm tabular-nums">
+                  UGX {PUBLISHING_FEE_UGX.toLocaleString()}
+                </span>
               </div>
             </div>
 
@@ -1200,14 +1164,14 @@ export const PostAdWizardModal: React.FC = () => {
             </div>
 
             {/* In-Browser Info Bar */}
-            <div className="bg-emerald-950/90 text-emerald-200 px-4 py-2 border-b border-emerald-900/60 flex items-center justify-between text-xs shrink-0">
-              <div className="flex items-center gap-2 truncate">
+            <div className="bg-emerald-950/90 text-emerald-200 px-4 py-2 border-b border-emerald-900/60 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs shrink-0">
+              <div className="flex items-center gap-2">
                 <div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-                <span className="font-semibold text-emerald-100 text-[11px] truncate">
+                <span className="font-semibold text-emerald-100 text-xs break-words">
                   Publishing: <strong className="text-white">{(createdListing || draftAd)?.title}</strong> • Package: <strong className="text-amber-300">{currentPkg.name}</strong> • Fee: <strong className="text-emerald-300">UGX {PUBLISHING_FEE_UGX.toLocaleString()}</strong>
                 </span>
               </div>
-              <span className="text-[10px] text-emerald-300 font-semibold flex items-center gap-1.5 shrink-0">
+              <span className="text-xs text-emerald-300 font-semibold flex items-center gap-1.5 shrink-0">
                 <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                 <span>Enter PIN on phone to activate</span>
               </span>
@@ -1224,29 +1188,80 @@ export const PostAdWizardModal: React.FC = () => {
               />
             </div>
 
-            {/* Browser Bottom Bar */}
-            <div className="bg-slate-900 border-t border-slate-800 px-4 py-2.5 flex items-center justify-between text-xs shrink-0">
-              <span className="text-[11px] text-slate-400 flex items-center gap-1.5">
-                <Smartphone className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>Payer phone: <strong className="text-white font-mono">{paymentPhone || (createdListing || draftAd)?.sellerPhone}</strong></span>
-              </span>
+            {/* Mobile Money PIN Authorization & Verification Bar */}
+            <div className="bg-slate-900 border-t border-slate-800 p-3 shrink-0 space-y-2">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+                {/* Phone & Status info */}
+                <div className="flex items-center gap-2">
+                  <div className="w-8 h-8 rounded-lg bg-emerald-900/60 border border-emerald-600/50 flex items-center justify-center shrink-0">
+                    <Smartphone className="w-4 h-4 text-emerald-400" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-white">
+                      <span>Payer: <span className="font-mono text-emerald-300">{paymentPhone || (createdListing || draftAd)?.sellerPhone}</span></span>
+                      <span className="text-[10px] px-1.5 py-0.5 bg-emerald-500/20 text-emerald-300 rounded border border-emerald-500/30 font-semibold">UGX {PUBLISHING_FEE_UGX.toLocaleString()}</span>
+                    </div>
+                    <p className="text-[10.5px] text-slate-400">
+                      Enter 4-5 digit PIN below or check phone screen for USSD push prompt.
+                    </p>
+                  </div>
+                </div>
 
-              <div className="flex items-center gap-2">
+                {/* PIN Input & Authorize Form */}
+                <form onSubmit={handleConfirmPin} className="flex items-center gap-1.5 shrink-0">
+                  <div className="relative">
+                    <Lock className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="password"
+                      maxLength={5}
+                      value={pinInput}
+                      onChange={(e) => setPinInput(e.target.value.replace(/[^0-9]/g, ''))}
+                      placeholder="•••• PIN"
+                      className="w-28 pl-7 pr-2.5 py-1.5 bg-slate-800 border border-slate-700 focus:border-emerald-500 text-white placeholder-slate-500 text-xs font-mono font-bold tracking-widest rounded-lg focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={isSubmittingPin}
+                    className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm transition-all disabled:opacity-60 shrink-0"
+                  >
+                    {isSubmittingPin ? (
+                      <>
+                        <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                        <span>Verifying...</span>
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Authorize PIN &amp; Publish</span>
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleVerifyJjuma}
+                    disabled={isVerifyingJjuma}
+                    title="Check live prompt status on phone"
+                    className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors shrink-0"
+                  >
+                    <RotateCw className={`w-3.5 h-3.5 ${isVerifyingJjuma ? 'animate-spin' : ''}`} />
+                    <span className="hidden sm:inline">Check Network</span>
+                  </button>
+                </form>
+              </div>
+
+              {/* Security Banner */}
+              <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-800/80">
+                <span className="flex items-center gap-1 text-emerald-400 font-medium">
+                  <ShieldCheck className="w-3 h-3 shrink-0" />
+                  <span>Strict anti-fraud protection: Ads are stored in database only after Mobile Money PIN confirmation.</span>
+                </span>
                 <button
                   type="button"
                   onClick={handleClose}
-                  className="px-3 py-1.5 text-xs font-semibold text-slate-400 hover:text-white cursor-pointer"
+                  className="text-slate-400 hover:text-rose-400 font-medium hover:underline cursor-pointer"
                 >
-                  Close &amp; Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleVerifyJjuma}
-                  disabled={isVerifyingJjuma}
-                  className="px-4 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm transition-all"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>I've Entered PIN on Phone • Activate Ad</span>
+                  Cancel &amp; Close
                 </button>
               </div>
             </div>
@@ -1271,9 +1286,9 @@ export const PostAdWizardModal: React.FC = () => {
 
             {/* Receipt Summary Card */}
             <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 text-xs space-y-2 text-left max-w-md mx-auto">
-              <div className="flex justify-between items-center pb-2 border-b border-slate-200">
-                <span className="font-semibold text-slate-500">Ad Title:</span>
-                <span className="font-bold text-slate-900 truncate max-w-[200px]">{createdListing.title}</span>
+              <div className="flex justify-between items-start gap-3 pb-2 border-b border-slate-200">
+                <span className="font-semibold text-slate-500 shrink-0">Ad Title:</span>
+                <span className="font-bold text-slate-900 break-words text-right">{createdListing.title}</span>
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-slate-500">Amount Paid:</span>

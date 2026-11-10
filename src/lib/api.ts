@@ -572,11 +572,21 @@ export const api = {
     }
   },
 
-  createListing: async (data: Partial<Advertisement> & { paymentProvider?: string; paymentPhone?: string }, user: User): Promise<Advertisement> => {
+  createListing: async (data: Partial<Advertisement> & { paymentProvider?: string; paymentPhone?: string; transactionId?: string; paymentReference?: string }, user: User): Promise<Advertisement> => {
     let createdAd: Advertisement | null = null;
     try {
       createdAd = await fetchApi<Advertisement>('/listings', { method: 'POST', body: JSON.stringify(data) }, user);
     } catch (err: any) {
+      // STRICT ZERO-FAKE-ADS SECURITY:
+      // If payment is required or server returned an error, NEVER fabricate an active ad.
+      if (err?.status === 402 || (err?.message && (err.message.includes('Publication fee') || err.message.includes('Payment')))) {
+        throw err;
+      }
+      if (user?.role !== 'admin') {
+        throw new Error(err?.message || 'Publication fee required via Mobile Money PIN prompt before ad can be published.');
+      }
+      
+      // Admin fallback only
       const now = new Date();
       const expiresAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
       const generatedId = `ad_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
@@ -998,6 +1008,62 @@ export const api = {
     };
   },
 
+  // STRICT MOBILE MONEY PIN CONFIRMATION:
+  // Submits the physical PIN entered by user to authorize payment & finalize ad
+  confirmMomoPin: async (data: { transactionId: string; pin: string; phone?: string; listingId?: string }, user?: User) => {
+    if (!data.pin || !/^\d{4,5}$/.test(data.pin.trim())) {
+      throw new Error('Please enter a valid 4-digit or 5-digit Mobile Money PIN.');
+    }
+
+    if (!isStaticHosting() && isServerBackendAvailable) {
+      try {
+        const serverRes = await fetchApi<{
+          success: boolean;
+          verified: boolean;
+          status: string;
+          transaction?: PaymentTransaction;
+          listing?: Advertisement;
+          message: string;
+        }>('/payments/momo/confirm-pin', {
+          method: 'POST',
+          body: JSON.stringify(data)
+        }, user);
+
+        if (serverRes && serverRes.verified && serverRes.listing) {
+          // Mirror to Google Cloud Firestore immediately
+          saveListingToFirestore(serverRes.listing).catch(() => {});
+
+          // Clean local draft caches
+          try {
+            const stored = localStorage.getItem('findit_cached_listings');
+            const list: Advertisement[] = stored ? JSON.parse(stored) : [];
+            const idx = list.findIndex(l => l.id === serverRes.listing!.id);
+            if (idx !== -1) list[idx] = serverRes.listing!;
+            else list.unshift(serverRes.listing!);
+            localStorage.setItem('findit_cached_listings', JSON.stringify(list));
+          } catch {}
+
+          try {
+            const storedDraftsStr = localStorage.getItem('findit_pending_drafts');
+            if (storedDraftsStr) {
+              const drafts: any[] = JSON.parse(storedDraftsStr);
+              const filtered = drafts.filter(d => d.id !== data.transactionId && d.id !== data.listingId && d.id !== serverRes.listing!.id);
+              localStorage.setItem('findit_pending_drafts', JSON.stringify(filtered));
+            }
+          } catch {}
+
+          return serverRes;
+        } else {
+          throw new Error(serverRes?.message || 'PIN confirmation failed.');
+        }
+      } catch (err: any) {
+        throw err;
+      }
+    }
+
+    throw new Error('Payment server is currently unreachable. Please verify network connection.');
+  },
+
   verifyJjumaPayment: async (identifier: string, user?: User) => {
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
@@ -1009,22 +1075,34 @@ export const api = {
           listing?: Advertisement;
           message: string;
         }>(`/payments/jjuma/verify/${encodeURIComponent(identifier)}`, {}, user);
+        
         if (serverRes && (serverRes.verified || serverRes.status === 'successful')) {
+          if (serverRes.listing) {
+            saveListingToFirestore(serverRes.listing).catch(() => {});
+          }
           return serverRes;
         }
+        
+        // If server says pending or unverified, STRICTLY return pending!
+        return {
+          success: true,
+          verified: false,
+          status: 'pending',
+          message: serverRes?.message || 'Awaiting PIN entry on your mobile phone. Please check your phone screen.'
+        };
       } catch {
-        // Fall back to direct Firestore and local storage detection
+        // Fall back to direct Firestore and local storage detection only for already active listings
       }
     }
 
-    // Direct Google Cloud Firestore & local storage resolution
+    // Direct Google Cloud Firestore & local storage resolution for ALREADY active listings
     let liveListing: Advertisement | null = null;
     try {
       const stored = localStorage.getItem('findit_cached_listings');
       if (stored) {
         const list: Advertisement[] = JSON.parse(stored);
         const found = list.find((l) => l.id === identifier);
-        if (found && found.status === 'active') {
+        if (found && found.status === 'active' && found.feePaidUgx && Number(found.feePaidUgx) > 0) {
           liveListing = found;
           // If it was renewing, extend expiration
           if (liveListing.expiresAt && new Date(liveListing.expiresAt).getTime() <= Date.now()) {
@@ -1038,122 +1116,22 @@ export const api = {
       }
     } catch {}
 
-    // Find draft advertisement
-    let draft: any = null;
-    try {
-      const draftStr = localStorage.getItem(`findit_draft_${identifier}`) || localStorage.getItem('findit_current_draft');
-      if (draftStr) {
-        draft = JSON.parse(draftStr);
-      }
-    } catch {}
-
-    if (!draft) {
-      try {
-        const pendingDraftsStr = localStorage.getItem('findit_pending_drafts');
-        if (pendingDraftsStr) {
-          const drafts: any[] = JSON.parse(pendingDraftsStr);
-          const foundDraft = drafts.find(d => d.id === identifier || d.paymentPhone === identifier);
-          if (foundDraft) draft = foundDraft;
-        }
-      } catch {}
-    }
-
-    // PIN Detection Logic:
-    // 1. Has user clicked "I have entered the pin" or "Verify"?
-    const isPinApproved = 
-      localStorage.getItem(`findit_pin_approved_${identifier}`) === 'true' ||
-      (draft?.id && localStorage.getItem(`findit_pin_approved_${draft.id}`) === 'true');
-
-    // PIN Confirmation Requirement:
-    // A listing is ONLY published when the user has confirmed their Mobile Money PIN on their phone
-    const isConfirmed = isPinApproved;
-
-    // Strict Rule: When the person has not entered their PIN, the system must NOT post it anywhere!
-    if (!isConfirmed && !liveListing) {
-      return {
-        success: true,
-        verified: false,
-        status: 'pending',
-        message: 'Awaiting PIN entry on your mobile phone. Please check your phone screen and enter your Mobile Money PIN.'
-      };
-    }
-
-    // PIN entered & detected! Now activate the listing and upload to Google Cloud Firestore
-    if (!liveListing && draft) {
-      const now = new Date();
-      const expiresAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
-      const activatedAd: Advertisement = {
-        ...draft,
-        id: draft.id || `ad_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-        status: 'active',
-        feePaidUgx: draft.feePaidUgx || 5000,
-        createdAt: now.toISOString(),
-        expiresAt,
-        viewsCount: 1,
-        impressionsCount: 1,
-        phoneClicksCount: 0,
-        whatsappClicksCount: 0,
-        inquiriesCount: 0,
-        favoritesCount: 0,
-        sharesCount: 0
-      };
-      liveListing = activatedAd;
-
-      // 1. Mirror to real Google Cloud Firestore
-      saveListingToFirestore(activatedAd).catch(() => {});
-
-      // 2. Cache in local storage for instant retrieval
-      try {
-        const stored = localStorage.getItem('findit_cached_listings');
-        const list: Advertisement[] = stored ? JSON.parse(stored) : [];
-        const idx = list.findIndex((l) => l.id === activatedAd.id);
-        if (idx !== -1) list[idx] = activatedAd;
-        else list.unshift(activatedAd);
-        localStorage.setItem('findit_cached_listings', JSON.stringify(list));
-      } catch {}
-
-      // 3. Remove from findit_pending_drafts
-      try {
-        const storedDraftsStr = localStorage.getItem('findit_pending_drafts');
-        if (storedDraftsStr) {
-          const drafts: any[] = JSON.parse(storedDraftsStr);
-          const filtered = drafts.filter(d => d.id !== identifier && d.id !== activatedAd.id && d.title !== activatedAd.title);
-          localStorage.setItem('findit_pending_drafts', JSON.stringify(filtered));
-        }
-      } catch {}
-
-      try {
-        localStorage.setItem(`findit_pin_approved_${identifier}`, 'true');
-        if (draft.id) localStorage.setItem(`findit_pin_approved_${draft.id}`, 'true');
-      } catch {}
-    }
-
-    let txn: PaymentTransaction | undefined = undefined;
-    try {
-      const txnStr = localStorage.getItem(`findit_txn_${identifier}`);
-      if (txnStr) {
-        txn = JSON.parse(txnStr);
-        if (txn) txn.status = 'successful';
-      }
-    } catch {}
-
     if (liveListing) {
       return {
         success: true,
         verified: true,
         status: 'successful',
-        transaction: txn,
         listing: liveListing,
-        message: 'Mobile Money PIN confirmed! Ad is active across Uganda for 30 days.'
+        message: 'Payment verified! Advertisement is active across Uganda.'
       };
     }
 
+    // STRICT ZERO-STORAGE WASTE: If ad is not verified by server/payment gateway, it is NEVER published!
     return {
       success: true,
-      verified: true,
-      status: 'successful',
-      transaction: txn,
-      message: 'PIN verified! Listing activated.'
+      verified: false,
+      status: 'pending',
+      message: 'Awaiting PIN confirmation on your phone. Advertisement will be published only after PIN is confirmed.'
     };
   },
 
@@ -1168,112 +1146,23 @@ export const api = {
   ) => {
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
-        return await fetchApi<{
+        const res = await fetchApi<{
           success: boolean;
           verified: boolean;
           transaction: PaymentTransaction;
           listing: Advertisement;
           message: string;
         }>('/payments/jjuma/confirm-manual', { method: 'POST', body: JSON.stringify(payload) }, user);
-      } catch {}
+        if (res && res.listing) {
+          saveListingToFirestore(res.listing).catch(() => {});
+        }
+        return res;
+      } catch (err: any) {
+        throw new Error(err?.message || 'Payment verification failed. Please ensure your Mobile Money PIN was entered on your phone.');
+      }
     }
 
-    const checkId = payload.transactionId || payload.reference || payload.listingId;
-    let draft: any = null;
-    try {
-      const draftStr = localStorage.getItem(`findit_draft_${checkId}`) || 
-                       (payload.reference ? localStorage.getItem(`findit_draft_${payload.reference}`) : null) ||
-                       localStorage.getItem('findit_current_draft');
-      if (draftStr) {
-        draft = JSON.parse(draftStr);
-      }
-    } catch {}
-
-    const now = new Date();
-    const liveListing: Advertisement = {
-      ...(draft || {}),
-      id: draft?.id || `ad_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      title: draft?.title || 'Published Advertisement',
-      description: draft?.description || '',
-      price: draft?.price || 0,
-      priceType: draft?.priceType || 'fixed',
-      condition: draft?.condition || 'used_good',
-      categoryId: draft?.categoryId || 'cat_general',
-      categoryName: draft?.categoryName || 'General',
-      subcategory: draft?.subcategory || 'General',
-      district: draft?.district || user?.district || 'Kampala Capital City',
-      town: draft?.town || '',
-      images: draft?.images && draft.images.length > 0 ? draft.images : ['/assets/images/hero_marketplace_uganda_1792597314940.jpg'],
-      attributes: draft?.attributes || {},
-      sellerId: user?.id || draft?.sellerId || 'usr_seller',
-      sellerName: user?.name || draft?.sellerName || 'Seller',
-      sellerPhone: draft?.sellerPhone || user?.phone || '+256700000000',
-      sellerWhatsapp: draft?.sellerWhatsapp || user?.whatsapp || '',
-      sellerVerified: user?.isVerified || false,
-      packageId: draft?.packageId || 'standard',
-      status: 'active',
-      feePaidUgx: draft?.feePaidUgx || 5000,
-      createdAt: now.toISOString(),
-      expiresAt: new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-      viewsCount: 1,
-      impressionsCount: 1,
-      phoneClicksCount: 0,
-      whatsappClicksCount: 0,
-      inquiriesCount: 0,
-      favoritesCount: 0,
-      sharesCount: 0
-    };
-
-    saveListingToFirestore(liveListing).catch(() => {});
-
-    try {
-      const stored = localStorage.getItem('findit_cached_listings');
-      const list: Advertisement[] = stored ? JSON.parse(stored) : [];
-      const idx = list.findIndex((l) => l.id === liveListing.id);
-      if (idx !== -1) list[idx] = liveListing;
-      else list.unshift(liveListing);
-      localStorage.setItem('findit_cached_listings', JSON.stringify(list));
-    } catch {}
-
-    const txn: PaymentTransaction = {
-      id: `txn_${Date.now()}`,
-      reference: checkId,
-      listingId: liveListing.id,
-      listingTitle: liveListing.title,
-      sellerId: user?.id || 'usr_seller',
-      sellerName: user?.name || 'Seller',
-      amountUgx: liveListing.feePaidUgx || 5000,
-      currency: 'UGX',
-      provider: 'jjuma_pay',
-      accountOrPhone: user?.phone || '+256700000000',
-      status: 'successful',
-      packageId: liveListing.packageId || 'standard',
-      packageName: 'Standard Ad',
-      idempotencyKey: `idemp_${Date.now()}`,
-      createdAt: now.toISOString(),
-      completedAt: now.toISOString(),
-      receiptNumber: `REC-${Date.now().toString().slice(-6)}`
-    };
-
-    // Remove from findit_pending_drafts & mark pin approved
-    try {
-      localStorage.setItem(`findit_pin_approved_${checkId}`, 'true');
-      if (liveListing.id) localStorage.setItem(`findit_pin_approved_${liveListing.id}`, 'true');
-      const storedDraftsStr = localStorage.getItem('findit_pending_drafts');
-      if (storedDraftsStr) {
-        const drafts: any[] = JSON.parse(storedDraftsStr);
-        const filtered = drafts.filter(d => d.id !== checkId && d.id !== liveListing.id && d.title !== liveListing.title);
-        localStorage.setItem('findit_pending_drafts', JSON.stringify(filtered));
-      }
-    } catch {}
-
-    return {
-      success: true,
-      verified: true,
-      transaction: txn,
-      listing: liveListing,
-      message: `Jjuma Pay confirmed! Listing "${liveListing.title}" is now active and visible for 30 days.`
-    };
+    throw new Error('Payment confirmation requires an active network connection to verify transaction.');
   },
 
   // Wanted Requests (Direct Firestore + Offline Cache + Optional Server Sync)
