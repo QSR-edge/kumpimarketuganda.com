@@ -24,7 +24,12 @@ import {
   RotateCw,
   Check,
   X,
-  Mail
+  Mail,
+  Filter,
+  Sliders,
+  Percent,
+  CheckSquare,
+  Square
 } from 'lucide-react';
 
 export const AdminDashboard: React.FC = () => {
@@ -36,7 +41,8 @@ export const AdminDashboard: React.FC = () => {
     refreshCategories,
     addToast,
     refreshDataCounter,
-    triggerDataRefresh
+    triggerDataRefresh,
+    openSupportContact
   } = useApp();
 
   const [stats, setStats] = useState<AdminStats | null>(null);
@@ -84,6 +90,107 @@ export const AdminDashboard: React.FC = () => {
       addToast(err?.message || 'Failed to update listing price', 'error');
     } finally {
       setIsSavingAdPrice(false);
+    }
+  };
+
+  // Bulk Price Editing by Category State
+  const [bulkCategoryFilter, setBulkCategoryFilter] = useState<string>('all');
+  const [selectedListingIds, setSelectedListingIds] = useState<string[]>([]);
+  const [bulkPriceMode, setBulkPriceMode] = useState<'fixed' | 'percent' | 'flat'>('fixed');
+  const [bulkPriceValue, setBulkPriceValue] = useState<string>('');
+  const [isApplyingBulkPrice, setIsApplyingBulkPrice] = useState<boolean>(false);
+
+  const filteredListings = listings.filter((ad) => {
+    if (bulkCategoryFilter === 'all') return true;
+    return ad.categoryId === bulkCategoryFilter;
+  });
+
+  const toggleSelectListing = (id: string) => {
+    setSelectedListingIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAllFiltered = () => {
+    const currentFilteredIds = filteredListings.map((l) => l.id);
+    const allSelected = currentFilteredIds.length > 0 && currentFilteredIds.every((id) => selectedListingIds.includes(id));
+    if (allSelected) {
+      setSelectedListingIds((prev) => prev.filter((id) => !currentFilteredIds.includes(id)));
+    } else {
+      setSelectedListingIds((prev) => Array.from(new Set([...prev, ...currentFilteredIds])));
+    }
+  };
+
+  const selectOnlyCategory = (catId: string) => {
+    setBulkCategoryFilter(catId);
+    const inCat = listings.filter((l) => catId === 'all' || l.categoryId === catId).map((l) => l.id);
+    setSelectedListingIds(inCat);
+    addToast(`Selected all ${inCat.length} listing(s) in category`, 'info');
+  };
+
+  const isAllFilteredSelected =
+    filteredListings.length > 0 &&
+    filteredListings.every((ad) => selectedListingIds.includes(ad.id));
+
+  const previewItem = selectedListingIds.length > 0
+    ? listings.find((ad) => selectedListingIds.includes(ad.id))
+    : null;
+  const previewOriginalPrice = previewItem ? Number(previewItem.price || 0) : 0;
+  const previewNum = Number(bulkPriceValue);
+  let previewNewPrice: number | null = null;
+  if (previewItem && !isNaN(previewNum) && bulkPriceValue.trim() !== '') {
+    if (bulkPriceMode === 'fixed') previewNewPrice = Math.max(0, Math.round(previewNum));
+    else if (bulkPriceMode === 'percent') previewNewPrice = Math.max(0, Math.round(previewOriginalPrice * (1 + previewNum / 100)));
+    else if (bulkPriceMode === 'flat') previewNewPrice = Math.max(0, Math.round(previewOriginalPrice + previewNum));
+  }
+
+  const handleExecuteBulkPriceUpdate = async () => {
+    if (selectedListingIds.length === 0) {
+      addToast('Please select at least one listing to update prices', 'error');
+      return;
+    }
+    const val = Number(bulkPriceValue);
+    if (isNaN(val) || (bulkPriceMode === 'fixed' && val <= 0)) {
+      addToast('Please enter a valid price amount', 'error');
+      return;
+    }
+    if (!currentUser) return;
+
+    setIsApplyingBulkPrice(true);
+    try {
+      const res = await api.bulkUpdateListingPrices(
+        {
+          listingIds: selectedListingIds,
+          updateType: bulkPriceMode,
+          value: val,
+          categoryId: bulkCategoryFilter !== 'all' ? bulkCategoryFilter : undefined
+        },
+        currentUser
+      );
+
+      if (res.listings && res.listings.length > 0) {
+        const map = new Map(res.listings.map((l) => [l.id, l.price]));
+        setListings((prev) =>
+          prev.map((ad) => {
+            if (map.has(ad.id)) {
+              return { ...ad, price: map.get(ad.id)! };
+            }
+            return ad;
+          })
+        );
+      }
+
+      addToast(
+        `Successfully updated prices for ${res.updatedCount} listing(s) simultaneously and synced to Firebase!`,
+        'success'
+      );
+      setSelectedListingIds([]);
+      setBulkPriceValue('');
+      triggerDataRefresh();
+    } catch (err: any) {
+      addToast(err?.message || 'Failed to apply bulk price update', 'error');
+    } finally {
+      setIsApplyingBulkPrice(false);
     }
   };
 
@@ -331,14 +438,15 @@ export const AdminDashboard: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          <a
-            href="mailto:support@kumpimarketuganda.com"
-            className="text-[11px] px-2.5 py-1 rounded bg-slate-800 text-emerald-400 font-mono flex items-center gap-1.5 border border-slate-700 hover:border-emerald-500 transition-colors"
-            title="Official support email"
+          <button
+            type="button"
+            onClick={openSupportContact}
+            className="text-[11px] px-2.5 py-1 rounded bg-slate-800 text-emerald-400 font-mono flex items-center gap-1.5 border border-slate-700 hover:border-emerald-500 transition-colors cursor-pointer"
+            title="Click to copy email & open options"
           >
             <Mail className="w-3 h-3 text-emerald-400" />
             <span>support@kumpimarketuganda.com</span>
-          </a>
+          </button>
           <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">
             {settings?.sandboxMode ? 'MoMo Sandbox' : 'Live Production'}
           </span>

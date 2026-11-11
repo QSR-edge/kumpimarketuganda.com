@@ -16,6 +16,7 @@ import { ReportListingModal } from './components/ReportListingModal';
 import { AuthModal } from './components/AuthModal';
 import { ToastContainer } from './components/ToastContainer';
 import { InstallAppModal } from './components/InstallAppModal';
+import { ContactSupportModal } from './components/ContactSupportModal';
 import { Footer } from './components/Footer';
 import { Home, Compass, PlusCircle, Bell, LayoutDashboard } from 'lucide-react';
 
@@ -203,6 +204,7 @@ const AppContent: React.FC = () => {
       <ReportListingModal />
       <AuthModal />
       <InstallAppModal isOpen={isInstallModalOpen} onClose={() => setIsInstallModalOpen(false)} />
+      <ContactSupportModal />
       <ToastContainer />
 
       {/* Footer */}

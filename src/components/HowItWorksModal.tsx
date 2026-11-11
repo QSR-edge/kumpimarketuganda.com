@@ -3,7 +3,7 @@ import { useApp } from '../context/AppContext';
 import { X, CheckCircle, Shield, Phone, DollarSign, Search, Users, Mail } from 'lucide-react';
 
 export const HowItWorksModal: React.FC = () => {
-  const { isHowItWorksOpen, setIsHowItWorksOpen, setIsPostingAd, settings } = useApp();
+  const { isHowItWorksOpen, setIsHowItWorksOpen, setIsPostingAd, settings, openSupportContact } = useApp();
 
   if (!isHowItWorksOpen) return null;
 
@@ -82,12 +82,13 @@ export const HowItWorksModal: React.FC = () => {
               <Mail className="w-3 h-3 text-emerald-600 shrink-0" />
               <span>Official Help &amp; Support:</span>
             </span>
-            <a
-              href="mailto:support@kumpimarketuganda.com"
-              className="font-bold text-emerald-700 hover:text-emerald-800 hover:underline"
+            <button
+              type="button"
+              onClick={openSupportContact}
+              className="font-bold text-emerald-700 hover:text-emerald-800 hover:underline cursor-pointer text-left"
             >
               support@kumpimarketuganda.com
-            </a>
+            </button>
           </div>
 
           <div className="pt-1 flex justify-end gap-2">

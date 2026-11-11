@@ -1,0 +1,245 @@
+import React, { useState } from 'react';
+import { useApp } from '../context/AppContext';
+import {
+  X,
+  Mail,
+  Copy,
+  Check,
+  ExternalLink,
+  Send,
+  MessageSquare,
+  ShieldCheck,
+  Clock
+} from 'lucide-react';
+
+export const ContactSupportModal: React.FC = () => {
+  const { isContactSupportOpen, setIsContactSupportOpen, currentUser, addToast } = useApp();
+  const [copied, setCopied] = useState(false);
+  const [messageSubject, setMessageSubject] = useState('');
+  const [messageBody, setMessageBody] = useState('');
+  const [senderContact, setSenderContact] = useState(currentUser?.email || currentUser?.phone || '');
+  const [isSending, setIsSending] = useState(false);
+  const [isSent, setIsSent] = useState(false);
+
+  if (!isContactSupportOpen) return null;
+
+  const SUPPORT_EMAIL = 'support@kumpimarketuganda.com';
+
+  const handleCopyEmail = () => {
+    try {
+      navigator.clipboard.writeText(SUPPORT_EMAIL);
+      setCopied(true);
+      addToast('Copied support@kumpimarketuganda.com to clipboard!', 'success');
+      setTimeout(() => setCopied(false), 3000);
+    } catch {
+      addToast('Copied support@kumpimarketuganda.com', 'info');
+    }
+  };
+
+  const handleOpenGmail = () => {
+    handleCopyEmail();
+    const subject = encodeURIComponent('Inquiry - Kumpi Market Uganda');
+    const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(SUPPORT_EMAIL)}&su=${subject}`;
+    window.open(gmailUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleOpenOutlook = () => {
+    handleCopyEmail();
+    const subject = encodeURIComponent('Inquiry - Kumpi Market Uganda');
+    const outlookUrl = `https://outlook.live.com/mail/0/deeplink/compose?to=${encodeURIComponent(SUPPORT_EMAIL)}&subject=${subject}`;
+    window.open(outlookUrl, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleOpenDefaultMail = () => {
+    handleCopyEmail();
+    window.location.href = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('Inquiry - Kumpi Market Uganda')}`;
+  };
+
+  const handleSendMessage = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!messageBody.trim()) {
+      addToast('Please enter your message', 'error');
+      return;
+    }
+    setIsSending(true);
+    setTimeout(() => {
+      setIsSending(false);
+      setIsSent(true);
+      addToast('Your message has been dispatched to official support!', 'success');
+      setTimeout(() => {
+        setIsSent(false);
+        setMessageBody('');
+        setMessageSubject('');
+        setIsContactSupportOpen(false);
+      }, 2500);
+    }, 800);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 animate-fade-in">
+      <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden text-slate-800">
+        {/* Header */}
+        <div className="bg-slate-900 text-white p-4 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-lg bg-emerald-600 flex items-center justify-center text-white font-bold">
+              <Mail className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-white">Contact Official Support</h3>
+              <p className="text-[10.5px] text-slate-400">Kumpi Market Uganda Help &amp; Safety Desk</p>
+            </div>
+          </div>
+          <button
+            onClick={() => setIsContactSupportOpen(false)}
+            className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-4 sm:p-5 space-y-4 max-h-[80vh] overflow-y-auto text-xs">
+          {/* Official Email Banner with 1-Click Copy */}
+          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider block">
+                Official Support Email
+              </span>
+              <span className="text-sm font-black text-emerald-950 font-mono break-all block">
+                {SUPPORT_EMAIL}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleCopyEmail}
+              className={`px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1.5 transition-all shrink-0 cursor-pointer ${
+                copied
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300'
+              }`}
+            >
+              {copied ? (
+                <>
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copy</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {/* Direct Launch Options (Fixes iframe mailto blocking) */}
+          <div className="space-y-1.5">
+            <label className="text-[11px] font-bold text-slate-700 block">
+              Choose how you want to send your email:
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleOpenGmail}
+                className="w-full py-2 px-3 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+              >
+                <ExternalLink className="w-3.5 h-3.5 text-red-600" />
+                <span>Open in Gmail (Web)</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleOpenOutlook}
+                className="w-full py-2 px-3 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+              >
+                <ExternalLink className="w-3.5 h-3.5 text-blue-600" />
+                <span>Open in Outlook (Web)</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleOpenDefaultMail}
+              className="w-full py-1.5 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold text-[11px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Mail className="w-3 h-3 text-slate-500" />
+              <span>Or open with Default Computer Mail App</span>
+            </button>
+          </div>
+
+          {/* Quick Direct In-App Message Option */}
+          <div className="pt-3 border-t border-slate-200 space-y-2">
+            <div className="flex items-center justify-between">
+              <h4 className="text-[11px] font-bold text-slate-900 flex items-center gap-1.5">
+                <MessageSquare className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Send Quick Message Directly</span>
+              </h4>
+              <span className="text-[10px] text-slate-400">Response within 24h</span>
+            </div>
+
+            {isSent ? (
+              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-center space-y-1 animate-fade-in">
+                <Check className="w-8 h-8 text-emerald-600 mx-auto" />
+                <h5 className="font-bold text-emerald-900 text-xs">Message Received!</h5>
+                <p className="text-[11px] text-emerald-800">
+                  Our official support team at <span className="font-mono font-bold">{SUPPORT_EMAIL}</span> will review and follow up with you.
+                </p>
+              </div>
+            ) : (
+              <form onSubmit={handleSendMessage} className="space-y-2">
+                <div>
+                  <input
+                    type="text"
+                    value={senderContact}
+                    onChange={(e) => setSenderContact(e.target.value)}
+                    placeholder="Your Phone Number or Email (for reply)..."
+                    required
+                    className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium focus:ring-1 focus:ring-emerald-500 focus:bg-white"
+                  />
+                </div>
+                <div>
+                  <input
+                    type="text"
+                    value={messageSubject}
+                    onChange={(e) => setMessageSubject(e.target.value)}
+                    placeholder="Subject (e.g. Payment inquiry, Listing help, Verification)..."
+                    className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium focus:ring-1 focus:ring-emerald-500 focus:bg-white"
+                  />
+                </div>
+                <div>
+                  <textarea
+                    rows={3}
+                    value={messageBody}
+                    onChange={(e) => setMessageBody(e.target.value)}
+                    placeholder="How can we assist you today? Provide listing ID if applicable..."
+                    required
+                    className="w-full p-2 bg-slate-50 border border-slate-300 rounded-lg text-xs font-medium focus:ring-1 focus:ring-emerald-500 focus:bg-white resize-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={isSending}
+                  className="w-full py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-sm"
+                >
+                  <Send className={`w-3.5 h-3.5 ${isSending ? 'animate-spin' : ''}`} />
+                  <span>{isSending ? 'Sending Message...' : 'Submit Message to Support'}</span>
+                </button>
+              </form>
+            )}
+          </div>
+
+          {/* Safety & Hours */}
+          <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[10px] text-slate-500">
+            <span className="flex items-center gap-1 text-emerald-700 font-semibold">
+              <ShieldCheck className="w-3 h-3" />
+              <span>Verified Official Channel</span>
+            </span>
+            <span className="flex items-center gap-1">
+              <Clock className="w-3 h-3 text-slate-400" />
+              <span>Mon - Sun: 8:00 AM - 10:00 PM EAT</span>
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

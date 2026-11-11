@@ -4,7 +4,7 @@ import { usePWAInstall } from '../hooks/usePWAInstall';
 import { Shield, HelpCircle, FileText, Phone, Mail, MapPin, Smartphone } from 'lucide-react';
 
 export const Footer: React.FC = () => {
-  const { setCurrentView, setIsHowItWorksOpen, setIsPricingOpen, setIsInstallModalOpen, setSearchState } = useApp();
+  const { setCurrentView, setIsHowItWorksOpen, setIsPricingOpen, setIsInstallModalOpen, setSearchState, openSupportContact } = useApp();
   const { install: triggerInstall } = usePWAInstall();
 
   const handleInstallApp = async () => {
@@ -161,14 +161,15 @@ export const Footer: React.FC = () => {
             </div>
             <div className="pt-1.5 border-t border-slate-800 space-y-0.5">
               <span className="text-[9px] font-bold text-slate-300 block uppercase tracking-wider">Official Email Support</span>
-              <a
-                href="mailto:support@kumpimarketuganda.com"
-                className="text-[10.5px] font-bold text-emerald-400 hover:text-emerald-300 hover:underline flex items-center gap-1.5 break-all transition-colors"
-                title="Send email to official support"
+              <button
+                type="button"
+                onClick={openSupportContact}
+                className="text-[10.5px] font-bold text-emerald-400 hover:text-emerald-300 hover:underline flex items-center gap-1.5 break-all transition-colors cursor-pointer text-left"
+                title="Click to copy email & open options"
               >
                 <Mail className="w-3 h-3 text-emerald-400 shrink-0" />
                 <span>support@kumpimarketuganda.com</span>
-              </a>
+              </button>
             </div>
           </div>
         </div>

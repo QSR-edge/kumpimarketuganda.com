@@ -4,7 +4,7 @@ import { api } from '../lib/api';
 import { X, Flag, AlertTriangle } from 'lucide-react';
 
 export const ReportListingModal: React.FC = () => {
-  const { reportListingTarget, setReportListingTarget, currentUser, addToast } = useApp();
+  const { reportListingTarget, setReportListingTarget, currentUser, addToast, openSupportContact } = useApp();
   const [reason, setReason] = useState<any>('fraud');
   const [details, setDetails] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -100,10 +100,14 @@ export const ReportListingModal: React.FC = () => {
         </form>
 
         <p className="text-[9.5px] text-slate-500 text-center mt-2.5 pt-2 border-t border-slate-100">
-          For urgent fraud issues or safety inquiries, email{' '}
-          <a href="mailto:support@kumpimarketuganda.com" className="font-bold text-emerald-700 hover:underline">
+          For urgent fraud issues or safety inquiries, contact{' '}
+          <button
+            type="button"
+            onClick={openSupportContact}
+            className="font-bold text-emerald-700 hover:underline cursor-pointer"
+          >
             support@kumpimarketuganda.com
-          </a>
+          </button>
         </p>
       </div>
     </div>

@@ -674,6 +674,36 @@ export const api = {
     return { id, ...data } as Advertisement;
   },
 
+  bulkUpdateListingPrices: async (
+    params: { listingIds: string[]; updateType: 'fixed' | 'percent' | 'flat'; value: number; categoryId?: string },
+    user: User
+  ): Promise<{ success: boolean; updatedCount: number; listings: Advertisement[] }> => {
+    cachedListingsMem = null;
+    const res = await fetchApi<{ success: boolean; updatedCount: number; listings: Advertisement[] }>(
+      '/admin/listings/bulk-price-update',
+      { method: 'POST', body: JSON.stringify(params) },
+      user
+    );
+
+    // Sync to local cache and Firestore
+    try {
+      if (res && Array.isArray(res.listings)) {
+        const stored = localStorage.getItem('findit_cached_listings');
+        const existing: Advertisement[] = stored ? JSON.parse(stored) : [];
+        for (const updated of res.listings) {
+          const idx = existing.findIndex(l => l.id === updated.id);
+          if (idx !== -1) {
+            existing[idx] = { ...existing[idx], price: updated.price };
+          }
+          saveListingToFirestore(updated).catch(() => {});
+        }
+        localStorage.setItem('findit_cached_listings', JSON.stringify(existing));
+      }
+    } catch {}
+
+    return res;
+  },
+
   deleteListing: async (id: string, user?: User | null): Promise<{ success: boolean }> => {
     cachedListingsMem = null;
     try {

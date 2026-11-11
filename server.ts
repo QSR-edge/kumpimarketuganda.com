@@ -531,6 +531,76 @@ async function startServer() {
     res.json(updated);
   });
 
+  // --- Admin Bulk Price Update by Category & Selection ---
+  app.post('/api/admin/listings/bulk-price-update', async (req: Request, res: Response) => {
+    const actor = getActor(req);
+    if (actor.role !== 'admin') {
+      res.status(403).json({ error: 'Only platform administrators can perform bulk price updates' });
+      return;
+    }
+
+    const { listingIds, updateType, value, categoryId } = req.body;
+    if (!Array.isArray(listingIds) || listingIds.length === 0) {
+      res.status(400).json({ error: 'Please provide at least one listing ID to update' });
+      return;
+    }
+
+    const numVal = Number(value);
+    if (isNaN(numVal)) {
+      res.status(400).json({ error: 'Valid price value is required' });
+      return;
+    }
+
+    const updatedListings: Advertisement[] = [];
+    const allListings = db.getListings({});
+
+    for (const id of listingIds) {
+      const existing = allListings.find(l => l.id === id);
+      if (!existing) continue;
+
+      let newPrice = existing.price || 0;
+      if (updateType === 'fixed') {
+        newPrice = Math.max(0, Math.round(numVal));
+      } else if (updateType === 'percent') {
+        // e.g. value = 10 for +10%, value = -15 for -15%
+        newPrice = Math.max(0, Math.round(existing.price * (1 + numVal / 100)));
+      } else if (updateType === 'flat') {
+        // e.g. value = +5000 or -5000
+        newPrice = Math.max(0, Math.round(existing.price + numVal));
+      }
+
+      const updated = db.updateListing(id, { price: newPrice });
+      if (updated) {
+        updatedListings.push(updated);
+        if (serverFirestoreDb) {
+          try {
+            const docRef = serverDoc(serverFirestoreDb, 'listings', id);
+            await serverSetDoc(docRef, { price: newPrice }, { merge: true });
+          } catch (e) {
+            console.warn(`Firestore bulk sync note for ${id}:`, e);
+          }
+        }
+      }
+    }
+
+    db.addAuditLog({
+      actorId: actor.id,
+      actorName: actor.name,
+      actorRole: actor.role,
+      action: 'ADMIN_BULK_PRICE_UPDATE',
+      targetType: 'listing',
+      targetId: `batch_${updatedListings.length}`,
+      details: `Bulk updated prices for ${updatedListings.length} listing(s) [Mode: ${updateType}, Value: ${numVal}${categoryId ? `, Category: ${categoryId}` : ''}]`
+    });
+
+    res.json({
+      success: true,
+      updatedCount: updatedListings.length,
+      listings: updatedListings,
+      message: `Successfully updated prices for ${updatedListings.length} listing(s) simultaneously.`
+    });
+  });
+
   app.delete('/api/listings/:id', async (req: Request, res: Response) => {
     const actor = getActor(req);
     const { id } = req.params;

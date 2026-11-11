@@ -68,6 +68,10 @@ interface AppContextType {
   isInstallModalOpen: boolean;
   setIsInstallModalOpen: (open: boolean) => void;
 
+  isContactSupportOpen: boolean;
+  setIsContactSupportOpen: (open: boolean) => void;
+  openSupportContact: () => void;
+
   selectedPackageForPost: string;
   setSelectedPackageForPost: (packageId: string) => void;
   openPostAdWithPackage: (packageId?: string) => void;
@@ -242,6 +246,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isHowItWorksOpen, setIsHowItWorksOpen] = useState<boolean>(false);
   const [isPricingOpen, setIsPricingOpen] = useState<boolean>(false);
   const [isInstallModalOpen, setIsInstallModalOpen] = useState<boolean>(false);
+  const [isContactSupportOpen, setIsContactSupportOpen] = useState<boolean>(false);
+
+  const openSupportContact = () => {
+    try {
+      navigator.clipboard.writeText('support@kumpimarketuganda.com');
+      addToast('Copied support@kumpimarketuganda.com to clipboard!', 'success');
+    } catch {}
+    setIsContactSupportOpen(true);
+  };
+
   const [selectedPackageForPost, setSelectedPackageForPost] = useState<string>('standard');
 
   const openPostAdWithPackage = (packageId: string = 'standard') => {
@@ -789,6 +803,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setIsPricingOpen,
         isInstallModalOpen,
         setIsInstallModalOpen,
+        isContactSupportOpen,
+        setIsContactSupportOpen,
+        openSupportContact,
         selectedPackageForPost,
         setSelectedPackageForPost,
         openPostAdWithPackage,
