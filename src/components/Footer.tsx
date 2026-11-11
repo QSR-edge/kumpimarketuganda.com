@@ -151,13 +151,24 @@ export const Footer: React.FC = () => {
 
           {/* Support & Safety */}
           <div className="col-span-2 md:col-span-1 space-y-1.5">
-            <h4 className="text-[10px] font-bold text-white uppercase tracking-wider">Safety & Payments</h4>
+            <h4 className="text-[10px] font-bold text-white uppercase tracking-wider">Safety &amp; Support</h4>
             <p className="text-[10px] text-slate-400 leading-snug">
               Always inspect goods in person before paying. Transact safely with direct contact.
             </p>
             <div className="text-[9px] text-slate-400 space-y-0.5">
               <div>MTN Mobile Money (*165#) · Airtel Money (*185#)</div>
               <div className="text-emerald-400 font-semibold">UGX Currency Guaranteed</div>
+            </div>
+            <div className="pt-1.5 border-t border-slate-800 space-y-0.5">
+              <span className="text-[9px] font-bold text-slate-300 block uppercase tracking-wider">Official Email Support</span>
+              <a
+                href="mailto:support@kumpimarketuganda.com"
+                className="text-[10.5px] font-bold text-emerald-400 hover:text-emerald-300 hover:underline flex items-center gap-1.5 break-all transition-colors"
+                title="Send email to official support"
+              >
+                <Mail className="w-3 h-3 text-emerald-400 shrink-0" />
+                <span>support@kumpimarketuganda.com</span>
+              </a>
             </div>
           </div>
         </div>

@@ -542,7 +542,7 @@ export const PostAdWizardModal: React.FC = () => {
       let effectiveUser: User = currentUser as User;
       if (!effectiveUser) {
         const generatedName = sellerName.trim() || `Seller (${contactPhone})`;
-        const guestEmail = `seller_${contactPhone.replace(/[^0-9]/g, '') || Date.now()}@findit.ug`;
+        const guestEmail = `seller_${contactPhone.replace(/[^0-9]/g, '') || Date.now()}@kumpimarketuganda.com`;
         try {
           const authRes = await api.loginOrRegister({
             phone: contactPhone,

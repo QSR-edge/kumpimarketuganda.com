@@ -288,7 +288,7 @@ export const api = {
       return await fetchApi<User>('/users/login-or-register', { method: 'POST', body: JSON.stringify(data) });
     } catch {
       const cleanPhone = (data.phone || '').trim();
-      const cleanEmail = (data.email || '').trim().toLowerCase() || `seller_${cleanPhone.replace(/[^0-9]/g, '') || Date.now()}@kumpimarket.ug`;
+      const cleanEmail = (data.email || '').trim().toLowerCase() || `seller_${cleanPhone.replace(/[^0-9]/g, '') || Date.now()}@kumpimarketuganda.com`;
       const fallbackUser: User = {
         id: data.id || `usr_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
         name: data.name || (cleanPhone ? `Seller (${cleanPhone})` : 'Seller'),

@@ -1072,7 +1072,7 @@ async function startServer() {
     const reference = `JJPAY-${isRenewal ? 'REN' : 'POST'}-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`;
     const payerName = sellerName || 'Kumpi Market Seller';
     const payerPhone = sellerPhone || '+256700000000';
-    const payerEmail = customerEmail || (actor.email && !actor.email.includes('guest@') ? actor.email : `seller_${payerPhone.replace(/[^0-9]/g, '') || Date.now()}@kumpimarket.ug`);
+    const payerEmail = customerEmail || (actor.email && !actor.email.includes('guest@') ? actor.email : `seller_${payerPhone.replace(/[^0-9]/g, '') || Date.now()}@kumpimarketuganda.com`);
 
     // Create pending internal transaction record
     const txn = db.createPayment({

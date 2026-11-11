@@ -23,7 +23,8 @@ import {
   Trash2,
   RotateCw,
   Check,
-  X
+  X,
+  Mail
 } from 'lucide-react';
 
 export const AdminDashboard: React.FC = () => {
@@ -329,7 +330,15 @@ export const AdminDashboard: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <a
+            href="mailto:support@kumpimarketuganda.com"
+            className="text-[11px] px-2.5 py-1 rounded bg-slate-800 text-emerald-400 font-mono flex items-center gap-1.5 border border-slate-700 hover:border-emerald-500 transition-colors"
+            title="Official support email"
+          >
+            <Mail className="w-3 h-3 text-emerald-400" />
+            <span>support@kumpimarketuganda.com</span>
+          </a>
           <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">
             {settings?.sandboxMode ? 'MoMo Sandbox' : 'Live Production'}
           </span>

@@ -1,6 +1,6 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
-import { X, CheckCircle, Shield, Phone, DollarSign, Search, Users } from 'lucide-react';
+import { X, CheckCircle, Shield, Phone, DollarSign, Search, Users, Mail } from 'lucide-react';
 
 export const HowItWorksModal: React.FC = () => {
   const { isHowItWorksOpen, setIsHowItWorksOpen, setIsPostingAd, settings } = useApp();
@@ -74,6 +74,20 @@ export const HowItWorksModal: React.FC = () => {
             <p className="text-[9.5px] leading-snug text-emerald-800">
               The small fee (from UGX {publishingFee.toLocaleString()}) guarantees that only genuine, serious sellers advertise, protecting buyers from spam and fraud.
             </p>
+          </div>
+
+          {/* Official Support Info */}
+          <div className="p-2 rounded-lg bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[10px]">
+            <span className="text-slate-600 font-medium flex items-center gap-1.5">
+              <Mail className="w-3 h-3 text-emerald-600 shrink-0" />
+              <span>Official Help &amp; Support:</span>
+            </span>
+            <a
+              href="mailto:support@kumpimarketuganda.com"
+              className="font-bold text-emerald-700 hover:text-emerald-800 hover:underline"
+            >
+              support@kumpimarketuganda.com
+            </a>
           </div>
 
           <div className="pt-1 flex justify-end gap-2">

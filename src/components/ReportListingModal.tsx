@@ -98,6 +98,13 @@ export const ReportListingModal: React.FC = () => {
             </button>
           </div>
         </form>
+
+        <p className="text-[9.5px] text-slate-500 text-center mt-2.5 pt-2 border-t border-slate-100">
+          For urgent fraud issues or safety inquiries, email{' '}
+          <a href="mailto:support@kumpimarketuganda.com" className="font-bold text-emerald-700 hover:underline">
+            support@kumpimarketuganda.com
+          </a>
+        </p>
       </div>
     </div>
   );
