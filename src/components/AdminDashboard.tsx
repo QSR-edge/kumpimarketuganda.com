@@ -21,7 +21,9 @@ import {
   Plus,
   Pencil,
   Trash2,
-  RotateCw
+  RotateCw,
+  Check,
+  X
 } from 'lucide-react';
 
 export const AdminDashboard: React.FC = () => {
@@ -57,6 +59,32 @@ export const AdminDashboard: React.FC = () => {
   // Category Edit State
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [editingCatFee, setEditingCatFee] = useState<number>(5000);
+
+  // Listing Item Price Edit State (Admin override)
+  const [editingAdPriceId, setEditingAdPriceId] = useState<string | null>(null);
+  const [editingAdPriceVal, setEditingAdPriceVal] = useState<number>(0);
+  const [isSavingAdPrice, setIsSavingAdPrice] = useState(false);
+
+  const handleUpdateAdPrice = async (adId: string) => {
+    if (!currentUser) return;
+    setIsSavingAdPrice(true);
+    try {
+      await api.updateListing(adId, { price: Number(editingAdPriceVal) }, currentUser);
+      setListings((prev) =>
+        prev.map((ad) => (ad.id === adId ? { ...ad, price: Number(editingAdPriceVal) } : ad))
+      );
+      if (manualFoundListing && manualFoundListing.id === adId) {
+        setManualFoundListing({ ...manualFoundListing, price: Number(editingAdPriceVal) });
+      }
+      setEditingAdPriceId(null);
+      addToast(`Listing price successfully updated to UGX ${Number(editingAdPriceVal).toLocaleString()} and saved to database & Firebase!`, 'success');
+      triggerDataRefresh();
+    } catch (err: any) {
+      addToast(err?.message || 'Failed to update listing price', 'error');
+    } finally {
+      setIsSavingAdPrice(false);
+    }
+  };
 
   // Sync settings when initially loaded without clobbering in-flight edits
   useEffect(() => {
@@ -571,7 +599,12 @@ export const AdminDashboard: React.FC = () => {
                     <th className="p-2.5">Listing Title</th>
                     <th className="p-2.5">Seller</th>
                     <th className="p-2.5">Category</th>
-                    <th className="p-2.5">Price (UGX)</th>
+                    <th className="p-2.5">
+                      <div className="flex items-center gap-1">
+                        <span>Price (UGX)</span>
+                        <span className="text-[9px] text-emerald-700 bg-emerald-100/80 px-1.5 py-0.2 rounded font-bold lowercase">editable</span>
+                      </div>
+                    </th>
                     <th className="p-2.5">Status</th>
                     <th className="p-2.5">Package</th>
                     <th className="p-2.5 text-right whitespace-nowrap">Actions</th>
@@ -583,8 +616,60 @@ export const AdminDashboard: React.FC = () => {
                       <td className="p-2.5 font-bold text-slate-900 max-w-[200px] truncate">{ad.title}</td>
                       <td className="p-2.5 text-slate-600 truncate max-w-[120px]">{ad.sellerName}</td>
                       <td className="p-2.5 text-slate-600 truncate">{ad.categoryName}</td>
-                      <td className="p-2.5 font-extrabold text-slate-900 tabular-nums whitespace-nowrap">
-                        UGX {ad.price.toLocaleString()}
+                      <td className="p-2.5 tabular-nums whitespace-nowrap">
+                        {editingAdPriceId === ad.id ? (
+                          <div className="flex items-center gap-1">
+                            <span className="text-[10px] text-slate-400 font-bold">UGX</span>
+                            <input
+                              type="number"
+                              min="0"
+                              step="1000"
+                              value={editingAdPriceVal}
+                              onChange={(e) => setEditingAdPriceVal(Number(e.target.value))}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') handleUpdateAdPrice(ad.id);
+                                if (e.key === 'Escape') setEditingAdPriceId(null);
+                              }}
+                              className="w-24 bg-white border border-emerald-500 rounded px-1.5 py-0.5 text-xs font-black text-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                              autoFocus
+                            />
+                            <button
+                              type="button"
+                              disabled={isSavingAdPrice}
+                              onClick={() => handleUpdateAdPrice(ad.id)}
+                              className="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded text-[10px] font-bold cursor-pointer"
+                              title="Save updated price"
+                            >
+                              {isSavingAdPrice ? '...' : 'Save'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isSavingAdPrice}
+                              onClick={() => setEditingAdPriceId(null)}
+                              className="p-1 text-slate-400 hover:text-slate-700 text-[10px] cursor-pointer"
+                              title="Cancel"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1.5 group">
+                            <span className="font-extrabold text-slate-900">
+                              UGX {ad.price ? Number(ad.price).toLocaleString() : '0'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingAdPriceId(ad.id);
+                                setEditingAdPriceVal(Number(ad.price || 0));
+                              }}
+                              className="p-1 rounded text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 opacity-80 group-hover:opacity-100 transition-opacity cursor-pointer"
+                              title="Admin: Edit price of this advertisement"
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                          </div>
+                        )}
                       </td>
                       <td className="p-2.5 whitespace-nowrap">
                         <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${
@@ -675,7 +760,14 @@ export const AdminDashboard: React.FC = () => {
                     min="0"
                     step="500"
                     value={standardListingFeeUgx}
-                    onChange={(e) => setStandardListingFeeUgx(Number(e.target.value))}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setStandardListingFeeUgx(val);
+                      setEditedPackages((prev: any) => ({
+                        ...prev,
+                        standard: { ...(prev?.standard || {}), feeUgx: val }
+                      }));
+                    }}
                     className="w-full bg-slate-50 border border-slate-300 rounded-lg pl-12 pr-3 py-2 text-base font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-emerald-500 focus:bg-white"
                   />
                 </div>
@@ -700,7 +792,14 @@ export const AdminDashboard: React.FC = () => {
                     min="0"
                     step="500"
                     value={renewalFeeUgx}
-                    onChange={(e) => setRenewalFeeUgx(Number(e.target.value))}
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      setRenewalFeeUgx(val);
+                      setEditedPackages((prev: any) => ({
+                        ...prev,
+                        renew: { ...(prev?.renew || {}), feeUgx: val }
+                      }));
+                    }}
                     className="w-full bg-slate-50 border border-slate-300 rounded-lg pl-12 pr-3 py-2 text-base font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-emerald-500 focus:bg-white"
                   />
                 </div>

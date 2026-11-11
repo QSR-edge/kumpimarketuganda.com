@@ -18,7 +18,8 @@ import {
   ArrowRight,
   Copy,
   Check,
-  Trash2
+  Trash2,
+  Pencil
 } from 'lucide-react';
 import { ListingCard } from './ListingCard';
 
@@ -83,6 +84,27 @@ export const ListingDetailModal: React.FC = () => {
   const [isPhoneRevealed, setIsPhoneRevealed] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+
+  // Admin price editing state
+  const [isAdminEditingPrice, setIsAdminEditingPrice] = useState(false);
+  const [adminEditPriceVal, setAdminEditPriceVal] = useState<number>(0);
+  const [isSavingDetailPrice, setIsSavingDetailPrice] = useState(false);
+
+  const handleSaveDetailPrice = async () => {
+    if (!listing || !currentUser) return;
+    setIsSavingDetailPrice(true);
+    try {
+      await api.updateListing(listing.id, { price: Number(adminEditPriceVal) }, currentUser);
+      setListing(prev => prev ? { ...prev, price: Number(adminEditPriceVal) } : null);
+      setIsAdminEditingPrice(false);
+      addToast(`Listing price updated to UGX ${Number(adminEditPriceVal).toLocaleString()} and synced to Firebase!`, 'success');
+      triggerDataRefresh();
+    } catch (err: any) {
+      addToast(err?.message || 'Failed to update listing price', 'error');
+    } finally {
+      setIsSavingDetailPrice(false);
+    }
+  };
 
   useEffect(() => {
     if (!selectedListingId) {
@@ -394,10 +416,65 @@ export const ListingDetailModal: React.FC = () => {
                   </h1>
 
                   <div className="mt-1.5 pb-2 border-b border-slate-200">
-                    <div className="text-sm sm:text-base font-black text-slate-900 tabular-nums">
-                      UGX {listing.price ? Number(listing.price).toLocaleString() : 'Negotiable'}
-                    </div>
-                    <div className="text-[10px] text-slate-700 font-semibold">
+                    {isAdminEditingPrice ? (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-bold text-slate-500">UGX</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1000"
+                            value={adminEditPriceVal}
+                            onChange={(e) => setAdminEditPriceVal(Number(e.target.value))}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') handleSaveDetailPrice();
+                              if (e.key === 'Escape') setIsAdminEditingPrice(false);
+                            }}
+                            className="w-36 bg-white border border-emerald-500 rounded px-2 py-1 text-sm font-black text-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                            autoFocus
+                          />
+                          <button
+                            type="button"
+                            onClick={handleSaveDetailPrice}
+                            disabled={isSavingDetailPrice}
+                            className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded text-xs font-bold cursor-pointer"
+                          >
+                            {isSavingDetailPrice ? 'Saving...' : 'Save'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setIsAdminEditingPrice(false)}
+                            className="px-2 py-1 text-slate-500 hover:text-slate-800 text-xs cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                        <p className="text-[10px] text-emerald-700 font-semibold">
+                          Admin price override: updates database and Firebase immediately.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="text-sm sm:text-base font-black text-slate-900 tabular-nums">
+                          UGX {listing.price ? Number(listing.price).toLocaleString() : 'Negotiable'}
+                        </div>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsAdminEditingPrice(true);
+                              setAdminEditPriceVal(Number(listing.price || 0));
+                            }}
+                            className="inline-flex items-center gap-1 text-[10px] text-emerald-700 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded font-bold transition-colors cursor-pointer"
+                            title="Admin: Edit price of this advertisement"
+                          >
+                            <Pencil className="w-2.5 h-2.5" />
+                            <span>Edit Price</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    <div className="text-[10px] text-slate-700 font-semibold mt-0.5">
                       {listing.priceType === 'negotiable' && 'Price is negotiable'}
                       {listing.priceType === 'fixed' && 'Fixed price'}
                       {listing.priceType === 'contact_for_price' && 'Contact seller for pricing'}

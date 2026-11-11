@@ -95,13 +95,21 @@ async function startServer() {
     res.json(db.getSettings());
   });
 
-  app.put('/api/settings', (req: Request, res: Response) => {
+  app.put('/api/settings', async (req: Request, res: Response) => {
     const actor = getActor(req);
     if (actor.role !== 'admin') {
       res.status(403).json({ error: 'Only administrators can modify platform settings' });
       return;
     }
     const updated = db.updateSettings(req.body, actor);
+    if (serverFirestoreDb && updated) {
+      try {
+        const docRef = serverDoc(serverFirestoreDb, 'settings', 'global');
+        await serverSetDoc(docRef, updated, { merge: true });
+      } catch (err) {
+        console.warn('Server Firestore sync error on settings update:', err);
+      }
+    }
     res.json(updated);
   });
 
@@ -483,7 +491,7 @@ async function startServer() {
     res.status(201).json(newAd);
   });
 
-  app.put('/api/listings/:id', (req: Request, res: Response) => {
+  app.put('/api/listings/:id', async (req: Request, res: Response) => {
     const actor = getActor(req);
     const { id } = req.params;
     const existing = db.getListing(id);
@@ -498,6 +506,28 @@ async function startServer() {
     }
 
     const updated = db.updateListing(id, req.body);
+
+    if (serverFirestoreDb && updated) {
+      try {
+        const docRef = serverDoc(serverFirestoreDb, 'listings', id);
+        await serverSetDoc(docRef, updated, { merge: true });
+      } catch (err) {
+        console.warn('Server Firestore sync error on listing update:', err);
+      }
+    }
+
+    if (actor.role === 'admin' && req.body.price !== undefined && req.body.price !== existing.price) {
+      db.addAuditLog({
+        actorId: actor.id,
+        actorName: actor.name,
+        actorRole: actor.role,
+        action: 'ADMIN_UPDATE_PRICE',
+        targetType: 'listing',
+        targetId: id,
+        details: `Admin updated listing price from UGX ${existing.price?.toLocaleString() || '0'} to UGX ${Number(req.body.price).toLocaleString()} for "${existing.title}"`
+      });
+    }
+
     res.json(updated);
   });
 

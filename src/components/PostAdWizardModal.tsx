@@ -26,11 +26,11 @@ import {
   CreditCard,
   ArrowLeft,
   RotateCw,
-  Lock,
   Zap,
   Flame,
   Briefcase,
-  Layers
+  Layers,
+  Clipboard
 } from 'lucide-react';
 
 // Client-side image compression: converts computer files to crisp, lightweight web-optimized JPEG data URLs
@@ -125,6 +125,7 @@ export const PostAdWizardModal: React.FC = () => {
   const [imagePreview, setImagePreview] = useState<string>('');
   const [uploadedImages, setUploadedImages] = useState<string[]>([]);
   const [isProcessingImage, setIsProcessingImage] = useState<boolean>(false);
+  const [isDraggingImage, setIsDraggingImage] = useState<boolean>(false);
 
   // Payment Details (Jjuma Pay / MTN MoMo / Airtel Money)
   const [paymentProvider, setPaymentProvider] = useState<'jjuma_pay' | 'mtn_momo' | 'airtel_money'>('jjuma_pay');
@@ -144,8 +145,6 @@ export const PostAdWizardModal: React.FC = () => {
   const [isVerifyingJjuma, setIsVerifyingJjuma] = useState<boolean>(false);
   const [manualRefInput, setManualRefInput] = useState<string>('');
   const [browserKey, setBrowserKey] = useState<number>(0);
-  const [pinInput, setPinInput] = useState<string>('');
-  const [isSubmittingPin, setIsSubmittingPin] = useState<boolean>(false);
 
   // All 5 active publishable visibility packages
   const allPackages = {
@@ -292,20 +291,24 @@ export const PostAdWizardModal: React.FC = () => {
     };
   }, [step, createdListing, jjumaSession, paymentPhone, currentUser]);
 
-  // All hooks must execute before any conditional early exit
-  if (!isPostingAd) return null;
-  // Handle computer / device photo upload with automatic compression and multi-file support
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
+  // Reusable image processing function (works for file upload, paste, and drag & drop)
+  const processImageFiles = async (files: FileList | File[]) => {
     if (!files || files.length === 0) return;
-
     setIsProcessingImage(true);
     try {
       const newImages: string[] = [];
-      for (let i = 0; i < Math.min(files.length, 4); i++) {
+      const currentCount = uploadedImages.length;
+      const limit = Math.max(0, 4 - currentCount);
+      if (limit === 0) {
+        addToast('Maximum 4 photos already attached', 'info');
+        return;
+      }
+
+      for (let i = 0; i < files.length && newImages.length < limit; i++) {
         const file = files[i];
+        if (!file.type || !file.type.startsWith('image/')) continue;
         if (file.size > 15 * 1024 * 1024) {
-          addToast(`File ${file.name} is too large (>15MB)`, 'error');
+          addToast(`File ${file.name || 'image'} is too large (>15MB)`, 'error');
           continue;
         }
         const compressed = await compressImageFile(file);
@@ -316,14 +319,172 @@ export const PostAdWizardModal: React.FC = () => {
 
       if (newImages.length > 0) {
         setUploadedImages(prev => [...prev, ...newImages].slice(0, 4));
-        addToast(`Uploaded ${newImages.length} photo(s) from computer!`, 'success');
+        addToast(`Added ${newImages.length} photo(s) from clipboard/upload!`, 'success');
+      } else {
+        addToast('No valid image detected to paste', 'info');
       }
-    } catch (err) {
-      addToast('Could not process uploaded photo. Please try another image.', 'error');
+    } catch {
+      addToast('Could not process image. Please try another image.', 'error');
     } finally {
       setIsProcessingImage(false);
-      // Reset input value so same file can be re-selected if removed
-      e.target.value = '';
+    }
+  };
+
+  // Global Clipboard Paste Listener: allows copying any screenshot/photo and pressing Ctrl+V anywhere
+  useEffect(() => {
+    if (!isPostingAd || step !== 'form') return;
+
+    const handleWindowPaste = async (e: ClipboardEvent) => {
+      const clipboardData = e.clipboardData;
+      if (!clipboardData) return;
+
+      // 1. Check for image files in clipboardData.items (e.g. copied screenshots, image data)
+      const items = clipboardData.items;
+      const imageFiles: File[] = [];
+
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        if (item.type && item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (file) {
+            imageFiles.push(file);
+          }
+        }
+      }
+
+      if (imageFiles.length > 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        await processImageFiles(imageFiles);
+        return;
+      }
+
+      // 2. Check for image files directly in clipboardData.files
+      if (clipboardData.files && clipboardData.files.length > 0) {
+        const files = Array.from(clipboardData.files).filter(f => f.type && f.type.startsWith('image/'));
+        if (files.length > 0) {
+          e.preventDefault();
+          e.stopPropagation();
+          await processImageFiles(files);
+          return;
+        }
+      }
+
+      // 3. Check for image URLs pasted
+      const text = clipboardData.getData('text')?.trim();
+      if (text && (text.startsWith('data:image/') || /^https?:\/\/.*\.(png|jpe?g|webp|gif|svg)(\?.*)?$/i.test(text))) {
+        const activeElem = document.activeElement as HTMLElement | null;
+        const isStandardText = activeElem && (activeElem.tagName === 'TEXTAREA' || (activeElem.tagName === 'INPUT' && (activeElem as HTMLInputElement).type !== 'file'));
+        if (!isStandardText || activeElem?.getAttribute('placeholder')?.includes('image URL')) {
+          e.preventDefault();
+          if (uploadedImages.length >= 4) {
+            addToast('Maximum 4 photos reached', 'info');
+            return;
+          }
+          setUploadedImages(prev => {
+            if (prev.includes(text)) return prev;
+            return [...prev, text].slice(0, 4);
+          });
+          setImageUrl('');
+          addToast('Image pasted from clipboard URL!', 'success');
+        }
+      }
+    };
+
+    window.addEventListener('paste', handleWindowPaste);
+    return () => {
+      window.removeEventListener('paste', handleWindowPaste);
+    };
+  }, [isPostingAd, step, uploadedImages.length]);
+
+  // All hooks must execute before any conditional early exit
+  if (!isPostingAd) return null;
+  // Handle computer / device photo upload with automatic compression and multi-file support
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    await processImageFiles(files);
+    e.target.value = '';
+  };
+
+  const handlePasteFromClipboard = async () => {
+    if (uploadedImages.length >= 4) {
+      addToast('Maximum 4 photos already attached', 'info');
+      return;
+    }
+    setIsProcessingImage(true);
+    try {
+      if (navigator.clipboard && navigator.clipboard.read) {
+        const clipboardItems = await navigator.clipboard.read();
+        let found = false;
+        for (const item of clipboardItems) {
+          const imgType = item.types.find(t => t.startsWith('image/'));
+          if (imgType) {
+            const blob = await item.getType(imgType);
+            const file = new File([blob], `pasted_image_${Date.now()}.png`, { type: imgType });
+            await processImageFiles([file]);
+            found = true;
+            break;
+          }
+        }
+        if (!found) {
+          const text = (await navigator.clipboard.readText())?.trim();
+          if (text && (text.startsWith('data:image/') || text.startsWith('http://') || text.startsWith('https://'))) {
+            setUploadedImages(prev => {
+              if (prev.includes(text)) return prev;
+              return [...prev, text].slice(0, 4);
+            });
+            addToast('Image pasted from clipboard!', 'success');
+            found = true;
+          }
+        }
+        if (!found) {
+          addToast('No copied image found on clipboard. Copy an image (Right click -> Copy image or take screenshot) and press Paste.', 'info');
+        }
+      } else {
+        addToast('Please press Ctrl+V (or Cmd+V) to paste your copied image', 'info');
+      }
+    } catch {
+      addToast('Please press Ctrl+V (or Cmd+V) to paste your copied image directly', 'info');
+    } finally {
+      setIsProcessingImage(false);
+    }
+  };
+
+  const handleAddImageUrl = () => {
+    const trimmed = imageUrl.trim();
+    if (!trimmed) return;
+    if (uploadedImages.length >= 4) {
+      addToast('Maximum 4 photos allowed', 'info');
+      return;
+    }
+    if (uploadedImages.includes(trimmed)) {
+      addToast('This photo is already attached', 'info');
+      return;
+    }
+    setUploadedImages(prev => [...prev, trimmed].slice(0, 4));
+    setImageUrl('');
+    addToast('Photo added!', 'success');
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingImage(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingImage(false);
+  };
+
+  const handleDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingImage(false);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      await processImageFiles(e.dataTransfer.files);
     }
   };
 
@@ -540,45 +701,7 @@ export const PostAdWizardModal: React.FC = () => {
     }
   };
 
-  // Handle genuine Mobile Money PIN authorization from prompt
-  const handleConfirmPin = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    const checkId = jjumaSession?.transactionId || jjumaSession?.reference || (createdListing ? createdListing.id : '');
-    if (!checkId) {
-      addToast('No active Mobile Money checkout session found.', 'error');
-      return;
-    }
 
-    const trimmedPin = pinInput.trim();
-    if (!trimmedPin || !/^\d{4,5}$/.test(trimmedPin)) {
-      addToast('Please enter your 4-digit or 5-digit Mobile Money PIN to authorize payment.', 'error');
-      return;
-    }
-
-    setIsSubmittingPin(true);
-    try {
-      const res = await api.confirmMomoPin({
-        transactionId: checkId,
-        pin: trimmedPin,
-        phone: paymentPhone.trim() || sellerPhone.trim(),
-        listingId: draftAd?.id || (createdListing ? createdListing.id : '')
-      }, currentUser || undefined);
-
-      if (res && res.verified && res.listing) {
-        setCreatedListing(res.listing);
-        saveListingToFirestore(res.listing).catch(() => {});
-        triggerDataRefresh();
-        setStep('success');
-        addToast(`PIN confirmed on phone! Payment verified and advertisement "${res.listing.title}" is published for 30 days.`, 'success');
-      } else {
-        addToast(res.message || 'Payment not verified. Please check your phone for PIN prompt.', 'error');
-      }
-    } catch (err: any) {
-      addToast(err.message || 'PIN confirmation failed. Please check your PIN and retry.', 'error');
-    } finally {
-      setIsSubmittingPin(false);
-    }
-  };
 
   const handleVerifyJjuma = async () => {
     setIsVerifyingJjuma(true);
@@ -865,52 +988,105 @@ export const PostAdWizardModal: React.FC = () => {
               />
             </div>
 
-            {/* 7. Item Photos */}
+            {/* 7. Item Photos with Copy & Paste Support */}
             <div>
-              <div className="flex items-center justify-between mb-1">
+              <div className="flex items-center justify-between mb-1.5">
                 <label className="block text-[11px] font-bold text-slate-800">
-                  Item Photos <span className="text-slate-400 font-normal">({uploadedImages.length}/4 attached)</span>
+                  Item Photos <span className="text-slate-500 font-normal">({uploadedImages.length}/4 attached)</span>
                 </label>
+                <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100/90 px-2 py-0.5 rounded-md flex items-center gap-1">
+                  <Clipboard className="w-2.5 h-2.5" />
+                  <span>Copy &amp; Paste (Ctrl+V) Supported</span>
+                </span>
               </div>
 
               <div className="space-y-2">
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <label className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 border border-dashed rounded-lg bg-slate-50 transition-colors ${
-                    uploadedImages.length >= 4
-                      ? 'opacity-50 cursor-not-allowed border-slate-300'
-                      : 'border-emerald-400 hover:border-emerald-600 hover:bg-emerald-50/50 cursor-pointer'
-                  }`}>
-                    {isProcessingImage ? (
-                      <>
-                        <div className="w-3.5 h-3.5 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin" />
-                        <span className="text-xs font-bold text-emerald-800">Uploading...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Upload className="w-3.5 h-3.5 text-emerald-600" />
-                        <span className="text-xs font-bold text-slate-800">
-                          {uploadedImages.length === 0 ? 'Upload Photos' : '+ Add Photo'}
-                        </span>
-                      </>
-                    )}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      disabled={uploadedImages.length >= 4 || isProcessingImage}
-                      onChange={handleFileUpload}
-                      className="hidden"
-                    />
-                  </label>
+                <div
+                  onDragOver={handleDragOver}
+                  onDragLeave={handleDragLeave}
+                  onDrop={handleDrop}
+                  className={`p-3 border-2 border-dashed rounded-xl transition-all ${
+                    isDraggingImage
+                      ? 'border-emerald-600 bg-emerald-50 scale-[1.01]'
+                      : 'border-slate-300 hover:border-emerald-400 bg-slate-50/70'
+                  }`}
+                >
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {/* Upload from Computer / Phone Button */}
+                      <label className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 py-2 px-3 border border-emerald-500 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition-colors shadow-2xs ${
+                        uploadedImages.length >= 4 || isProcessingImage
+                          ? 'opacity-50 cursor-not-allowed'
+                          : 'cursor-pointer'
+                      }`}>
+                        {isProcessingImage ? (
+                          <>
+                            <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                            <span className="text-xs font-bold">Processing...</span>
+                          </>
+                        ) : (
+                          <>
+                            <Upload className="w-3.5 h-3.5" />
+                            <span className="text-xs font-bold">Upload File</span>
+                          </>
+                        )}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          multiple
+                          disabled={uploadedImages.length >= 4 || isProcessingImage}
+                          onChange={handleFileUpload}
+                          className="hidden"
+                        />
+                      </label>
 
-                  <div className="sm:w-1/2">
-                    <input
-                      type="url"
-                      value={imageUrl}
-                      onChange={(e) => handleUrlChange(e.target.value)}
-                      placeholder="Or paste image URL..."
-                      className="w-full px-2.5 py-2 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white"
-                    />
+                      {/* Paste Image from Clipboard Button */}
+                      <button
+                        type="button"
+                        onClick={handlePasteFromClipboard}
+                        disabled={uploadedImages.length >= 4 || isProcessingImage}
+                        className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 py-2 px-3 border border-slate-300 rounded-lg bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
+                        title="Paste copied screenshot or image directly from clipboard (or press Ctrl+V anywhere)"
+                      >
+                        <Clipboard className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Paste Image (Ctrl+V)</span>
+                      </button>
+                    </div>
+
+                    {/* Image URL input with direct Add button */}
+                    <div className="flex items-center gap-1.5 sm:w-1/2">
+                      <input
+                        type="url"
+                        value={imageUrl}
+                        onChange={(e) => handleUrlChange(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleAddImageUrl();
+                          }
+                        }}
+                        placeholder="Or paste image URL / link..."
+                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      />
+                      {imageUrl.trim() && (
+                        <button
+                          type="button"
+                          onClick={handleAddImageUrl}
+                          className="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg shrink-0 cursor-pointer"
+                        >
+                          Add
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Clipboard instructions / Drag helper */}
+                  <div className="mt-2 text-center text-[10.5px] text-slate-500 flex items-center justify-center gap-1 flex-wrap">
+                    <span>💡 Drag &amp; drop photos, or copy any image from WhatsApp / screenshot &amp; press</span>
+                    <kbd className="px-1.5 py-0.5 text-[9px] font-mono bg-white border border-slate-300 rounded text-slate-700 font-bold">Ctrl</kbd>
+                    <span>+</span>
+                    <kbd className="px-1.5 py-0.5 text-[9px] font-mono bg-white border border-slate-300 rounded text-slate-700 font-bold">V</kbd>
+                    <span>to paste instantly!</span>
                   </div>
                 </div>
 
@@ -932,7 +1108,7 @@ export const PostAdWizardModal: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => handleRemoveImage(idx)}
-                            className="absolute top-0.5 right-0.5 p-0.5 bg-rose-600 text-white rounded-full shadow hover:bg-rose-700 transition-colors"
+                            className="absolute top-0.5 right-0.5 p-0.5 bg-rose-600 text-white rounded-full shadow hover:bg-rose-700 transition-colors cursor-pointer"
                             title="Remove photo"
                           >
                             <X className="w-2.5 h-2.5" />
@@ -1188,7 +1364,7 @@ export const PostAdWizardModal: React.FC = () => {
               />
             </div>
 
-            {/* Mobile Money PIN Authorization & Verification Bar */}
+            {/* Payment Verification & Status Bar (Clean Jjuma Pay Integration) */}
             <div className="bg-slate-900 border-t border-slate-800 p-3 shrink-0 space-y-2">
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
                 {/* Phone & Status info */}
@@ -1202,59 +1378,47 @@ export const PostAdWizardModal: React.FC = () => {
                       <span className="text-[10px] px-1.5 py-0.5 bg-emerald-500/20 text-emerald-300 rounded border border-emerald-500/30 font-semibold">UGX {PUBLISHING_FEE_UGX.toLocaleString()}</span>
                     </div>
                     <p className="text-[10.5px] text-slate-400">
-                      Enter 4-5 digit PIN below or check phone screen for USSD push prompt.
+                      Approve payment on your phone when prompted by MTN MoMo or Airtel Money.
                     </p>
                   </div>
                 </div>
 
-                {/* PIN Input & Authorize Form */}
-                <form onSubmit={handleConfirmPin} className="flex items-center gap-1.5 shrink-0">
-                  <div className="relative">
-                    <Lock className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="password"
-                      maxLength={5}
-                      value={pinInput}
-                      onChange={(e) => setPinInput(e.target.value.replace(/[^0-9]/g, ''))}
-                      placeholder="•••• PIN"
-                      className="w-28 pl-7 pr-2.5 py-1.5 bg-slate-800 border border-slate-700 focus:border-emerald-500 text-white placeholder-slate-500 text-xs font-mono font-bold tracking-widest rounded-lg focus:outline-none"
-                    />
-                  </div>
+                {/* Direct Gateway Verification Button */}
+                <div className="flex items-center gap-2 shrink-0">
                   <button
-                    type="submit"
-                    disabled={isSubmittingPin}
-                    className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm transition-all disabled:opacity-60 shrink-0"
+                    type="button"
+                    onClick={handleVerifyJjuma}
+                    disabled={isVerifyingJjuma}
+                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-sm transition-all disabled:opacity-60"
                   >
-                    {isSubmittingPin ? (
+                    {isVerifyingJjuma ? (
                       <>
-                        <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                        <span>Verifying...</span>
+                        <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                        <span>Verifying with Jjuma Pay...</span>
                       </>
                     ) : (
                       <>
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Authorize PIN &amp; Publish</span>
+                        <ShieldCheck className="w-4 h-4" />
+                        <span>I Have Completed Payment</span>
                       </>
                     )}
                   </button>
                   <button
                     type="button"
-                    onClick={handleVerifyJjuma}
-                    disabled={isVerifyingJjuma}
-                    title="Check live prompt status on phone"
-                    className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors shrink-0"
+                    onClick={() => setBrowserKey(prev => prev + 1)}
+                    className="p-2 bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg text-xs font-semibold cursor-pointer transition-colors"
+                    title="Reload payment page"
                   >
-                    <RotateCw className={`w-3.5 h-3.5 ${isVerifyingJjuma ? 'animate-spin' : ''}`} />
-                    <span className="hidden sm:inline">Check Network</span>
+                    <RotateCw className="w-3.5 h-3.5" />
                   </button>
-                </form>
+                </div>
               </div>
 
               {/* Security Banner */}
               <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-800/80">
                 <span className="flex items-center gap-1 text-emerald-400 font-medium">
                   <ShieldCheck className="w-3 h-3 shrink-0" />
-                  <span>Strict anti-fraud protection: Ads are stored in database only after Mobile Money PIN confirmation.</span>
+                  <span>Strict anti-fraud protection: Ads are published only after genuine payment is verified by Jjuma Pay.</span>
                 </span>
                 <button
                   type="button"
