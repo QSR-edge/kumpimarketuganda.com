@@ -244,6 +244,35 @@ async function startServer() {
     };
   }
 
+  const STARTUP_TIME_ID = String(Date.now());
+  function getServerBuildId(): string {
+    const rev = process.env.K_REVISION || '';
+    const distHtml = path.resolve(process.cwd(), 'dist', 'index.html');
+    try {
+      if (fs.existsSync(distHtml)) {
+        const stat = fs.statSync(distHtml);
+        return `${rev || 'prod'}_${Math.floor(stat.mtimeMs)}`;
+      }
+    } catch {}
+    return `${rev || 'dev'}_${STARTUP_TIME_ID}`;
+  }
+
+  // Ensure API responses are never cached by CDN or browser proxies
+  app.use('/api', (_req: Request, res: Response, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+    next();
+  });
+
+  // --- Lightweight Version Check (zero Firestore reads) ---
+  app.get('/api/version', (_req: Request, res: Response) => {
+    res.json({
+      buildId: getServerBuildId(),
+      dataVersion: db.getDataVersion()
+    });
+  });
+
   // --- Health Check ---
   app.get('/api/health', (_req: Request, res: Response) => {
     res.json({ status: 'ok', service: 'FindIt Market Uganda API', timestamp: new Date().toISOString() });
@@ -2147,7 +2176,9 @@ async function startServer() {
   // Explicit PWA Service Worker & Manifest routes to ensure correct MIME types
   app.get('/sw.js', (_req: Request, res: Response) => {
     res.setHeader('Content-Type', 'text/javascript; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     const distSw = path.resolve(process.cwd(), 'dist/sw.js');
     const publicSw = path.resolve(process.cwd(), 'public/sw.js');
     if (fs.existsSync(distSw)) {
@@ -2161,7 +2192,7 @@ async function startServer() {
 
   app.get(['/manifest.webmanifest', '/manifest.json'], (_req: Request, res: Response) => {
     res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
     res.sendFile(path.resolve(process.cwd(), 'public/manifest.webmanifest'));
   });
 
@@ -2187,12 +2218,16 @@ async function startServer() {
       etag: true,
       setHeaders: (res, filePath) => {
         if (filePath.endsWith('.html') || filePath.endsWith('sw.js') || filePath.endsWith('.webmanifest') || filePath.endsWith('manifest.json')) {
-          res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+          res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+          res.setHeader('Pragma', 'no-cache');
+          res.setHeader('Expires', '0');
         }
       }
     }));
     app.get('*', (_req, res) => {
-      res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate, s-maxage=3600, stale-while-revalidate=86400');
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }

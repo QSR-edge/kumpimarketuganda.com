@@ -431,8 +431,14 @@ class Database {
   }
 
   private persistTimeout: NodeJS.Timeout | null = null;
+  private dataVersion: number = Date.now();
+
+  public getDataVersion(): number {
+    return this.dataVersion;
+  }
 
   private saveData(data: DatabaseSchema) {
+    this.dataVersion += 1;
     try {
       if (!fs.existsSync(DATA_DIR)) {
         fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -444,6 +450,7 @@ class Database {
   }
 
   public persist() {
+    this.dataVersion += 1;
     if (this.persistTimeout) return;
     this.persistTimeout = setTimeout(() => {
       this.persistTimeout = null;

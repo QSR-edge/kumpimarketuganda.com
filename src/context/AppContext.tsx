@@ -1003,7 +1003,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const refreshCategories = async () => {
     try {
-      const cats = await api.getCategories();
+      const cats = await api.getCategories(true);
       if (Array.isArray(cats) && cats.length > 0) {
         const sanitized = cats.map(c => ({
           ...c,
@@ -1015,6 +1015,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // Silent failover
     }
   };
+
+  const initialBuildIdRef = useRef<string | null>(null);
+  const lastDataVersionRef = useRef<number | null>(null);
 
   useEffect(() => {
     refreshUsers();
@@ -1030,6 +1033,71 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     };
     window.addEventListener('findit_settings_updated', handleSettingsUpdated);
+
+    // Lightweight server version watcher (zero Firestore reads)
+    let isCheckingVersion = false;
+    const checkServerVersion = async () => {
+      if (isCheckingVersion) return;
+      isCheckingVersion = true;
+      try {
+        const info = await api.getServerVersion();
+        if (!info) return;
+
+        if (initialBuildIdRef.current === null) {
+          initialBuildIdRef.current = info.buildId;
+          lastDataVersionRef.current = info.dataVersion;
+          return;
+        }
+
+        if (info.buildId && info.buildId !== initialBuildIdRef.current) {
+          const now = Date.now();
+          let lastReload = 0;
+          try {
+            lastReload = Number(sessionStorage.getItem('findit_last_build_reload') || '0');
+          } catch {}
+          if (now - lastReload > 30000) {
+            try {
+              sessionStorage.setItem('findit_last_build_reload', String(now));
+            } catch {}
+            initialBuildIdRef.current = info.buildId;
+            api.invalidateAllCaches();
+            window.location.reload();
+            return;
+          }
+        }
+
+        if (
+          typeof info.dataVersion === 'number' &&
+          lastDataVersionRef.current !== null &&
+          info.dataVersion !== lastDataVersionRef.current
+        ) {
+          lastDataVersionRef.current = info.dataVersion;
+          api.invalidateAllCaches();
+          refreshSettings();
+          refreshCategories();
+          triggerDataRefresh();
+        }
+      } finally {
+        isCheckingVersion = false;
+      }
+    };
+
+    checkServerVersion();
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        checkServerVersion();
+      }
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    const versionInterval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        checkServerVersion();
+      }
+    }, 20000);
 
     // Sync with Firebase Auth state
     const unsubscribe = onFirebaseAuthChanged(
@@ -1074,6 +1142,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     return () => {
       window.removeEventListener('findit_settings_updated', handleSettingsUpdated);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.clearInterval(versionInterval);
       unsubscribe();
     };
   }, []);

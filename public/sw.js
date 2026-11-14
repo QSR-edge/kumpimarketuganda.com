@@ -1,10 +1,8 @@
 // Kumpi Market Uganda Service Worker - Reliable PWA Engine
-const CACHE_NAME = 'kumpimarket-ug-v5';
+const CACHE_NAME = 'kumpimarket-ug-v6';
 const OFFLINE_URL = '/index.html';
 
 const STATIC_PRECACHE = [
-  '/',
-  '/index.html',
   '/manifest.webmanifest',
   '/pwa-192x192.png',
   '/pwa-512x512.png',
@@ -32,7 +30,7 @@ self.addEventListener('activate', (event) => {
           }
         })
       );
-    })
+    }).then(() => self.clients.claim())
   );
 });
 

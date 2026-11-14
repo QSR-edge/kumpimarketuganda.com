@@ -199,6 +199,21 @@ function invalidateWantedCache() {
   cachedWantedByQuery.clear();
 }
 
+export function invalidateAllCaches() {
+  cachedSettings = null;
+  cachedSettingsAt = 0;
+  cachedCategories = null;
+  cachedCategoriesAt = 0;
+  cachedListingsByQuery.clear();
+  cachedWantedByQuery.clear();
+  lastFirestoreListingsFetchMs = 0;
+  try {
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('findit_cached_listings');
+    }
+  } catch {}
+}
+
 async function syncRecordToBackend(
   type: 'listing' | 'category' | 'wanted_request' | 'report' | 'settings',
   data: any,
@@ -217,6 +232,28 @@ async function syncRecordToBackend(
 }
 
 export const api = {
+  invalidateAllCaches,
+
+  getServerVersion: async (): Promise<{ buildId: string; dataVersion: number } | null> => {
+    if (isStaticHosting()) return null;
+    try {
+      const response = await fetch(`${API_BASE}/version?_t=${Date.now()}`, {
+        cache: 'no-store',
+        headers: { 'Cache-Control': 'no-cache' }
+      });
+      if (!response.ok) return null;
+      const ct = response.headers.get('content-type') || '';
+      if (!ct.includes('application/json')) return null;
+      const data = await response.json();
+      if (data && typeof data.buildId === 'string' && typeof data.dataVersion === 'number') {
+        return data;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  },
+
   syncWithFirebase: async (user?: User | null) => {
     if (isStaticHosting() || !isServerBackendAvailable) {
       return { success: false, pulled: 0, pushed: 0 };

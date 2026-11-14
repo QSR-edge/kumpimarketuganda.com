@@ -43,7 +43,7 @@
             } catch (_) {}
           } else {
             window.addEventListener('load', function() {
-              navigator.serviceWorker.register('/sw.js', { scope: '/' }).then(function(reg) {
+              navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }).then(function(reg) {
                 try { reg.update(); } catch (_) {}
                 if (reg.waiting) {
                   reg.waiting.postMessage({ type: 'SKIP_WAITING' });
@@ -59,17 +59,22 @@
                   }
                 });
 
-                // Silent check every time the user brings the installed app to foreground
+                // Silent check every time the user brings the app to foreground or focuses window
                 document.addEventListener('visibilitychange', function() {
                   if (document.visibilityState === 'visible') {
                     try { reg.update(); } catch (_) {}
                   }
                 });
-
-                // Periodic silent background update check every 15 minutes
-                setInterval(function() {
+                window.addEventListener('focus', function() {
                   try { reg.update(); } catch (_) {}
-                }, 15 * 60 * 1000);
+                });
+
+                // Periodic silent background update check every 60 seconds when visible
+                setInterval(function() {
+                  if (document.visibilityState === 'visible') {
+                    try { reg.update(); } catch (_) {}
+                  }
+                }, 60 * 1000);
               }).catch(function() {});
             });
 
