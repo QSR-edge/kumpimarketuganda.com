@@ -170,22 +170,22 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
 
         {/* Package Badges */}
         {listing.packageId === 'featured' && (
-          <span className="absolute top-1 left-1 font-bold uppercase tracking-tight text-amber-950 bg-amber-400/95 rounded-xs shadow-2xs px-1 py-0.2 text-[7px] sm:text-[7.5px]">
+          <span className="absolute top-1 left-1 max-w-[44%] truncate font-bold uppercase tracking-tight text-amber-950 bg-amber-400/95 rounded-xs shadow-2xs px-1 py-0.5 text-[7px] sm:text-[7.5px]">
             Featured
           </span>
         )}
         {listing.packageId === 'urgent' && (
-          <span className="absolute top-1 left-1 font-bold uppercase tracking-tight text-white bg-rose-600 rounded-xs shadow-2xs px-1 py-0.2 text-[7px] sm:text-[7.5px]">
+          <span className="absolute top-1 left-1 max-w-[44%] truncate font-bold uppercase tracking-tight text-white bg-rose-600 rounded-xs shadow-2xs px-1 py-0.5 text-[7px] sm:text-[7.5px]">
             Urgent
           </span>
         )}
         {listing.packageId === 'boosted' && (
-          <span className="absolute top-1 left-1 font-bold uppercase tracking-tight text-white bg-indigo-600 rounded-xs shadow-2xs px-1 py-0.2 text-[7px] sm:text-[7.5px]">
+          <span className="absolute top-1 left-1 max-w-[44%] truncate font-bold uppercase tracking-tight text-white bg-indigo-600 rounded-xs shadow-2xs px-1 py-0.5 text-[7px] sm:text-[7.5px]">
             Boosted
           </span>
         )}
         {listing.packageId === 'business' && (
-          <span className="absolute top-1 left-1 font-bold uppercase tracking-tight text-white bg-emerald-700 rounded-xs shadow-2xs px-1 py-0.2 text-[7px] sm:text-[7.5px]">
+          <span className="absolute top-1 left-1 max-w-[44%] truncate font-bold uppercase tracking-tight text-white bg-emerald-700 rounded-xs shadow-2xs px-1 py-0.5 text-[7px] sm:text-[7.5px]">
             Business
           </span>
         )}
@@ -201,7 +201,7 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
               <span className="truncate">{listing.district || 'Uganda'}</span>
             </span>
             {isNearUser ? (
-              <span className="px-1 py-0.2 rounded text-[7px] font-bold text-emerald-800 bg-emerald-100 shrink-0">
+              <span className="px-1 py-0.5 rounded text-[7px] font-bold text-emerald-800 bg-emerald-100 shrink-0">
                 Near you
               </span>
             ) : (

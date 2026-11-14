@@ -5,8 +5,23 @@ import fs from 'fs';
 import crypto from 'crypto';
 import { db } from './server/db.ts';
 import { User, Advertisement } from './src/types.ts';
-import { initializeApp as initServerFirebase, getApps as getServerFirebaseApps } from 'firebase/app';
-import { getFirestore as getServerFirestore, doc as serverDoc, deleteDoc as serverDeleteDoc, collection as serverCollection, getDocs as serverGetDocs, setDoc as serverSetDoc } from 'firebase/firestore';
+import { initializeApp as initServerFirebase, getApps as getServerFirebaseApps, setLogLevel as setServerFirebaseLogLevel } from 'firebase/app';
+import {
+  getFirestore as getServerFirestore,
+  doc as serverDoc,
+  getDoc as serverGetDoc,
+  deleteDoc as serverDeleteDoc,
+  collection as serverCollection,
+  getDocs as serverGetDocs,
+  setDoc as serverSetDoc,
+  onSnapshot as serverOnSnapshot,
+  setLogLevel as setServerFirestoreLogLevel
+} from 'firebase/firestore';
+
+try {
+  setServerFirebaseLogLevel('silent');
+  setServerFirestoreLogLevel('silent');
+} catch {}
 
 let serverFirestoreDb: any = null;
 try {
@@ -20,11 +35,160 @@ try {
   console.warn('Server Firestore initialization note:', e);
 }
 
+function cleanForFirestore<T>(input: T): T {
+  if (input === null || input === undefined) return input;
+  if (Array.isArray(input)) {
+    return input.map(item => cleanForFirestore(item)) as unknown as T;
+  }
+  if (typeof input === 'object') {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(input as Record<string, any>)) {
+      if (v !== undefined) {
+        out[k] = cleanForFirestore(v);
+      }
+    }
+    return out as T;
+  }
+  return input;
+}
+
+const syncStats = {
+  firestoreConnected: Boolean(serverFirestoreDb),
+  realtimeActive: false,
+  lastSyncedAt: null as string | null,
+  lastPulledCount: 0,
+  lastPushedCount: 0,
+  lastError: null as string | null
+};
+
+async function pushListingToFirestore(listing: Advertisement | undefined | null): Promise<boolean> {
+  if (!serverFirestoreDb || !listing || !listing.id) return false;
+  if (listing.status === 'awaiting_payment' || !listing.feePaidUgx || Number(listing.feePaidUgx) <= 0) {
+    return false;
+  }
+  try {
+    const payload = cleanForFirestore({
+      ...listing,
+      updatedAt: (listing as any).updatedAt || new Date().toISOString()
+    });
+    const docRef = serverDoc(serverFirestoreDb, 'listings', listing.id);
+    await serverSetDoc(docRef, payload, { merge: true });
+    return true;
+  } catch (err: any) {
+    console.warn(`Firestore listing sync note (${listing.id}):`, err?.message || err);
+    return false;
+  }
+}
+
+async function pushCategoryToFirestore(category: any): Promise<boolean> {
+  if (!serverFirestoreDb || !category || !category.id) return false;
+  try {
+    const docRef = serverDoc(serverFirestoreDb, 'categories', category.id);
+    await serverSetDoc(docRef, cleanForFirestore(category), { merge: true });
+    return true;
+  } catch (err: any) {
+    console.warn(`Firestore category sync note (${category.id}):`, err?.message || err);
+    return false;
+  }
+}
+
+async function pushWantedRequestToFirestore(reqItem: any): Promise<boolean> {
+  if (!serverFirestoreDb || !reqItem || !reqItem.id) return false;
+  try {
+    const docRef = serverDoc(serverFirestoreDb, 'wanted_requests', reqItem.id);
+    await serverSetDoc(docRef, cleanForFirestore(reqItem), { merge: true });
+    return true;
+  } catch (err: any) {
+    console.warn(`Firestore wanted_request sync note (${reqItem.id}):`, err?.message || err);
+    return false;
+  }
+}
+
+async function pushReportToFirestore(report: any): Promise<boolean> {
+  if (!serverFirestoreDb || !report || !report.id) return false;
+  try {
+    const docRef = serverDoc(serverFirestoreDb, 'reports', report.id);
+    await serverSetDoc(docRef, cleanForFirestore(report), { merge: true });
+    return true;
+  } catch (err: any) {
+    console.warn(`Firestore report sync note (${report.id}):`, err?.message || err);
+    return false;
+  }
+}
+
+async function pushSettingsToFirestore(settingsObj: any): Promise<boolean> {
+  if (!serverFirestoreDb || !settingsObj) return false;
+  try {
+    const payload = cleanForFirestore({
+      ...settingsObj,
+      updatedAt: new Date().toISOString()
+    });
+    const docRef = serverDoc(serverFirestoreDb, 'settings', 'platform');
+    await serverSetDoc(docRef, payload, { merge: true });
+    return true;
+  } catch (err: any) {
+    console.warn('Firestore settings sync note:', err?.message || err);
+    return false;
+  }
+}
+
+const UPLOADS_DIR = path.resolve(process.cwd(), 'data', 'uploads');
+
+function extractAndStoreImagesOnBackend(images: string[] | undefined, prefix = 'ad'): string[] {
+  if (!Array.isArray(images) || images.length === 0) return [];
+  try {
+    if (!fs.existsSync(UPLOADS_DIR)) {
+      fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+    }
+  } catch {}
+
+  return images.map((img) => {
+    if (!img || typeof img !== 'string') return img;
+    const match = img.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/);
+    if (!match) return img;
+    try {
+      const rawExt = match[1].toLowerCase();
+      const ext = rawExt === 'jpeg' ? 'jpg' : rawExt === 'svg+xml' ? 'svg' : rawExt.replace(/[^a-z0-9]/g, '') || 'jpg';
+      const buffer = Buffer.from(match[2], 'base64');
+      const hash = crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 16);
+      const safePrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16) || 'ad';
+      const filename = `${safePrefix}_${hash}.${ext}`;
+      const filepath = path.join(UPLOADS_DIR, filename);
+      if (!fs.existsSync(filepath)) {
+        fs.writeFileSync(filepath, buffer);
+      }
+      return `/uploads/${filename}`;
+    } catch {
+      return img;
+    }
+  });
+}
+
 async function startServer() {
   const app = express();
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
   app.use(express.json({ limit: '10mb' }));
+
+  // Serve uploaded ad photos from backend disk with long-term browser caching (zero repeat bandwidth)
+  if (!fs.existsSync(UPLOADS_DIR)) {
+    fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+  }
+  app.use('/uploads', express.static(UPLOADS_DIR, {
+    maxAge: '365d',
+    immutable: true,
+    etag: true
+  }));
+
+  app.post('/api/uploads', (req: Request, res: Response) => {
+    const { images, prefix } = req.body || {};
+    if (!Array.isArray(images)) {
+      res.status(400).json({ error: 'images array is required' });
+      return;
+    }
+    const urls = extractAndStoreImagesOnBackend(images, typeof prefix === 'string' ? prefix : 'ad');
+    res.json({ success: true, urls });
+  });
 
   // Helper to extract actor user from request header or default to guest/admin
   function getActor(req: Request): User {
@@ -102,13 +266,8 @@ async function startServer() {
       return;
     }
     const updated = db.updateSettings(req.body, actor);
-    if (serverFirestoreDb && updated) {
-      try {
-        const docRef = serverDoc(serverFirestoreDb, 'settings', 'global');
-        await serverSetDoc(docRef, updated, { merge: true });
-      } catch (err) {
-        console.warn('Server Firestore sync error on settings update:', err);
-      }
+    if (updated) {
+      await pushSettingsToFirestore(updated);
     }
     res.json(updated);
   });
@@ -333,17 +492,18 @@ async function startServer() {
     res.json(db.getCategories());
   });
 
-  app.post('/api/categories', (req: Request, res: Response) => {
+  app.post('/api/categories', async (req: Request, res: Response) => {
     const actor = getActor(req);
     if (actor.role !== 'admin') {
       res.status(403).json({ error: 'Admin permission required' });
       return;
     }
     const created = db.createCategory(req.body, actor);
+    await pushCategoryToFirestore(created);
     res.status(201).json(created);
   });
 
-  app.put('/api/categories/:id', (req: Request, res: Response) => {
+  app.put('/api/categories/:id', async (req: Request, res: Response) => {
     const actor = getActor(req);
     if (actor.role !== 'admin') {
       res.status(403).json({ error: 'Admin permission required' });
@@ -354,6 +514,7 @@ async function startServer() {
       res.status(404).json({ error: 'Category not found' });
       return;
     }
+    await pushCategoryToFirestore(updated);
     res.json(updated);
   });
 
@@ -421,7 +582,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/listings', (req: Request, res: Response) => {
+  app.post('/api/listings', async (req: Request, res: Response) => {
     const actor = getActor(req);
     const body = req.body;
 
@@ -456,6 +617,10 @@ async function startServer() {
     const cat = db.getCategory(body.categoryId);
     const categoryName = cat ? cat.name : (body.categoryName || 'General');
 
+    const storedImages = Array.isArray(body.images) && body.images.length > 0
+      ? extractAndStoreImagesOnBackend(body.images, 'ad')
+      : ['/assets/images/hero_marketplace_uganda_1792597314940.jpg'];
+
     const newAd = db.createListing({
       sellerId: body.sellerId || actor.id,
       sellerName: body.sellerName || actor.name,
@@ -472,7 +637,7 @@ async function startServer() {
       condition: body.condition || 'used_good',
       district: body.district,
       town: body.town || '',
-      images: Array.isArray(body.images) && body.images.length > 0 ? body.images : ['/src/assets/images/hero_marketplace_uganda_1792597314940.jpg'],
+      images: storedImages,
       attributes: body.attributes || {},
       status,
       packageId: body.packageId || 'standard',
@@ -511,6 +676,9 @@ async function startServer() {
       details: `Published ad: ${newAd.title} (Status: ${status})`
     });
 
+    // Store & sync uploaded listing to Google Cloud Firestore immediately
+    await pushListingToFirestore(newAd);
+
     res.status(201).json(newAd);
   });
 
@@ -528,15 +696,15 @@ async function startServer() {
       return;
     }
 
-    const updated = db.updateListing(id, req.body);
+    const patchBody = { ...req.body };
+    if (Array.isArray(patchBody.images)) {
+      patchBody.images = extractAndStoreImagesOnBackend(patchBody.images, 'ad');
+    }
 
-    if (serverFirestoreDb && updated) {
-      try {
-        const docRef = serverDoc(serverFirestoreDb, 'listings', id);
-        await serverSetDoc(docRef, updated, { merge: true });
-      } catch (err) {
-        console.warn('Server Firestore sync error on listing update:', err);
-      }
+    const updated = db.updateListing(id, patchBody);
+
+    if (updated) {
+      await pushListingToFirestore(updated);
     }
 
     if (actor.role === 'admin' && req.body.price !== undefined && req.body.price !== existing.price) {
@@ -595,14 +763,7 @@ async function startServer() {
       const updated = db.updateListing(id, { price: newPrice });
       if (updated) {
         updatedListings.push(updated);
-        if (serverFirestoreDb) {
-          try {
-            const docRef = serverDoc(serverFirestoreDb, 'listings', id);
-            await serverSetDoc(docRef, { price: newPrice }, { merge: true });
-          } catch (e) {
-            console.warn(`Firestore bulk sync note for ${id}:`, e);
-          }
-        }
+        await pushListingToFirestore(updated);
       }
     }
 
@@ -650,43 +811,52 @@ async function startServer() {
     res.json({ success: true, message: 'Advertisement deleted from database and Firestore' });
   });
 
-  // Helper to auto-purge expired ads from both server DB and Google Cloud Firestore
-  async function purgeExpiredListingsAll(): Promise<{ purgedDb: number; purgedFirestore: number; purgedIds: string[] }> {
-    const purgedDb = db.purgeExpiredListings();
+  // Helper to auto-purge expired ads from server DB and delete only those specific IDs from Firestore (zero collection scans!)
+  async function purgeExpiredListingsAll(deepFirestoreScan = false): Promise<{ purgedDb: number; purgedFirestore: number; purgedIds: string[] }> {
+    const purgedLocalIds = db.purgeExpiredListingsAndReturnIds();
+    const purgedDb = purgedLocalIds.length;
     let purgedFirestore = 0;
-    const purgedIds: string[] = [];
+    const purgedIds: string[] = [...purgedLocalIds];
 
     if (serverFirestoreDb) {
-      try {
-        const colRef = serverCollection(serverFirestoreDb, 'listings');
-        const snap = await serverGetDocs(colRef);
-        const now = Date.now();
-        const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
-        for (const docSnap of snap.docs) {
-          if (docSnap.exists()) {
-            const data = docSnap.data();
-            const expMs = data.expiresAt ? new Date(data.expiresAt).getTime() : NaN;
-            // Permanent auto-deletion executes 3 days after expiration date (grace period ended),
-            // OR immediately if any unpaid / fake listing is detected with awaiting_payment or 0 fee paid.
-            const isPastGrace = !isNaN(expMs) && now >= expMs + threeDaysMs;
-            const isUnpaidFake = data.status === 'awaiting_payment' || !data.feePaidUgx || Number(data.feePaidUgx) <= 0;
-            if (isPastGrace || isUnpaidFake) {
-              await serverDeleteDoc(serverDoc(serverFirestoreDb, 'listings', docSnap.id));
-              purgedFirestore++;
-              purgedIds.push(docSnap.id);
+      for (const id of purgedLocalIds) {
+        try {
+          await serverDeleteDoc(serverDoc(serverFirestoreDb, 'listings', id));
+          purgedFirestore++;
+        } catch {}
+      }
+
+      if (deepFirestoreScan) {
+        try {
+          const colRef = serverCollection(serverFirestoreDb, 'listings');
+          const snap = await serverGetDocs(colRef);
+          const now = Date.now();
+          const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+          for (const docSnap of snap.docs) {
+            if (docSnap.exists()) {
+              const data = docSnap.data();
+              const expMs = data.expiresAt ? new Date(data.expiresAt).getTime() : NaN;
+              const isPastGrace = !isNaN(expMs) && now >= expMs + threeDaysMs;
+              const isUnpaidFake = data.status === 'awaiting_payment' || !data.feePaidUgx || Number(data.feePaidUgx) <= 0;
+              if (isPastGrace || isUnpaidFake) {
+                await serverDeleteDoc(serverDoc(serverFirestoreDb, 'listings', docSnap.id));
+                purgedFirestore++;
+                if (!purgedIds.includes(docSnap.id)) purgedIds.push(docSnap.id);
+              }
             }
           }
+        } catch (e) {
+          console.warn('Server Firestore deep purge notice:', e);
         }
-      } catch (e) {
-        console.warn('Server Firestore purge notice:', e);
       }
     }
     return { purgedDb, purgedFirestore, purgedIds };
   }
 
   // Auto-purge ads that have expired from the database and Google Cloud Firestore
-  app.post('/api/listings/purge-expired', async (_req: Request, res: Response) => {
-    const { purgedDb, purgedFirestore, purgedIds } = await purgeExpiredListingsAll();
+  app.post('/api/listings/purge-expired', async (req: Request, res: Response) => {
+    const deep = req.query.deep === 'true';
+    const { purgedDb, purgedFirestore, purgedIds } = await purgeExpiredListingsAll(deep);
     res.json({
       success: true,
       purgedCount: purgedDb + purgedFirestore,
@@ -697,8 +867,9 @@ async function startServer() {
     });
   });
 
-  app.get('/api/listings/purge-expired', async (_req: Request, res: Response) => {
-    const { purgedDb, purgedFirestore, purgedIds } = await purgeExpiredListingsAll();
+  app.get('/api/listings/purge-expired', async (req: Request, res: Response) => {
+    const deep = req.query.deep === 'true';
+    const { purgedDb, purgedFirestore, purgedIds } = await purgeExpiredListingsAll(deep);
     res.json({
       success: true,
       purgedCount: purgedDb + purgedFirestore,
@@ -709,7 +880,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/listings/:id/action', (req: Request, res: Response) => {
+  app.post('/api/listings/:id/action', async (req: Request, res: Response) => {
     const actor = getActor(req);
     const { id } = req.params;
     const { action, reason } = req.body;
@@ -734,6 +905,7 @@ async function startServer() {
         return;
       }
       const updated = db.updateListing(id, { status: 'paused' });
+      if (updated) await pushListingToFirestore(updated);
       res.json(updated);
       return;
     }
@@ -744,6 +916,7 @@ async function startServer() {
         return;
       }
       const updated = db.updateListing(id, { status: 'active' });
+      if (updated) await pushListingToFirestore(updated);
       res.json(updated);
       return;
     }
@@ -754,6 +927,7 @@ async function startServer() {
         return;
       }
       const updated = db.updateListing(id, { status: 'sold' });
+      if (updated) await pushListingToFirestore(updated);
       res.json(updated);
       return;
     }
@@ -773,6 +947,7 @@ async function startServer() {
         targetId: id,
         details: `Approved listing ${existing.title}`
       });
+      if (updated) await pushListingToFirestore(updated);
       res.json(updated);
       return;
     }
@@ -792,6 +967,7 @@ async function startServer() {
         targetId: id,
         details: `Rejected listing ${existing.title} for: ${reason}`
       });
+      if (updated) await pushListingToFirestore(updated);
       res.json(updated);
       return;
     }
@@ -876,6 +1052,10 @@ async function startServer() {
       const cat = db.getCategory(d.categoryId);
       const categoryName = cat ? cat.name : (d.categoryName || 'General');
 
+      const storedImages = Array.isArray(d.images) && d.images.length > 0
+        ? extractAndStoreImagesOnBackend(d.images, 'ad')
+        : ['/assets/images/hero_marketplace_uganda_1792597314940.jpg'];
+
       // CRITICAL: Now and only now upon verified payment, write to persistent database!
       const createdAd = db.createListing({
         sellerId: d.sellerId || effectiveActor.id,
@@ -893,7 +1073,7 @@ async function startServer() {
         condition: d.condition || 'used_good',
         district: d.district,
         town: d.town || '',
-        images: Array.isArray(d.images) && d.images.length > 0 ? d.images : ['/src/assets/images/hero_marketplace_uganda_1792597314940.jpg'],
+        images: storedImages,
         attributes: d.attributes || {},
         status: 'active',
         packageId: d.packageId || (txn ? txn.packageId : 'standard'),
@@ -901,14 +1081,7 @@ async function startServer() {
         rejectionReason: undefined
       });
 
-      if (serverFirestoreDb) {
-        try {
-          const docRef = serverDoc(serverFirestoreDb, 'listings', createdAd.id);
-          serverSetDoc(docRef, createdAd).catch((err: any) => console.warn('Server firestore save error:', err?.message));
-        } catch (e) {
-          console.warn('Server firestore save error:', e);
-        }
-      }
+      pushListingToFirestore(createdAd).catch(() => {});
 
       if (txn) {
         txn.listingId = createdAd.id;
@@ -944,6 +1117,9 @@ async function startServer() {
       });
       if (txn) {
         db.confirmPayment(txn.id, effectiveActor);
+      }
+      if (updated) {
+        pushListingToFirestore(updated).catch(() => {});
       }
       return updated;
     }
@@ -1095,6 +1271,14 @@ async function startServer() {
     }
 
     const listing = db.getListing(confirmed.listingId);
+    if (listing) {
+      if (Array.isArray(listing.images) && listing.images.some(img => typeof img === 'string' && img.startsWith('data:image/'))) {
+        const storedImages = extractAndStoreImagesOnBackend(listing.images, `ad_${listing.id}`);
+        db.updateListing(listing.id, { images: storedImages });
+        listing.images = storedImages;
+      }
+      void pushListingToFirestore(listing);
+    }
     res.json({
       success: true,
       transaction: confirmed,
@@ -1537,7 +1721,7 @@ async function startServer() {
     }));
   });
 
-  app.post('/api/wanted-requests', (req: Request, res: Response) => {
+  app.post('/api/wanted-requests', async (req: Request, res: Response) => {
     const actor = getActor(req);
     const { title, description, categoryId, district, budgetUgx } = req.body;
 
@@ -1570,6 +1754,8 @@ async function startServer() {
       targetId: created.id,
       details: `Created buyer wanted request: ${created.title}`
     });
+
+    await pushWantedRequestToFirestore(created);
 
     res.status(201).json(created);
   });
@@ -1625,7 +1811,7 @@ async function startServer() {
     res.json(db.getReports());
   });
 
-  app.post('/api/reports', (req: Request, res: Response) => {
+  app.post('/api/reports', async (req: Request, res: Response) => {
     const actor = getActor(req);
     const { listingId, reason, details } = req.body;
 
@@ -1644,10 +1830,11 @@ async function startServer() {
       details: details || 'Flagged for moderation'
     });
 
+    await pushReportToFirestore(report);
     res.status(201).json(report);
   });
 
-  app.put('/api/reports/:id', (req: Request, res: Response) => {
+  app.put('/api/reports/:id', async (req: Request, res: Response) => {
     const actor = getActor(req);
     if (actor.role !== 'admin') {
       res.status(403).json({ error: 'Admin only' });
@@ -1658,6 +1845,7 @@ async function startServer() {
       res.status(404).json({ error: 'Report not found' });
       return;
     }
+    await pushReportToFirestore(updated);
     res.json(updated);
   });
 
@@ -1678,6 +1866,277 @@ async function startServer() {
       return;
     }
     res.json(db.getAuditLogs());
+  });
+
+  // --- Bidirectional Firebase Firestore <-> App Backend Sync Engine ---
+  async function syncFirebaseAndBackend(): Promise<{ pulled: number; pushed: number; error?: string }> {
+    if (!serverFirestoreDb) {
+      return { pulled: 0, pushed: 0, error: 'Firestore not initialized on server' };
+    }
+
+    let pulled = 0;
+    let pushed = 0;
+    const now = Date.now();
+    const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+
+    try {
+      // 1. Settings sync (Firebase <-> Backend)
+      const platformSettingsRef = serverDoc(serverFirestoreDb, 'settings', 'platform');
+      const platformSettingsSnap = await serverGetDoc(platformSettingsRef);
+      if (platformSettingsSnap.exists()) {
+        if (db.upsertSettingsFromSync(platformSettingsSnap.data() as any)) pulled++;
+      } else {
+        const legacyGlobalRef = serverDoc(serverFirestoreDb, 'settings', 'global');
+        const legacySnap = await serverGetDoc(legacyGlobalRef);
+        if (legacySnap.exists()) {
+          if (db.upsertSettingsFromSync(legacySnap.data() as any)) pulled++;
+        }
+        if (await pushSettingsToFirestore(db.getSettings())) pushed++;
+      }
+
+      // 2. Categories sync
+      const catSnap = await serverGetDocs(serverCollection(serverFirestoreDb, 'categories'));
+      const firestoreCatIds = new Set<string>();
+      catSnap.forEach((d: any) => {
+        if (d.exists()) {
+          const catData = { id: d.id, ...d.data() };
+          firestoreCatIds.add(d.id);
+          if (db.upsertCategoryFromSync(catData)) pulled++;
+        }
+      });
+      for (const localCat of db.getCategories()) {
+        if (!firestoreCatIds.has(localCat.id)) {
+          if (await pushCategoryToFirestore(localCat)) pushed++;
+        }
+      }
+
+      // 3. Listings sync (pull from Firestore into data/database.json, then push missing backend items to Firestore)
+      const listSnap = await serverGetDocs(serverCollection(serverFirestoreDb, 'listings'));
+      const firestoreListingIds = new Set<string>();
+      for (const d of listSnap.docs) {
+        if (!d.exists()) continue;
+        const adData = { id: d.id, ...d.data() } as Advertisement;
+        const expMs = adData.expiresAt ? new Date(adData.expiresAt).getTime() : NaN;
+        const isPastGrace = !isNaN(expMs) && now >= expMs + threeDaysMs;
+        const isUnpaidFake = adData.status === 'awaiting_payment' || !adData.feePaidUgx || Number(adData.feePaidUgx) <= 0;
+        if (isPastGrace || isUnpaidFake) {
+          serverDeleteDoc(serverDoc(serverFirestoreDb, 'listings', d.id)).catch(() => {});
+          continue;
+        }
+        firestoreListingIds.add(d.id);
+        if (Array.isArray(adData.images)) {
+          adData.images = extractAndStoreImagesOnBackend(adData.images, 'ad');
+        }
+        if (db.upsertListingFromSync(adData)) pulled++;
+      }
+      for (const localAd of db.getAllListingsRaw()) {
+        if (!firestoreListingIds.has(localAd.id)) {
+          if (await pushListingToFirestore(localAd)) pushed++;
+        }
+      }
+
+      // 4. Wanted Requests sync
+      const wantedSnap = await serverGetDocs(serverCollection(serverFirestoreDb, 'wanted_requests'));
+      const firestoreWantedIds = new Set<string>();
+      wantedSnap.forEach((d: any) => {
+        if (d.exists()) {
+          const reqData = { id: d.id, ...d.data() };
+          firestoreWantedIds.add(d.id);
+          if (db.upsertWantedRequestFromSync(reqData)) pulled++;
+        }
+      });
+      for (const localWanted of db.getAllWantedRequestsRaw()) {
+        if (!firestoreWantedIds.has(localWanted.id)) {
+          if (await pushWantedRequestToFirestore(localWanted)) pushed++;
+        }
+      }
+
+      // 5. Reports sync
+      const repSnap = await serverGetDocs(serverCollection(serverFirestoreDb, 'reports'));
+      const firestoreReportIds = new Set<string>();
+      repSnap.forEach((d: any) => {
+        if (d.exists()) {
+          const repData = { id: d.id, ...d.data() };
+          firestoreReportIds.add(d.id);
+          if (db.upsertReportFromSync(repData)) pulled++;
+        }
+      });
+      for (const localRep of db.getReports()) {
+        if (!firestoreReportIds.has(localRep.id)) {
+          if (await pushReportToFirestore(localRep)) pushed++;
+        }
+      }
+
+      syncStats.lastSyncedAt = new Date().toISOString();
+      syncStats.lastPulledCount = pulled;
+      syncStats.lastPushedCount = pushed;
+      syncStats.lastError = null;
+      if (pulled > 0 || pushed > 0) {
+        console.log(`[Firebase Sync] Two-way sync complete: pulled ${pulled}, pushed ${pushed}`);
+      }
+      return { pulled, pushed };
+    } catch (err: any) {
+      syncStats.lastError = err?.message || 'Sync failed';
+      console.warn('[Firebase Sync] Sync error:', syncStats.lastError);
+      return { pulled, pushed, error: syncStats.lastError || undefined };
+    }
+  }
+
+  function startFirestoreRealtimeSync() {
+    if (!serverFirestoreDb || syncStats.realtimeActive) return;
+    try {
+      serverOnSnapshot(
+        serverCollection(serverFirestoreDb, 'listings'),
+        (snapshot: any) => {
+          snapshot.docChanges().forEach((change: any) => {
+            const docData = { id: change.doc.id, ...change.doc.data() } as Advertisement;
+            if (change.type === 'removed') {
+              db.removeListingFromSync(change.doc.id);
+            } else {
+              if (Array.isArray(docData.images)) {
+                docData.images = extractAndStoreImagesOnBackend(docData.images, 'ad');
+              }
+              db.upsertListingFromSync(docData);
+            }
+          });
+          syncStats.lastSyncedAt = new Date().toISOString();
+        },
+        (err: any) => {
+          console.warn('[Firebase Realtime] listings listener notice:', err?.message);
+        }
+      );
+
+      serverOnSnapshot(
+        serverCollection(serverFirestoreDb, 'categories'),
+        (snapshot: any) => {
+          snapshot.docChanges().forEach((change: any) => {
+            const catData = { id: change.doc.id, ...change.doc.data() } as any;
+            if (change.type === 'removed') {
+              db.removeCategoryFromSync(change.doc.id);
+            } else {
+              db.upsertCategoryFromSync(catData);
+            }
+          });
+        },
+        (err: any) => {
+          console.warn('[Firebase Realtime] categories listener notice:', err?.message);
+        }
+      );
+
+      serverOnSnapshot(
+        serverCollection(serverFirestoreDb, 'wanted_requests'),
+        (snapshot: any) => {
+          snapshot.docChanges().forEach((change: any) => {
+            const reqData = { id: change.doc.id, ...change.doc.data() } as any;
+            if (change.type === 'removed') {
+              db.removeWantedRequestFromSync(change.doc.id);
+            } else {
+              db.upsertWantedRequestFromSync(reqData);
+            }
+          });
+        },
+        (err: any) => {
+          console.warn('[Firebase Realtime] wanted_requests listener notice:', err?.message);
+        }
+      );
+
+      serverOnSnapshot(
+        serverCollection(serverFirestoreDb, 'reports'),
+        (snapshot: any) => {
+          snapshot.docChanges().forEach((change: any) => {
+            if (change.type !== 'removed') {
+              db.upsertReportFromSync({ id: change.doc.id, ...change.doc.data() } as any);
+            }
+          });
+        },
+        (err: any) => {
+          console.warn('[Firebase Realtime] reports listener notice:', err?.message);
+        }
+      );
+
+      serverOnSnapshot(
+        serverDoc(serverFirestoreDb, 'settings', 'platform'),
+        (docSnap: any) => {
+          if (docSnap.exists()) {
+            db.upsertSettingsFromSync(docSnap.data());
+          }
+        },
+        (err: any) => {
+          console.warn('[Firebase Realtime] settings listener notice:', err?.message);
+        }
+      );
+
+      syncStats.realtimeActive = true;
+      console.log('[Firebase Realtime] Live listeners active for listings, categories, wanted_requests, reports, settings.');
+    } catch (err: any) {
+      console.warn('[Firebase Realtime] Failed to start listeners:', err?.message);
+    }
+  }
+
+  app.get('/api/sync/status', (_req: Request, res: Response) => {
+    res.json({
+      ...syncStats,
+      backendCounts: {
+        listings: db.getAllListingsRaw().length,
+        categories: db.getCategories().length,
+        wantedRequests: db.getAllWantedRequestsRaw().length,
+        reports: db.getReports().length
+      }
+    });
+  });
+
+  app.post('/api/sync/firebase', async (_req: Request, res: Response) => {
+    const result = await syncFirebaseAndBackend();
+    res.json({
+      success: !result.error,
+      ...result,
+      ...syncStats,
+      backendCounts: {
+        listings: db.getAllListingsRaw().length,
+        categories: db.getCategories().length,
+        wantedRequests: db.getAllWantedRequestsRaw().length,
+        reports: db.getReports().length
+      }
+    });
+  });
+
+  // Client -> Backend & Firebase immediate record sync (ensures fallback/direct Firebase uploads store in data/database.json too)
+  app.post(['/api/sync/push-item', '/api/listings/sync'], async (req: Request, res: Response) => {
+    const body = req.body || {};
+    const type = body.type || 'listing';
+    const data = body.data || (body.id ? body : null);
+
+    if (!data) {
+      res.status(400).json({ error: 'Sync payload data is required' });
+      return;
+    }
+
+    let stored = false;
+    let pushedToFirestore = false;
+
+    if (type === 'listing') {
+      const cleanListing = { ...(data as Advertisement) };
+      if (Array.isArray(cleanListing.images)) {
+        cleanListing.images = extractAndStoreImagesOnBackend(cleanListing.images, 'ad');
+      }
+      stored = db.upsertListingFromSync(cleanListing);
+      pushedToFirestore = await pushListingToFirestore(cleanListing);
+    } else if (type === 'category') {
+      stored = db.upsertCategoryFromSync(data);
+      pushedToFirestore = await pushCategoryToFirestore(data);
+    } else if (type === 'wanted_request') {
+      stored = db.upsertWantedRequestFromSync(data);
+      pushedToFirestore = await pushWantedRequestToFirestore(data);
+    } else if (type === 'report') {
+      stored = db.upsertReportFromSync(data);
+      pushedToFirestore = await pushReportToFirestore(data);
+    } else if (type === 'settings') {
+      stored = db.upsertSettingsFromSync(data);
+      pushedToFirestore = await pushSettingsToFirestore(data);
+    }
+
+    syncStats.lastSyncedAt = new Date().toISOString();
+    res.json({ success: true, storedInBackend: stored, syncedToFirestore: pushedToFirestore });
   });
 
   // Catch-all for unhandled /api/* routes
@@ -1738,10 +2197,10 @@ async function startServer() {
     });
   }
 
-  // Background job: automatically purge expired ads from DB and Firebase Firestore every 5 minutes
+  // Background job: purge expired ads locally & delete only expired IDs from Firestore every 5 minutes (zero Firestore reads!)
   setInterval(async () => {
     try {
-      await purgeExpiredListingsAll();
+      await purgeExpiredListingsAll(false);
     } catch (e) {
       console.error('Scheduled purge error:', e);
     }
@@ -1749,7 +2208,10 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`FindIt Market Server running on port ${PORT}`);
-    purgeExpiredListingsAll().catch(e => console.warn('Startup purge notice:', e));
+    purgeExpiredListingsAll(true)
+      .then(() => syncFirebaseAndBackend())
+      .then(() => startFirestoreRealtimeSync())
+      .catch(e => console.warn('Startup purge/sync notice:', e));
   });
 }
 

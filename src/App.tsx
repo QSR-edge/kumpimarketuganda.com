@@ -146,56 +146,60 @@ const AppContent: React.FC = () => {
       </main>
 
       {/* Native-feeling Mobile Bottom Navigation Bar (Phone mode) */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/98 backdrop-blur-md border-t border-slate-300 px-1.5 py-1 flex items-center justify-around shadow-xl max-w-full">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/98 backdrop-blur-md border-t border-slate-300 px-1 py-1 grid grid-cols-5 items-center shadow-xl max-w-full">
         <button
           onClick={() => { resetSearch(); setCurrentView('home'); }}
-          className={`flex flex-col items-center justify-center py-0.5 px-1.5 rounded-lg text-[9px] font-bold transition-colors cursor-pointer ${
+          className={`flex flex-col items-center justify-center py-1 px-1 rounded-lg text-[9.5px] font-bold transition-colors cursor-pointer min-w-0 ${
             currentView === 'home' ? 'text-orange-600 font-black' : 'text-slate-800 hover:text-slate-950'
           }`}
         >
-          <Home className="w-4 h-4 mb-0.5" />
-          <span>Home</span>
+          <Home className="w-4 h-4 mb-0.5 shrink-0" />
+          <span className="truncate max-w-full leading-none">Home</span>
         </button>
 
         <button
           onClick={() => { resetSearch(); setCurrentView('search'); }}
-          className={`flex flex-col items-center justify-center py-0.5 px-1.5 rounded-lg text-[9px] font-bold transition-colors cursor-pointer ${
+          className={`flex flex-col items-center justify-center py-1 px-1 rounded-lg text-[9.5px] font-bold transition-colors cursor-pointer min-w-0 ${
             currentView === 'search' ? 'text-orange-600 font-black' : 'text-slate-800 hover:text-slate-950'
           }`}
         >
-          <Compass className="w-4 h-4 mb-0.5" />
-          <span>Browse</span>
+          <Compass className="w-4 h-4 mb-0.5 shrink-0" />
+          <span className="truncate max-w-full leading-none">Browse</span>
         </button>
 
-        {/* Center Prominent Post Ad Button - High Contrast Emerald Circle */}
+        {/* Center Prominent Post Ad Button - Cleanly contained within grid cell */}
         <button
           onClick={() => setIsPostingAd(true)}
-          className="flex flex-col items-center justify-center -mt-5 w-11 h-11 rounded-full shadow-lg active:scale-95 transition-transform cursor-pointer border-2 border-white shrink-0"
-          style={{ backgroundColor: '#059669', color: '#ffffff' }}
+          className="flex flex-col items-center justify-center py-0.5 px-1 rounded-lg cursor-pointer min-w-0 active:scale-95 transition-transform"
           aria-label="Post an Ad"
         >
-          <PlusCircle className="w-5 h-5 text-white stroke-[2.5]" style={{ color: '#ffffff' }} />
-          <span className="text-[7.5px] font-black text-white leading-none -mt-0.5 tracking-tight">POST</span>
+          <span
+            className="w-8 h-8 rounded-full shadow-md flex items-center justify-center border border-emerald-700 shrink-0"
+            style={{ backgroundColor: '#059669', color: '#ffffff' }}
+          >
+            <PlusCircle className="w-4 h-4 text-white stroke-[2.5]" style={{ color: '#ffffff' }} />
+          </span>
+          <span className="text-[8.5px] font-black text-emerald-800 leading-none mt-0.5 tracking-tight">Post</span>
         </button>
 
         <button
           onClick={() => setCurrentView('wanted')}
-          className={`flex flex-col items-center justify-center py-0.5 px-1.5 rounded-lg text-[9px] font-bold transition-colors cursor-pointer ${
+          className={`flex flex-col items-center justify-center py-1 px-1 rounded-lg text-[9.5px] font-bold transition-colors cursor-pointer min-w-0 ${
             currentView === 'wanted' ? 'text-orange-600 font-black' : 'text-slate-800 hover:text-slate-950'
           }`}
         >
-          <Bell className="w-4 h-4 mb-0.5" />
-          <span>Wanted</span>
+          <Bell className="w-4 h-4 mb-0.5 shrink-0" />
+          <span className="truncate max-w-full leading-none">Wanted</span>
         </button>
 
         <button
           onClick={() => setCurrentView('my_dashboard')}
-          className={`flex flex-col items-center justify-center py-0.5 px-1.5 rounded-lg text-[9px] font-bold transition-colors cursor-pointer ${
+          className={`flex flex-col items-center justify-center py-1 px-1 rounded-lg text-[9.5px] font-bold transition-colors cursor-pointer min-w-0 ${
             currentView === 'my_dashboard' || currentView === 'seller_dashboard' ? 'text-orange-600 font-black' : 'text-slate-800 hover:text-slate-950'
           }`}
         >
-          <LayoutDashboard className="w-4 h-4 mb-0.5" />
-          <span>Dashboard</span>
+          <LayoutDashboard className="w-4 h-4 mb-0.5 shrink-0" />
+          <span className="truncate max-w-full leading-none">Dashboard</span>
         </button>
       </nav>
 

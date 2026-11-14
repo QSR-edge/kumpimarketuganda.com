@@ -826,10 +826,9 @@ class Database {
    * Automatically and permanently purges listings from the database if they have been
    * expired for 3 or more days (3-day post-expiration auto-deletion rule).
    */
-  purgeExpiredListings(): number {
+  purgeExpiredListingsAndReturnIds(): string[] {
     const now = Date.now();
     const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
-    const initialCount = this.data.listings.length;
     const purged: Advertisement[] = [];
 
     this.data.listings = this.data.listings.filter(ad => {
@@ -861,7 +860,11 @@ class Database {
       console.log(`[Auto-Purge] Deleted ${purged.length} expired listing(s) past 3 days grace period from database.`);
     }
 
-    return initialCount - this.data.listings.length;
+    return purged.map(ad => ad.id);
+  }
+
+  purgeExpiredListings(): number {
+    return this.purgeExpiredListingsAndReturnIds().length;
   }
 
   // --- Payments ---
@@ -1148,6 +1151,185 @@ class Database {
       revenueByPackage,
       recentZeroResultSearches: zeroSearches
     };
+  }
+
+  // --- Bidirectional Firebase Sync Helpers ---
+  getAllListingsRaw(): Advertisement[] {
+    return this.data.listings;
+  }
+
+  getAllWantedRequestsRaw(): WantedRequest[] {
+    return this.data.wantedRequests;
+  }
+
+  private isMockSyncId(id?: string): boolean {
+    if (!id) return false;
+    return (
+      id.startsWith('ad_laptop_') ||
+      id.startsWith('ad_kampala_') ||
+      id.startsWith('ad_lira_') ||
+      id.startsWith('ad_gulu_') ||
+      id.startsWith('ad_wakiso_') ||
+      id.startsWith('ad_mbarara_') ||
+      id.startsWith('ad_jinja_') ||
+      id.startsWith('ad_masaka_') ||
+      id.startsWith('ad_fort_portal_') ||
+      id.startsWith('ad_arua_') ||
+      id.startsWith('ad_mock_') ||
+      id.startsWith('ad_demo_') ||
+      id.startsWith('wnt_initial_') ||
+      id.startsWith('wnt_001') ||
+      id.startsWith('wnt_002') ||
+      id.startsWith('wnt_003') ||
+      id.startsWith('wnt_demo_')
+    );
+  }
+
+  upsertListingFromSync(ad: Advertisement): boolean {
+    if (!ad || !ad.id || this.isMockSyncId(ad.id)) return false;
+    // Enforce zero-fake-ads & auto-purge rules
+    if (ad.status === 'awaiting_payment' || !ad.feePaidUgx || Number(ad.feePaidUgx) <= 0) {
+      return false;
+    }
+    const now = Date.now();
+    const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+    const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
+    if (!isNaN(expMs) && now >= expMs + threeDaysMs) {
+      return false;
+    }
+
+    const idx = this.data.listings.findIndex(l => l.id === ad.id);
+    if (idx === -1) {
+      this.data.listings.unshift(ad);
+      this.persist();
+      return true;
+    }
+
+    const current = this.data.listings[idx];
+    const incomingUpdated = (ad as any).updatedAt ? new Date((ad as any).updatedAt).getTime() : 0;
+    const currentUpdated = (current as any).updatedAt ? new Date((current as any).updatedAt).getTime() : 0;
+    if (currentUpdated && incomingUpdated && incomingUpdated < currentUpdated) {
+      return false;
+    }
+
+    const merged: Advertisement = {
+      ...current,
+      ...ad,
+      viewsCount: Math.max(current.viewsCount || 0, ad.viewsCount || 0),
+      phoneClicksCount: Math.max(current.phoneClicksCount || 0, ad.phoneClicksCount || 0),
+      whatsappClicksCount: Math.max(current.whatsappClicksCount || 0, ad.whatsappClicksCount || 0),
+      favoritesCount: Math.max(current.favoritesCount || 0, ad.favoritesCount || 0),
+      sharesCount: Math.max(current.sharesCount || 0, ad.sharesCount || 0)
+    };
+
+    if (JSON.stringify(current) === JSON.stringify(merged)) {
+      return false;
+    }
+
+    this.data.listings[idx] = merged;
+    this.persist();
+    return true;
+  }
+
+  removeListingFromSync(id: string): boolean {
+    const idx = this.data.listings.findIndex(l => l.id === id);
+    if (idx === -1) return false;
+    this.data.listings.splice(idx, 1);
+    this.persist();
+    return true;
+  }
+
+  upsertCategoryFromSync(cat: Category): boolean {
+    if (!cat || !cat.id) return false;
+    const idx = this.data.categories.findIndex(c => c.id === cat.id);
+    if (idx === -1) {
+      this.data.categories.push(cat);
+      this.persist();
+      return true;
+    }
+    const merged = { ...this.data.categories[idx], ...cat };
+    if (JSON.stringify(this.data.categories[idx]) === JSON.stringify(merged)) {
+      return false;
+    }
+    this.data.categories[idx] = merged;
+    this.persist();
+    return true;
+  }
+
+  removeCategoryFromSync(id: string): boolean {
+    const idx = this.data.categories.findIndex(c => c.id === id);
+    if (idx === -1) return false;
+    this.data.categories.splice(idx, 1);
+    this.persist();
+    return true;
+  }
+
+  upsertWantedRequestFromSync(req: WantedRequest): boolean {
+    if (!req || !req.id || this.isMockSyncId(req.id)) return false;
+    const idx = this.data.wantedRequests.findIndex(w => w.id === req.id);
+    if (idx === -1) {
+      this.data.wantedRequests.unshift(req);
+      this.persist();
+      return true;
+    }
+    const merged = { ...this.data.wantedRequests[idx], ...req };
+    if (JSON.stringify(this.data.wantedRequests[idx]) === JSON.stringify(merged)) {
+      return false;
+    }
+    this.data.wantedRequests[idx] = merged;
+    this.persist();
+    return true;
+  }
+
+  removeWantedRequestFromSync(id: string): boolean {
+    const idx = this.data.wantedRequests.findIndex(w => w.id === id);
+    if (idx === -1) return false;
+    this.data.wantedRequests.splice(idx, 1);
+    this.persist();
+    return true;
+  }
+
+  upsertReportFromSync(report: ListingReport): boolean {
+    if (!report || !report.id) return false;
+    const idx = this.data.reports.findIndex(r => r.id === report.id);
+    if (idx === -1) {
+      this.data.reports.unshift(report);
+      this.persist();
+      return true;
+    }
+    const merged = { ...this.data.reports[idx], ...report };
+    if (JSON.stringify(this.data.reports[idx]) === JSON.stringify(merged)) {
+      return false;
+    }
+    this.data.reports[idx] = merged;
+    this.persist();
+    return true;
+  }
+
+  upsertSettingsFromSync(patch: Partial<PlatformSettings>): boolean {
+    if (!patch || typeof patch !== 'object') return false;
+    const existingPackages = this.data.settings.packages || {};
+    let mergedPackages = existingPackages;
+    if (patch.packages) {
+      mergedPackages = { ...existingPackages };
+      for (const [key, pkgVal] of Object.entries(patch.packages)) {
+        mergedPackages[key] = {
+          ...(existingPackages[key] || {}),
+          ...(pkgVal as any)
+        };
+      }
+    }
+    const nextSettings: PlatformSettings = {
+      ...this.data.settings,
+      ...patch,
+      packages: mergedPackages
+    };
+    if (JSON.stringify(this.data.settings) === JSON.stringify(nextSettings)) {
+      return false;
+    }
+    this.data.settings = nextSettings;
+    this.saveData(this.data);
+    return true;
   }
 }
 

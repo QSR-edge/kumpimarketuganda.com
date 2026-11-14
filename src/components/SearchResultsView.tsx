@@ -143,16 +143,16 @@ export const SearchResultsView: React.FC = () => {
       <div className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-8 py-3 sm:py-6 w-full min-w-0">
         {/* Top Search & Filter Bar */}
         <div className="bg-white/95 rounded-xl border border-orange-200 p-2.5 sm:p-4 shadow-2xs mb-4 border-t-4 border-t-orange-400">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-center">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 sm:gap-3 items-center w-full min-w-0">
             {/* Main search text */}
-            <div className="col-span-1 sm:col-span-2 lg:col-span-5 relative">
+            <div className="col-span-1 sm:col-span-2 lg:col-span-5 relative min-w-0">
               <Search className="absolute left-3.5 top-3 w-4 h-4 text-orange-600" />
               <input
                 type="text"
                 value={searchState.query}
                 onChange={(e) => setSearchState(prev => ({ ...prev, query: e.target.value }))}
                 placeholder="Search by keywords, brand, model..."
-                className="w-full bg-white border border-orange-300 rounded-xl pl-10 pr-3 py-2 text-sm font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-orange-500 focus:bg-white"
+                className="w-full min-w-0 bg-white border border-orange-300 rounded-xl pl-10 pr-8 py-2 text-sm font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-orange-500 focus:bg-white"
               />
             {searchState.query && (
               <button
@@ -165,29 +165,31 @@ export const SearchResultsView: React.FC = () => {
           </div>
 
           {/* Category Dropdown */}
-          <div className="col-span-1 sm:col-span-1 lg:col-span-3">
+          <div className="col-span-1 sm:col-span-1 lg:col-span-3 min-w-0">
             <select
               value={searchState.category}
               onChange={(e) => setSearchState(prev => ({ ...prev, category: e.target.value }))}
               aria-label="Filter listings by category"
-              className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:border-emerald-600 cursor-pointer"
+              className="w-full min-w-0 bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:border-emerald-600 cursor-pointer"
             >
               <option value="">All Categories</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
+              {categories
+                .filter((c) => c && typeof c.name === 'string' && c.name.trim().length > 0)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
             </select>
           </div>
 
           {/* District Dropdown */}
-          <div className="col-span-1 sm:col-span-1 lg:col-span-2">
+          <div className="col-span-1 sm:col-span-1 lg:col-span-2 min-w-0">
             <select
               value={searchState.district}
               onChange={(e) => setSearchState(prev => ({ ...prev, district: e.target.value }))}
               aria-label="Filter listings by district"
-              className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:border-emerald-600 cursor-pointer"
+              className="w-full min-w-0 bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:border-emerald-600 cursor-pointer"
             >
               <option value="all">All Uganda / Districts</option>
               {UGANDA_REGIONS.map((group) => (
@@ -203,7 +205,7 @@ export const SearchResultsView: React.FC = () => {
           </div>
 
           {/* Action buttons */}
-          <div className="col-span-1 sm:col-span-2 lg:col-span-2 flex items-center gap-2">
+          <div className="col-span-1 sm:col-span-2 lg:col-span-2 flex items-center gap-2 min-w-0">
             <button
               onClick={() => setIsFilterDrawerOpen(!isFilterDrawerOpen)}
               className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${

@@ -52,13 +52,13 @@ export const HeroSearch: React.FC = () => {
 
       <div className="relative max-w-5xl mx-auto px-2.5 sm:px-6 lg:px-8 text-center z-10 w-full min-w-0">
         {/* Official Brand Badge */}
-        <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-400/50 text-emerald-200 text-[10px] font-bold mb-2 shadow-sm max-w-full truncate">
+        <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-400/50 text-emerald-200 text-[10px] font-bold mb-2 shadow-sm max-w-full min-w-0 overflow-hidden">
           <img
             src="/assets/aistudio/Kumpi_Market_Uganda_Classifieds_Poster_d5f297fe.png"
             alt="Kumpi Market Uganda Logo"
             className="w-3.5 h-3.5 object-contain rounded shrink-0"
           />
-          <span className="truncate">Kumpi Market Uganda • Buy &amp; Sell</span>
+          <span className="truncate min-w-0">Kumpi Market Uganda • Buy &amp; Sell</span>
         </div>
 
         {/* Headline */}
@@ -75,43 +75,45 @@ export const HeroSearch: React.FC = () => {
           className="mt-3 sm:mt-4 bg-white p-1.5 sm:p-2.5 rounded-xl sm:rounded-2xl shadow-xl max-w-4xl mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-1.5 text-slate-800 border border-emerald-500/20"
         >
           {/* Keyword Input */}
-          <div className="col-span-1 sm:col-span-2 lg:col-span-5 flex items-center px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-300 focus-within:border-emerald-600 focus-within:bg-white focus-within:ring-1 focus-within:ring-emerald-500/20 transition-all">
+          <div className="col-span-1 sm:col-span-2 lg:col-span-5 flex items-center px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-300 focus-within:border-emerald-600 focus-within:bg-white focus-within:ring-1 focus-within:ring-emerald-500/20 transition-all min-w-0">
             <Search className="w-3.5 h-3.5 text-emerald-700 shrink-0 mr-1.5" />
             <input
               type="text"
               value={searchState.query}
               onChange={(e) => setSearchState(prev => ({ ...prev, query: e.target.value }))}
               placeholder="Search items (e.g. Laptop, Cow, Plot)..."
-              className="w-full bg-transparent text-[11px] sm:text-xs font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none"
+              className="w-full min-w-0 bg-transparent text-xs font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none"
             />
           </div>
 
           {/* Category Dropdown */}
-          <div className="col-span-1 sm:col-span-1 lg:col-span-3 flex items-center px-2 py-1.5 rounded-lg bg-slate-50 border border-slate-300 focus-within:border-emerald-600 focus-within:bg-white focus-within:ring-1 focus-within:ring-emerald-500/20 transition-all">
+          <div className="col-span-1 sm:col-span-1 lg:col-span-3 flex items-center px-2 py-1.5 rounded-lg bg-slate-50 border border-slate-300 focus-within:border-emerald-600 focus-within:bg-white focus-within:ring-1 focus-within:ring-emerald-500/20 transition-all min-w-0">
             <Tag className="w-3 h-3 text-emerald-700 shrink-0 mr-1" />
             <select
               value={searchState.category}
               onChange={(e) => setSearchState(prev => ({ ...prev, category: e.target.value }))}
               aria-label="Filter by category"
-              className="w-full bg-transparent text-[11px] sm:text-xs font-semibold text-slate-900 focus:outline-none truncate cursor-pointer"
+              className="w-full min-w-0 bg-transparent text-xs font-semibold text-slate-900 focus:outline-none truncate cursor-pointer"
             >
               <option value="">All Categories</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
+              {categories
+                .filter((c) => c && typeof c.name === 'string' && c.name.trim().length > 0)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
             </select>
           </div>
 
           {/* District Dropdown */}
-          <div className="col-span-1 sm:col-span-1 lg:col-span-2 flex items-center px-2 py-1.5 rounded-lg bg-slate-50 border border-slate-300 focus-within:border-emerald-600 focus-within:bg-white focus-within:ring-1 focus-within:ring-emerald-500/20 transition-all">
+          <div className="col-span-1 sm:col-span-1 lg:col-span-2 flex items-center px-2 py-1.5 rounded-lg bg-slate-50 border border-slate-300 focus-within:border-emerald-600 focus-within:bg-white focus-within:ring-1 focus-within:ring-emerald-500/20 transition-all min-w-0">
             <MapPin className="w-3 h-3 text-emerald-700 shrink-0 mr-1" />
             <select
               value={searchState.district}
               onChange={(e) => setSearchState(prev => ({ ...prev, district: e.target.value }))}
               aria-label="Filter by district"
-              className="w-full bg-transparent text-[11px] sm:text-xs font-semibold text-slate-900 focus:outline-none truncate cursor-pointer"
+              className="w-full min-w-0 bg-transparent text-xs font-semibold text-slate-900 focus:outline-none truncate cursor-pointer"
             >
               <option value="all">All Uganda</option>
               {UGANDA_REGIONS.map((group) => (
@@ -127,7 +129,7 @@ export const HeroSearch: React.FC = () => {
           </div>
 
           {/* Search Button */}
-          <div className="col-span-1 sm:col-span-2 lg:col-span-2">
+          <div className="col-span-1 sm:col-span-2 lg:col-span-2 min-w-0">
             <button
               type="submit"
               className="w-full h-full min-h-[36px] flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg font-bold text-xs text-white bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 shadow-sm transition-all cursor-pointer whitespace-nowrap active:scale-[0.98]"

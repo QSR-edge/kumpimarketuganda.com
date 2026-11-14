@@ -4,6 +4,7 @@
    (prevents oklch() / wide-gamut colors from turning transparent or white
    on older Android WebViews, Safari < 15.4, Opera Mini, Tecno/Infinix stock browsers) */
 @theme {
+  --breakpoint-xs: 24rem;
   --color-red-50: #fef2f2;
   --color-red-100: #fee2e2;
   --color-red-200: #fecaca;
@@ -279,7 +280,7 @@
   }
   html, body, #root {
     overflow-x: clip;
-    max-width: 100vw;
+    max-width: 100%;
     width: 100%;
     margin: 0;
     padding: 0;

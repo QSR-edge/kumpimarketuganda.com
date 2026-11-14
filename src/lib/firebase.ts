@@ -24,7 +24,24 @@ import {
   setLogLevel as setFirestoreLogLevel
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { User, UserRole, Advertisement, PlatformSettings, Category, WantedRequest } from '../types';
+import { User, UserRole, Advertisement, PlatformSettings, Category, WantedRequest, ListingReport } from '../types';
+
+function cleanForFirestore<T>(input: T): T {
+  if (input === null || input === undefined) return input;
+  if (Array.isArray(input)) {
+    return input.map(item => cleanForFirestore(item)) as unknown as T;
+  }
+  if (typeof input === 'object') {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(input as Record<string, any>)) {
+      if (v !== undefined) {
+        out[k] = cleanForFirestore(v);
+      }
+    }
+    return out as T;
+  }
+  return input;
+}
 
 // Silence Firebase internal SDK logs completely
 try {
@@ -274,19 +291,19 @@ export async function updateUserProfile(uid: string, updates: Partial<User>): Pr
 export async function saveListingToFirestore(listing: Advertisement): Promise<void> {
   // CRITICAL PAYMENT SECURITY GUARD:
   // Strictly prohibit storing fake, unverified, or unpaid listings in Firestore.
-  // Ads must have status === 'active' and feePaidUgx > 0 to be saved to database.
-  if (listing.status !== 'active' || !listing.feePaidUgx || Number(listing.feePaidUgx) <= 0) {
-    console.warn(`[Firestore Security] Rejected saving unverified or unpaid ad "${listing.id}". Status must be active and fee paid.`);
+  // Ads must have feePaidUgx > 0 and never be 'awaiting_payment'.
+  if (!listing || !listing.id || listing.status === 'awaiting_payment' || !listing.feePaidUgx || Number(listing.feePaidUgx) <= 0) {
+    console.warn(`[Firestore Security] Rejected saving unverified or unpaid ad "${listing?.id}". Status must not be awaiting_payment and fee paid.`);
     return;
   }
 
-  const path = `listings/${listing.id}`;
   try {
     const docRef = doc(db, 'listings', listing.id);
-    await setDoc(docRef, {
+    const payload = cleanForFirestore({
       ...listing,
       updatedAt: new Date().toISOString()
-    }, { merge: true });
+    });
+    await setDoc(docRef, payload, { merge: true });
   } catch (err: any) {
     // Silent failover
   }
@@ -390,10 +407,10 @@ export async function deleteListingFromFirestore(listingId: string): Promise<boo
 export async function saveSettingsToFirestore(settings: PlatformSettings): Promise<void> {
   try {
     const docRef = doc(db, 'settings', 'platform');
-    await setDoc(docRef, {
+    await setDoc(docRef, cleanForFirestore({
       ...settings,
       updatedAt: new Date().toISOString()
-    }, { merge: true });
+    }), { merge: true });
   } catch (err: any) {
     // Silent failover
   }
@@ -421,7 +438,7 @@ export async function getSettingsFromFirestore(): Promise<PlatformSettings | nul
 export async function saveCategoryToFirestore(category: Category): Promise<void> {
   try {
     const docRef = doc(db, 'categories', category.id);
-    await setDoc(docRef, category, { merge: true });
+    await setDoc(docRef, cleanForFirestore(category), { merge: true });
   } catch (err: any) {
     // Silent failover
   }
@@ -461,7 +478,7 @@ export async function deleteCategoryFromFirestore(categoryId: string): Promise<v
 export async function saveWantedRequestToFirestore(request: WantedRequest): Promise<void> {
   try {
     const docRef = doc(db, 'wanted_requests', request.id);
-    await setDoc(docRef, request, { merge: true });
+    await setDoc(docRef, cleanForFirestore(request), { merge: true });
   } catch (err: any) {
     // Silent failover
   }
@@ -490,6 +507,18 @@ export async function deleteWantedRequestFromFirestore(requestId: string): Promi
   try {
     const docRef = doc(db, 'wanted_requests', requestId);
     await deleteDoc(docRef);
+  } catch (err: any) {
+    // Silent failover
+  }
+}
+
+/**
+ * Persist Listing Report to Firestore
+ */
+export async function saveReportToFirestore(report: ListingReport): Promise<void> {
+  try {
+    const docRef = doc(db, 'reports', report.id);
+    await setDoc(docRef, cleanForFirestore(report), { merge: true });
   } catch (err: any) {
     // Silent failover
   }

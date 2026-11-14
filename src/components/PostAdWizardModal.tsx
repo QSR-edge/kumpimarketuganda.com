@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Advertisement, PriceType, ItemCondition, User } from '../types';
 import { api } from '../lib/api';
-import { saveListingToFirestore } from '../lib/firebase';
 import { ALL_DISTRICTS } from '../data/districts';
 import { INITIAL_SETTINGS } from '../data/initialData';
 import {
@@ -229,9 +228,6 @@ export const PostAdWizardModal: React.FC = () => {
           clearInterval(interval);
 
           setCreatedListing(liveAd);
-
-            // NOW AND ONLY NOW: Payment verified! Upload to Firestore and local storage.
-            saveListingToFirestore(liveAd).catch(() => {});
 
             try {
               const stored = localStorage.getItem('findit_cached_listings');
@@ -716,7 +712,6 @@ export const PostAdWizardModal: React.FC = () => {
 
       if (res.verified && res.listing) {
         setCreatedListing(res.listing);
-        saveListingToFirestore(res.listing).catch(() => {});
         triggerDataRefresh();
         setStep('success');
         addToast(`Payment verified! Advertisement "${res.listing.title}" is now active and live for 30 days.`, 'success');
@@ -748,7 +743,6 @@ export const PostAdWizardModal: React.FC = () => {
       if (res.success && res.listing) {
         const liveAd = res.listing;
         setCreatedListing(liveAd);
-        saveListingToFirestore(liveAd).catch(() => {});
           try {
             const stored = localStorage.getItem('findit_cached_listings');
             const existing = stored ? JSON.parse(stored) : [];

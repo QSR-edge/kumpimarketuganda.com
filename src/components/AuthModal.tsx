@@ -13,6 +13,7 @@ import {
   Eye,
   EyeOff,
   ArrowRight,
+  ArrowLeft,
   ShieldCheck,
   ShoppingBag,
   Briefcase,
@@ -27,6 +28,7 @@ export const AuthModal: React.FC = () => {
     closeAuthModal,
     authModalMode,
     setAuthModalMode,
+    checkAccountExists,
     login,
     register,
     loginWithGoogle,
@@ -38,9 +40,15 @@ export const AuthModal: React.FC = () => {
 
   // Mode: 'login' | 'register'
   const [activeTab, setActiveTab] = useState<'login' | 'register'>(authModalMode);
+  // Step: 'location' (always shown FIRST as a page) -> 'form'
+  const [authStep, setAuthStep] = useState<'location' | 'form'>('location');
+  // Login sub-stage: 'identify' (check if account exists first) -> 'password'
+  const [loginStage, setLoginStage] = useState<'identify' | 'password'>('identify');
+  const [checkingAccount, setCheckingAccount] = useState(false);
+  const [matchedAccountName, setMatchedAccountName] = useState<string | null>(null);
   const [googleLoading, setGoogleLoading] = useState(false);
 
-  // Auto-detected Device Location state (Appears FIRST on both Login & Register, no manual selection)
+  // Auto-detected Device Location state (no manual selection)
   const [detectedDistrict, setDetectedDistrict] = useState<string>(userLocation || '');
   const [detectedSource, setDetectedSource] = useState<'gps' | 'network'>('gps');
   const [isDetectingLocation, setIsDetectingLocation] = useState<boolean>(true);
@@ -77,12 +85,17 @@ export const AuthModal: React.FC = () => {
     [setUserLocation, addToast, userLocation]
   );
 
-  // Automatically detect device location whenever the Auth modal opens
+  // Always show the dedicated Location Page first whenever users tap Login or Register
   useEffect(() => {
     if (isAuthModalOpen) {
+      setAuthStep('location');
+      setLoginStage('identify');
+      setMatchedAccountName(null);
+      setIsForgotPassword(false);
       setLoginError(null);
       setRegError(null);
       setRedirectNotice(null);
+      setRegAlreadyExistsEmail(null);
       runAutoDeviceLocation(false);
     }
   }, [isAuthModalOpen]);
@@ -114,10 +127,47 @@ export const AuthModal: React.FC = () => {
   const [regLoading, setRegLoading] = useState(false);
   const [regError, setRegError] = useState<string | null>(null);
   const [redirectNotice, setRedirectNotice] = useState<string | null>(null);
+  const [regAlreadyExistsEmail, setRegAlreadyExistsEmail] = useState<string | null>(null);
 
   if (!isAuthModalOpen) return null;
 
   const activeDistrict = detectedDistrict || userLocation || 'Kampala Capital City';
+
+  const handleIdentifyAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError(null);
+    setRedirectNotice(null);
+
+    const cleanId = loginIdentifier.trim();
+    if (!cleanId) {
+      setLoginError('Please enter your email address or Uganda phone number.');
+      return;
+    }
+
+    setCheckingAccount(true);
+    try {
+      const check = await checkAccountExists(cleanId);
+      if (check.exists) {
+        setMatchedAccountName(check.name || cleanId);
+        setLoginStage('password');
+      } else {
+        if (cleanId.includes('@')) {
+          setRegEmail(cleanId.toLowerCase());
+        } else {
+          setRegPhone(cleanId);
+        }
+        setRedirectNotice(
+          `No account exists for "${cleanId}" yet. Please register first below before signing in.`
+        );
+        addToast('Account not found. Please register first.', 'info');
+        setActiveTab('register');
+        setAuthModalMode('register');
+        setAuthStep('form');
+      }
+    } finally {
+      setCheckingAccount(false);
+    }
+  };
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -154,6 +204,7 @@ export const AuthModal: React.FC = () => {
           );
           setActiveTab('register');
           setAuthModalMode('register');
+          setAuthStep('form');
         } else {
           setLoginError(result.error || 'Invalid login credentials. Please try again.');
         }
@@ -185,6 +236,7 @@ export const AuthModal: React.FC = () => {
           );
           setActiveTab('register');
           setAuthModalMode('register');
+          setAuthStep('form');
         } else if (result.error && result.error !== 'Google sign-in was cancelled.') {
           if (activeTab === 'login') {
             setLoginError(result.error);
@@ -253,11 +305,12 @@ export const AuthModal: React.FC = () => {
     }
 
     setRegLoading(true);
+    setRegAlreadyExistsEmail(null);
     try {
       const whatsappVal = sameAsPhone
         ? regPhone.replace(/[^0-9]/g, '')
         : regWhatsapp.trim().replace(/[^0-9]/g, '');
-      const success = await register({
+      const result = await register({
         name: regName.trim(),
         email: regEmail.trim(),
         phone: regPhone.trim(),
@@ -268,10 +321,13 @@ export const AuthModal: React.FC = () => {
         password: regPassword
       });
 
-      if (success) {
+      if (result.success) {
         setUserLocation(activeDistrict, 'gps');
       } else {
-        setRegError('Registration could not be completed. Please review your details.');
+        if (result.alreadyExists) {
+          setRegAlreadyExistsEmail(result.prefillEmail || regEmail.trim());
+        }
+        setRegError(result.error || 'Registration could not be completed. Please review your details.');
       }
     } catch (err: any) {
       setRegError(err.message || 'Registration failed.');
@@ -296,7 +352,7 @@ export const AuthModal: React.FC = () => {
             <X className="w-4 h-4" />
           </button>
 
-          <div className="flex items-center gap-2 mb-2">
+          <div className="flex items-center gap-2 mb-2.5">
             <div className="w-7 h-7 rounded-lg bg-emerald-500 text-white font-black text-sm flex items-center justify-center shadow-xs">
               K
             </div>
@@ -305,18 +361,22 @@ export const AuthModal: React.FC = () => {
                 Kumpi Market Uganda
               </h2>
               <p className="text-[10px] text-slate-300">
-                Connect directly with sellers &amp; buyers across Uganda
+                {authStep === 'location'
+                  ? 'Step 1 of 2: Device Location Verification'
+                  : `Step 2 of 2: ${activeTab === 'login' ? 'Sign In' : 'Create Account'}`}
               </p>
             </div>
           </div>
 
-          {/* Navigation Tabs */}
+          {/* Step Indicator & Mode Tabs */}
           <div className="flex rounded-lg bg-slate-800/90 p-0.5 border border-slate-700/80">
             <button
               type="button"
               onClick={() => {
                 setActiveTab('login');
                 setAuthModalMode('login');
+                setLoginStage('identify');
+                setMatchedAccountName(null);
                 setIsForgotPassword(false);
                 setLoginError(null);
                 setRedirectNotice(null);
@@ -337,6 +397,7 @@ export const AuthModal: React.FC = () => {
                 setAuthModalMode('register');
                 setIsForgotPassword(false);
                 setRegError(null);
+                setRegAlreadyExistsEmail(null);
               }}
               className={`flex-1 py-1 text-xs font-semibold rounded-md transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                 activeTab === 'register'
@@ -351,75 +412,191 @@ export const AuthModal: React.FC = () => {
         </div>
 
         {/* Modal Body (Scrollable) */}
-        <div className="p-3 sm:p-4 overflow-y-auto flex-1 space-y-4">
+        <div className="p-4 sm:p-5 overflow-y-auto flex-1">
           {/* ===================================================================== */}
-          {/* STEP 1 (FIRST ON BOTH LOGIN & REGISTER): AUTO-DETECTED DEVICE LOCATION */}
+          {/* PAGE 1: DEDICATED LOCATION PAGE (FIRST TO APPEAR ON LOGIN OR REGISTER) */}
           {/* ===================================================================== */}
-          <div
-            className={`rounded-xl p-3 border transition-all ${
-              isDetectingLocation && !detectedDistrict
-                ? 'bg-slate-50 border-slate-300'
-                : 'bg-emerald-50 border-emerald-300'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5 min-w-0">
+          {authStep === 'location' && (
+            <div className="space-y-5 py-2">
+              <div className="text-center space-y-2">
                 <div
-                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                  className={`mx-auto w-16 h-16 rounded-2xl flex items-center justify-center shadow-sm border transition-all ${
                     isDetectingLocation && !detectedDistrict
-                      ? 'bg-slate-200 text-slate-600'
-                      : 'bg-emerald-600 text-white'
+                      ? 'bg-slate-100 border-slate-200 text-slate-600'
+                      : 'bg-emerald-100 border-emerald-300 text-emerald-700'
                   }`}
                 >
                   {isDetectingLocation ? (
-                    <RefreshCw className="w-4 h-4 animate-spin" />
+                    <RefreshCw className="w-8 h-8 animate-spin" />
                   ) : (
-                    <MapPin className="w-4 h-4" />
+                    <MapPin className="w-8 h-8" />
                   )}
                 </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
-                      Device Location (Auto-Detected)
-                    </span>
-                    {!isDetectingLocation && (
-                      <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-emerald-200 text-emerald-900">
-                        {detectedSource === 'gps' ? 'GPS' : 'Auto'}
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-sm font-bold text-slate-900 truncate">
+
+                <div>
+                  <span className="inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 mb-1.5">
+                    Step 1 • Device Location
+                  </span>
+                  <h3 className="text-lg font-extrabold text-slate-900">
                     {isDetectingLocation && !detectedDistrict
-                      ? 'Detecting your device location...'
-                      : activeDistrict}
+                      ? 'Detecting Your Location...'
+                      : 'Your Device Location'}
+                  </h3>
+                  <p className="text-xs text-slate-500 max-w-xs mx-auto mt-1 leading-relaxed">
+                    Kumpi Market automatically detects your device location so nearby products and verified local sellers appear first.
                   </p>
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => runAutoDeviceLocation(true)}
-                disabled={isDetectingLocation}
-                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100 transition-colors cursor-pointer disabled:opacity-60"
-                title="Refresh device GPS location"
+              {/* Auto-Detected Location Display Box (No manual selection) */}
+              <div
+                className={`rounded-2xl p-4 border-2 transition-all text-center ${
+                  isDetectingLocation && !detectedDistrict
+                    ? 'bg-slate-50 border-slate-200'
+                    : 'bg-emerald-50 border-emerald-400 shadow-xs'
+                }`}
               >
-                <Crosshair className={`w-3.5 h-3.5 ${isDetectingLocation ? 'animate-spin' : ''}`} />
-                <span>{isDetectingLocation ? 'Detecting...' : 'Refresh'}</span>
-              </button>
+                <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 mb-1">
+                  {isDetectingLocation && !detectedDistrict
+                    ? 'Scanning Device GPS / Network'
+                    : detectedSource === 'gps'
+                      ? 'Auto-Selected via Device GPS'
+                      : 'Auto-Selected via Network Location'}
+                </p>
+                <div className="flex items-center justify-center gap-2 py-1">
+                  <MapPin
+                    className={`w-5 h-5 shrink-0 ${
+                      isDetectingLocation && !detectedDistrict ? 'text-slate-400' : 'text-emerald-600'
+                    }`}
+                  />
+                  <span className="text-lg font-black text-slate-900">
+                    {isDetectingLocation && !detectedDistrict
+                      ? 'Locating device...'
+                      : activeDistrict}
+                  </span>
+                </div>
+                {!isDetectingLocation && (
+                  <p className="text-[11px] text-emerald-800 font-medium mt-1">
+                    ✓ Ready for {activeTab === 'login' ? 'Sign In' : 'Registration'} in {activeDistrict}
+                  </p>
+                )}
+
+                <div className="mt-3 pt-3 border-t border-emerald-200/70 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => runAutoDeviceLocation(true)}
+                    disabled={isDetectingLocation}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100 transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    <Crosshair className={`w-3.5 h-3.5 ${isDetectingLocation ? 'animate-spin' : ''}`} />
+                    <span>{isDetectingLocation ? 'Detecting Device...' : 'Refresh Device Location'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Continue to Login or Registration Page */}
+              <div className="space-y-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setAuthStep('form')}
+                  disabled={isDetectingLocation && !detectedDistrict}
+                  className="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  {isDetectingLocation && !detectedDistrict ? (
+                    <>
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                      <span>Detecting Device Location...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>
+                        {activeTab === 'login'
+                          ? 'Continue to Sign In'
+                          : 'Continue to Registration'}
+                      </span>
+                      <ArrowRight className="w-4 h-4" />
+                    </>
+                  )}
+                </button>
+
+                <p className="text-[11px] text-center text-slate-500">
+                  {activeTab === 'login' ? (
+                    <>
+                      New to Kumpi Market?{' '}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTab('register');
+                          setAuthModalMode('register');
+                        }}
+                        className="text-emerald-700 font-bold hover:underline cursor-pointer"
+                      >
+                        Switch to Create Account
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      Already registered?{' '}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTab('login');
+                          setAuthModalMode('login');
+                        }}
+                        className="text-emerald-700 font-bold hover:underline cursor-pointer"
+                      >
+                        Switch to Sign In
+                      </button>
+                    </>
+                  )}
+                </p>
+              </div>
             </div>
-            <p className="text-[11px] text-slate-600 mt-1.5 leading-snug">
-              Automatically selected from your device location so nearby Uganda listings appear right below featured ads.
-            </p>
-          </div>
+          )}
+
+          {/* ===================================================================== */}
+          {/* PAGE 2: SIGN IN OR CREATE ACCOUNT FORM (AFTER LOCATION PAGE)          */}
+          {/* ===================================================================== */}
+          {authStep === 'form' && (
+            <div className="space-y-4">
+              {/* Confirmed Device Location Header Chip + Back to Location Page */}
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200">
+                <div className="flex items-center gap-2 min-w-0">
+                  <MapPin className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <div className="min-w-0">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block leading-none">
+                      Auto Location ({detectedSource === 'gps' ? 'GPS' : 'Device'})
+                    </span>
+                    <span className="text-xs font-bold text-slate-900 truncate block">
+                      {activeDistrict}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAuthStep('location')}
+                  className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100 transition-colors cursor-pointer"
+                >
+                  <ArrowLeft className="w-3 h-3" />
+                  <span>Location</span>
+                </button>
+              </div>
 
           {/* ======================= TAB 1: LOGIN ======================= */}
           {activeTab === 'login' && !isForgotPassword && (
-            <form onSubmit={handleLoginSubmit} className="space-y-4">
+            <form
+              onSubmit={loginStage === 'identify' ? handleIdentifyAccount : handleLoginSubmit}
+              className="space-y-4"
+            >
               <div>
                 <div className="flex items-center justify-between text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg mb-2">
                   <span className="flex items-center gap-1.5 font-medium">
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    <span>Registered Users Sign-In</span>
+                    <span>
+                      {loginStage === 'identify'
+                        ? 'Account Check Before Sign-In'
+                        : 'Account Verified — Enter Password'}
+                    </span>
                   </span>
                   <span className="text-[10px] text-emerald-700 font-semibold">
                     {activeDistrict}
@@ -427,7 +604,9 @@ export const AuthModal: React.FC = () => {
                 </div>
                 <h3 className="text-base font-bold text-slate-900">Sign in to your account</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Already registered? Sign in below. New users must create an account first.
+                  {loginStage === 'identify'
+                    ? 'If your account exists you can sign in; otherwise we will take you to register first.'
+                    : 'Enter your password to complete sign-in.'}
                 </p>
               </div>
 
@@ -479,71 +658,137 @@ export const AuthModal: React.FC = () => {
                 </div>
               )}
 
-              {/* Identifier */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Registered Email Address or Uganda Phone Number
-                </label>
-                <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    required
-                    value={loginIdentifier}
-                    onChange={e => setLoginIdentifier(e.target.value)}
-                    placeholder="e.g. yourname@gmail.com or +256 7..."
-                    className="w-full pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-colors"
-                  />
-                </div>
-              </div>
+              {loginStage === 'identify' ? (
+                <>
+                  {/* Step 2A: Identifier check */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Registered Email Address or Uganda Phone Number
+                    </label>
+                    <div className="relative">
+                      <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        required
+                        value={loginIdentifier}
+                        onChange={e => setLoginIdentifier(e.target.value)}
+                        placeholder="e.g. yourname@gmail.com or +256 7..."
+                        className="w-full pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-colors"
+                      />
+                    </div>
+                  </div>
 
-              {/* Password */}
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-xs font-semibold text-slate-700">Password</label>
                   <button
-                    type="button"
-                    onClick={() => setIsForgotPassword(true)}
-                    className="text-xs text-emerald-600 hover:text-emerald-700 font-medium cursor-pointer"
+                    type="submit"
+                    disabled={checkingAccount || (isDetectingLocation && !detectedDistrict)}
+                    className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                   >
-                    Forgot password?
+                    {checkingAccount ? (
+                      <>
+                        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                        <span>Checking account...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Continue</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </>
+                    )}
                   </button>
-                </div>
-                <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type={showLoginPassword ? 'text' : 'password'}
-                    required
-                    value={loginPassword}
-                    onChange={e => setLoginPassword(e.target.value)}
-                    placeholder="Enter your password"
-                    className="w-full pl-9 pr-10 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-colors"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowLoginPassword(!showLoginPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                  >
-                    {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-              </div>
 
-              {/* Submit Button */}
-              <button
-                type="submit"
-                disabled={loginLoading || (isDetectingLocation && !detectedDistrict)}
-                className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-              >
-                {loginLoading ? (
-                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                ) : (
-                  <>
-                    <span>Sign In</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </>
-                )}
-              </button>
+                  {loginIdentifier.trim().includes('@') && (
+                    <div className="text-center">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMatchedAccountName(null);
+                          setLoginStage('password');
+                        }}
+                        className="text-[11px] text-slate-500 hover:text-emerald-700 font-medium hover:underline cursor-pointer"
+                      >
+                        Already registered on another device? Enter password directly
+                      </button>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  {/* Step 2B: Account Exists -> Enter Password */}
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-bold text-emerald-700 block leading-none">
+                          {matchedAccountName ? `Account found: ${matchedAccountName}` : 'Account sign-in'}
+                        </span>
+                        <span className="text-xs font-semibold text-slate-900 truncate block">
+                          {loginIdentifier}
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLoginStage('identify');
+                        setLoginPassword('');
+                        setLoginError(null);
+                      }}
+                      className="text-[11px] font-semibold text-emerald-800 hover:underline shrink-0 cursor-pointer"
+                    >
+                      Change
+                    </button>
+                  </div>
+
+                  {/* Password */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs font-semibold text-slate-700">Password</label>
+                      <button
+                        type="button"
+                        onClick={() => setIsForgotPassword(true)}
+                        className="text-xs text-emerald-600 hover:text-emerald-700 font-medium cursor-pointer"
+                      >
+                        Forgot password?
+                      </button>
+                    </div>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type={showLoginPassword ? 'text' : 'password'}
+                        required
+                        autoFocus
+                        value={loginPassword}
+                        onChange={e => setLoginPassword(e.target.value)}
+                        placeholder="Enter your password"
+                        className="w-full pl-9 pr-10 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-colors"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowLoginPassword(!showLoginPassword)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                      >
+                        {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Submit Button */}
+                  <button
+                    type="submit"
+                    disabled={loginLoading || (isDetectingLocation && !detectedDistrict)}
+                    className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  >
+                    {loginLoading ? (
+                      <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    ) : (
+                      <>
+                        <span>Sign In</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </>
+                    )}
+                  </button>
+                </>
+              )}
 
               {/* Switch to Register link */}
               <div className="text-center pt-2 border-t border-slate-100">
@@ -683,9 +928,29 @@ export const AuthModal: React.FC = () => {
               </div>
 
               {regError && (
-                <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs font-medium flex items-start gap-2">
-                  <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
-                  <span>{regError}</span>
+                <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs font-medium space-y-2">
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
+                    <span>{regError}</span>
+                  </div>
+                  {regAlreadyExistsEmail && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLoginIdentifier(regAlreadyExistsEmail);
+                        setMatchedAccountName(null);
+                        setLoginStage('password');
+                        setActiveTab('login');
+                        setAuthModalMode('login');
+                        setRegError(null);
+                        setRegAlreadyExistsEmail(null);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-red-300 text-emerald-700 font-bold text-[11px] hover:bg-emerald-50 cursor-pointer"
+                    >
+                      <span>Sign in with {regAlreadyExistsEmail}</span>
+                      <ArrowRight className="w-3 h-3" />
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -922,6 +1187,8 @@ export const AuthModal: React.FC = () => {
                 </p>
               </div>
             </form>
+          )}
+            </div>
           )}
         </div>
       </div>

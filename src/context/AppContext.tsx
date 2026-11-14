@@ -26,6 +26,7 @@ export interface ToastMessage {
 export interface AuthActionResult {
   success: boolean;
   notRegistered?: boolean;
+  alreadyExists?: boolean;
   prefillName?: string;
   prefillEmail?: string;
   error?: string;
@@ -108,6 +109,7 @@ interface AppContextType {
   openLoginModal: () => void;
   openRegisterModal: () => void;
   closeAuthModal: () => void;
+  checkAccountExists: (identifier: string) => Promise<{ exists: boolean; email?: string; name?: string }>;
   login: (identifier: string, password: string, deviceDistrict?: string) => Promise<AuthActionResult>;
   register: (data: {
     name: string;
@@ -118,7 +120,7 @@ interface AppContextType {
     district?: string;
     whatsapp?: string;
     businessName?: string;
-  }) => Promise<boolean>;
+  }) => Promise<AuthActionResult>;
   loginWithGoogle: (preferredDistrict?: string, mode?: 'login' | 'register') => Promise<AuthActionResult>;
   sendPasswordReset: (email: string) => Promise<boolean>;
   logout: () => void;
@@ -164,15 +166,21 @@ function readLocalRegistry(): StoredRegistryEntry[] {
   }
 }
 
+function phonesMatch(a?: string, b?: string): boolean {
+  const d1 = normalizePhoneDigits(a);
+  const d2 = normalizePhoneDigits(b);
+  if (!d1 || !d2 || d1.length < 9 || d2.length < 9) return false;
+  return d1 === d2 || d1.slice(-9) === d2.slice(-9);
+}
+
 function saveToLocalRegistry(user: User, password?: string) {
   try {
     const list = readLocalRegistry();
     const emailLower = (user.email || '').trim().toLowerCase();
-    const phoneDigits = normalizePhoneDigits(user.phone);
     const idx = list.findIndex(entry =>
       (user.id && entry.user.id === user.id) ||
       (emailLower && (entry.user.email || '').trim().toLowerCase() === emailLower) ||
-      (phoneDigits && normalizePhoneDigits(entry.user.phone) === phoneDigits)
+      phonesMatch(user.phone, entry.user.phone)
     );
     const existingPassword = idx >= 0 ? list[idx].password : undefined;
     const nextEntry: StoredRegistryEntry = {
@@ -191,12 +199,11 @@ function saveToLocalRegistry(user: User, password?: string) {
 function findInLocalRegistry(params: { uid?: string; email?: string; phone?: string }): StoredRegistryEntry | null {
   const list = readLocalRegistry();
   const emailLower = (params.email || '').trim().toLowerCase();
-  const phoneDigits = normalizePhoneDigits(params.phone);
   return (
     list.find(entry => {
       if (params.uid && entry.user.id === params.uid) return true;
       if (emailLower && (entry.user.email || '').trim().toLowerCase() === emailLower) return true;
-      if (phoneDigits && normalizePhoneDigits(entry.user.phone) === phoneDigits) return true;
+      if (params.phone && phonesMatch(params.phone, entry.user.phone)) return true;
       return false;
     }) || null
   );
@@ -460,6 +467,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSearchState(INITIAL_SEARCH_STATE);
   };
 
+  const checkAccountExists = async (
+    identifier: string
+  ): Promise<{ exists: boolean; email?: string; name?: string }> => {
+    const cleanId = identifier.trim();
+    if (!cleanId) return { exists: false };
+
+    const isEmail = cleanId.includes('@');
+    const emailLower = isEmail ? cleanId.toLowerCase() : undefined;
+    const phoneVal = !isEmail ? cleanId : undefined;
+
+    if (emailLower === 'saviorquest3@gmail.com') {
+      return { exists: true, email: 'saviorquest3@gmail.com', name: 'Savior Quest' };
+    }
+
+    try {
+      const chk = await api.checkRegistered({ email: emailLower, phone: phoneVal });
+      if (chk.registered && chk.user) {
+        return { exists: true, email: chk.user.email, name: chk.user.name };
+      }
+    } catch {}
+
+    const localEntry = findInLocalRegistry({ email: emailLower, phone: phoneVal });
+    if (localEntry) {
+      return { exists: true, email: localEntry.user.email, name: localEntry.user.name };
+    }
+
+    return { exists: false };
+  };
+
   const login = async (
     identifier: string,
     password: string,
@@ -708,7 +744,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  const register = async (data: Parameters<AppContextType['register']>[0]): Promise<boolean> => {
+  const register = async (data: Parameters<AppContextType['register']>[0]): Promise<AuthActionResult> => {
     const chosenDistrict = data.district?.trim() || userLocation || 'Kampala Capital City';
     const emailLower = data.email.trim().toLowerCase();
     isVerifyingAuthRef.current = true;
@@ -759,11 +795,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       addToast(`Account created! Welcome, ${profile.name}. Location: ${chosenDistrict}`, 'success');
       setIsAuthModalOpen(false);
       refreshUsers();
-      return true;
+      return { success: true };
     } catch (fbErr: any) {
       let userMsg = 'Registration failed. Please check your details.';
+      let alreadyExists = false;
       if (fbErr.code === 'auth/email-already-in-use') {
         userMsg = 'This email is already registered. Please sign in instead.';
+        alreadyExists = true;
       } else if (fbErr.code === 'auth/invalid-email') {
         userMsg = 'Please provide a valid email address.';
       } else if (fbErr.code === 'auth/weak-password') {
@@ -780,14 +818,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             addToast(`Account created! Welcome, ${res.user.name}.`, 'success');
             setIsAuthModalOpen(false);
             refreshUsers();
-            return true;
+            return { success: true };
           }
         } catch (apiErr: any) {
           userMsg = apiErr?.message || userMsg;
+          if (userMsg.toLowerCase().includes('already exists') || userMsg.toLowerCase().includes('already registered')) {
+            alreadyExists = true;
+          }
         }
       }
       addToast(userMsg, 'error');
-      return false;
+      return {
+        success: false,
+        alreadyExists,
+        prefillEmail: emailLower,
+        error: userMsg
+      };
     } finally {
       isVerifyingAuthRef.current = false;
     }
@@ -1046,6 +1092,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         openLoginModal,
         openRegisterModal,
         closeAuthModal,
+        checkAccountExists,
         login,
         register,
         loginWithGoogle,

@@ -137,12 +137,12 @@ export const WantedRequestsView: React.FC = () => {
       </div>
 
       {/* Filter Row */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-6 bg-white p-3.5 rounded-xl border border-slate-200">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-3 mb-6 bg-white p-3 sm:p-3.5 rounded-xl border border-slate-200 w-full min-w-0">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 w-full sm:w-auto min-w-0">
           <select
             value={selectedDistrict}
             onChange={(e) => setSelectedDistrict(e.target.value)}
-            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-medium text-slate-700 cursor-pointer"
+            className="w-full sm:w-auto min-w-0 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 sm:py-1.5 text-xs font-medium text-slate-700 cursor-pointer"
           >
             <option value="all">All Uganda / Districts</option>
             {UGANDA_REGIONS.map((group) => (
@@ -159,14 +159,16 @@ export const WantedRequestsView: React.FC = () => {
           <select
             value={selectedCategory}
             onChange={(e) => setSelectedCategory(e.target.value)}
-            className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs font-medium text-slate-700"
+            className="w-full sm:w-auto min-w-0 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 sm:py-1.5 text-xs font-medium text-slate-700"
           >
             <option value="">All Categories</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
+            {categories
+              .filter((c) => c && typeof c.name === 'string' && c.name.trim().length > 0)
+              .map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
           </select>
         </div>
 

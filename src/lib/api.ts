@@ -25,7 +25,8 @@ import {
   deleteCategoryFromFirestore,
   saveWantedRequestToFirestore,
   getWantedRequestsFromFirestore,
-  deleteWantedRequestFromFirestore
+  deleteWantedRequestFromFirestore,
+  saveReportToFirestore
 } from './firebase';
 
 export function normalizeImageUrl(url: string | undefined): string {
@@ -176,13 +177,72 @@ export async function fetchApi<T>(path: string, options: RequestInit = {}, user?
 }
 
 let cachedSettings: PlatformSettings | null = null;
+let cachedSettingsAt = 0;
 let cachedCategories: Category[] | null = null;
-let cachedListingsMem: { data: Advertisement[]; timestamp: number } | null = null;
+let cachedCategoriesAt = 0;
+const cachedListingsByQuery = new Map<string, { data: Advertisement[]; timestamp: number }>();
+const cachedWantedByQuery = new Map<string, { data: WantedRequest[]; timestamp: number }>();
+let lastFirestoreListingsFetchMs = 0;
+
+const SETTINGS_CACHE_TTL = 5 * 60 * 1000;
+const CATEGORIES_CACHE_TTL = 5 * 60 * 1000;
+const LISTINGS_CACHE_TTL = 60 * 1000;
+const WANTED_CACHE_TTL = 60 * 1000;
+const FIRESTORE_FALLBACK_TTL = 2 * 60 * 1000;
+
+function invalidateListingsCache() {
+  cachedListingsByQuery.clear();
+  lastFirestoreListingsFetchMs = 0;
+}
+
+function invalidateWantedCache() {
+  cachedWantedByQuery.clear();
+}
+
+async function syncRecordToBackend(
+  type: 'listing' | 'category' | 'wanted_request' | 'report' | 'settings',
+  data: any,
+  user?: User | null
+): Promise<boolean> {
+  if (isStaticHosting() || !isServerBackendAvailable || !data) return false;
+  try {
+    await fetchApi('/sync/push-item', {
+      method: 'POST',
+      body: JSON.stringify({ type, data })
+    }, user);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export const api = {
-  // Settings with real-time cache refresh, multi-tier persistence (API, Firestore, LocalStorage)
+  syncWithFirebase: async (user?: User | null) => {
+    if (isStaticHosting() || !isServerBackendAvailable) {
+      return { success: false, pulled: 0, pushed: 0 };
+    }
+    return fetchApi<{
+      success: boolean;
+      pulled: number;
+      pushed: number;
+      lastSyncedAt?: string;
+      realtimeActive?: boolean;
+      backendCounts?: Record<string, number>;
+    }>('/sync/firebase', { method: 'POST' }, user);
+  },
+
+  getSyncStatus: async () => {
+    if (isStaticHosting() || !isServerBackendAvailable) {
+      return { firestoreConnected: true, realtimeActive: false, backendAvailable: false };
+    }
+    return fetchApi<any>('/sync/status');
+  },
+  // Settings: cached in memory & localStorage, served from app backend without hitting Firestore when backend is up
   getSettings: async (forceRefresh = false): Promise<PlatformSettings> => {
-    if (cachedSettings && !forceRefresh) return cachedSettings;
+    const now = Date.now();
+    if (cachedSettings && !forceRefresh && now - cachedSettingsAt < SETTINGS_CACHE_TTL) {
+      return cachedSettings;
+    }
 
     let serverSettings: PlatformSettings | null = null;
     try {
@@ -190,9 +250,11 @@ export const api = {
     } catch {}
 
     let firestoreSettings: PlatformSettings | null = null;
-    try {
-      firestoreSettings = await getSettingsFromFirestore();
-    } catch {}
+    if (!serverSettings) {
+      try {
+        firestoreSettings = await getSettingsFromFirestore();
+      } catch {}
+    }
 
     let localSettings: PlatformSettings | null = null;
     try {
@@ -216,6 +278,7 @@ export const api = {
     };
 
     cachedSettings = merged;
+    cachedSettingsAt = now;
     try {
       localStorage.setItem('findit_settings', JSON.stringify(merged));
     } catch {}
@@ -223,8 +286,10 @@ export const api = {
   },
   updateSettings: async (settings: Partial<PlatformSettings>, user: User) => {
     let res: PlatformSettings;
+    let savedOnBackend = false;
     try {
       res = await fetchApi<PlatformSettings>('/settings', { method: 'PUT', body: JSON.stringify(settings) }, user);
+      savedOnBackend = true;
     } catch (err) {
       const current = cachedSettings || INITIAL_SETTINGS;
       const mergedPackages = {
@@ -245,14 +310,13 @@ export const api = {
     };
 
     cachedSettings = res;
+    cachedSettingsAt = Date.now();
     try {
       localStorage.setItem('findit_settings', JSON.stringify(res));
       window.dispatchEvent(new CustomEvent('findit_settings_updated', { detail: res }));
     } catch {}
-    try {
-      await saveSettingsToFirestore(res);
-    } catch (e) {
-      // Silent failover
+    if (!savedOnBackend) {
+      saveSettingsToFirestore(res).catch(() => {});
     }
     return res;
   },
@@ -322,17 +386,26 @@ export const api = {
   updateUser: (id: string, data: Partial<User>, user: User) =>
     fetchApi<User>(`/users/${id}`, { method: 'PUT', body: JSON.stringify(data) }, user),
 
-  // Categories with multi-tier persistence (API, Firestore, LocalStorage)
-  getCategories: async (): Promise<Category[]> => {
+  // Categories: served from app backend + memory cache (zero Firestore calls when backend is available)
+  getCategories: async (forceRefresh = false): Promise<Category[]> => {
+    const now = Date.now();
+    if (cachedCategories && !forceRefresh && now - cachedCategoriesAt < CATEGORIES_CACHE_TTL) {
+      return cachedCategories;
+    }
+
     let apiCategories: Category[] = [];
+    let apiSuccess = false;
     try {
       apiCategories = await fetchApi<Category[]>('/categories');
+      apiSuccess = Array.isArray(apiCategories) && apiCategories.length > 0;
     } catch {}
 
     let firestoreCategories: Category[] = [];
-    try {
-      firestoreCategories = await getCategoriesFromFirestore();
-    } catch {}
+    if (!apiSuccess) {
+      try {
+        firestoreCategories = await getCategoriesFromFirestore();
+      } catch {}
+    }
 
     let localCategories: Category[] = [];
     try {
@@ -348,6 +421,7 @@ export const api = {
 
     const combined = Array.from(catMap.values());
     cachedCategories = combined;
+    cachedCategoriesAt = now;
     try {
       localStorage.setItem('findit_categories', JSON.stringify(combined));
     } catch {}
@@ -355,16 +429,19 @@ export const api = {
   },
   createCategory: async (cat: Omit<Category, 'id'>, user: User) => {
     let created: Category;
+    let savedOnBackend = false;
     try {
       created = await fetchApi<Category>('/categories', { method: 'POST', body: JSON.stringify(cat) }, user);
+      savedOnBackend = true;
     } catch (err) {
       created = {
         id: `cat_${Date.now()}`,
         ...cat
       };
     }
-    // Save to Firestore and local cache so it NEVER disappears
-    saveCategoryToFirestore(created).catch(() => {});
+    if (!savedOnBackend) {
+      saveCategoryToFirestore(created).catch(() => {});
+    }
     try {
       const stored = localStorage.getItem('findit_categories');
       const existing: Category[] = stored ? JSON.parse(stored) : [];
@@ -372,16 +449,21 @@ export const api = {
       localStorage.setItem('findit_categories', JSON.stringify(updated));
     } catch {}
     cachedCategories = null;
+    cachedCategoriesAt = 0;
     return created;
   },
   updateCategory: async (id: string, cat: Partial<Category>, user: User) => {
     let updated: Category;
+    let savedOnBackend = false;
     try {
       updated = await fetchApi<Category>(`/categories/${id}`, { method: 'PUT', body: JSON.stringify(cat) }, user);
+      savedOnBackend = true;
     } catch (err) {
       updated = { id, ...cat } as Category;
     }
-    saveCategoryToFirestore(updated).catch(() => {});
+    if (!savedOnBackend) {
+      saveCategoryToFirestore(updated).catch(() => {});
+    }
     try {
       const stored = localStorage.getItem('findit_categories');
       const existing: Category[] = stored ? JSON.parse(stored) : [];
@@ -389,17 +471,12 @@ export const api = {
       localStorage.setItem('findit_categories', JSON.stringify(mapped));
     } catch {}
     cachedCategories = null;
+    cachedCategoriesAt = 0;
     return updated;
   },
 
-  // Listings with normalized images and Google Cloud Firestore persistence
+  // Listings: served from app backend + client cache (ZERO Firestore reads when backend is active!)
   getListings: async (params: Record<string, any> = {}, user?: User | null, forceRefresh = false): Promise<Advertisement[]> => {
-    const isUnfiltered = Object.keys(params).length === 0;
-    const now = Date.now();
-    if (!forceRefresh && isUnfiltered && cachedListingsMem && (now - cachedListingsMem.timestamp < 15000)) {
-      return cachedListingsMem.data;
-    }
-
     const query = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => {
       if (v !== undefined && v !== null && v !== '') {
@@ -407,6 +484,15 @@ export const api = {
       }
     });
     const qs = query.toString() ? `?${query.toString()}` : '';
+    const cacheKey = `${qs}__${user?.id || 'anon'}`;
+    const now = Date.now();
+
+    if (!forceRefresh) {
+      const memHit = cachedListingsByQuery.get(cacheKey);
+      if (memHit && now - memHit.timestamp < LISTINGS_CACHE_TTL) {
+        return memHit.data;
+      }
+    }
 
     let apiItems: Advertisement[] = [];
     let apiSuccess = false;
@@ -414,18 +500,32 @@ export const api = {
       apiItems = await fetchApi<Advertisement[]>(`/listings${qs}`, {}, user);
       apiSuccess = true;
     } catch (err: any) {
-      // Offline or serverless fallback
+      // Offline or static fallback
     }
 
-    // Always fetch cloud listings from Google Cloud Firestore so uploaded ads & photos are synchronized across all devices
-    let firestoreItems: Advertisement[] = [];
-    try {
-      firestoreItems = await getListingsFromFirestore();
-    } catch (err) {
-      // Silent failover
+    const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+
+    if (apiSuccess) {
+      const normalized = apiItems
+        .filter(item => item && !isMockListingId(item.id))
+        .map(item => ({
+          ...item,
+          images: Array.isArray(item.images) && item.images.length > 0
+            ? item.images.map(normalizeImageUrl)
+            : [normalizeImageUrl(undefined)]
+        }));
+
+      cachedListingsByQuery.set(cacheKey, { data: normalized, timestamp: now });
+      if (!qs) {
+        try {
+          localStorage.setItem('findit_cached_listings', JSON.stringify(normalized));
+        } catch {}
+      }
+      return normalized;
     }
 
-    // Local storage fallback / fast cache
+    // Fallback path ONLY when Express backend is unreachable / static hosting:
+    // Use local cache first within TTL to avoid hitting Firestore repeatedly on every UI action.
     let cachedItems: Advertisement[] = [];
     try {
       const cached = localStorage.getItem('findit_cached_listings');
@@ -435,30 +535,24 @@ export const api = {
       }
     } catch {}
 
-    // Combine into dictionary keyed by ID (Priority: API / Firestore > Local Cache)
-    const map = new Map<string, Advertisement>();
-    // Zero fake listings: do not inject any mock seed items
-    cachedItems.filter(item => item && !isMockListingId(item.id)).forEach(item => map.set(item.id, item));
-    firestoreItems.filter(item => item && !isMockListingId(item.id)).forEach(item => map.set(item.id, item));
-    if (apiSuccess) {
-      apiItems.filter(item => item && !isMockListingId(item.id)).forEach(item => map.set(item.id, item));
+    let firestoreItems: Advertisement[] = [];
+    const shouldFetchFirestore = forceRefresh || cachedItems.length === 0 || (now - lastFirestoreListingsFetchMs > FIRESTORE_FALLBACK_TTL);
+    if (shouldFetchFirestore) {
+      try {
+        firestoreItems = await getListingsFromFirestore();
+        lastFirestoreListingsFetchMs = now;
+      } catch {}
     }
 
-    // Auto-delete ads that have expired from Google Cloud Firestore and backend
-    const expiredToPurge: string[] = [];
+    const map = new Map<string, Advertisement>();
+    cachedItems.filter(item => item && !isMockListingId(item.id)).forEach(item => map.set(item.id, item));
+    firestoreItems.filter(item => item && !isMockListingId(item.id)).forEach(item => map.set(item.id, item));
 
-    // Trigger background sweep in Firestore
-    purgeExpiredListingsFromFirestore().catch(() => {});
-
-    const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
     let all: Advertisement[] = [];
     Array.from(map.values()).forEach(item => {
       if (!item || isMockListingId(item.id)) return;
       const expMs = item.expiresAt ? new Date(item.expiresAt).getTime() : NaN;
       if (!isNaN(expMs) && now >= expMs + threeDaysMs) {
-        // 3 days past expiration: permanently delete from real database and exclude from UI
-        expiredToPurge.push(item.id);
-        deleteListingFromFirestore(item.id).catch(() => {});
         return;
       }
       all.push({
@@ -469,17 +563,11 @@ export const api = {
       });
     });
 
-    // Update local cache without the auto-deleted records
     try {
       localStorage.setItem('findit_cached_listings', JSON.stringify(all));
     } catch {}
 
-    if (isUnfiltered) {
-      cachedListingsMem = { data: all, timestamp: now };
-    }
-
-    // If API wasn't used or failed, apply client-side query filtering
-    if (!apiSuccess && Object.keys(params).length > 0) {
+    if (Object.keys(params).length > 0) {
       if (params.category) {
         all = all.filter(l => l.categoryId === params.category);
       }
@@ -515,12 +603,11 @@ export const api = {
       }
     }
 
-    // STRICT ISOLATION: Unpaid ads ('awaiting_payment') are NEVER published or visible publicly.
-    // They are only visible inside the owner's personal dashboard until PIN is confirmed.
     if (!params.sellerId && !params.phone && (!params.status || params.status === 'active')) {
       all = all.filter(l => l.status === 'active');
     }
 
+    cachedListingsByQuery.set(cacheKey, { data: all, timestamp: now });
     return all;
   },
 
@@ -585,8 +672,10 @@ export const api = {
 
   createListing: async (data: Partial<Advertisement> & { paymentProvider?: string; paymentPhone?: string; transactionId?: string; paymentReference?: string }, user: User): Promise<Advertisement> => {
     let createdAd: Advertisement | null = null;
+    let savedOnBackend = false;
     try {
       createdAd = await fetchApi<Advertisement>('/listings', { method: 'POST', body: JSON.stringify(data) }, user);
+      savedOnBackend = true;
     } catch (err: any) {
       // STRICT ZERO-FAKE-ADS SECURITY:
       // If payment is required or server returned an error, NEVER fabricate an active ad.
@@ -642,9 +731,10 @@ export const api = {
       throw new Error('Failed to create advertisement');
     }
 
-    // 1. Permanently mirror advertisement to Google Cloud Firestore ONLY IF VERIFIED ACTIVE & PAID
     if (createdAd.status === 'active' && (createdAd.feePaidUgx || 0) > 0) {
-      saveListingToFirestore(createdAd).catch(() => {});
+      if (!savedOnBackend) {
+        saveListingToFirestore(createdAd).catch(() => {});
+      }
       try {
         const stored = localStorage.getItem('findit_cached_listings');
         const existing: Advertisement[] = stored ? JSON.parse(stored) : [];
@@ -652,34 +742,40 @@ export const api = {
         localStorage.setItem('findit_cached_listings', JSON.stringify(updated));
       } catch {}
     }
-    cachedListingsMem = null;
+    invalidateListingsCache();
 
     return createdAd;
   },
 
   updateListing: async (id: string, data: Partial<Advertisement>, user: User): Promise<Advertisement> => {
-    cachedListingsMem = null;
+    invalidateListingsCache();
     let updatedAd: Advertisement | null = null;
+    let savedOnBackend = false;
     try {
       updatedAd = await fetchApi<Advertisement>(`/listings/${id}`, { method: 'PUT', body: JSON.stringify(data) }, user);
+      savedOnBackend = true;
     } catch {}
 
-    // Merge into local cache and Firestore
+    // Merge into local cache (and Firestore only on offline fallback)
     try {
       const stored = localStorage.getItem('findit_cached_listings');
       const existing: Advertisement[] = stored ? JSON.parse(stored) : [];
       const index = existing.findIndex(l => l.id === id);
       if (index !== -1) {
-        const merged = { ...existing[index], ...data };
+        const merged = updatedAd || { ...existing[index], ...data };
         existing[index] = merged;
         localStorage.setItem('findit_cached_listings', JSON.stringify(existing));
-        saveListingToFirestore(merged).catch(() => {});
+        if (!savedOnBackend) {
+          saveListingToFirestore(merged).catch(() => {});
+        }
         if (!updatedAd) updatedAd = merged;
       }
     } catch {}
 
     if (updatedAd) {
-      saveListingToFirestore(updatedAd).catch(() => {});
+      if (!savedOnBackend) {
+        saveListingToFirestore(updatedAd).catch(() => {});
+      }
       return updatedAd;
     }
     return { id, ...data } as Advertisement;
@@ -689,7 +785,7 @@ export const api = {
     params: { listingIds: string[]; updateType: 'fixed' | 'percent' | 'flat'; value: number; categoryId?: string },
     user: User
   ): Promise<{ success: boolean; updatedCount: number; listings: Advertisement[] }> => {
-    cachedListingsMem = null;
+    invalidateListingsCache();
     let res: { success: boolean; updatedCount: number; listings: Advertisement[] } | null = null;
     try {
       res = await fetchApi<{ success: boolean; updatedCount: number; listings: Advertisement[] }>(
@@ -708,7 +804,6 @@ export const api = {
           if (idx !== -1) {
             existing[idx] = { ...existing[idx], price: updated.price };
           }
-          saveListingToFirestore(updated).catch(() => {});
         }
         localStorage.setItem('findit_cached_listings', JSON.stringify(existing));
       } catch {}
@@ -752,17 +847,21 @@ export const api = {
   },
 
   deleteListing: async (id: string, user?: User | null): Promise<{ success: boolean }> => {
-    cachedListingsMem = null;
+    invalidateListingsCache();
+    let deletedOnBackend = false;
     try {
       await fetchApi<{ success: boolean }>(`/listings/${id}`, { method: 'DELETE' }, user || undefined);
+      deletedOnBackend = true;
     } catch (e) {
       console.warn('Backend API deleteListing notice:', e);
     }
 
-    try {
-      await deleteListingFromFirestore(id);
-    } catch (e) {
-      console.error('deleteListingFromFirestore error:', e);
+    if (!deletedOnBackend) {
+      try {
+        await deleteListingFromFirestore(id);
+      } catch (e) {
+        console.error('deleteListingFromFirestore error:', e);
+      }
     }
 
     try {
@@ -773,27 +872,33 @@ export const api = {
       }
     } catch {}
 
-    cachedListingsMem = null;
     return { success: true };
   },
   purgeExpiredListings: async (): Promise<{ success: boolean; purgedCount: number; purgedIds: string[] }> => {
-    let serverRes: any = null;
+    invalidateListingsCache();
     try {
-      serverRes = await fetchApi<{ success: boolean; purgedCount: number; purgedIds?: string[] }>('/listings/purge-expired', { method: 'POST' });
-    } catch {}
-    const firestorePurged = await purgeExpiredListingsFromFirestore();
-    const count = (serverRes?.purgedCount || 0) + firestorePurged.length;
-    cachedListingsMem = null;
-    return {
-      success: true,
-      purgedCount: count,
-      purgedIds: [...(serverRes?.purgedIds || []), ...firestorePurged]
-    };
+      const serverRes = await fetchApi<{ success: boolean; purgedCount: number; purgedIds?: string[] }>('/listings/purge-expired', { method: 'POST' });
+      return {
+        success: true,
+        purgedCount: serverRes?.purgedCount || 0,
+        purgedIds: serverRes?.purgedIds || []
+      };
+    } catch {
+      const firestorePurged = await purgeExpiredListingsFromFirestore();
+      return {
+        success: true,
+        purgedCount: firestorePurged.length,
+        purgedIds: firestorePurged
+      };
+    }
   },
   performListingAction: async (id: string, action: string, reason?: string, user?: User): Promise<Advertisement> => {
+    invalidateListingsCache();
     let result: Advertisement | null = null;
+    let savedOnBackend = false;
     try {
       result = await fetchApi<Advertisement>(`/listings/${id}/action`, { method: 'POST', body: JSON.stringify({ action, reason }) }, user);
+      savedOnBackend = true;
     } catch (err) {
       // Fallback
     }
@@ -823,8 +928,9 @@ export const api = {
     }
 
     if (result) {
-      // Mirror to Google Cloud Firestore so approval/rejection state never reverts or disappears
-      saveListingToFirestore(result).catch(() => {});
+      if (!savedOnBackend) {
+        saveListingToFirestore(result).catch(() => {});
+      }
 
       // Update local storage cache
       try {
@@ -886,7 +992,9 @@ export const api = {
   verifyPayment: async (transactionId: string, simulateSuccess: boolean, user?: User) => {
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
-        return await fetchApi<{ success: boolean; transaction: PaymentTransaction; listing: Advertisement; message: string }>('/payments/verify', { method: 'POST', body: JSON.stringify({ transactionId, simulateSuccess }) }, user);
+        const res = await fetchApi<{ success: boolean; transaction: PaymentTransaction; listing: Advertisement; message: string }>('/payments/verify', { method: 'POST', body: JSON.stringify({ transactionId, simulateSuccess }) }, user);
+        invalidateListingsCache();
+        return res;
       } catch {}
     }
     const now = new Date();
@@ -1107,10 +1215,8 @@ export const api = {
         }, user);
 
         if (serverRes && serverRes.verified && serverRes.listing) {
-          // Mirror to Google Cloud Firestore immediately
-          saveListingToFirestore(serverRes.listing).catch(() => {});
-
-          // Clean local draft caches
+          invalidateListingsCache();
+          // Server already stored images & listing in database.json and Firestore; update browser cache only
           try {
             const stored = localStorage.getItem('findit_cached_listings');
             const list: Advertisement[] = stored ? JSON.parse(stored) : [];
@@ -1154,9 +1260,7 @@ export const api = {
         }>(`/payments/jjuma/verify/${encodeURIComponent(identifier)}`, {}, user);
         
         if (serverRes && (serverRes.verified || serverRes.status === 'successful')) {
-          if (serverRes.listing) {
-            saveListingToFirestore(serverRes.listing).catch(() => {});
-          }
+          invalidateListingsCache();
           return serverRes;
         }
         
@@ -1231,7 +1335,7 @@ export const api = {
           message: string;
         }>('/payments/jjuma/confirm-manual', { method: 'POST', body: JSON.stringify(payload) }, user);
         if (res && res.listing) {
-          saveListingToFirestore(res.listing).catch(() => {});
+          invalidateListingsCache();
         }
         return res;
       } catch (err: any) {
@@ -1242,24 +1346,44 @@ export const api = {
     throw new Error('Payment confirmation requires an active network connection to verify transaction.');
   },
 
-  // Wanted Requests (Direct Firestore + Offline Cache + Optional Server Sync)
-  getWantedRequests: async (params: Record<string, string> = {}): Promise<WantedRequest[]> => {
+  // Wanted Requests: served from app backend + memory cache (zero Firestore calls when backend is available)
+  getWantedRequests: async (params: Record<string, string> = {}, forceRefresh = false): Promise<WantedRequest[]> => {
+    const qs = new URLSearchParams(params).toString();
+    const cacheKey = qs || 'all';
+    const now = Date.now();
+    if (!forceRefresh) {
+      const hit = cachedWantedByQuery.get(cacheKey);
+      if (hit && now - hit.timestamp < WANTED_CACHE_TTL) {
+        return hit.data;
+      }
+    }
+
     let apiList: WantedRequest[] = [];
+    let apiSuccess = false;
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
-        const qs = new URLSearchParams(params).toString();
         const res = await fetchApi<WantedRequest[]>(`/wanted-requests${qs ? `?${qs}` : ''}`);
-        if (Array.isArray(res)) apiList = res;
+        if (Array.isArray(res)) {
+          apiList = res;
+          apiSuccess = true;
+        }
       } catch {}
     }
 
-    // Direct Google Cloud Firestore lookup
-    let firestoreList: WantedRequest[] = [];
-    try {
-      firestoreList = await getWantedRequestsFromFirestore();
-    } catch {}
+    if (apiSuccess) {
+      const cleaned = apiList
+        .filter((req) => req && !isMockWantedId(req.id))
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      cachedWantedByQuery.set(cacheKey, { data: cleaned, timestamp: now });
+      if (!qs) {
+        try {
+          localStorage.setItem('findit_wanted_requests', JSON.stringify(cleaned));
+        } catch {}
+      }
+      return cleaned;
+    }
 
-    // LocalStorage cache
+    // Fallback when backend unavailable
     let localList: WantedRequest[] = [];
     try {
       const stored = localStorage.getItem('findit_wanted_requests');
@@ -1269,13 +1393,21 @@ export const api = {
       }
     } catch {}
 
+    let firestoreList: WantedRequest[] = [];
+    if (forceRefresh || localList.length === 0) {
+      try {
+        firestoreList = await getWantedRequestsFromFirestore();
+      } catch {}
+    }
+
     const map = new Map<string, WantedRequest>();
-    // Zero fake wanted requests: do not inject any mock items
     localList.filter((req) => req && !isMockWantedId(req.id)).forEach((req) => map.set(req.id, req));
     firestoreList.filter((req) => req && !isMockWantedId(req.id)).forEach((req) => map.set(req.id, req));
-    apiList.filter((req) => req && !isMockWantedId(req.id)).forEach((req) => map.set(req.id, req));
 
     let list = Array.from(map.values());
+    try {
+      localStorage.setItem('findit_wanted_requests', JSON.stringify(list));
+    } catch {}
 
     if (params.categoryId && params.categoryId !== 'all') {
       list = list.filter((r) => r.categoryId === params.categoryId);
@@ -1292,10 +1424,13 @@ export const api = {
       list = list.filter((r) => (r.title || '').toLowerCase().includes(q) || (r.description || '').toLowerCase().includes(q));
     }
 
-    return list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    const sorted = list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    cachedWantedByQuery.set(cacheKey, { data: sorted, timestamp: now });
+    return sorted;
   },
 
   createWantedRequest: async (data: Partial<WantedRequest>, user: User): Promise<WantedRequest> => {
+    invalidateWantedCache();
     let catName = data.categoryName;
     if (!catName && data.categoryId) {
       const cat = INITIAL_CATEGORIES.find((c) => c.id === data.categoryId);
@@ -1319,25 +1454,18 @@ export const api = {
       responsesCount: 0
     };
 
-    // 1. Direct write to Google Cloud Firestore (0 Vercel bandwidth)
-    try {
-      await saveWantedRequestToFirestore(newReq);
-    } catch {}
+    // Save to backend first (which also syncs once to Firestore); fall back to direct Firestore only if backend offline
+    const syncedOnBackend = await syncRecordToBackend('wanted_request', newReq, user);
+    if (!syncedOnBackend) {
+      saveWantedRequestToFirestore(newReq).catch(() => {});
+    }
 
-    // 2. Cache in LocalStorage
     try {
       const stored = localStorage.getItem('findit_wanted_requests');
       const list: WantedRequest[] = stored ? JSON.parse(stored) : [];
       list.unshift(newReq);
       localStorage.setItem('findit_wanted_requests', JSON.stringify(list));
     } catch {}
-
-    // 3. Optional local express backend sync in dev
-    if (!isStaticHosting() && isServerBackendAvailable) {
-      try {
-        await fetchApi<WantedRequest>('/wanted-requests', { method: 'POST', body: JSON.stringify(newReq) }, user);
-      } catch {}
-    }
 
     return newReq;
   },
@@ -1467,6 +1595,7 @@ export const api = {
       status: 'pending',
       createdAt: new Date().toISOString()
     };
+    saveReportToFirestore(newReport).catch(() => {});
     try {
       const stored = localStorage.getItem('findit_reports');
       const list: ListingReport[] = stored ? JSON.parse(stored) : [];
@@ -1490,11 +1619,12 @@ export const api = {
         if (idx !== -1) {
           list[idx] = { ...list[idx], ...patch };
           localStorage.setItem('findit_reports', JSON.stringify(list));
+          saveReportToFirestore(list[idx]).catch(() => {});
           return list[idx];
         }
       }
     } catch {}
-    return {
+    const fallbackRep: ListingReport = {
       id,
       listingId: '',
       listingTitle: '',
@@ -1506,6 +1636,8 @@ export const api = {
       createdAt: new Date().toISOString(),
       ...patch
     };
+    saveReportToFirestore(fallbackRep).catch(() => {});
+    return fallbackRep;
   },
 
   // Admin

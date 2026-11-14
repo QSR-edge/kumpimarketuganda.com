@@ -31,7 +31,9 @@ import {
   Zap,
   CheckCircle2,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  ChevronDown,
+  LayoutGrid
 } from 'lucide-react';
 
 const CATEGORY_ICON_MAP: Record<string, any> = {
@@ -129,6 +131,7 @@ export const HomeView: React.FC = () => {
   });
 
   const [isLoading, setIsLoading] = useState(false);
+  const [isCategoriesOpen, setIsCategoriesOpen] = useState(false);
 
   useEffect(() => {
     setSelectedDistrictFilter(userLocation || 'Kampala Capital City');
@@ -218,25 +221,25 @@ export const HomeView: React.FC = () => {
       {/* 2. Interactive Location & Nearest Discovery Bar */}
       <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-8 w-full min-w-0">
         <div
-          className="p-2 sm:p-3 rounded-xl bg-gradient-to-r from-emerald-900 via-slate-900 to-slate-900 text-white shadow-xs border border-emerald-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3"
+          className="p-2.5 sm:p-3 rounded-xl bg-gradient-to-r from-emerald-900 via-slate-900 to-slate-900 text-white shadow-xs border border-emerald-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 w-full min-w-0 overflow-hidden"
           style={{ backgroundColor: '#064e3b', background: 'linear-gradient(90deg, #064e3b 0%, #0f172a 55%, #0f172a 100%)', color: '#ffffff' }}
         >
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
             <div className="w-7 h-7 rounded-lg bg-emerald-600/30 border border-emerald-500/40 flex items-center justify-center text-emerald-400 shrink-0">
               <Navigation className="w-3.5 h-3.5 text-emerald-400" />
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 <span className="text-[10px] text-emerald-300 font-semibold uppercase tracking-wider">
                   Location Feed
                 </span>
-                <span className="text-[8.5px] font-bold px-1.5 py-0.2 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                <span className="text-[8.5px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                   {locationSource === 'gps' ? 'GPS Active' : 'District'}
                 </span>
               </div>
-              <p className="text-xs sm:text-sm font-bold text-white flex items-center gap-1 leading-tight truncate">
-                <span className="text-slate-300 font-normal">Near:</span>
-                <span className="text-emerald-400 underline decoration-emerald-500 underline-offset-2 truncate">
+              <p className="text-xs sm:text-sm font-bold text-white flex items-center gap-1 leading-tight min-w-0">
+                <span className="text-slate-300 font-normal shrink-0">Near:</span>
+                <span className="text-emerald-400 underline decoration-emerald-500 underline-offset-2 truncate min-w-0">
                   {userLocation}
                 </span>
               </p>
@@ -244,7 +247,7 @@ export const HomeView: React.FC = () => {
           </div>
 
           {/* Quick Location Switcher & GPS trigger */}
-          <div className="flex flex-wrap items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto min-w-0">
             <span className="text-[10px] text-slate-400 font-medium hidden sm:inline">Area:</span>
             {['Kampala', 'Lira', 'Gulu', 'Jinja', 'Mbarara'].map((city) => (
               <button
@@ -284,20 +287,20 @@ export const HomeView: React.FC = () => {
       {/* 3. Featured Products */}
       {featuredListings.length > 0 && (
         <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-8 w-full min-w-0">
-          <div className="bg-amber-50 border border-amber-300/90 rounded-2xl p-2.5 sm:p-4 shadow-xs">
-            <div className="flex items-center justify-between mb-2.5">
-              <div className="flex items-center gap-1.5">
-                <div className="p-1.5 rounded-lg bg-amber-500 text-white shadow-2xs">
+          <div className="bg-amber-50 border border-amber-300/90 rounded-2xl p-2.5 sm:p-4 shadow-xs w-full min-w-0 overflow-hidden">
+            <div className="flex items-center justify-between gap-2 mb-2.5 min-w-0">
+              <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                <div className="p-1.5 rounded-lg bg-amber-500 text-white shadow-2xs shrink-0">
                   <Sparkles className="w-3.5 h-3.5 text-white" />
                 </div>
-                <div>
-                  <h2 className="text-xs sm:text-sm font-extrabold text-amber-950 flex items-center gap-1.5">
-                    <span>Featured Products</span>
-                    <span className="text-[8px] font-bold text-amber-950 bg-amber-300 px-1.5 py-0.5 rounded-full border border-amber-400 uppercase">
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-xs sm:text-sm font-extrabold text-amber-950 flex items-center gap-1.5 min-w-0">
+                    <span className="truncate">Featured Products</span>
+                    <span className="text-[8px] font-bold text-amber-950 bg-amber-300 px-1.5 py-0.5 rounded-full border border-amber-400 uppercase shrink-0">
                       Featured
                     </span>
                   </h2>
-                  <p className="text-[9.5px] text-amber-900/80 font-semibold">
+                  <p className="text-[9.5px] text-amber-900/80 font-semibold truncate">
                     Verified highlights across Uganda
                   </p>
                 </div>
@@ -305,10 +308,10 @@ export const HomeView: React.FC = () => {
 
               <button
                 onClick={() => setCurrentView('search')}
-                className="text-[10px] font-bold text-amber-900 hover:text-amber-950 bg-white/80 px-2 py-1 rounded-md border border-amber-300 flex items-center gap-0.5 cursor-pointer"
+                className="text-[10px] font-bold text-amber-900 hover:text-amber-950 bg-white/80 px-2 py-1 rounded-md border border-amber-300 flex items-center gap-0.5 cursor-pointer whitespace-nowrap shrink-0"
               >
                 <span>Browse All</span>
-                <ArrowRight className="w-3 h-3" />
+                <ArrowRight className="w-3 h-3 shrink-0" />
               </button>
             </div>
 
@@ -323,13 +326,13 @@ export const HomeView: React.FC = () => {
 
       {/* 4. Products Nearest to You */}
       <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-8 w-full min-w-0">
-        <div className="bg-emerald-50/90 border border-emerald-200 rounded-2xl p-2.5 sm:p-4 shadow-xs">
-          <div className="flex items-center justify-between gap-2 mb-2.5">
-            <div className="flex items-center gap-1.5 min-w-0">
+        <div className="bg-emerald-50/90 border border-emerald-200 rounded-2xl p-2.5 sm:p-4 shadow-xs w-full min-w-0 overflow-hidden">
+          <div className="flex items-center justify-between gap-2 mb-2.5 min-w-0">
+            <div className="flex items-center gap-1.5 min-w-0 flex-1">
               <div className="p-1.5 rounded-lg bg-emerald-600 text-white shadow-2xs shrink-0">
                 <MapPin className="w-3.5 h-3.5 text-white" />
               </div>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <h2 className="text-xs sm:text-sm md:text-base font-extrabold text-emerald-950 truncate">
                   Nearest to You in {userLocation}
                 </h2>
@@ -384,131 +387,166 @@ export const HomeView: React.FC = () => {
         </div>
       </section>
 
-      {/* 5. Popular Categories Section */}
+      {/* 5. Category Container (All Categories Inside) */}
       <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-8 w-full min-w-0">
-        <div className="flex items-center justify-between mb-2">
-          <div>
-            <h2 className="text-xs sm:text-sm font-extrabold text-slate-900">Explore by Category</h2>
-            <p className="text-[9.5px] text-slate-700 font-semibold">Find items &amp; verified sellers by sector</p>
-          </div>
-
-          <button
-            onClick={() => setCurrentView('search')}
-            className="text-[10px] font-bold text-emerald-800 hover:text-emerald-950 bg-white px-2 py-1 rounded-md border border-slate-300 flex items-center gap-0.5 cursor-pointer"
-          >
-            <span>View All</span>
-            <ArrowRight className="w-3 h-3" />
-          </button>
-        </div>
-
-        <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-1.5 sm:gap-2">
-          {(categories || []).slice(0, 12).map((cat, idx) => {
-            if (!cat) return null;
-            const IconComponent = (cat.icon && CATEGORY_ICON_MAP[cat.icon]) || Tag;
-            const catThemes = [
-              'bg-emerald-100 text-emerald-700 border-emerald-200',
-              'bg-orange-100 text-orange-700 border-orange-200',
-              'bg-blue-100 text-blue-700 border-blue-200',
-              'bg-amber-100 text-amber-700 border-amber-200',
-              'bg-indigo-100 text-indigo-700 border-indigo-200',
-              'bg-rose-100 text-rose-700 border-rose-200',
-              'bg-teal-100 text-teal-700 border-teal-200',
-              'bg-purple-100 text-purple-700 border-purple-200'
-            ];
-            const iconTheme = catThemes[idx % catThemes.length];
-            return (
+        {(() => {
+          const validCategories = (categories || []).filter(
+            (cat): cat is Category => Boolean(cat && typeof cat.name === 'string' && cat.name.trim().length > 0)
+          );
+          return (
+            <div className="bg-white border border-slate-300 rounded-2xl shadow-xs overflow-hidden w-full min-w-0">
+              {/* Single Category Trigger Header */}
               <button
-                key={cat.id}
-                onClick={() => handleCategoryClick(cat.id)}
-                className="p-1.5 sm:p-2.5 rounded-xl bg-white border border-slate-300 hover:border-emerald-600 hover:shadow-sm transition-all text-left flex flex-col justify-between group cursor-pointer shadow-2xs"
+                type="button"
+                onClick={() => setIsCategoriesOpen((prev) => !prev)}
+                aria-expanded={isCategoriesOpen}
+                className="w-full min-h-[52px] px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2.5 text-left hover:bg-slate-50 active:bg-slate-100 transition-colors cursor-pointer min-w-0"
               >
-                <div className={`w-7 h-7 rounded-lg border ${iconTheme} flex items-center justify-center transition-transform group-hover:scale-105 mb-1.5`}>
-                  <IconComponent className="w-3.5 h-3.5" />
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
+                    <LayoutGrid className="w-4 h-4 text-white shrink-0" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-sm sm:text-base font-extrabold text-slate-900 leading-tight truncate">
+                      Category
+                    </h2>
+                    <div className="flex items-center gap-1.5 text-[10.5px] sm:text-xs text-slate-600 font-semibold min-w-0 truncate">
+                      <span>{validCategories.length} categories</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="truncate">
+                        {isCategoriesOpen ? 'Tap any category to browse' : 'Tap to view all categories'}
+                      </span>
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <h3 className="font-bold text-[9.5px] sm:text-[10.5px] text-slate-900 group-hover:text-emerald-700 transition-colors line-clamp-1">
-                    {cat.name || 'Category'}
-                  </h3>
-                  <span className="text-[8.5px] font-bold text-slate-600 block mt-0.5">
-                    {cat.subcategories?.length || 0} items
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className="text-[11px] font-bold text-emerald-800 whitespace-nowrap">
+                    {isCategoriesOpen ? 'Close' : 'All Categories'}
                   </span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-emerald-800 shrink-0 transition-transform duration-200 ${
+                      isCategoriesOpen ? 'rotate-180' : ''
+                    }`}
+                  />
                 </div>
               </button>
-            );
-          })}
-        </div>
+
+              {/* All Categories Inside This Container */}
+              {isCategoriesOpen && (
+                <div className="border-t border-slate-200 bg-slate-50/70 p-2.5 sm:p-3.5 space-y-2.5 w-full min-w-0">
+                  <div className="grid grid-cols-2 xs:grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2 w-full min-w-0">
+                    {validCategories.map((cat, idx) => {
+                      const IconComponent = (cat.icon && CATEGORY_ICON_MAP[cat.icon]) || Tag;
+                      const catThemes = [
+                        'bg-emerald-100 text-emerald-700 border-emerald-200',
+                        'bg-orange-100 text-orange-700 border-orange-200',
+                        'bg-blue-100 text-blue-700 border-blue-200',
+                        'bg-amber-100 text-amber-700 border-amber-200',
+                        'bg-indigo-100 text-indigo-700 border-indigo-200',
+                        'bg-rose-100 text-rose-700 border-rose-200',
+                        'bg-teal-100 text-teal-700 border-teal-200',
+                        'bg-purple-100 text-purple-700 border-purple-200'
+                      ];
+                      const iconTheme = catThemes[idx % catThemes.length];
+                      return (
+                        <button
+                          key={cat.id}
+                          type="button"
+                          onClick={() => handleCategoryClick(cat.id)}
+                          className="w-full min-w-0 min-h-[44px] overflow-hidden p-2 sm:p-2.5 rounded-xl bg-white border border-slate-200 hover:border-emerald-600 hover:bg-emerald-50/30 transition-all text-left flex items-center gap-2 group cursor-pointer"
+                        >
+                          <div className={`w-8 h-8 rounded-lg border ${iconTheme} flex items-center justify-center transition-transform group-hover:scale-105 shrink-0`}>
+                            <IconComponent className="w-4 h-4 shrink-0" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <h3 className="font-bold text-[11px] sm:text-xs text-slate-900 group-hover:text-emerald-700 transition-colors line-clamp-2 break-words leading-snug">
+                              {cat.name}
+                            </h3>
+                            <span className="text-[9.5px] font-semibold text-slate-600 block mt-0.5 truncate">
+                              {cat.subcategories?.length || 0} items
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-200 flex items-center justify-between gap-2 min-w-0">
+                    <span className="text-[10.5px] text-slate-600 font-semibold truncate">
+                      Browse all {validCategories.length} marketplace sectors
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setCurrentView('search')}
+                      className="text-[11px] font-bold text-emerald-800 hover:text-emerald-950 flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <span>View All Listings</span>
+                      <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </section>
 
       {/* 6. Recently Posted Advertisements across Uganda */}
-      <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-8 w-full min-w-0">
-        <div className="flex items-center justify-between mb-2">
-          <div>
-            <h2 className="text-xs sm:text-sm font-bold text-slate-900">Recent Ads Across Uganda</h2>
-            <p className="text-[9.5px] text-slate-700 font-semibold">Fresh listings published today across all districts</p>
-          </div>
-
-          <button
-            onClick={() => setCurrentView('search')}
-            className="text-[10px] font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-0.5 cursor-pointer"
-          >
-            <span>See More</span>
-            <ArrowRight className="w-3 h-3" />
-          </button>
-        </div>
-
-        {isLoading && recentListings.length === 0 ? (
-          <div className="listing-grid">
-            {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
-              <div key={i} className="bg-white rounded-lg border border-slate-200 p-2 space-y-2 animate-pulse">
-                <div className="w-full h-24 bg-slate-200 rounded"></div>
-                <div className="h-3 bg-slate-200 rounded w-3/4"></div>
-                <div className="h-2.5 bg-slate-100 rounded w-1/2"></div>
-                <div className="h-3.5 bg-slate-200 rounded w-1/3"></div>
-              </div>
-            ))}
-          </div>
-        ) : recentListings.length > 0 ? (
-          <div className="listing-grid">
-            {recentListings.map((ad) => (
-              <ListingCard key={ad.id} listing={ad} />
-            ))}
-          </div>
-        ) : (
-          <div className="p-6 text-center bg-white rounded-xl border border-slate-200 text-[11px] text-slate-500 space-y-2">
-            <div className="w-10 h-10 bg-emerald-50 text-emerald-600 rounded-full flex items-center justify-center mx-auto">
-              <PlusCircle className="w-5 h-5" />
+      {(isLoading || recentListings.length > 0) && (
+        <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-8 w-full min-w-0">
+          <div className="flex items-center justify-between gap-2 mb-2 min-w-0">
+            <div className="min-w-0 flex-1">
+              <h2 className="text-xs sm:text-sm font-bold text-slate-900 truncate">Recent Ads Across Uganda</h2>
+              <p className="text-[9.5px] text-slate-700 font-semibold truncate">Fresh listings published today across all districts</p>
             </div>
-            <p className="font-bold text-slate-800 text-xs">No advertisements published yet</p>
-            <p className="text-slate-500 max-w-md mx-auto text-[10px]">
-              Be the first to post an ad in Uganda! Buyers across Kampala, Wakiso, Jinja, Mbarara, Gulu and all 146 districts are ready to connect directly.
-            </p>
+
             <button
-              onClick={() => setIsPostingAd(true)}
-              className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 text-white rounded-lg font-bold text-[10px] shadow-xs hover:bg-emerald-700 transition-all cursor-pointer"
+              onClick={() => setCurrentView('search')}
+              className="text-[10px] font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-0.5 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <PlusCircle className="w-3.5 h-3.5" />
-              <span>Post an Advertisement (UGX 5,000)</span>
+              <span>See More</span>
+              <ArrowRight className="w-3 h-3 shrink-0" />
             </button>
           </div>
-        )}
-      </section>
+
+          {isLoading && recentListings.length === 0 ? (
+            <div className="listing-grid">
+              {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+                <div key={i} className="bg-white rounded-lg border border-slate-200 p-2 space-y-2 animate-pulse">
+                  <div className="w-full h-24 bg-slate-200 rounded"></div>
+                  <div className="h-3 bg-slate-200 rounded w-3/4"></div>
+                  <div className="h-2.5 bg-slate-100 rounded w-1/2"></div>
+                  <div className="h-3.5 bg-slate-200 rounded w-1/3"></div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="listing-grid">
+              {recentListings.map((ad) => (
+                <ListingCard key={ad.id} listing={ad} />
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* 7. Popular Listings by District Selector */}
       <section id="district-listings-section" className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-8 w-full min-w-0">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2">
-          <div>
-            <h2 className="text-xs sm:text-sm font-bold text-slate-900">Explore by Specific District</h2>
-            <p className="text-[9.5px] text-slate-700 font-semibold">Filter active listings by any of the 135+ Ugandan districts</p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2 min-w-0">
+          <div className="min-w-0">
+            <h2 className="text-xs sm:text-sm font-bold text-slate-900 truncate">Explore by Specific District</h2>
+            <p className="text-[9.5px] text-slate-700 font-semibold truncate">Filter active listings by any of the 135+ Ugandan districts</p>
           </div>
 
           {/* District Filter Controls */}
-          <div className="flex flex-wrap items-center gap-1.5">
-            <div className="flex items-center gap-1 overflow-x-auto pb-0.5 max-w-full">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-1.5 w-full sm:w-auto min-w-0">
+            <div className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0 w-full sm:w-auto max-w-full min-w-0">
               {['Kampala', 'Wakiso', 'Jinja', 'Mbarara', 'Gulu', 'Lira'].map((d) => (
                 <button
                   key={d}
                   onClick={() => handleDistrictChange(d)}
-                  className={`px-2 py-0.5 text-[9.5px] font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`px-2 py-1 text-[9.5px] font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     (selectedDistrictFilter || '').toLowerCase().includes(d.toLowerCase())
                       ? 'bg-slate-900 text-white shadow-xs'
                       : 'bg-white border border-slate-300 text-slate-900 hover:bg-slate-50'
@@ -523,7 +561,7 @@ export const HomeView: React.FC = () => {
               value={selectedDistrictFilter}
               onChange={(e) => handleDistrictChange(e.target.value)}
               aria-label="Select any Uganda district"
-              className="bg-white border border-slate-300 text-slate-900 text-[10px] font-bold rounded-md px-2 py-1 focus:outline-none focus:border-emerald-600 cursor-pointer shadow-2xs"
+              className="w-full sm:w-auto max-w-full min-w-0 bg-white border border-slate-300 text-slate-900 text-[10.5px] font-bold rounded-md px-2 py-1.5 focus:outline-none focus:border-emerald-600 cursor-pointer shadow-2xs"
             >
               <option value="" disabled>More Districts...</option>
               {UGANDA_REGIONS.map((group) => (
@@ -620,64 +658,6 @@ export const HomeView: React.FC = () => {
             No listings currently active in {selectedDistrictFilter}. Be the first to advertise there!
           </div>
         )}
-      </section>
-
-      {/* 8. How it works / Platform Transparency Banner */}
-      <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-8 w-full min-w-0">
-        <div
-          className="bg-slate-900 text-white rounded-xl p-3 sm:p-4 shadow-md grid grid-cols-1 md:grid-cols-12 gap-3 items-center"
-          style={{ backgroundColor: '#0f172a', color: '#ffffff' }}
-        >
-          <div className="md:col-span-7 space-y-1.5">
-            <span className="text-[8.5px] font-bold text-emerald-400 uppercase tracking-wider">
-              Direct Marketplace Advantage
-            </span>
-            <h2 className="text-xs sm:text-sm font-extrabold text-white leading-tight">
-              Sellers Advertise. Buyers Discover. Transact Directly.
-            </h2>
-            <p className="text-[10px] text-slate-200 leading-relaxed font-medium">
-              FindIt Market gives you the reach of a national advertising platform with none of the middleman friction. Buyers call and message sellers directly on WhatsApp to inspect items in person.
-            </p>
-            <div className="pt-0.5 flex flex-wrap gap-1.5">
-              <button
-                onClick={() => setIsPostingAd(true)}
-                className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-[10px] font-bold transition-all shadow-xs flex items-center gap-1 cursor-pointer"
-              >
-                <PlusCircle className="w-3 h-3" />
-                <span>Post an Ad</span>
-              </button>
-              <button
-                onClick={() => setIsHowItWorksOpen(true)}
-                className="px-3 py-1 bg-slate-800 hover:bg-slate-700 text-white rounded-md text-[10px] font-semibold transition-all border border-slate-700 cursor-pointer"
-              >
-                How It Works
-              </button>
-            </div>
-          </div>
-
-          <div className="md:col-span-5 grid grid-cols-2 gap-1.5">
-            <div className="p-2 rounded-lg bg-white/5 border border-white/10 space-y-0.5">
-              <span className="text-xs font-black text-emerald-400 tabular-nums">0%</span>
-              <p className="text-[9.5px] font-bold text-white leading-tight">Commission</p>
-              <p className="text-[8px] text-slate-200 font-semibold leading-tight">Keep 100% of price</p>
-            </div>
-            <div className="p-2 rounded-lg bg-white/5 border border-white/10 space-y-0.5">
-              <span className="text-xs font-black text-amber-400 tabular-nums">1-Tap</span>
-              <p className="text-[9.5px] font-bold text-white leading-tight">WhatsApp</p>
-              <p className="text-[8px] text-slate-200 font-semibold leading-tight">Instant direct chats</p>
-            </div>
-            <div className="p-2 rounded-lg bg-white/5 border border-white/10 space-y-0.5">
-              <span className="text-xs font-black text-blue-400 tabular-nums">MoMo</span>
-              <p className="text-[9.5px] font-bold text-white leading-tight">Listing Fee</p>
-              <p className="text-[8px] text-slate-200 font-semibold leading-tight">MTN &amp; Airtel pay</p>
-            </div>
-            <div className="p-2 rounded-lg bg-white/5 border border-white/10 space-y-0.5">
-              <span className="text-xs font-black text-rose-400 tabular-nums">Verified</span>
-              <p className="text-[9.5px] font-bold text-white leading-tight">Spam Free</p>
-              <p className="text-[8px] text-slate-200 font-semibold leading-tight">Zero bulk spam bots</p>
-            </div>
-          </div>
-        </div>
       </section>
     </div>
   );

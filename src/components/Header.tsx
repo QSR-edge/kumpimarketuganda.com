@@ -80,10 +80,10 @@ export const Header: React.FC = () => {
       >
         <div className="h-14 sm:h-16 flex items-center justify-between gap-x-2 sm:gap-x-4">
           {/* Zone 1: Brand Wordmark & Official Logo */}
-          <div className="flex items-center gap-2 shrink-0 min-w-0">
+          <div className="flex items-center gap-2 flex-1 sm:flex-initial shrink min-w-0">
             <button
               onClick={() => handleNav('home')}
-              className="flex items-center gap-2 text-left focus:outline-none group cursor-pointer min-w-0"
+              className="flex items-center gap-2 text-left focus:outline-none group cursor-pointer min-w-0 max-w-full"
             >
               <img
                 src="/assets/aistudio/Kumpi_Market_Uganda_Classifieds_Poster_d5f297fe.png"
@@ -92,7 +92,7 @@ export const Header: React.FC = () => {
                 style={{ imageRendering: '-webkit-optimize-contrast' }}
               />
               <div className="flex flex-col min-w-0 justify-center">
-                <span className="text-xs xs:text-sm sm:text-base font-black tracking-tight text-white group-hover:text-orange-100 transition-colors whitespace-nowrap drop-shadow-2xs">
+                <span className="text-xs xs:text-sm sm:text-base font-black tracking-tight text-white group-hover:text-orange-100 transition-colors truncate drop-shadow-2xs">
                   Kumpi Market<span className="hidden xs:inline text-orange-200"> Uganda</span>
                 </span>
                 <span className="text-[9px] sm:text-[10px] text-orange-100 font-semibold tracking-normal -mt-0.5 truncate hidden sm:inline">

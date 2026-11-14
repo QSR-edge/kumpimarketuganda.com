@@ -3,8 +3,8 @@
     "siteName": "Kumpi Market Uganda",
     "tagline": "Buy & Sell. Connect. Grow. Anyone can post • Buyers connect directly with sellers",
     "defaultCurrency": "UGX",
-    "standardListingFeeUgx": 5000,
-    "renewalFeeUgx": 2000,
+    "standardListingFeeUgx": 0,
+    "renewalFeeUgx": 1000,
     "standardDurationDays": 30,
     "autoApprovePaidListings": true,
     "mtnMomoEnabled": true,
@@ -17,7 +17,7 @@
         "id": "standard",
         "name": "Standard Ad",
         "tagline": "Standard public search visibility and direct customer contact",
-        "feeUgx": 5000,
+        "feeUgx": 0,
         "durationDays": 30,
         "features": [
           "30 days active listing",
@@ -30,7 +30,7 @@
         "id": "renew",
         "name": "Ad Re-subscription",
         "tagline": "Make your expired ad visible again for another 30 days",
-        "feeUgx": 2000,
+        "feeUgx": 1000,
         "durationDays": 30,
         "features": [
           "30 days renewed public visibility",
@@ -42,7 +42,7 @@
         "id": "featured",
         "name": "Featured Ad",
         "tagline": "High-visibility placement on homepage and top of category search",
-        "feeUgx": 15000,
+        "feeUgx": 3000,
         "durationDays": 30,
         "badge": "Featured",
         "features": [
@@ -56,7 +56,7 @@
         "id": "boosted",
         "name": "Boosted Ad",
         "tagline": "Accelerate lead discovery in location and related search matching",
-        "feeUgx": 10000,
+        "feeUgx": 4000,
         "durationDays": 14,
         "badge": "Boosted",
         "features": [
@@ -69,7 +69,7 @@
         "id": "urgent",
         "name": "Urgent Ad",
         "tagline": "Need a fast deal? Highlight your urgency to serious buyers",
-        "feeUgx": 8000,
+        "feeUgx": 5000,
         "durationDays": 14,
         "badge": "Urgent",
         "features": [
@@ -82,8 +82,8 @@
         "id": "business",
         "name": "Business Pro Pack",
         "tagline": "Ideal for established businesses and multi-item suppliers",
-        "feeUgx": 35000,
-        "durationDays": 45,
+        "feeUgx": null,
+        "durationDays": 183,
         "badge": "Business Pro",
         "features": [
           "45 days prolonged duration",
@@ -91,8 +91,10 @@
           "Dedicated seller showcase on ad page",
           "Priority buyer inquiry alerts"
         ]
-      }
-    }
+      },
+      "airtel": {}
+    },
+    "updatedAt": "2026-11-11T22:54:52.608Z"
   },
   "users": [
     {
@@ -167,7 +169,7 @@
       "slug": "electronics-computers",
       "icon": "Laptop",
       "description": "Laptops, desktops, audio gear, TVs, and computer parts",
-      "listingFeeUgx": 5000,
+      "listingFeeUgx": 2000,
       "subcategories": [
         "Laptops",
         "Desktop PCs",
@@ -233,7 +235,7 @@
       "slug": "phones-accessories",
       "icon": "Smartphone",
       "description": "Smartphones, feature phones, tablets, smartwatches, and accessories",
-      "listingFeeUgx": 5000,
+      "listingFeeUgx": 2000,
       "subcategories": [
         "Smartphones",
         "Feature Phones",
@@ -289,7 +291,7 @@
       "slug": "vehicles-motorcycles",
       "icon": "Car",
       "description": "Cars, boda bodas, trucks, tractors, and genuine spare parts",
-      "listingFeeUgx": 10000,
+      "listingFeeUgx": 2000,
       "subcategories": [
         "Cars & SUVs",
         "Motorcycles & Boda Bodas",
@@ -350,7 +352,7 @@
       "slug": "property-for-sale",
       "icon": "Building2",
       "description": "Residential houses, commercial estates, and apartment blocks",
-      "listingFeeUgx": 15000,
+      "listingFeeUgx": 2000,
       "subcategories": [
         "Residential Houses",
         "Commercial Buildings",
@@ -409,23 +411,23 @@
       ],
       "fields": [
         {
-          "name": "rentPeriod",
-          "label": "Rent Frequency",
           "type": "select",
           "options": [
             "Per Month",
             "Per Day",
             "Per Year"
-          ]
+          ],
+          "label": "Rent Frequency",
+          "name": "rentPeriod"
         },
         {
           "name": "bedrooms",
-          "label": "Bedrooms",
-          "type": "number"
+          "type": "number",
+          "label": "Bedrooms"
         },
         {
-          "name": "waterElectricity",
           "label": "Utilities Included",
+          "name": "waterElectricity",
           "type": "select",
           "options": [
             "Yaka & National Water Pre-installed",
@@ -441,7 +443,7 @@
       "slug": "land-and-plots",
       "icon": "MapPin",
       "description": "Residential surveyed plots, commercial acreage, and agricultural farms",
-      "listingFeeUgx": 10000,
+      "listingFeeUgx": 2000,
       "subcategories": [
         "Surveyed 50x100 Plots",
         "100x100 Plots",
@@ -484,7 +486,7 @@
       "slug": "furniture-home-appliances",
       "icon": "Armchair",
       "description": "Sofas, orthopaedic beds, refrigerators, cookers, and solar systems",
-      "listingFeeUgx": 5000,
+      "listingFeeUgx": 2000,
       "subcategories": [
         "Living Room Sets",
         "Beds & Mattresses",
@@ -518,7 +520,7 @@
       "slug": "agriculture-farm-produce",
       "icon": "Wheat",
       "description": "Fresh grains, organic coffee beans, matooke, honey, and farm inputs",
-      "listingFeeUgx": 4000,
+      "listingFeeUgx": 2000,
       "subcategories": [
         "Coffee & Cocoa",
         "Maize & Cereals",
@@ -559,7 +561,7 @@
       "slug": "livestock-poultry",
       "icon": "Egg",
       "description": "Dairy cows, beef bulls, goats, pigs, Kuroiler chicks, and eggs",
-      "listingFeeUgx": 5000,
+      "listingFeeUgx": 2000,
       "subcategories": [
         "Dairy Cattle (Friesian / Jersey)",
         "Goats (Boer / Local)",
@@ -614,12 +616,12 @@
         {
           "name": "deliveryAvailable",
           "label": "Site Delivery Available?",
-          "type": "select",
           "options": [
             "Yes, Free Delivery within District",
             "Yes, Transport at Buyer Cost",
             "Self-Pickup Only"
-          ]
+          ],
+          "type": "select"
         }
       ]
     },
@@ -639,19 +641,19 @@
       ],
       "fields": [
         {
-          "name": "experienceYears",
+          "type": "number",
           "label": "Years of Experience",
-          "type": "number"
+          "name": "experienceYears"
         },
         {
-          "name": "pricingModel",
-          "label": "Pricing Model",
-          "type": "select",
           "options": [
             "Per Project",
             "Hourly Rate",
             "Consultation Basis"
-          ]
+          ],
+          "name": "pricingModel",
+          "type": "select",
+          "label": "Pricing Model"
         }
       ]
     },
@@ -671,21 +673,61 @@
       ],
       "fields": [
         {
-          "name": "serviceArea",
           "label": "Service Coverage Area",
-          "type": "text",
-          "required": true
+          "name": "serviceArea",
+          "required": true,
+          "type": "text"
         },
         {
-          "name": "calloutAvailable",
-          "label": "Mobile / Home Callout",
           "type": "select",
           "options": [
             "Yes, We Travel to Client",
             "Workshop Visit Only"
-          ]
+          ],
+          "label": "Mobile / Home Callout",
+          "name": "calloutAvailable"
         }
       ]
+    },
+    {
+      "id": "cat_1793809505608",
+      "description": "Classified goods and services",
+      "subcategories": [
+        "General",
+        "Commercial",
+        "Accessories"
+      ],
+      "listingFeeUgx": 2000,
+      "fields": [],
+      "icon": "Tag",
+      "name": "BECKARY",
+      "slug": "beckary"
+    },
+    {
+      "id": "cat_1794218869887",
+      "fields": [],
+      "description": "All  The Electrical Appliance",
+      "subcategories": [
+        "General",
+        "Commercial",
+        "Accessories"
+      ],
+      "listingFeeUgx": 2000,
+      "name": "Electronics",
+      "slug": "electronics",
+      "icon": "Tag"
+    },
+    {
+      "id": "cat_construction",
+      "listingFeeUgx": 2000
+    },
+    {
+      "id": "cat_fashion",
+      "listingFeeUgx": 2000
+    },
+    {
+      "id": "cat_jobs",
+      "listingFeeUgx": 2000
     }
   ],
   "listings": [],
@@ -905,10 +947,60 @@
       "receiptNumber": "RCP-2026-08088"
     }
   ],
-  "wantedRequests": [],
+  "wantedRequests": [
+    {
+      "id": "wnt_1793892933382_ws8of",
+      "budgetUgx": 10000,
+      "categoryId": "cat_phones",
+      "status": "active",
+      "title": "samsung",
+      "categoryName": "Phones and accessories",
+      "district": "Kampala",
+      "description": "",
+      "createdAt": "2026-11-05T15:35:33.382Z",
+      "buyerPhone": "0795433567",
+      "buyerName": "Quest Savior",
+      "buyerWhatsapp": "0795433567",
+      "buyerId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
+      "responsesCount": 0
+    }
+  ],
   "conversations": [],
   "reports": [],
   "auditLogs": [
+    {
+      "actorId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
+      "actorName": "Savior Quest",
+      "actorRole": "admin",
+      "action": "DELETE_LISTING",
+      "targetType": "listing",
+      "targetId": "ad_verify_bw_1794658554",
+      "details": "Deleted listing Test Bandwidth Sync",
+      "id": "log_1794658555112_b1x4",
+      "timestamp": "2026-11-14T12:15:55.112Z"
+    },
+    {
+      "actorId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
+      "actorName": "Savior Quest",
+      "actorRole": "admin",
+      "action": "DELETE_LISTING",
+      "targetType": "listing",
+      "targetId": "ad_verify_bw_1794658535",
+      "details": "Deleted listing Test Bandwidth Sync",
+      "id": "log_1794658535963_uglp",
+      "timestamp": "2026-11-14T12:15:35.963Z"
+    },
+    {
+      "actorId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
+      "actorName": "Savior Quest",
+      "actorRole": "admin",
+      "action": "DELETE_LISTING",
+      "targetType": "listing",
+      "targetId": "ad_sync_test_001",
+      "details": "Deleted listing Sync Verification Test Item",
+      "id": "log_1794657951034_q3sz",
+      "timestamp": "2026-11-14T12:05:51.034Z"
+    },
     {
       "actorId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
       "actorName": "Savior Quest",

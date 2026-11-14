@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Advertisement, PaymentTransaction, Conversation } from '../types';
 import { api } from '../lib/api';
-import { saveListingToFirestore } from '../lib/firebase';
 import {
   Eye,
   Phone,
@@ -398,7 +397,6 @@ export const MyDashboard: React.FC = () => {
       );
 
       if (res.success && res.listing) {
-        saveListingToFirestore(res.listing).catch(() => {});
         addToast('Ad re-subscribed successfully via Jjuma Pay! Visible again for 30 days.', 'success');
         setRenewingAd(null);
         loadDashboardData();
@@ -428,9 +426,6 @@ export const MyDashboard: React.FC = () => {
 
     setIsProcessingRenew(true);
     try {
-      const now = new Date();
-      const newExpiresAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
-
       const res = await api.renewListing(
         {
           listingId: renewingAd.id,
@@ -447,13 +442,6 @@ export const MyDashboard: React.FC = () => {
       );
 
       if (verifyRes.success) {
-        const updatedAd: Advertisement = {
-          ...renewingAd,
-          status: 'active',
-          expiresAt: newExpiresAt,
-          feePaidUgx: (renewingAd.feePaidUgx || 0) + 2000
-        };
-        saveListingToFirestore(updatedAd).catch(() => {});
         addToast('Ad re-subscribed successfully! Visible again for 30 days.', 'success');
         setRenewingAd(null);
         loadDashboardData();
