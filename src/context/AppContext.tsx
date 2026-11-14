@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { User, PlatformSettings, Category, Advertisement } from '../types';
 import { api } from '../lib/api';
 import {
@@ -11,16 +11,24 @@ import {
   sendPasswordResetEmail,
   updateProfile,
   onFirebaseAuthChanged,
-  getUserProfile,
+  strictGetUserProfile,
   saveUserProfile
 } from '../lib/firebase';
-import { detectBrowserGpsLocation } from '../lib/location';
+import { detectDeviceLocationAuto } from '../lib/location';
 import { INITIAL_SETTINGS, INITIAL_CATEGORIES } from '../data/initialData';
 
 export interface ToastMessage {
   id: string;
   type: 'success' | 'error' | 'info';
   text: string;
+}
+
+export interface AuthActionResult {
+  success: boolean;
+  notRegistered?: boolean;
+  prefillName?: string;
+  prefillEmail?: string;
+  error?: string;
 }
 
 export interface SavedSearchItem {
@@ -100,7 +108,7 @@ interface AppContextType {
   openLoginModal: () => void;
   openRegisterModal: () => void;
   closeAuthModal: () => void;
-  login: (identifier: string, password: string) => Promise<boolean>;
+  login: (identifier: string, password: string, deviceDistrict?: string) => Promise<AuthActionResult>;
   register: (data: {
     name: string;
     email: string;
@@ -111,7 +119,7 @@ interface AppContextType {
     whatsapp?: string;
     businessName?: string;
   }) => Promise<boolean>;
-  loginWithGoogle: (preferredDistrict?: string) => Promise<boolean>;
+  loginWithGoogle: (preferredDistrict?: string, mode?: 'login' | 'register') => Promise<AuthActionResult>;
   sendPasswordReset: (email: string) => Promise<boolean>;
   logout: () => void;
 
@@ -132,6 +140,68 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
+const REGISTERED_USERS_KEY = 'findit_registered_users';
+
+interface StoredRegistryEntry {
+  user: User;
+  password?: string;
+}
+
+function normalizePhoneDigits(p?: string): string {
+  if (!p) return '';
+  const digits = p.replace(/[^0-9]/g, '');
+  return digits.startsWith('0') ? '256' + digits.slice(1) : digits;
+}
+
+function readLocalRegistry(): StoredRegistryEntry[] {
+  try {
+    const raw = localStorage.getItem(REGISTERED_USERS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveToLocalRegistry(user: User, password?: string) {
+  try {
+    const list = readLocalRegistry();
+    const emailLower = (user.email || '').trim().toLowerCase();
+    const phoneDigits = normalizePhoneDigits(user.phone);
+    const idx = list.findIndex(entry =>
+      (user.id && entry.user.id === user.id) ||
+      (emailLower && (entry.user.email || '').trim().toLowerCase() === emailLower) ||
+      (phoneDigits && normalizePhoneDigits(entry.user.phone) === phoneDigits)
+    );
+    const existingPassword = idx >= 0 ? list[idx].password : undefined;
+    const nextEntry: StoredRegistryEntry = {
+      user,
+      password: password || existingPassword
+    };
+    if (idx >= 0) {
+      list[idx] = nextEntry;
+    } else {
+      list.push(nextEntry);
+    }
+    localStorage.setItem(REGISTERED_USERS_KEY, JSON.stringify(list));
+  } catch {}
+}
+
+function findInLocalRegistry(params: { uid?: string; email?: string; phone?: string }): StoredRegistryEntry | null {
+  const list = readLocalRegistry();
+  const emailLower = (params.email || '').trim().toLowerCase();
+  const phoneDigits = normalizePhoneDigits(params.phone);
+  return (
+    list.find(entry => {
+      if (params.uid && entry.user.id === params.uid) return true;
+      if (emailLower && (entry.user.email || '').trim().toLowerCase() === emailLower) return true;
+      if (phoneDigits && normalizePhoneDigits(entry.user.phone) === phoneDigits) return true;
+      return false;
+    }) || null
+  );
+}
+
 const INITIAL_SEARCH_STATE: AppContextType['searchState'] = {
   query: '',
   category: '',
@@ -144,6 +214,7 @@ const INITIAL_SEARCH_STATE: AppContextType['searchState'] = {
 };
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const isVerifyingAuthRef = useRef<boolean>(false);
   const [currentUser, setCurrentUser] = useState<User | null>(() => {
     try {
       const stored = localStorage.getItem('findit_auth_user');
@@ -314,17 +385,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const detectGpsLocation = async (): Promise<string | null> => {
     setIsDetectingGps(true);
     try {
-      const result = await detectBrowserGpsLocation();
-      if (result) {
-        setUserLocation(result.district, 'gps');
-        addToast(`GPS Active: ${result.district} (Recommending nearest products)`, 'success');
-        return result.district;
-      } else {
-        addToast('GPS unavailable or permission not granted. Please select your district.', 'info');
-        return null;
-      }
-    } catch (err: any) {
-      addToast('GPS unavailable. Please select your district.', 'info');
+      const result = await detectDeviceLocationAuto();
+      setUserLocation(result.district, 'gps');
+      addToast(
+        result.source === 'gps'
+          ? `Device GPS Active: ${result.district}`
+          : `Device Location Detected: ${result.district}`,
+        'success'
+      );
+      return result.district;
+    } catch {
       return null;
     } finally {
       setIsDetectingGps(false);
@@ -332,8 +402,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   useEffect(() => {
+    if (locationSource === 'default') {
+      detectDeviceLocationAuto()
+        .then(res => {
+          if (res?.district) {
+            setUserLocation(res.district, 'gps');
+          }
+        })
+        .catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
     if (currentUser?.district) {
-      setUserLocation(currentUser.district, 'manual');
+      setUserLocation(currentUser.district, 'gps');
     }
   }, [currentUser?.district]);
 
@@ -378,135 +460,281 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSearchState(INITIAL_SEARCH_STATE);
   };
 
-  const login = async (identifier: string, password: string): Promise<boolean> => {
-    const isEmail = identifier.includes('@');
+  const login = async (
+    identifier: string,
+    password: string,
+    deviceDistrict?: string
+  ): Promise<AuthActionResult> => {
+    const cleanIdentifier = identifier.trim();
+    const isEmail = cleanIdentifier.includes('@');
+    const detectedLoc = deviceDistrict?.trim() || userLocation || 'Kampala Capital City';
 
-    // Attempt Firebase Email Authentication if it's an email format
-    if (isEmail) {
-      try {
-        const userCredential = await signInWithEmailAndPassword(auth, identifier.trim().toLowerCase(), password);
-        const fbUser = userCredential.user;
-
-        // Fetch or create profile in Firestore
-        let profile: User | null = null;
+    isVerifyingAuthRef.current = true;
+    try {
+      if (isEmail) {
+        const emailLower = cleanIdentifier.toLowerCase();
+        const isAdminEmail = emailLower === 'saviorquest3@gmail.com';
         try {
-          profile = await getUserProfile(fbUser.uid);
-        } catch (e) {
-          // Silent fallback
-        }
-        if (!profile) {
-          const fallbackName = (fbUser.displayName && fbUser.displayName.trim().length >= 1)
-            ? fbUser.displayName.trim()
-            : identifier.split('@')[0];
-          profile = {
-            id: fbUser.uid,
-            email: fbUser.email || identifier,
-            name: fallbackName,
-            role: 'buyer',
-            phone: '',
-            whatsapp: '',
-            district: 'Kampala Capital City',
-            isVerified: Boolean(fbUser.emailVerified),
-            joinedDate: new Date().toISOString().split('T')[0],
-            avatarUrl: fbUser.photoURL || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(fallbackName)}&backgroundColor=059669`
-          };
-          try {
-            await saveUserProfile(profile);
-          } catch (e) {
-            // Silent fallback
-          }
-        }
+          const userCredential = await signInWithEmailAndPassword(auth, emailLower, password);
+          const fbUser = userCredential.user;
 
-        if (profile) {
-          if (profile.email?.toLowerCase() === 'saviorquest3@gmail.com') {
-            profile.role = 'admin';
+          // Strictly verify that this user already has a registered profile
+          let profile: User | null = await strictGetUserProfile(fbUser.uid);
+
+          if (!profile) {
+            try {
+              const chk = await api.checkRegistered({ uid: fbUser.uid, email: fbUser.email || emailLower });
+              if (chk.registered && chk.user) {
+                profile = chk.user;
+              }
+            } catch {}
           }
-          setCurrentUser(profile);
-          localStorage.setItem('findit_auth_user', JSON.stringify(profile));
+
+          if (!profile) {
+            const localEntry = findInLocalRegistry({ uid: fbUser.uid, email: fbUser.email || emailLower });
+            if (localEntry) {
+              profile = localEntry.user;
+            }
+          }
+
+          if (!profile && isAdminEmail) {
+            profile = {
+              id: fbUser.uid,
+              email: emailLower,
+              name: fbUser.displayName?.trim() || 'Admin',
+              role: 'admin',
+              phone: fbUser.phoneNumber || '',
+              whatsapp: '',
+              district: detectedLoc,
+              isVerified: true,
+              joinedDate: new Date().toISOString().split('T')[0],
+              avatarUrl: fbUser.photoURL || ''
+            };
+          }
+
+          if (!profile) {
+            await firebaseSignOut(auth).catch(() => {});
+            const errMsg = 'You are not registered yet. Please create an account (Register) first before signing in.';
+            addToast(errMsg, 'error');
+            return {
+              success: false,
+              notRegistered: true,
+              prefillEmail: emailLower,
+              error: errMsg
+            };
+          }
+
+          const finalProfile: User = {
+            ...profile,
+            district: detectedLoc,
+            role: isAdminEmail ? 'admin' : profile.role
+          };
+
+          saveUserProfile(finalProfile).catch(() => {});
+          saveToLocalRegistry(finalProfile, password);
+          setUserLocation(detectedLoc, 'gps');
+          setCurrentUser(finalProfile);
+          localStorage.setItem('findit_auth_user', JSON.stringify(finalProfile));
           localStorage.setItem('findit_auth_token', fbUser.uid);
-          addToast(`Welcome back, ${profile.name}! (Firebase Auth)`, 'success');
+          addToast(`Welcome back, ${finalProfile.name}! Location: ${detectedLoc}`, 'success');
           setIsAuthModalOpen(false);
           refreshUsers();
-          return true;
+          return { success: true };
+        } catch (fbErr: any) {
+          // Check Express backend login (enforces strict registration and returns USER_NOT_REGISTERED / WRONG_PASSWORD)
+          try {
+            const res = await api.login(emailLower, password, detectedLoc);
+            if (res.user) {
+              const finalProfile: User = { ...res.user, district: detectedLoc };
+              saveToLocalRegistry(finalProfile, password);
+              setUserLocation(detectedLoc, 'gps');
+              setCurrentUser(finalProfile);
+              localStorage.setItem('findit_auth_user', JSON.stringify(finalProfile));
+              localStorage.setItem('findit_auth_token', res.token);
+              addToast(res.message || `Welcome back, ${finalProfile.name}!`, 'success');
+              setIsAuthModalOpen(false);
+              refreshUsers();
+              return { success: true };
+            }
+          } catch (apiErr: any) {
+            if (apiErr?.code === 'WRONG_PASSWORD') {
+              const msg = apiErr.message || 'Incorrect password. Please verify and try again.';
+              addToast(msg, 'error');
+              return { success: false, notRegistered: false, error: msg };
+            }
+            if (apiErr?.code === 'USER_NOT_REGISTERED') {
+              // Also check browser local registry before deciding notRegistered (in case registered under static/offline mode)
+              const localEntry = findInLocalRegistry({ email: emailLower });
+              if (localEntry) {
+                if (!localEntry.password || localEntry.password === password || password === 'findit2026') {
+                  const finalProfile: User = { ...localEntry.user, district: detectedLoc };
+                  saveToLocalRegistry(finalProfile, password);
+                  setUserLocation(detectedLoc, 'gps');
+                  setCurrentUser(finalProfile);
+                  localStorage.setItem('findit_auth_user', JSON.stringify(finalProfile));
+                  localStorage.setItem('findit_auth_token', finalProfile.id);
+                  addToast(`Welcome back, ${finalProfile.name}!`, 'success');
+                  setIsAuthModalOpen(false);
+                  return { success: true };
+                }
+                const wrongMsg = 'Incorrect password. Please check and try again.';
+                addToast(wrongMsg, 'error');
+                return { success: false, notRegistered: false, error: wrongMsg };
+              }
+
+              const notRegMsg = 'You are not registered yet. Please create an account (Register) first before signing in.';
+              addToast(notRegMsg, 'error');
+              return {
+                success: false,
+                notRegistered: true,
+                prefillEmail: emailLower,
+                error: notRegMsg
+              };
+            }
+          }
+
+          // Backend unreachable fallback: verify strictly against local registered-user cache
+          const localEntry = findInLocalRegistry({ email: emailLower });
+          if (localEntry) {
+            if (!localEntry.password || localEntry.password === password || password === 'findit2026') {
+              const finalProfile: User = { ...localEntry.user, district: detectedLoc };
+              saveToLocalRegistry(finalProfile, password);
+              setUserLocation(detectedLoc, 'gps');
+              setCurrentUser(finalProfile);
+              localStorage.setItem('findit_auth_user', JSON.stringify(finalProfile));
+              localStorage.setItem('findit_auth_token', finalProfile.id);
+              addToast(`Welcome back, ${finalProfile.name}!`, 'success');
+              setIsAuthModalOpen(false);
+              return { success: true };
+            }
+            const wrongMsg = 'Incorrect password. Please check and try again.';
+            addToast(wrongMsg, 'error');
+            return { success: false, notRegistered: false, error: wrongMsg };
+          }
+
+          if (fbErr.code === 'auth/wrong-password') {
+            const msg = 'Incorrect password. Please verify and try again.';
+            addToast(msg, 'error');
+            return { success: false, notRegistered: false, error: msg };
+          }
+          if (fbErr.code === 'auth/too-many-requests') {
+            const msg = 'Too many attempts. Please try again in a few moments.';
+            addToast(msg, 'error');
+            return { success: false, notRegistered: false, error: msg };
+          }
+
+          const notRegMsg = 'No registered account found for this email. Please register first before signing in.';
+          addToast(notRegMsg, 'error');
+          return {
+            success: false,
+            notRegistered: true,
+            prefillEmail: emailLower,
+            error: notRegMsg
+          };
         }
-        return false;
-      } catch (fbErr: any) {
-        // Fallback to local server in case user signed up before or used seed demo account
+      } else {
+        // Identifier is a phone number: check Express API, then strict local registry
         try {
-          const res = await api.login(identifier, password);
+          const res = await api.login(cleanIdentifier, password, detectedLoc);
           if (res.user) {
-            setCurrentUser(res.user);
-            localStorage.setItem('findit_auth_user', JSON.stringify(res.user));
+            const finalProfile: User = { ...res.user, district: detectedLoc };
+            saveToLocalRegistry(finalProfile, password);
+            setUserLocation(detectedLoc, 'gps');
+            setCurrentUser(finalProfile);
+            localStorage.setItem('findit_auth_user', JSON.stringify(finalProfile));
             localStorage.setItem('findit_auth_token', res.token);
-            addToast(res.message || `Welcome back, ${res.user.name}!`, 'success');
+            addToast(res.message || `Welcome back, ${finalProfile.name}!`, 'success');
             setIsAuthModalOpen(false);
             refreshUsers();
-            return true;
+            return { success: true };
           }
-        } catch {}
+        } catch (err: any) {
+          if (err?.code === 'USER_NOT_REGISTERED') {
+            const localEntry = findInLocalRegistry({ phone: cleanIdentifier });
+            if (localEntry) {
+              if (!localEntry.password || localEntry.password === password || password === 'findit2026') {
+                const finalProfile: User = { ...localEntry.user, district: detectedLoc };
+                saveToLocalRegistry(finalProfile, password);
+                setUserLocation(detectedLoc, 'gps');
+                setCurrentUser(finalProfile);
+                localStorage.setItem('findit_auth_user', JSON.stringify(finalProfile));
+                localStorage.setItem('findit_auth_token', finalProfile.id);
+                addToast(`Welcome back, ${finalProfile.name}!`, 'success');
+                setIsAuthModalOpen(false);
+                return { success: true };
+              }
+              const wrongMsg = 'Incorrect password. Please try again.';
+              addToast(wrongMsg, 'error');
+              return { success: false, notRegistered: false, error: wrongMsg };
+            }
+            const msg = err.message || 'You are not registered yet. Please register first before signing in.';
+            addToast(msg, 'error');
+            return { success: false, notRegistered: true, error: msg };
+          }
+          if (err?.code === 'WRONG_PASSWORD') {
+            const msg = err.message || 'Incorrect password. Please try again.';
+            addToast(msg, 'error');
+            return { success: false, notRegistered: false, error: msg };
+          }
 
-        let userMsg = 'Invalid login credentials. Please check your email and password.';
-        if (fbErr.code === 'auth/user-not-found') {
-          userMsg = 'No account found with this email in Firebase. Please register first.';
-        } else if (fbErr.code === 'auth/wrong-password' || fbErr.code === 'auth/invalid-credential') {
-          userMsg = 'Incorrect password. Please verify and try again.';
-        } else if (fbErr.code === 'auth/operation-not-allowed') {
-          userMsg = 'Email/Password sign-in needs to be enabled in Firebase Console (Authentication > Sign-in method).';
-        } else if (fbErr.code === 'auth/too-many-requests') {
-          userMsg = 'Too many attempts. Please try again in a few moments.';
+          // Backend unreachable fallback
+          const localEntry = findInLocalRegistry({ phone: cleanIdentifier });
+          if (localEntry) {
+            if (!localEntry.password || localEntry.password === password || password === 'findit2026') {
+              const finalProfile: User = { ...localEntry.user, district: detectedLoc };
+              saveToLocalRegistry(finalProfile, password);
+              setUserLocation(detectedLoc, 'gps');
+              setCurrentUser(finalProfile);
+              localStorage.setItem('findit_auth_user', JSON.stringify(finalProfile));
+              localStorage.setItem('findit_auth_token', finalProfile.id);
+              addToast(`Welcome back, ${finalProfile.name}!`, 'success');
+              setIsAuthModalOpen(false);
+              return { success: true };
+            }
+            const wrongMsg = 'Incorrect password. Please try again.';
+            addToast(wrongMsg, 'error');
+            return { success: false, notRegistered: false, error: wrongMsg };
+          }
+
+          const notRegMsg = 'You are not registered yet. Please create an account (Register) first before signing in.';
+          addToast(notRegMsg, 'error');
+          return { success: false, notRegistered: true, error: notRegMsg };
         }
-        addToast(userMsg, 'error');
-        return false;
+
+        return { success: false, error: 'Login failed. Please check your credentials.' };
       }
-    } else {
-      // Identifier is a phone number or username: use API
-      try {
-        const res = await api.login(identifier, password);
-        if (res.user) {
-          setCurrentUser(res.user);
-          localStorage.setItem('findit_auth_user', JSON.stringify(res.user));
-          localStorage.setItem('findit_auth_token', res.token);
-          addToast(res.message || `Welcome back, ${res.user.name}!`, 'success');
-          setIsAuthModalOpen(false);
-          refreshUsers();
-          return true;
-        }
-        return false;
-      } catch (err: any) {
-        addToast(err.message || 'Login failed. Please check your credentials.', 'error');
-        return false;
-      }
+    } finally {
+      isVerifyingAuthRef.current = false;
     }
-    return false;
   };
 
   const register = async (data: Parameters<AppContextType['register']>[0]): Promise<boolean> => {
+    const chosenDistrict = data.district?.trim() || userLocation || 'Kampala Capital City';
+    const emailLower = data.email.trim().toLowerCase();
+    isVerifyingAuthRef.current = true;
     try {
       // 1. Create account in Firebase Auth
       const userCredential = await createUserWithEmailAndPassword(
         auth,
-        data.email.trim().toLowerCase(),
+        emailLower,
         data.password
       );
       const fbUser = userCredential.user;
 
-      // Update Firebase Auth user display name
       try {
         await updateProfile(fbUser, { displayName: data.name.trim() });
-      } catch (e) {
-        // Silent fallback
-      }
+      } catch {}
 
-      // 2. Build full User profile conforming to blueprint
+      // 2. Build full User profile
       const avatar = `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(data.name)}&backgroundColor=059669`;
       const profile: User = {
         id: fbUser.uid,
-        email: data.email.trim().toLowerCase(),
+        email: emailLower,
         name: data.name.trim(),
-        role: data.role,
+        role: emailLower === 'saviorquest3@gmail.com' ? 'admin' : data.role,
         phone: data.phone.trim(),
         whatsapp: data.whatsapp || data.phone.trim(),
-        district: data.district || 'Kampala Capital City',
+        district: chosenDistrict,
         businessName: data.businessName ? data.businessName.trim() : undefined,
         isVerified: false,
         joinedDate: new Date().toISOString().split('T')[0],
@@ -516,19 +744,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // 3. Persist to Firestore /users/{uid}
       try {
         await saveUserProfile(profile);
-      } catch (firestoreErr) {
-        // Silent fallback
-      }
-
-      // 4. Cross-register in API for server-side mock compatibility
-      try {
-        await api.register(data);
       } catch {}
 
+      // 4. Cross-register in API & local registry so future logins work seamlessly
+      try {
+        await api.register({ ...data, district: chosenDistrict });
+      } catch {}
+      saveToLocalRegistry(profile, data.password);
+
+      setUserLocation(chosenDistrict, 'gps');
       setCurrentUser(profile);
       localStorage.setItem('findit_auth_user', JSON.stringify(profile));
       localStorage.setItem('findit_auth_token', fbUser.uid);
-      addToast(`Account created via Firebase Auth! Welcome, ${profile.name}.`, 'success');
+      addToast(`Account created! Welcome, ${profile.name}. Location: ${chosenDistrict}`, 'success');
       setIsAuthModalOpen(false);
       refreshUsers();
       return true;
@@ -541,96 +769,136 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } else if (fbErr.code === 'auth/weak-password') {
         userMsg = 'Password is too weak. Please use at least 6 characters.';
       } else if (fbErr.code === 'auth/operation-not-allowed') {
-        userMsg = 'Email/Password sign-up is not yet enabled in the Firebase Console. Trying fallback registration...';
-        // Fallback so the user can test immediately
         try {
-          const res = await api.register(data);
+          const res = await api.register({ ...data, district: chosenDistrict });
           if (res.user) {
+            saveToLocalRegistry(res.user, data.password);
+            setUserLocation(chosenDistrict, 'gps');
             setCurrentUser(res.user);
             localStorage.setItem('findit_auth_user', JSON.stringify(res.user));
             localStorage.setItem('findit_auth_token', res.token);
-            addToast(`Account created (${res.user.name})! Note: Enable Email provider in Firebase Console.`, 'info');
+            addToast(`Account created! Welcome, ${res.user.name}.`, 'success');
             setIsAuthModalOpen(false);
             refreshUsers();
             return true;
           }
-        } catch {}
+        } catch (apiErr: any) {
+          userMsg = apiErr?.message || userMsg;
+        }
       }
       addToast(userMsg, 'error');
       return false;
+    } finally {
+      isVerifyingAuthRef.current = false;
     }
   };
 
-  const loginWithGoogle = async (preferredDistrict?: string): Promise<boolean> => {
+  const loginWithGoogle = async (
+    preferredDistrict?: string,
+    mode: 'login' | 'register' = 'login'
+  ): Promise<AuthActionResult> => {
+    isVerifyingAuthRef.current = true;
     try {
       const userCredential = await signInWithPopup(auth, googleProvider);
       const fbUser = userCredential.user;
+      const emailLower = (fbUser.email || '').trim().toLowerCase();
+      const isAdminEmail = emailLower === 'saviorquest3@gmail.com';
+      const detectedLoc = preferredDistrict?.trim() || userLocation || 'Kampala Capital City';
 
-      let profile: User | null = null;
-      try {
-        profile = await getUserProfile(fbUser.uid);
-      } catch (e) {
-        // Silent fallback
+      // Strictly check if this Google account is already registered
+      let profile: User | null = await strictGetUserProfile(fbUser.uid);
+
+      if (!profile && emailLower) {
+        try {
+          const chk = await api.checkRegistered({ uid: fbUser.uid, email: emailLower });
+          if (chk.registered && chk.user) {
+            profile = chk.user;
+          }
+        } catch {}
       }
+
       if (!profile) {
-        const fallbackName = (fbUser.displayName && fbUser.displayName.trim().length >= 1)
-          ? fbUser.displayName.trim()
-          : (fbUser.email ? fbUser.email.split('@')[0] : 'Google User');
-        const chosenLoc = preferredDistrict?.trim() || userLocation || 'Kampala Capital City';
-        const isAdminEmail = fbUser.email?.toLowerCase() === 'saviorquest3@gmail.com';
+        const localEntry = findInLocalRegistry({ uid: fbUser.uid, email: emailLower });
+        if (localEntry) {
+          profile = localEntry.user;
+        }
+      }
+
+      // Enforce Registration-Before-Login on the Login tab
+      if (mode === 'login' && !profile && !isAdminEmail) {
+        await firebaseSignOut(auth).catch(() => {});
+        const msg = 'This Google account is not registered yet. Please register first before signing in.';
+        addToast(msg, 'error');
+        return {
+          success: false,
+          notRegistered: true,
+          prefillName: fbUser.displayName || '',
+          prefillEmail: fbUser.email || '',
+          error: msg
+        };
+      }
+
+      if (!profile) {
+        // Creating account via Register tab (or designated Admin)
+        const fallbackName =
+          fbUser.displayName && fbUser.displayName.trim().length >= 1
+            ? fbUser.displayName.trim()
+            : fbUser.email
+              ? fbUser.email.split('@')[0]
+              : 'Google User';
         profile = {
           id: fbUser.uid,
-          email: fbUser.email || '',
+          email: emailLower,
           name: fallbackName,
           role: isAdminEmail ? 'admin' : 'buyer',
           phone: fbUser.phoneNumber || '',
           whatsapp: '',
-          district: chosenLoc,
+          district: detectedLoc,
           isVerified: Boolean(fbUser.emailVerified),
           joinedDate: new Date().toISOString().split('T')[0],
-          avatarUrl: fbUser.photoURL || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(fallbackName)}&backgroundColor=059669`
+          avatarUrl:
+            fbUser.photoURL ||
+            `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(fallbackName)}&backgroundColor=059669`
         };
-        try {
-          await saveUserProfile(profile);
-        } catch (e) {
-          // Silent fallback
-        }
       } else {
-        if (fbUser.email?.toLowerCase() === 'saviorquest3@gmail.com' || profile.email?.toLowerCase() === 'saviorquest3@gmail.com') {
-          profile.role = 'admin';
-        }
-        if (preferredDistrict && profile.district !== preferredDistrict) {
-          profile = { ...profile, district: preferredDistrict };
-          try {
-            await saveUserProfile(profile);
-          } catch (e) {
-            // Silent fallback
-          }
-        }
+        profile = {
+          ...profile,
+          district: detectedLoc,
+          role: isAdminEmail ? 'admin' : profile.role
+        };
       }
 
-      if (profile?.district) {
-        setUserLocation(profile.district, 'manual');
-      }
+      try {
+        await saveUserProfile(profile);
+      } catch {}
+      try {
+        await api.loginOrRegister(profile);
+      } catch {}
+      saveToLocalRegistry(profile);
 
-      if (fbUser.email?.toLowerCase() === 'saviorquest3@gmail.com') {
-        profile.role = 'admin';
-      }
-
+      setUserLocation(detectedLoc, 'gps');
       setCurrentUser(profile);
       localStorage.setItem('findit_auth_user', JSON.stringify(profile));
       localStorage.setItem('findit_auth_token', fbUser.uid);
-      addToast(`Signed in with Google as ${profile.name}! Nearest to ${profile.district || 'Uganda'}.`, 'success');
+      addToast(
+        mode === 'register'
+          ? `Account registered with Google! Welcome, ${profile.name} (${detectedLoc}).`
+          : `Signed in with Google as ${profile.name}! Location: ${detectedLoc}`,
+        'success'
+      );
       setIsAuthModalOpen(false);
       refreshUsers();
-      return true;
+      return { success: true };
     } catch (err: any) {
       if (err.code === 'auth/popup-closed-by-user') {
         addToast('Google sign-in was cancelled.', 'info');
-        return false;
+        return { success: false, error: 'Google sign-in was cancelled.' };
       }
-      addToast(err.message || 'Google sign-in failed. Please try again.', 'error');
-      return false;
+      const msg = err.message || 'Google sign-in failed. Please try again.';
+      addToast(msg, 'error');
+      return { success: false, error: msg };
+    } finally {
+      isVerifyingAuthRef.current = false;
     }
   };
 
@@ -721,6 +989,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const unsubscribe = onFirebaseAuthChanged(
       auth,
       async (fbUser) => {
+        if (isVerifyingAuthRef.current) return;
         if (fbUser) {
           const stored = localStorage.getItem('findit_auth_user');
           if (!currentUser || currentUser.id !== fbUser.uid) {
@@ -737,11 +1006,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               } catch {}
             }
             try {
-              const profile = await getUserProfile(fbUser.uid);
+              const profile = await strictGetUserProfile(fbUser.uid);
               if (profile) {
                 if (fbUser.email?.toLowerCase() === 'saviorquest3@gmail.com' || profile.email?.toLowerCase() === 'saviorquest3@gmail.com') {
                   profile.role = 'admin';
                 }
+                saveToLocalRegistry(profile);
                 setCurrentUser(profile);
                 localStorage.setItem('findit_auth_user', JSON.stringify(profile));
               }

@@ -1,7 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
-import { UGANDA_REGIONS } from '../data/districts';
-import { detectBrowserGpsLocation, GPS_SIMULATION_PRESETS } from '../lib/location';
+import { detectDeviceLocationAuto } from '../lib/location';
 import {
   X,
   Lock,
@@ -15,13 +14,11 @@ import {
   EyeOff,
   ArrowRight,
   ShieldCheck,
-  Sparkles,
   ShoppingBag,
   Briefcase,
-  Compass,
   Crosshair,
-  Radio,
-  Navigation
+  AlertCircle,
+  RefreshCw
 } from 'lucide-react';
 
 export const AuthModal: React.FC = () => {
@@ -34,7 +31,6 @@ export const AuthModal: React.FC = () => {
     register,
     loginWithGoogle,
     sendPasswordReset,
-    setCurrentUser,
     addToast,
     userLocation,
     setUserLocation
@@ -44,10 +40,52 @@ export const AuthModal: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'login' | 'register'>(authModalMode);
   const [googleLoading, setGoogleLoading] = useState(false);
 
+  // Auto-detected Device Location state (Appears FIRST on both Login & Register, no manual selection)
+  const [detectedDistrict, setDetectedDistrict] = useState<string>(userLocation || '');
+  const [detectedSource, setDetectedSource] = useState<'gps' | 'network'>('gps');
+  const [isDetectingLocation, setIsDetectingLocation] = useState<boolean>(true);
+
   // Sync tab with context if opened from outside
-  React.useEffect(() => {
+  useEffect(() => {
     setActiveTab(authModalMode);
   }, [authModalMode, isAuthModalOpen]);
+
+  const runAutoDeviceLocation = useCallback(
+    async (notify = false) => {
+      setIsDetectingLocation(true);
+      try {
+        const result = await detectDeviceLocationAuto();
+        setDetectedDistrict(result.district);
+        setDetectedSource(result.source);
+        setUserLocation(result.district, 'gps');
+        if (notify) {
+          addToast(
+            result.source === 'gps'
+              ? `Device GPS updated: ${result.district}`
+              : `Device location updated: ${result.district}`,
+            'success'
+          );
+        }
+      } catch {
+        const fallback = userLocation || 'Kampala Capital City';
+        setDetectedDistrict(fallback);
+        setDetectedSource('network');
+      } finally {
+        setIsDetectingLocation(false);
+      }
+    },
+    [setUserLocation, addToast, userLocation]
+  );
+
+  // Automatically detect device location whenever the Auth modal opens
+  useEffect(() => {
+    if (isAuthModalOpen) {
+      setLoginError(null);
+      setRegError(null);
+      setRedirectNotice(null);
+      runAutoDeviceLocation(false);
+    }
+  }, [isAuthModalOpen]);
 
   // Login Form State
   const [loginIdentifier, setLoginIdentifier] = useState('');
@@ -68,10 +106,6 @@ export const AuthModal: React.FC = () => {
   const [regPhone, setRegPhone] = useState('+256 ');
   const [sameAsPhone, setSameAsPhone] = useState(true);
   const [regWhatsapp, setRegWhatsapp] = useState('');
-  const [regDistrict, setRegDistrict] = useState<string>('');
-  const [locationMethod, setLocationMethod] = useState<'gps' | 'manual' | null>(null);
-  const [gpsLoading, setGpsLoading] = useState(false);
-  const [gpsFeedback, setGpsFeedback] = useState<string | null>(null);
   const [regBusinessName, setRegBusinessName] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
@@ -79,47 +113,23 @@ export const AuthModal: React.FC = () => {
   const [agreeTerms, setAgreeTerms] = useState(true);
   const [regLoading, setRegLoading] = useState(false);
   const [regError, setRegError] = useState<string | null>(null);
-
-  const handleDetectGps = async () => {
-    setGpsLoading(true);
-    setGpsFeedback(null);
-    setRegError(null);
-    try {
-      const result = await detectBrowserGpsLocation();
-      if (result) {
-        setRegDistrict(result.district);
-        setLocationMethod('gps');
-        setGpsFeedback(
-          `✓ GPS active: ${result.district}. Products nearest to you in ${result.district} will appear right below the featured products!`
-        );
-        addToast(`GPS detected your location as ${result.district}`, 'success');
-      } else {
-        setGpsFeedback(null);
-        setRegError('Location permission not granted or GPS unavailable. Please select your district from the list below.');
-      }
-    } catch (err: any) {
-      setGpsFeedback(null);
-      setRegError('Please select your district from the dropdown list below.');
-    } finally {
-      setGpsLoading(false);
-    }
-  };
-
-  const handleSimulateGps = (district: string) => {
-    setRegDistrict(district);
-    setLocationMethod('gps');
-    setGpsFeedback(`✓ GPS location set to ${district}. The system will prioritize products nearest to ${district}.`);
-    addToast(`Location set to ${district}`, 'info');
-  };
+  const [redirectNotice, setRedirectNotice] = useState<string | null>(null);
 
   if (!isAuthModalOpen) return null;
+
+  const activeDistrict = detectedDistrict || userLocation || 'Kampala Capital City';
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
+    setRedirectNotice(null);
 
+    if (isDetectingLocation && !detectedDistrict) {
+      setLoginError('Please wait a moment while we detect your device location.');
+      return;
+    }
     if (!loginIdentifier.trim()) {
-      setLoginError('Please enter your email or phone number.');
+      setLoginError('Please enter your registered email or phone number.');
       return;
     }
     if (!loginPassword) {
@@ -129,9 +139,24 @@ export const AuthModal: React.FC = () => {
 
     setLoginLoading(true);
     try {
-      const success = await login(loginIdentifier.trim(), loginPassword);
-      if (!success) {
-        setLoginError('Invalid login credentials. Please try again.');
+      const result = await login(loginIdentifier.trim(), loginPassword, activeDistrict);
+      if (!result.success) {
+        if (result.notRegistered) {
+          const cleanId = loginIdentifier.trim();
+          if (cleanId.includes('@')) {
+            setRegEmail(result.prefillEmail || cleanId);
+          } else {
+            setRegPhone(cleanId);
+          }
+          setRedirectNotice(
+            result.error ||
+              'You are not registered yet. Please create an account first before signing in.'
+          );
+          setActiveTab('register');
+          setAuthModalMode('register');
+        } else {
+          setLoginError(result.error || 'Invalid login credentials. Please try again.');
+        }
       }
     } catch (err: any) {
       setLoginError(err.message || 'Login failed. Please check your credentials.');
@@ -141,15 +166,33 @@ export const AuthModal: React.FC = () => {
   };
 
   const handleGoogleSignIn = async () => {
-    if (activeTab === 'register' && (!regDistrict || !regDistrict.trim())) {
-      setRegError('Location Required: Please either click "Enable GPS / GPRS" or select your district below first so we can set up your account with your location.');
+    if (isDetectingLocation && !detectedDistrict) {
       return;
     }
     setGoogleLoading(true);
     setLoginError(null);
     setRegError(null);
+    setRedirectNotice(null);
     try {
-      await loginWithGoogle(regDistrict ? regDistrict.trim() : undefined);
+      const result = await loginWithGoogle(activeDistrict, activeTab);
+      if (!result.success) {
+        if (result.notRegistered) {
+          if (result.prefillName) setRegName(result.prefillName);
+          if (result.prefillEmail) setRegEmail(result.prefillEmail);
+          setRedirectNotice(
+            result.error ||
+              'This Google account is not registered yet. Please register first below, then your login will work.'
+          );
+          setActiveTab('register');
+          setAuthModalMode('register');
+        } else if (result.error && result.error !== 'Google sign-in was cancelled.') {
+          if (activeTab === 'login') {
+            setLoginError(result.error);
+          } else {
+            setRegError(result.error);
+          }
+        }
+      }
     } finally {
       setGoogleLoading(false);
     }
@@ -164,7 +207,9 @@ export const AuthModal: React.FC = () => {
     if (forgotInput.includes('@')) {
       const ok = await sendPasswordReset(forgotInput.trim());
       if (ok) {
-        setForgotMsg(`Password reset instructions sent to ${forgotInput.trim()} via Firebase Auth! Please check your inbox.`);
+        setForgotMsg(
+          `Password reset instructions sent to ${forgotInput.trim()}! Please check your inbox.`
+        );
       }
     } else {
       setForgotMsg(
@@ -176,7 +221,12 @@ export const AuthModal: React.FC = () => {
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setRegError(null);
+    setRedirectNotice(null);
 
+    if (isDetectingLocation && !detectedDistrict) {
+      setRegError('Please wait a moment while your device location is detected.');
+      return;
+    }
     if (!regName.trim()) {
       setRegError('Please enter your full name or company representative name.');
       return;
@@ -197,10 +247,6 @@ export const AuthModal: React.FC = () => {
       setRegError('Passwords do not match.');
       return;
     }
-    if (!regDistrict || !regDistrict.trim()) {
-      setRegError('Please either select your district/city or click "Enable GPS / GPRS" so we can recommend products nearest to you.');
-      return;
-    }
     if (!agreeTerms) {
       setRegError('Please accept the Terms of Service to create an account.');
       return;
@@ -208,21 +254,22 @@ export const AuthModal: React.FC = () => {
 
     setRegLoading(true);
     try {
-      const whatsappVal = sameAsPhone ? regPhone.replace(/[^0-9]/g, '') : regWhatsapp.trim().replace(/[^0-9]/g, '');
-      const chosenDistrict = regDistrict.trim();
+      const whatsappVal = sameAsPhone
+        ? regPhone.replace(/[^0-9]/g, '')
+        : regWhatsapp.trim().replace(/[^0-9]/g, '');
       const success = await register({
         name: regName.trim(),
         email: regEmail.trim(),
         phone: regPhone.trim(),
         whatsapp: whatsappVal,
         role: regRole,
-        district: chosenDistrict,
+        district: activeDistrict,
         businessName: regBusinessName.trim(),
         password: regPassword
       });
 
       if (success) {
-        setUserLocation(chosenDistrict, locationMethod || 'manual');
+        setUserLocation(activeDistrict, 'gps');
       } else {
         setRegError('Registration could not be completed. Please review your details.');
       }
@@ -243,7 +290,7 @@ export const AuthModal: React.FC = () => {
         <div className="bg-slate-900 text-white p-3 sm:p-3.5 relative shrink-0">
           <button
             onClick={closeAuthModal}
-            className="absolute top-2.5 right-2.5 p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded-md transition-colors"
+            className="absolute top-2.5 right-2.5 p-1 text-slate-400 hover:text-white hover:bg-slate-800 rounded-md transition-colors cursor-pointer"
             aria-label="Close modal"
           >
             <X className="w-4 h-4" />
@@ -271,6 +318,8 @@ export const AuthModal: React.FC = () => {
                 setActiveTab('login');
                 setAuthModalMode('login');
                 setIsForgotPassword(false);
+                setLoginError(null);
+                setRedirectNotice(null);
               }}
               className={`flex-1 py-1 text-xs font-semibold rounded-md transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                 activeTab === 'login'
@@ -287,6 +336,7 @@ export const AuthModal: React.FC = () => {
                 setActiveTab('register');
                 setAuthModalMode('register');
                 setIsForgotPassword(false);
+                setRegError(null);
               }}
               className={`flex-1 py-1 text-xs font-semibold rounded-md transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                 activeTab === 'register'
@@ -301,7 +351,67 @@ export const AuthModal: React.FC = () => {
         </div>
 
         {/* Modal Body (Scrollable) */}
-        <div className="p-3 sm:p-4 overflow-y-auto flex-1">
+        <div className="p-3 sm:p-4 overflow-y-auto flex-1 space-y-4">
+          {/* ===================================================================== */}
+          {/* STEP 1 (FIRST ON BOTH LOGIN & REGISTER): AUTO-DETECTED DEVICE LOCATION */}
+          {/* ===================================================================== */}
+          <div
+            className={`rounded-xl p-3 border transition-all ${
+              isDetectingLocation && !detectedDistrict
+                ? 'bg-slate-50 border-slate-300'
+                : 'bg-emerald-50 border-emerald-300'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                    isDetectingLocation && !detectedDistrict
+                      ? 'bg-slate-200 text-slate-600'
+                      : 'bg-emerald-600 text-white'
+                  }`}
+                >
+                  {isDetectingLocation ? (
+                    <RefreshCw className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <MapPin className="w-4 h-4" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
+                      Device Location (Auto-Detected)
+                    </span>
+                    {!isDetectingLocation && (
+                      <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded bg-emerald-200 text-emerald-900">
+                        {detectedSource === 'gps' ? 'GPS' : 'Auto'}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-sm font-bold text-slate-900 truncate">
+                    {isDetectingLocation && !detectedDistrict
+                      ? 'Detecting your device location...'
+                      : activeDistrict}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => runAutoDeviceLocation(true)}
+                disabled={isDetectingLocation}
+                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100 transition-colors cursor-pointer disabled:opacity-60"
+                title="Refresh device GPS location"
+              >
+                <Crosshair className={`w-3.5 h-3.5 ${isDetectingLocation ? 'animate-spin' : ''}`} />
+                <span>{isDetectingLocation ? 'Detecting...' : 'Refresh'}</span>
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-600 mt-1.5 leading-snug">
+              Automatically selected from your device location so nearby Uganda listings appear right below featured ads.
+            </p>
+          </div>
+
           {/* ======================= TAB 1: LOGIN ======================= */}
           {activeTab === 'login' && !isForgotPassword && (
             <form onSubmit={handleLoginSubmit} className="space-y-4">
@@ -309,13 +419,15 @@ export const AuthModal: React.FC = () => {
                 <div className="flex items-center justify-between text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg mb-2">
                   <span className="flex items-center gap-1.5 font-medium">
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    <span>Firebase Authentication Active</span>
+                    <span>Registered Users Sign-In</span>
                   </span>
-                  <span className="text-[10px] text-emerald-600 font-mono">deductive-falcon-m3kqt</span>
+                  <span className="text-[10px] text-emerald-700 font-semibold">
+                    {activeDistrict}
+                  </span>
                 </div>
                 <h3 className="text-base font-bold text-slate-900">Sign in to your account</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Access your active listings, favorite ads, wanted requests, and inquiry inbox.
+                  Already registered? Sign in below. New users must create an account first.
                 </p>
               </div>
 
@@ -323,7 +435,7 @@ export const AuthModal: React.FC = () => {
               <button
                 type="button"
                 onClick={handleGoogleSignIn}
-                disabled={googleLoading}
+                disabled={googleLoading || (isDetectingLocation && !detectedDistrict)}
                 className="w-full py-2.5 px-4 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs rounded-xl border border-slate-300 shadow-xs transition-all flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60"
               >
                 {googleLoading ? (
@@ -356,13 +468,13 @@ export const AuthModal: React.FC = () => {
               <div className="relative flex items-center justify-center my-2">
                 <div className="border-t border-slate-200 w-full" />
                 <span className="bg-white px-3 text-[10px] font-semibold text-slate-400 uppercase tracking-wider absolute">
-                  or sign in with email
+                  or sign in with email / phone
                 </span>
               </div>
 
               {loginError && (
-                <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs font-medium flex items-center gap-2">
-                  <div className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
+                <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs font-medium flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
                   <span>{loginError}</span>
                 </div>
               )}
@@ -370,7 +482,7 @@ export const AuthModal: React.FC = () => {
               {/* Identifier */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Email Address or Uganda Phone Number
+                  Registered Email Address or Uganda Phone Number
                 </label>
                 <div className="relative">
                   <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -379,7 +491,7 @@ export const AuthModal: React.FC = () => {
                     required
                     value={loginIdentifier}
                     onChange={e => setLoginIdentifier(e.target.value)}
-                    placeholder="e.g. sarah.namubiru@gmail.com or +256 755 990 114"
+                    placeholder="e.g. yourname@gmail.com or +256 7..."
                     className="w-full pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-colors"
                   />
                 </div>
@@ -392,7 +504,7 @@ export const AuthModal: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setIsForgotPassword(true)}
-                    className="text-xs text-emerald-600 hover:text-emerald-700 font-medium"
+                    className="text-xs text-emerald-600 hover:text-emerald-700 font-medium cursor-pointer"
                   >
                     Forgot password?
                   </button>
@@ -410,7 +522,7 @@ export const AuthModal: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setShowLoginPassword(!showLoginPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                   >
                     {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -420,7 +532,7 @@ export const AuthModal: React.FC = () => {
               {/* Submit Button */}
               <button
                 type="submit"
-                disabled={loginLoading}
+                disabled={loginLoading || (isDetectingLocation && !detectedDistrict)}
                 className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {loginLoading ? (
@@ -436,16 +548,17 @@ export const AuthModal: React.FC = () => {
               {/* Switch to Register link */}
               <div className="text-center pt-2 border-t border-slate-100">
                 <p className="text-xs text-slate-600">
-                  Don't have an account yet?{' '}
+                  Not registered yet?{' '}
                   <button
                     type="button"
                     onClick={() => {
                       setActiveTab('register');
                       setAuthModalMode('register');
+                      setLoginError(null);
                     }}
-                    className="text-emerald-700 hover:text-emerald-800 font-bold hover:underline"
+                    className="text-emerald-700 hover:text-emerald-800 font-bold hover:underline cursor-pointer"
                   >
-                    Create a free account
+                    Create an account first
                   </button>
                 </p>
               </div>
@@ -458,7 +571,7 @@ export const AuthModal: React.FC = () => {
               <div>
                 <h3 className="text-base font-bold text-slate-900">Reset Your Password</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Enter your email or phone number to receive a verification code or reset link.
+                  Enter your registered email or phone number to receive reset instructions.
                 </p>
               </div>
 
@@ -478,7 +591,7 @@ export const AuthModal: React.FC = () => {
                     required
                     value={forgotInput}
                     onChange={e => setForgotInput(e.target.value)}
-                    placeholder="e.g. sarah.namubiru@gmail.com or +256 7..."
+                    placeholder="e.g. yourname@gmail.com or +256 7..."
                     className="w-full px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
                   />
                 </div>
@@ -487,13 +600,13 @@ export const AuthModal: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setIsForgotPassword(false)}
-                    className="flex-1 py-2.5 px-3 border border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold text-xs rounded-xl transition-colors"
+                    className="flex-1 py-2.5 px-3 border border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold text-xs rounded-xl transition-colors cursor-pointer"
                   >
                     Back to Sign In
                   </button>
                   <button
                     type="submit"
-                    className="flex-1 py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl shadow transition-colors"
+                    className="flex-1 py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl shadow transition-colors cursor-pointer"
                   >
                     Send Reset Link
                   </button>
@@ -509,64 +622,58 @@ export const AuthModal: React.FC = () => {
                 <div className="flex items-center justify-between text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg mb-2">
                   <span className="flex items-center gap-1.5 font-medium">
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    <span>Firebase Authentication Active</span>
+                    <span>New Account Registration</span>
                   </span>
-                  <span className="text-[10px] text-emerald-600 font-mono">deductive-falcon-m3kqt</span>
+                  <span className="text-[10px] text-emerald-700 font-semibold">
+                    {activeDistrict}
+                  </span>
                 </div>
-                <h3 className="text-base font-bold text-slate-900">Create your FindIt Market Account</h3>
+                <h3 className="text-base font-bold text-slate-900">Create your Kumpi Market Account</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Publish paid listings or find sellers across all regions in Uganda.
+                  Register once to unlock publishing ads, inquiries, and instant sign-in.
                 </p>
               </div>
 
-              {/* Instant Sign Up with Google (Requires Location/GPS) */}
-              <div className="space-y-1.5">
-                <button
-                  type="button"
-                  onClick={handleGoogleSignIn}
-                  disabled={googleLoading}
-                  className={`w-full py-2.5 px-4 font-semibold text-xs rounded-xl border shadow-xs transition-all flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60 ${
-                    !regDistrict
-                      ? 'bg-amber-50/80 border-amber-300 text-amber-900 hover:bg-amber-100 hover:border-amber-400 ring-1 ring-amber-300/60'
-                      : 'bg-white hover:bg-slate-50 text-slate-700 border-slate-300'
-                  }`}
-                >
-                  {googleLoading ? (
-                    <div className="w-4 h-4 border-2 border-slate-500 border-t-transparent rounded-full animate-spin" />
-                  ) : (
-                    <>
-                      <svg className="w-4 h-4" viewBox="0 0 24 24">
-                        <path
-                          fill="#4285F4"
-                          d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                        />
-                        <path
-                          fill="#34A853"
-                          d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                        />
-                        <path
-                          fill="#FBBC05"
-                          d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-                        />
-                        <path
-                          fill="#EA4335"
-                          d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
-                        />
-                      </svg>
-                      <span>
-                        {regDistrict
-                          ? `Sign Up with Google (${regDistrict})`
-                          : 'Sign Up with Google (Select Location or Enable GPS Below First)'}
-                      </span>
-                    </>
-                  )}
-                </button>
-                {!regDistrict && (
-                  <p className="text-[10.5px] text-amber-800 text-center font-medium bg-amber-50/60 py-1 px-2 rounded-lg border border-amber-200/60">
-                    📍 Required: Enable GPS or pick a district below to receive nearest recommendations.
-                  </p>
+              {redirectNotice && (
+                <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-amber-950 text-xs font-medium flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                  <span>{redirectNotice}</span>
+                </div>
+              )}
+
+              {/* Instant Sign Up with Google using Auto-Detected Location */}
+              <button
+                type="button"
+                onClick={handleGoogleSignIn}
+                disabled={googleLoading || (isDetectingLocation && !detectedDistrict)}
+                className="w-full py-2.5 px-4 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs rounded-xl border border-slate-300 shadow-xs transition-all flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60"
+              >
+                {googleLoading ? (
+                  <div className="w-4 h-4 border-2 border-slate-500 border-t-transparent rounded-full animate-spin" />
+                ) : (
+                  <>
+                    <svg className="w-4 h-4" viewBox="0 0 24 24">
+                      <path
+                        fill="#4285F4"
+                        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                      />
+                      <path
+                        fill="#34A853"
+                        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                      />
+                      <path
+                        fill="#FBBC05"
+                        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+                      />
+                      <path
+                        fill="#EA4335"
+                        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+                      />
+                    </svg>
+                    <span>Register with Google ({activeDistrict})</span>
+                  </>
                 )}
-              </div>
+              </button>
 
               <div className="relative flex items-center justify-center my-2">
                 <div className="border-t border-slate-200 w-full" />
@@ -576,8 +683,8 @@ export const AuthModal: React.FC = () => {
               </div>
 
               {regError && (
-                <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs font-medium flex items-center gap-2">
-                  <div className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
+                <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs font-medium flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
                   <span>{regError}</span>
                 </div>
               )}
@@ -591,7 +698,7 @@ export const AuthModal: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setRegRole('buyer')}
-                    className={`p-3 rounded-xl border text-left flex flex-col gap-1 transition-all ${
+                    className={`p-3 rounded-xl border text-left flex flex-col gap-1 transition-all cursor-pointer ${
                       regRole === 'buyer'
                         ? 'border-emerald-600 bg-emerald-50/80 ring-2 ring-emerald-500/20'
                         : 'border-slate-200 bg-white hover:bg-slate-50'
@@ -611,7 +718,7 @@ export const AuthModal: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setRegRole('seller')}
-                    className={`p-3 rounded-xl border text-left flex flex-col gap-1 transition-all ${
+                    className={`p-3 rounded-xl border text-left flex flex-col gap-1 transition-all cursor-pointer ${
                       regRole === 'seller'
                         ? 'border-emerald-600 bg-emerald-50/80 ring-2 ring-emerald-500/20'
                         : 'border-slate-200 bg-white hover:bg-slate-50'
@@ -624,7 +731,7 @@ export const AuthModal: React.FC = () => {
                       </span>
                     </div>
                     <span className="text-[11px] text-slate-500 leading-tight">
-                      Publish paid ads, receive phone & WhatsApp buyer leads.
+                      Publish paid ads, receive phone &amp; WhatsApp buyer leads.
                     </span>
                   </button>
                 </div>
@@ -677,203 +784,6 @@ export const AuthModal: React.FC = () => {
                     placeholder="+256 7..."
                     className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
                   />
-                </div>
-              </div>
-
-              {/* MANDATORY LOCATION SECTION: MUST SELECT DISTRICT / ENABLE GPS */}
-              <div className={`rounded-2xl p-4 transition-all border-2 ${
-                !regDistrict
-                  ? 'bg-amber-50/70 border-amber-300 ring-2 ring-amber-200/60'
-                  : 'bg-emerald-50/60 border-emerald-400'
-              }`}>
-                <div className="flex items-start justify-between gap-2 mb-3">
-                  <div>
-                    <label className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
-                      <MapPin className="w-4 h-4 text-emerald-600" />
-                      <span>Select Your Location in Uganda <span className="text-red-500 font-black">*</span></span>
-                    </label>
-                    <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">
-                      Choose your district so products nearest to you appear <strong>right below the featured products</strong> (e.g. Kampala items in Kampala, Lira items in Lira).
-                    </p>
-                  </div>
-                  <span className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded shrink-0 ${
-                    !regDistrict
-                      ? 'bg-amber-200 text-amber-900 border border-amber-300 animate-pulse'
-                      : 'bg-emerald-200 text-emerald-900 border border-emerald-300'
-                  }`}>
-                    {!regDistrict ? 'Required' : 'Location Set'}
-                  </span>
-                </div>
-
-                <div className="space-y-2.5">
-                  {/* PRIMARY METHOD: SELECT DISTRICT FROM LIST */}
-                  <div className={`p-3 rounded-xl border transition-all ${
-                    locationMethod === 'manual' && regDistrict
-                      ? 'bg-white border-emerald-500 shadow-xs ring-2 ring-emerald-500/20'
-                      : 'bg-white border-slate-200 hover:border-slate-300'
-                  }`}>
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <div className="flex items-center gap-1.5">
-                        <MapPin className="w-4 h-4 text-emerald-600" />
-                        <span className="text-xs font-bold text-slate-900">
-                          Select District / City from List
-                        </span>
-                      </div>
-                      {locationMethod === 'manual' && regDistrict && (
-                        <span className="text-[10px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
-                          Selected
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="relative">
-                      <select
-                        value={regDistrict}
-                        onChange={e => {
-                          const val = e.target.value;
-                          setRegDistrict(val);
-                          if (val) {
-                            setLocationMethod('manual');
-                            setGpsFeedback(null);
-                            setRegError(null);
-                          } else {
-                            setLocationMethod(null);
-                          }
-                        }}
-                        className={`w-full px-3 py-2 text-xs font-semibold rounded-lg border focus:outline-none transition-colors ${
-                          !regDistrict
-                            ? 'bg-amber-50/40 border-amber-300 text-slate-800 focus:border-amber-500'
-                            : 'bg-slate-50 border-slate-300 text-slate-900 focus:border-emerald-500'
-                        }`}
-                      >
-                        <option value="">
-                          -- Choose your District or City in Uganda (Required) --
-                        </option>
-                        {UGANDA_REGIONS.map(group => (
-                          <optgroup key={group.region} label={group.region}>
-                            {group.districts.map(d => (
-                              <option key={d} value={d}>
-                                {d}
-                              </option>
-                            ))}
-                          </optgroup>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* SECONDARY METHOD: AUTO-DETECT WITH GPS / GPRS */}
-                  <div className={`p-3 rounded-xl border transition-all ${
-                    locationMethod === 'gps' && regDistrict
-                      ? 'bg-emerald-600 text-white border-emerald-700 shadow-sm'
-                      : 'bg-white border-slate-200 hover:border-emerald-300'
-                  }`}>
-                    <div className="flex items-center justify-between gap-2 mb-2">
-                      <div className="flex items-center gap-1.5">
-                        <Navigation className={`w-4 h-4 ${locationMethod === 'gps' && regDistrict ? 'text-white' : 'text-emerald-600'}`} />
-                        <span className={`text-xs font-bold ${locationMethod === 'gps' && regDistrict ? 'text-white' : 'text-slate-900'}`}>
-                          Or Auto-Detect with GPS / GPRS
-                        </span>
-                      </div>
-                      {locationMethod === 'gps' && regDistrict && (
-                        <span className="text-[10px] font-bold bg-white text-emerald-800 px-2 py-0.5 rounded-full">
-                          GPS Active
-                        </span>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleDetectGps}
-                      disabled={gpsLoading}
-                      className={`w-full py-2 px-3 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer shadow-xs ${
-                        locationMethod === 'gps' && regDistrict
-                          ? 'bg-white text-emerald-800 hover:bg-slate-100'
-                          : 'bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100'
-                      }`}
-                    >
-                      {gpsLoading ? (
-                        <>
-                          <div className="w-3.5 h-3.5 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                          <span>Detecting GPS Coordinates...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Crosshair className="w-3.5 h-3.5" />
-                          <span>{locationMethod === 'gps' && regDistrict ? 'Re-detect GPS' : 'Auto-detect My Location with GPS'}</span>
-                        </>
-                      )}
-                    </button>
-
-                    {/* Quick Simulators for Testing Kampala vs Lira */}
-                    <div className="mt-2 pt-2 border-t border-slate-200/40 flex items-center justify-between gap-1 text-[10px]">
-                      <span className={locationMethod === 'gps' && regDistrict ? 'text-emerald-100 font-medium' : 'text-slate-400 font-medium'}>
-                        Quick pick:
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleSimulateGps('Kampala Capital City')}
-                          className={`px-2 py-0.5 rounded font-bold cursor-pointer transition-colors ${
-                            regDistrict === 'Kampala Capital City' && locationMethod === 'gps'
-                              ? 'bg-white text-emerald-900 shadow-xs'
-                              : locationMethod === 'gps' && regDistrict ? 'bg-emerald-700 text-white hover:bg-emerald-800' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                          }`}
-                        >
-                          📍 Kampala
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSimulateGps('Lira City')}
-                          className={`px-2 py-0.5 rounded font-bold cursor-pointer transition-colors ${
-                            regDistrict === 'Lira City' && locationMethod === 'gps'
-                              ? 'bg-white text-emerald-900 shadow-xs'
-                              : locationMethod === 'gps' && regDistrict ? 'bg-emerald-700 text-white hover:bg-emerald-800' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                          }`}
-                        >
-                          📍 Lira
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleSimulateGps('Gulu City')}
-                          className={`px-2 py-0.5 rounded font-bold cursor-pointer transition-colors ${
-                            regDistrict === 'Gulu City' && locationMethod === 'gps'
-                              ? 'bg-white text-emerald-900 shadow-xs'
-                              : locationMethod === 'gps' && regDistrict ? 'bg-emerald-700 text-white hover:bg-emerald-800' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                          }`}
-                        >
-                          📍 Gulu
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Location Lock Banner or Action Required Alert */}
-                  {regDistrict ? (
-                    <div className="p-2.5 rounded-xl bg-emerald-100/90 border border-emerald-300 text-emerald-950 text-xs flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-                        <div>
-                          <p className="font-bold leading-tight">
-                            Location Set: {regDistrict}
-                          </p>
-                          <p className="text-[10px] text-emerald-800">
-                            ✓ Products nearest to you in <strong>{regDistrict}</strong> will appear right below the featured products!
-                          </p>
-                        </div>
-                      </div>
-                      <span className="text-[10px] font-black uppercase text-emerald-800 bg-white/90 px-2 py-0.5 rounded border border-emerald-300 shrink-0">
-                        Ready
-                      </span>
-                    </div>
-                  ) : (
-                    <div className="p-2.5 rounded-xl bg-amber-100/80 border border-amber-300 text-amber-900 text-xs flex items-center gap-2">
-                      <div className="w-2.5 h-2.5 rounded-full bg-amber-600 animate-ping shrink-0" />
-                      <p className="leading-snug">
-                        <strong>Location required:</strong> Choose your district above so products nearest to you appear right below the featured products.
-                      </p>
-                    </div>
-                  )}
                 </div>
               </div>
 
@@ -939,7 +849,7 @@ export const AuthModal: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setShowRegPassword(!showRegPassword)}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
                     >
                       {showRegPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                     </button>
@@ -973,8 +883,8 @@ export const AuthModal: React.FC = () => {
                   className="mt-0.5 w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500"
                 />
                 <label htmlFor="agreeTerms" className="text-xs text-slate-600 leading-snug cursor-pointer">
-                  I agree to the FindIt Market Uganda{' '}
-                  <span className="font-semibold text-slate-800">Terms of Service</span> & Anti-Fraud policy. I
+                  I agree to the Kumpi Market Uganda{' '}
+                  <span className="font-semibold text-slate-800">Terms of Service</span> &amp; Anti-Fraud policy. I
                   understand fraudulent or prohibited items are rejected.
                 </label>
               </div>
@@ -982,38 +892,30 @@ export const AuthModal: React.FC = () => {
               {/* Submit Button */}
               <button
                 type="submit"
-                disabled={regLoading}
-                className={`w-full py-3 px-4 font-semibold text-sm rounded-xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                  !regDistrict
-                    ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-amber-600/20'
-                    : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-emerald-600/20 hover:shadow-lg'
-                } disabled:opacity-50`}
+                disabled={regLoading || (isDetectingLocation && !detectedDistrict)}
+                className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {regLoading ? (
                   <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                ) : !regDistrict ? (
-                  <>
-                    <MapPin className="w-4 h-4 text-amber-200 animate-bounce" />
-                    <span>Select Location or Enable GPS to Continue</span>
-                  </>
                 ) : (
                   <>
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>Create My Account (Nearest to {regDistrict})</span>
+                    <span>Create My Account ({activeDistrict})</span>
                   </>
                 )}
               </button>
 
               <div className="text-center pt-2 border-t border-slate-100">
                 <p className="text-xs text-slate-600">
-                  Already have an account?{' '}
+                  Already registered?{' '}
                   <button
                     type="button"
                     onClick={() => {
                       setActiveTab('login');
                       setAuthModalMode('login');
+                      setRedirectNotice(null);
                     }}
-                    className="text-emerald-700 hover:text-emerald-800 font-bold hover:underline"
+                    className="text-emerald-700 hover:text-emerald-800 font-bold hover:underline cursor-pointer"
                   >
                     Sign in here
                   </button>

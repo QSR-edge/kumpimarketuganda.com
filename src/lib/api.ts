@@ -145,20 +145,25 @@ export async function fetchApi<T>(path: string, options: RequestInit = {}, user?
   }
 
   const contentType = response.headers.get('content-type') || '';
-  if (contentType.includes('text/html') || response.status === 404 || response.status === 405) {
+  if (contentType.includes('text/html') || response.status === 405 || (response.status === 404 && !contentType.includes('application/json'))) {
     isServerBackendAvailable = false;
     throw new Error(`API endpoint ${path} returned ${response.status === 405 ? '405 Method Not Allowed' : 'HTML/404'} (static server mode)`);
   }
 
   if (!response.ok) {
     let errorMsg = `Request failed: ${response.status} ${response.statusText}`;
+    let errorCode: string | undefined;
     try {
       const errJson = await response.json();
       if (errJson.error) errorMsg = errJson.error;
+      if (errJson.code) errorCode = errJson.code;
     } catch {
       // ignore
     }
-    throw new Error(errorMsg);
+    const err = new Error(errorMsg) as Error & { code?: string; status?: number };
+    err.code = errorCode;
+    err.status = response.status;
+    throw err;
   }
 
   const text = await response.text();
@@ -268,10 +273,16 @@ export const api = {
       body: JSON.stringify(data)
     }),
 
-  login: (identifier: string, password: string) =>
+  login: (identifier: string, password: string, district?: string) =>
     fetchApi<{ success: boolean; user: User; token: string; message: string }>('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ identifier, password })
+      body: JSON.stringify({ identifier, password, district })
+    }),
+
+  checkRegistered: (params: { uid?: string; email?: string; phone?: string }) =>
+    fetchApi<{ registered: boolean; user?: User }>('/auth/check-registered', {
+      method: 'POST',
+      body: JSON.stringify(params)
     }),
 
   getMe: (user?: User) => fetchApi<{ user: User }>('/auth/me', {}, user),

@@ -183,6 +183,59 @@ export function detectBrowserGpsLocation(): Promise<GpsDetectionResult | null> {
 }
 
 /**
+ * Automatically detect the user's device location (GPS first, then network/IP geolocation fallback)
+ * Always resolves a valid Ugandan district without requiring manual selection.
+ */
+export async function detectDeviceLocationAuto(): Promise<{
+  district: string;
+  source: 'gps' | 'network';
+  accuracyMeters?: number;
+}> {
+  // 1. Try browser Geolocation API (device GPS / Wi-Fi / cell positioning)
+  const gpsResult = await detectBrowserGpsLocation();
+  if (gpsResult && gpsResult.district) {
+    return {
+      district: gpsResult.district,
+      source: 'gps',
+      accuracyMeters: gpsResult.accuracyMeters
+    };
+  }
+
+  // 2. Automatic network/IP geolocation fallback when device GPS is unavailable/blocked
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    const resp = await fetch('https://get.geojs.io/v1/ip/geo.json', {
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (resp.ok) {
+      const data = await resp.json();
+      const lat = parseFloat(data.latitude);
+      const lng = parseFloat(data.longitude);
+      if (!isNaN(lat) && !isNaN(lng)) {
+        const nearest = getNearestUgandaDistrict(lat, lng);
+        // Only apply nearest coordinate match if device is within East Africa (~800 km)
+        if (nearest.distanceKm <= 800) {
+          return {
+            district: nearest.district.name,
+            source: 'network'
+          };
+        }
+      }
+    }
+  } catch {
+    // Silent fallback
+  }
+
+  // 3. Default regional hub fallback when offline
+  return {
+    district: 'Kampala Capital City',
+    source: 'network'
+  };
+}
+
+/**
  * Pre-defined simulation profiles for testing Kampala vs Lira recommendations easily
  */
 export const GPS_SIMULATION_PRESETS: { label: string; district: string; lat: number; lng: number }[] = [

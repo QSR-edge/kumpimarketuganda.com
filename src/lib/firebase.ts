@@ -97,16 +97,59 @@ function isOfflineOrTokenError(err: unknown): boolean {
 }
 
 /**
- * Fetch or initialize a User document in Firestore for a given Firebase User
+ * Strictly fetch an already-registered User document from Firestore without fabricating a new profile.
+ * Returns null if the user has not registered in Firestore yet.
+ */
+export async function strictGetUserProfile(uid: string): Promise<User | null> {
+  const path = `users/${uid}`;
+  try {
+    const docRef = doc(db, 'users', uid);
+    const snap = await Promise.race([
+      getDoc(docRef),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('offline-timeout')), 4000))
+    ]);
+    if (!snap.exists()) {
+      return null;
+    }
+    const data = snap.data();
+    const isAdmin = data.email?.toLowerCase() === 'saviorquest3@gmail.com';
+    return {
+      id: uid,
+      email: data.email || '',
+      name: data.name || '',
+      role: isAdmin ? 'admin' : ((data.role as UserRole) || 'buyer'),
+      phone: data.phone || '',
+      whatsapp: data.whatsapp || '',
+      district: data.district || 'Kampala Capital City',
+      businessName: data.businessName || '',
+      isVerified: Boolean(data.isVerified),
+      joinedDate: data.joinedDate || new Date().toISOString().split('T')[0],
+      avatarUrl: data.avatarUrl || ''
+    };
+  } catch (err: any) {
+    if (isOfflineOrTokenError(err) || (err?.message && err.message.includes('timeout'))) {
+      return null;
+    }
+    try {
+      handleFirestoreError(err, OperationType.GET, path);
+    } catch {
+      return null;
+    }
+    return null;
+  }
+}
+
+/**
+ * Fetch a User document in Firestore for a given Firebase User
  */
 export async function getUserProfile(uid: string): Promise<User | null> {
   const path = `users/${uid}`;
-  // Fast path: if already cached in browser, return immediately
+  // Fast path: if already cached in browser for this exact uid, return immediately
   try {
     const stored = localStorage.getItem('findit_auth_user');
     if (stored) {
       const parsed = JSON.parse(stored);
-      if (parsed && (parsed.id === uid || parsed.email === auth.currentUser?.email)) {
+      if (parsed && parsed.id === uid) {
         if (parsed.email?.toLowerCase() === 'saviorquest3@gmail.com') {
           parsed.role = 'admin';
         }
@@ -117,10 +160,9 @@ export async function getUserProfile(uid: string): Promise<User | null> {
 
   try {
     const docRef = doc(db, 'users', uid);
-    // 600ms fast timeout to ensure initial app load never stalls on Firestore connection
     const snap = await Promise.race([
       getDoc(docRef),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('offline-timeout')), 600))
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('offline-timeout')), 4000))
     ]);
     if (!snap.exists()) {
       return null;
@@ -146,7 +188,7 @@ export async function getUserProfile(uid: string): Promise<User | null> {
         const stored = localStorage.getItem('findit_auth_user');
         if (stored) {
           const parsed = JSON.parse(stored);
-          if (parsed && (parsed.id === uid || parsed.email === auth.currentUser?.email)) {
+          if (parsed && parsed.id === uid) {
             if (parsed.email?.toLowerCase() === 'saviorquest3@gmail.com') {
               parsed.role = 'admin';
             }
@@ -154,25 +196,6 @@ export async function getUserProfile(uid: string): Promise<User | null> {
           }
         }
       } catch {}
-
-      const user = auth.currentUser;
-      if (user) {
-        const fallbackName = user.displayName?.trim() || user.email?.split('@')[0] || 'User';
-        const isAdmin = user.email?.toLowerCase() === 'saviorquest3@gmail.com';
-        return {
-          id: user.uid,
-          email: user.email || '',
-          name: fallbackName,
-          role: isAdmin ? 'admin' : 'buyer',
-          phone: user.phoneNumber || '',
-          whatsapp: '',
-          district: localStorage.getItem('findit_user_location') || 'Kampala Capital City',
-          businessName: '',
-          isVerified: Boolean(user.emailVerified),
-          joinedDate: new Date().toISOString().split('T')[0],
-          avatarUrl: user.photoURL || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(fallbackName)}&backgroundColor=059669`
-        };
-      }
       return null;
     }
 

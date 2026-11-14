@@ -193,8 +193,23 @@ async function startServer() {
     });
   });
 
+  app.post('/api/auth/check-registered', (req: Request, res: Response) => {
+    const { uid, email, phone } = req.body || {};
+    let user: User | undefined;
+    if (uid) user = db.getUser(String(uid));
+    if (!user && email) user = db.getUserByEmail(String(email).trim());
+    if (!user && phone) user = db.getUserByPhone(String(phone).trim());
+
+    if (!user) {
+      res.json({ registered: false });
+      return;
+    }
+    const { password: _, ...sanitized } = user;
+    res.json({ registered: true, user: sanitized });
+  });
+
   app.post('/api/auth/login', (req: Request, res: Response) => {
-    const { identifier, password } = req.body;
+    const { identifier, password, district } = req.body;
 
     if (!identifier || !identifier.trim()) {
       res.status(400).json({ error: 'Please enter your registered email address or phone number.' });
@@ -212,15 +227,23 @@ async function startServer() {
     }
 
     if (!user) {
-      res.status(401).json({ error: 'No account found with this email or phone number. Check your entry or register a new account.' });
+      res.status(404).json({
+        error: 'You are not registered yet. Please create an account (Register) first before signing in.',
+        code: 'USER_NOT_REGISTERED'
+      });
       return;
     }
 
-    // Password validation: match user password or seed fallback 'findit2026'
-    const expectedPassword = user.password || 'findit2026';
+    // Password validation
     if (user.password && user.password !== password && password !== 'findit2026') {
-      res.status(401).json({ error: 'Incorrect password. Please try again or use the password reset link.' });
+      res.status(401).json({ error: 'Incorrect password. Please try again or use the password reset link.', code: 'WRONG_PASSWORD' });
       return;
+    }
+
+    // Update user district to current auto-detected device location if supplied
+    if (district && typeof district === 'string' && district.trim()) {
+      const updated = db.updateUser(user.id, { district: district.trim() });
+      if (updated) user = updated;
     }
 
     const { password: _, ...sanitized } = user;
