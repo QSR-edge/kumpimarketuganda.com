@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Advertisement, PaymentTransaction, Conversation } from '../types';
-import { api } from '../lib/api';
+import { api, buildJjumaCheckoutUrl } from '../lib/api';
 import {
   Eye,
   Phone,
@@ -1281,7 +1281,12 @@ export const MyDashboard: React.FC = () => {
                     </span>
                   </div>
                   <iframe
-                    src="https://pay.jjuma.com/pay/kumpimarketugandarenewal"
+                    src={buildJjumaCheckoutUrl('https://pay.jjuma.com/pay/kumpimarketugandarenewal', {
+                      name: currentUser?.name || renewingAd.sellerName,
+                      email: currentUser?.email && !currentUser.email.includes('guest@') ? currentUser.email : '',
+                      phone: renewPhone.trim() || renewingAd.sellerPhone || currentUser?.phone,
+                      amount: renewalFeeUgx
+                    })}
                     title="Jjuma Renewal In-System Browser"
                     className="w-full h-80 bg-white border-0"
                     allow="payment; clipboard-write; mobile-payment"

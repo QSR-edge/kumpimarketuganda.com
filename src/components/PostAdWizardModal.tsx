@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Advertisement, PriceType, ItemCondition, User } from '../types';
-import { api } from '../lib/api';
+import { api, buildJjumaCheckoutUrl } from '../lib/api';
 import { ALL_DISTRICTS } from '../data/districts';
 import { INITIAL_SETTINGS } from '../data/initialData';
 import {
@@ -96,14 +96,23 @@ export const PostAdWizardModal: React.FC = () => {
   // Selected visibility & promotion package
   const [selectedPackageId, setSelectedPackageId] = useState<string>(selectedPackageForPost || 'standard');
 
-  // Sync preselected package ONLY once when wizard modal opens
+  // Sync preselected package and account info when wizard modal opens or user updates
   useEffect(() => {
     if (isPostingAd) {
       if (selectedPackageForPost) {
         setSelectedPackageId(selectedPackageForPost);
       }
+      if (currentUser) {
+        setSellerName(prev => prev || currentUser.name || '');
+        setSellerPhone(prev => prev || currentUser.phone || '');
+        setSellerWhatsapp(prev => prev || currentUser.whatsapp || currentUser.phone || '');
+        setPaymentPhone(prev => prev || currentUser.phone || '');
+        if (currentUser.district) {
+          setDistrict(currentUser.district);
+        }
+      }
     }
-  }, [isPostingAd]);
+  }, [isPostingAd, currentUser, selectedPackageForPost]);
 
   // State: 'form' | 'jjuma_checkout' | 'success'
   const [step, setStep] = useState<'form' | 'jjuma_checkout' | 'success'>('form');
@@ -642,6 +651,15 @@ export const PostAdWizardModal: React.FC = () => {
 
       // Mobile Money Checkout Dispatch (MTN MoMo, Airtel Money, Jjuma Pay)
       // STRICT REQUIREMENT: No advertisement is ever stored in Firestore or made active before PIN is confirmed!
+      const resolvedCustomerName = (sellerName.trim() || effectiveUser.name || currentUser?.name || '').trim();
+      const rawAcctEmail = (effectiveUser.email && !effectiveUser.email.includes('guest@')
+        ? effectiveUser.email
+        : currentUser?.email && !currentUser.email.includes('guest@')
+          ? currentUser.email
+          : ''
+      ).trim();
+      const resolvedCustomerEmail = rawAcctEmail || effectiveUser.email || '';
+
       try {
         const jjumaRes = await api.createJjumaPayment({
           listingId: pendingAdId,
@@ -650,16 +668,35 @@ export const PostAdWizardModal: React.FC = () => {
           packageId: selectedPackageId,
           packageName: currentPkg.name,
           amountUgx: PUBLISHING_FEE_UGX,
-          customerName: effectiveUser.name,
+          customerName: resolvedCustomerName,
+          customerEmail: resolvedCustomerEmail,
           customerPhone: effectivePaymentPhone
         }, effectiveUser);
 
         const sessionRef = jjumaRes.transactionId || jjumaRes.reference;
+        const prefilledPaymentUrl = buildJjumaCheckoutUrl(
+          jjumaRes.paymentUrl || 'https://pay.jjuma.com/pay/kumpimarketuganda',
+          {
+            name: resolvedCustomerName,
+            email: resolvedCustomerEmail,
+            phone: effectivePaymentPhone,
+            amount: jjumaRes.amountUgx || PUBLISHING_FEE_UGX
+          }
+        );
+        const prefilledFallbackUrl = buildJjumaCheckoutUrl(
+          jjumaRes.fallbackUrl || 'https://pay.jjuma.com/pay/kumpimarketuganda',
+          {
+            name: resolvedCustomerName,
+            email: resolvedCustomerEmail,
+            phone: effectivePaymentPhone,
+            amount: jjumaRes.amountUgx || PUBLISHING_FEE_UGX
+          }
+        );
         setJjumaSession({
-          paymentUrl: jjumaRes.paymentUrl || 'https://pay.jjuma.com/pay/kumpimarketuganda',
+          paymentUrl: prefilledPaymentUrl,
           transactionId: sessionRef,
           reference: jjumaRes.reference,
-          fallbackUrl: jjumaRes.fallbackUrl || 'https://pay.jjuma.com/pay/kumpimarketuganda',
+          fallbackUrl: prefilledFallbackUrl,
           amountUgx: jjumaRes.amountUgx || PUBLISHING_FEE_UGX
         });
 
@@ -671,11 +708,17 @@ export const PostAdWizardModal: React.FC = () => {
         } catch {}
       } catch (jErr) {
         const refId = `MOMO-PAY-${Date.now().toString().slice(-6)}`;
+        const prefilledFallbackUrl = buildJjumaCheckoutUrl('https://pay.jjuma.com/pay/kumpimarketuganda', {
+          name: resolvedCustomerName,
+          email: resolvedCustomerEmail,
+          phone: effectivePaymentPhone,
+          amount: PUBLISHING_FEE_UGX
+        });
         setJjumaSession({
-          paymentUrl: 'https://pay.jjuma.com/pay/kumpimarketuganda',
+          paymentUrl: prefilledFallbackUrl,
           transactionId: refId,
           reference: refId,
-          fallbackUrl: 'https://pay.jjuma.com/pay/kumpimarketuganda',
+          fallbackUrl: prefilledFallbackUrl,
           amountUgx: PUBLISHING_FEE_UGX
         });
 
@@ -1351,15 +1394,23 @@ export const PostAdWizardModal: React.FC = () => {
             <div className="flex-1 relative bg-white overflow-hidden">
               <iframe
                 key={browserKey}
-                src={jjumaSession?.paymentUrl || 'https://pay.jjuma.com/pay/kumpimarketuganda'}
+                src={
+                  jjumaSession?.paymentUrl ||
+                  buildJjumaCheckoutUrl('https://pay.jjuma.com/pay/kumpimarketuganda', {
+                    name: sellerName.trim() || currentUser?.name,
+                    email: currentUser?.email && !currentUser.email.includes('guest@') ? currentUser.email : '',
+                    phone: paymentPhone.trim() || sellerPhone.trim() || currentUser?.phone,
+                    amount: PUBLISHING_FEE_UGX
+                  })
+                }
                 title="Jjuma Pay In-System Checkout Browser"
                 className="w-full h-full border-0 bg-white"
                 allow="payment; clipboard-write; mobile-payment"
               />
             </div>
 
-            {/* Payment Verification & Status Bar (Clean Jjuma Pay Integration) */}
-            <div className="bg-slate-900 border-t border-slate-800 p-3 shrink-0 space-y-2">
+            {/* Payment Verification & Status Bar (Hidden per focused selection) */}
+            <div className="hidden bg-slate-900 border-t border-slate-800 p-3 shrink-0 space-y-2">
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
                 {/* Phone & Status info */}
                 <div className="flex items-center gap-2">

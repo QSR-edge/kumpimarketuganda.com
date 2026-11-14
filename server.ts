@@ -1376,9 +1376,37 @@ async function startServer() {
     }
 
     const reference = `JJPAY-${isRenewal ? 'REN' : 'POST'}-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`;
-    const payerName = sellerName || 'Kumpi Market Seller';
-    const payerPhone = sellerPhone || '+256700000000';
-    const payerEmail = customerEmail || (actor.email && !actor.email.includes('guest@') ? actor.email : `seller_${payerPhone.replace(/[^0-9]/g, '') || Date.now()}@kumpimarketuganda.com`);
+    const payerName = (sellerName || '').trim() || 'Kumpi Market Seller';
+    const payerPhone = (sellerPhone || '').trim() || '+256700000000';
+    const rawCustomerEmail = typeof customerEmail === 'string' ? customerEmail.trim() : '';
+    const actorEmail = (actor.email && !actor.email.includes('guest@')) ? actor.email.trim() : '';
+    const payerEmail = rawCustomerEmail || actorEmail || `seller_${payerPhone.replace(/[^0-9]/g, '') || Date.now()}@kumpimarketuganda.com`;
+
+    const appendPrefillParams = (rawUrl: string): string => {
+      try {
+        const parsed = new URL(rawUrl);
+        if (payerName && !parsed.searchParams.get('sender_name')) {
+          parsed.searchParams.set('sender_name', payerName);
+          parsed.searchParams.set('customer_name', payerName);
+        }
+        if (payerEmail && !parsed.searchParams.get('sender_email')) {
+          parsed.searchParams.set('sender_email', payerEmail);
+          parsed.searchParams.set('customer_email', payerEmail);
+        }
+        if (payerPhone && !parsed.searchParams.get('sender_phone')) {
+          parsed.searchParams.set('sender_phone', payerPhone);
+          parsed.searchParams.set('customer_phone', payerPhone);
+        }
+        if (amountUgx > 0 && !parsed.searchParams.get('amount')) {
+          parsed.searchParams.set('amount', String(amountUgx));
+        }
+        return parsed.toString();
+      } catch {
+        return rawUrl;
+      }
+    };
+
+    const prefilledHostedUrl = appendPrefillParams(fallbackHostedUrl);
 
     // Create pending internal transaction record
     const txn = db.createPayment({
@@ -1441,7 +1469,7 @@ async function startServer() {
       if (upstreamRes.ok) {
         const result: any = await upstreamRes.json();
         const jjumaData = result?.data || result;
-        const paymentUrl = jjumaData?.payment_url || fallbackHostedUrl;
+        const paymentUrl = appendPrefillParams(jjumaData?.payment_url || fallbackHostedUrl);
         const jjumaTxnId = jjumaData?.transaction_id || reference;
         const jjumaRef = jjumaData?.reference || reference;
 
@@ -1459,7 +1487,7 @@ async function startServer() {
           paymentUrl,
           transactionId: jjumaTxnId,
           reference: jjumaRef,
-          fallbackUrl: fallbackHostedUrl,
+          fallbackUrl: prefilledHostedUrl,
           amountUgx
         });
         return;
@@ -1468,14 +1496,14 @@ async function startServer() {
       console.warn('[Jjuma Pay] API create warning, using hosted checkout URL:', apiErr);
     }
 
-    // High availability fallback to official hosted checkout URL
+    // High availability fallback to official hosted checkout URL with prefill parameters
     res.status(201).json({
       success: true,
       transaction: txn,
-      paymentUrl: fallbackHostedUrl,
+      paymentUrl: prefilledHostedUrl,
       transactionId: txn.id,
       reference: txn.reference,
-      fallbackUrl: fallbackHostedUrl,
+      fallbackUrl: prefilledHostedUrl,
       amountUgx,
       isHostedFallback: true
     });

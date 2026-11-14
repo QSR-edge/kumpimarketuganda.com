@@ -37,6 +37,43 @@ export function normalizeImageUrl(url: string | undefined): string {
   return url;
 }
 
+export function buildJjumaCheckoutUrl(
+  baseUrl: string,
+  info: {
+    name?: string;
+    email?: string;
+    phone?: string;
+    amount?: number;
+  }
+): string {
+  const cleanUrl = baseUrl || 'https://pay.jjuma.com/pay/kumpimarketuganda';
+  try {
+    const parsed = new URL(cleanUrl);
+    const cleanName = (info.name || '').trim();
+    const cleanEmail = (info.email || '').trim();
+    const cleanPhone = (info.phone || '').trim();
+
+    if (cleanName && !parsed.searchParams.get('sender_name')) {
+      parsed.searchParams.set('sender_name', cleanName);
+      parsed.searchParams.set('customer_name', cleanName);
+    }
+    if (cleanEmail && !parsed.searchParams.get('sender_email')) {
+      parsed.searchParams.set('sender_email', cleanEmail);
+      parsed.searchParams.set('customer_email', cleanEmail);
+    }
+    if (cleanPhone && !parsed.searchParams.get('sender_phone')) {
+      parsed.searchParams.set('sender_phone', cleanPhone);
+      parsed.searchParams.set('customer_phone', cleanPhone);
+    }
+    if (info.amount && info.amount > 0 && !parsed.searchParams.get('amount')) {
+      parsed.searchParams.set('amount', String(info.amount));
+    }
+    return parsed.toString();
+  } catch {
+    return cleanUrl;
+  }
+}
+
 export function isMockListingId(id?: string): boolean {
   if (!id) return false;
   return (
@@ -1166,9 +1203,14 @@ export const api = {
     },
     user?: User
   ) => {
+    const resolvedName = (payload.customerName || user?.name || '').trim();
+    const resolvedPhone = (payload.customerPhone || user?.phone || '').trim();
+    const rawUserEmail = user?.email && !user.email.includes('guest@') ? user.email.trim() : '';
+    const resolvedEmail = (payload.customerEmail || rawUserEmail || '').trim();
+
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
-        return await fetchApi<{
+        const res = await fetchApi<{
           success: boolean;
           transaction: PaymentTransaction;
           paymentUrl: string;
@@ -1177,7 +1219,31 @@ export const api = {
           fallbackUrl: string;
           amountUgx: number;
           isHostedFallback?: boolean;
-        }>('/payments/jjuma/create', { method: 'POST', body: JSON.stringify(payload) }, user);
+        }>('/payments/jjuma/create', {
+          method: 'POST',
+          body: JSON.stringify({
+            ...payload,
+            customerName: resolvedName || payload.customerName,
+            customerEmail: resolvedEmail || payload.customerEmail,
+            customerPhone: resolvedPhone || payload.customerPhone
+          })
+        }, user);
+        const amountVal = res.amountUgx || payload.amountUgx;
+        return {
+          ...res,
+          paymentUrl: buildJjumaCheckoutUrl(res.paymentUrl, {
+            name: resolvedName,
+            email: resolvedEmail,
+            phone: resolvedPhone,
+            amount: amountVal
+          }),
+          fallbackUrl: buildJjumaCheckoutUrl(res.fallbackUrl, {
+            name: resolvedName,
+            email: resolvedEmail,
+            phone: resolvedPhone,
+            amount: amountVal
+          })
+        };
       } catch {}
     }
 
@@ -1189,11 +1255,11 @@ export const api = {
       listingId: payload.listingId || `ad_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       listingTitle: payload.draftListing?.title || 'Listing Publication',
       sellerId: user?.id || 'usr_seller',
-      sellerName: user?.name || payload.customerName || 'Seller',
+      sellerName: resolvedName || 'Seller',
       amountUgx: amount,
       currency: 'UGX',
       provider: 'jjuma_pay',
-      accountOrPhone: payload.customerPhone || user?.phone || '+256700000000',
+      accountOrPhone: resolvedPhone || '+256700000000',
       status: 'pending',
       packageId: payload.packageId || 'standard',
       packageName: payload.packageName || 'Standard Ad',
@@ -1218,13 +1284,24 @@ export const api = {
       }
     } catch {}
 
+    const baseCheckoutUrl =
+      payload.type === 'renewal'
+        ? 'https://pay.jjuma.com/pay/kumpimarketugandarenewal'
+        : 'https://pay.jjuma.com/pay/kumpimarketuganda';
+    const prefilledCheckoutUrl = buildJjumaCheckoutUrl(baseCheckoutUrl, {
+      name: resolvedName,
+      email: resolvedEmail,
+      phone: resolvedPhone,
+      amount
+    });
+
     return {
       success: true,
       transaction: txn,
-      paymentUrl: 'https://pay.jjuma.com/pay/kumpimarketuganda',
+      paymentUrl: prefilledCheckoutUrl,
       transactionId: ref,
       reference: ref,
-      fallbackUrl: 'https://pay.jjuma.com/pay/kumpimarketuganda',
+      fallbackUrl: prefilledCheckoutUrl,
       amountUgx: amount,
       isHostedFallback: true
     };
