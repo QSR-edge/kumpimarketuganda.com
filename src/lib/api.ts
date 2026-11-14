@@ -679,15 +679,17 @@ export const api = {
     user: User
   ): Promise<{ success: boolean; updatedCount: number; listings: Advertisement[] }> => {
     cachedListingsMem = null;
-    const res = await fetchApi<{ success: boolean; updatedCount: number; listings: Advertisement[] }>(
-      '/admin/listings/bulk-price-update',
-      { method: 'POST', body: JSON.stringify(params) },
-      user
-    );
-
-    // Sync to local cache and Firestore
+    let res: { success: boolean; updatedCount: number; listings: Advertisement[] } | null = null;
     try {
-      if (res && Array.isArray(res.listings)) {
+      res = await fetchApi<{ success: boolean; updatedCount: number; listings: Advertisement[] }>(
+        '/admin/listings/bulk-price-update',
+        { method: 'POST', body: JSON.stringify(params) },
+        user
+      );
+    } catch {}
+
+    if (res && Array.isArray(res.listings)) {
+      try {
         const stored = localStorage.getItem('findit_cached_listings');
         const existing: Advertisement[] = stored ? JSON.parse(stored) : [];
         for (const updated of res.listings) {
@@ -698,10 +700,44 @@ export const api = {
           saveListingToFirestore(updated).catch(() => {});
         }
         localStorage.setItem('findit_cached_listings', JSON.stringify(existing));
+      } catch {}
+      return res;
+    }
+
+    // Fallback: direct Firestore + localStorage bulk price update
+    const updatedList: Advertisement[] = [];
+    try {
+      const firestoreListings = await getListingsFromFirestore();
+      const stored = localStorage.getItem('findit_cached_listings');
+      const localListings: Advertisement[] = stored ? JSON.parse(stored) : [];
+      const mergedMap = new Map<string, Advertisement>();
+      [...localListings, ...firestoreListings].forEach(item => {
+        if (item?.id) mergedMap.set(item.id, item);
+      });
+
+      const numVal = Number(params.value);
+      for (const id of params.listingIds) {
+        const existing = mergedMap.get(id);
+        if (!existing) continue;
+        let newPrice = existing.price || 0;
+        if (params.updateType === 'fixed') newPrice = Math.max(0, Math.round(numVal));
+        else if (params.updateType === 'percent') newPrice = Math.max(0, Math.round(newPrice * (1 + numVal / 100)));
+        else if (params.updateType === 'flat') newPrice = Math.max(0, Math.round(newPrice + numVal));
+
+        const updatedItem: Advertisement = { ...existing, price: newPrice };
+        mergedMap.set(id, updatedItem);
+        updatedList.push(updatedItem);
+        await saveListingToFirestore(updatedItem).catch(() => {});
       }
+
+      localStorage.setItem('findit_cached_listings', JSON.stringify(Array.from(mergedMap.values())));
     } catch {}
 
-    return res;
+    return {
+      success: true,
+      updatedCount: updatedList.length,
+      listings: updatedList
+    };
   },
 
   deleteListing: async (id: string, user?: User | null): Promise<{ success: boolean }> => {

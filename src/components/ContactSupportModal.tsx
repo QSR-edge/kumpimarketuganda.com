@@ -36,24 +36,10 @@ export const ContactSupportModal: React.FC = () => {
     }
   };
 
-  const handleOpenGmail = () => {
-    handleCopyEmail();
-    const subject = encodeURIComponent('Inquiry - Kumpi Market Uganda');
-    const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(SUPPORT_EMAIL)}&su=${subject}`;
-    window.open(gmailUrl, '_blank', 'noopener,noreferrer');
-  };
-
-  const handleOpenOutlook = () => {
-    handleCopyEmail();
-    const subject = encodeURIComponent('Inquiry - Kumpi Market Uganda');
-    const outlookUrl = `https://outlook.live.com/mail/0/deeplink/compose?to=${encodeURIComponent(SUPPORT_EMAIL)}&subject=${subject}`;
-    window.open(outlookUrl, '_blank', 'noopener,noreferrer');
-  };
-
-  const handleOpenDefaultMail = () => {
-    handleCopyEmail();
-    window.location.href = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent('Inquiry - Kumpi Market Uganda')}`;
-  };
+  const subject = encodeURIComponent('Inquiry - Kumpi Market Uganda');
+  const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(SUPPORT_EMAIL)}&su=${subject}`;
+  const outlookUrl = `https://outlook.live.com/mail/0/deeplink/compose?to=${encodeURIComponent(SUPPORT_EMAIL)}&subject=${subject}`;
+  const mailtoUrl = `mailto:${SUPPORT_EMAIL}?subject=${subject}`;
 
   const handleSendMessage = (e: React.FormEvent) => {
     e.preventDefault();
@@ -137,33 +123,37 @@ export const ContactSupportModal: React.FC = () => {
               Choose how you want to send your email:
             </label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={handleOpenGmail}
+              <a
+                href={gmailUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={handleCopyEmail}
                 className="w-full py-2 px-3 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
               >
                 <ExternalLink className="w-3.5 h-3.5 text-red-600" />
                 <span>Open in Gmail (Web)</span>
-              </button>
+              </a>
 
-              <button
-                type="button"
-                onClick={handleOpenOutlook}
+              <a
+                href={outlookUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={handleCopyEmail}
                 className="w-full py-2 px-3 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
               >
                 <ExternalLink className="w-3.5 h-3.5 text-blue-600" />
                 <span>Open in Outlook (Web)</span>
-              </button>
+              </a>
             </div>
 
-            <button
-              type="button"
-              onClick={handleOpenDefaultMail}
+            <a
+              href={mailtoUrl}
+              onClick={handleCopyEmail}
               className="w-full py-1.5 px-3 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold text-[11px] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
               <Mail className="w-3 h-3 text-slate-500" />
               <span>Or open with Default Computer Mail App</span>
-            </button>
+            </a>
           </div>
 
           {/* Quick Direct In-App Message Option */}

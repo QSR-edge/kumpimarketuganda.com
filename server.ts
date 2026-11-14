@@ -4,7 +4,7 @@ import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
 import { db } from './server/db.ts';
-import { User } from './src/types.ts';
+import { User, Advertisement } from './src/types.ts';
 import { initializeApp as initServerFirebase, getApps as getServerFirebaseApps } from 'firebase/app';
 import { getFirestore as getServerFirestore, doc as serverDoc, deleteDoc as serverDeleteDoc, collection as serverCollection, getDocs as serverGetDocs, setDoc as serverSetDoc } from 'firebase/firestore';
 

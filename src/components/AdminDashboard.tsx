@@ -698,21 +698,186 @@ export const AdminDashboard: React.FC = () => {
             )}
           </div>
 
+          {/* Bulk Price Editing by Category Panel */}
+          <div className="bg-white rounded-2xl border border-emerald-200 shadow-sm overflow-hidden">
+            <div className="bg-emerald-950 text-white px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sliders className="w-4 h-4 text-emerald-400 shrink-0" />
+                <div>
+                  <h3 className="text-xs sm:text-sm font-bold text-white">
+                    Bulk Price Editor by Category
+                  </h3>
+                  <p className="text-[10.5px] text-emerald-200/90">
+                    Filter by category, select multiple listings, and update prices simultaneously across database &amp; Firebase.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="px-2.5 py-1 rounded-lg bg-emerald-800/80 border border-emerald-700 text-[11px] font-bold text-emerald-100">
+                  {selectedListingIds.length} Selected
+                </span>
+                {selectedListingIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedListingIds([])}
+                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-[11px] font-semibold text-slate-200 cursor-pointer transition-colors"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="p-4 bg-emerald-50/40 space-y-3">
+              {/* Row 1: Category Filter & Quick Select All in Category */}
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                <div className="md:col-span-5">
+                  <label className="text-[11px] font-bold text-slate-700 mb-1 flex items-center gap-1.5">
+                    <Filter className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>1. Filter &amp; Select by Category</span>
+                  </label>
+                  <select
+                    value={bulkCategoryFilter}
+                    onChange={(e) => setBulkCategoryFilter(e.target.value)}
+                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  >
+                    <option value="all">All Categories ({listings.length} listings)</option>
+                    {categories.map((cat) => {
+                      const count = listings.filter((l) => l.categoryId === cat.id).length;
+                      return (
+                        <option key={cat.id} value={cat.id}>
+                          {cat.name} ({count} {count === 1 ? 'listing' : 'listings'})
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+
+                <div className="md:col-span-7 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => selectOnlyCategory(bulkCategoryFilter)}
+                    className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs"
+                  >
+                    <CheckSquare className="w-3.5 h-3.5" />
+                    <span>
+                      Select All in {bulkCategoryFilter === 'all' ? 'All Categories' : (categories.find(c => c.id === bulkCategoryFilter)?.name || 'Category')} ({filteredListings.length})
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={toggleSelectAllFiltered}
+                    className="px-3 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    {isAllFilteredSelected ? <CheckSquare className="w-3.5 h-3.5 text-emerald-600" /> : <Square className="w-3.5 h-3.5 text-slate-400" />}
+                    <span>{isAllFilteredSelected ? 'Deselect Visible' : 'Toggle Visible'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Row 2: Price Update Mode, Value Input, Live Preview & Apply */}
+              <div className="pt-3 border-t border-emerald-200/70 grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                <div className="md:col-span-4">
+                  <label className="text-[11px] font-bold text-slate-700 mb-1 block">
+                    2. Price Adjustment Mode
+                  </label>
+                  <select
+                    value={bulkPriceMode}
+                    onChange={(e) => setBulkPriceMode(e.target.value as 'fixed' | 'percent' | 'flat')}
+                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  >
+                    <option value="fixed">Set Fixed Price (UGX)</option>
+                    <option value="percent">Adjust by Percentage (+/- %)</option>
+                    <option value="flat">Adjust Flat Amount (+/- UGX)</option>
+                  </select>
+                </div>
+
+                <div className="md:col-span-4">
+                  <label className="text-[11px] font-bold text-slate-700 mb-1 flex items-center justify-between">
+                    <span>
+                      {bulkPriceMode === 'fixed'
+                        ? 'New Fixed Price (UGX)'
+                        : bulkPriceMode === 'percent'
+                        ? 'Percentage (e.g. 10 or -15)'
+                        : 'Flat Change (e.g. 5000 or -5000)'}
+                    </span>
+                    {bulkPriceMode === 'percent' && <Percent className="w-3 h-3 text-emerald-700" />}
+                  </label>
+                  <input
+                    type="number"
+                    value={bulkPriceValue}
+                    onChange={(e) => setBulkPriceValue(e.target.value)}
+                    placeholder={
+                      bulkPriceMode === 'fixed'
+                        ? 'e.g. 150000'
+                        : bulkPriceMode === 'percent'
+                        ? 'e.g. 10 for +10% or -10 for -10%'
+                        : 'e.g. 5000 or -5000'
+                    }
+                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
+                <div className="md:col-span-4">
+                  <button
+                    type="button"
+                    disabled={isApplyingBulkPrice || selectedListingIds.length === 0 || bulkPriceValue.trim() === ''}
+                    onClick={handleExecuteBulkPriceUpdate}
+                    className="w-full py-2 px-4 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-sm"
+                  >
+                    <Save className={`w-3.5 h-3.5 ${isApplyingBulkPrice ? 'animate-spin' : 'text-emerald-400'}`} />
+                    <span>
+                      {isApplyingBulkPrice
+                        ? 'Updating Prices...'
+                        : `Apply Bulk Price to ${selectedListingIds.length} Listing${selectedListingIds.length === 1 ? '' : 's'}`}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Live Sample Preview */}
+              {previewItem && previewNewPrice !== null && (
+                <div className="p-2.5 rounded-xl bg-white border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="flex items-center gap-1.5 text-slate-700 min-w-0">
+                    <span className="font-bold text-emerald-800 shrink-0">Preview:</span>
+                    <span className="truncate font-semibold max-w-[200px]">&ldquo;{previewItem.title}&rdquo;</span>
+                  </div>
+                  <div className="flex items-center gap-2 tabular-nums">
+                    <span className="text-slate-500 line-through">UGX {previewOriginalPrice.toLocaleString()}</span>
+                    <span className="text-slate-400">&rarr;</span>
+                    <span className="font-black text-emerald-700">UGX {previewNewPrice.toLocaleString()}</span>
+                    <span className="text-[10px] text-slate-500">({selectedListingIds.length} total selected)</span>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
           {/* Moderation Queue Table */}
           <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
-            <div className="p-4 border-b border-slate-200 flex items-center justify-between">
+            <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-slate-900">
-                Marketplace Advertisements Moderation Queue ({listings.length})
+                Marketplace Advertisements ({filteredListings.length}{bulkCategoryFilter !== 'all' ? ` of ${listings.length}` : ''})
               </h3>
               <span className="text-xs text-slate-500 font-medium">
-                Review, approve, reject, or remove advertisements
+                Select checkboxes for bulk pricing, or click pencil to edit individually
               </span>
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs min-w-[680px]">
+              <table className="w-full text-left text-xs min-w-[720px]">
                 <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider font-semibold border-b border-slate-200">
                   <tr>
+                    <th className="p-2.5 w-9 text-center">
+                      <input
+                        type="checkbox"
+                        checked={isAllFilteredSelected}
+                        onChange={toggleSelectAllFiltered}
+                        title="Select or deselect all visible listings"
+                        className="w-3.5 h-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                      />
+                    </th>
                     <th className="p-2.5">Listing Title</th>
                     <th className="p-2.5">Seller</th>
                     <th className="p-2.5">Category</th>
@@ -728,105 +893,130 @@ export const AdminDashboard: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {listings.map((ad) => (
-                    <tr key={ad.id} className="hover:bg-slate-50 transition-colors">
-                      <td className="p-2.5 font-bold text-slate-900 max-w-[200px] truncate">{ad.title}</td>
-                      <td className="p-2.5 text-slate-600 truncate max-w-[120px]">{ad.sellerName}</td>
-                      <td className="p-2.5 text-slate-600 truncate">{ad.categoryName}</td>
-                      <td className="p-2.5 tabular-nums whitespace-nowrap">
-                        {editingAdPriceId === ad.id ? (
-                          <div className="flex items-center gap-1">
-                            <span className="text-[10px] text-slate-400 font-bold">UGX</span>
-                            <input
-                              type="number"
-                              min="0"
-                              step="1000"
-                              value={editingAdPriceVal}
-                              onChange={(e) => setEditingAdPriceVal(Number(e.target.value))}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter') handleUpdateAdPrice(ad.id);
-                                if (e.key === 'Escape') setEditingAdPriceId(null);
-                              }}
-                              className="w-24 bg-white border border-emerald-500 rounded px-1.5 py-0.5 text-xs font-black text-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                              autoFocus
-                            />
-                            <button
-                              type="button"
-                              disabled={isSavingAdPrice}
-                              onClick={() => handleUpdateAdPrice(ad.id)}
-                              className="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded text-[10px] font-bold cursor-pointer"
-                              title="Save updated price"
-                            >
-                              {isSavingAdPrice ? '...' : 'Save'}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={isSavingAdPrice}
-                              onClick={() => setEditingAdPriceId(null)}
-                              className="p-1 text-slate-400 hover:text-slate-700 text-[10px] cursor-pointer"
-                              title="Cancel"
-                            >
-                              <X className="w-3 h-3" />
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="flex items-center gap-1.5 group">
-                            <span className="font-extrabold text-slate-900">
-                              UGX {ad.price ? Number(ad.price).toLocaleString() : '0'}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingAdPriceId(ad.id);
-                                setEditingAdPriceVal(Number(ad.price || 0));
-                              }}
-                              className="p-1 rounded text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 opacity-80 group-hover:opacity-100 transition-opacity cursor-pointer"
-                              title="Admin: Edit price of this advertisement"
-                            >
-                              <Pencil className="w-3 h-3" />
-                            </button>
-                          </div>
-                        )}
-                      </td>
-                      <td className="p-2.5 whitespace-nowrap">
-                        <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${
-                          ad.status === 'active' ? 'bg-emerald-100 text-emerald-800' :
-                          ad.status === 'pending_moderation' ? 'bg-amber-100 text-amber-800' :
-                          ad.status === 'awaiting_payment' ? 'bg-blue-100 text-blue-800' :
-                          ad.status === 'rejected' ? 'bg-rose-100 text-rose-800' :
-                          'bg-slate-100 text-slate-700'
-                        }`}>
-                          {ad.status.replace('_', ' ')}
-                        </span>
-                      </td>
-                      <td className="p-2.5 capitalize text-slate-700 font-medium whitespace-nowrap">{ad.packageId}</td>
-                      <td className="p-2.5 text-right space-x-1 whitespace-nowrap">
-                        {ad.status !== 'active' && (
-                          <button
-                            onClick={() => handleModerate(ad.id, 'approve')}
-                            className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-bold text-[10px] cursor-pointer"
-                          >
-                            Approve
-                          </button>
-                        )}
-                        {ad.status !== 'rejected' && (
-                          <button
-                            onClick={() => handleModerate(ad.id, 'reject', 'Policy violation')}
-                            className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded font-bold text-[10px] cursor-pointer"
-                          >
-                            Reject
-                          </button>
-                        )}
-                        <button
-                          onClick={() => setDeleteTarget({ id: ad.id, title: ad.title })}
-                          className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded font-bold text-[10px] cursor-pointer"
-                          title="Permanently delete from Firebase"
-                        >
-                          Delete
-                        </button>
+                  {filteredListings.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="p-8 text-center text-slate-500">
+                        No advertisements found in the selected category.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    filteredListings.map((ad) => {
+                      const isSelected = selectedListingIds.includes(ad.id);
+                      return (
+                        <tr
+                          key={ad.id}
+                          className={`transition-colors ${
+                            isSelected ? 'bg-emerald-50/70 hover:bg-emerald-100/60' : 'hover:bg-slate-50'
+                          }`}
+                        >
+                          <td className="p-2.5 text-center">
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => toggleSelectListing(ad.id)}
+                              aria-label={`Select ${ad.title}`}
+                              className="w-3.5 h-3.5 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                            />
+                          </td>
+                          <td className="p-2.5 font-bold text-slate-900 max-w-[200px] truncate">{ad.title}</td>
+                          <td className="p-2.5 text-slate-600 truncate max-w-[120px]">{ad.sellerName}</td>
+                          <td className="p-2.5 text-slate-600 truncate">{ad.categoryName}</td>
+                          <td className="p-2.5 tabular-nums whitespace-nowrap">
+                            {editingAdPriceId === ad.id ? (
+                              <div className="flex items-center gap-1">
+                                <span className="text-[10px] text-slate-400 font-bold">UGX</span>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  step="1000"
+                                  value={editingAdPriceVal}
+                                  onChange={(e) => setEditingAdPriceVal(Number(e.target.value))}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') handleUpdateAdPrice(ad.id);
+                                    if (e.key === 'Escape') setEditingAdPriceId(null);
+                                  }}
+                                  className="w-24 bg-white border border-emerald-500 rounded px-1.5 py-0.5 text-xs font-black text-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                                  autoFocus
+                                />
+                                <button
+                                  type="button"
+                                  disabled={isSavingAdPrice}
+                                  onClick={() => handleUpdateAdPrice(ad.id)}
+                                  className="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded text-[10px] font-bold cursor-pointer"
+                                  title="Save updated price"
+                                >
+                                  {isSavingAdPrice ? '...' : 'Save'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isSavingAdPrice}
+                                  onClick={() => setEditingAdPriceId(null)}
+                                  className="p-1 text-slate-400 hover:text-slate-700 text-[10px] cursor-pointer"
+                                  title="Cancel"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-1.5 group">
+                                <span className="font-extrabold text-slate-900">
+                                  UGX {ad.price ? Number(ad.price).toLocaleString() : '0'}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingAdPriceId(ad.id);
+                                    setEditingAdPriceVal(Number(ad.price || 0));
+                                  }}
+                                  className="p-1 rounded text-slate-400 hover:text-emerald-700 hover:bg-emerald-50 opacity-80 group-hover:opacity-100 transition-opacity cursor-pointer"
+                                  title="Admin: Edit price of this advertisement"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                </button>
+                              </div>
+                            )}
+                          </td>
+                          <td className="p-2.5 whitespace-nowrap">
+                            <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${
+                              ad.status === 'active' ? 'bg-emerald-100 text-emerald-800' :
+                              ad.status === 'pending_moderation' ? 'bg-amber-100 text-amber-800' :
+                              ad.status === 'awaiting_payment' ? 'bg-blue-100 text-blue-800' :
+                              ad.status === 'rejected' ? 'bg-rose-100 text-rose-800' :
+                              'bg-slate-100 text-slate-700'
+                            }`}>
+                              {ad.status.replace('_', ' ')}
+                            </span>
+                          </td>
+                          <td className="p-2.5 capitalize text-slate-700 font-medium whitespace-nowrap">{ad.packageId}</td>
+                          <td className="p-2.5 text-right space-x-1 whitespace-nowrap">
+                            {ad.status !== 'active' && (
+                              <button
+                                onClick={() => handleModerate(ad.id, 'approve')}
+                                className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded font-bold text-[10px] cursor-pointer"
+                              >
+                                Approve
+                              </button>
+                            )}
+                            {ad.status !== 'rejected' && (
+                              <button
+                                onClick={() => handleModerate(ad.id, 'reject', 'Policy violation')}
+                                className="px-2 py-1 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded font-bold text-[10px] cursor-pointer"
+                              >
+                                Reject
+                              </button>
+                            )}
+                            <button
+                              onClick={() => setDeleteTarget({ id: ad.id, title: ad.title })}
+                              className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded font-bold text-[10px] cursor-pointer"
+                              title="Permanently delete from Firebase"
+                            >
+                              Delete
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
