@@ -128,7 +128,10 @@ const AppContent: React.FC = () => {
   }, []);
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-800 w-full max-w-full overflow-x-clip min-w-0">
+    <div
+      className="min-h-screen flex flex-col bg-[#e9eef4] text-slate-900 w-full max-w-full overflow-x-clip min-w-0"
+      style={{ backgroundColor: '#e9eef4', color: '#0f172a' }}
+    >
       {/* Top Bar */}
       <Header />
 

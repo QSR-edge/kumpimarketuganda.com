@@ -217,7 +217,10 @@ export const HomeView: React.FC = () => {
 
       {/* 2. Interactive Location & Nearest Discovery Bar */}
       <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-8 w-full min-w-0">
-        <div className="p-2 sm:p-3 rounded-xl bg-gradient-to-r from-emerald-900 via-slate-900 to-slate-900 text-white shadow-xs border border-emerald-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3">
+        <div
+          className="p-2 sm:p-3 rounded-xl bg-gradient-to-r from-emerald-900 via-slate-900 to-slate-900 text-white shadow-xs border border-emerald-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3"
+          style={{ backgroundColor: '#064e3b', background: 'linear-gradient(90deg, #064e3b 0%, #0f172a 55%, #0f172a 100%)', color: '#ffffff' }}
+        >
           <div className="flex items-center gap-2">
             <div className="w-7 h-7 rounded-lg bg-emerald-600/30 border border-emerald-500/40 flex items-center justify-center text-emerald-400 shrink-0">
               <Navigation className="w-3.5 h-3.5 text-emerald-400" />
@@ -281,113 +284,117 @@ export const HomeView: React.FC = () => {
       {/* 3. Featured Products */}
       {featuredListings.length > 0 && (
         <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-8 w-full min-w-0">
-          <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center gap-1.5">
-              <div className="p-1 rounded-md bg-amber-500/10 text-amber-500 border border-amber-500/20">
-                <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+          <div className="bg-amber-50 border border-amber-300/90 rounded-2xl p-2.5 sm:p-4 shadow-xs">
+            <div className="flex items-center justify-between mb-2.5">
+              <div className="flex items-center gap-1.5">
+                <div className="p-1.5 rounded-lg bg-amber-500 text-white shadow-2xs">
+                  <Sparkles className="w-3.5 h-3.5 text-white" />
+                </div>
+                <div>
+                  <h2 className="text-xs sm:text-sm font-extrabold text-amber-950 flex items-center gap-1.5">
+                    <span>Featured Products</span>
+                    <span className="text-[8px] font-bold text-amber-950 bg-amber-300 px-1.5 py-0.5 rounded-full border border-amber-400 uppercase">
+                      Featured
+                    </span>
+                  </h2>
+                  <p className="text-[9.5px] text-amber-900/80 font-semibold">
+                    Verified highlights across Uganda
+                  </p>
+                </div>
               </div>
-              <div>
-                <h2 className="text-xs sm:text-sm font-bold text-slate-900 flex items-center gap-1.5">
-                  <span>Featured Products</span>
-                  <span className="text-[8px] font-bold text-amber-800 bg-amber-100 px-1 py-0.2 rounded-full border border-amber-200 uppercase">
-                    Featured
-                  </span>
-                </h2>
-                <p className="text-[9.5px] text-slate-700 font-semibold">
-                  Verified highlights across Uganda
-                </p>
-              </div>
+
+              <button
+                onClick={() => setCurrentView('search')}
+                className="text-[10px] font-bold text-amber-900 hover:text-amber-950 bg-white/80 px-2 py-1 rounded-md border border-amber-300 flex items-center gap-0.5 cursor-pointer"
+              >
+                <span>Browse All</span>
+                <ArrowRight className="w-3 h-3" />
+              </button>
             </div>
 
-            <button
-              onClick={() => setCurrentView('search')}
-              className="text-[10px] font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-0.5 cursor-pointer"
-            >
-              <span>Browse All</span>
-              <ArrowRight className="w-3 h-3" />
-            </button>
-          </div>
-
-          <div className="listing-grid">
-            {featuredListings.map((ad) => (
-              <ListingCard key={ad.id} listing={ad} compact={true} />
-            ))}
+            <div className="listing-grid">
+              {featuredListings.map((ad) => (
+                <ListingCard key={ad.id} listing={ad} compact={true} />
+              ))}
+            </div>
           </div>
         </section>
       )}
 
       {/* 4. Products Nearest to You */}
       <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-8 w-full min-w-0">
-        <div className="flex items-center justify-between gap-2 mb-2">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <div className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-600 border border-emerald-500/20 shrink-0">
-              <MapPin className="w-3.5 h-3.5 text-emerald-600" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-xs sm:text-sm md:text-base font-bold text-slate-900 truncate">
-                Nearest to You in {userLocation}
-              </h2>
-              <p className="text-[9.5px] text-slate-700 font-semibold truncate">
-                Direct physical inspection &amp; instant local pickup
-              </p>
-            </div>
-          </div>
-
-          <button
-            onClick={() => {
-              setSearchState(prev => ({ ...prev, district: userLocation }));
-              setCurrentView('search');
-            }}
-            className="text-[10px] font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-0.5 cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <span>View All</span>
-            <ArrowRight className="w-3 h-3" />
-          </button>
-        </div>
-
-        {isLoading && nearestListings.length === 0 ? (
-          <div className="listing-grid">
-            {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="bg-white rounded-lg border border-slate-200 p-2 space-y-2 animate-pulse">
-                <div className="w-full h-24 bg-slate-200 rounded"></div>
-                <div className="h-3 bg-slate-200 rounded w-3/4"></div>
-                <div className="h-2.5 bg-slate-100 rounded w-1/2"></div>
-                <div className="h-3.5 bg-slate-200 rounded w-1/3"></div>
+        <div className="bg-emerald-50/90 border border-emerald-200 rounded-2xl p-2.5 sm:p-4 shadow-xs">
+          <div className="flex items-center justify-between gap-2 mb-2.5">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <div className="p-1.5 rounded-lg bg-emerald-600 text-white shadow-2xs shrink-0">
+                <MapPin className="w-3.5 h-3.5 text-white" />
               </div>
-            ))}
-          </div>
-        ) : nearestListings.length > 0 ? (
-          <div className="listing-grid">
-            {nearestListings.map((ad) => (
-              <ListingCard key={ad.id} listing={ad} />
-            ))}
-          </div>
-        ) : (
-          <div className="p-5 text-center bg-white rounded-xl border border-slate-200 text-[11px] text-slate-700 space-y-1.5">
-            <p className="font-bold text-slate-900">No active local ads yet in {userLocation}.</p>
-            <p className="text-slate-700 font-medium">Be the first seller in {userLocation} to publish a listing, or switch your area above.</p>
+              <div className="min-w-0">
+                <h2 className="text-xs sm:text-sm md:text-base font-extrabold text-emerald-950 truncate">
+                  Nearest to You in {userLocation}
+                </h2>
+                <p className="text-[9.5px] text-emerald-900/80 font-semibold truncate">
+                  Direct physical inspection &amp; instant local pickup
+                </p>
+              </div>
+            </div>
+
             <button
-              onClick={() => setIsPostingAd(true)}
-              className="mt-1 inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-600 text-white rounded-lg font-bold text-[10px] shadow-xs hover:bg-emerald-700 cursor-pointer"
+              onClick={() => {
+                setSearchState(prev => ({ ...prev, district: userLocation }));
+                setCurrentView('search');
+              }}
+              className="text-[10px] font-bold text-emerald-800 hover:text-emerald-950 bg-white px-2 py-1 rounded-md border border-emerald-300 flex items-center gap-0.5 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <PlusCircle className="w-3.5 h-3.5" />
-              <span>Post Listing in {userLocation}</span>
+              <span>View All</span>
+              <ArrowRight className="w-3 h-3" />
             </button>
           </div>
-        )}
+
+          {isLoading && nearestListings.length === 0 ? (
+            <div className="listing-grid">
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className="bg-white rounded-lg border border-slate-200 p-2 space-y-2 animate-pulse">
+                  <div className="w-full h-24 bg-slate-200 rounded"></div>
+                  <div className="h-3 bg-slate-200 rounded w-3/4"></div>
+                  <div className="h-2.5 bg-slate-100 rounded w-1/2"></div>
+                  <div className="h-3.5 bg-slate-200 rounded w-1/3"></div>
+                </div>
+              ))}
+            </div>
+          ) : nearestListings.length > 0 ? (
+            <div className="listing-grid">
+              {nearestListings.map((ad) => (
+                <ListingCard key={ad.id} listing={ad} />
+              ))}
+            </div>
+          ) : (
+            <div className="p-5 text-center bg-white rounded-xl border border-emerald-200 text-[11px] text-slate-700 space-y-1.5">
+              <p className="font-bold text-slate-900">No active local ads yet in {userLocation}.</p>
+              <p className="text-slate-700 font-medium">Be the first seller in {userLocation} to publish a listing, or switch your area above.</p>
+              <button
+                onClick={() => setIsPostingAd(true)}
+                className="mt-1 inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-600 text-white rounded-lg font-bold text-[10px] shadow-xs hover:bg-emerald-700 cursor-pointer"
+              >
+                <PlusCircle className="w-3.5 h-3.5" />
+                <span>Post Listing in {userLocation}</span>
+              </button>
+            </div>
+          )}
+        </div>
       </section>
 
       {/* 5. Popular Categories Section */}
       <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-8 w-full min-w-0">
         <div className="flex items-center justify-between mb-2">
           <div>
-            <h2 className="text-xs sm:text-sm font-bold text-slate-900">Explore by Category</h2>
+            <h2 className="text-xs sm:text-sm font-extrabold text-slate-900">Explore by Category</h2>
             <p className="text-[9.5px] text-slate-700 font-semibold">Find items &amp; verified sellers by sector</p>
           </div>
 
           <button
             onClick={() => setCurrentView('search')}
-            className="text-[10px] font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-0.5 cursor-pointer"
+            className="text-[10px] font-bold text-emerald-800 hover:text-emerald-950 bg-white px-2 py-1 rounded-md border border-slate-300 flex items-center gap-0.5 cursor-pointer"
           >
             <span>View All</span>
             <ArrowRight className="w-3 h-3" />
@@ -395,23 +402,34 @@ export const HomeView: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 gap-1.5 sm:gap-2">
-          {(categories || []).slice(0, 12).map((cat) => {
+          {(categories || []).slice(0, 12).map((cat, idx) => {
             if (!cat) return null;
             const IconComponent = (cat.icon && CATEGORY_ICON_MAP[cat.icon]) || Tag;
+            const catThemes = [
+              'bg-emerald-100 text-emerald-700 border-emerald-200',
+              'bg-orange-100 text-orange-700 border-orange-200',
+              'bg-blue-100 text-blue-700 border-blue-200',
+              'bg-amber-100 text-amber-700 border-amber-200',
+              'bg-indigo-100 text-indigo-700 border-indigo-200',
+              'bg-rose-100 text-rose-700 border-rose-200',
+              'bg-teal-100 text-teal-700 border-teal-200',
+              'bg-purple-100 text-purple-700 border-purple-200'
+            ];
+            const iconTheme = catThemes[idx % catThemes.length];
             return (
               <button
                 key={cat.id}
                 onClick={() => handleCategoryClick(cat.id)}
-                className="p-1.5 sm:p-2.5 rounded-lg bg-white border border-slate-300 hover:border-emerald-600 hover:shadow-2xs transition-all text-left flex flex-col justify-between group cursor-pointer"
+                className="p-1.5 sm:p-2.5 rounded-xl bg-white border border-slate-300 hover:border-emerald-600 hover:shadow-sm transition-all text-left flex flex-col justify-between group cursor-pointer shadow-2xs"
               >
-                <div className="w-6 h-6 rounded-md bg-slate-100 group-hover:bg-emerald-50 text-slate-800 group-hover:text-emerald-700 flex items-center justify-center transition-colors mb-1.5">
+                <div className={`w-7 h-7 rounded-lg border ${iconTheme} flex items-center justify-center transition-transform group-hover:scale-105 mb-1.5`}>
                   <IconComponent className="w-3.5 h-3.5" />
                 </div>
                 <div>
                   <h3 className="font-bold text-[9.5px] sm:text-[10.5px] text-slate-900 group-hover:text-emerald-700 transition-colors line-clamp-1">
                     {cat.name || 'Category'}
                   </h3>
-                  <span className="text-[8.5px] font-bold text-slate-700 block mt-0.5">
+                  <span className="text-[8.5px] font-bold text-slate-600 block mt-0.5">
                     {cat.subcategories?.length || 0} items
                   </span>
                 </div>
@@ -606,7 +624,10 @@ export const HomeView: React.FC = () => {
 
       {/* 8. How it works / Platform Transparency Banner */}
       <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-8 w-full min-w-0">
-        <div className="bg-slate-900 text-white rounded-xl p-3 sm:p-4 shadow-md grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+        <div
+          className="bg-slate-900 text-white rounded-xl p-3 sm:p-4 shadow-md grid grid-cols-1 md:grid-cols-12 gap-3 items-center"
+          style={{ backgroundColor: '#0f172a', color: '#ffffff' }}
+        >
           <div className="md:col-span-7 space-y-1.5">
             <span className="text-[8.5px] font-bold text-emerald-400 uppercase tracking-wider">
               Direct Marketplace Advantage

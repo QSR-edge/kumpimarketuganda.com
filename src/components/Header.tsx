@@ -71,6 +71,7 @@ export const Header: React.FC = () => {
           ? 'bg-[#f97316] border-b border-[#ea580c] text-white'
           : 'bg-[#ea580c] border-b border-[#c2410c] text-white'
       }`}
+      style={{ backgroundColor: isProductsPage ? '#f97316' : '#ea580c', color: '#ffffff' }}
     >
       <div
         className={`max-w-7xl mx-auto px-2.5 sm:px-4 lg:px-8 transition-colors ${

@@ -99,7 +99,7 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
   return (
     <div
       onClick={() => setSelectedListingId(listing.id)}
-      className="group relative bg-white border border-slate-200/90 overflow-hidden hover:border-emerald-500/50 hover:shadow-xs transition-all flex flex-col justify-between cursor-pointer w-full min-w-0 max-w-full h-full select-none rounded-lg sm:rounded-xl shadow-2xs"
+      className="group relative bg-white border border-slate-300/90 overflow-hidden hover:border-emerald-600 hover:shadow-md transition-all flex flex-col justify-between cursor-pointer w-full min-w-0 max-w-full h-full select-none rounded-lg sm:rounded-xl shadow-xs"
     >
       {/* Listing Image Container */}
       <div className="relative w-full min-w-0 bg-slate-100 overflow-hidden shrink-0 aspect-[4/3] max-h-24 xs:max-h-28 sm:max-h-36">
