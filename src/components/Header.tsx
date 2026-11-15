@@ -18,7 +18,6 @@ import {
   LogOut,
   UserPlus,
   LayoutDashboard,
-  Sparkles,
   Smartphone,
   Download
 } from 'lucide-react';
@@ -134,14 +133,6 @@ export const Header: React.FC = () => {
             >
               <HelpCircle className="w-3 h-3 text-orange-200 shrink-0" />
               <span>How It Works</span>
-            </button>
-
-            <button
-              onClick={() => setIsPricingOpen(true)}
-              className="px-2 py-1 rounded-md hover:bg-white/15 text-white/95 hover:text-white transition-colors whitespace-nowrap flex items-center gap-1 shrink-0 text-[11px] font-bold"
-            >
-              <Sparkles className="w-3 h-3 text-amber-300 shrink-0" />
-              <span><span className="hidden 2xl:inline">Visibility </span>Packages</span>
             </button>
           </nav>
 

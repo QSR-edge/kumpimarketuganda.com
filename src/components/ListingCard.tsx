@@ -76,7 +76,7 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
   const handleShare = (e: React.MouseEvent) => {
     e.stopPropagation();
     api.trackContact(listing.id, 'share').catch(() => {});
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://kumpimarket.ug';
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.kumpimarketuganda.com';
     const url = `${origin}/?ad=${listing.id}`;
     const priceDisplay = listing.price ? Number(listing.price).toLocaleString() : 'Negotiable';
     const titleText = listing.title || 'Listing';

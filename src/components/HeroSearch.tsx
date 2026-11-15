@@ -1,6 +1,6 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
-import { Search, MapPin, Tag, ArrowRight, PlusCircle, MessageCircle, ShieldCheck, Sparkles } from 'lucide-react';
+import { Search, MapPin, Tag, ArrowRight, PlusCircle, MessageCircle, ShieldCheck } from 'lucide-react';
 
 import { UGANDA_DISTRICTS, UGANDA_REGIONS, ALL_DISTRICTS } from '../data/districts';
 
@@ -12,8 +12,7 @@ export const HeroSearch: React.FC = () => {
     searchState,
     setSearchState,
     setCurrentView,
-    userLocation,
-    setIsPricingOpen
+    userLocation
   } = useApp();
 
   const handleSearchSubmit = (e: React.FormEvent) => {
@@ -219,19 +218,6 @@ export const HeroSearch: React.FC = () => {
           </div>
         </div>
 
-        {/* Visibility Packages Quick Bar */}
-        <div className="mt-3 sm:mt-4 flex flex-wrap items-center justify-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setIsPricingOpen(true)}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 border border-white/20 text-white text-[10px] sm:text-xs font-bold transition-all shadow-xs cursor-pointer max-w-full text-center group"
-          >
-            <Sparkles className="w-3 h-3 text-amber-400 group-hover:scale-110 transition-transform shrink-0" />
-            <span className="sm:hidden">Explore Visibility Packages (from UGX 5,000)</span>
-            <span className="hidden sm:inline">Explore All 6 Visibility Packages (Standard, Featured, Boosted, Urgent, Business Pro)</span>
-            <ArrowRight className="w-3 h-3 text-slate-400 group-hover:text-white group-hover:translate-x-0.5 transition-all shrink-0" />
-          </button>
-        </div>
       </div>
     </section>
   );

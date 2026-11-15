@@ -134,7 +134,7 @@ export const ListingDetailModal: React.FC = () => {
 
   const getShareDetails = () => {
     if (!listing) return { url: '', text: '', title: '' };
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://kumpimarket.ug';
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.kumpimarketuganda.com';
     const url = `${origin}/?ad=${listing.id}`;
     const priceDisplay = listing.price ? Number(listing.price).toLocaleString() : 'Negotiable';
     const title = `${listing.title} - UGX ${priceDisplay}`;

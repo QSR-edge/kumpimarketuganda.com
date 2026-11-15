@@ -3,7 +3,7 @@
     "siteName": "Kumpi Market Uganda",
     "tagline": "Buy & Sell. Connect. Grow. Anyone can post • Buyers connect directly with sellers",
     "defaultCurrency": "UGX",
-    "standardListingFeeUgx": 0,
+    "standardListingFeeUgx": 2000,
     "renewalFeeUgx": 1000,
     "standardDurationDays": 30,
     "autoApprovePaidListings": true,
@@ -17,7 +17,7 @@
         "id": "standard",
         "name": "Standard Ad",
         "tagline": "Standard public search visibility and direct customer contact",
-        "feeUgx": 0,
+        "feeUgx": 2000,
         "durationDays": 30,
         "features": [
           "30 days active listing",
@@ -94,7 +94,7 @@
       },
       "airtel": {}
     },
-    "updatedAt": "2026-11-11T22:54:52.608Z"
+    "updatedAt": "2026-11-14T13:02:03.004Z"
   },
   "users": [
     {
@@ -411,29 +411,29 @@
       ],
       "fields": [
         {
+          "name": "rentPeriod",
           "type": "select",
+          "label": "Rent Frequency",
           "options": [
             "Per Month",
             "Per Day",
             "Per Year"
-          ],
-          "label": "Rent Frequency",
-          "name": "rentPeriod"
+          ]
         },
         {
-          "name": "bedrooms",
           "type": "number",
-          "label": "Bedrooms"
+          "label": "Bedrooms",
+          "name": "bedrooms"
         },
         {
-          "label": "Utilities Included",
-          "name": "waterElectricity",
-          "type": "select",
           "options": [
             "Yaka & National Water Pre-installed",
             "Inclusive in Rent",
             "Separate Meter"
-          ]
+          ],
+          "type": "select",
+          "name": "waterElectricity",
+          "label": "Utilities Included"
         }
       ]
     },
@@ -609,19 +609,19 @@
       ],
       "fields": [
         {
-          "name": "brandOrOrigin",
           "label": "Brand / Manufacturer",
+          "name": "brandOrOrigin",
           "type": "text"
         },
         {
+          "type": "select",
           "name": "deliveryAvailable",
-          "label": "Site Delivery Available?",
           "options": [
             "Yes, Free Delivery within District",
             "Yes, Transport at Buyer Cost",
             "Self-Pickup Only"
           ],
-          "type": "select"
+          "label": "Site Delivery Available?"
         }
       ]
     },
@@ -641,9 +641,9 @@
       ],
       "fields": [
         {
+          "name": "experienceYears",
           "type": "number",
-          "label": "Years of Experience",
-          "name": "experienceYears"
+          "label": "Years of Experience"
         },
         {
           "options": [
@@ -651,8 +651,8 @@
             "Hourly Rate",
             "Consultation Basis"
           ],
-          "name": "pricingModel",
           "type": "select",
+          "name": "pricingModel",
           "label": "Pricing Model"
         }
       ]
@@ -673,19 +673,19 @@
       ],
       "fields": [
         {
+          "required": true,
           "label": "Service Coverage Area",
           "name": "serviceArea",
-          "required": true,
           "type": "text"
         },
         {
           "type": "select",
+          "name": "calloutAvailable",
+          "label": "Mobile / Home Callout",
           "options": [
             "Yes, We Travel to Client",
             "Workshop Visit Only"
-          ],
-          "label": "Mobile / Home Callout",
-          "name": "calloutAvailable"
+          ]
         }
       ]
     },
@@ -732,6 +732,25 @@
   ],
   "listings": [],
   "payments": [
+    {
+      "reference": "JJPAY-POST-473357-8436",
+      "listingId": "draft_1794749473357_2pqk",
+      "listingTitle": "Test Phone",
+      "sellerId": "usr_guest",
+      "sellerName": "Savior Quest",
+      "amountUgx": 5000,
+      "currency": "UGX",
+      "provider": "jjuma_pay",
+      "accountOrPhone": "0772123456",
+      "status": "pending",
+      "packageId": "standard",
+      "packageName": "Ad Posting (30 Days)",
+      "idempotencyKey": "idem_jjuma_draft_1794749473357_2pqk_1794749473357",
+      "notes": "Jjuma Pay initialized. Direct link: https://pay.jjuma.com/pay/kumpimarketuganda",
+      "id": "pay_1794749473358_0r67",
+      "createdAt": "2026-11-15T13:31:13.358Z",
+      "receiptNumber": "RCP-2026-88069"
+    },
     {
       "reference": "JJPAY-POST-115404-1738",
       "listingId": "draft_1794347115404_dm4c",
