@@ -95,6 +95,9 @@ export interface Advertisement {
   isPromoted?: boolean;
   paymentPhone?: string;
   paymentProvider?: string;
+  isFreeListing?: boolean;
+  freeRenewalPromoId?: string;
+  freeRenewalClaimedAt?: string;
 }
 
 export interface PaymentTransaction {
@@ -193,8 +196,22 @@ export interface PlatformSettings {
   airtelMoneyEnabled: boolean;
   cardPaymentsEnabled: boolean;
   sandboxMode: boolean;
+  freePostingEnabled?: boolean;
+  freeRenewalEnabled?: boolean;
+  freeRenewalLimitPerUser?: number;
+  freeRenewalPromoId?: string;
   heroNotice: string;
   packages: Record<string, PromotionPackage>;
+}
+
+export interface FreeRenewalClaim {
+  id: string;
+  promoId: string;
+  userId: string;
+  sellerPhone: string;
+  listingId: string;
+  listingTitle: string;
+  claimedAt: string;
 }
 
 export interface AdminStats {

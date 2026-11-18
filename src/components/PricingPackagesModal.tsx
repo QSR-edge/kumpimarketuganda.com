@@ -32,8 +32,12 @@ export const PricingPackagesModal: React.FC = () => {
     ...(settings?.packages || {})
   };
 
+  const isFreePosting = Boolean(settings?.freePostingEnabled);
+  const isFreeRenewal = Boolean(settings?.freeRenewalEnabled);
+  const freeRenewalLimit = Number(settings?.freeRenewalLimitPerUser ?? 1);
+
   // Ensure fees are synced with platform fee overrides
-  const standardFee = settings?.standardListingFeeUgx || packages.standard?.feeUgx || 5000;
+  const standardFee = isFreePosting ? 0 : (settings?.standardListingFeeUgx || packages.standard?.feeUgx || 5000);
   const renewalFee = settings?.renewalFeeUgx || packages.renew?.feeUgx || 2000;
   const featuredFee = packages.featured?.feeUgx || 15000;
   const boostedFee = packages.boosted?.feeUgx || 10000;
@@ -187,7 +191,19 @@ export const PricingPackagesModal: React.FC = () => {
         </div>
 
         {/* Scrollable Package Cards Grid */}
-        <div className="overflow-y-auto py-2.5 pr-0.5 flex-1">
+        <div className="overflow-y-auto py-2.5 pr-0.5 flex-1 space-y-2.5">
+          {isFreePosting && (
+            <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-950 text-[11px] font-bold flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>Free Ad Posting is currently ACTIVE! Publish any new advertisement for FREE (UGX 0) for 30 days.</span>
+            </div>
+          )}
+          {isFreeRenewal && (
+            <div className="p-2.5 rounded-lg bg-teal-50 border border-teal-300 text-teal-950 text-[11px] font-bold flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-teal-600 shrink-0" />
+              <span>Free Renewal Promotion ACTIVE! Claim a free 30-day extension in My Dashboard for up to {freeRenewalLimit} expired product(s).</span>
+            </div>
+          )}
           <div className="grid grid-cols-2 lg:grid-cols-3 gap-2">
             {packageList.map((pkg) => {
               const IconComp = pkg.icon;
@@ -217,11 +233,24 @@ export const PricingPackagesModal: React.FC = () => {
                     <div className="my-1.5 py-1 border-y border-slate-200/70">
                       <div className="flex items-baseline gap-1">
                         <span className="text-xs sm:text-sm font-black text-slate-900 tabular-nums">
-                          UGX {pkg.feeUgx.toLocaleString()}
+                          {(isFreePosting && !pkg.isRenewal) || (isFreeRenewal && pkg.isRenewal) ? (
+                            <span className="flex items-center gap-1.5">
+                              <span className="text-emerald-700">
+                                {pkg.isRenewal ? `FREE CLAIM (Up to ${freeRenewalLimit})` : 'FREE (UGX 0)'}
+                              </span>
+                              {pkg.feeUgx > 0 && (
+                                <span className="text-[10px] font-medium text-slate-400 line-through">
+                                  UGX {pkg.feeUgx.toLocaleString()}
+                                </span>
+                              )}
+                            </span>
+                          ) : (
+                            <>UGX {pkg.feeUgx.toLocaleString()}</>
+                          )}
                         </span>
                       </div>
                       <div className="text-[8.5px] font-bold text-emerald-800 mt-0.5 flex items-center gap-1">
-                        <span>Active {pkg.durationDays} Days</span>
+                        <span>Active {isFreePosting && !pkg.isRenewal ? (settings?.standardDurationDays || 30) : pkg.durationDays} Days</span>
                         <span className="text-slate-700 font-semibold">• 0% Comm.</span>
                       </div>
                     </div>
@@ -248,14 +277,14 @@ export const PricingPackagesModal: React.FC = () => {
                         className={`w-full py-1 px-2 rounded-md text-[9.5px] font-bold transition-all flex items-center justify-center gap-1 cursor-pointer ${pkg.btnColor}`}
                       >
                         <RotateCw className="w-2.5 h-2.5" />
-                        <span>Renew</span>
+                        <span>{isFreeRenewal ? 'Claim Free Renewal' : 'Renew'}</span>
                       </button>
                     ) : (
                       <button
                         onClick={() => openPostAdWithPackage(pkg.id)}
                         className={`w-full py-1 px-2 rounded-md text-[9.5px] font-bold transition-all flex items-center justify-center gap-1 cursor-pointer ${pkg.btnColor}`}
                       >
-                        <span>Choose {pkg.name}</span>
+                        <span>{isFreePosting ? 'Post Free Ad' : `Choose ${pkg.name}`}</span>
                         <ArrowRight className="w-2.5 h-2.5" />
                       </button>
                     )}

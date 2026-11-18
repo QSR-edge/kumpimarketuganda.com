@@ -55,6 +55,7 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,ico,png,svg,webp,woff,woff2}'],
+          navigateFallback: undefined,
           runtimeCaching: [
             {
               urlPattern: ({ request }: { request: Request }) => request.mode === 'navigate',

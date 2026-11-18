@@ -49,6 +49,7 @@ export function buildJjumaCheckoutUrl(
   const cleanUrl = baseUrl || 'https://pay.jjuma.com/pay/kumpimarketuganda';
   try {
     const parsed = new URL(cleanUrl);
+    const isDynamicTxn = /\/pay\/TXN-/i.test(parsed.pathname);
     const cleanName = (info.name || '').trim();
     const cleanEmail = (info.email || '').trim();
     const cleanPhone = (info.phone || '').trim();
@@ -65,13 +66,64 @@ export function buildJjumaCheckoutUrl(
       parsed.searchParams.set('sender_phone', cleanPhone);
       parsed.searchParams.set('customer_phone', cleanPhone);
     }
-    if (info.amount && info.amount > 0 && !parsed.searchParams.get('amount')) {
+    if (!isDynamicTxn && info.amount && info.amount > 0 && !parsed.searchParams.get('amount')) {
       parsed.searchParams.set('amount', String(info.amount));
     }
     return parsed.toString();
   } catch {
     return cleanUrl;
   }
+}
+
+export interface ActiveCheckoutContext {
+  type: 'posting' | 'renewal';
+  slug?: string;
+  reference?: string;
+  referenceCode?: string;
+  clientRequestId?: string;
+  feePaidUgx?: number;
+  durationDays?: number;
+  draftAd?: any;
+  renewalListing?: Advertisement;
+  createdAt?: number;
+}
+
+const ACTIVE_CHECKOUT_STORAGE_KEY = 'findit_active_checkout_ctx';
+
+export function setActiveCheckoutContext(ctx: ActiveCheckoutContext | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (!ctx) {
+      localStorage.removeItem(ACTIVE_CHECKOUT_STORAGE_KEY);
+      return;
+    }
+    localStorage.setItem(
+      ACTIVE_CHECKOUT_STORAGE_KEY,
+      JSON.stringify({ ...ctx, createdAt: ctx.createdAt || Date.now() })
+    );
+  } catch {}
+}
+
+export function getActiveCheckoutContext(): ActiveCheckoutContext | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(ACTIVE_CHECKOUT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ActiveCheckoutContext;
+    if (!parsed || typeof parsed !== 'object') return null;
+    // Expire stale checkout contexts older than 12 hours
+    if (parsed.createdAt && Date.now() - parsed.createdAt > 12 * 60 * 60 * 1000) {
+      localStorage.removeItem(ACTIVE_CHECKOUT_STORAGE_KEY);
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function clearActiveCheckoutContext(): void {
+  setActiveCheckoutContext(null);
 }
 
 export function isMockListingId(id?: string): boolean {
@@ -756,13 +808,21 @@ export const api = {
       if (err?.status === 402 || (err?.message && (err.message.includes('Publication fee') || err.message.includes('Payment')))) {
         throw err;
       }
-      if (user?.role !== 'admin') {
+      const isAuthorizedFreeFallback =
+        Boolean(data.isFreeListing || data.paymentProvider === 'free_posting') &&
+        Boolean(cachedSettings?.freePostingEnabled);
+      if (user?.role !== 'admin' && !isAuthorizedFreeFallback) {
         throw new Error(err?.message || 'Publication fee required via Mobile Money PIN prompt before ad can be published.');
       }
-      
-      // Admin fallback only
+
+      // Admin or authorized free-posting offline/static fallback
       const now = new Date();
-      const expiresAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000).toISOString();
+      const pkgDays = isAuthorizedFreeFallback
+        ? (cachedSettings?.standardDurationDays || 30)
+        : (cachedSettings?.packages?.[data.packageId || 'standard']?.durationDays ||
+           INITIAL_SETTINGS.packages[data.packageId || 'standard']?.durationDays ||
+           30);
+      const expiresAt = new Date(now.getTime() + pkgDays * 24 * 60 * 60 * 1000).toISOString();
       const generatedId = `ad_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
       createdAd = {
         id: generatedId,
@@ -786,7 +846,7 @@ export const api = {
         sellerWhatsapp: data.sellerWhatsapp || user?.whatsapp || '',
         sellerVerified: user?.isVerified || false,
         packageId: data.packageId || 'standard',
-        status: 'active',
+        status: isAuthorizedFreeFallback && cachedSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active',
         isPromoted: false,
         createdAt: now.toISOString(),
         expiresAt,
@@ -797,7 +857,9 @@ export const api = {
         inquiriesCount: 0,
         favoritesCount: 0,
         sharesCount: 0,
-        feePaidUgx: data.feePaidUgx || 5000
+        feePaidUgx: isAuthorizedFreeFallback ? 0 : (data.feePaidUgx || 5000),
+        isFreeListing: isAuthorizedFreeFallback || Boolean(data.isFreeListing),
+        paymentProvider: isAuthorizedFreeFallback ? 'free_posting' : data.paymentProvider
       };
     }
 
@@ -805,7 +867,11 @@ export const api = {
       throw new Error('Failed to create advertisement');
     }
 
-    if (createdAd.status === 'active' && (createdAd.feePaidUgx || 0) > 0) {
+    const isLegitCreated =
+      (createdAd.status === 'active' || createdAd.status === 'pending_moderation') &&
+      ((createdAd.feePaidUgx || 0) > 0 || createdAd.isFreeListing === true || createdAd.paymentProvider === 'free_posting');
+
+    if (isLegitCreated) {
       if (!savedOnBackend) {
         saveListingToFirestore(createdAd).catch(() => {});
       }
@@ -1207,48 +1273,78 @@ export const api = {
     const resolvedPhone = (payload.customerPhone || user?.phone || '').trim();
     const rawUserEmail = user?.email && !user.email.includes('guest@') ? user.email.trim() : '';
     const resolvedEmail = (payload.customerEmail || rawUserEmail || '').trim();
+    const isHttpOrigin = typeof window !== 'undefined' && window.location.protocol !== 'file:';
 
-    if (!isStaticHosting() && isServerBackendAvailable) {
+    if (isHttpOrigin) {
       try {
-        const res = await fetchApi<{
-          success: boolean;
-          transaction: PaymentTransaction;
-          paymentUrl: string;
-          transactionId: string;
-          reference: string;
-          fallbackUrl: string;
-          amountUgx: number;
-          isHostedFallback?: boolean;
-        }>('/payments/jjuma/create', {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (user?.id) headers['x-user-id'] = user.id;
+        if (user?.email) headers['x-user-email'] = user.email;
+        if (user?.role) headers['x-user-role'] = user.role;
+
+        const response = await fetch(`${API_BASE}/payments/jjuma/create`, {
           method: 'POST',
+          headers,
           body: JSON.stringify({
             ...payload,
             customerName: resolvedName || payload.customerName,
             customerEmail: resolvedEmail || payload.customerEmail,
             customerPhone: resolvedPhone || payload.customerPhone
           })
-        }, user);
-        const amountVal = res.amountUgx || payload.amountUgx;
-        return {
-          ...res,
-          paymentUrl: buildJjumaCheckoutUrl(res.paymentUrl, {
-            name: resolvedName,
-            email: resolvedEmail,
-            phone: resolvedPhone,
-            amount: amountVal
-          }),
-          fallbackUrl: buildJjumaCheckoutUrl(res.fallbackUrl, {
-            name: resolvedName,
-            email: resolvedEmail,
-            phone: resolvedPhone,
-            amount: amountVal
-          })
-        };
+        });
+
+        const ct = response.headers.get('content-type') || '';
+        if (response.ok && ct.includes('application/json')) {
+          const res = (await response.json()) as {
+            success: boolean;
+            transaction: PaymentTransaction;
+            paymentUrl: string;
+            transactionId: string;
+            reference: string;
+            fallbackUrl: string;
+            amountUgx: number;
+            isHostedFallback?: boolean;
+          };
+          const amountVal = res.amountUgx || payload.amountUgx;
+          const sessionRef = res.transactionId || res.reference;
+
+          try {
+            if (payload.draftListing) {
+              const draftWithFee = {
+                ...payload.draftListing,
+                feePaidUgx: amountVal || payload.draftListing.feePaidUgx || 2000
+              };
+              if (sessionRef) localStorage.setItem(`findit_draft_${sessionRef}`, JSON.stringify(draftWithFee));
+              if (res.reference) localStorage.setItem(`findit_draft_${res.reference}`, JSON.stringify(draftWithFee));
+              if (payload.listingId) localStorage.setItem(`findit_draft_${payload.listingId}`, JSON.stringify(draftWithFee));
+            }
+            if (res.transaction) {
+              if (sessionRef) localStorage.setItem(`findit_txn_${sessionRef}`, JSON.stringify(res.transaction));
+              if (res.reference) localStorage.setItem(`findit_txn_${res.reference}`, JSON.stringify(res.transaction));
+            }
+          } catch {}
+
+          return {
+            ...res,
+            paymentUrl: buildJjumaCheckoutUrl(res.paymentUrl, {
+              name: resolvedName,
+              email: resolvedEmail,
+              phone: resolvedPhone,
+              amount: amountVal
+            }),
+            fallbackUrl: buildJjumaCheckoutUrl(res.fallbackUrl, {
+              name: resolvedName,
+              email: resolvedEmail,
+              phone: resolvedPhone,
+              amount: amountVal
+            })
+          };
+        }
       } catch {}
     }
 
     const ref = `JJPAY-POST-${Math.floor(100000 + Math.random() * 900000)}`;
-    const amount = payload.amountUgx || 5000;
+    const amount = payload.amountUgx || (payload.type === 'renewal' ? 1000 : 2000);
     const txn: PaymentTransaction = {
       id: `txn_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       reference: ref,
@@ -1270,8 +1366,9 @@ export const api = {
 
     try {
       if (payload.draftListing) {
-        localStorage.setItem(`findit_draft_${ref}`, JSON.stringify(payload.draftListing));
-        localStorage.setItem('findit_current_draft', JSON.stringify(payload.draftListing));
+        const draftWithFee = { ...payload.draftListing, feePaidUgx: amount };
+        localStorage.setItem(`findit_draft_${ref}`, JSON.stringify(draftWithFee));
+        localStorage.setItem('findit_current_draft', JSON.stringify(draftWithFee));
       }
       localStorage.setItem(`findit_txn_${ref}`, JSON.stringify(txn));
       const nowStr = String(Date.now());
@@ -1362,32 +1459,105 @@ export const api = {
   },
 
   verifyJjumaPayment: async (identifier: string, user?: User) => {
-    if (!isStaticHosting() && isServerBackendAvailable) {
+    const isHttpOrigin = typeof window !== 'undefined' && window.location.protocol !== 'file:';
+
+    if (isHttpOrigin) {
       try {
-        const serverRes = await fetchApi<{
-          success: boolean;
-          verified: boolean;
-          status: string;
-          transaction?: PaymentTransaction;
-          listing?: Advertisement;
-          message: string;
-        }>(`/payments/jjuma/verify/${encodeURIComponent(identifier)}`, {}, user);
-        
-        if (serverRes && (serverRes.verified || serverRes.status === 'successful')) {
-          invalidateListingsCache();
-          return serverRes;
+        const headers: Record<string, string> = {};
+        if (user?.id) headers['x-user-id'] = user.id;
+        if (user?.email) headers['x-user-email'] = user.email;
+        if (user?.role) headers['x-user-role'] = user.role;
+
+        const response = await fetch(`${API_BASE}/payments/jjuma/verify/${encodeURIComponent(identifier)}`, {
+          headers,
+          cache: 'no-store'
+        });
+        const ct = response.headers.get('content-type') || '';
+
+        if (response.ok && ct.includes('application/json')) {
+          const serverRes = (await response.json()) as {
+            success: boolean;
+            verified: boolean;
+            status: string;
+            transaction?: PaymentTransaction;
+            listing?: Advertisement;
+            amountUgx?: number;
+            message: string;
+          };
+
+          if (serverRes && (serverRes.verified || serverRes.status === 'successful')) {
+            invalidateListingsCache();
+            if (serverRes.listing) {
+              return serverRes;
+            }
+
+            // Stateless serverless verification fallback: promote matching local draft into Firestore + cache
+            try {
+              const draftRaw =
+                localStorage.getItem(`findit_draft_${identifier}`) ||
+                localStorage.getItem('findit_current_draft');
+              let draftObj: any = draftRaw ? JSON.parse(draftRaw) : null;
+
+              if (!draftObj) {
+                const pendingStr = localStorage.getItem('findit_pending_drafts');
+                if (pendingStr) {
+                  const list: any[] = JSON.parse(pendingStr);
+                  draftObj = list.find(d => d && d.id === identifier) || list[0] || null;
+                }
+              }
+
+              if (draftObj) {
+                const paidAmount = Number(serverRes.amountUgx || draftObj.feePaidUgx || 2000) || 2000;
+                const liveListing: Advertisement = {
+                  ...draftObj,
+                  id:
+                    draftObj.id && !String(draftObj.id).startsWith('ad_pending_')
+                      ? draftObj.id
+                      : `ad_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+                  status: 'active',
+                  feePaidUgx: paidAmount,
+                  createdAt: draftObj.createdAt || new Date().toISOString(),
+                  expiresAt:
+                    draftObj.expiresAt ||
+                    new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+                };
+
+                await saveListingToFirestore(liveListing).catch(() => {});
+
+                try {
+                  const cached = localStorage.getItem('findit_cached_listings');
+                  const existing: Advertisement[] = cached ? JSON.parse(cached) : [];
+                  const updated = [liveListing, ...existing.filter(l => l.id !== liveListing.id)];
+                  localStorage.setItem('findit_cached_listings', JSON.stringify(updated));
+
+                  const pendingStr = localStorage.getItem('findit_pending_drafts');
+                  if (pendingStr) {
+                    const drafts: any[] = JSON.parse(pendingStr);
+                    localStorage.setItem(
+                      'findit_pending_drafts',
+                      JSON.stringify(drafts.filter(d => d.id !== draftObj.id && d.id !== identifier && d.title !== liveListing.title))
+                    );
+                  }
+                } catch {}
+
+                return {
+                  ...serverRes,
+                  listing: liveListing
+                };
+              }
+            } catch {}
+
+            return serverRes;
+          }
+
+          return {
+            success: true,
+            verified: false,
+            status: 'pending',
+            message: serverRes?.message || 'Awaiting PIN entry on your mobile phone. Please check your phone screen.'
+          };
         }
-        
-        // If server says pending or unverified, STRICTLY return pending!
-        return {
-          success: true,
-          verified: false,
-          status: 'pending',
-          message: serverRes?.message || 'Awaiting PIN entry on your mobile phone. Please check your phone screen.'
-        };
-      } catch {
-        // Fall back to direct Firestore and local storage detection only for already active listings
-      }
+      } catch {}
     }
 
     // Direct Google Cloud Firestore & local storage resolution for ALREADY active listings
@@ -1399,7 +1569,6 @@ export const api = {
         const found = list.find((l) => l.id === identifier);
         if (found && found.status === 'active' && found.feePaidUgx && Number(found.feePaidUgx) > 0) {
           liveListing = found;
-          // If it was renewing, extend expiration
           if (liveListing.expiresAt && new Date(liveListing.expiresAt).getTime() <= Date.now()) {
             liveListing.expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
             saveListingToFirestore(liveListing).catch(() => {});
@@ -1458,6 +1627,428 @@ export const api = {
     }
 
     throw new Error('Payment confirmation requires an active network connection to verify transaction.');
+  },
+
+  jjumaProxyCreate: async (payload: {
+    amountUgx: number;
+    customerName?: string;
+    customerEmail?: string;
+    customerPhone?: string;
+    description?: string;
+    reference?: string;
+  }): Promise<{
+    success: boolean;
+    transactionId: string;
+    reference: string;
+    amountUgx: number;
+    currency: string;
+    merchantName?: string;
+  }> => {
+    const response = await fetch(`${API_BASE}/jjuma?action=create`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const ct = response.headers.get('content-type') || '';
+    const data = ct.includes('application/json') ? await response.json().catch(() => ({})) : {};
+    if (!response.ok || !data?.transactionId) {
+      throw new Error(data?.error || 'Failed to initialize Jjuma Pay checkout session');
+    }
+    return data;
+  },
+
+  jjumaProxyQuote: async (
+    slug: string,
+    amount: number
+  ): Promise<{
+    success: boolean;
+    amount: number;
+    processingFee: number;
+    totalToPay: number;
+    feePolicyVersion?: any;
+    feePayer?: string;
+    currency: string;
+  }> => {
+    const qs = new URLSearchParams({
+      action: 'quote',
+      slug,
+      amount: String(amount)
+    });
+    const response = await fetch(`${API_BASE}/jjuma?${qs.toString()}`, {
+      headers: { Accept: 'application/json' },
+      cache: 'no-store'
+    });
+    const ct = response.headers.get('content-type') || '';
+    const data = ct.includes('application/json') ? await response.json().catch(() => ({})) : {};
+    if (!response.ok || !data?.success) {
+      throw new Error(data?.error || 'Unable to fetch payment quote');
+    }
+    return data;
+  },
+
+  jjumaProxyPay: async (payload: {
+    slug: string;
+    senderName: string;
+    senderEmail?: string;
+    senderPhone: string;
+    amount: number;
+    displayAmount?: number;
+    clientRequestId?: string;
+    redirectUrl?: string;
+  }): Promise<{
+    success: boolean;
+    verified: boolean;
+    status: string;
+    action: string;
+    redirectRequired: boolean;
+    checkoutUrl?: string;
+    referenceCode?: string;
+    clientRequestId?: string;
+    message?: string;
+  }> => {
+    const response = await fetch(`${API_BASE}/jjuma?action=pay`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const ct = response.headers.get('content-type') || '';
+    const data = ct.includes('application/json') ? await response.json().catch(() => ({})) : {};
+    if (!response.ok || !data?.success) {
+      throw new Error(data?.error || 'Payment initiation failed');
+    }
+    return data;
+  },
+
+  jjumaProxyStatus: async (params: {
+    slug?: string;
+    ref?: string;
+    clientRequestId?: string;
+    providerTxnId?: string;
+    orderTrackingId?: string;
+  }): Promise<{
+    success?: boolean;
+    verified: boolean;
+    status?: string;
+    providerVerified?: boolean;
+    completionVerified?: boolean;
+    referenceCode?: string;
+    listing?: Advertisement;
+    message?: string;
+  }> => {
+    const qs = new URLSearchParams({ action: 'status' });
+    if (params.slug) qs.set('slug', params.slug);
+    if (params.ref) qs.set('ref', params.ref);
+    if (params.clientRequestId) qs.set('clientRequestId', params.clientRequestId);
+    if (params.providerTxnId) qs.set('providerTxnId', params.providerTxnId);
+    if (params.orderTrackingId) qs.set('orderTrackingId', params.orderTrackingId);
+
+    try {
+      const response = await fetch(`${API_BASE}/jjuma?${qs.toString()}`, {
+        headers: { Accept: 'application/json' },
+        cache: 'no-store'
+      });
+      const ct = response.headers.get('content-type') || '';
+      if (response.ok && ct.includes('application/json')) {
+        const data = await response.json();
+        if (data?.verified) {
+          return data;
+        }
+        // If still pending on /api/jjuma, also check backend verify route in case webhook confirmed it
+        if ((params.slug || params.ref) && !isStaticHosting() && isServerBackendAvailable) {
+          try {
+            const legacy = await api.verifyJjumaPayment(params.slug || params.ref || '');
+            if (legacy?.verified) return legacy;
+          } catch {}
+        }
+        return data;
+      }
+    } catch {}
+
+    // Fallback to /api/payments/jjuma/verify/:identifier
+    const fallbackId = params.slug || params.ref || '';
+    if (fallbackId) {
+      return api.verifyJjumaPayment(fallbackId);
+    }
+
+    return {
+      success: false,
+      verified: false,
+      status: 'pending',
+      message: 'Awaiting payment confirmation.'
+    };
+  },
+
+  activateVerifiedRenewal: async (listing: Advertisement, feePaidUgx: number): Promise<Advertisement> => {
+    invalidateListingsCache();
+    const addedFee = Number(feePaidUgx) > 0 ? Number(feePaidUgx) : 2000;
+    const newExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+    const updated: Advertisement = {
+      ...listing,
+      status: 'active',
+      expiresAt: newExpiresAt,
+      feePaidUgx: (Number(listing.feePaidUgx) || 0) + addedFee,
+      rejectionReason: undefined
+    };
+
+    let savedOnBackend = false;
+    if (!isStaticHosting() && isServerBackendAvailable) {
+      try {
+        await fetchApi<Advertisement>(
+          `/listings/${encodeURIComponent(listing.id)}`,
+          {
+            method: 'PUT',
+            body: JSON.stringify({
+              status: 'active',
+              expiresAt: newExpiresAt,
+              feePaidUgx: updated.feePaidUgx,
+              rejectionReason: undefined
+            })
+          },
+          { id: listing.sellerId, name: listing.sellerName, role: 'seller' } as User
+        );
+        savedOnBackend = true;
+      } catch {}
+    }
+
+    if (!savedOnBackend) {
+      await saveListingToFirestore(updated).catch(() => {});
+    }
+
+    try {
+      const stored = localStorage.getItem('findit_cached_listings');
+      const existing: Advertisement[] = stored ? JSON.parse(stored) : [];
+      const next = [updated, ...existing.filter((l) => l.id !== updated.id)];
+      localStorage.setItem('findit_cached_listings', JSON.stringify(next));
+    } catch {}
+
+    clearActiveCheckoutContext();
+    return updated;
+  },
+
+  getFreeRenewalEligibility: async (
+    params: { sellerId?: string; phone?: string },
+    user?: User | null
+  ): Promise<{
+    enabled: boolean;
+    promoId: string;
+    limit: number;
+    used: number;
+    remaining: number;
+    claimedListingIds: string[];
+    totalCampaignClaims?: number;
+  }> => {
+    const qs = new URLSearchParams();
+    if (params.sellerId) qs.set('sellerId', params.sellerId);
+    if (params.phone) qs.set('phone', params.phone);
+
+    if (!isStaticHosting() && isServerBackendAvailable) {
+      try {
+        return await fetchApi(`/listings/free-renewal-eligibility${qs.toString() ? `?${qs.toString()}` : ''}`, {}, user);
+      } catch {}
+    }
+
+    const s = await api.getSettings().catch(() => cachedSettings || INITIAL_SETTINGS);
+    const enabled = Boolean(s?.freeRenewalEnabled);
+    const promoId = s?.freeRenewalPromoId || 'promo_1';
+    const limit = Math.max(0, Number(s?.freeRenewalLimitPerUser ?? 1));
+    const claimedSet = new Set<string>();
+    const targetTail = (params.phone || user?.phone || '').replace(/[^0-9]/g, '').slice(-9);
+    const targetId = params.sellerId || user?.id;
+
+    try {
+      const claimsRaw = localStorage.getItem('findit_free_renewal_claims');
+      const claims: any[] = claimsRaw ? JSON.parse(claimsRaw) : [];
+      for (const c of claims) {
+        if (!c || c.promoId !== promoId) continue;
+        const cTail = (c.sellerPhone || '').replace(/[^0-9]/g, '').slice(-9);
+        const matchesUser = (targetId && c.userId === targetId) || (targetTail && cTail && targetTail === cTail);
+        if (matchesUser && c.listingId) claimedSet.add(c.listingId);
+      }
+    } catch {}
+
+    try {
+      const cachedStr = localStorage.getItem('findit_cached_listings');
+      const ads: Advertisement[] = cachedStr ? JSON.parse(cachedStr) : [];
+      for (const ad of ads) {
+        if (!ad || ad.freeRenewalPromoId !== promoId) continue;
+        const aTail = (ad.sellerPhone || '').replace(/[^0-9]/g, '').slice(-9);
+        const matchesUser = (targetId && ad.sellerId === targetId) || (targetTail && aTail && targetTail === aTail);
+        if (matchesUser) claimedSet.add(ad.id);
+      }
+    } catch {}
+
+    const used = claimedSet.size;
+    return {
+      enabled,
+      promoId,
+      limit,
+      used,
+      remaining: enabled ? Math.max(0, limit - used) : 0,
+      claimedListingIds: Array.from(claimedSet)
+    };
+  },
+
+  claimFreeRenewal: async (
+    listing: Advertisement,
+    user?: User | null,
+    phoneHint?: string
+  ): Promise<{
+    success: boolean;
+    listing: Advertisement;
+    eligibility: {
+      enabled: boolean;
+      promoId: string;
+      limit: number;
+      used: number;
+      remaining: number;
+      claimedListingIds: string[];
+    };
+    message?: string;
+  }> => {
+    invalidateListingsCache();
+    if (!isStaticHosting() && isServerBackendAvailable) {
+      const res = await fetchApi<{
+        success: boolean;
+        listing: Advertisement;
+        eligibility: any;
+        message?: string;
+      }>(
+        `/listings/${encodeURIComponent(listing.id)}/claim-free-renewal`,
+        { method: 'POST', body: JSON.stringify({ phone: phoneHint || listing.sellerPhone || user?.phone }) },
+        user || ({ id: listing.sellerId, name: listing.sellerName, phone: listing.sellerPhone, role: 'seller' } as User)
+      );
+      if (res?.listing) {
+        try {
+          const stored = localStorage.getItem('findit_cached_listings');
+          const existing: Advertisement[] = stored ? JSON.parse(stored) : [];
+          const next = [res.listing, ...existing.filter((l) => l.id !== res.listing.id)];
+          localStorage.setItem('findit_cached_listings', JSON.stringify(next));
+        } catch {}
+      }
+      return res;
+    }
+
+    // Offline / static hosting fallback
+    const s = await api.getSettings();
+    if (!s?.freeRenewalEnabled) {
+      throw new Error('Free renewal promotion is currently disabled.');
+    }
+    const elig = await api.getFreeRenewalEligibility(
+      { sellerId: listing.sellerId || user?.id, phone: phoneHint || listing.sellerPhone || user?.phone },
+      user
+    );
+    if (elig.remaining <= 0) {
+      throw new Error(`Free renewal limit reached (${elig.used}/${elig.limit} products claimed).`);
+    }
+    const nowMs = Date.now();
+    const expMs = listing.expiresAt ? new Date(listing.expiresAt).getTime() : 0;
+    const baseMs = expMs > nowMs ? expMs : nowMs;
+    const newExpiresAt = new Date(baseMs + (s.standardDurationDays || 30) * 86400000).toISOString();
+    const claimedAt = new Date().toISOString();
+    const updated: Advertisement = {
+      ...listing,
+      status: 'active',
+      expiresAt: newExpiresAt,
+      freeRenewalPromoId: elig.promoId,
+      freeRenewalClaimedAt: claimedAt,
+      rejectionReason: undefined
+    };
+
+    await saveListingToFirestore(updated).catch(() => {});
+
+    try {
+      const stored = localStorage.getItem('findit_cached_listings');
+      const existing: Advertisement[] = stored ? JSON.parse(stored) : [];
+      const next = [updated, ...existing.filter((l) => l.id !== updated.id)];
+      localStorage.setItem('findit_cached_listings', JSON.stringify(next));
+
+      const claimsRaw = localStorage.getItem('findit_free_renewal_claims');
+      const claims: any[] = claimsRaw ? JSON.parse(claimsRaw) : [];
+      claims.unshift({
+        id: `frc_${Date.now()}`,
+        promoId: elig.promoId,
+        userId: listing.sellerId || user?.id || 'usr_seller',
+        sellerPhone: listing.sellerPhone || phoneHint || user?.phone || '',
+        listingId: listing.id,
+        listingTitle: listing.title,
+        claimedAt
+      });
+      localStorage.setItem('findit_free_renewal_claims', JSON.stringify(claims));
+    } catch {}
+
+    const nextElig = await api.getFreeRenewalEligibility(
+      { sellerId: listing.sellerId || user?.id, phone: phoneHint || listing.sellerPhone || user?.phone },
+      user
+    );
+    return {
+      success: true,
+      listing: updated,
+      eligibility: nextElig,
+      message: `"${listing.title}" renewed for free for 30 more days!`
+    };
+  },
+
+  activateVerifiedDraftListing: async (
+    draftAd: any,
+    feePaidUgx: number,
+    durationDays = 30
+  ): Promise<Advertisement> => {
+    invalidateListingsCache();
+    const paidFee =
+      Number(feePaidUgx) > 0
+        ? Number(feePaidUgx)
+        : Number(draftAd?.feePaidUgx) > 0
+          ? Number(draftAd.feePaidUgx)
+          : 5000;
+    const days = Number(durationDays) > 0 ? Number(durationDays) : 30;
+    const rawId = String(draftAd?.id || '');
+    const liveId =
+      rawId && !rawId.startsWith('ad_pending_') && !rawId.startsWith('draft_')
+        ? rawId
+        : `ad_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+
+    const liveListing: Advertisement = {
+      ...draftAd,
+      id: liveId,
+      status: 'active',
+      feePaidUgx: paidFee,
+      createdAt: draftAd?.createdAt || new Date().toISOString(),
+      expiresAt: new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString(),
+      rejectionReason: undefined
+    };
+
+    const sellerActor = {
+      id: liveListing.sellerId || 'usr_seller',
+      name: liveListing.sellerName || 'Seller',
+      role: 'seller' as const
+    } as User;
+
+    const syncedOnBackend = await syncRecordToBackend('listing', liveListing, sellerActor);
+    if (!syncedOnBackend) {
+      await saveListingToFirestore(liveListing).catch(() => {});
+    }
+
+    try {
+      const cached = localStorage.getItem('findit_cached_listings');
+      const existing: Advertisement[] = cached ? JSON.parse(cached) : [];
+      const updated = [liveListing, ...existing.filter((l) => l.id !== liveListing.id && l.id !== rawId)];
+      localStorage.setItem('findit_cached_listings', JSON.stringify(updated));
+
+      const pendingStr = localStorage.getItem('findit_pending_drafts');
+      if (pendingStr) {
+        const drafts: any[] = JSON.parse(pendingStr);
+        localStorage.setItem(
+          'findit_pending_drafts',
+          JSON.stringify(
+            drafts.filter((d) => d && d.id !== rawId && d.id !== liveId && d.title !== liveListing.title)
+          )
+        );
+      }
+      localStorage.removeItem('findit_current_draft');
+    } catch {}
+
+    clearActiveCheckoutContext();
+    return liveListing;
   },
 
   // Wanted Requests: served from app backend + memory cache (zero Firestore calls when backend is available)

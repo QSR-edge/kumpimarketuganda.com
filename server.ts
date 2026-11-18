@@ -5,6 +5,7 @@ import fs from 'fs';
 import crypto from 'crypto';
 import { db } from './server/db.ts';
 import { User, Advertisement } from './src/types.ts';
+import jjumaHandler from './api/jjuma.ts';
 import { initializeApp as initServerFirebase, getApps as getServerFirebaseApps, setLogLevel as setServerFirebaseLogLevel } from 'firebase/app';
 import {
   getFirestore as getServerFirestore,
@@ -61,9 +62,15 @@ const syncStats = {
   lastError: null as string | null
 };
 
+function isLegitimateServerListing(listing: Partial<Advertisement> | undefined | null): boolean {
+  if (!listing) return false;
+  if (listing.status === 'awaiting_payment') return false;
+  return Number(listing.feePaidUgx || 0) > 0 || listing.isFreeListing === true || listing.paymentProvider === 'free_posting';
+}
+
 async function pushListingToFirestore(listing: Advertisement | undefined | null): Promise<boolean> {
   if (!serverFirestoreDb || !listing || !listing.id) return false;
-  if (listing.status === 'awaiting_payment' || !listing.feePaidUgx || Number(listing.feePaidUgx) <= 0) {
+  if (!isLegitimateServerListing(listing)) {
     return false;
   }
   try {
@@ -585,6 +592,13 @@ async function startServer() {
     res.json(listings);
   });
 
+  app.get('/api/listings/free-renewal-eligibility', (req: Request, res: Response) => {
+    const actor = getActor(req);
+    const sellerId = (req.query.sellerId as string) || (actor.id !== 'usr_guest' ? actor.id : undefined);
+    const phone = (req.query.phone as string) || actor.phone || (req.headers['x-phone'] as string);
+    res.json(db.getFreeRenewalEligibility({ sellerId, phone }));
+  });
+
   app.get('/api/listings/:id', (req: Request, res: Response) => {
     const { id } = req.params;
     const listing = db.getListing(id);
@@ -623,15 +637,31 @@ async function startServer() {
 
     const currentSettings = db.getSettings();
     const requiredFee = currentSettings.standardListingFeeUgx ?? 5000;
-    const feePaidUgx = body.feePaidUgx !== undefined ? Number(body.feePaidUgx) : requiredFee;
-    const status = body.status || 'active';
+    const isFreePostingAllowed = Boolean(currentSettings.freePostingEnabled);
+    const wantsFreePost =
+      body.isFreeListing === true ||
+      body.paymentProvider === 'free_posting' ||
+      Number(body.feePaidUgx ?? 0) === 0;
+    const isAuthorizedFreePost = isFreePostingAllowed && wantsFreePost;
+
+    const feePaidUgx = isAuthorizedFreePost
+      ? 0
+      : body.feePaidUgx !== undefined
+        ? Number(body.feePaidUgx)
+        : requiredFee;
+    const status = isAuthorizedFreePost
+      ? currentSettings.autoApprovePaidListings === false
+        ? 'pending_moderation'
+        : 'active'
+      : body.status || 'active';
 
     // STRICT ZERO-FAKE-ADS SECURITY:
-    // If actor is not admin, an advertisement CANNOT be published directly via POST /api/listings
+    // If actor is not admin and Free Posting is NOT enabled by admin,
+    // an advertisement CANNOT be published directly via POST /api/listings
     // without an existing verified payment transaction in the database.
-    if (actor.role !== 'admin') {
+    if (actor.role !== 'admin' && !isAuthorizedFreePost) {
       const transactionId = body.transactionId || body.paymentReference || body.idempotencyKey;
-      const matchedPayment = transactionId 
+      const matchedPayment = transactionId
         ? db.getPayments().find(p => (p.id === transactionId || p.reference === transactionId) && p.status === 'successful')
         : undefined;
 
@@ -671,6 +701,8 @@ async function startServer() {
       status,
       packageId: body.packageId || 'standard',
       feePaidUgx,
+      isFreeListing: isAuthorizedFreePost || Boolean(body.isFreeListing),
+      paymentProvider: isAuthorizedFreePost ? 'free_posting' : body.paymentProvider,
       rejectionReason: undefined
     });
 
@@ -866,7 +898,7 @@ async function startServer() {
               const data = docSnap.data();
               const expMs = data.expiresAt ? new Date(data.expiresAt).getTime() : NaN;
               const isPastGrace = !isNaN(expMs) && now >= expMs + threeDaysMs;
-              const isUnpaidFake = data.status === 'awaiting_payment' || !data.feePaidUgx || Number(data.feePaidUgx) <= 0;
+              const isUnpaidFake = !isLegitimateServerListing(data as any);
               if (isPastGrace || isUnpaidFake) {
                 await serverDeleteDoc(serverDoc(serverFirestoreDb, 'listings', docSnap.id));
                 purgedFirestore++;
@@ -1116,7 +1148,7 @@ async function startServer() {
         txn.listingId = createdAd.id;
         txn.listingTitle = createdAd.title;
         txn.status = 'successful';
-        txn.amountUgx = postingFeeUgx;
+        txn.amountUgx = draftRecord.amountUgx || txn.amountUgx || postingFeeUgx;
         db.confirmPayment(txn.id, effectiveActor);
       }
 
@@ -1222,6 +1254,27 @@ async function startServer() {
     });
   });
 
+  // --- Promotional Free Ad Renewal Claim (+30 Days, Admin-Configured Per-User Limit) ---
+  app.post('/api/listings/:id/claim-free-renewal', async (req: Request, res: Response) => {
+    const actor = getActor(req);
+    const { id } = req.params;
+    const phoneHint = (req.body?.phone as string) || (req.headers['x-phone'] as string) || actor.phone;
+    try {
+      const result = db.claimFreeRenewal(id, actor, phoneHint);
+      await pushListingToFirestore(result.listing);
+      res.json({
+        success: true,
+        listing: result.listing,
+        eligibility: result.eligibility,
+        message: `"${result.listing.title}" renewed for free for 30 more days!`
+      });
+    } catch (err: any) {
+      const msg = err?.message || 'Unable to claim free renewal';
+      const status = msg.includes('not found') ? 404 : msg.includes('permission') ? 403 : 400;
+      res.status(status).json({ error: msg });
+    }
+  });
+
   // --- Payments (MTN MoMo, Airtel Money, Card) ---
   app.post('/api/payments/initiate', (req: Request, res: Response) => {
     const actor = getActor(req);
@@ -1318,6 +1371,11 @@ async function startServer() {
 
   // --- JJUMA PAY HARDENED GATEWAY ROUTES ---
 
+  // Unified Jjuma Pay proxy endpoint (matches Vercel /api/jjuma serverless route)
+  app.all('/api/jjuma', (req: Request, res: Response) => {
+    void jjumaHandler(req, res);
+  });
+
   // Public config for frontend checkout: dynamically delivers admin-configured fees
   app.get('/api/payments/jjuma/config', (_req: Request, res: Response) => {
     const { postingFeeUgx, renewalFeeUgx } = getJjumaFees();
@@ -1334,11 +1392,21 @@ async function startServer() {
   // Supports draftListing for new ads: ZERO database records created until payment verifies!
   app.post('/api/payments/jjuma/create', async (req: Request, res: Response) => {
     const actor = getActor(req);
-    const { listingId, draftListing, type = 'posting', packageId, amountUgx: requestedAmount, customerName, customerEmail, customerPhone } = req.body;
+    const { listingId, draftListing, type = 'posting', packageId, packageName, amountUgx: requestedAmount, customerName, customerEmail, customerPhone } = req.body;
     const { postingFeeUgx, renewalFeeUgx } = getJjumaFees();
+    const currentSettings = db.getSettings();
 
     const isRenewal = type === 'renewal';
-    const amountUgx = isRenewal ? renewalFeeUgx : (Number(requestedAmount) > 0 ? Number(requestedAmount) : postingFeeUgx);
+    const resolvedPackageId = isRenewal ? 'renew' : String(packageId || draftListing?.packageId || 'standard');
+    const matchedPkg = currentSettings.packages?.[resolvedPackageId];
+    const pkgFee = Number(matchedPkg?.feeUgx) > 0 ? Number(matchedPkg.feeUgx) : postingFeeUgx;
+    const resolvedPackageName = String(
+      packageName || matchedPkg?.name || (isRenewal ? 'Ad Renewal (30 Days)' : 'Standard Ad')
+    );
+    const parsedRequested = Number(requestedAmount);
+    const amountUgx = isRenewal
+      ? (parsedRequested > 0 ? parsedRequested : renewalFeeUgx)
+      : (parsedRequested > 0 ? parsedRequested : pkgFee);
     const fallbackHostedUrl = isRenewal ? JJUMA_CONFIG.renewalUrl : JJUMA_CONFIG.postingUrl;
 
     let listingTitle = 'Marketplace Advertisement';
@@ -1385,6 +1453,7 @@ async function startServer() {
     const appendPrefillParams = (rawUrl: string): string => {
       try {
         const parsed = new URL(rawUrl);
+        const isDynamicTxn = /\/pay\/TXN-/i.test(parsed.pathname);
         if (payerName && !parsed.searchParams.get('sender_name')) {
           parsed.searchParams.set('sender_name', payerName);
           parsed.searchParams.set('customer_name', payerName);
@@ -1397,7 +1466,7 @@ async function startServer() {
           parsed.searchParams.set('sender_phone', payerPhone);
           parsed.searchParams.set('customer_phone', payerPhone);
         }
-        if (amountUgx > 0 && !parsed.searchParams.get('amount')) {
+        if (!isDynamicTxn && amountUgx > 0 && !parsed.searchParams.get('amount')) {
           parsed.searchParams.set('amount', String(amountUgx));
         }
         return parsed.toString();
@@ -1420,10 +1489,10 @@ async function startServer() {
       provider: 'jjuma_pay',
       accountOrPhone: payerPhone,
       status: 'pending',
-      packageId: isRenewal ? 'renew' : 'standard',
-      packageName: isRenewal ? 'Ad Renewal (30 Days)' : 'Ad Posting (30 Days)',
+      packageId: resolvedPackageId,
+      packageName: resolvedPackageName,
       idempotencyKey: `idem_jjuma_${targetListingId}_${Date.now()}`,
-      notes: `Jjuma Pay initialized. Direct link: ${fallbackHostedUrl}`
+      notes: `Jjuma Pay initialized (${resolvedPackageName}: UGX ${amountUgx}). Direct link: ${fallbackHostedUrl}`
     });
 
     // If this is a draft listing, store ONLY in memory so zero storage is wasted on unpaid drafts
@@ -1446,13 +1515,13 @@ async function startServer() {
         currency: 'UGX',
         description: isRenewal 
           ? `Kumpi Market Ad Renewal (30 Days): ${listingTitle.slice(0, 40)}`
-          : `Kumpi Market Ad Posting (30 Days): ${listingTitle.slice(0, 40)}`,
+          : `Kumpi Market ${resolvedPackageName}: ${listingTitle.slice(0, 40)}`,
         customer_name: payerName,
         customer_email: payerEmail,
         customer_phone: payerPhone,
-        redirect_url: `https://pay.jjuma.com/pay/${isRenewal ? 'kumpimarketugandarenewal' : 'kumpimarketuganda'}?ref=${reference}`,
-        return_url: `https://pay.jjuma.com/pay/${isRenewal ? 'kumpimarketugandarenewal' : 'kumpimarketuganda'}?ref=${reference}`,
-        cancel_redirect_url: `https://pay.jjuma.com/pay/${isRenewal ? 'kumpimarketugandarenewal' : 'kumpimarketuganda'}?cancelled=true`,
+        redirect_url: `https://www.kumpimarketuganda.com/?kmu_pay_return=1&payment=success&ref=${encodeURIComponent(reference)}`,
+        return_url: `https://www.kumpimarketuganda.com/?kmu_pay_return=1&payment=success&ref=${encodeURIComponent(reference)}`,
+        cancel_redirect_url: `https://www.kumpimarketuganda.com/?kmu_pay_return=1&status=cancelled&ref=${encodeURIComponent(reference)}`,
         webhook_url: `https://ais-dev-5i77vcbtru72el2cnrmkn5-388305781853.europe-west1.run.app/api/webhooks/jjuma`
       };
 
@@ -1469,7 +1538,7 @@ async function startServer() {
       if (upstreamRes.ok) {
         const result: any = await upstreamRes.json();
         const jjumaData = result?.data || result;
-        const paymentUrl = appendPrefillParams(jjumaData?.payment_url || fallbackHostedUrl);
+        const paymentUrl = appendPrefillParams(jjumaData?.payment_url || jjumaData?.checkout_url || fallbackHostedUrl);
         const jjumaTxnId = jjumaData?.transaction_id || reference;
         const jjumaRef = jjumaData?.reference || reference;
 
@@ -1975,7 +2044,7 @@ async function startServer() {
         const adData = { id: d.id, ...d.data() } as Advertisement;
         const expMs = adData.expiresAt ? new Date(adData.expiresAt).getTime() : NaN;
         const isPastGrace = !isNaN(expMs) && now >= expMs + threeDaysMs;
-        const isUnpaidFake = adData.status === 'awaiting_payment' || !adData.feePaidUgx || Number(adData.feePaidUgx) <= 0;
+        const isUnpaidFake = !isLegitimateServerListing(adData);
         if (isPastGrace || isUnpaidFake) {
           serverDeleteDoc(serverDoc(serverFirestoreDb, 'listings', d.id)).catch(() => {});
           continue;
@@ -2173,6 +2242,11 @@ async function startServer() {
 
     if (type === 'listing') {
       const cleanListing = { ...(data as Advertisement) };
+      const isFreeSync = Number(cleanListing.feePaidUgx || 0) <= 0;
+      if (isFreeSync && !db.getSettings().freePostingEnabled) {
+        res.status(402).json({ error: 'Free posting is currently disabled by administrator.' });
+        return;
+      }
       if (Array.isArray(cleanListing.images)) {
         cleanListing.images = extractAndStoreImagesOnBackend(cleanListing.images, 'ad');
       }

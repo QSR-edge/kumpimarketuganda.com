@@ -1,6 +1,6 @@
 import React, { Component, ErrorInfo, ReactNode, useEffect } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
-import { api } from './lib/api';
+import { api, getActiveCheckoutContext } from './lib/api';
 import { Header } from './components/Header';
 import { HomeView } from './components/HomeView';
 import { SearchResultsView } from './components/SearchResultsView';
@@ -105,26 +105,121 @@ const AppContent: React.FC = () => {
     setIsInstallModalOpen
   } = useApp();
 
-  // Auto-detect redirect from Jjuma or payment gateway URL callbacks
+  // Auto-detect redirect from Jjuma, Flutterwave, or PesaPal and strictly verify before instant posting
   useEffect(() => {
-    try {
-      const search = window.location.search;
-      if (!search) return;
-      const params = new URLSearchParams(search);
-      if (params.get('jjuma_verified') === 'true' || params.get('view') === 'dashboard' || params.get('status') === 'success') {
-        const listingId = params.get('listing_id');
-        if (listingId) {
-          api.verifyJjumaPayment(listingId).catch(() => {});
+    const verifyGatewayReturn = async () => {
+      try {
+        const search = window.location.search;
+        if (!search) return;
+        const params = new URLSearchParams(search);
+
+        const isPayReturn =
+          params.get('kmu_pay_return') === '1' ||
+          params.get('jjuma_verified') === 'true' ||
+          Boolean(params.get('payment')) ||
+          Boolean(params.get('ref')) ||
+          Boolean(params.get('transaction_id')) ||
+          Boolean(params.get('OrderTrackingId')) ||
+          Boolean(params.get('tx_ref')) ||
+          Boolean(params.get('slug'));
+
+        const urlStatus = (params.get('status') || params.get('payment') || '').toLowerCase();
+        const viewParam = params.get('view');
+
+        if (!isPayReturn && !urlStatus && viewParam !== 'dashboard') {
+          return;
         }
-        setIsPostingAd(false);
-        setCurrentView('my_dashboard');
-        triggerDataRefresh();
-        addToast('Payment detected! Redirected to My Dashboard.', 'success');
+
+        const activeCtx = getActiveCheckoutContext();
+        const slug = params.get('slug') || activeCtx?.slug || params.get('listing_id') || '';
+        const ref = params.get('ref') || params.get('tx_ref') || activeCtx?.referenceCode || activeCtx?.reference || '';
+        const providerTxnId = params.get('transaction_id') || '';
+        const orderTrackingId = params.get('OrderTrackingId') || '';
+
         window.history.replaceState({}, document.title, window.location.pathname);
+
+        if (urlStatus === 'cancelled' || urlStatus === 'canceled' || urlStatus === 'failed') {
+          addToast('Payment was cancelled or incomplete. Your draft remains saved for retry.', 'error');
+          return;
+        }
+
+        if (slug || ref || providerTxnId || orderTrackingId) {
+          addToast('Verifying payment with Jjuma Pay...', 'info');
+          const statusRes = await api.jjumaProxyStatus({
+            slug: slug || undefined,
+            ref: ref || undefined,
+            clientRequestId: activeCtx?.clientRequestId,
+            providerTxnId: providerTxnId || undefined,
+            orderTrackingId: orderTrackingId || undefined
+          }).catch(() => null);
+
+          if (statusRes?.verified) {
+            if (activeCtx?.type === 'renewal' && activeCtx.renewalListing) {
+              await api.activateVerifiedRenewal(activeCtx.renewalListing, activeCtx.feePaidUgx || 2000);
+              setIsPostingAd(false);
+              setCurrentView('my_dashboard');
+              triggerDataRefresh();
+              addToast('Payment verified! Your advertisement has been renewed for 30 days.', 'success');
+              return;
+            }
+            if (statusRes.listing) {
+              setIsPostingAd(false);
+              setCurrentView('my_dashboard');
+              triggerDataRefresh();
+              addToast(`Payment verified! Advertisement "${statusRes.listing.title}" is now live.`, 'success');
+              return;
+            }
+            if (activeCtx?.draftAd) {
+              const liveAd = await api.activateVerifiedDraftListing(
+                activeCtx.draftAd,
+                activeCtx.feePaidUgx || 5000,
+                activeCtx.durationDays || 30
+              );
+              setIsPostingAd(false);
+              setCurrentView('my_dashboard');
+              triggerDataRefresh();
+              addToast(`Payment verified! Advertisement "${liveAd.title}" is now live.`, 'success');
+              return;
+            }
+            const fallbackVerify = await api.verifyJjumaPayment(slug || ref).catch(() => null);
+            if (fallbackVerify?.verified) {
+              setIsPostingAd(false);
+              setCurrentView('my_dashboard');
+              triggerDataRefresh();
+              addToast('Payment verified! Advertisement is now live.', 'success');
+              return;
+            }
+          }
+
+          if (slug) {
+            const legacyVerify = await api.verifyJjumaPayment(slug).catch(() => null);
+            if (legacyVerify?.verified) {
+              setIsPostingAd(false);
+              setCurrentView('my_dashboard');
+              triggerDataRefresh();
+              addToast('Payment verified! Advertisement is now live.', 'success');
+              return;
+            }
+          }
+
+          if (isPayReturn || ['success', 'successful', 'completed'].includes(urlStatus)) {
+            addToast('Payment confirmation is still processing. Please click Verify Status once confirmed.', 'info');
+            setCurrentView('my_dashboard');
+            return;
+          }
+        }
+
+        if (viewParam === 'dashboard') {
+          setIsPostingAd(false);
+          setCurrentView('my_dashboard');
+          triggerDataRefresh();
+        }
+      } catch {
+        // ignore malformed URL params
       }
-    } catch {
-      // ignore
-    }
+    };
+
+    void verifyGatewayReturn();
   }, []);
 
   return (

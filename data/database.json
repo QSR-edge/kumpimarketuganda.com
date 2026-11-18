@@ -11,6 +11,10 @@
     "airtelMoneyEnabled": true,
     "cardPaymentsEnabled": true,
     "sandboxMode": true,
+    "freePostingEnabled": false,
+    "freeRenewalEnabled": false,
+    "freeRenewalLimitPerUser": 1,
+    "freeRenewalPromoId": "promo_1",
     "heroNotice": "Official Notice: Platform fee is active. Ads visible for 30 days.",
     "packages": {
       "standard": {
@@ -94,7 +98,7 @@
       },
       "airtel": {}
     },
-    "updatedAt": "2026-11-14T13:02:03.004Z"
+    "updatedAt": "2026-11-18T21:18:14.026Z"
   },
   "users": [
     {
@@ -412,28 +416,28 @@
       "fields": [
         {
           "name": "rentPeriod",
-          "type": "select",
           "label": "Rent Frequency",
           "options": [
             "Per Month",
             "Per Day",
             "Per Year"
-          ]
+          ],
+          "type": "select"
         },
         {
-          "type": "number",
           "label": "Bedrooms",
+          "type": "number",
           "name": "bedrooms"
         },
         {
+          "name": "waterElectricity",
           "options": [
             "Yaka & National Water Pre-installed",
             "Inclusive in Rent",
             "Separate Meter"
           ],
-          "type": "select",
-          "name": "waterElectricity",
-          "label": "Utilities Included"
+          "label": "Utilities Included",
+          "type": "select"
         }
       ]
     },
@@ -609,18 +613,18 @@
       ],
       "fields": [
         {
-          "label": "Brand / Manufacturer",
+          "type": "text",
           "name": "brandOrOrigin",
-          "type": "text"
+          "label": "Brand / Manufacturer"
         },
         {
-          "type": "select",
           "name": "deliveryAvailable",
           "options": [
             "Yes, Free Delivery within District",
             "Yes, Transport at Buyer Cost",
             "Self-Pickup Only"
           ],
+          "type": "select",
           "label": "Site Delivery Available?"
         }
       ]
@@ -642,18 +646,18 @@
       "fields": [
         {
           "name": "experienceYears",
-          "type": "number",
-          "label": "Years of Experience"
+          "label": "Years of Experience",
+          "type": "number"
         },
         {
+          "name": "pricingModel",
+          "label": "Pricing Model",
+          "type": "select",
           "options": [
             "Per Project",
             "Hourly Rate",
             "Consultation Basis"
-          ],
-          "type": "select",
-          "name": "pricingModel",
-          "label": "Pricing Model"
+          ]
         }
       ]
     },
@@ -673,19 +677,19 @@
       ],
       "fields": [
         {
-          "required": true,
+          "type": "text",
           "label": "Service Coverage Area",
-          "name": "serviceArea",
-          "type": "text"
+          "required": true,
+          "name": "serviceArea"
         },
         {
-          "type": "select",
-          "name": "calloutAvailable",
           "label": "Mobile / Home Callout",
           "options": [
             "Yes, We Travel to Client",
             "Workshop Visit Only"
-          ]
+          ],
+          "type": "select",
+          "name": "calloutAvailable"
         }
       ]
     },
@@ -732,6 +736,25 @@
   ],
   "listings": [],
   "payments": [
+    {
+      "reference": "JJPAY-POST-123126-3096",
+      "listingId": "draft_1794765123126_e38x",
+      "listingTitle": "Test Laptop 2000 Package",
+      "sellerId": "usr_guest",
+      "sellerName": "Savior Quest",
+      "amountUgx": 2000,
+      "currency": "UGX",
+      "provider": "jjuma_pay",
+      "accountOrPhone": "+256700123456",
+      "status": "pending",
+      "packageId": "standard",
+      "packageName": "Standard Ad",
+      "idempotencyKey": "idem_jjuma_draft_1794765123126_e38x_1794765123126",
+      "notes": "Jjuma Txn: TXN-4E0C18981405 | Ref: REF-21831028",
+      "id": "pay_1794765123127_la54",
+      "createdAt": "2026-11-15T17:52:03.127Z",
+      "receiptNumber": "RCP-2026-30861"
+    },
     {
       "reference": "JJPAY-POST-473357-8436",
       "listingId": "draft_1794749473357_2pqk",
@@ -993,6 +1016,28 @@
       "actorRole": "admin",
       "action": "DELETE_LISTING",
       "targetType": "listing",
+      "targetId": "ad_1795035759359_vs8r",
+      "details": "Deleted listing Test Free Listing Verification",
+      "id": "log_1795035759422_mgwk",
+      "timestamp": "2026-11-18T21:02:39.422Z"
+    },
+    {
+      "actorId": "usr_guest",
+      "actorName": "Guest User",
+      "actorRole": "guest",
+      "action": "PUBLISH_LISTING",
+      "targetType": "listing",
+      "targetId": "ad_1795035759359_vs8r",
+      "details": "Published ad: Test Free Listing Verification (Status: active)",
+      "id": "log_1795035759360_687h",
+      "timestamp": "2026-11-18T21:02:39.360Z"
+    },
+    {
+      "actorId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
+      "actorName": "Savior Quest",
+      "actorRole": "admin",
+      "action": "DELETE_LISTING",
+      "targetType": "listing",
       "targetId": "ad_verify_bw_1794658554",
       "details": "Deleted listing Test Bandwidth Sync",
       "id": "log_1794658555112_b1x4",
@@ -1019,39 +1064,6 @@
       "details": "Deleted listing Sync Verification Test Item",
       "id": "log_1794657951034_q3sz",
       "timestamp": "2026-11-14T12:05:51.034Z"
-    },
-    {
-      "actorId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
-      "actorName": "Savior Quest",
-      "actorRole": "admin",
-      "action": "UPDATE_SETTINGS",
-      "targetType": "setting",
-      "targetId": "settings",
-      "details": "Updated settings: standardListingFeeUgx, renewalFeeUgx",
-      "id": "log_1793435591003_gax4",
-      "timestamp": "2026-10-31T08:33:11.003Z"
-    },
-    {
-      "actorId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
-      "actorName": "Savior Quest",
-      "actorRole": "admin",
-      "action": "UPDATE_SETTINGS",
-      "targetType": "setting",
-      "targetId": "settings",
-      "details": "Updated settings: standardListingFeeUgx, renewalFeeUgx",
-      "id": "log_1793435587357_xx57",
-      "timestamp": "2026-10-31T08:33:07.357Z"
-    },
-    {
-      "actorId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
-      "actorName": "Savior Quest",
-      "actorRole": "admin",
-      "action": "UPDATE_SETTINGS",
-      "targetType": "setting",
-      "targetId": "settings",
-      "details": "Updated settings: standardListingFeeUgx, renewalFeeUgx, heroNotice",
-      "id": "log_1793435580219_a3o1",
-      "timestamp": "2026-10-31T08:33:00.219Z"
     },
     {
       "actorId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
@@ -1120,5 +1132,6 @@
       "timestamp": "2026-10-15T09:00:00.000Z"
     }
   ],
-  "searchLogs": []
+  "searchLogs": [],
+  "freeRenewalClaims": []
 }

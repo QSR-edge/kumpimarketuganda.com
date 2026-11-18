@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Advertisement, PaymentTransaction, Conversation } from '../types';
-import { api, buildJjumaCheckoutUrl } from '../lib/api';
+import { api, buildJjumaCheckoutUrl, setActiveCheckoutContext } from '../lib/api';
 import {
   Eye,
   Phone,
@@ -48,6 +48,7 @@ export const MyDashboard: React.FC = () => {
 
   const renewalFeeUgx = settings?.renewalFeeUgx || settings?.packages?.renew?.feeUgx || 2000;
   const publishingFeeUgx = settings?.standardListingFeeUgx || settings?.packages?.standard?.feeUgx || 5000;
+  const isFreePosting = Boolean(settings?.freePostingEnabled);
 
   const [listings, setListings] = useState<Advertisement[]>([]);
   const [payments, setPayments] = useState<PaymentTransaction[]>([]);
@@ -86,9 +87,49 @@ export const MyDashboard: React.FC = () => {
   const [renewingAd, setRenewingAd] = useState<Advertisement | null>(null);
   const [renewProvider, setRenewProvider] = useState<'jjuma_pay' | 'mtn_momo' | 'airtel_money'>('jjuma_pay');
   const [renewPhone, setRenewPhone] = useState<string>('');
+  const [renewName, setRenewName] = useState<string>('');
+  const [renewEmail, setRenewEmail] = useState<string>('');
   const [renewRefInput, setRenewRefInput] = useState<string>('');
   const [isProcessingRenew, setIsProcessingRenew] = useState<boolean>(false);
   const [isVerifyingJjumaRenew, setIsVerifyingJjumaRenew] = useState<boolean>(false);
+  const [isInitiatingJjumaRenew, setIsInitiatingJjumaRenew] = useState<boolean>(false);
+  const [renewCheckoutUrl, setRenewCheckoutUrl] = useState<string>('');
+  const [renewTxSlug, setRenewTxSlug] = useState<string>('');
+  const [renewTxRef, setRenewTxRef] = useState<string>('');
+  const [renewQuote, setRenewQuote] = useState<{ amount: number; processingFee: number; totalToPay: number } | null>(null);
+  const [renewPayInfo, setRenewPayInfo] = useState<{
+    action?: string;
+    redirectRequired?: boolean;
+    checkoutUrl?: string;
+    clientRequestId?: string;
+    referenceCode?: string;
+    message?: string;
+  } | null>(null);
+  const [claimingFreeRenewId, setClaimingFreeRenewId] = useState<string | null>(null);
+  const [freeRenewalEligibility, setFreeRenewalEligibility] = useState<{
+    enabled: boolean;
+    promoId: string;
+    limit: number;
+    used: number;
+    remaining: number;
+    claimedListingIds: string[];
+  }>({
+    enabled: Boolean(settings?.freeRenewalEnabled),
+    promoId: settings?.freeRenewalPromoId || 'promo_1',
+    limit: Number(settings?.freeRenewalLimitPerUser ?? 1),
+    used: 0,
+    remaining: settings?.freeRenewalEnabled ? Number(settings?.freeRenewalLimitPerUser ?? 1) : 0,
+    claimedListingIds: []
+  });
+
+  const getPackageFeeForAd = (ad: Advertisement | null | undefined): number => {
+    if (!ad) return publishingFeeUgx;
+    if (ad.feePaidUgx && Number(ad.feePaidUgx) > 0) return Number(ad.feePaidUgx);
+    const pkgId = ad.packageId || 'standard';
+    if (pkgId === 'standard') return publishingFeeUgx;
+    const pkgFee = settings?.packages?.[pkgId]?.feeUgx;
+    return pkgFee && Number(pkgFee) > 0 ? Number(pkgFee) : publishingFeeUgx;
+  };
 
   const effectivePhone = activePhoneSearch || currentUser?.phone || '';
 
@@ -131,11 +172,24 @@ export const MyDashboard: React.FC = () => {
         return;
       }
 
-      const [allListings, allPayments, allConvs] = await Promise.all([
+      const [allListings, allPayments, allConvs, freeElig] = await Promise.all([
         api.getListings(queryParams, currentUser),
         currentUser ? api.getPayments({}, currentUser).catch(() => []) : Promise.resolve([]),
-        currentUser ? api.getConversations(currentUser).catch(() => []) : Promise.resolve([])
+        currentUser ? api.getConversations(currentUser).catch(() => []) : Promise.resolve([]),
+        api.getFreeRenewalEligibility({ sellerId: currentUser?.id, phone: resolvedPhone }, currentUser).catch(() => null)
       ]);
+      if (freeElig) {
+        setFreeRenewalEligibility(freeElig);
+      } else {
+        setFreeRenewalEligibility({
+          enabled: Boolean(settings?.freeRenewalEnabled),
+          promoId: settings?.freeRenewalPromoId || 'promo_1',
+          limit: Number(settings?.freeRenewalLimitPerUser ?? 1),
+          used: 0,
+          remaining: settings?.freeRenewalEnabled ? Number(settings?.freeRenewalLimitPerUser ?? 1) : 0,
+          claimedListingIds: []
+        });
+      }
 
       // Load all pending drafts from localStorage that require payment & PIN entry
       let pendingDrafts: Advertisement[] = [];
@@ -185,32 +239,37 @@ export const MyDashboard: React.FC = () => {
 
   useEffect(() => {
     loadDashboardData();
-  }, [currentUser, effectivePhone, refreshDataCounter]);
+  }, [currentUser, effectivePhone, refreshDataCounter, settings?.freeRenewalEnabled, settings?.freeRenewalLimitPerUser, settings?.freeRenewalPromoId]);
 
-  // Auto-detect PIN entry for pending payment draft:
-  // When user is on this modal or entered their PIN on phone, auto-detect without waiting!
+  // Auto-detect payment completion for pending payment draft using its real Jjuma TXN/reference
   useEffect(() => {
     if (!verifyingPendingAd) return;
 
     let isMounted = true;
-    const checkId = verifyingPendingAd.id;
+    const txSlug = (verifyingPendingAd as any).jjumaTransactionId || verifyingPendingAd.id;
+    const txRef = (verifyingPendingAd as any).jjumaReference || '';
 
     const interval = setInterval(async () => {
       try {
-        const res = await api.verifyJjumaPayment(checkId, currentUser || undefined);
-        if (res.verified || res.status === 'successful') {
+        const res = await api.jjumaProxyStatus({
+          slug: txSlug,
+          ref: txRef || undefined
+        });
+        if (res?.verified) {
           if (!isMounted) return;
           clearInterval(interval);
+          const fee = getPackageFeeForAd(verifyingPendingAd);
+          await api.activateVerifiedDraftListing(verifyingPendingAd, fee, 30);
           setVerifyingPendingAd(null);
           loadDashboardData();
           triggerDataRefresh();
-          addToast(`PIN confirmed! "${verifyingPendingAd.title}" is now active and live across Uganda for 30 days!`, 'success');
+          addToast(`Payment confirmed! "${verifyingPendingAd.title}" is now active and live across Uganda for 30 days!`, 'success');
           return;
         }
       } catch {
         // silent polling
       }
-    }, 1500);
+    }, 2500);
 
     return () => {
       isMounted = false;
@@ -218,43 +277,38 @@ export const MyDashboard: React.FC = () => {
     };
   }, [verifyingPendingAd, currentUser]);
 
-  // Auto-detect PIN entry during ad renewal
+  // Auto-detect payment completion during ad renewal using real Jjuma TXN/reference
   useEffect(() => {
-    if (!renewingAd) return;
+    if (!renewingAd || (!renewTxSlug && !renewTxRef)) return;
 
     let isMounted = true;
     const interval = setInterval(async () => {
       try {
-        const res = await api.verifyJjumaPayment(renewingAd.id, currentUser || undefined);
-        if (res.verified || res.status === 'successful') {
+        const res = await api.jjumaProxyStatus({
+          slug: renewTxSlug || undefined,
+          ref: renewPayInfo?.referenceCode || renewTxRef || undefined,
+          clientRequestId: renewPayInfo?.clientRequestId
+        });
+        if (res?.verified) {
           if (!isMounted) return;
           clearInterval(interval);
+          await api.activateVerifiedRenewal(renewingAd, renewalFeeUgx);
           setRenewingAd(null);
           loadDashboardData();
           triggerDataRefresh();
-          addToast('Renewal PIN confirmed! Ad is active for another 30 days.', 'success');
+          addToast('Renewal payment verified! Ad is active for another 30 days.', 'success');
           return;
-        }
-
-        const updated = await api.getListing(renewingAd.id);
-        if (updated && updated.status === 'active' && updated.expiresAt && new Date(updated.expiresAt).getTime() > Date.now()) {
-          if (!isMounted) return;
-          clearInterval(interval);
-          setRenewingAd(null);
-          loadDashboardData();
-          triggerDataRefresh();
-          addToast('Renewal detected! Ad is active for 30 more days.', 'success');
         }
       } catch {
         // silent polling
       }
-    }, 2000);
+    }, 2500);
 
     return () => {
       isMounted = false;
       clearInterval(interval);
     };
-  }, [renewingAd, currentUser]);
+  }, [renewingAd, renewTxSlug, renewTxRef, renewPayInfo, renewalFeeUgx]);
 
   // Aggregate metrics
   const totalViews = listings.reduce((sum, l) => sum + (l.viewsCount || 0), 0);
@@ -339,15 +393,21 @@ export const MyDashboard: React.FC = () => {
     if (!verifyingPendingAd) return;
     setIsVerifyingPendingPin(true);
     try {
-      localStorage.setItem(`findit_pin_approved_${verifyingPendingAd.id}`, 'true');
-      const res = await api.verifyJjumaPayment(verifyingPendingAd.id, currentUser || undefined);
-      if (res.verified || res.status === 'successful') {
+      const txSlug = (verifyingPendingAd as any).jjumaTransactionId || verifyingPendingAd.id;
+      const txRef = (verifyingPendingAd as any).jjumaReference || '';
+      const res = await api.jjumaProxyStatus({
+        slug: txSlug,
+        ref: txRef || undefined
+      });
+      if (res?.verified) {
+        const fee = getPackageFeeForAd(verifyingPendingAd);
+        await api.activateVerifiedDraftListing(verifyingPendingAd, fee, 30);
         setVerifyingPendingAd(null);
         loadDashboardData();
         triggerDataRefresh();
         addToast(`Payment verified! "${verifyingPendingAd.title}" is now active and live across Uganda for 30 days.`, 'success');
       } else {
-        addToast('Waiting for PIN confirmation from mobile network... Prompt is active on your phone.', 'info');
+        addToast(res?.message || 'Payment is still awaiting confirmation. Complete payment on your phone or gateway first.', 'info');
       }
     } catch (err: any) {
       addToast(err.message || 'Verification failed. Please retry.', 'error');
@@ -374,12 +434,186 @@ export const MyDashboard: React.FC = () => {
     }
   };
 
+  const handleClaimFreeRenewal = async (ad: Advertisement) => {
+    if (!ad || claimingFreeRenewId) return;
+    setClaimingFreeRenewId(ad.id);
+    try {
+      const res = await api.claimFreeRenewal(ad, currentUser, effectivePhone);
+      if (res?.eligibility) {
+        setFreeRenewalEligibility(res.eligibility);
+      }
+      if (renewingAd?.id === ad.id) {
+        setRenewingAd(null);
+      }
+      addToast(
+        `Free renewal claimed! "${ad.title}" is now active for 30 more days. (${res?.eligibility?.remaining ?? 0} free claim(s) left)`,
+        'success'
+      );
+      await loadDashboardData();
+      triggerDataRefresh();
+    } catch (err: any) {
+      addToast(err?.message || 'Unable to claim free renewal', 'error');
+    } finally {
+      setClaimingFreeRenewId(null);
+    }
+  };
+
   const openRenewModal = (ad: Advertisement) => {
     setRenewingAd(ad);
     setRenewProvider('jjuma_pay');
     const phone = ad.sellerPhone || currentUser?.phone || activePhoneSearch || '';
+    const payerName = (currentUser?.name || ad.sellerName || '').trim() || 'Kumpi Market Seller';
+    const payerEmail =
+      currentUser?.email && !currentUser.email.includes('guest@') ? currentUser.email.trim() : '';
+
     setRenewPhone(phone);
+    setRenewName(payerName);
+    setRenewEmail(payerEmail);
     setRenewRefInput('');
+    setRenewTxSlug('');
+    setRenewTxRef('');
+    setRenewQuote(null);
+    setRenewPayInfo(null);
+
+    const fallbackUrl = buildJjumaCheckoutUrl('https://pay.jjuma.com/pay/kumpimarketugandarenewal', {
+      name: payerName,
+      email: payerEmail,
+      phone: phone || currentUser?.phone,
+      amount: renewalFeeUgx
+    });
+    setRenewCheckoutUrl(fallbackUrl);
+
+    api
+      .jjumaProxyCreate({
+        amountUgx: renewalFeeUgx,
+        customerName: payerName,
+        customerEmail: payerEmail,
+        customerPhone: phone || currentUser?.phone,
+        description: `Kumpi Market Ad Renewal (30 Days): ${ad.title.slice(0, 45)}`
+      })
+      .then((res) => {
+        setRenewTxSlug(res.transactionId);
+        setRenewTxRef(res.reference);
+        const dynamicUrl = buildJjumaCheckoutUrl(`https://pay.jjuma.com/pay/${encodeURIComponent(res.transactionId)}`, {
+          name: payerName,
+          email: payerEmail,
+          phone: phone || currentUser?.phone,
+          amount: res.amountUgx || renewalFeeUgx
+        });
+        setRenewCheckoutUrl(dynamicUrl);
+        setActiveCheckoutContext({
+          type: 'renewal',
+          slug: res.transactionId,
+          reference: res.reference,
+          renewalListing: ad,
+          feePaidUgx: res.amountUgx || renewalFeeUgx,
+          durationDays: 30
+        });
+        api
+          .jjumaProxyQuote(res.transactionId, res.amountUgx || renewalFeeUgx)
+          .then((q) => setRenewQuote({ amount: q.amount, processingFee: q.processingFee, totalToPay: q.totalToPay }))
+          .catch(() => {});
+      })
+      .catch(() => {
+        api
+          .createJjumaPayment(
+            {
+              listingId: ad.id,
+              type: 'renewal',
+              packageId: 'renew',
+              packageName: 'Ad Re-subscription',
+              amountUgx: renewalFeeUgx,
+              customerName: payerName,
+              customerEmail: payerEmail,
+              customerPhone: phone || currentUser?.phone
+            },
+            currentUser || undefined
+          )
+          .then((res) => {
+            if (res?.paymentUrl) setRenewCheckoutUrl(res.paymentUrl);
+            if (res?.transactionId) setRenewTxSlug(res.transactionId);
+            if (res?.reference) setRenewTxRef(res.reference);
+            setActiveCheckoutContext({
+              type: 'renewal',
+              slug: res?.transactionId || res?.reference || ad.id,
+              reference: res?.reference || '',
+              renewalListing: ad,
+              feePaidUgx: renewalFeeUgx,
+              durationDays: 30
+            });
+          })
+          .catch(() => {});
+      });
+  };
+
+  const handleStartJjumaRenewalPay = async () => {
+    if (!renewingAd) return;
+    if (!renewTxSlug) {
+      addToast('Preparing renewal payment session, please wait a moment and try again.', 'info');
+      return;
+    }
+    const cleanPhone = renewPhone.trim() || renewingAd.sellerPhone || '';
+    if (!cleanPhone || cleanPhone.length < 8) {
+      addToast('Please enter a valid Mobile Money phone number.', 'error');
+      return;
+    }
+    setIsInitiatingJjumaRenew(true);
+    try {
+      const clientRequestId = `kmu-ren-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.kumpimarketuganda.com';
+      const returnUrl = `${origin}/?kmu_pay_return=1&slug=${encodeURIComponent(renewTxSlug)}&ref=${encodeURIComponent(renewTxRef)}`;
+
+      const payRes = await api.jjumaProxyPay({
+        slug: renewTxSlug,
+        senderName: renewName.trim() || renewingAd.sellerName || 'Kumpi Market Seller',
+        senderEmail: renewEmail.trim() || undefined,
+        senderPhone: cleanPhone,
+        amount: renewalFeeUgx,
+        displayAmount: renewQuote?.totalToPay || renewalFeeUgx,
+        clientRequestId,
+        redirectUrl: returnUrl
+      });
+
+      setActiveCheckoutContext({
+        type: 'renewal',
+        slug: renewTxSlug,
+        reference: renewTxRef,
+        referenceCode: payRes.referenceCode || renewTxRef,
+        clientRequestId: payRes.clientRequestId || clientRequestId,
+        renewalListing: renewingAd,
+        feePaidUgx: renewalFeeUgx,
+        durationDays: 30
+      });
+
+      setRenewPayInfo({
+        action: payRes.action,
+        redirectRequired: payRes.redirectRequired,
+        checkoutUrl: payRes.checkoutUrl,
+        clientRequestId: payRes.clientRequestId || clientRequestId,
+        referenceCode: payRes.referenceCode,
+        message: payRes.message
+      });
+
+      if (payRes.verified) {
+        await api.activateVerifiedRenewal(renewingAd, renewalFeeUgx);
+        addToast('Ad re-subscribed successfully via Jjuma Pay! Visible again for 30 days.', 'success');
+        setRenewingAd(null);
+        loadDashboardData();
+        triggerDataRefresh();
+        return;
+      }
+
+      addToast(
+        payRes.redirectRequired
+          ? 'Secure checkout ready! Tap "Open Secure Payment Page" below.'
+          : payRes.message || `Payment prompt sent to ${cleanPhone}! Approve with your PIN.`,
+        'info'
+      );
+    } catch (err: any) {
+      addToast(err?.message || 'Unable to start renewal payment. Use the pay.jjuma.com link below.', 'error');
+    } finally {
+      setIsInitiatingJjumaRenew(false);
+    }
   };
 
   const handleConfirmJjumaRenewal = async (referenceParam?: string) => {
@@ -387,23 +621,40 @@ export const MyDashboard: React.FC = () => {
     const refToUse = (referenceParam || renewRefInput).trim();
     setIsVerifyingJjumaRenew(true);
     try {
-      const res = await api.confirmJjumaManual(
-        {
-          listingId: renewingAd.id,
-          reference: refToUse || undefined,
-          type: 'renewal'
-        },
-        currentUser || ({ id: renewingAd.sellerId, name: renewingAd.sellerName } as any)
-      );
+      const statusRes = await api.jjumaProxyStatus({
+        slug: renewTxSlug || undefined,
+        ref: refToUse || renewPayInfo?.referenceCode || renewTxRef || undefined,
+        clientRequestId: renewPayInfo?.clientRequestId
+      });
 
-      if (res.success && res.listing) {
+      if (statusRes?.verified) {
+        await api.activateVerifiedRenewal(renewingAd, renewalFeeUgx);
         addToast('Ad re-subscribed successfully via Jjuma Pay! Visible again for 30 days.', 'success');
         setRenewingAd(null);
         loadDashboardData();
         triggerDataRefresh();
-      } else {
-        addToast('Verification pending. Please complete transaction on Jjuma Pay.', 'info');
+        return;
       }
+
+      if (refToUse) {
+        const res = await api.confirmJjumaManual(
+          {
+            listingId: renewingAd.id,
+            reference: refToUse,
+            type: 'renewal'
+          },
+          currentUser || ({ id: renewingAd.sellerId, name: renewingAd.sellerName } as any)
+        );
+        if (res.success && res.listing) {
+          addToast('Ad re-subscribed successfully via Jjuma Pay! Visible again for 30 days.', 'success');
+          setRenewingAd(null);
+          loadDashboardData();
+          triggerDataRefresh();
+          return;
+        }
+      }
+
+      addToast(statusRes?.message || 'Verification pending. Complete transaction on your phone or payment page first.', 'info');
     } catch (err: any) {
       addToast(err.message || 'Renewal confirmation failed', 'error');
     } finally {
@@ -795,6 +1046,31 @@ export const MyDashboard: React.FC = () => {
                 </button>
               </div>
 
+              {Boolean(settings?.freeRenewalEnabled) && (
+                <div className="bg-teal-50 border-2 border-teal-400 rounded-xl p-3.5 text-xs text-teal-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xs">
+                  <div className="flex items-start gap-2.5">
+                    <Sparkles className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
+                    <div className="leading-relaxed">
+                      <span className="font-black">Free Renewal Promotion Active! </span>
+                      {freeRenewalEligibility.remaining > 0 ? (
+                        <span>
+                          You can claim a free <strong>30-day extension</strong> for up to{' '}
+                          <strong>{freeRenewalEligibility.limit}</strong> expired or expiring product(s).
+                          Tap <strong>Claim Free Renewal</strong> on an eligible listing below.
+                        </span>
+                      ) : (
+                        <span>
+                          You have claimed all <strong>{freeRenewalEligibility.limit}</strong> free renewal(s) allowed in this promotion. Additional renewals use standard fee (UGX {renewalFeeUgx.toLocaleString()}).
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <span className="shrink-0 text-[11px] font-black px-2.5 py-1 rounded-lg bg-white border border-teal-300 text-teal-800">
+                    {freeRenewalEligibility.remaining} of {freeRenewalEligibility.limit} Free Claims Left
+                  </span>
+                </div>
+              )}
+
               <div className="bg-amber-50/90 border border-amber-200/90 rounded-xl p-3 text-xs text-amber-950 flex items-start gap-2.5">
                 <Clock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                 <div className="leading-relaxed">
@@ -970,26 +1246,102 @@ export const MyDashboard: React.FC = () => {
 
                     {/* Action buttons */}
                     <div className="flex flex-wrap md:flex-col items-center md:items-end gap-2 shrink-0 border-t md:border-t-0 pt-3 md:pt-0 border-slate-100">
-                      {/* If pending: Enter PIN / Complete Payment Action */}
+                      {/* If pending: Publish for Free when Free Posting enabled, or Enter PIN / Complete Payment */}
                       {isPending && (
-                        <button
-                          onClick={() => setVerifyingPendingAd(ad)}
-                          className="px-4 py-2 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white text-xs font-black rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <CreditCard className="w-4 h-4" />
-                          <span>Enter PIN / Complete Payment (UGX {publishingFeeUgx.toLocaleString()})</span>
-                        </button>
+                        isFreePosting ? (
+                          <button
+                            onClick={async () => {
+                              try {
+                                const actorUser = currentUser || ({
+                                  id: ad.sellerId || 'usr_seller',
+                                  name: ad.sellerName || 'Seller',
+                                  phone: ad.sellerPhone || '',
+                                  role: 'seller'
+                                } as any);
+                                await api.createListing(
+                                  {
+                                    ...ad,
+                                    feePaidUgx: 0,
+                                    isFreeListing: true,
+                                    paymentProvider: 'free_posting',
+                                    status: settings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active'
+                                  },
+                                  actorUser
+                                );
+                                try {
+                                  const raw = localStorage.getItem('findit_pending_drafts');
+                                  if (raw) {
+                                    const arr = JSON.parse(raw);
+                                    localStorage.setItem(
+                                      'findit_pending_drafts',
+                                      JSON.stringify(arr.filter((d: any) => d.id !== ad.id))
+                                    );
+                                  }
+                                } catch {}
+                                addToast(`"${ad.title}" published for free!`, 'success');
+                                loadDashboardData();
+                                triggerDataRefresh();
+                              } catch (err: any) {
+                                addToast(err?.message || 'Could not publish free listing', 'error');
+                              }
+                            }}
+                            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <CheckCircle className="w-4 h-4" />
+                            <span>Publish for Free (UGX 0)</span>
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => setVerifyingPendingAd(ad)}
+                            className="px-4 py-2 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white text-xs font-black rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <CreditCard className="w-4 h-4" />
+                            <span>Enter PIN / Complete Payment (UGX {getPackageFeeForAd(ad).toLocaleString()})</span>
+                          </button>
+                        )
                       )}
 
-                      {/* Renewal / Re-subscription Button (UGX 2,000) */}
+                      {/* Renewal / Re-subscription or Promotional Free Renewal Claim */}
                       {!isPending && (isExpired || daysRemaining <= 7) && (
-                        <button
-                          onClick={() => openRenewModal(ad)}
-                          className="px-3.5 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-bold rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Sparkles className="w-3.5 h-3.5" />
-                          <span>Re-subscribe (UGX {renewalFeeUgx.toLocaleString()})</span>
-                        </button>
+                        Boolean(settings?.freeRenewalEnabled) && freeRenewalEligibility.remaining > 0 ? (
+                          <div className="flex flex-col items-end gap-1">
+                            <button
+                              onClick={() => handleClaimFreeRenewal(ad)}
+                              disabled={claimingFreeRenewId === ad.id}
+                              className="px-3.5 py-2 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 disabled:opacity-60 text-white text-xs font-black rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                            >
+                              {claimingFreeRenewId === ad.id ? (
+                                <>
+                                  <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                                  <span>Claiming...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Sparkles className="w-3.5 h-3.5" />
+                                  <span>Claim Free Renewal (+30 Days)</span>
+                                </>
+                              )}
+                            </button>
+                            <span className="text-[10px] font-bold text-teal-800">
+                              Free Promo • {freeRenewalEligibility.remaining} of {freeRenewalEligibility.limit} left
+                            </span>
+                          </div>
+                        ) : (
+                          <div className="flex flex-col items-end gap-1">
+                            <button
+                              onClick={() => openRenewModal(ad)}
+                              className="px-3.5 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-bold rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Sparkles className="w-3.5 h-3.5" />
+                              <span>Re-subscribe (UGX {renewalFeeUgx.toLocaleString()})</span>
+                            </button>
+                            {Boolean(settings?.freeRenewalEnabled) && freeRenewalEligibility.remaining <= 0 && (
+                              <span className="text-[10px] font-semibold text-slate-500">
+                                Free renewal limit used ({freeRenewalEligibility.used}/{freeRenewalEligibility.limit})
+                              </span>
+                            )}
+                          </div>
+                        )
                       )}
 
                       <div className="flex items-center gap-1.5">
@@ -1232,15 +1584,42 @@ export const MyDashboard: React.FC = () => {
               </button>
             </div>
 
-            <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-emerald-900">Ad Re-subscription Fee:</span>
-                <span className="text-base font-black text-emerald-800 tabular-nums">UGX {renewalFeeUgx.toLocaleString()}</span>
+            {Boolean(settings?.freeRenewalEnabled) && freeRenewalEligibility.remaining > 0 ? (
+              <div className="p-3.5 bg-teal-50 border-2 border-teal-400 rounded-xl space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-black text-teal-950">Free Renewal Promotion Active</span>
+                  <span className="text-xs font-black text-teal-800 bg-white px-2 py-0.5 rounded border border-teal-300">
+                    FREE ({freeRenewalEligibility.remaining} of {freeRenewalEligibility.limit} left)
+                  </span>
+                </div>
+                <p className="text-[11px] text-teal-900 leading-tight">
+                  Claim your promotional free renewal now to extend this ad by <strong>30 more days</strong> with zero payment!
+                </p>
+                <button
+                  type="button"
+                  disabled={claimingFreeRenewId === renewingAd.id}
+                  onClick={() => handleClaimFreeRenewal(renewingAd)}
+                  className="w-full py-2.5 px-4 bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white font-black text-xs rounded-xl flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>
+                    {claimingFreeRenewId === renewingAd.id
+                      ? 'Claiming Free Renewal...'
+                      : 'Claim Free Renewal (+30 Days)'}
+                  </span>
+                </button>
               </div>
-              <p className="text-[11px] text-emerald-700 leading-tight">
-                Your ad will become publicly visible again for the next <strong>30 days</strong>. You keep all your existing views and past buyer inquiries!
-              </p>
-            </div>
+            ) : (
+              <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-emerald-900">Ad Re-subscription Fee:</span>
+                  <span className="text-base font-black text-emerald-800 tabular-nums">UGX {renewalFeeUgx.toLocaleString()}</span>
+                </div>
+                <p className="text-[11px] text-emerald-700 leading-tight">
+                  Your ad will become publicly visible again for the next <strong>30 days</strong>. You keep all your existing views and past buyer inquiries!
+                </p>
+              </div>
+            )}
 
             <div className="space-y-1">
               <span className="text-xs font-bold text-slate-700 block">Listing:</span>
@@ -1266,50 +1645,112 @@ export const MyDashboard: React.FC = () => {
               </div>
             </div>
 
-            {/* Jjuma Pay Dedicated In-System Browser Renewal */}
+            {/* Jjuma Pay Native In-App Renewal Checkout */}
             {renewProvider === 'jjuma_pay' ? (
               <div className="space-y-3 pt-1">
-                <div className="rounded-xl border border-slate-800 overflow-hidden shadow-sm bg-slate-900">
-                  {/* In-App Browser Address Bar */}
-                  <div className="bg-slate-900 px-3 py-2 flex items-center justify-between text-xs text-white border-b border-slate-800">
-                    <div className="flex items-center gap-1.5 truncate">
-                      <Lock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      <span className="font-mono text-[11px] text-emerald-300 truncate">https://pay.jjuma.com/pay/kumpimarketugandarenewal</span>
-                    </div>
-                    <span className="text-[9px] bg-emerald-950 text-emerald-300 border border-emerald-800 font-bold px-2 py-0.5 rounded-full shrink-0">
-                      In-System Checkout
-                    </span>
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2 text-xs">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">Payer Name</label>
+                    <input
+                      type="text"
+                      value={renewName}
+                      onChange={(e) => setRenewName(e.target.value)}
+                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    />
                   </div>
-                  <iframe
-                    src={buildJjumaCheckoutUrl('https://pay.jjuma.com/pay/kumpimarketugandarenewal', {
-                      name: currentUser?.name || renewingAd.sellerName,
-                      email: currentUser?.email && !currentUser.email.includes('guest@') ? currentUser.email : '',
-                      phone: renewPhone.trim() || renewingAd.sellerPhone || currentUser?.phone,
-                      amount: renewalFeeUgx
-                    })}
-                    title="Jjuma Renewal In-System Browser"
-                    className="w-full h-80 bg-white border-0"
-                    allow="payment; clipboard-write; mobile-payment"
-                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">Mobile Money Phone</label>
+                      <input
+                        type="tel"
+                        value={renewPhone}
+                        onChange={(e) => setRenewPhone(e.target.value)}
+                        placeholder="e.g. 0772 123 456"
+                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">Email (Optional)</label>
+                      <input
+                        type="email"
+                        value={renewEmail}
+                        onChange={(e) => setRenewEmail(e.target.value)}
+                        placeholder="you@example.com"
+                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      />
+                    </div>
+                  </div>
                 </div>
 
-                <div className="space-y-1.5">
+                {renewPayInfo?.redirectRequired && renewPayInfo.checkoutUrl ? (
+                  <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-xl space-y-2">
+                    <p className="text-xs font-bold text-emerald-950">Secure checkout ready!</p>
+                    <a
+                      href={renewPayInfo.checkoutUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-sm"
+                    >
+                      <span>Open Secure Payment Page</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+                ) : renewPayInfo ? (
+                  <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-[11px] text-amber-900">
+                    {renewPayInfo.message || `Check ${renewPhone} and enter your Mobile Money PIN.`}
+                  </div>
+                ) : null}
+
+                <button
+                  type="button"
+                  disabled={isInitiatingJjumaRenew}
+                  onClick={handleStartJjumaRenewalPay}
+                  className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                >
+                  {isInitiatingJjumaRenew ? (
+                    <>
+                      <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      <span>Connecting to Jjuma Pay...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CreditCard className="w-4 h-4" />
+                      <span>
+                        Pay UGX {(renewQuote?.totalToPay || renewalFeeUgx).toLocaleString()} Now
+                      </span>
+                    </>
+                  )}
+                </button>
+
+                {renewCheckoutUrl && (
+                  <a
+                    href={renewCheckoutUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 hover:underline"
+                  >
+                    <span>Or pay directly on pay.jjuma.com</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+
+                <div className="space-y-1.5 pt-1 border-t border-slate-100">
                   <label className="text-[11px] font-bold text-slate-700 block">
-                    Confirm Renewal: Enter your Jjuma reference or transaction ID
+                    Verify Renewal Status (or enter Jjuma reference)
                   </label>
                   <div className="flex gap-2">
                     <input
                       type="text"
                       value={renewRefInput}
                       onChange={(e) => setRenewRefInput(e.target.value)}
-                      placeholder="e.g. TXN-A1B2C3D4 or JJPAY_12345"
+                      placeholder="Optional: TXN-... or reference"
                       className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono bg-white"
                     />
                     <button
                       type="button"
                       disabled={isVerifyingJjumaRenew}
                       onClick={() => handleConfirmJjumaRenewal()}
-                      className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl cursor-pointer flex items-center gap-1.5"
+                      className="px-4 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold rounded-xl cursor-pointer flex items-center gap-1.5"
                     >
                       {isVerifyingJjumaRenew ? (
                         <>
@@ -1319,13 +1760,13 @@ export const MyDashboard: React.FC = () => {
                       ) : (
                         <>
                           <Sparkles className="w-3.5 h-3.5" />
-                          <span>Confirm</span>
+                          <span>Verify</span>
                         </>
                       )}
                     </button>
                   </div>
                   <p className="text-[10px] text-slate-400">
-                    Your ad will be immediately activated for 30 days and removed from auto-deletion schedule.
+                    Your ad will be immediately activated for 30 days once payment is confirmed.
                   </p>
                 </div>
               </div>
@@ -1464,7 +1905,7 @@ export const MyDashboard: React.FC = () => {
               <div className="flex items-center justify-between">
                 <span className="font-bold text-slate-500">Posting Fee (30 Days):</span>
                 <span className="font-black text-emerald-700 tabular-nums">
-                  UGX {publishingFeeUgx.toLocaleString()}
+                  UGX {getPackageFeeForAd(verifyingPendingAd).toLocaleString()}
                 </span>
               </div>
               <div className="flex items-center justify-between">

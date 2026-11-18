@@ -59,6 +59,13 @@ export const AdminDashboard: React.FC = () => {
   const [editedPackages, setEditedPackages] = useState<any>(settings?.packages || INITIAL_SETTINGS.packages);
   const [autoApprove, setAutoApprove] = useState(settings?.autoApprovePaidListings ?? true);
   const [sandboxMode, setSandboxMode] = useState(settings?.sandboxMode ?? true);
+  const [freePostingEnabled, setFreePostingEnabled] = useState(Boolean(settings?.freePostingEnabled));
+  const [isTogglingFreePosting, setIsTogglingFreePosting] = useState(false);
+  const [freeRenewalEnabled, setFreeRenewalEnabled] = useState(Boolean(settings?.freeRenewalEnabled));
+  const [freeRenewalLimitPerUser, setFreeRenewalLimitPerUser] = useState<number>(Number(settings?.freeRenewalLimitPerUser ?? 1));
+  const [freeRenewalPromoId, setFreeRenewalPromoId] = useState<string>(settings?.freeRenewalPromoId || 'promo_1');
+  const [isTogglingFreeRenewal, setIsTogglingFreeRenewal] = useState(false);
+  const [freeRenewalCampaignClaims, setFreeRenewalCampaignClaims] = useState<number>(0);
   const [heroNotice, setHeroNotice] = useState(settings?.heroNotice || '');
   const [isSaving, setIsSaving] = useState(false);
   const settingsInitializedRef = useRef(false);
@@ -206,6 +213,10 @@ export const AdminDashboard: React.FC = () => {
       setRenewalFeeUgx(settings.renewalFeeUgx ?? 2000);
       setAutoApprove(settings.autoApprovePaidListings ?? true);
       setSandboxMode(settings.sandboxMode ?? true);
+      setFreePostingEnabled(Boolean(settings.freePostingEnabled));
+      setFreeRenewalEnabled(Boolean(settings.freeRenewalEnabled));
+      setFreeRenewalLimitPerUser(Number(settings.freeRenewalLimitPerUser ?? 1));
+      setFreeRenewalPromoId(settings.freeRenewalPromoId || 'promo_1');
       setHeroNotice(settings.heroNotice || '');
     }
   }, [settings]);
@@ -218,18 +229,22 @@ export const AdminDashboard: React.FC = () => {
   const loadAdminData = async () => {
     if (!currentUser || currentUser.role !== 'admin') return;
     try {
-      const [s, allListings, reps, pays, logs] = await Promise.all([
+      const [s, allListings, reps, pays, logs, freeElig] = await Promise.all([
         api.getAdminStats(currentUser),
         api.getListings({ status: '' }, currentUser), // all statuses
         api.getReports(currentUser),
         api.getPayments({}, currentUser),
-        api.getAuditLogs(currentUser)
+        api.getAuditLogs(currentUser),
+        api.getFreeRenewalEligibility({}, currentUser).catch(() => null)
       ]);
       setStats(s);
       setListings(allListings);
       setReports(reps);
       setPayments(pays);
       setAuditLogs(logs);
+      if (freeElig && typeof freeElig.totalCampaignClaims === 'number') {
+        setFreeRenewalCampaignClaims(freeElig.totalCampaignClaims);
+      }
     } catch (e) {
       // Silent error handling
     }
@@ -340,6 +355,10 @@ export const AdminDashboard: React.FC = () => {
           packages: updatedPackages,
           autoApprovePaidListings: autoApprove,
           sandboxMode,
+          freePostingEnabled,
+          freeRenewalEnabled,
+          freeRenewalLimitPerUser: Math.max(1, Math.floor(Number(freeRenewalLimitPerUser) || 1)),
+          freeRenewalPromoId,
           heroNotice
         },
         currentUser
@@ -354,6 +373,10 @@ export const AdminDashboard: React.FC = () => {
         setRenewalFeeUgx(saved.renewalFeeUgx ?? Number(renewalFeeUgx));
         setAutoApprove(saved.autoApprovePaidListings ?? autoApprove);
         setSandboxMode(saved.sandboxMode ?? sandboxMode);
+        setFreePostingEnabled(Boolean(saved.freePostingEnabled));
+        setFreeRenewalEnabled(Boolean(saved.freeRenewalEnabled));
+        setFreeRenewalLimitPerUser(Number(saved.freeRenewalLimitPerUser ?? freeRenewalLimitPerUser));
+        setFreeRenewalPromoId(saved.freeRenewalPromoId || freeRenewalPromoId);
         setHeroNotice(saved.heroNotice ?? heroNotice);
       }
 
@@ -364,6 +387,114 @@ export const AdminDashboard: React.FC = () => {
       addToast(err.message || 'Failed to save settings', 'error');
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleToggleFreePosting = async (nextEnabled: boolean) => {
+    if (!currentUser || isTogglingFreePosting) return;
+    setFreePostingEnabled(nextEnabled);
+    setIsTogglingFreePosting(true);
+    try {
+      const saved = await api.updateSettings({ freePostingEnabled: nextEnabled }, currentUser);
+      setFreePostingEnabled(Boolean(saved?.freePostingEnabled ?? nextEnabled));
+      addToast(
+        nextEnabled
+          ? 'Free Ad Posting ENABLED: Sellers can now publish advertisements for free (UGX 0) for 30 days.'
+          : 'Free Ad Posting DISABLED: Standard listing payment fees now apply.',
+        nextEnabled ? 'success' : 'info'
+      );
+      refreshSettings();
+      triggerDataRefresh();
+    } catch (err: any) {
+      setFreePostingEnabled(!nextEnabled);
+      addToast(err?.message || 'Failed to update free posting setting', 'error');
+    } finally {
+      setIsTogglingFreePosting(false);
+    }
+  };
+
+  const handleToggleFreeRenewal = async (nextEnabled: boolean) => {
+    if (!currentUser || isTogglingFreeRenewal) return;
+    const safeLimit = Math.max(1, Math.floor(Number(freeRenewalLimitPerUser) || 1));
+    setFreeRenewalEnabled(nextEnabled);
+    setFreeRenewalLimitPerUser(safeLimit);
+    setIsTogglingFreeRenewal(true);
+    try {
+      const saved = await api.updateSettings(
+        {
+          freeRenewalEnabled: nextEnabled,
+          freeRenewalLimitPerUser: safeLimit,
+          freeRenewalPromoId: freeRenewalPromoId || 'promo_1'
+        },
+        currentUser
+      );
+      setFreeRenewalEnabled(Boolean(saved?.freeRenewalEnabled ?? nextEnabled));
+      setFreeRenewalLimitPerUser(Number(saved?.freeRenewalLimitPerUser ?? safeLimit));
+      addToast(
+        nextEnabled
+          ? `Free Renewal Promotion ENABLED: Users can claim free 30-day renewal for up to ${safeLimit} product(s).`
+          : 'Free Renewal Promotion DISABLED: Normal renewal fee now applies.',
+        nextEnabled ? 'success' : 'info'
+      );
+      refreshSettings();
+      triggerDataRefresh();
+    } catch (err: any) {
+      setFreeRenewalEnabled(!nextEnabled);
+      addToast(err?.message || 'Failed to update free renewal promotion', 'error');
+    } finally {
+      setIsTogglingFreeRenewal(false);
+    }
+  };
+
+  const handleSaveFreeRenewalLimit = async () => {
+    if (!currentUser || isTogglingFreeRenewal) return;
+    const safeLimit = Math.max(1, Math.floor(Number(freeRenewalLimitPerUser) || 1));
+    setFreeRenewalLimitPerUser(safeLimit);
+    setIsTogglingFreeRenewal(true);
+    try {
+      const saved = await api.updateSettings(
+        {
+          freeRenewalEnabled,
+          freeRenewalLimitPerUser: safeLimit,
+          freeRenewalPromoId
+        },
+        currentUser
+      );
+      setFreeRenewalLimitPerUser(Number(saved?.freeRenewalLimitPerUser ?? safeLimit));
+      addToast(`Updated free renewal allowance to ${safeLimit} product(s) per user!`, 'success');
+      refreshSettings();
+      triggerDataRefresh();
+    } catch (err: any) {
+      addToast(err?.message || 'Failed to update renewal allowance', 'error');
+    } finally {
+      setIsTogglingFreeRenewal(false);
+    }
+  };
+
+  const handleStartNewRenewalPromoRound = async () => {
+    if (!currentUser || isTogglingFreeRenewal) return;
+    const nextPromoId = `promo_${Date.now()}`;
+    const safeLimit = Math.max(1, Math.floor(Number(freeRenewalLimitPerUser) || 1));
+    setIsTogglingFreeRenewal(true);
+    try {
+      await api.updateSettings(
+        {
+          freeRenewalEnabled: true,
+          freeRenewalLimitPerUser: safeLimit,
+          freeRenewalPromoId: nextPromoId
+        },
+        currentUser
+      );
+      setFreeRenewalEnabled(true);
+      setFreeRenewalPromoId(nextPromoId);
+      setFreeRenewalCampaignClaims(0);
+      addToast(`Started new Free Renewal Promotion round! Every user can now claim up to ${safeLimit} free 30-day renewal(s).`, 'success');
+      refreshSettings();
+      triggerDataRefresh();
+    } catch (err: any) {
+      addToast(err?.message || 'Failed to start new promotion round', 'error');
+    } finally {
+      setIsTogglingFreeRenewal(false);
     }
   };
 
@@ -1034,6 +1165,167 @@ export const AdminDashboard: React.FC = () => {
             <p className="text-xs text-slate-500 mt-0.5">
               Administrators configure the exact publishing and renewal fees. Changes immediately govern all Jjuma Pay checkouts and database uploads.
             </p>
+          </div>
+
+          {/* Admin Toggle: Allow Free Ad Posting */}
+          <div
+            className={`p-5 rounded-2xl border-2 transition-all shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+              freePostingEnabled
+                ? 'bg-emerald-50 border-emerald-500'
+                : 'bg-slate-50 border-slate-200'
+            }`}
+          >
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h4 className="text-sm font-black text-slate-900">
+                  Allow People to Post Ads for Free (UGX 0)
+                </h4>
+                <span
+                  className={`text-[10px] font-black px-2 py-0.5 rounded uppercase tracking-wider ${
+                    freePostingEnabled
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-slate-200 text-slate-700'
+                  }`}
+                >
+                  {freePostingEnabled ? 'Free Posting ON' : 'Paid Posting Required'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-600 leading-relaxed max-w-2xl">
+                When enabled, anyone can publish advertisements completely free with zero Mobile Money payment required. Turn this off anytime to resume collecting the configured package fees below.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              role="switch"
+              aria-checked={freePostingEnabled}
+              disabled={isTogglingFreePosting}
+              onClick={() => handleToggleFreePosting(!freePostingEnabled)}
+              className={`shrink-0 px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all shadow-xs flex items-center gap-2 cursor-pointer disabled:opacity-60 ${
+                freePostingEnabled
+                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  : 'bg-slate-900 hover:bg-slate-800 text-white'
+              }`}
+            >
+              <span
+                className={`w-8 h-4.5 rounded-full relative inline-flex items-center transition-colors p-0.5 ${
+                  freePostingEnabled ? 'bg-emerald-900/50 justify-end' : 'bg-slate-600 justify-start'
+                }`}
+              >
+                <span className="w-3.5 h-3.5 rounded-full bg-white shadow-xs block" />
+              </span>
+              <span>
+                {isTogglingFreePosting
+                  ? 'Updating...'
+                  : freePostingEnabled
+                    ? 'Enabled — Click to Turn Off'
+                    : 'Enable Free Posting'}
+              </span>
+            </button>
+          </div>
+
+          {/* Admin Toggle & Quota: Promotional Free Ad Renewal (+30 Days) */}
+          <div
+            className={`p-5 rounded-2xl border-2 transition-all shadow-xs space-y-4 ${
+              freeRenewalEnabled
+                ? 'bg-teal-50 border-teal-500'
+                : 'bg-slate-50 border-slate-200'
+            }`}
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h4 className="text-sm font-black text-slate-900">
+                    Promotional Free Ad Renewal (+30 Days Extension)
+                  </h4>
+                  <span
+                    className={`text-[10px] font-black px-2 py-0.5 rounded uppercase tracking-wider ${
+                      freeRenewalEnabled
+                        ? 'bg-teal-600 text-white'
+                        : 'bg-slate-200 text-slate-700'
+                    }`}
+                  >
+                    {freeRenewalEnabled ? 'Free Renewal ON' : 'Paid Renewal Required'}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600 leading-relaxed max-w-2xl">
+                  All ads stay active for 30 days. When running a promotion, enable Free Renewal so users with expired or expiring ads see a <strong>Claim</strong> button to extend their post by 30 more days — limited to the number of products you allow below.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={freeRenewalEnabled}
+                disabled={isTogglingFreeRenewal}
+                onClick={() => handleToggleFreeRenewal(!freeRenewalEnabled)}
+                className={`shrink-0 px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all shadow-xs flex items-center gap-2 cursor-pointer disabled:opacity-60 ${
+                  freeRenewalEnabled
+                    ? 'bg-teal-600 hover:bg-teal-700 text-white'
+                    : 'bg-slate-900 hover:bg-slate-800 text-white'
+                }`}
+              >
+                <span
+                  className={`w-8 h-4.5 rounded-full relative inline-flex items-center transition-colors p-0.5 ${
+                    freeRenewalEnabled ? 'bg-teal-900/50 justify-end' : 'bg-slate-600 justify-start'
+                  }`}
+                >
+                  <span className="w-3.5 h-3.5 rounded-full bg-white shadow-xs block" />
+                </span>
+                <span>
+                  {isTogglingFreeRenewal
+                    ? 'Updating...'
+                    : freeRenewalEnabled
+                      ? 'Enabled — Click to Turn Off'
+                      : 'Enable Free Renewal'}
+                </span>
+              </button>
+            </div>
+
+            <div className="pt-3 border-t border-slate-200/80 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+              <div className="space-y-1 flex-1 max-w-xs">
+                <label className="text-xs font-bold text-slate-800 block">
+                  Max Products Per User Allowed for Free Renewal
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min="1"
+                    max="100"
+                    step="1"
+                    value={freeRenewalLimitPerUser}
+                    onChange={(e) => setFreeRenewalLimitPerUser(Math.max(1, parseInt(e.target.value || '1', 10) || 1))}
+                    className="w-28 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-teal-500"
+                  />
+                  <button
+                    type="button"
+                    disabled={isTogglingFreeRenewal}
+                    onClick={handleSaveFreeRenewalLimit}
+                    className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg cursor-pointer disabled:opacity-60"
+                  >
+                    Apply Limit
+                  </button>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Each seller can claim free 30-day renewal for up to this many expired ads during the active promotion.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[11px] font-bold text-slate-700 bg-white border border-slate-200 px-2.5 py-1.5 rounded-lg">
+                  Claims in current promo: <strong className="text-teal-700">{freeRenewalCampaignClaims}</strong>
+                </span>
+                <button
+                  type="button"
+                  disabled={isTogglingFreeRenewal}
+                  onClick={handleStartNewRenewalPromoRound}
+                  className="px-3 py-1.5 bg-white hover:bg-teal-100 text-teal-800 border border-teal-300 text-xs font-bold rounded-lg cursor-pointer disabled:opacity-60"
+                  title="Start a fresh promotion round so users can claim up to the limit again"
+                >
+                  Start New Promo Round
+                </button>
+              </div>
+            </div>
           </div>
 
           {/* Core Administrator Fee Controls (Publishing & Subscription Fees) */}

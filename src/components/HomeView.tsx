@@ -201,12 +201,20 @@ export const HomeView: React.FC = () => {
       <HeroSearch />
 
       {/* Hero Notice Banner if configured (hidden on phone mode for balanced UI) */}
-      {settings?.heroNotice && (
+      {(settings?.freePostingEnabled || settings?.freeRenewalEnabled || settings?.heroNotice) && (
         <div className="hidden sm:block max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-6 lg:px-8">
           <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-900 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xs">
             <div className="flex items-center gap-2 font-medium">
               <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>{settings.heroNotice}</span>
+              <span>
+                {settings?.freePostingEnabled && settings?.freeRenewalEnabled
+                  ? `Promo Active: Post new ads for FREE (30 days) AND claim free 30-day renewal for up to ${settings?.freeRenewalLimitPerUser ?? 1} expired product(s) in My Dashboard!`
+                  : settings?.freePostingEnabled
+                    ? 'Free Posting Active: Anyone can currently publish advertisements for FREE (UGX 0) for 30 days across Uganda with zero commission fees!'
+                    : settings?.freeRenewalEnabled
+                      ? `Free Renewal Promotion Active: Claim a free 30-day extension for up to ${settings?.freeRenewalLimitPerUser ?? 1} expired product(s) in My Dashboard!`
+                      : settings?.heroNotice}
+              </span>
             </div>
             <button
               onClick={() => setIsHowItWorksOpen(true)}

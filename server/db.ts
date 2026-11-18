@@ -11,7 +11,8 @@ import {
   ListingReport,
   AuditLog,
   PlatformSettings,
-  AdminStats
+  AdminStats,
+  FreeRenewalClaim
 } from '../src/types';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
@@ -28,6 +29,7 @@ export interface DatabaseSchema {
   reports: ListingReport[];
   auditLogs: AuditLog[];
   searchLogs: { query: string; resultsCount: number; timestamp: string }[];
+  freeRenewalClaims?: FreeRenewalClaim[];
 }
 
 const defaultSettings: PlatformSettings = {
@@ -42,6 +44,10 @@ const defaultSettings: PlatformSettings = {
   airtelMoneyEnabled: true,
   cardPaymentsEnabled: true,
   sandboxMode: true,
+  freePostingEnabled: false,
+  freeRenewalEnabled: false,
+  freeRenewalLimitPerUser: 1,
+  freeRenewalPromoId: 'promo_1',
   heroNotice: 'Notice: Platform requires small publication fee to stop spam & fraud. Buyers contact sellers directly with zero middleman fees.',
   packages: {
     standard: {
@@ -399,12 +405,24 @@ class Database {
         const existingIds = new Set((raw.listings || []).map((l: any) => l.id));
         let modified = false;
         // Zero mock listings: do not inject any demo items
-        // STRICT ZERO-STORAGE WASTE: Purge any unpaid listings where status is awaiting_payment and feePaidUgx is 0
+        // STRICT ZERO-STORAGE WASTE: Purge any unpaid listings where status is awaiting_payment and not an authorized free ad
         const beforeCount = (raw.listings || []).length;
-        raw.listings = (raw.listings || []).filter((l: any) => !(l.status === 'awaiting_payment' && (!l.feePaidUgx || l.feePaidUgx === 0)));
+        raw.listings = (raw.listings || []).filter((l: any) => !(l.status === 'awaiting_payment' && (!l.feePaidUgx || l.feePaidUgx === 0) && !l.isFreeListing && l.paymentProvider !== 'free_posting'));
         if (raw.listings.length !== beforeCount) {
           modified = true;
         }
+        if (!Array.isArray(raw.freeRenewalClaims)) {
+          raw.freeRenewalClaims = [];
+          modified = true;
+        }
+        raw.settings = {
+          ...defaultSettings,
+          ...(raw.settings || {}),
+          packages: {
+            ...defaultSettings.packages,
+            ...((raw.settings && raw.settings.packages) || {})
+          }
+        };
         if (modified) {
           this.saveData(raw);
         }
@@ -424,7 +442,8 @@ class Database {
       conversations: defaultConversations,
       reports: defaultReports,
       auditLogs: defaultAuditLogs,
-      searchLogs: []
+      searchLogs: [],
+      freeRenewalClaims: []
     };
     this.saveData(initialData);
     return initialData;
@@ -780,8 +799,12 @@ class Database {
 
   createListing(draft: Omit<Advertisement, 'id' | 'viewsCount' | 'impressionsCount' | 'phoneClicksCount' | 'whatsappClicksCount' | 'inquiriesCount' | 'favoritesCount' | 'sharesCount' | 'createdAt' | 'expiresAt'>): Advertisement {
     const now = new Date();
+    const isFreePost = Boolean(draft.isFreeListing) || draft.paymentProvider === 'free_posting';
     const pkg = this.data.settings.packages[draft.packageId] || this.data.settings.packages.standard;
-    const expires = new Date(now.getTime() + (pkg.durationDays || 30) * 86400000);
+    const durationDays = isFreePost
+      ? (this.data.settings.standardDurationDays || 30)
+      : (pkg.durationDays || 30);
+    const expires = new Date(now.getTime() + durationDays * 86400000);
 
     const newAd: Advertisement = {
       ...draft,
@@ -801,6 +824,163 @@ class Database {
     this.data.listings.unshift(newAd);
     this.persist();
     return newAd;
+  }
+
+  private normalizePhoneTail(phone?: string): string {
+    if (!phone) return '';
+    const digits = phone.replace(/[^0-9]/g, '');
+    if (digits.length < 9) return digits;
+    return digits.slice(-9);
+  }
+
+  private ownerMatchesIdentity(
+    recordUserId?: string,
+    recordPhone?: string,
+    targetUserId?: string,
+    targetPhone?: string
+  ): boolean {
+    if (targetUserId && recordUserId && targetUserId !== 'usr_guest' && recordUserId === targetUserId) {
+      return true;
+    }
+    const rTail = this.normalizePhoneTail(recordPhone);
+    const tTail = this.normalizePhoneTail(targetPhone);
+    return Boolean(rTail && tTail && rTail.length >= 9 && rTail === tTail);
+  }
+
+  getFreeRenewalEligibility(params: { sellerId?: string; phone?: string }) {
+    const enabled = Boolean(this.data.settings.freeRenewalEnabled);
+    const promoId = this.data.settings.freeRenewalPromoId || 'promo_1';
+    const limit = Math.max(0, Number(this.data.settings.freeRenewalLimitPerUser ?? 1));
+    const claims = Array.isArray(this.data.freeRenewalClaims) ? this.data.freeRenewalClaims : [];
+    const totalCampaignClaims = claims.filter(c => c.promoId === promoId).length;
+
+    const claimedSet = new Set<string>();
+    const hasIdentity = Boolean((params.sellerId && params.sellerId !== 'usr_guest') || params.phone);
+
+    if (hasIdentity) {
+      for (const c of claims) {
+        if (c.promoId !== promoId) continue;
+        if (this.ownerMatchesIdentity(c.userId, c.sellerPhone, params.sellerId, params.phone)) {
+          claimedSet.add(c.listingId);
+        }
+      }
+      for (const ad of this.data.listings) {
+        if (ad.freeRenewalPromoId !== promoId) continue;
+        if (this.ownerMatchesIdentity(ad.sellerId, ad.sellerPhone, params.sellerId, params.phone)) {
+          claimedSet.add(ad.id);
+        }
+      }
+    }
+
+    const used = claimedSet.size;
+    const remaining = enabled ? Math.max(0, limit - used) : 0;
+
+    return {
+      enabled,
+      promoId,
+      limit,
+      used,
+      remaining,
+      claimedListingIds: Array.from(claimedSet),
+      totalCampaignClaims
+    };
+  }
+
+  claimFreeRenewal(listingId: string, actor: User, phoneHint?: string): {
+    listing: Advertisement;
+    eligibility: ReturnType<Database['getFreeRenewalEligibility']>;
+  } {
+    const settings = this.data.settings;
+    if (!settings.freeRenewalEnabled) {
+      throw new Error('Free renewal promotion is currently disabled by administrator.');
+    }
+
+    const listing = this.getListing(listingId);
+    if (!listing) {
+      throw new Error('Advertisement not found');
+    }
+
+    const isOwner =
+      actor.role === 'admin' ||
+      this.ownerMatchesIdentity(listing.sellerId, listing.sellerPhone, actor.id, phoneHint || actor.phone);
+
+    if (!isOwner) {
+      throw new Error('You do not have permission to renew this advertisement.');
+    }
+
+    if (listing.status === 'awaiting_payment') {
+      throw new Error('Unpaid draft advertisements cannot be renewed. Please publish first.');
+    }
+
+    const nowMs = Date.now();
+    const expMs = listing.expiresAt ? new Date(listing.expiresAt).getTime() : 0;
+    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+    const isExpiredOrExpiring = listing.status === 'expired' || !expMs || expMs <= nowMs + sevenDaysMs;
+
+    if (!isExpiredOrExpiring) {
+      throw new Error('This advertisement is still active for more than 7 days and does not need renewal yet.');
+    }
+
+    const promoId = settings.freeRenewalPromoId || 'promo_1';
+    const checkUserId = listing.sellerId || (actor.id !== 'usr_guest' ? actor.id : undefined);
+    const checkPhone = listing.sellerPhone || phoneHint || actor.phone;
+    const currentEligibility = this.getFreeRenewalEligibility({
+      sellerId: checkUserId,
+      phone: checkPhone
+    });
+
+    if (currentEligibility.limit <= 0 || currentEligibility.remaining <= 0) {
+      throw new Error(
+        `Free renewal limit reached (${currentEligibility.used}/${currentEligibility.limit} product(s) claimed in this promotion).`
+      );
+    }
+
+    const baseMs = expMs > nowMs ? expMs : nowMs;
+    const renewalDays = settings.standardDurationDays || 30;
+    const newExpiresAt = new Date(baseMs + renewalDays * 86400000).toISOString();
+    const claimedAt = new Date().toISOString();
+
+    const updated = this.updateListing(listing.id, {
+      status: 'active',
+      expiresAt: newExpiresAt,
+      freeRenewalPromoId: promoId,
+      freeRenewalClaimedAt: claimedAt,
+      rejectionReason: undefined
+    })!;
+
+    if (!Array.isArray(this.data.freeRenewalClaims)) {
+      this.data.freeRenewalClaims = [];
+    }
+    this.data.freeRenewalClaims.unshift({
+      id: `frc_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      promoId,
+      userId: checkUserId || actor.id,
+      sellerPhone: checkPhone || '',
+      listingId: listing.id,
+      listingTitle: listing.title,
+      claimedAt
+    });
+
+    this.addAuditLog({
+      actorId: actor.id,
+      actorName: actor.name,
+      actorRole: actor.role,
+      action: 'CLAIM_FREE_RENEWAL',
+      targetType: 'listing',
+      targetId: listing.id,
+      details: `Claimed promotional free 30-day renewal for "${listing.title}" (Promo: ${promoId})`
+    });
+
+    this.persist();
+    const nextEligibility = this.getFreeRenewalEligibility({
+      sellerId: checkUserId,
+      phone: checkPhone
+    });
+
+    return {
+      listing: updated,
+      eligibility: nextEligibility
+    };
   }
 
   updateListing(id: string, patch: Partial<Advertisement>): Advertisement | undefined {
@@ -843,7 +1023,8 @@ class Database {
       // Permanent auto-deletion triggers after the 3-day grace period has passed,
       // or if any unverified unpaid fake listing with awaiting_payment is detected.
       const isPastGrace = !isNaN(expMs) && now >= expMs + threeDaysMs;
-      const isUnpaidFake = ad.status === 'awaiting_payment' || !ad.feePaidUgx || Number(ad.feePaidUgx) <= 0;
+      const isLegitFree = Boolean(ad.isFreeListing) || ad.paymentProvider === 'free_posting';
+      const isUnpaidFake = ad.status === 'awaiting_payment' || ((!ad.feePaidUgx || Number(ad.feePaidUgx) <= 0) && !isLegitFree);
       if (isPastGrace || isUnpaidFake) {
         purged.push(ad);
         return false;
@@ -1194,8 +1375,9 @@ class Database {
 
   upsertListingFromSync(ad: Advertisement): boolean {
     if (!ad || !ad.id || this.isMockSyncId(ad.id)) return false;
-    // Enforce zero-fake-ads & auto-purge rules
-    if (ad.status === 'awaiting_payment' || !ad.feePaidUgx || Number(ad.feePaidUgx) <= 0) {
+    // Enforce zero-fake-ads & auto-purge rules while allowing authorized free-posting ads
+    const isLegitFree = Boolean(ad.isFreeListing) || ad.paymentProvider === 'free_posting';
+    if (ad.status === 'awaiting_payment' || ((!ad.feePaidUgx || Number(ad.feePaidUgx) <= 0) && !isLegitFree)) {
       return false;
     }
     const now = Date.now();

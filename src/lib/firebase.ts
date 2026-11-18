@@ -61,6 +61,17 @@ export const auth = getAuth(app);
 // Google Auth Provider
 export const googleProvider = new GoogleAuthProvider();
 
+// Verify Firestore connection on boot (silent failover)
+async function testConnection() {
+  if (typeof window === 'undefined') return;
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch {
+    // Silent failover if offline or test collection not present
+  }
+}
+void testConnection();
+
 // Error handling types required by Firebase Integration Skill
 export enum OperationType {
   CREATE = 'create',
@@ -285,27 +296,54 @@ export async function updateUserProfile(uid: string, updates: Partial<User>): Pr
   }
 }
 
+export function isLegitimateListing(listing: Partial<Advertisement> | null | undefined): boolean {
+  if (!listing) return false;
+  if (listing.status === 'awaiting_payment') return false;
+  const feePaid = Number(listing.feePaidUgx || 0);
+  return feePaid > 0 || listing.isFreeListing === true || listing.paymentProvider === 'free_posting';
+}
+
 /**
  * Mirror advertisement and uploaded photos to Google Cloud Firestore for permanent storage
  */
-export async function saveListingToFirestore(listing: Advertisement): Promise<void> {
+export async function saveListingToFirestore(listing: Advertisement): Promise<boolean> {
   // CRITICAL PAYMENT SECURITY GUARD:
   // Strictly prohibit storing fake, unverified, or unpaid listings in Firestore.
-  // Ads must have feePaidUgx > 0 and never be 'awaiting_payment'.
-  if (!listing || !listing.id || listing.status === 'awaiting_payment' || !listing.feePaidUgx || Number(listing.feePaidUgx) <= 0) {
-    console.warn(`[Firestore Security] Rejected saving unverified or unpaid ad "${listing?.id}". Status must not be awaiting_payment and fee paid.`);
-    return;
+  // Ads must have feePaidUgx > 0 (or be explicitly authorized free-posting ads) and never be 'awaiting_payment'.
+  if (!listing || !listing.id || !isLegitimateListing(listing)) {
+    console.warn(`[Firestore Security] Rejected saving unverified or unpaid ad "${listing?.id}". Status must not be awaiting_payment and fee paid (or free posting enabled).`);
+    return false;
   }
 
   try {
     const docRef = doc(db, 'listings', listing.id);
-    const payload = cleanForFirestore({
+    const payload: any = cleanForFirestore({
       ...listing,
       updatedAt: new Date().toISOString()
     });
+
+    // Guard against Firestore 1MB (1,048,576 byte) document limit by trimming trailing base64 photos if oversized
+    const maxBytes = 880000;
+    const encoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+    const measureBytes = (obj: any) => {
+      const str = JSON.stringify(obj);
+      return encoder ? encoder.encode(str).length : str.length * 2;
+    };
+
+    if (Array.isArray(payload.images) && payload.images.length > 1) {
+      while (payload.images.length > 1 && measureBytes(payload) > maxBytes) {
+        payload.images = payload.images.slice(0, -1);
+      }
+    }
+    if (Array.isArray(payload.images) && payload.images.length === 1 && measureBytes(payload) > maxBytes) {
+      payload.images = ['/assets/images/hero_marketplace_uganda_1792597314940.jpg'];
+    }
+
     await setDoc(docRef, payload, { merge: true });
+    return true;
   } catch (err: any) {
-    // Silent failover
+    console.warn(`[Firestore] Failed to persist listing ${listing.id}:`, err?.message || err);
+    return false;
   }
 }
 
@@ -326,7 +364,7 @@ export async function purgeExpiredListingsFromFirestore(): Promise<string[]> {
         const ad = d.data() as Advertisement;
         const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
         const isPastGrace = !isNaN(expMs) && now >= expMs + threeDaysMs;
-        const isUnverifiedUnpaid = ad.status === 'awaiting_payment' || !ad.feePaidUgx || Number(ad.feePaidUgx) <= 0;
+        const isUnverifiedUnpaid = !isLegitimateListing(ad);
 
         if (isPastGrace || isUnverifiedUnpaid) {
           await deleteDoc(doc(db, 'listings', d.id));
@@ -358,8 +396,8 @@ export async function getListingsFromFirestore(): Promise<Advertisement[]> {
     snap.forEach((d) => {
       if (d.exists()) {
         const ad = d.data() as Advertisement;
-        // Strict guard: Purge any fake or unverified listing without payment
-        if (ad.status === 'awaiting_payment' || !ad.feePaidUgx || Number(ad.feePaidUgx) <= 0) {
+        // Strict guard: Purge any fake or unverified listing without payment or free-posting authorization
+        if (!isLegitimateListing(ad)) {
           toDeleteIds.push(d.id);
           return;
         }

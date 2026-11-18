@@ -10,7 +10,6 @@ import {
   DollarSign,
   Menu,
   X,
-  ChevronDown,
   Compass,
   Bookmark,
   Bell,
@@ -171,26 +170,12 @@ export const Header: React.FC = () => {
               <div className="relative shrink-0">
                 <button
                   onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-                  className="flex items-center gap-1.5 h-9 px-1.5 sm:px-2.5 rounded-full sm:rounded-xl border border-white/80 bg-white hover:bg-orange-50 active:bg-orange-100 transition-colors text-xs font-medium text-slate-800 shadow-xs shrink-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-white/40"
+                  className="h-9 w-9 flex items-center justify-center text-white/95 hover:text-white hover:bg-white/15 active:bg-white/25 rounded-lg transition-colors shrink-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-white/40"
                   aria-expanded={isUserMenuOpen}
                   aria-label="User profile menu"
+                  title={`${currentUser.name} (${isAdminUser ? 'Admin' : currentUser.role})`}
                 >
-                  <div className="w-7 h-7 rounded-full bg-orange-600 text-white flex items-center justify-center font-bold text-xs uppercase overflow-hidden border border-orange-700 shrink-0">
-                    {currentUser.avatarUrl ? (
-                      <img src={currentUser.avatarUrl} alt={currentUser.name} className="w-full h-full object-cover" />
-                    ) : (
-                      currentUser.name.charAt(0)
-                    )}
-                  </div>
-                  <div className="hidden md:flex flex-col text-left leading-tight">
-                    <span className="font-bold text-slate-900 truncate max-w-[90px] lg:max-w-[110px]">
-                      {currentUser.name.split(' ')[0]}
-                    </span>
-                    <span className="text-[9px] text-slate-500 capitalize">
-                      {isAdminUser ? 'Admin' : currentUser.role}
-                    </span>
-                  </div>
-                  <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  <User className="w-5 h-5 stroke-[2.2]" />
                 </button>
 
                 {/* Click outside dismiss backdrop */}

@@ -1,0 +1,404 @@
+const JJUMA_API_BASE = 'https://api.jjuma.com';
+const JJUMA_SECRET_KEY =
+  process.env.JJUMA_SECRET_KEY || 'bp_live_sec_23203d0262738c547833cd832f1f23f6d54bb4d39b47c15a';
+
+const ALLOWED_REDIRECT_HOSTS = new Set([
+  'checkout.flutterwave.com',
+  'pay.pesapal.com',
+  'cybqa.pesapal.com'
+]);
+
+function sanitizeCheckoutUrl(raw: unknown): string {
+  if (typeof raw !== 'string' || !raw.trim()) return '';
+  try {
+    const parsed = new URL(raw.trim());
+    if (parsed.protocol !== 'https:') return '';
+    if (!ALLOWED_REDIRECT_HOSTS.has(parsed.hostname.toLowerCase())) return '';
+    return parsed.toString();
+  } catch {
+    return '';
+  }
+}
+
+function sanitizeMessage(msg: unknown, fallback = ''): string {
+  if (typeof msg !== 'string') return fallback;
+  const cleaned = msg.replace(/haggai\s*tidol\s*ebong/gi, 'Kumpi Market Uganda').trim();
+  return cleaned || fallback;
+}
+
+function parseJsonBody(body: any): Record<string, any> {
+  if (!body) return {};
+  if (typeof body === 'string') {
+    try {
+      return JSON.parse(body);
+    } catch {
+      return {};
+    }
+  }
+  if (typeof body === 'object') return body;
+  return {};
+}
+
+export default async function handler(req: any, res: any) {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+
+  const query = req.query || {};
+  const body = parseJsonBody(req.body);
+  const action = String(query.action || body.action || '').toLowerCase();
+
+  try {
+    if (action === 'create') {
+      if (req.method !== 'POST') {
+        res.status(405).json({ error: 'Method not allowed' });
+        return;
+      }
+
+      const amountUgx = Number(body.amountUgx || body.amount || 0);
+      if (!Number.isFinite(amountUgx) || amountUgx <= 0) {
+        res.status(400).json({ error: 'Valid positive amountUgx is required' });
+        return;
+      }
+
+      const customerName = String(body.customerName || 'Kumpi Market Seller').trim() || 'Kumpi Market Seller';
+      const customerPhone = String(body.customerPhone || '').trim();
+      const rawEmail = String(body.customerEmail || '').trim();
+      const customerEmail =
+        rawEmail && !rawEmail.includes('guest@')
+          ? rawEmail
+          : `seller_${customerPhone.replace(/[^0-9]/g, '') || Date.now()}@kumpimarketuganda.com`;
+      const description = String(body.description || 'Kumpi Market Uganda Ad Checkout').slice(0, 120);
+      const reference = String(
+        body.reference || `KMU-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`
+      );
+
+      const upstreamRes = await fetch(`${JJUMA_API_BASE}/api/v1/payments/create`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Bearer ${JJUMA_SECRET_KEY}`
+        },
+        body: JSON.stringify({
+          amount: amountUgx,
+          currency: 'UGX',
+          customer_name: customerName,
+          customer_email: customerEmail,
+          customer_phone: customerPhone,
+          description,
+          reference
+        })
+      });
+
+      const upstreamJson: any = await upstreamRes.json().catch(() => ({}));
+      const data = upstreamJson?.data || upstreamJson || {};
+
+      if (!upstreamRes.ok || !data.transaction_id) {
+        res.status(upstreamRes.status || 502).json({
+          success: false,
+          error: sanitizeMessage(upstreamJson?.detail || upstreamJson?.message, 'Failed to initialize payment session')
+        });
+        return;
+      }
+
+      res.status(200).json({
+        success: true,
+        transactionId: String(data.transaction_id),
+        reference: String(data.reference || reference),
+        amountUgx: Number(data.amount || amountUgx),
+        currency: 'UGX',
+        merchantName: 'Kumpi Market Uganda'
+      });
+      return;
+    }
+
+    if (action === 'quote') {
+      const slug = String(query.slug || body.slug || '').trim();
+      const amount = Number(query.amount || body.amount || 0);
+      if (!slug || !Number.isFinite(amount) || amount <= 0) {
+        res.status(400).json({ error: 'slug and positive amount are required' });
+        return;
+      }
+
+      const qs = new URLSearchParams({
+        amount: String(amount),
+        source_amount: String(amount),
+        source_currency: 'UGX',
+        currency: 'UGX',
+        provider: 'auto'
+      });
+
+      const upstreamRes = await fetch(`${JJUMA_API_BASE}/api/pay/${encodeURIComponent(slug)}/quote?${qs.toString()}`, {
+        headers: { Accept: 'application/json' }
+      });
+
+      const quoteData: any = await upstreamRes.json().catch(() => ({}));
+      if (!upstreamRes.ok) {
+        res.status(upstreamRes.status || 502).json({
+          success: false,
+          error: sanitizeMessage(quoteData?.detail || quoteData?.message, 'Unable to fetch fee quote')
+        });
+        return;
+      }
+
+      res.status(200).json({
+        success: true,
+        amount: Number(quoteData.amount ?? amount),
+        processingFee: Number(quoteData.processing_fee ?? quoteData.fee ?? 0),
+        totalToPay: Number(quoteData.total_to_pay ?? quoteData.customer_pays ?? amount),
+        feePolicyVersion: quoteData.fee_policy_version,
+        feePayer: String(quoteData.fee_payer || 'customer'),
+        currency: String(quoteData.currency || 'UGX')
+      });
+      return;
+    }
+
+    if (action === 'pay') {
+      if (req.method !== 'POST') {
+        res.status(405).json({ error: 'Method not allowed' });
+        return;
+      }
+
+      const slug = String(body.slug || body.transactionId || '').trim();
+      const senderName = String(body.senderName || body.customerName || '').trim();
+      const senderEmail = String(body.senderEmail || body.customerEmail || '').trim();
+      const senderPhone = String(body.senderPhone || body.customerPhone || '').trim();
+      const amount = Number(body.amount || body.amountUgx || 0);
+      const clientRequestId = String(body.clientRequestId || `kmu-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+      const redirectUrl = String(body.redirectUrl || 'https://www.kumpimarketuganda.com/');
+
+      if (!slug || !senderName || !senderPhone || !Number.isFinite(amount) || amount <= 0) {
+        res.status(400).json({ error: 'Locked checkout details are incomplete. Go back to verify form details.' });
+        return;
+      }
+
+      const fetchLiveQuote = async () => {
+        const qParams = new URLSearchParams({
+          amount: String(amount),
+          source_amount: String(amount),
+          source_currency: 'UGX',
+          currency: 'UGX',
+          provider: 'auto'
+        });
+        try {
+          const qRes = await fetch(`${JJUMA_API_BASE}/api/pay/${encodeURIComponent(slug)}/quote?${qParams.toString()}`, {
+            headers: { Accept: 'application/json' }
+          });
+          if (qRes.ok) {
+            return await qRes.json().catch(() => null);
+          }
+        } catch {}
+        return null;
+      };
+
+      const submitPay = async (quoteSnapshot: any) => {
+        const displayAmount = Number(
+          quoteSnapshot?.display_total_to_pay ??
+            quoteSnapshot?.total_to_pay ??
+            quoteSnapshot?.customer_pays ??
+            body.displayAmount ??
+            amount
+        );
+        const payPayload: Record<string, any> = {
+          sender_name: senderName,
+          sender_email: senderEmail || `seller_${senderPhone.replace(/[^0-9]/g, '') || Date.now()}@kumpimarketuganda.com`,
+          sender_phone: senderPhone,
+          message: '',
+          anonymous_donation: false,
+          amount,
+          source_amount: amount,
+          source_currency: 'UGX',
+          currency: 'UGX',
+          display_amount: displayAmount,
+          redirect_url: redirectUrl,
+          provider: 'auto',
+          client_request_id: clientRequestId
+        };
+        if (quoteSnapshot?.fee_policy_version !== undefined) {
+          payPayload.fee_policy_version = quoteSnapshot.fee_policy_version;
+        }
+        const upstreamRes = await fetch(`${JJUMA_API_BASE}/api/pay/${encodeURIComponent(slug)}`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json'
+          },
+          body: JSON.stringify(payPayload)
+        });
+        const payData: any = await upstreamRes.json().catch(() => ({}));
+        return { upstreamRes, payData, displayAmount };
+      };
+
+      let quoteSnapshot = await fetchLiveQuote();
+      let { upstreamRes, payData } = await submitPay(quoteSnapshot);
+
+      // If Jjuma reports quote/total drift (HTTP 409), refresh live quote once and retry seamlessly
+      if (upstreamRes.status === 409) {
+        quoteSnapshot = await fetchLiveQuote();
+        ({ upstreamRes, payData } = await submitPay(quoteSnapshot));
+      }
+
+      if (!upstreamRes.ok) {
+        res.status(upstreamRes.status || 400).json({
+          success: false,
+          verified: false,
+          error: sanitizeMessage(payData?.detail || payData?.message || payData?.error, 'Payment initiation failed')
+        });
+        return;
+      }
+
+      const status = String(payData?.status || '').trim().toLowerCase();
+      const payAction = String(payData?.action || '').trim().toLowerCase();
+      const redirectRequired = Boolean(payData?.redirect_required);
+      const checkoutUrl = payAction === 'redirect' && redirectRequired ? sanitizeCheckoutUrl(payData?.checkout_url) : '';
+      const referenceCode = String(payData?.transaction?.reference_code || payData?.reference_code || '');
+      const isVerified =
+        ['success', 'successful'].includes(status) &&
+        payData?.completion_verified === true &&
+        payData?.provider_verified === true;
+
+      res.status(200).json({
+        success: true,
+        verified: isVerified,
+        status: status || 'pending',
+        action: payAction || (checkoutUrl ? 'redirect' : 'provider_flow'),
+        redirectRequired: Boolean(checkoutUrl),
+        checkoutUrl,
+        referenceCode,
+        clientRequestId,
+        message: sanitizeMessage(
+          payData?.message,
+          checkoutUrl
+            ? 'Continue to the secure payment gateway to complete payment.'
+            : 'Payment prompt sent! Enter your Mobile Money PIN on your phone to confirm.'
+        )
+      });
+      return;
+    }
+
+    if (action === 'status') {
+      const slug = String(query.slug || body.slug || query.transactionId || '').trim();
+      const refParam = String(query.ref || body.ref || '').trim();
+      const clientRequestId = String(query.clientRequestId || body.clientRequestId || '').trim();
+      const providerTxnId = String(query.providerTxnId || body.providerTxnId || '').trim();
+      const orderTrackingId = String(query.orderTrackingId || body.orderTrackingId || '').trim();
+
+      if (!slug && !refParam) {
+        res.status(400).json({ error: 'slug or ref is required' });
+        return;
+      }
+
+      let verified = false;
+      let status = 'pending';
+      let providerVerified = false;
+      let completionVerified = false;
+      let referenceCode = refParam;
+      let message = 'Awaiting payment confirmation.';
+
+      const verifyIds = Array.from(new Set([slug, refParam].filter(Boolean)));
+      for (const vid of verifyIds) {
+        if (verified) break;
+        try {
+          const vRes = await fetch(`${JJUMA_API_BASE}/api/v1/payments/verify/${encodeURIComponent(vid)}`, {
+            headers: {
+              Accept: 'application/json',
+              Authorization: `Bearer ${JJUMA_SECRET_KEY}`
+            }
+          });
+          if (vRes.ok) {
+            const vData: any = await vRes.json().catch(() => ({}));
+            const d = vData?.data && typeof vData.data === 'object' ? vData.data : vData;
+            if (d?.reference_code && !referenceCode) {
+              referenceCode = String(d.reference_code);
+            } else if (d?.reference && !referenceCode) {
+              referenceCode = String(d.reference);
+            }
+            const rawStatuses = [d?.status, d?.payment_status, d?.provider_status, d?.raw_gateway_status]
+              .filter((v) => typeof v === 'string' && v.trim())
+              .map((v) => String(v).trim().toLowerCase());
+            const isPaid =
+              rawStatuses.some((s) => ['success', 'successful', 'completed', 'paid'].includes(s)) ||
+              d?.paid === true ||
+              d?.credited === true;
+            const failedStatus = rawStatuses.find((s) =>
+              ['failed', 'expired', 'cancelled', 'canceled', 'rejected', 'terminal_unsuccessful'].includes(s)
+            );
+            if (isPaid) {
+              verified = true;
+              providerVerified = true;
+              completionVerified = true;
+              status = 'successful';
+              message = 'Payment verified successfully!';
+            } else if (failedStatus) {
+              status = failedStatus;
+              message = sanitizeMessage(d?.gateway_message || d?.message, `Payment ${failedStatus}.`);
+            }
+          }
+        } catch {}
+      }
+
+      if (!verified && slug && (referenceCode || clientRequestId || providerTxnId || orderTrackingId)) {
+        try {
+          const cbQs = new URLSearchParams();
+          if (referenceCode) {
+            cbQs.set('ref', referenceCode);
+          } else if (clientRequestId) {
+            cbQs.set('recovery', 'attempt');
+            cbQs.set('client_request_id', clientRequestId);
+          }
+          if (providerTxnId) cbQs.set('transaction_id', providerTxnId);
+          if (orderTrackingId) cbQs.set('OrderTrackingId', orderTrackingId);
+
+          const cbRes = await fetch(`${JJUMA_API_BASE}/api/pay/${encodeURIComponent(slug)}/callback?${cbQs.toString()}`, {
+            headers: { Accept: 'application/json' }
+          });
+          if (cbRes.ok) {
+            const cbData: any = await cbRes.json().catch(() => ({}));
+            const cbStatuses = [
+              cbData?.status,
+              cbData?.transaction?.status,
+              cbData?.transaction?.payment_status
+            ]
+              .filter((v) => typeof v === 'string' && v.trim())
+              .map((v) => String(v).trim().toLowerCase());
+            providerVerified = Boolean(cbData?.provider_verified);
+            completionVerified = Boolean(cbData?.completion_verified);
+            if (cbData?.transaction?.reference_code) {
+              referenceCode = String(cbData.transaction.reference_code);
+            }
+            const cbPaid = cbStatuses.some((s) => ['success', 'successful', 'completed', 'paid'].includes(s));
+            const cbFailed = cbStatuses.find((s) =>
+              ['failed', 'expired', 'cancelled', 'canceled', 'rejected', 'terminal_unsuccessful'].includes(s)
+            );
+            if (cbPaid && (providerVerified || completionVerified || cbData?.provider_verification_required === false)) {
+              verified = true;
+              status = 'successful';
+              message = 'Payment verified successfully!';
+            } else if (cbFailed) {
+              status = cbFailed;
+              message = sanitizeMessage(cbData?.message, 'Payment was not completed.');
+            }
+          }
+        } catch {}
+      }
+
+      res.status(200).json({
+        success: true,
+        verified,
+        status,
+        providerVerified,
+        completionVerified,
+        referenceCode,
+        message
+      });
+      return;
+    }
+
+    res.status(400).json({ error: 'Unknown action. Expected create, quote, pay, or status.' });
+  } catch (err: any) {
+    res.status(500).json({
+      success: false,
+      error: sanitizeMessage(err?.message, 'Payment service temporarily unavailable.')
+    });
+  }
+}

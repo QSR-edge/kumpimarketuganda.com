@@ -12,6 +12,10 @@ export const INITIAL_SETTINGS: PlatformSettings = {
   airtelMoneyEnabled: true,
   cardPaymentsEnabled: true,
   sandboxMode: true,
+  freePostingEnabled: false,
+  freeRenewalEnabled: false,
+  freeRenewalLimitPerUser: 1,
+  freeRenewalPromoId: 'promo_1',
   heroNotice: 'Notice: Platform requires small publication fee (UGX 5,000) to stop spam & fraud. Ads stay visible for 30 days. Buyers contact sellers directly with zero middleman fees.',
   packages: {
     standard: {
