@@ -35,8 +35,16 @@ function parseJsonBody(body: any): Record<string, any> {
 }
 
 export default async function handler(req: any, res: any) {
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, Authorization, x-user-id, x-user-email, x-user-role');
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
+
+  if (req.method === 'OPTIONS') {
+    res.status(200).end();
+    return;
+  }
 
   const query = req.query || {};
   const body = parseJsonBody(req.body);
@@ -67,6 +75,14 @@ export default async function handler(req: any, res: any) {
         body.reference || `KMU-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`
       );
 
+      const reqHost = req.headers?.['x-forwarded-host'] || req.headers?.host;
+      const reqProto = req.headers?.['x-forwarded-proto'] || 'https';
+      const runtimeOrigin = (
+        process.env.APP_URL ||
+        (reqHost ? `${reqProto}://${reqHost}` : '') ||
+        'https://www.kumpimarketuganda.com'
+      ).replace(/\/$/, '');
+
       const upstreamRes = await fetch(`${JJUMA_API_BASE}/api/v1/payments/create`, {
         method: 'POST',
         headers: {
@@ -81,7 +97,8 @@ export default async function handler(req: any, res: any) {
           customer_email: customerEmail,
           customer_phone: customerPhone,
           description,
-          reference
+          reference,
+          webhook_url: `${runtimeOrigin}/api/webhooks/jjuma`
         })
       });
 

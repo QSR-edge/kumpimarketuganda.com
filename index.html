@@ -13,14 +13,19 @@
           } catch (e) {}
         }
 
-        // Immediate PWA Install Prompt Capture - ensures 1-tap install is never missed
+        // Capture install prompt ONLY in Computer Mode (Desktop) — phones use the real Android APK
+        var ua = (navigator.userAgent || '').toLowerCase();
+        var isPhoneOrTablet = /android|iphone|ipad|ipod|mobile|tablet/.test(ua);
+        var isApkWebView = ua.indexOf('kumpimarketapp') !== -1;
         window.deferredPrompt = null;
         window.addEventListener('beforeinstallprompt', function(e) {
           e.preventDefault();
-          window.deferredPrompt = e;
-          try {
-            window.dispatchEvent(new CustomEvent('pwa-prompt-available', { detail: e }));
-          } catch (_) {}
+          if (!isPhoneOrTablet && !isApkWebView) {
+            window.deferredPrompt = e;
+            try {
+              window.dispatchEvent(new CustomEvent('pwa-prompt-available', { detail: e }));
+            } catch (_) {}
+          }
         });
         window.addEventListener('appinstalled', function() {
           window.deferredPrompt = null;
@@ -29,11 +34,11 @@
           } catch (_) {}
         });
 
-        // Register Service Worker with silent Over-The-Air auto-updates
+        // Register Service Worker ONLY for Computer Mode (Desktop) installability.
+        // Phones & Android APK WebView unregister any stale SW and update cleanly via Vercel OTA version checks.
         if ('serviceWorker' in navigator) {
           var isDevIframe = (window.location.hostname.includes('.run.app') || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && window.self !== window.top;
-          if (isDevIframe) {
-            // Unregister any stale worker inside the dev environment preview iframe to prevent proxy collisions
+          if (isDevIframe || isPhoneOrTablet || isApkWebView) {
             try {
               navigator.serviceWorker.getRegistrations().then(function(registrations) {
                 for (var i = 0; i < registrations.length; i++) {
@@ -59,26 +64,15 @@
                   }
                 });
 
-                // Silent check every time the user brings the app to foreground or focuses window
+                // Check for updates only when user returns to Computer App (saves Vercel bandwidth)
                 document.addEventListener('visibilitychange', function() {
                   if (document.visibilityState === 'visible') {
                     try { reg.update(); } catch (_) {}
                   }
                 });
-                window.addEventListener('focus', function() {
-                  try { reg.update(); } catch (_) {}
-                });
-
-                // Periodic silent background update check every 60 seconds when visible
-                setInterval(function() {
-                  if (document.visibilityState === 'visible') {
-                    try { reg.update(); } catch (_) {}
-                  }
-                }, 60 * 1000);
               }).catch(function() {});
             });
 
-            // Reload smoothly when new version takes control so updates apply seamlessly
             var refreshing = false;
             navigator.serviceWorker.addEventListener('controllerchange', function() {
               if (!refreshing) {

@@ -6,7 +6,7 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "orientation": "portrait",
+  "orientation": "any",
   "theme_color": "#059669",
   "background_color": "#ffffff",
   "categories": ["shopping", "business"],

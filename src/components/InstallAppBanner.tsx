@@ -7,12 +7,12 @@ interface InstallAppBannerProps {
 }
 
 export const InstallAppBanner: React.FC<InstallAppBannerProps> = ({ onOpenModal }) => {
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const { isInstalled, isIOS, isDesktop, install } = usePWAInstall();
   const [isDismissed, setIsDismissed] = useState(false);
 
   useEffect(() => {
     // If running in standalone mode (already installed), never show the banner
-    if (isInstalled) {
+    if (isInstalled || isIOS) {
       setIsDismissed(true);
       return;
     }
@@ -22,9 +22,9 @@ export const InstallAppBanner: React.FC<InstallAppBannerProps> = ({ onOpenModal 
     if (dismissedSession === 'true') {
       setIsDismissed(true);
     }
-  }, [isInstalled]);
+  }, [isInstalled, isIOS]);
 
-  if (isDismissed || isInstalled) {
+  if (isDismissed || isInstalled || isIOS) {
     return null;
   }
 
@@ -66,14 +66,14 @@ export const InstallAppBanner: React.FC<InstallAppBannerProps> = ({ onOpenModal 
           <div className="min-w-0 flex flex-col">
             <div className="flex items-center gap-1">
               <span className="font-bold text-[11px] sm:text-xs text-white truncate">
-                Install Kumpi Market App
+                {isDesktop ? 'Install Kumpi Market' : 'Get Kumpi Market APK'}
               </span>
               <span className="bg-amber-400 text-slate-950 text-[8px] font-black px-1 py-0.2 rounded uppercase shrink-0">
-                1-Tap
+                {isDesktop ? 'PC' : 'APK'}
               </span>
             </div>
             <p className="text-[9px] text-emerald-100 truncate">
-              {isIOS ? 'Add to iPhone / iPad' : 'Fast home screen access'}
+              {isDesktop ? 'Desktop computer app' : 'Android app • Auto-updates live'}
             </p>
           </div>
         </div>
@@ -86,7 +86,7 @@ export const InstallAppBanner: React.FC<InstallAppBannerProps> = ({ onOpenModal 
             style={{ backgroundColor: '#f59e0b', color: '#020617' }}
           >
             <Download className="w-3 h-3 stroke-[2.5]" />
-            <span>Install</span>
+            <span>{isDesktop ? 'Install' : 'Get APK'}</span>
           </button>
           <button
             onClick={handleDismiss}

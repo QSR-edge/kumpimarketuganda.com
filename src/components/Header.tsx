@@ -273,7 +273,7 @@ export const Header: React.FC = () => {
                         className="w-full text-left px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 rounded-lg flex items-center gap-2 transition-colors cursor-pointer"
                       >
                         <Smartphone className="w-4 h-4 text-emerald-600 shrink-0" />
-                        <span>Install App (Home Screen)</span>
+                        <span>Get App (APK / Computer)</span>
                       </button>
                     </div>
 
@@ -361,7 +361,7 @@ export const Header: React.FC = () => {
             >
               <div className="flex items-center gap-2">
                 <Smartphone className="w-4 h-4 text-emerald-700" />
-                <span>Install App (Add to Home Screen)</span>
+                <span>Download Android App (.apk)</span>
               </div>
               <Download className="w-4 h-4 text-emerald-700" />
             </button>
@@ -478,7 +478,7 @@ export const Header: React.FC = () => {
               className="w-full py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
             >
               <Smartphone className="w-4 h-4" />
-              <span>Install App on Home Screen</span>
+              <span>Download Android App (.apk)</span>
             </button>
           </div>
         </div>

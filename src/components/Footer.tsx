@@ -125,7 +125,7 @@ export const Footer: React.FC = () => {
                   className="text-emerald-300 hover:text-emerald-200 font-semibold transition-colors flex items-center gap-1 cursor-pointer text-left"
                 >
                   <Smartphone className="w-2.5 h-2.5 text-emerald-300 shrink-0" />
-                  <span>Install App</span>
+                  <span>Get App (APK / PC)</span>
                 </button>
               </li>
               <li>

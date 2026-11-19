@@ -15,11 +15,24 @@ export function usePWAInstall() {
   const [isInstalled, setIsInstalled] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
   const [isAndroid, setIsAndroid] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(true);
+  const [isRunningInApk, setIsRunningInApk] = useState(false);
 
   useEffect(() => {
-    // Detect standalone mode (already installed & running as PWA)
+    const userAgent = (window.navigator.userAgent || '').toLowerCase();
+    const apkMode = userAgent.includes('kumpimarketapp');
+    const isIOSDevice = /iphone|ipad|ipod/.test(userAgent) && !(window as any).MSStream;
+    const isAndroidDevice = /android/.test(userAgent);
+    const isMobile = isIOSDevice || isAndroidDevice || /mobile|tablet/.test(userAgent);
+
+    setIsRunningInApk(apkMode);
+    setIsIOS(isIOSDevice);
+    setIsAndroid(isAndroidDevice);
+    setIsDesktop(!isMobile && !apkMode);
+
     const checkStandalone = () => {
       const isStandalone =
+        apkMode ||
         window.matchMedia('(display-mode: standalone)').matches ||
         (window.navigator as unknown as { standalone?: boolean }).standalone === true ||
         document.referrer.includes('android-app://');
@@ -28,26 +41,20 @@ export function usePWAInstall() {
 
     checkStandalone();
 
-    // Check if deferredPrompt is already attached to window
-    if ((window as any).deferredPrompt) {
+    if (!isMobile && !apkMode && (window as any).deferredPrompt) {
       setDeferredPrompt((window as any).deferredPrompt);
     }
 
-    // Detect device operating system
-    const userAgent = window.navigator.userAgent.toLowerCase();
-    const isIOSDevice = /iphone|ipad|ipod/.test(userAgent) && !(window as any).MSStream;
-    const isAndroidDevice = /android/.test(userAgent);
-    setIsIOS(isIOSDevice);
-    setIsAndroid(isAndroidDevice);
-
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
+      if (isMobile || apkMode) return;
       const promptEvent = e as BeforeInstallPromptEvent;
       (window as any).deferredPrompt = promptEvent;
       setDeferredPrompt(prev => (prev === promptEvent ? prev : promptEvent));
     };
 
     const handlePromptAvailable = (e: Event) => {
+      if (isMobile || apkMode) return;
       const customEvent = e as CustomEvent<BeforeInstallPromptEvent>;
       const promptEvent = customEvent.detail || (window as any).deferredPrompt;
       if (promptEvent) {
@@ -70,7 +77,6 @@ export function usePWAInstall() {
     try {
       mediaMatcher.addEventListener('change', checkStandalone);
     } catch {
-      // Fallback for older browsers
       mediaMatcher.addListener(checkStandalone);
     }
 
@@ -88,7 +94,11 @@ export function usePWAInstall() {
   }, []);
 
   const install = useCallback(async (): Promise<'accepted' | 'dismissed' | 'manual_needed'> => {
-    // Grab latest available prompt either from state or window global
+    // Phones never prompt browser PWA install — they open the real APK modal
+    if (!isDesktop || isRunningInApk) {
+      return 'manual_needed';
+    }
+
     const promptEvent: BeforeInstallPromptEvent | null =
       deferredPrompt || (typeof window !== 'undefined' ? (window as any).deferredPrompt : null);
 
@@ -110,13 +120,18 @@ export function usePWAInstall() {
       }
     }
     return 'manual_needed';
-  }, [deferredPrompt]);
+  }, [deferredPrompt, isDesktop, isRunningInApk]);
 
   return {
-    isInstallable: !!deferredPrompt || (typeof window !== 'undefined' && !!(window as any).deferredPrompt),
+    isInstallable:
+      isDesktop &&
+      !isRunningInApk &&
+      (!!deferredPrompt || (typeof window !== 'undefined' && !!(window as any).deferredPrompt)),
     isInstalled,
     isIOS,
     isAndroid,
+    isDesktop,
+    isRunningInApk,
     install,
   };
 }

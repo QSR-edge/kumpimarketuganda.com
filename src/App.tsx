@@ -1,4 +1,4 @@
-import React, { Component, ErrorInfo, ReactNode, useEffect } from 'react';
+import React, { Component, ErrorInfo, ReactNode, useEffect, useRef } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { api, getActiveCheckoutContext } from './lib/api';
 import { Header } from './components/Header';
@@ -97,6 +97,7 @@ const AppContent: React.FC = () => {
   const {
     currentView,
     setCurrentView,
+    isPostingAd,
     setIsPostingAd,
     triggerDataRefresh,
     addToast,
@@ -104,6 +105,76 @@ const AppContent: React.FC = () => {
     isInstallModalOpen,
     setIsInstallModalOpen
   } = useApp();
+
+  const isPostingAdRef = useRef(isPostingAd);
+  useEffect(() => {
+    isPostingAdRef.current = isPostingAd;
+  }, [isPostingAd]);
+
+  // Silent Background OTA Update System for APK & Computer App:
+  // Checks lightweight static /version.json on app launch, foreground return, and every 15 mins.
+  // When a new Vercel deploy is detected and user isn't mid-checkout, silently refreshes to show new features.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const host = window.location.hostname;
+    if (host === 'localhost' || host === '127.0.0.1' || host.includes('.run.app')) return;
+
+    let knownVersion: string = typeof __APP_BUILD_VERSION__ !== 'undefined' ? __APP_BUILD_VERSION__ : '';
+    let pendingReload = false;
+
+    const checkForUpdate = async () => {
+      try {
+        const res = await fetch(`/version.json?t=${Math.floor(Date.now() / 60000)}`, {
+          cache: 'no-store'
+        });
+        if (!res.ok) return;
+        const data = await res.json();
+        const remoteVersion = typeof data?.version === 'string' ? data.version : '';
+        if (!remoteVersion) return;
+
+        if (!knownVersion) {
+          knownVersion = remoteVersion;
+          return;
+        }
+
+        if (remoteVersion !== knownVersion) {
+          if (isPostingAdRef.current) {
+            pendingReload = true;
+            return;
+          }
+          window.location.reload();
+        }
+      } catch {
+        // Silent ignore when offline
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        if (pendingReload && !isPostingAdRef.current) {
+          window.location.reload();
+          return;
+        }
+        void checkForUpdate();
+      }
+    };
+
+    const initialTimer = window.setTimeout(() => {
+      void checkForUpdate();
+    }, 3000);
+    const intervalTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void checkForUpdate();
+      }
+    }, 15 * 60 * 1000);
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.clearTimeout(initialTimer);
+      window.clearInterval(intervalTimer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
 
   // Auto-detect redirect from Jjuma, Flutterwave, or PesaPal and strictly verify before instant posting
   useEffect(() => {

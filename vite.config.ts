@@ -1,14 +1,45 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
+const BUILD_VERSION = `kmu-${Date.now()}`;
+
+function emitBuildVersionPlugin() {
+  return {
+    name: 'emit-build-version',
+    closeBundle() {
+      const payload = JSON.stringify({
+        version: BUILD_VERSION,
+        apkVersion: '2.0.0',
+        apkVersionCode: 2,
+        apkUrl: '/kumpi-market.apk',
+        builtAt: new Date().toISOString(),
+      });
+      try {
+        const distDir = path.resolve(__dirname, 'dist');
+        if (fs.existsSync(distDir)) {
+          fs.writeFileSync(path.join(distDir, 'version.json'), payload, 'utf8');
+        }
+        fs.writeFileSync(path.resolve(__dirname, 'public', 'version.json'), payload, 'utf8');
+      } catch {
+        // non-fatal during build
+      }
+    },
+  };
+}
+
 export default defineConfig(() => {
   return {
+    define: {
+      __APP_BUILD_VERSION__: JSON.stringify(BUILD_VERSION),
+    },
     plugins: [
       react(),
       tailwindcss(),
+      emitBuildVersionPlugin(),
       VitePWA({
         registerType: 'autoUpdate',
         injectRegister: null,
@@ -24,7 +55,7 @@ export default defineConfig(() => {
           theme_color: '#ea580c',
           background_color: '#e9eef4',
           display: 'standalone',
-          orientation: 'portrait',
+          orientation: 'any',
           start_url: '/',
           scope: '/',
           categories: ['shopping', 'business'],

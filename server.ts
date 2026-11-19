@@ -1503,6 +1503,9 @@ async function startServer() {
 
     // Call upstream Jjuma Pay API
     try {
+      const reqHost = req.get('x-forwarded-host') || req.get('host');
+      const reqProto = req.get('x-forwarded-proto') || req.protocol || 'https';
+      const runtimeOrigin = (process.env.APP_URL || (reqHost ? `${reqProto}://${reqHost}` : '') || 'https://www.kumpimarketuganda.com').replace(/\/$/, '');
       const payload = {
         amount: amountUgx,
         currency: 'UGX',
@@ -1512,10 +1515,7 @@ async function startServer() {
         customer_name: payerName,
         customer_email: payerEmail,
         customer_phone: payerPhone,
-        redirect_url: `https://www.kumpimarketuganda.com/?kmu_pay_return=1&payment=success&ref=${encodeURIComponent(reference)}`,
-        return_url: `https://www.kumpimarketuganda.com/?kmu_pay_return=1&payment=success&ref=${encodeURIComponent(reference)}`,
-        cancel_redirect_url: `https://www.kumpimarketuganda.com/?kmu_pay_return=1&status=cancelled&ref=${encodeURIComponent(reference)}`,
-        webhook_url: `https://ais-dev-5i77vcbtru72el2cnrmkn5-388305781853.europe-west1.run.app/api/webhooks/jjuma`
+        webhook_url: `${runtimeOrigin}/api/webhooks/jjuma`
       };
 
       const upstreamRes = await fetch(`${JJUMA_CONFIG.apiBase}/api/v1/payments/create`, {
@@ -1778,6 +1778,14 @@ async function startServer() {
   });
 
   // Secure Webhook Listener with HMAC-SHA256 signature verification
+  app.get('/api/webhooks/jjuma', (_req: Request, res: Response) => {
+    res.status(200).json({
+      status: 'ok',
+      endpoint: '/api/webhooks/jjuma',
+      configured: Boolean(JJUMA_CONFIG.secretSigningKey)
+    });
+  });
+
   app.post('/api/webhooks/jjuma', (req: Request, res: Response) => {
     const signature = req.headers['x-jjuma-signature'] as string || req.headers['x-signature'] as string || '';
     const rawPayload = JSON.stringify(req.body);

@@ -68,6 +68,14 @@ export default async function handler(req: any, res: any) {
 
     const reference = `JJPAY-${isRenewal ? 'REN' : 'POST'}-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`;
 
+    const reqHost = req.headers?.['x-forwarded-host'] || req.headers?.host;
+    const reqProto = req.headers?.['x-forwarded-proto'] || 'https';
+    const runtimeOrigin = (
+      process.env.APP_URL ||
+      (reqHost ? `${reqProto}://${reqHost}` : '') ||
+      'https://kumpimarketuganda.com'
+    ).replace(/\/$/, '');
+
     const upstreamPayload = {
       amount: amountUgx,
       currency: 'UGX',
@@ -77,9 +85,7 @@ export default async function handler(req: any, res: any) {
       customer_name: payerName,
       customer_email: payerEmail,
       customer_phone: payerPhone,
-      redirect_url: `https://www.kumpimarketuganda.com/?kmu_pay_return=1&payment=success&ref=${encodeURIComponent(reference)}`,
-      return_url: `https://www.kumpimarketuganda.com/?kmu_pay_return=1&payment=success&ref=${encodeURIComponent(reference)}`,
-      cancel_redirect_url: `https://www.kumpimarketuganda.com/?kmu_pay_return=1&status=cancelled&ref=${encodeURIComponent(reference)}`
+      webhook_url: `${runtimeOrigin}/api/webhooks/jjuma`
     };
 
     const upstreamRes = await fetch(`${JJUMA_API_BASE}/api/v1/payments/create`, {

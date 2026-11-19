@@ -139,7 +139,13 @@ if (typeof window !== 'undefined') {
   } catch {}
 }
 
-export const API_BASE = '/api';
+export const API_BASE =
+  typeof window !== 'undefined' &&
+  (window.location.protocol === 'file:' ||
+    window.location.protocol === 'capacitor:' ||
+    window.location.protocol === 'ionic:')
+    ? 'https://kumpimarketuganda.com/api'
+    : '/api';
 
 export const isStaticHosting = (): boolean => {
   if (typeof window === 'undefined') return false;
@@ -1445,10 +1451,8 @@ export const api = {
                       : `ad_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
                   status: 'active',
                   feePaidUgx: paidAmount,
-                  createdAt: draftObj.createdAt || new Date().toISOString(),
-                  expiresAt:
-                    draftObj.expiresAt ||
-                    new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
+                  createdAt: new Date().toISOString(),
+                  expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
                 };
 
                 await saveListingToFirestore(liveListing).catch(() => {});
@@ -1555,7 +1559,44 @@ export const api = {
       }
     }
 
-    throw new Error('Payment confirmation requires an active network connection to verify transaction.');
+    // Vercel / PWA / App serverless manual verification via Jjuma Pay API
+    const checkSlug = (payload.transactionId || '').trim() || undefined;
+    const checkRef = (payload.reference || '').trim() || (!checkSlug ? payload.listingId : undefined);
+    const statusRes = await api.jjumaProxyStatus({
+      slug: checkSlug || (payload.listingId?.startsWith('TXN-') ? payload.listingId : undefined),
+      ref: checkRef
+    });
+
+    if (statusRes?.verified) {
+      let liveListing = statusRes.listing || null;
+      if (!liveListing && payload.type === 'renewal') {
+        const allAds = await api.getListings({ sellerId: user?.id }, user, true).catch(() => []);
+        const target = allAds.find((l) => l.id === payload.listingId);
+        if (target) {
+          liveListing = await api.activateVerifiedRenewal(target, cachedSettings?.renewalFeeUgx || 2000);
+        }
+      } else if (!liveListing) {
+        const draftRaw =
+          localStorage.getItem(`findit_draft_${payload.listingId}`) ||
+          localStorage.getItem('findit_current_draft');
+        const draftObj = draftRaw ? JSON.parse(draftRaw) : null;
+        if (draftObj) {
+          liveListing = await api.activateVerifiedDraftListing(
+            draftObj,
+            draftObj.feePaidUgx || cachedSettings?.standardListingFeeUgx || 5000,
+            cachedSettings?.standardDurationDays || 30
+          );
+        }
+      }
+      return {
+        success: true,
+        verified: true,
+        listing: liveListing as Advertisement,
+        message: 'Payment confirmed by Jjuma Pay!'
+      };
+    }
+
+    throw new Error(statusRes?.message || 'Payment not yet confirmed by Jjuma Pay. Please complete your Mobile Money PIN prompt first.');
   },
 
   jjumaProxyCreate: async (payload: {
