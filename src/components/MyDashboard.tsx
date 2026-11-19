@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Advertisement, PaymentTransaction, Conversation } from '../types';
-import { api, buildJjumaCheckoutUrl, setActiveCheckoutContext } from '../lib/api';
+import { api, setActiveCheckoutContext } from '../lib/api';
 import {
   Eye,
   Phone,
@@ -93,7 +93,6 @@ export const MyDashboard: React.FC = () => {
   const [isProcessingRenew, setIsProcessingRenew] = useState<boolean>(false);
   const [isVerifyingJjumaRenew, setIsVerifyingJjumaRenew] = useState<boolean>(false);
   const [isInitiatingJjumaRenew, setIsInitiatingJjumaRenew] = useState<boolean>(false);
-  const [renewCheckoutUrl, setRenewCheckoutUrl] = useState<string>('');
   const [renewTxSlug, setRenewTxSlug] = useState<string>('');
   const [renewTxRef, setRenewTxRef] = useState<string>('');
   const [renewQuote, setRenewQuote] = useState<{ amount: number; processingFee: number; totalToPay: number } | null>(null);
@@ -475,14 +474,6 @@ export const MyDashboard: React.FC = () => {
     setRenewQuote(null);
     setRenewPayInfo(null);
 
-    const fallbackUrl = buildJjumaCheckoutUrl('https://pay.jjuma.com/pay/kumpimarketugandarenewal', {
-      name: payerName,
-      email: payerEmail,
-      phone: phone || currentUser?.phone,
-      amount: renewalFeeUgx
-    });
-    setRenewCheckoutUrl(fallbackUrl);
-
     api
       .jjumaProxyCreate({
         amountUgx: renewalFeeUgx,
@@ -494,13 +485,6 @@ export const MyDashboard: React.FC = () => {
       .then((res) => {
         setRenewTxSlug(res.transactionId);
         setRenewTxRef(res.reference);
-        const dynamicUrl = buildJjumaCheckoutUrl(`https://pay.jjuma.com/pay/${encodeURIComponent(res.transactionId)}`, {
-          name: payerName,
-          email: payerEmail,
-          phone: phone || currentUser?.phone,
-          amount: res.amountUgx || renewalFeeUgx
-        });
-        setRenewCheckoutUrl(dynamicUrl);
         setActiveCheckoutContext({
           type: 'renewal',
           slug: res.transactionId,
@@ -530,7 +514,6 @@ export const MyDashboard: React.FC = () => {
             currentUser || undefined
           )
           .then((res) => {
-            if (res?.paymentUrl) setRenewCheckoutUrl(res.paymentUrl);
             if (res?.transactionId) setRenewTxSlug(res.transactionId);
             if (res?.reference) setRenewTxRef(res.reference);
             setActiveCheckoutContext({
@@ -548,10 +531,6 @@ export const MyDashboard: React.FC = () => {
 
   const handleStartJjumaRenewalPay = async () => {
     if (!renewingAd) return;
-    if (!renewTxSlug) {
-      addToast('Preparing renewal payment session, please wait a moment and try again.', 'info');
-      return;
-    }
     const cleanPhone = renewPhone.trim() || renewingAd.sellerPhone || '';
     if (!cleanPhone || cleanPhone.length < 8) {
       addToast('Please enter a valid Mobile Money phone number.', 'error');
@@ -559,12 +538,27 @@ export const MyDashboard: React.FC = () => {
     }
     setIsInitiatingJjumaRenew(true);
     try {
+      let activeSlug = renewTxSlug;
+      let activeRef = renewTxRef;
+      if (!activeSlug) {
+        const created = await api.jjumaProxyCreate({
+          amountUgx: renewalFeeUgx,
+          customerName: renewName.trim() || renewingAd.sellerName || 'Kumpi Market Seller',
+          customerEmail: renewEmail.trim() || undefined,
+          customerPhone: cleanPhone,
+          description: `Kumpi Market Ad Renewal (30 Days): ${renewingAd.title.slice(0, 45)}`
+        });
+        activeSlug = created.transactionId;
+        activeRef = created.reference;
+        setRenewTxSlug(activeSlug);
+        setRenewTxRef(activeRef);
+      }
       const clientRequestId = `kmu-ren-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.kumpimarketuganda.com';
-      const returnUrl = `${origin}/?kmu_pay_return=1&slug=${encodeURIComponent(renewTxSlug)}&ref=${encodeURIComponent(renewTxRef)}`;
+      const returnUrl = `${origin}/?kmu_pay_return=1&slug=${encodeURIComponent(activeSlug)}&ref=${encodeURIComponent(activeRef)}`;
 
       const payRes = await api.jjumaProxyPay({
-        slug: renewTxSlug,
+        slug: activeSlug,
         senderName: renewName.trim() || renewingAd.sellerName || 'Kumpi Market Seller',
         senderEmail: renewEmail.trim() || undefined,
         senderPhone: cleanPhone,
@@ -576,9 +570,9 @@ export const MyDashboard: React.FC = () => {
 
       setActiveCheckoutContext({
         type: 'renewal',
-        slug: renewTxSlug,
-        reference: renewTxRef,
-        referenceCode: payRes.referenceCode || renewTxRef,
+        slug: activeSlug,
+        reference: activeRef,
+        referenceCode: payRes.referenceCode || activeRef,
         clientRequestId: payRes.clientRequestId || clientRequestId,
         renewalListing: renewingAd,
         feePaidUgx: renewalFeeUgx,
@@ -604,13 +598,11 @@ export const MyDashboard: React.FC = () => {
       }
 
       addToast(
-        payRes.redirectRequired
-          ? 'Secure checkout ready! Tap "Open Secure Payment Page" below.'
-          : payRes.message || `Payment prompt sent to ${cleanPhone}! Approve with your PIN.`,
+        payRes.message || `Payment prompt sent to ${cleanPhone}! Approve with your Mobile Money PIN.`,
         'info'
       );
     } catch (err: any) {
-      addToast(err?.message || 'Unable to start renewal payment. Use the pay.jjuma.com link below.', 'error');
+      addToast(err?.message || 'Unable to initiate Mobile Money prompt. Please check your phone number and try again.', 'error');
     } finally {
       setIsInitiatingJjumaRenew(false);
     }
@@ -1055,8 +1047,8 @@ export const MyDashboard: React.FC = () => {
                       {freeRenewalEligibility.remaining > 0 ? (
                         <span>
                           You can claim a free <strong>30-day extension</strong> for up to{' '}
-                          <strong>{freeRenewalEligibility.limit}</strong> expired or expiring product(s).
-                          Tap <strong>Claim Free Renewal</strong> on an eligible listing below.
+                          <strong>{freeRenewalEligibility.limit}</strong> expired product(s).
+                          Tap <strong>Claim Free Renewal</strong> on an eligible expired listing below.
                         </span>
                       ) : (
                         <span>
@@ -1082,8 +1074,8 @@ export const MyDashboard: React.FC = () => {
               <div className="grid grid-cols-1 gap-4">
               {listings
                 .filter((ad) => {
-                  const days = getDaysRemaining(ad);
-                  const isExp = ad.status === 'expired' || days <= 0;
+                  const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : 0;
+                  const isExp = ad.status === 'expired' || (expMs > 0 && expMs <= Date.now());
                   const isPending = ad.status === 'awaiting_payment' || ad.status === 'payment_pending';
                   if (listingFilter === 'pending') return isPending;
                   if (listingFilter === 'active') return ad.status === 'active' && !isExp;
@@ -1092,10 +1084,10 @@ export const MyDashboard: React.FC = () => {
                 })
                 .map((ad) => {
                 const daysRemaining = getDaysRemaining(ad);
-                const isPending = ad.status === 'awaiting_payment' || ad.status === 'payment_pending';
-                const isExpired = !isPending && (ad.status === 'expired' || daysRemaining <= 0);
                 const nowMs = Date.now();
                 const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : 0;
+                const isPending = ad.status === 'awaiting_payment' || ad.status === 'payment_pending';
+                const isExpired = !isPending && (ad.status === 'expired' || (expMs > 0 && expMs <= nowMs));
                 const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
                 const autoDeleteAtMs = expMs ? expMs + threeDaysMs : 0;
                 const msUntilDelete = autoDeleteAtMs - nowMs;
@@ -1187,8 +1179,10 @@ export const MyDashboard: React.FC = () => {
                             }`}>
                               <Clock className="w-3 h-3" />
                               {isExpired
-                                ? `Expired • Auto-deletes in ${hoursUntilDelete <= 24 ? `${hoursUntilDelete}h` : `${daysUntilDelete} days`}`
-                                : `${daysRemaining} days visibility left`}
+                                ? `Expired • Grace period: ${hoursUntilDelete <= 24 ? `${hoursUntilDelete}h` : `${daysUntilDelete} days`} left before permanent deletion`
+                                : expMs > nowMs && expMs - nowMs < 24 * 60 * 60 * 1000
+                                ? `${Math.max(1, Math.ceil((expMs - nowMs) / (1000 * 60 * 60)))}h left before expiry`
+                                : `${daysRemaining} days left`}
                             </span>
                           )}
 
@@ -1301,8 +1295,8 @@ export const MyDashboard: React.FC = () => {
                         )
                       )}
 
-                      {/* Renewal / Re-subscription or Promotional Free Renewal Claim */}
-                      {!isPending && (isExpired || daysRemaining <= 7) && (
+                      {/* Renewal / Re-subscription or Promotional Free Renewal Claim (shows only once expired) */}
+                      {!isPending && isExpired && (
                         Boolean(settings?.freeRenewalEnabled) && freeRenewalEligibility.remaining > 0 ? (
                           <div className="flex flex-col items-end gap-1">
                             <button
@@ -1638,9 +1632,9 @@ export const MyDashboard: React.FC = () => {
                 >
                   <div className="flex items-center gap-1.5 mb-1">
                     <span className="w-5 h-5 rounded-md bg-emerald-700 text-white font-black text-[10px] flex items-center justify-center shrink-0">JP</span>
-                    <span className="font-extrabold text-xs">Jjuma Pay (Official Renewal Link)</span>
+                    <span className="font-extrabold text-xs">Jjuma Pay (Direct Payment API)</span>
                   </div>
-                  <div className="text-[9px] text-slate-600 font-normal">MTN MoMo, Airtel Money, Cards via pay.jjuma.com</div>
+                  <div className="text-[9px] text-slate-600 font-normal">Direct MTN MoMo & Airtel Money STK/PIN prompt</div>
                 </button>
               </div>
             </div>
@@ -1682,22 +1676,13 @@ export const MyDashboard: React.FC = () => {
                   </div>
                 </div>
 
-                {renewPayInfo?.redirectRequired && renewPayInfo.checkoutUrl ? (
-                  <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-xl space-y-2">
-                    <p className="text-xs font-bold text-emerald-950">Secure checkout ready!</p>
-                    <a
-                      href={renewPayInfo.checkoutUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-sm"
-                    >
-                      <span>Open Secure Payment Page</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-                  </div>
-                ) : renewPayInfo ? (
-                  <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-[11px] text-amber-900">
-                    {renewPayInfo.message || `Check ${renewPhone} and enter your Mobile Money PIN.`}
+                {renewPayInfo ? (
+                  <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-[11px] text-amber-900 space-y-1">
+                    <div className="flex items-center gap-1.5 font-bold text-amber-950">
+                      <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping shrink-0" />
+                      <span>Waiting for Mobile Money PIN Confirmation</span>
+                    </div>
+                    <p>{renewPayInfo.message || `Check ${renewPhone} and enter your Mobile Money PIN. This modal auto-detects confirmation.`}</p>
                   </div>
                 ) : null}
 
@@ -1721,18 +1706,6 @@ export const MyDashboard: React.FC = () => {
                     </>
                   )}
                 </button>
-
-                {renewCheckoutUrl && (
-                  <a
-                    href={renewCheckoutUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 hover:text-emerald-900 hover:underline"
-                  >
-                    <span>Or pay directly on pay.jjuma.com</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                )}
 
                 <div className="space-y-1.5 pt-1 border-t border-slate-100">
                   <label className="text-[11px] font-bold text-slate-700 block">

@@ -589,6 +589,7 @@ async function startServer() {
       sort: sort as any
     });
 
+    void purgeExpiredListingsAll(false);
     res.json(listings);
   });
 
@@ -874,13 +875,15 @@ async function startServer() {
 
   // Helper to auto-purge expired ads from server DB and delete only those specific IDs from Firestore (zero collection scans!)
   async function purgeExpiredListingsAll(deepFirestoreScan = false): Promise<{ purgedDb: number; purgedFirestore: number; purgedIds: string[] }> {
-    const purgedLocalIds = db.purgeExpiredListingsAndReturnIds();
-    const purgedDb = purgedLocalIds.length;
+    const newlyPurged = db.purgeExpiredListingsAndReturnIds();
+    const previouslyPurged = db.consumePendingFirestorePurgeIds();
+    const combinedPurgedIds = Array.from(new Set([...newlyPurged, ...previouslyPurged]));
+    const purgedDb = newlyPurged.length;
     let purgedFirestore = 0;
-    const purgedIds: string[] = [...purgedLocalIds];
+    const purgedIds: string[] = [...combinedPurgedIds];
 
     if (serverFirestoreDb) {
-      for (const id of purgedLocalIds) {
+      for (const id of combinedPurgedIds) {
         try {
           await serverDeleteDoc(serverDoc(serverFirestoreDb, 'listings', id));
           purgedFirestore++;
@@ -1047,14 +1050,12 @@ async function startServer() {
     }
   });
 
-  // --- Jjuma Pay Hardened Gateway Configuration & Dynamic Pricing ---
+  // --- Jjuma Pay Hardened API Gateway Configuration & Dynamic Pricing ---
   const JJUMA_CONFIG = {
-    apiBase: 'https://api.jjuma.com',
-    publicKey: 'bp_live_pub_e19acfa881ab495e098cc2db9d3706c6',
-    secretKey: 'bp_live_sec_23203d0262738c547833cd832f1f23f6d54bb4d39b47c15a',
-    secretSigningKey: 'whsec_1bcc9172ed414de25eff4496a0acab56d7494f649e85f947',
-    postingUrl: 'https://pay.jjuma.com/pay/kumpimarketuganda',
-    renewalUrl: 'https://pay.jjuma.com/pay/kumpimarketugandarenewal'
+    apiBase: process.env.JJUMA_API_BASE || 'https://api.jjuma.com',
+    publicKey: process.env.JJUMA_PUBLIC_KEY || 'bp_live_pub_e19acfa881ab495e098cc2db9d3706c6',
+    secretKey: process.env.JJUMA_SECRET_KEY || 'bp_live_sec_23203d0262738c547833cd832f1f23f6d54bb4d39b47c15a',
+    secretSigningKey: process.env.JJUMA_WEBHOOK_SECRET || 'whsec_1bcc9172ed414de25eff4496a0acab56d7494f649e85f947'
   };
 
   // Dynamically resolve admin-configured publishing & renewal fees
@@ -1200,6 +1201,13 @@ async function startServer() {
       return;
     }
 
+    const expMs = listing.expiresAt ? new Date(listing.expiresAt).getTime() : 0;
+    const isExpired = listing.status === 'expired' || (expMs > 0 && expMs <= Date.now());
+    if (!isExpired) {
+      res.status(400).json({ error: 'Renewal is only available after the advertisement expires.' });
+      return;
+    }
+
     const cleanInputPhone = accountOrPhone ? accountOrPhone.replace(/[^0-9]/g, '') : '';
     const cleanAdPhone = listing.sellerPhone ? listing.sellerPhone.replace(/[^0-9]/g, '') : '';
     const isOwnerByPhone = Boolean(
@@ -1235,17 +1243,16 @@ async function startServer() {
       packageId: 'renew',
       packageName: 'Ad Re-subscription (30 Days)',
       idempotencyKey: `idem_renew_${listing.id}_${Date.now()}`,
-      notes: provider === 'jjuma_pay' 
-        ? `Jjuma Pay Ad Renewal: ${JJUMA_CONFIG.renewalUrl}`
+      notes: provider === 'jjuma_pay'
+        ? `Jjuma Pay API Ad Renewal (UGX ${renewalFeeUgx})`
         : `Re-subscription of listing ${listing.title} for 30 days`
     });
 
     res.status(201).json({
       transaction: txn,
       amountUgx: renewalFeeUgx,
-      paymentUrl: provider === 'jjuma_pay' ? JJUMA_CONFIG.renewalUrl : undefined,
       instruction: provider === 'jjuma_pay'
-        ? `Proceed to Jjuma Pay (UGX ${renewalFeeUgx.toLocaleString()} for 30 Days Ad Renewal). Link: ${JJUMA_CONFIG.renewalUrl}`
+        ? `Jjuma Pay API renewal session ready for UGX ${renewalFeeUgx.toLocaleString()} (30 Days).`
         : provider === 'mtn_momo'
         ? `A push prompt of UGX ${renewalFeeUgx.toLocaleString()} sent to ${accountOrPhone}. Enter your MoMo PIN to make your ad visible again for 30 days.`
         : provider === 'airtel_money'
@@ -1376,19 +1383,18 @@ async function startServer() {
     void jjumaHandler(req, res);
   });
 
-  // Public config for frontend checkout: dynamically delivers admin-configured fees
+  // Public config for frontend checkout: dynamically delivers admin-configured fees & API readiness
   app.get('/api/payments/jjuma/config', (_req: Request, res: Response) => {
     const { postingFeeUgx, renewalFeeUgx } = getJjumaFees();
     res.json({
+      apiConfigured: Boolean(JJUMA_CONFIG.secretKey && JJUMA_CONFIG.publicKey),
       publicKey: JJUMA_CONFIG.publicKey,
-      postingUrl: JJUMA_CONFIG.postingUrl,
-      renewalUrl: JJUMA_CONFIG.renewalUrl,
       postingFeeUgx,
       renewalFeeUgx
     });
   });
 
-  // Create payment session or dynamic link.
+  // Create API payment session.
   // Supports draftListing for new ads: ZERO database records created until payment verifies!
   app.post('/api/payments/jjuma/create', async (req: Request, res: Response) => {
     const actor = getActor(req);
@@ -1407,7 +1413,6 @@ async function startServer() {
     const amountUgx = isRenewal
       ? (parsedRequested > 0 ? parsedRequested : renewalFeeUgx)
       : (parsedRequested > 0 ? parsedRequested : pkgFee);
-    const fallbackHostedUrl = isRenewal ? JJUMA_CONFIG.renewalUrl : JJUMA_CONFIG.postingUrl;
 
     let listingTitle = 'Marketplace Advertisement';
     let targetListingId = listingId || '';
@@ -1423,6 +1428,14 @@ async function startServer() {
       if (!existingListing) {
         res.status(404).json({ error: 'Advertisement not found' });
         return;
+      }
+      if (isRenewal) {
+        const expMs = existingListing.expiresAt ? new Date(existingListing.expiresAt).getTime() : 0;
+        const isExpired = existingListing.status === 'expired' || (expMs > 0 && expMs <= Date.now());
+        if (!isExpired) {
+          res.status(400).json({ error: 'Renewal is only available after the advertisement expires.' });
+          return;
+        }
       }
       listingTitle = existingListing.title;
       targetListingId = existingListing.id;
@@ -1445,37 +1458,17 @@ async function startServer() {
 
     const reference = `JJPAY-${isRenewal ? 'REN' : 'POST'}-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`;
     const payerName = (sellerName || '').trim() || 'Kumpi Market Seller';
-    const payerPhone = (sellerPhone || '').trim() || '+256700000000';
+    const rawPhone = (sellerPhone || '').replace(/[\s\-()]/g, '').trim();
+    const payerPhone = rawPhone
+      ? (rawPhone.startsWith('0') && rawPhone.length === 10
+          ? `+256${rawPhone.slice(1)}`
+          : rawPhone.startsWith('256') && rawPhone.length >= 12
+          ? `+${rawPhone}`
+          : rawPhone)
+      : '+256700000000';
     const rawCustomerEmail = typeof customerEmail === 'string' ? customerEmail.trim() : '';
     const actorEmail = (actor.email && !actor.email.includes('guest@')) ? actor.email.trim() : '';
     const payerEmail = rawCustomerEmail || actorEmail || `seller_${payerPhone.replace(/[^0-9]/g, '') || Date.now()}@kumpimarketuganda.com`;
-
-    const appendPrefillParams = (rawUrl: string): string => {
-      try {
-        const parsed = new URL(rawUrl);
-        const isDynamicTxn = /\/pay\/TXN-/i.test(parsed.pathname);
-        if (payerName && !parsed.searchParams.get('sender_name')) {
-          parsed.searchParams.set('sender_name', payerName);
-          parsed.searchParams.set('customer_name', payerName);
-        }
-        if (payerEmail && !parsed.searchParams.get('sender_email')) {
-          parsed.searchParams.set('sender_email', payerEmail);
-          parsed.searchParams.set('customer_email', payerEmail);
-        }
-        if (payerPhone && !parsed.searchParams.get('sender_phone')) {
-          parsed.searchParams.set('sender_phone', payerPhone);
-          parsed.searchParams.set('customer_phone', payerPhone);
-        }
-        if (!isDynamicTxn && amountUgx > 0 && !parsed.searchParams.get('amount')) {
-          parsed.searchParams.set('amount', String(amountUgx));
-        }
-        return parsed.toString();
-      } catch {
-        return rawUrl;
-      }
-    };
-
-    const prefilledHostedUrl = appendPrefillParams(fallbackHostedUrl);
 
     // Create pending internal transaction record
     const txn = db.createPayment({
@@ -1492,7 +1485,7 @@ async function startServer() {
       packageId: resolvedPackageId,
       packageName: resolvedPackageName,
       idempotencyKey: `idem_jjuma_${targetListingId}_${Date.now()}`,
-      notes: `Jjuma Pay initialized (${resolvedPackageName}: UGX ${amountUgx}). Direct link: ${fallbackHostedUrl}`
+      notes: `Jjuma Pay API initialized (${resolvedPackageName}: UGX ${amountUgx})`
     });
 
     // If this is a draft listing, store ONLY in memory so zero storage is wasted on unpaid drafts
@@ -1508,12 +1501,12 @@ async function startServer() {
       pendingPaymentDrafts.set(targetListingId, draftRecord);
     }
 
-    // Try calling upstream Jjuma Pay API
+    // Call upstream Jjuma Pay API
     try {
       const payload = {
         amount: amountUgx,
         currency: 'UGX',
-        description: isRenewal 
+        description: isRenewal
           ? `Kumpi Market Ad Renewal (30 Days): ${listingTitle.slice(0, 40)}`
           : `Kumpi Market ${resolvedPackageName}: ${listingTitle.slice(0, 40)}`,
         customer_name: payerName,
@@ -1535,12 +1528,12 @@ async function startServer() {
         body: JSON.stringify(payload)
       });
 
-      if (upstreamRes.ok) {
-        const result: any = await upstreamRes.json();
-        const jjumaData = result?.data || result;
-        const paymentUrl = appendPrefillParams(jjumaData?.payment_url || jjumaData?.checkout_url || fallbackHostedUrl);
-        const jjumaTxnId = jjumaData?.transaction_id || reference;
-        const jjumaRef = jjumaData?.reference || reference;
+      const result: any = await upstreamRes.json().catch(() => ({}));
+      const jjumaData = result?.data || result;
+
+      if (upstreamRes.ok && jjumaData?.transaction_id) {
+        const jjumaTxnId = String(jjumaData.transaction_id);
+        const jjumaRef = String(jjumaData.reference || reference);
 
         txn.notes = `Jjuma Txn: ${jjumaTxnId} | Ref: ${jjumaRef}`;
         db.persist();
@@ -1553,29 +1546,26 @@ async function startServer() {
         res.status(201).json({
           success: true,
           transaction: txn,
-          paymentUrl,
           transactionId: jjumaTxnId,
           reference: jjumaRef,
-          fallbackUrl: prefilledHostedUrl,
           amountUgx
         });
         return;
       }
-    } catch (apiErr) {
-      console.warn('[Jjuma Pay] API create warning, using hosted checkout URL:', apiErr);
-    }
 
-    // High availability fallback to official hosted checkout URL with prefill parameters
-    res.status(201).json({
-      success: true,
-      transaction: txn,
-      paymentUrl: prefilledHostedUrl,
-      transactionId: txn.id,
-      reference: txn.reference,
-      fallbackUrl: prefilledHostedUrl,
-      amountUgx,
-      isHostedFallback: true
-    });
+      res.status(upstreamRes.status || 502).json({
+        success: false,
+        error: result?.detail || result?.message || 'Unable to initialize Jjuma Pay API session.'
+      });
+      return;
+    } catch (apiErr: any) {
+      console.error('[Jjuma Pay] API create error:', apiErr);
+      res.status(502).json({
+        success: false,
+        error: 'Unable to reach Jjuma Pay API. Please check your internet connection and try again.'
+      });
+      return;
+    }
   });
 
   // Verify transaction status via upstream Jjuma Pay or internal record.

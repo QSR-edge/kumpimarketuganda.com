@@ -9,6 +9,9 @@ import {
   sendPasswordResetEmail,
   updateProfile,
   onAuthStateChanged as onFirebaseAuthChanged,
+  setPersistence,
+  browserLocalPersistence,
+  indexedDBLocalPersistence,
   User as FirebaseUser
 } from 'firebase/auth';
 import {
@@ -57,6 +60,21 @@ const app = getApps().find(a => a.name === '[DEFAULT]') || initializeApp(firebas
 // CRITICAL: Must pass firestoreDatabaseId according to Firebase integration guidelines
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+
+// Explicitly enforce local persistence so logged-in users remain signed in across reloads, tabs, and browser restarts
+export async function ensureAuthPersistence(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  try {
+    await setPersistence(auth, browserLocalPersistence);
+  } catch {
+    try {
+      await setPersistence(auth, indexedDBLocalPersistence);
+    } catch {
+      // Silent failover if browser storage is restricted
+    }
+  }
+}
+void ensureAuthPersistence();
 
 // Google Auth Provider
 export const googleProvider = new GoogleAuthProvider();

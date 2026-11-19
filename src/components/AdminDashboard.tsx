@@ -1371,7 +1371,7 @@ export const AdminDashboard: React.FC = () => {
                   />
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  Charged on pay.jjuma.com/pay/kumpimarketuganda when a seller publishes a new ad.
+                  Charged via Jjuma Pay API when a seller publishes a new ad.
                 </p>
               </div>
 
@@ -1381,7 +1381,7 @@ export const AdminDashboard: React.FC = () => {
                     Ad Re-subscription / Renewal Fee (UGX)
                   </label>
                   <span className="text-[10px] px-2 py-0.5 rounded font-bold bg-teal-100 text-teal-800">
-                    Renewal Link
+                    Renewal API
                   </span>
                 </div>
                 <div className="relative">
@@ -1403,7 +1403,7 @@ export const AdminDashboard: React.FC = () => {
                   />
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  Charged on pay.jjuma.com/pay/kumpimarketugandarenewal when an expired ad is renewed for 30 days.
+                  Charged via Jjuma Pay API when an expired ad is renewed for 30 days.
                 </p>
               </div>
             </div>

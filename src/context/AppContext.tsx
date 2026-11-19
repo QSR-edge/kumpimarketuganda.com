@@ -12,7 +12,8 @@ import {
   updateProfile,
   onFirebaseAuthChanged,
   strictGetUserProfile,
-  saveUserProfile
+  saveUserProfile,
+  ensureAuthPersistence
 } from '../lib/firebase';
 import { detectDeviceLocationAuto } from '../lib/location';
 import { INITIAL_SETTINGS, INITIAL_CATEGORIES } from '../data/initialData';
@@ -220,27 +221,132 @@ const INITIAL_SEARCH_STATE: AppContextType['searchState'] = {
   sort: 'relevance'
 };
 
+const AUTH_USER_KEY = 'findit_auth_user';
+const AUTH_TOKEN_KEY = 'findit_auth_token';
+const AUTH_COOKIE_KEY = 'kmu_auth_user';
+const EXPLICIT_LOGOUT_KEY = 'findit_explicit_logout';
+const LEGACY_DEMO_IDS = new Set([
+  'user_seller_tech',
+  'user_seller_agri',
+  'user_buyer_sarah',
+  'user_admin',
+  'usr_guest'
+]);
+
+function normalizeSessionUser(parsed: any): User | null {
+  if (!parsed || typeof parsed !== 'object' || !parsed.id) return null;
+  if (LEGACY_DEMO_IDS.has(parsed.id)) return null;
+  const user: User = { ...parsed };
+  if (user.email?.toLowerCase().trim() === 'saviorquest3@gmail.com') {
+    user.role = 'admin';
+  }
+  return user;
+}
+
+function readAuthCookie(): User | null {
+  try {
+    if (typeof document === 'undefined' || !document.cookie) return null;
+    const prefix = `${AUTH_COOKIE_KEY}=`;
+    const part = document.cookie
+      .split('; ')
+      .find(row => row.startsWith(prefix));
+    if (!part) return null;
+    const raw = decodeURIComponent(part.slice(prefix.length));
+    return normalizeSessionUser(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+function writeAuthCookie(user: User) {
+  try {
+    if (typeof document === 'undefined') return;
+    // Store compact essential fields in 1-year SameSite=Lax cookie so size stays well under 4KB
+    const compact: User = {
+      id: user.id,
+      email: user.email || '',
+      name: user.name || 'User',
+      role: user.email?.toLowerCase().trim() === 'saviorquest3@gmail.com' ? 'admin' : user.role,
+      phone: user.phone || '',
+      whatsapp: user.whatsapp || '',
+      district: user.district || 'Kampala Capital City',
+      businessName: user.businessName,
+      isVerified: Boolean(user.isVerified),
+      joinedDate: user.joinedDate || new Date().toISOString().split('T')[0],
+      avatarUrl: user.avatarUrl && user.avatarUrl.length < 400 ? user.avatarUrl : ''
+    };
+    const encoded = encodeURIComponent(JSON.stringify(compact));
+    if (encoded.length < 3800) {
+      const secureFlag = typeof window !== 'undefined' && window.location.protocol === 'https:' ? '; Secure' : '';
+      document.cookie = `${AUTH_COOKIE_KEY}=${encoded}; path=/; max-age=31536000; SameSite=Lax${secureFlag}`;
+    }
+  } catch {}
+}
+
+function clearAuthCookie() {
+  try {
+    if (typeof document === 'undefined') return;
+    document.cookie = `${AUTH_COOKIE_KEY}=; path=/; max-age=0; SameSite=Lax`;
+  } catch {}
+}
+
+function isExplicitlyLoggedOut(): boolean {
+  try {
+    return localStorage.getItem(EXPLICIT_LOGOUT_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function readPersistentSession(): User | null {
+  if (isExplicitlyLoggedOut()) return null;
+  try {
+    const stored = localStorage.getItem(AUTH_USER_KEY);
+    if (stored) {
+      const parsed = normalizeSessionUser(JSON.parse(stored));
+      if (parsed) return parsed;
+      localStorage.removeItem(AUTH_USER_KEY);
+      localStorage.removeItem(AUTH_TOKEN_KEY);
+    }
+  } catch {}
+
+  const cookieUser = readAuthCookie();
+  if (cookieUser) {
+    try {
+      localStorage.setItem(AUTH_USER_KEY, JSON.stringify(cookieUser));
+      localStorage.setItem(AUTH_TOKEN_KEY, cookieUser.id);
+    } catch {}
+    return cookieUser;
+  }
+  return null;
+}
+
+function writePersistentSession(user: User, token?: string) {
+  const normalized = normalizeSessionUser(user) || user;
+  try {
+    localStorage.removeItem(EXPLICIT_LOGOUT_KEY);
+    localStorage.setItem(AUTH_USER_KEY, JSON.stringify(normalized));
+    localStorage.setItem(AUTH_TOKEN_KEY, token || normalized.id);
+  } catch {}
+  writeAuthCookie(normalized);
+}
+
+function clearPersistentSession(explicitLogout = false) {
+  try {
+    if (explicitLogout) {
+      localStorage.setItem(EXPLICIT_LOGOUT_KEY, '1');
+    }
+    localStorage.removeItem(AUTH_USER_KEY);
+    localStorage.removeItem(AUTH_TOKEN_KEY);
+  } catch {}
+  clearAuthCookie();
+}
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const isVerifyingAuthRef = useRef<boolean>(false);
-  const [currentUser, setCurrentUser] = useState<User | null>(() => {
-    try {
-      const stored = localStorage.getItem('findit_auth_user');
-      if (!stored) return null;
-      const parsed = JSON.parse(stored);
-      // Clean up legacy automated or fake demo accounts
-      if (['user_seller_tech', 'user_seller_agri', 'user_buyer_sarah', 'user_admin', 'usr_guest'].includes(parsed.id)) {
-        localStorage.removeItem('findit_auth_user');
-        localStorage.removeItem('findit_auth_token');
-        return null;
-      }
-      if (parsed.email?.toLowerCase() === 'saviorquest3@gmail.com') {
-        parsed.role = 'admin';
-      }
-      return parsed;
-    } catch {
-      return null;
-    }
-  });
+  const [currentUser, setCurrentUser] = useState<User | null>(() => readPersistentSession());
+  const currentUserRef = useRef<User | null>(currentUser);
+  currentUserRef.current = currentUser;
 
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
@@ -507,6 +613,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     isVerifyingAuthRef.current = true;
     try {
+      await ensureAuthPersistence();
       if (isEmail) {
         const emailLower = cleanIdentifier.toLowerCase();
         const isAdminEmail = emailLower === 'saviorquest3@gmail.com';
@@ -570,8 +677,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           saveToLocalRegistry(finalProfile, password);
           setUserLocation(detectedLoc, 'gps');
           setCurrentUser(finalProfile);
-          localStorage.setItem('findit_auth_user', JSON.stringify(finalProfile));
-          localStorage.setItem('findit_auth_token', fbUser.uid);
+          writePersistentSession(finalProfile, fbUser.uid);
           addToast(`Welcome back, ${finalProfile.name}! Location: ${detectedLoc}`, 'success');
           setIsAuthModalOpen(false);
           refreshUsers();
@@ -585,8 +691,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               saveToLocalRegistry(finalProfile, password);
               setUserLocation(detectedLoc, 'gps');
               setCurrentUser(finalProfile);
-              localStorage.setItem('findit_auth_user', JSON.stringify(finalProfile));
-              localStorage.setItem('findit_auth_token', res.token);
+              writePersistentSession(finalProfile, res.token);
               addToast(res.message || `Welcome back, ${finalProfile.name}!`, 'success');
               setIsAuthModalOpen(false);
               refreshUsers();
@@ -607,8 +712,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   saveToLocalRegistry(finalProfile, password);
                   setUserLocation(detectedLoc, 'gps');
                   setCurrentUser(finalProfile);
-                  localStorage.setItem('findit_auth_user', JSON.stringify(finalProfile));
-                  localStorage.setItem('findit_auth_token', finalProfile.id);
+                  writePersistentSession(finalProfile, finalProfile.id);
                   addToast(`Welcome back, ${finalProfile.name}!`, 'success');
                   setIsAuthModalOpen(false);
                   return { success: true };
@@ -637,8 +741,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               saveToLocalRegistry(finalProfile, password);
               setUserLocation(detectedLoc, 'gps');
               setCurrentUser(finalProfile);
-              localStorage.setItem('findit_auth_user', JSON.stringify(finalProfile));
-              localStorage.setItem('findit_auth_token', finalProfile.id);
+              writePersistentSession(finalProfile, finalProfile.id);
               addToast(`Welcome back, ${finalProfile.name}!`, 'success');
               setIsAuthModalOpen(false);
               return { success: true };
@@ -677,8 +780,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             saveToLocalRegistry(finalProfile, password);
             setUserLocation(detectedLoc, 'gps');
             setCurrentUser(finalProfile);
-            localStorage.setItem('findit_auth_user', JSON.stringify(finalProfile));
-            localStorage.setItem('findit_auth_token', res.token);
+            writePersistentSession(finalProfile, res.token);
             addToast(res.message || `Welcome back, ${finalProfile.name}!`, 'success');
             setIsAuthModalOpen(false);
             refreshUsers();
@@ -693,8 +795,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 saveToLocalRegistry(finalProfile, password);
                 setUserLocation(detectedLoc, 'gps');
                 setCurrentUser(finalProfile);
-                localStorage.setItem('findit_auth_user', JSON.stringify(finalProfile));
-                localStorage.setItem('findit_auth_token', finalProfile.id);
+                writePersistentSession(finalProfile, finalProfile.id);
                 addToast(`Welcome back, ${finalProfile.name}!`, 'success');
                 setIsAuthModalOpen(false);
                 return { success: true };
@@ -721,8 +822,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               saveToLocalRegistry(finalProfile, password);
               setUserLocation(detectedLoc, 'gps');
               setCurrentUser(finalProfile);
-              localStorage.setItem('findit_auth_user', JSON.stringify(finalProfile));
-              localStorage.setItem('findit_auth_token', finalProfile.id);
+              writePersistentSession(finalProfile, finalProfile.id);
               addToast(`Welcome back, ${finalProfile.name}!`, 'success');
               setIsAuthModalOpen(false);
               return { success: true };
@@ -749,6 +849,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const emailLower = data.email.trim().toLowerCase();
     isVerifyingAuthRef.current = true;
     try {
+      await ensureAuthPersistence();
       // 1. Create account in Firebase Auth
       const userCredential = await createUserWithEmailAndPassword(
         auth,
@@ -790,8 +891,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       setUserLocation(chosenDistrict, 'gps');
       setCurrentUser(profile);
-      localStorage.setItem('findit_auth_user', JSON.stringify(profile));
-      localStorage.setItem('findit_auth_token', fbUser.uid);
+      writePersistentSession(profile, fbUser.uid);
       addToast(`Account created! Welcome, ${profile.name}. Location: ${chosenDistrict}`, 'success');
       setIsAuthModalOpen(false);
       refreshUsers();
@@ -813,8 +913,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             saveToLocalRegistry(res.user, data.password);
             setUserLocation(chosenDistrict, 'gps');
             setCurrentUser(res.user);
-            localStorage.setItem('findit_auth_user', JSON.stringify(res.user));
-            localStorage.setItem('findit_auth_token', res.token);
+            writePersistentSession(res.user, res.token);
             addToast(`Account created! Welcome, ${res.user.name}.`, 'success');
             setIsAuthModalOpen(false);
             refreshUsers();
@@ -845,6 +944,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   ): Promise<AuthActionResult> => {
     isVerifyingAuthRef.current = true;
     try {
+      await ensureAuthPersistence();
       const userCredential = await signInWithPopup(auth, googleProvider);
       const fbUser = userCredential.user;
       const emailLower = (fbUser.email || '').trim().toLowerCase();
@@ -924,8 +1024,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       setUserLocation(detectedLoc, 'gps');
       setCurrentUser(profile);
-      localStorage.setItem('findit_auth_user', JSON.stringify(profile));
-      localStorage.setItem('findit_auth_token', fbUser.uid);
+      writePersistentSession(profile, fbUser.uid);
       addToast(
         mode === 'register'
           ? `Account registered with Google! Welcome, ${profile.name} (${detectedLoc}).`
@@ -966,20 +1065,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const logout = () => {
+    clearPersistentSession(true);
     firebaseSignOut(auth).catch(() => {});
     setCurrentUser(null);
-    localStorage.removeItem('findit_auth_user');
-    localStorage.removeItem('findit_auth_token');
     addToast('You have signed out successfully.', 'info');
   };
 
   const handleSetCurrentUser = (user: User | null) => {
     setCurrentUser(user);
     if (user) {
-      localStorage.setItem('findit_auth_user', JSON.stringify(user));
+      writePersistentSession(user, user.id);
     } else {
-      localStorage.removeItem('findit_auth_user');
-      localStorage.removeItem('findit_auth_token');
+      clearPersistentSession(true);
     }
   };
 
@@ -1099,40 +1196,100 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }, 20000);
 
-    // Sync with Firebase Auth state
+    // Keep authentication synchronized across tabs; never auto-logout unless explicit logout occurred
+    const handleStorageChange = (e: StorageEvent) => {
+      if (e.key === EXPLICIT_LOGOUT_KEY && e.newValue === '1') {
+        setCurrentUser(null);
+        return;
+      }
+      if (e.key === AUTH_USER_KEY) {
+        if (e.newValue) {
+          try {
+            const parsed = normalizeSessionUser(JSON.parse(e.newValue));
+            if (parsed) setCurrentUser(parsed);
+          } catch {}
+        } else if (isExplicitlyLoggedOut()) {
+          setCurrentUser(null);
+        }
+      }
+    };
+    window.addEventListener('storage', handleStorageChange);
+
+    // Sync with Firebase Auth state (only restore signed-in sessions; never clear local session unless user explicitly logs out)
     const unsubscribe = onFirebaseAuthChanged(
       auth,
       async (fbUser) => {
         if (isVerifyingAuthRef.current) return;
-        if (fbUser) {
-          const stored = localStorage.getItem('findit_auth_user');
-          if (!currentUser || currentUser.id !== fbUser.uid) {
-            if (stored) {
-              try {
-                const parsed = JSON.parse(stored);
-                if (parsed.id === fbUser.uid) {
-                  if (fbUser.email?.toLowerCase() === 'saviorquest3@gmail.com') {
-                    parsed.role = 'admin';
-                  }
-                  setCurrentUser(parsed);
-                  return;
-                }
-              } catch {}
+        if (!fbUser) return;
+        if (isExplicitlyLoggedOut()) {
+          firebaseSignOut(auth).catch(() => {});
+          return;
+        }
+
+        const activeUser = currentUserRef.current;
+        if (activeUser && activeUser.id === fbUser.uid) {
+          // Ensure storage & cookie stay refreshed
+          writePersistentSession(activeUser, fbUser.uid);
+          return;
+        }
+
+        const persisted = readPersistentSession();
+        if (persisted && persisted.id === fbUser.uid) {
+          setCurrentUser(persisted);
+          writePersistentSession(persisted, fbUser.uid);
+          return;
+        }
+
+        const emailLower = (fbUser.email || '').trim().toLowerCase();
+        const isAdminEmail = emailLower === 'saviorquest3@gmail.com';
+        let resolved: User | null = null;
+
+        try {
+          resolved = await strictGetUserProfile(fbUser.uid);
+        } catch {}
+
+        if (!resolved && emailLower) {
+          try {
+            const chk = await api.checkRegistered({ uid: fbUser.uid, email: emailLower });
+            if (chk.registered && chk.user) {
+              resolved = chk.user;
             }
-            try {
-              const profile = await strictGetUserProfile(fbUser.uid);
-              if (profile) {
-                if (fbUser.email?.toLowerCase() === 'saviorquest3@gmail.com' || profile.email?.toLowerCase() === 'saviorquest3@gmail.com') {
-                  profile.role = 'admin';
-                }
-                saveToLocalRegistry(profile);
-                setCurrentUser(profile);
-                localStorage.setItem('findit_auth_user', JSON.stringify(profile));
-              }
-            } catch (e) {
-              // Silent failover
-            }
+          } catch {}
+        }
+
+        if (!resolved) {
+          const localEntry = findInLocalRegistry({ uid: fbUser.uid, email: emailLower || undefined });
+          if (localEntry) {
+            resolved = localEntry.user;
           }
+        }
+
+        if (!resolved && fbUser.email) {
+          const fallbackName =
+            fbUser.displayName?.trim() ||
+            fbUser.email.split('@')[0] ||
+            'User';
+          resolved = {
+            id: fbUser.uid,
+            email: emailLower,
+            name: fallbackName,
+            role: isAdminEmail ? 'admin' : 'buyer',
+            phone: fbUser.phoneNumber || '',
+            whatsapp: '',
+            district: userLocation || 'Kampala Capital City',
+            isVerified: Boolean(fbUser.emailVerified),
+            joinedDate: new Date().toISOString().split('T')[0],
+            avatarUrl: fbUser.photoURL || ''
+          };
+        }
+
+        if (resolved) {
+          if (isAdminEmail || resolved.email?.toLowerCase() === 'saviorquest3@gmail.com') {
+            resolved = { ...resolved, role: 'admin' };
+          }
+          saveToLocalRegistry(resolved);
+          setCurrentUser(resolved);
+          writePersistentSession(resolved, fbUser.uid);
         }
       },
       (_err) => {
@@ -1144,6 +1301,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       window.removeEventListener('findit_settings_updated', handleSettingsUpdated);
       window.removeEventListener('focus', handleVisibilityOrFocus);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('storage', handleStorageChange);
       window.clearInterval(versionInterval);
       unsubscribe();
     };

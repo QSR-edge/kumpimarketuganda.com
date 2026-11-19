@@ -37,44 +37,6 @@ export function normalizeImageUrl(url: string | undefined): string {
   return url;
 }
 
-export function buildJjumaCheckoutUrl(
-  baseUrl: string,
-  info: {
-    name?: string;
-    email?: string;
-    phone?: string;
-    amount?: number;
-  }
-): string {
-  const cleanUrl = baseUrl || 'https://pay.jjuma.com/pay/kumpimarketuganda';
-  try {
-    const parsed = new URL(cleanUrl);
-    const isDynamicTxn = /\/pay\/TXN-/i.test(parsed.pathname);
-    const cleanName = (info.name || '').trim();
-    const cleanEmail = (info.email || '').trim();
-    const cleanPhone = (info.phone || '').trim();
-
-    if (cleanName && !parsed.searchParams.get('sender_name')) {
-      parsed.searchParams.set('sender_name', cleanName);
-      parsed.searchParams.set('customer_name', cleanName);
-    }
-    if (cleanEmail && !parsed.searchParams.get('sender_email')) {
-      parsed.searchParams.set('sender_email', cleanEmail);
-      parsed.searchParams.set('customer_email', cleanEmail);
-    }
-    if (cleanPhone && !parsed.searchParams.get('sender_phone')) {
-      parsed.searchParams.set('sender_phone', cleanPhone);
-      parsed.searchParams.set('customer_phone', cleanPhone);
-    }
-    if (!isDynamicTxn && info.amount && info.amount > 0 && !parsed.searchParams.get('amount')) {
-      parsed.searchParams.set('amount', String(info.amount));
-    }
-    return parsed.toString();
-  } catch {
-    return cleanUrl;
-  }
-}
-
 export interface ActiveCheckoutContext {
   type: 'posting' | 'renewal';
   slug?: string;
@@ -1224,8 +1186,7 @@ export const api = {
     return {
       transaction: txn,
       instruction: 'Renewal fee of UGX 2,000 received. Your listing is renewed for 30 more days.',
-      amountUgx: 2000,
-      paymentUrl: 'https://pay.jjuma.com/pay/kumpimarketuganda-renewal'
+      amountUgx: 2000
     };
   },
 
@@ -1239,17 +1200,16 @@ export const api = {
     return [];
   },
 
-  // Jjuma Pay Dedicated Gateway Methods
+  // Jjuma Pay Dedicated API Methods
   getJjumaConfig: async () => {
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
-        return await fetchApi<{ publicKey: string; postingUrl: string; renewalUrl: string; postingFeeUgx: number; renewalFeeUgx: number }>('/payments/jjuma/config');
+        return await fetchApi<{ apiConfigured?: boolean; publicKey: string; postingFeeUgx: number; renewalFeeUgx: number }>('/payments/jjuma/config');
       } catch {}
     }
     return {
-      publicKey: 'pk_live_findit_uganda_jjuma',
-      postingUrl: 'https://pay.jjuma.com/pay/kumpimarketuganda',
-      renewalUrl: 'https://pay.jjuma.com/pay/kumpimarketuganda-renewal',
+      apiConfigured: true,
+      publicKey: 'bp_live_pub_e19acfa881ab495e098cc2db9d3706c6',
       postingFeeUgx: 5000,
       renewalFeeUgx: 2000
     };
@@ -1273,134 +1233,103 @@ export const api = {
     const resolvedPhone = (payload.customerPhone || user?.phone || '').trim();
     const rawUserEmail = user?.email && !user.email.includes('guest@') ? user.email.trim() : '';
     const resolvedEmail = (payload.customerEmail || rawUserEmail || '').trim();
-    const isHttpOrigin = typeof window !== 'undefined' && window.location.protocol !== 'file:';
+    const amountVal = payload.amountUgx || (payload.type === 'renewal' ? 2000 : 5000);
 
-    if (isHttpOrigin) {
+    // 1. Primary API path: /api/jjuma?action=create (works on both Express & Vercel)
+    try {
+      const proxyRes = await api.jjumaProxyCreate({
+        amountUgx: amountVal,
+        customerName: resolvedName || 'Kumpi Market Seller',
+        customerEmail: resolvedEmail || undefined,
+        customerPhone: resolvedPhone,
+        description:
+          payload.type === 'renewal'
+            ? `Kumpi Market Ad Renewal (30 Days)`
+            : `Kumpi Market ${payload.packageName || 'Standard Ad'}: ${payload.draftListing?.title || 'Listing'}`
+      });
+
+      const txn: PaymentTransaction = {
+        id: proxyRes.transactionId,
+        reference: proxyRes.reference,
+        listingId: payload.listingId || `draft_${Date.now()}`,
+        listingTitle: payload.draftListing?.title || 'Marketplace Advertisement',
+        sellerId: user?.id || 'usr_seller',
+        sellerName: resolvedName || 'Seller',
+        amountUgx: proxyRes.amountUgx || amountVal,
+        currency: 'UGX',
+        provider: 'jjuma_pay',
+        accountOrPhone: resolvedPhone || '+256700000000',
+        status: 'pending',
+        packageId: payload.packageId || 'standard',
+        packageName: payload.packageName || 'Standard Ad',
+        idempotencyKey: `idem_jjuma_${proxyRes.transactionId}`,
+        createdAt: new Date().toISOString(),
+        receiptNumber: `REC-${Date.now().toString().slice(-6)}`
+      };
+
       try {
-        const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-        if (user?.id) headers['x-user-id'] = user.id;
-        if (user?.email) headers['x-user-email'] = user.email;
-        if (user?.role) headers['x-user-role'] = user.role;
-
-        const response = await fetch(`${API_BASE}/payments/jjuma/create`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            ...payload,
-            customerName: resolvedName || payload.customerName,
-            customerEmail: resolvedEmail || payload.customerEmail,
-            customerPhone: resolvedPhone || payload.customerPhone
-          })
-        });
-
-        const ct = response.headers.get('content-type') || '';
-        if (response.ok && ct.includes('application/json')) {
-          const res = (await response.json()) as {
-            success: boolean;
-            transaction: PaymentTransaction;
-            paymentUrl: string;
-            transactionId: string;
-            reference: string;
-            fallbackUrl: string;
-            amountUgx: number;
-            isHostedFallback?: boolean;
-          };
-          const amountVal = res.amountUgx || payload.amountUgx;
-          const sessionRef = res.transactionId || res.reference;
-
-          try {
-            if (payload.draftListing) {
-              const draftWithFee = {
-                ...payload.draftListing,
-                feePaidUgx: amountVal || payload.draftListing.feePaidUgx || 2000
-              };
-              if (sessionRef) localStorage.setItem(`findit_draft_${sessionRef}`, JSON.stringify(draftWithFee));
-              if (res.reference) localStorage.setItem(`findit_draft_${res.reference}`, JSON.stringify(draftWithFee));
-              if (payload.listingId) localStorage.setItem(`findit_draft_${payload.listingId}`, JSON.stringify(draftWithFee));
-            }
-            if (res.transaction) {
-              if (sessionRef) localStorage.setItem(`findit_txn_${sessionRef}`, JSON.stringify(res.transaction));
-              if (res.reference) localStorage.setItem(`findit_txn_${res.reference}`, JSON.stringify(res.transaction));
-            }
-          } catch {}
-
-          return {
-            ...res,
-            paymentUrl: buildJjumaCheckoutUrl(res.paymentUrl, {
-              name: resolvedName,
-              email: resolvedEmail,
-              phone: resolvedPhone,
-              amount: amountVal
-            }),
-            fallbackUrl: buildJjumaCheckoutUrl(res.fallbackUrl, {
-              name: resolvedName,
-              email: resolvedEmail,
-              phone: resolvedPhone,
-              amount: amountVal
-            })
-          };
+        if (payload.draftListing) {
+          const draftWithFee = { ...payload.draftListing, feePaidUgx: txn.amountUgx };
+          localStorage.setItem(`findit_draft_${proxyRes.transactionId}`, JSON.stringify(draftWithFee));
+          if (proxyRes.reference) localStorage.setItem(`findit_draft_${proxyRes.reference}`, JSON.stringify(draftWithFee));
+          if (payload.listingId) localStorage.setItem(`findit_draft_${payload.listingId}`, JSON.stringify(draftWithFee));
         }
+        localStorage.setItem(`findit_txn_${proxyRes.transactionId}`, JSON.stringify(txn));
       } catch {}
+
+      return {
+        success: true,
+        transaction: txn,
+        transactionId: proxyRes.transactionId,
+        reference: proxyRes.reference,
+        amountUgx: txn.amountUgx
+      };
+    } catch {}
+
+    // 2. Backend fallback API path: /api/payments/jjuma/create
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (user?.id) headers['x-user-id'] = user.id;
+    if (user?.email) headers['x-user-email'] = user.email;
+    if (user?.role) headers['x-user-role'] = user.role;
+
+    const response = await fetch(`${API_BASE}/payments/jjuma/create`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        ...payload,
+        customerName: resolvedName || payload.customerName,
+        customerEmail: resolvedEmail || payload.customerEmail,
+        customerPhone: resolvedPhone || payload.customerPhone
+      })
+    });
+
+    const ct = response.headers.get('content-type') || '';
+    const res = ct.includes('application/json') ? await response.json().catch(() => ({})) : {};
+    if (!response.ok || !res?.transactionId) {
+      throw new Error(res?.error || 'Unable to initialize Jjuma Pay API session. Please try again.');
     }
 
-    const ref = `JJPAY-POST-${Math.floor(100000 + Math.random() * 900000)}`;
-    const amount = payload.amountUgx || (payload.type === 'renewal' ? 1000 : 2000);
-    const txn: PaymentTransaction = {
-      id: `txn_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-      reference: ref,
-      listingId: payload.listingId || `ad_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-      listingTitle: payload.draftListing?.title || 'Listing Publication',
-      sellerId: user?.id || 'usr_seller',
-      sellerName: resolvedName || 'Seller',
-      amountUgx: amount,
-      currency: 'UGX',
-      provider: 'jjuma_pay',
-      accountOrPhone: resolvedPhone || '+256700000000',
-      status: 'pending',
-      packageId: payload.packageId || 'standard',
-      packageName: payload.packageName || 'Standard Ad',
-      idempotencyKey: `idemp_${Date.now()}`,
-      createdAt: new Date().toISOString(),
-      receiptNumber: `REC-${Date.now().toString().slice(-6)}`
-    };
-
+    const sessionRef = res.transactionId || res.reference;
+    const finalAmount = res.amountUgx || amountVal;
     try {
       if (payload.draftListing) {
-        const draftWithFee = { ...payload.draftListing, feePaidUgx: amount };
-        localStorage.setItem(`findit_draft_${ref}`, JSON.stringify(draftWithFee));
-        localStorage.setItem('findit_current_draft', JSON.stringify(draftWithFee));
+        const draftWithFee = { ...payload.draftListing, feePaidUgx: finalAmount };
+        if (sessionRef) localStorage.setItem(`findit_draft_${sessionRef}`, JSON.stringify(draftWithFee));
+        if (res.reference) localStorage.setItem(`findit_draft_${res.reference}`, JSON.stringify(draftWithFee));
+        if (payload.listingId) localStorage.setItem(`findit_draft_${payload.listingId}`, JSON.stringify(draftWithFee));
       }
-      localStorage.setItem(`findit_txn_${ref}`, JSON.stringify(txn));
-      const nowStr = String(Date.now());
-      localStorage.setItem(`findit_prompt_dispatched_${ref}`, nowStr);
-      if (payload.listingId) {
-        localStorage.setItem(`findit_prompt_dispatched_${payload.listingId}`, nowStr);
-      }
-      if (payload.draftListing?.id) {
-        localStorage.setItem(`findit_prompt_dispatched_${payload.draftListing.id}`, nowStr);
+      if (res.transaction) {
+        if (sessionRef) localStorage.setItem(`findit_txn_${sessionRef}`, JSON.stringify(res.transaction));
+        if (res.reference) localStorage.setItem(`findit_txn_${res.reference}`, JSON.stringify(res.transaction));
       }
     } catch {}
 
-    const baseCheckoutUrl =
-      payload.type === 'renewal'
-        ? 'https://pay.jjuma.com/pay/kumpimarketugandarenewal'
-        : 'https://pay.jjuma.com/pay/kumpimarketuganda';
-    const prefilledCheckoutUrl = buildJjumaCheckoutUrl(baseCheckoutUrl, {
-      name: resolvedName,
-      email: resolvedEmail,
-      phone: resolvedPhone,
-      amount
-    });
-
     return {
       success: true,
-      transaction: txn,
-      paymentUrl: prefilledCheckoutUrl,
-      transactionId: ref,
-      reference: ref,
-      fallbackUrl: prefilledCheckoutUrl,
-      amountUgx: amount,
-      isHostedFallback: true
+      transaction: res.transaction as PaymentTransaction,
+      transactionId: String(res.transactionId),
+      reference: String(res.reference),
+      amountUgx: Number(finalAmount)
     };
   },
 
@@ -1942,8 +1871,11 @@ export const api = {
     }
     const nowMs = Date.now();
     const expMs = listing.expiresAt ? new Date(listing.expiresAt).getTime() : 0;
-    const baseMs = expMs > nowMs ? expMs : nowMs;
-    const newExpiresAt = new Date(baseMs + (s.standardDurationDays || 30) * 86400000).toISOString();
+    const isExpired = listing.status === 'expired' || (expMs > 0 && expMs <= nowMs);
+    if (!isExpired) {
+      throw new Error('Renewal is only available after the advertisement expires.');
+    }
+    const newExpiresAt = new Date(nowMs + (s.standardDurationDays || 30) * 86400000).toISOString();
     const claimedAt = new Date().toISOString();
     const updated: Advertisement = {
       ...listing,
@@ -2007,12 +1939,13 @@ export const api = {
         ? rawId
         : `ad_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
 
+    const publishedAtIso = new Date().toISOString();
     const liveListing: Advertisement = {
       ...draftAd,
       id: liveId,
       status: 'active',
       feePaidUgx: paidFee,
-      createdAt: draftAd?.createdAt || new Date().toISOString(),
+      createdAt: publishedAtIso,
       expiresAt: new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString(),
       rejectionReason: undefined
     };

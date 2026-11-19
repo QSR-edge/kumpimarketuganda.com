@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Advertisement, PriceType, ItemCondition, User } from '../types';
-import { api, buildJjumaCheckoutUrl, setActiveCheckoutContext } from '../lib/api';
+import { api, setActiveCheckoutContext } from '../lib/api';
 import { ALL_DISTRICTS } from '../data/districts';
 import { INITIAL_SETTINGS } from '../data/initialData';
 import {
@@ -20,7 +20,6 @@ import {
   Tag,
   MapPin,
   FileText,
-  ExternalLink,
   Sparkles,
   CreditCard,
   ArrowLeft,
@@ -143,10 +142,10 @@ export const PostAdWizardModal: React.FC = () => {
 
   // Jjuma Pay Session & Verification State
   const [jjumaSession, setJjumaSession] = useState<{
-    paymentUrl: string;
+    paymentUrl?: string;
     transactionId: string;
     reference: string;
-    fallbackUrl: string;
+    fallbackUrl?: string;
     amountUgx?: number;
   } | null>(null);
   const [jjumaQuote, setJjumaQuote] = useState<{
@@ -181,7 +180,7 @@ export const PostAdWizardModal: React.FC = () => {
       id: 'standard',
       name: allPackages.standard?.name || 'Standard Ad',
       feeUgx: settings?.standardListingFeeUgx || allPackages.standard?.feeUgx || 5000,
-      durationDays: allPackages.standard?.durationDays || 30,
+      durationDays: settings?.standardDurationDays || 30,
       badge: 'Standard',
       badgeColor: 'bg-slate-800 text-white',
       icon: Layers,
@@ -191,7 +190,7 @@ export const PostAdWizardModal: React.FC = () => {
       id: 'featured',
       name: allPackages.featured?.name || 'Featured Ad',
       feeUgx: allPackages.featured?.feeUgx || 15000,
-      durationDays: allPackages.featured?.durationDays || 30,
+      durationDays: settings?.standardDurationDays || 30,
       badge: 'Featured 🔥',
       badgeColor: 'bg-amber-500 text-slate-950 font-bold',
       icon: Sparkles,
@@ -201,7 +200,7 @@ export const PostAdWizardModal: React.FC = () => {
       id: 'boosted',
       name: allPackages.boosted?.name || 'Boosted Ad',
       feeUgx: allPackages.boosted?.feeUgx || 10000,
-      durationDays: allPackages.boosted?.durationDays || 14,
+      durationDays: settings?.standardDurationDays || 30,
       badge: 'Boosted ⚡',
       badgeColor: 'bg-indigo-600 text-white font-bold',
       icon: Zap,
@@ -211,7 +210,7 @@ export const PostAdWizardModal: React.FC = () => {
       id: 'urgent',
       name: allPackages.urgent?.name || 'Urgent Ad',
       feeUgx: allPackages.urgent?.feeUgx || 8000,
-      durationDays: allPackages.urgent?.durationDays || 14,
+      durationDays: settings?.standardDurationDays || 30,
       badge: 'Urgent Deal 🚨',
       badgeColor: 'bg-rose-600 text-white font-bold',
       icon: Flame,
@@ -221,18 +220,18 @@ export const PostAdWizardModal: React.FC = () => {
       id: 'business',
       name: allPackages.business?.name || 'Business Pro',
       feeUgx: allPackages.business?.feeUgx || 35000,
-      durationDays: allPackages.business?.durationDays || 45,
+      durationDays: settings?.standardDurationDays || 30,
       badge: 'Business Pro 💼',
       badgeColor: 'bg-emerald-700 text-white font-bold',
       icon: Briefcase,
-      highlight: '45 days duration, verified business badge'
+      highlight: '30 days duration, verified business badge'
     }
   ];
 
   const isFreePosting = Boolean(settings?.freePostingEnabled);
   const currentPkg = publishablePackageList.find(p => p.id === selectedPackageId) || publishablePackageList[0];
   const PUBLISHING_FEE_UGX = isFreePosting ? 0 : currentPkg.feeUgx;
-  const VISIBILITY_DAYS = isFreePosting ? (settings?.standardDurationDays || 30) : currentPkg.durationDays;
+  const VISIBILITY_DAYS = settings?.standardDurationDays || 30;
   const RENEWAL_FEE_UGX = settings?.renewalFeeUgx || settings?.packages?.renew?.feeUgx || 2000;
 
   // Auto-polling for payment confirmation: once payment/PIN completes, auto-detects and activates listing
@@ -700,8 +699,6 @@ export const PostAdWizardModal: React.FC = () => {
       let sessionRef = '';
       let sessionRefCode = '';
       let sessionAmount = PUBLISHING_FEE_UGX;
-      let sessionUrl = '';
-      let sessionFallbackUrl = '';
 
       try {
         const proxyCreated = await api.jjumaProxyCreate({
@@ -715,14 +712,6 @@ export const PostAdWizardModal: React.FC = () => {
         sessionRef = proxyCreated.transactionId;
         sessionRefCode = proxyCreated.reference;
         sessionAmount = proxyCreated.amountUgx || PUBLISHING_FEE_UGX;
-        const dynamicHostedUrl = `https://pay.jjuma.com/pay/${encodeURIComponent(sessionRef)}`;
-        sessionUrl = buildJjumaCheckoutUrl(dynamicHostedUrl, {
-          name: resolvedCustomerName,
-          email: resolvedCustomerEmail,
-          phone: effectivePaymentPhone,
-          amount: sessionAmount
-        });
-        sessionFallbackUrl = sessionUrl;
 
         // Fetch live processing fee quote in parallel (non-blocking)
         api
@@ -735,8 +724,8 @@ export const PostAdWizardModal: React.FC = () => {
             });
           })
           .catch(() => {});
-      } catch {
-        // Fallback to /api/payments/jjuma/create
+      } catch (proxyErr: any) {
+        // Fallback to /api/payments/jjuma/create API endpoint
         try {
           const jjumaRes = await api.createJjumaPayment({
             listingId: pendingAdId,
@@ -753,20 +742,12 @@ export const PostAdWizardModal: React.FC = () => {
           sessionRef = jjumaRes.transactionId || jjumaRes.reference;
           sessionRefCode = jjumaRes.reference;
           sessionAmount = jjumaRes.amountUgx || PUBLISHING_FEE_UGX;
-          sessionUrl = jjumaRes.paymentUrl;
-          sessionFallbackUrl = jjumaRes.fallbackUrl || jjumaRes.paymentUrl;
-        } catch {
-          const fallbackRef = `MOMO-PAY-${Date.now().toString().slice(-6)}`;
-          sessionRef = fallbackRef;
-          sessionRefCode = fallbackRef;
-          sessionAmount = PUBLISHING_FEE_UGX;
-          sessionUrl = buildJjumaCheckoutUrl('https://pay.jjuma.com/pay/kumpimarketuganda', {
-            name: resolvedCustomerName,
-            email: resolvedCustomerEmail,
-            phone: effectivePaymentPhone,
-            amount: PUBLISHING_FEE_UGX
-          });
-          sessionFallbackUrl = sessionUrl;
+        } catch (createErr: any) {
+          throw new Error(
+            createErr?.message ||
+              proxyErr?.message ||
+              'Unable to initialize Jjuma Pay API session. Please check your internet connection and try again.'
+          );
         }
       }
 
@@ -780,10 +761,8 @@ export const PostAdWizardModal: React.FC = () => {
       setDraftAd(draftWithSession);
       setCreatedListing(draftWithSession as any);
       setJjumaSession({
-        paymentUrl: sessionUrl,
         transactionId: sessionRef,
         reference: sessionRefCode,
-        fallbackUrl: sessionFallbackUrl,
         amountUgx: sessionAmount
       });
 
@@ -884,13 +863,11 @@ export const PostAdWizardModal: React.FC = () => {
       }
 
       addToast(
-        payRes.redirectRequired
-          ? 'Secure checkout link ready! Tap "Open Payment Gateway" below to complete payment.'
-          : payRes.message || `Payment prompt sent to ${cleanPhone}! Enter your PIN on your phone.`,
+        payRes.message || `Payment prompt sent to ${cleanPhone}! Enter your Mobile Money PIN on your phone.`,
         'info'
       );
     } catch (err: any) {
-      addToast(err?.message || 'Unable to start Jjuma Pay checkout. You can also use the hosted link below.', 'error');
+      addToast(err?.message || 'Unable to start Jjuma Pay API checkout. Please verify your phone number and try again.', 'error');
     } finally {
       setIsInitiatingPay(false);
     }
@@ -1647,33 +1624,15 @@ export const PostAdWizardModal: React.FC = () => {
                 </div>
               </div>
 
-              {/* Active Gateway Response (Redirect or Phone PIN Prompt) */}
-              {payFlowInfo?.redirectRequired && payFlowInfo.checkoutUrl ? (
-                <div className="p-3.5 bg-emerald-50 border border-emerald-300 rounded-xl space-y-2.5">
-                  <p className="text-xs font-bold text-emerald-950">
-                    Your secure Jjuma Pay checkout session is ready!
-                  </p>
-                  <p className="text-[11px] text-emerald-800 leading-relaxed">
-                    Tap below to complete payment on Flutterwave / PesaPal. Once you finish paying, this screen automatically verifies and publishes your ad.
-                  </p>
-                  <a
-                    href={payFlowInfo.checkoutUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all"
-                  >
-                    <span>Open Secure Payment Page</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                </div>
-              ) : payFlowInfo ? (
+              {/* Active API Mobile Money PIN Prompt Status */}
+              {payFlowInfo ? (
                 <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-xl space-y-1.5">
                   <div className="flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping shrink-0" />
                     <span className="text-xs font-bold text-amber-950">Waiting for Mobile Money PIN Confirmation</span>
                   </div>
                   <p className="text-[11px] text-amber-900 leading-relaxed">
-                    {payFlowInfo.message || `Check ${paymentPhone} and enter your Mobile Money PIN. This page auto-detects confirmation.`}
+                    {payFlowInfo.message || `Check ${paymentPhone} and enter your Mobile Money PIN. This screen auto-detects confirmation.`}
                   </p>
                 </div>
               ) : null}
@@ -1702,19 +1661,8 @@ export const PostAdWizardModal: React.FC = () => {
                 )}
               </button>
 
-              {/* Direct Hosted Link Backup + Verify Action */}
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-2 pt-2 border-t border-slate-200 text-[11px]">
-                {jjumaSession?.paymentUrl && (
-                  <a
-                    href={jjumaSession.paymentUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-emerald-700 hover:text-emerald-900 font-semibold flex items-center gap-1 hover:underline"
-                  >
-                    <span>Pay directly on pay.jjuma.com</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                )}
+              {/* API Payment Status Verification Action */}
+              <div className="flex items-center justify-center pt-2 border-t border-slate-200 text-[11px]">
                 <button
                   type="button"
                   onClick={handleVerifyJjuma}

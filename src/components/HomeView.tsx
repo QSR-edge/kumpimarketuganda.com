@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
-import { Advertisement, Category } from '../types';
+import { Advertisement } from '../types';
 import { api, isMockListingId } from '../lib/api';
 import { HeroSearch } from './HeroSearch';
 import { ListingCard } from './ListingCard';
@@ -8,48 +8,14 @@ import { UGANDA_REGIONS } from '../data/districts';
 import { sortListingsByRecommendation } from '../lib/recommendations';
 import { isSameDistrict } from '../lib/location';
 import {
-  Laptop,
-  Smartphone,
-  Car,
-  Building2,
-  Home,
   MapPin,
-  Armchair,
-  Wheat,
-  Egg,
-  Hammer,
-  Briefcase,
-  Wrench,
-  Tag,
   ArrowRight,
   ShieldCheck,
-  PhoneCall,
   Sparkles,
   PlusCircle,
-  Navigation,
-  Compass,
-  Zap,
-  CheckCircle2,
   ChevronLeft,
-  ChevronRight,
-  ChevronDown,
-  LayoutGrid
+  ChevronRight
 } from 'lucide-react';
-
-const CATEGORY_ICON_MAP: Record<string, any> = {
-  Laptop,
-  Smartphone,
-  Car,
-  Building2,
-  Home,
-  MapPin,
-  Armchair,
-  Wheat,
-  Egg,
-  Hammer,
-  Briefcase,
-  Wrench
-};
 
 const getTime = (v: any): number => {
   if (!v) return 0;
@@ -72,7 +38,6 @@ const getInitialListings = (): Advertisement[] => {
 
 export const HomeView: React.FC = () => {
   const {
-    categories,
     setSearchState,
     setCurrentView,
     setIsPostingAd,
@@ -80,10 +45,7 @@ export const HomeView: React.FC = () => {
     refreshDataCounter,
     settings,
     userLocation,
-    locationSource,
     setUserLocation,
-    detectGpsLocation,
-    isDetectingGps,
     currentUser
   } = useApp();
 
@@ -131,7 +93,6 @@ export const HomeView: React.FC = () => {
   });
 
   const [isLoading, setIsLoading] = useState(false);
-  const [isCategoriesOpen, setIsCategoriesOpen] = useState(false);
 
   useEffect(() => {
     setSelectedDistrictFilter(userLocation || 'Kampala Capital City');
@@ -185,11 +146,6 @@ export const HomeView: React.FC = () => {
     };
   }, [refreshDataCounter, userLocation, selectedDistrictFilter, currentUser?.id]);
 
-  const handleCategoryClick = (catId: string) => {
-    setSearchState(prev => ({ ...prev, category: catId }));
-    setCurrentView('search');
-  };
-
   const handleDistrictChange = (d: string) => {
     setSelectedDistrictFilter(d);
     setUserLocation(d, 'manual');
@@ -226,73 +182,7 @@ export const HomeView: React.FC = () => {
         </div>
       )}
 
-      {/* 2. Interactive Location & Nearest Discovery Bar */}
-      <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-8 w-full min-w-0">
-        <div
-          className="p-2.5 sm:p-3 rounded-xl bg-gradient-to-r from-emerald-900 via-slate-900 to-slate-900 text-white shadow-xs border border-emerald-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 w-full min-w-0 overflow-hidden"
-          style={{ backgroundColor: '#064e3b', background: 'linear-gradient(90deg, #064e3b 0%, #0f172a 55%, #0f172a 100%)', color: '#ffffff' }}
-        >
-          <div className="flex items-center gap-2 min-w-0 flex-1">
-            <div className="w-7 h-7 rounded-lg bg-emerald-600/30 border border-emerald-500/40 flex items-center justify-center text-emerald-400 shrink-0">
-              <Navigation className="w-3.5 h-3.5 text-emerald-400" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-[10px] text-emerald-300 font-semibold uppercase tracking-wider">
-                  Location Feed
-                </span>
-                <span className="text-[8.5px] font-bold px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                  {locationSource === 'gps' ? 'GPS Active' : 'District'}
-                </span>
-              </div>
-              <p className="text-xs sm:text-sm font-bold text-white flex items-center gap-1 leading-tight min-w-0">
-                <span className="text-slate-300 font-normal shrink-0">Near:</span>
-                <span className="text-emerald-400 underline decoration-emerald-500 underline-offset-2 truncate min-w-0">
-                  {userLocation}
-                </span>
-              </p>
-            </div>
-          </div>
-
-          {/* Quick Location Switcher & GPS trigger */}
-          <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto min-w-0">
-            <span className="text-[10px] text-slate-400 font-medium hidden sm:inline">Area:</span>
-            {['Kampala', 'Lira', 'Gulu', 'Jinja', 'Mbarara'].map((city) => (
-              <button
-                key={city}
-                onClick={() => setUserLocation(city, 'manual')}
-                className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-all cursor-pointer ${
-                  (userLocation || '').toLowerCase().includes(city.toLowerCase())
-                    ? 'bg-emerald-500 text-slate-950 font-bold shadow-2xs'
-                    : 'bg-white/10 text-white hover:bg-white/20 border border-white/10'
-                }`}
-              >
-                📍 {city}
-              </button>
-            ))}
-
-            <button
-              onClick={() => { void detectGpsLocation(); }}
-              disabled={isDetectingGps}
-              className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-all shadow-2xs flex items-center gap-1 cursor-pointer disabled:opacity-50"
-            >
-              {isDetectingGps ? (
-                <>
-                  <div className="w-2.5 h-2.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                  <span>GPS...</span>
-                </>
-              ) : (
-                <>
-                  <Compass className="w-3 h-3" />
-                  <span>Use GPS</span>
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {/* 3. Featured Products */}
+      {/* 2. Featured Products */}
       {featuredListings.length > 0 && (
         <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-8 w-full min-w-0">
           <div className="bg-amber-50 border border-amber-300/90 rounded-2xl p-2.5 sm:p-4 shadow-xs w-full min-w-0 overflow-hidden">
@@ -395,112 +285,7 @@ export const HomeView: React.FC = () => {
         </div>
       </section>
 
-      {/* 5. Category Container (All Categories Inside) */}
-      <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-8 w-full min-w-0">
-        {(() => {
-          const validCategories = (categories || []).filter(
-            (cat): cat is Category => Boolean(cat && typeof cat.name === 'string' && cat.name.trim().length > 0)
-          );
-          return (
-            <div className="bg-white border border-slate-300 rounded-2xl shadow-xs overflow-hidden w-full min-w-0">
-              {/* Single Category Trigger Header */}
-              <button
-                type="button"
-                onClick={() => setIsCategoriesOpen((prev) => !prev)}
-                aria-expanded={isCategoriesOpen}
-                className="w-full min-h-[52px] px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2.5 text-left hover:bg-slate-50 active:bg-slate-100 transition-colors cursor-pointer min-w-0"
-              >
-                <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
-                    <LayoutGrid className="w-4 h-4 text-white shrink-0" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <h2 className="text-sm sm:text-base font-extrabold text-slate-900 leading-tight truncate">
-                      Category
-                    </h2>
-                    <div className="flex items-center gap-1.5 text-[10.5px] sm:text-xs text-slate-600 font-semibold min-w-0 truncate">
-                      <span>{validCategories.length} categories</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="truncate">
-                        {isCategoriesOpen ? 'Tap any category to browse' : 'Tap to view all categories'}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <span className="text-[11px] font-bold text-emerald-800 whitespace-nowrap">
-                    {isCategoriesOpen ? 'Close' : 'All Categories'}
-                  </span>
-                  <ChevronDown
-                    className={`w-4 h-4 text-emerald-800 shrink-0 transition-transform duration-200 ${
-                      isCategoriesOpen ? 'rotate-180' : ''
-                    }`}
-                  />
-                </div>
-              </button>
-
-              {/* All Categories Inside This Container */}
-              {isCategoriesOpen && (
-                <div className="border-t border-slate-200 bg-slate-50/70 p-2.5 sm:p-3.5 space-y-2.5 w-full min-w-0">
-                  <div className="grid grid-cols-2 xs:grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-2 w-full min-w-0">
-                    {validCategories.map((cat, idx) => {
-                      const IconComponent = (cat.icon && CATEGORY_ICON_MAP[cat.icon]) || Tag;
-                      const catThemes = [
-                        'bg-emerald-100 text-emerald-700 border-emerald-200',
-                        'bg-orange-100 text-orange-700 border-orange-200',
-                        'bg-blue-100 text-blue-700 border-blue-200',
-                        'bg-amber-100 text-amber-700 border-amber-200',
-                        'bg-indigo-100 text-indigo-700 border-indigo-200',
-                        'bg-rose-100 text-rose-700 border-rose-200',
-                        'bg-teal-100 text-teal-700 border-teal-200',
-                        'bg-purple-100 text-purple-700 border-purple-200'
-                      ];
-                      const iconTheme = catThemes[idx % catThemes.length];
-                      return (
-                        <button
-                          key={cat.id}
-                          type="button"
-                          onClick={() => handleCategoryClick(cat.id)}
-                          className="w-full min-w-0 min-h-[44px] overflow-hidden p-2 sm:p-2.5 rounded-xl bg-white border border-slate-200 hover:border-emerald-600 hover:bg-emerald-50/30 transition-all text-left flex items-center gap-2 group cursor-pointer"
-                        >
-                          <div className={`w-8 h-8 rounded-lg border ${iconTheme} flex items-center justify-center transition-transform group-hover:scale-105 shrink-0`}>
-                            <IconComponent className="w-4 h-4 shrink-0" />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <h3 className="font-bold text-[11px] sm:text-xs text-slate-900 group-hover:text-emerald-700 transition-colors line-clamp-2 break-words leading-snug">
-                              {cat.name}
-                            </h3>
-                            <span className="text-[9.5px] font-semibold text-slate-600 block mt-0.5 truncate">
-                              {cat.subcategories?.length || 0} items
-                            </span>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div className="pt-2 border-t border-slate-200 flex items-center justify-between gap-2 min-w-0">
-                    <span className="text-[10.5px] text-slate-600 font-semibold truncate">
-                      Browse all {validCategories.length} marketplace sectors
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setCurrentView('search')}
-                      className="text-[11px] font-bold text-emerald-800 hover:text-emerald-950 flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-                    >
-                      <span>View All Listings</span>
-                      <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })()}
-      </section>
-
-      {/* 6. Recently Posted Advertisements across Uganda */}
+      {/* 4. Recently Posted Advertisements across Uganda */}
       {(isLoading || recentListings.length > 0) && (
         <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-8 w-full min-w-0">
           <div className="flex items-center justify-between gap-2 mb-2 min-w-0">

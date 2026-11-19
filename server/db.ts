@@ -799,11 +799,7 @@ class Database {
 
   createListing(draft: Omit<Advertisement, 'id' | 'viewsCount' | 'impressionsCount' | 'phoneClicksCount' | 'whatsappClicksCount' | 'inquiriesCount' | 'favoritesCount' | 'sharesCount' | 'createdAt' | 'expiresAt'>): Advertisement {
     const now = new Date();
-    const isFreePost = Boolean(draft.isFreeListing) || draft.paymentProvider === 'free_posting';
-    const pkg = this.data.settings.packages[draft.packageId] || this.data.settings.packages.standard;
-    const durationDays = isFreePost
-      ? (this.data.settings.standardDurationDays || 30)
-      : (pkg.durationDays || 30);
+    const durationDays = this.data.settings.standardDurationDays || 30;
     const expires = new Date(now.getTime() + durationDays * 86400000);
 
     const newAd: Advertisement = {
@@ -914,11 +910,10 @@ class Database {
 
     const nowMs = Date.now();
     const expMs = listing.expiresAt ? new Date(listing.expiresAt).getTime() : 0;
-    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
-    const isExpiredOrExpiring = listing.status === 'expired' || !expMs || expMs <= nowMs + sevenDaysMs;
+    const isExpired = listing.status === 'expired' || (expMs > 0 && expMs <= nowMs);
 
-    if (!isExpiredOrExpiring) {
-      throw new Error('This advertisement is still active for more than 7 days and does not need renewal yet.');
+    if (!isExpired) {
+      throw new Error('This advertisement is still active and has not expired yet. Renewal becomes available once it expires.');
     }
 
     const promoId = settings.freeRenewalPromoId || 'promo_1';
@@ -1009,6 +1004,14 @@ class Database {
     return true;
   }
 
+  private pendingFirestorePurgeIds: Set<string> = new Set();
+
+  consumePendingFirestorePurgeIds(): string[] {
+    const ids = Array.from(this.pendingFirestorePurgeIds);
+    this.pendingFirestorePurgeIds.clear();
+    return ids;
+  }
+
   /**
    * Automatically and permanently purges listings from the database if they have been
    * expired for 3 or more days (3-day post-expiration auto-deletion rule).
@@ -1034,6 +1037,7 @@ class Database {
 
     if (purged.length > 0) {
       purged.forEach(ad => {
+        this.pendingFirestorePurgeIds.add(ad.id);
         this.addAuditLog({
           actorId: 'system_auto_purge',
           actorName: 'System Auto Purge',

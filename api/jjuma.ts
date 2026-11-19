@@ -2,28 +2,23 @@ const JJUMA_API_BASE = 'https://api.jjuma.com';
 const JJUMA_SECRET_KEY =
   process.env.JJUMA_SECRET_KEY || 'bp_live_sec_23203d0262738c547833cd832f1f23f6d54bb4d39b47c15a';
 
-const ALLOWED_REDIRECT_HOSTS = new Set([
-  'checkout.flutterwave.com',
-  'pay.pesapal.com',
-  'cybqa.pesapal.com'
-]);
-
-function sanitizeCheckoutUrl(raw: unknown): string {
-  if (typeof raw !== 'string' || !raw.trim()) return '';
-  try {
-    const parsed = new URL(raw.trim());
-    if (parsed.protocol !== 'https:') return '';
-    if (!ALLOWED_REDIRECT_HOSTS.has(parsed.hostname.toLowerCase())) return '';
-    return parsed.toString();
-  } catch {
-    return '';
-  }
-}
-
 function sanitizeMessage(msg: unknown, fallback = ''): string {
   if (typeof msg !== 'string') return fallback;
   const cleaned = msg.replace(/haggai\s*tidol\s*ebong/gi, 'Kumpi Market Uganda').trim();
   return cleaned || fallback;
+}
+
+function normalizeUgandaPhone(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const cleaned = raw.replace(/[\s\-()]/g, '').trim();
+  if (!cleaned) return '';
+  if (cleaned.startsWith('0') && cleaned.length === 10) {
+    return `+256${cleaned.slice(1)}`;
+  }
+  if (cleaned.startsWith('256') && cleaned.length >= 12) {
+    return `+${cleaned}`;
+  }
+  return cleaned;
 }
 
 function parseJsonBody(body: any): Record<string, any> {
@@ -61,7 +56,7 @@ export default async function handler(req: any, res: any) {
       }
 
       const customerName = String(body.customerName || 'Kumpi Market Seller').trim() || 'Kumpi Market Seller';
-      const customerPhone = String(body.customerPhone || '').trim();
+      const customerPhone = normalizeUgandaPhone(body.customerPhone || '');
       const rawEmail = String(body.customerEmail || '').trim();
       const customerEmail =
         rawEmail && !rawEmail.includes('guest@')
@@ -162,7 +157,7 @@ export default async function handler(req: any, res: any) {
       const slug = String(body.slug || body.transactionId || '').trim();
       const senderName = String(body.senderName || body.customerName || '').trim();
       const senderEmail = String(body.senderEmail || body.customerEmail || '').trim();
-      const senderPhone = String(body.senderPhone || body.customerPhone || '').trim();
+      const senderPhone = normalizeUgandaPhone(body.senderPhone || body.customerPhone || '');
       const amount = Number(body.amount || body.amountUgx || 0);
       const clientRequestId = String(body.clientRequestId || `kmu-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
       const redirectUrl = String(body.redirectUrl || 'https://www.kumpimarketuganda.com/');
@@ -250,8 +245,20 @@ export default async function handler(req: any, res: any) {
       const status = String(payData?.status || '').trim().toLowerCase();
       const payAction = String(payData?.action || '').trim().toLowerCase();
       const redirectRequired = Boolean(payData?.redirect_required);
-      const checkoutUrl = payAction === 'redirect' && redirectRequired ? sanitizeCheckoutUrl(payData?.checkout_url) : '';
-      const referenceCode = String(payData?.transaction?.reference_code || payData?.reference_code || '');
+      if (payAction === 'redirect' || redirectRequired) {
+        res.status(400).json({
+          success: false,
+          verified: false,
+          error: 'External payment redirects are disabled. Please use a valid Uganda MTN MoMo or Airtel Money phone number (e.g. 0772123456) to receive the direct PIN prompt on your phone.'
+        });
+        return;
+      }
+      const referenceCode = String(
+        payData?.transaction_reference ||
+        payData?.transaction?.reference_code ||
+        payData?.reference_code ||
+        ''
+      );
       const isVerified =
         ['success', 'successful'].includes(status) &&
         payData?.completion_verified === true &&
@@ -261,16 +268,14 @@ export default async function handler(req: any, res: any) {
         success: true,
         verified: isVerified,
         status: status || 'pending',
-        action: payAction || (checkoutUrl ? 'redirect' : 'provider_flow'),
-        redirectRequired: Boolean(checkoutUrl),
-        checkoutUrl,
+        action: payAction || 'provider_flow',
+        redirectRequired: false,
+        checkoutUrl: '',
         referenceCode,
         clientRequestId,
         message: sanitizeMessage(
           payData?.message,
-          checkoutUrl
-            ? 'Continue to the secure payment gateway to complete payment.'
-            : 'Payment prompt sent! Enter your Mobile Money PIN on your phone to confirm.'
+          'Payment prompt sent! Enter your Mobile Money PIN on your phone to confirm.'
         )
       });
       return;
@@ -310,6 +315,8 @@ export default async function handler(req: any, res: any) {
             const d = vData?.data && typeof vData.data === 'object' ? vData.data : vData;
             if (d?.reference_code && !referenceCode) {
               referenceCode = String(d.reference_code);
+            } else if (d?.transaction_reference && !referenceCode) {
+              referenceCode = String(d.transaction_reference);
             } else if (d?.reference && !referenceCode) {
               referenceCode = String(d.reference);
             }
