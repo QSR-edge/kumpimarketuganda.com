@@ -1,0 +1,2 @@
+-keep class ug.kumpimarket.app.** { *; }
+-dontwarn com.google.firebase.**

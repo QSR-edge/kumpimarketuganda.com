@@ -41,19 +41,19 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({ isOpen, onClos
             <img
               src="/pwa-192x192.png"
               alt="Kumpi Market App Icon"
-              className="w-14 h-14 rounded-xl shadow-md border-2 border-white/30 object-contain bg-white shrink-0"
+              className="w-14 h-14 rounded-full shadow-md border-2 border-white/40 object-cover bg-white shrink-0"
             />
             <div>
               <div className="flex items-center gap-1.5">
                 <h3 className="text-lg font-black tracking-tight text-white">Kumpi Market App</h3>
                 <span className="bg-emerald-400 text-emerald-950 text-[10px] font-extrabold px-1.5 py-0.5 rounded-full uppercase">
-                  v2.0
+                  v3.1
                 </span>
               </div>
               <p className="text-emerald-100 text-xs mt-0.5">
                 {isDesktop
-                  ? 'Install on your Computer or download Android APK'
-                  : 'Real Android APK • Auto-updates silently in background'}
+                  ? 'Install on your Computer or download Native Android APK'
+                  : '100% Native Android APK • Direct Host Download'}
               </p>
             </div>
           </div>
@@ -65,13 +65,13 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({ isOpen, onClos
           <div className="grid grid-cols-3 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-100 text-center">
             <div className="flex flex-col items-center">
               <RefreshCw className="w-4 h-4 text-emerald-600 mb-1" />
-              <span className="text-[11px] font-bold text-slate-800">Auto-Updates</span>
-              <span className="text-[10px] text-slate-500">Zero reinstall</span>
+              <span className="text-[11px] font-bold text-slate-800">Native UI</span>
+              <span className="text-[10px] text-slate-500">Zero WebView</span>
             </div>
             <div className="flex flex-col items-center border-x border-slate-200">
               <Smartphone className="w-4 h-4 text-emerald-600 mb-1" />
-              <span className="text-[11px] font-bold text-slate-800">Android 5–16</span>
-              <span className="text-[10px] text-slate-500">All versions</span>
+              <span className="text-[11px] font-bold text-slate-800">Android 6–15</span>
+              <span className="text-[10px] text-slate-500">478 KB Native</span>
             </div>
             <div className="flex flex-col items-center">
               <Monitor className="w-4 h-4 text-emerald-600 mb-1" />
@@ -118,15 +118,15 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({ isOpen, onClos
                   Want to install on an Android phone?
                 </span>
                 <a
-                  href="/kumpi-market.apk"
+                  href="/KumpiMarketUganda.apk"
                   download="KumpiMarketUganda.apk"
                   className="w-full py-2.5 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer shadow-2xs"
                 >
                   <Download className="w-4 h-4 text-emerald-600" />
-                  <span>Download Android APK (v2.0.0)</span>
+                  <span>Download APK (v3.1.0)</span>
                 </a>
                 <span className="text-[10px] text-emerald-700 font-semibold">
-                  Works on Android 5.0+ through Android 16 • Background auto-update built in
+                  Works on Android 6.0+ • 100% Native APK (Zero WebView)
                 </span>
               </div>
             </div>
@@ -143,7 +143,7 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({ isOpen, onClos
                 </p>
               </div>
               <a
-                href="/kumpi-market.apk"
+                href="/KumpiMarketUganda.apk"
                 download="KumpiMarketUganda.apk"
                 className="w-full py-2.5 px-3 bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer"
               >
@@ -155,18 +155,18 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({ isOpen, onClos
             /* Android Phone Direct APK Download */
             <div className="space-y-3">
               <a
-                href="/kumpi-market.apk"
+                href="/KumpiMarketUganda.apk"
                 download="KumpiMarketUganda.apk"
                 className="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white font-bold text-sm rounded-xl shadow-md flex items-center justify-center gap-2 transition-all cursor-pointer"
               >
                 <Download className="w-4 h-4" />
-                <span>Download Android APK (v2.0.0)</span>
+                <span>Download APK (v3.1.0)</span>
               </a>
               <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-950 space-y-1">
-                <p className="font-bold text-emerald-900">How it works after installing:</p>
-                <p>1. Tap the downloaded <strong>KumpiMarketUganda.apk</strong> file and allow install.</p>
-                <p>2. Works across Android 5.0 through Android 16+.</p>
-                <p>3. Future website updates appear automatically inside the app—no need to reinstall the APK.</p>
+                <p className="font-bold text-emerald-900">How to install directly from our host:</p>
+                <p>1. Tap <strong>Download APK</strong> above to save <strong>KumpiMarketUganda.apk</strong>.</p>
+                <p>2. Open the downloaded file and tap <strong>Install</strong> (allow unknown apps once if prompted).</p>
+                <p>3. Runs natively on Android 6.0+ with zero WebView overhead.</p>
               </div>
             </div>
           )}

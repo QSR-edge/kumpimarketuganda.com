@@ -43,8 +43,8 @@ self.addEventListener('fetch', (event) => {
   // Ignore non-http/https schemes
   if (!url.protocol.startsWith('http')) return;
 
-  // 1. NEVER intercept backend API calls
-  if (url.pathname.startsWith('/api/')) return;
+  // 1. NEVER intercept backend API calls or binary APK installers
+  if (url.pathname.startsWith('/api/') || url.pathname.endsWith('.apk')) return;
 
   // 2. NEVER intercept Vite dev-server modules or hot-reloading
   if (

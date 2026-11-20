@@ -11,10 +11,10 @@
     "airtelMoneyEnabled": true,
     "cardPaymentsEnabled": true,
     "sandboxMode": true,
-    "freePostingEnabled": false,
+    "freePostingEnabled": true,
     "freeRenewalEnabled": false,
-    "freeRenewalLimitPerUser": 1,
-    "freeRenewalPromoId": "promo_1",
+    "freeRenewalLimitPerUser": 3,
+    "freeRenewalPromoId": "promo_1795040113381",
     "heroNotice": "Official Notice: Platform fee is active. Ads visible for 30 days.",
     "packages": {
       "standard": {
@@ -98,7 +98,7 @@
       },
       "airtel": {}
     },
-    "updatedAt": "2026-11-18T21:18:14.026Z"
+    "updatedAt": "2026-11-18T22:24:45.083Z"
   },
   "users": [
     {
@@ -415,29 +415,29 @@
       ],
       "fields": [
         {
-          "name": "rentPeriod",
           "label": "Rent Frequency",
           "options": [
             "Per Month",
             "Per Day",
             "Per Year"
           ],
-          "type": "select"
+          "type": "select",
+          "name": "rentPeriod"
         },
         {
-          "label": "Bedrooms",
+          "name": "bedrooms",
           "type": "number",
-          "name": "bedrooms"
+          "label": "Bedrooms"
         },
         {
           "name": "waterElectricity",
+          "type": "select",
           "options": [
             "Yaka & National Water Pre-installed",
             "Inclusive in Rent",
             "Separate Meter"
           ],
-          "label": "Utilities Included",
-          "type": "select"
+          "label": "Utilities Included"
         }
       ]
     },
@@ -613,18 +613,18 @@
       ],
       "fields": [
         {
-          "type": "text",
+          "label": "Brand / Manufacturer",
           "name": "brandOrOrigin",
-          "label": "Brand / Manufacturer"
+          "type": "text"
         },
         {
-          "name": "deliveryAvailable",
           "options": [
             "Yes, Free Delivery within District",
             "Yes, Transport at Buyer Cost",
             "Self-Pickup Only"
           ],
           "type": "select",
+          "name": "deliveryAvailable",
           "label": "Site Delivery Available?"
         }
       ]
@@ -645,19 +645,19 @@
       ],
       "fields": [
         {
-          "name": "experienceYears",
           "label": "Years of Experience",
+          "name": "experienceYears",
           "type": "number"
         },
         {
-          "name": "pricingModel",
           "label": "Pricing Model",
-          "type": "select",
           "options": [
             "Per Project",
             "Hourly Rate",
             "Consultation Basis"
-          ]
+          ],
+          "type": "select",
+          "name": "pricingModel"
         }
       ]
     },
@@ -677,17 +677,17 @@
       ],
       "fields": [
         {
+          "name": "serviceArea",
           "type": "text",
-          "label": "Service Coverage Area",
           "required": true,
-          "name": "serviceArea"
+          "label": "Service Coverage Area"
         },
         {
-          "label": "Mobile / Home Callout",
           "options": [
             "Yes, We Travel to Client",
             "Workshop Visit Only"
           ],
+          "label": "Mobile / Home Callout",
           "type": "select",
           "name": "calloutAvailable"
         }
@@ -732,9 +732,62 @@
     {
       "id": "cat_jobs",
       "listingFeeUgx": 2000
+    },
+    {
+      "id": "cat_1795040814303",
+      "listingFeeUgx": 2000,
+      "fields": [],
+      "description": "Phone spears",
+      "name": "Phone accessories",
+      "subcategories": [
+        "General",
+        "Commercial",
+        "Accessories"
+      ],
+      "icon": "Tag",
+      "slug": "phone-accessories-"
     }
   ],
-  "listings": [],
+  "listings": [
+    {
+      "id": "ad_1795040967439_wzj41",
+      "sellerName": "Quest Savior",
+      "description": "Used, clean as new",
+      "phoneClicksCount": 0,
+      "createdAt": "2026-11-18T22:29:27.439Z",
+      "condition": "used_good",
+      "isPromoted": false,
+      "sellerId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
+      "images": [
+        "/uploads/ad_90e463d0460cd9ff.jpg"
+      ],
+      "impressionsCount": 5,
+      "sellerWhatsapp": "",
+      "feePaidUgx": 0,
+      "title": "TECNO CAMON 20 USED SCREEN",
+      "categoryName": "Phone accessories",
+      "priceType": "fixed",
+      "sharesCount": 0,
+      "sellerVerified": true,
+      "price": 60000,
+      "sellerPhone": "0794364548",
+      "inquiriesCount": 0,
+      "subcategory": "General",
+      "district": "Kampala Capital City",
+      "updatedAt": "2026-11-18T22:29:27.443Z",
+      "whatsappClicksCount": 0,
+      "categoryId": "cat_1795040814303",
+      "status": "active",
+      "paymentProvider": "free_posting",
+      "town": "Kiwempe complex",
+      "packageId": "standard",
+      "isFreeListing": true,
+      "expiresAt": "2026-12-18T22:29:27.439Z",
+      "attributes": {},
+      "favoritesCount": 0,
+      "viewsCount": 1
+    }
+  ],
   "payments": [
     {
       "reference": "JJPAY-POST-123126-3096",

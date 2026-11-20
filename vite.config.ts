@@ -13,9 +13,10 @@ function emitBuildVersionPlugin() {
     closeBundle() {
       const payload = JSON.stringify({
         version: BUILD_VERSION,
-        apkVersion: '2.0.0',
-        apkVersionCode: 2,
-        apkUrl: '/kumpi-market.apk',
+        apkVersion: '3.1.0',
+        apkVersionCode: 4,
+        apkUrl: '/KumpiMarketUganda.apk',
+        apkSizeBytes: 489015,
         builtAt: new Date().toISOString(),
       });
       try {
@@ -144,9 +145,9 @@ export default defineConfig(() => {
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
     build: {
-      target: ['es2020', 'chrome87', 'safari14', 'firefox78', 'edge88'],
-      cssTarget: ['chrome87', 'safari14', 'firefox78', 'edge88'],
-      minify: true,
+      target: ['es2018', 'chrome64', 'safari12', 'firefox67', 'edge79'],
+      cssTarget: ['chrome64', 'safari12', 'firefox67', 'edge79'],
+      minify: 'terser' as const,
       cssMinify: true,
       assetsInlineLimit: 4096,
       chunkSizeWarningLimit: 1500,

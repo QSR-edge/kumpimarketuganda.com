@@ -122,7 +122,46 @@
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="kmu-boot-screen" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;background:#e9eef4;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;text-align:center;color:#0f172a;">
+        <img src="/pwa-192x192.png" alt="Kumpi Market Uganda" style="width:76px;height:76px;border-radius:18px;background:#ffffff;padding:6px;box-shadow:0 6px 20px rgba(0,0,0,0.08);margin-bottom:14px;object-fit:contain;" />
+        <div style="font-size:18px;font-weight:800;color:#0f172a;margin-bottom:4px;">Kumpi Market Uganda</div>
+        <div id="kmu-boot-msg" style="font-size:13px;color:#475569;margin-bottom:16px;">Loading marketplace...</div>
+        <div id="kmu-boot-spinner" style="width:28px;height:28px;border:3px solid #cbd5e1;border-top-color:#059669;border-radius:50%;animation:kmuSpin 0.8s linear infinite;"></div>
+        <button id="kmu-boot-retry" type="button" onclick="window.location.replace(window.location.pathname + '?r=' + Date.now())" style="display:none;margin-top:14px;padding:11px 22px;border:none;border-radius:12px;background:#059669;color:#ffffff;font-weight:700;font-size:13px;cursor:pointer;">Tap to Reload App</button>
+      </div>
+      <style>@keyframes kmuSpin{to{transform:rotate(360deg);}}</style>
+    </div>
+    <script>
+      (function() {
+        var showBootError = function(msg) {
+          var boot = document.getElementById('kmu-boot-screen');
+          if (!boot) return;
+          var text = document.getElementById('kmu-boot-msg');
+          var spin = document.getElementById('kmu-boot-spinner');
+          var btn = document.getElementById('kmu-boot-retry');
+          if (text) text.textContent = msg || 'Unable to load right now. Please check your internet connection and tap reload.';
+          if (spin) spin.style.display = 'none';
+          if (btn) btn.style.display = 'inline-block';
+        };
+        window.addEventListener('error', function(ev) {
+          if (!document.getElementById('kmu-boot-screen')) return;
+          var target = ev && ev.target;
+          if (target && target.tagName === 'SCRIPT') {
+            showBootError('Could not load app script. Please check your connection and tap reload.');
+            return;
+          }
+          if (ev && ev.message) {
+            showBootError('App error: ' + ev.message);
+          }
+        }, true);
+        setTimeout(function() {
+          if (document.getElementById('kmu-boot-screen')) {
+            showBootError('Slow connection or blocked script. Tap below to reload Kumpi Market.');
+          }
+        }, 12000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

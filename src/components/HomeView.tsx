@@ -4,6 +4,7 @@ import { Advertisement } from '../types';
 import { api, isMockListingId } from '../lib/api';
 import { HeroSearch } from './HeroSearch';
 import { ListingCard } from './ListingCard';
+import { DownloadAndroidSection } from './DownloadAndroidSection';
 import { UGANDA_REGIONS } from '../data/districts';
 import { sortListingsByRecommendation } from '../lib/recommendations';
 import { isSameDistrict } from '../lib/location';
@@ -323,6 +324,9 @@ export const HomeView: React.FC = () => {
           )}
         </section>
       )}
+
+      {/* 5. Download Android App Section */}
+      <DownloadAndroidSection />
 
       {/* 7. Popular Listings by District Selector */}
       <section id="district-listings-section" className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-8 w-full min-w-0">

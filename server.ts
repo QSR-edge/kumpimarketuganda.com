@@ -2297,9 +2297,18 @@ async function startServer() {
   });
 
   app.get(['/kumpi-market.apk', '/KumpiMarketUganda.apk'], (_req: Request, res: Response) => {
-    const apkPath = path.resolve(process.cwd(), 'public/kumpi-market.apk');
+    const publicPrimary = path.resolve(process.cwd(), 'public/KumpiMarketUganda.apk');
+    const publicAlias = path.resolve(process.cwd(), 'public/kumpi-market.apk');
+    const distPrimary = path.resolve(process.cwd(), 'dist/KumpiMarketUganda.apk');
+    const apkPath = fs.existsSync(publicPrimary)
+      ? publicPrimary
+      : fs.existsSync(distPrimary)
+        ? distPrimary
+        : publicAlias;
     res.setHeader('Content-Type', 'application/vnd.android.package-archive');
     res.setHeader('Content-Disposition', 'attachment; filename="KumpiMarketUganda.apk"');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
     res.sendFile(apkPath);
   });
 

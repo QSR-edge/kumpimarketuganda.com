@@ -44,7 +44,7 @@
         },
         {
           "key": "Cache-Control",
-          "value": "public, max-age=3600"
+          "value": "public, max-age=0, must-revalidate"
         }
       ]
     },
@@ -128,7 +128,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!api/).*)",
+      "source": "/((?!api/|.*\\.apk|sw\\.js|manifest\\.webmanifest|manifest\\.json|version\\.json|robots\\.txt|sitemap\\.xml).*)",
       "destination": "/index.html"
     }
   ]

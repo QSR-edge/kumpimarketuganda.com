@@ -1,0 +1,68 @@
+name: Build Native Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+jobs:
+  build-native-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Native Release APK (Zero WebView)
+        working-directory: android-app
+        run: gradle :app:assembleRelease --no-daemon
+
+      - name: Sign & Verify Native Release APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASS || 'KumpiMarketUG2026!' }}
+        run: |
+          UNSIGNED_APK="android-app/app/build/outputs/apk/release/app-release-unsigned.apk"
+          SIGNED_APK="KumpiMarketUganda-native.apk"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name "apksigner" | sort -V | tail -n 1)
+          ZIPALIGN=$(find "$ANDROID_HOME/build-tools" -name "zipalign" | sort -V | tail -n 1)
+
+          keytool -genkeypair -v \
+            -keystore kumpi-release.jks \
+            -storepass "$KEYSTORE_PASSWORD" \
+            -keypass "$KEYSTORE_PASSWORD" \
+            -alias kumpikey \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Kumpi Market Uganda, O=Kumpi Market, L=Kampala, C=UG"
+
+          "$ZIPALIGN" -f -p 4 "$UNSIGNED_APK" app-aligned.apk
+          "$APKSIGNER" sign \
+            --ks kumpi-release.jks \
+            --ks-pass "pass:$KEYSTORE_PASSWORD" \
+            --key-pass "pass:$KEYSTORE_PASSWORD" \
+            --ks-key-alias kumpikey \
+            --out "$SIGNED_APK" \
+            app-aligned.apk
+          "$APKSIGNER" verify --verbose "$SIGNED_APK"
+
+      - name: Upload Native APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: KumpiMarketUganda-native-apk
+          path: KumpiMarketUganda-native.apk
+          retention-days: 90
