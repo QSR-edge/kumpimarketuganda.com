@@ -75,11 +75,6 @@ export const HomeView: React.FC = () => {
   const itemsPerPage = windowWidth >= 1200 ? 24 : windowWidth >= 768 ? 16 : 8;
   const [districtPage, setDistrictPage] = useState(1);
 
-  const [recentListings, setRecentListings] = useState<Advertisement[]>(() => {
-    const all = getInitialListings();
-    return [...all].sort((a, b) => getTime(b?.createdAt) - getTime(a?.createdAt));
-  });
-
   const [selectedDistrictFilter, setSelectedDistrictFilter] = useState<string>(userLocation || 'Kampala Capital City');
 
   const [districtListings, setDistrictListings] = useState<Advertisement[]>(() => {
@@ -103,7 +98,7 @@ export const HomeView: React.FC = () => {
   useEffect(() => {
     let isCancelled = false;
     // If we already have items rendered, don't flash empty state
-    if (recentListings.length === 0) {
+    if (nearestListings.length === 0) {
       setIsLoading(true);
     }
 
@@ -124,11 +119,7 @@ export const HomeView: React.FC = () => {
         const localSorted = [...local].sort((a, b) => getTime(b?.createdAt) - getTime(a?.createdAt));
         setNearestListings(localSorted.length > 0 ? localSorted : all.filter(a => a && isSameDistrict(a.district, userLocation)));
 
-        // 3. Recent listings across Uganda (Newest first so freshly posted ads appear immediately)
-        const sortedRecent = [...all].sort((a, b) => getTime(b?.createdAt) - getTime(a?.createdAt));
-        setRecentListings(sortedRecent.slice(0, 8));
-
-        // 4. District selector query (newest first)
+        // 3. District selector query (newest first)
         const target = (selectedDistrictFilter || userLocation || '').toLowerCase().trim();
         const distMatches = all.filter(a => {
           if (!a) return false;
@@ -286,49 +277,7 @@ export const HomeView: React.FC = () => {
         </div>
       </section>
 
-      {/* 4. Recently Posted Advertisements across Uganda */}
-      {(isLoading || recentListings.length > 0) && (
-        <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-8 w-full min-w-0">
-          <div className="flex items-center justify-between gap-2 mb-2 min-w-0">
-            <div className="min-w-0 flex-1">
-              <h2 className="text-xs sm:text-sm font-bold text-slate-900 truncate">Recent Ads Across Uganda</h2>
-              <p className="text-[9.5px] text-slate-700 font-semibold truncate">Fresh listings published today across all districts</p>
-            </div>
-
-            <button
-              onClick={() => setCurrentView('search')}
-              className="text-[10px] font-bold text-emerald-700 hover:text-emerald-800 flex items-center gap-0.5 cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <span>See More</span>
-              <ArrowRight className="w-3 h-3 shrink-0" />
-            </button>
-          </div>
-
-          {isLoading && recentListings.length === 0 ? (
-            <div className="listing-grid">
-              {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
-                <div key={i} className="bg-white rounded-lg border border-slate-200 p-2 space-y-2 animate-pulse">
-                  <div className="w-full h-24 bg-slate-200 rounded"></div>
-                  <div className="h-3 bg-slate-200 rounded w-3/4"></div>
-                  <div className="h-2.5 bg-slate-100 rounded w-1/2"></div>
-                  <div className="h-3.5 bg-slate-200 rounded w-1/3"></div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="listing-grid">
-              {recentListings.map((ad) => (
-                <ListingCard key={ad.id} listing={ad} />
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {/* 5. Download Android App Section */}
-      <DownloadAndroidSection />
-
-      {/* 7. Popular Listings by District Selector */}
+      {/* 4. Popular Listings by District Selector */}
       <section id="district-listings-section" className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-8 w-full min-w-0">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-2 min-w-0">
           <div className="min-w-0">
@@ -456,6 +405,9 @@ export const HomeView: React.FC = () => {
           </div>
         )}
       </section>
+
+      {/* 6. Download Android App Section (bottom of landing page above Footer) */}
+      <DownloadAndroidSection />
     </div>
   );
 };

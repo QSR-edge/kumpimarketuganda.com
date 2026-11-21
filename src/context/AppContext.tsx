@@ -60,8 +60,8 @@ interface AppContextType {
   addSavedSearch: (search: Omit<SavedSearchItem, 'id' | 'createdAt'>) => void;
   removeSavedSearch: (id: string) => void;
 
-  currentView: 'home' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard';
-  setCurrentView: (view: 'home' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard') => void;
+  currentView: 'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard';
+  setCurrentView: (view: 'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard') => void;
 
   selectedListingId: string | null;
   setSelectedListingId: (id: string | null) => void;
@@ -402,7 +402,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   });
 
-  const [currentView, setCurrentView] = useState<'home' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard'>('home');
+  const [currentView, setCurrentView] = useState<'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard'>('home');
   const [selectedListingId, setSelectedListingId] = useState<string | null>(() => {
     try {
       if (typeof window !== 'undefined') {
@@ -429,7 +429,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isPostingAd, setIsPostingAd] = useState<boolean>(false);
   const [isHowItWorksOpen, setIsHowItWorksOpen] = useState<boolean>(false);
   const [isPricingOpen, setIsPricingOpen] = useState<boolean>(false);
-  const [isInstallModalOpen, setIsInstallModalOpen] = useState<boolean>(false);
+  const [isInstallModalOpen, setIsInstallModalOpen] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      const ua = (window.navigator.userAgent || '').toLowerCase();
+      const isApk = ua.includes('kumpimarketapp');
+      const isStandalone =
+        window.matchMedia('(display-mode: standalone)').matches ||
+        (window.navigator as unknown as { standalone?: boolean }).standalone === true ||
+        document.referrer.includes('android-app://');
+      return !isApk && !isStandalone;
+    } catch {
+      return true;
+    }
+  });
   const [isContactSupportOpen, setIsContactSupportOpen] = useState<boolean>(false);
 
   const openSupportContact = () => {
@@ -1181,20 +1194,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     checkServerVersion();
 
-    const handleVisibilityOrFocus = () => {
+    const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         checkServerVersion();
       }
     };
 
-    window.addEventListener('focus', handleVisibilityOrFocus);
-    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     const versionInterval = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         checkServerVersion();
       }
-    }, 20000);
+    }, 5 * 60 * 1000);
 
     // Keep authentication synchronized across tabs; never auto-logout unless explicit logout occurred
     const handleStorageChange = (e: StorageEvent) => {
@@ -1299,8 +1311,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     return () => {
       window.removeEventListener('findit_settings_updated', handleSettingsUpdated);
-      window.removeEventListener('focus', handleVisibilityOrFocus);
-      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
       window.removeEventListener('storage', handleStorageChange);
       window.clearInterval(versionInterval);
       unsubscribe();

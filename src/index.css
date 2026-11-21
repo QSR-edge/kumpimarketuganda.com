@@ -279,7 +279,6 @@
     forced-color-adjust: none;
   }
   html, body, #root {
-    overflow-x: clip;
     max-width: 100%;
     width: 100%;
     margin: 0;
@@ -295,6 +294,7 @@
     background-color: #e9eef4;
     -webkit-font-smoothing: antialiased;
     -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
   }
   input, select, textarea, button {
     font-family: inherit;
@@ -307,6 +307,38 @@
     color: #0f172a;
     background-color: #ffffff;
   }
+}
+
+.kmu-main-scroll {
+  overflow-x: hidden;
+  overflow-x: clip;
+}
+
+.kmu-sticky-header {
+  position: -webkit-sticky;
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  width: 100%;
+}
+
+.kmu-bottom-nav {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 40;
+  background-color: #ffffff;
+  border-top: 1px solid #cbd5e1;
+  box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
+  padding-bottom: env(safe-area-inset-bottom, 4px);
+}
+
+.animate-pulse,
+.animate-ping,
+.animate-bounce,
+.animate-fade-in {
+  animation: none !important;
 }
 
 .tabular-nums {

@@ -1,7 +1,7 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
-import { Shield, HelpCircle, FileText, Phone, Mail, MapPin, Smartphone } from 'lucide-react';
+import { Shield, HelpCircle, FileText, Mail, MapPin, Smartphone, Clock } from 'lucide-react';
 
 export const Footer: React.FC = () => {
   const { setCurrentView, setIsHowItWorksOpen, setIsPricingOpen, setIsInstallModalOpen, setSearchState, openSupportContact } = useApp();
@@ -138,6 +138,18 @@ export const Footer: React.FC = () => {
                 >
                   <Shield className="w-2.5 h-2.5 text-emerald-400 shrink-0" />
                   <span>My Dashboard</span>
+                </button>
+              </li>
+              <li>
+                <button
+                  onClick={() => {
+                    setCurrentView('recent_ads');
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className="text-slate-200 hover:text-white transition-colors flex items-center gap-1 cursor-pointer text-left"
+                >
+                  <Clock className="w-2.5 h-2.5 text-emerald-400 shrink-0" />
+                  <span>Recent Ads</span>
                 </button>
               </li>
               <li>

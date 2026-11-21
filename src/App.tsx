@@ -3,6 +3,7 @@ import { AppProvider, useApp } from './context/AppContext';
 import { api, getActiveCheckoutContext } from './lib/api';
 import { Header } from './components/Header';
 import { HomeView } from './components/HomeView';
+import { RecentAdsView } from './components/RecentAdsView';
 import { SearchResultsView } from './components/SearchResultsView';
 import { WantedRequestsView } from './components/WantedRequestsView';
 import { MyDashboard } from './components/MyDashboard';
@@ -295,15 +296,16 @@ const AppContent: React.FC = () => {
 
   return (
     <div
-      className="min-h-screen flex flex-col bg-[#e9eef4] text-slate-900 w-full max-w-full overflow-x-clip min-w-0"
+      className="min-h-screen flex flex-col bg-[#e9eef4] text-slate-900 w-full max-w-full min-w-0"
       style={{ backgroundColor: '#e9eef4', color: '#0f172a' }}
     >
       {/* Top Bar */}
       <Header />
 
       {/* Main Page Content by Active View */}
-      <main className="flex-1 pb-16 md:pb-0 w-full max-w-full min-w-0 overflow-x-clip">
+      <main className="flex-1 pb-20 md:pb-0 w-full max-w-full min-w-0 kmu-main-scroll">
         {currentView === 'home' && <HomeView />}
+        {currentView === 'recent_ads' && <RecentAdsView />}
         {currentView === 'search' && <SearchResultsView />}
         {currentView === 'wanted' && <WantedRequestsView />}
         {(currentView === 'my_dashboard' || currentView === 'seller_dashboard') && <MyDashboard />}
@@ -311,60 +313,83 @@ const AppContent: React.FC = () => {
         {currentView === 'admin_dashboard' && <AdminDashboard />}
       </main>
 
-      {/* Native-feeling Mobile Bottom Navigation Bar (Phone mode) */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/98 backdrop-blur-md border-t border-slate-300 px-1 py-1 grid grid-cols-5 items-center shadow-xl max-w-full">
+      {/* Native-feeling Mobile Bottom Navigation Bar (Phone mode - matches reference UI across all browsers) */}
+      <nav
+        className="md:hidden kmu-bottom-nav px-1.5 pt-1 pb-1.5 grid grid-cols-5 items-end max-w-full"
+        style={{
+          backgroundColor: '#ffffff',
+          borderTop: '1px solid #cbd5e1',
+          overflow: 'visible'
+        }}
+      >
         <button
           onClick={() => { resetSearch(); setCurrentView('home'); }}
-          className={`flex flex-col items-center justify-center py-1 px-1 rounded-lg text-[9.5px] font-bold transition-colors cursor-pointer min-w-0 ${
-            currentView === 'home' ? 'text-orange-600 font-black' : 'text-slate-800 hover:text-slate-950'
+          className={`flex flex-col items-center justify-center py-1 px-1 rounded-lg text-[10.5px] font-bold transition-colors cursor-pointer min-w-0 ${
+            currentView === 'home' ? 'text-orange-600' : 'text-slate-900 hover:text-slate-950'
           }`}
+          style={{ color: currentView === 'home' ? '#ea580c' : '#0f172a' }}
         >
-          <Home className="w-4 h-4 mb-0.5 shrink-0" />
+          <Home className="w-5 h-5 mb-0.5 shrink-0" />
           <span className="truncate max-w-full leading-none">Home</span>
         </button>
 
         <button
           onClick={() => { resetSearch(); setCurrentView('search'); }}
-          className={`flex flex-col items-center justify-center py-1 px-1 rounded-lg text-[9.5px] font-bold transition-colors cursor-pointer min-w-0 ${
-            currentView === 'search' ? 'text-orange-600 font-black' : 'text-slate-800 hover:text-slate-950'
+          className={`flex flex-col items-center justify-center py-1 px-1 rounded-lg text-[10.5px] font-bold transition-colors cursor-pointer min-w-0 ${
+            currentView === 'search' ? 'text-orange-600' : 'text-slate-900 hover:text-slate-950'
           }`}
+          style={{ color: currentView === 'search' ? '#ea580c' : '#0f172a' }}
         >
-          <Compass className="w-4 h-4 mb-0.5 shrink-0" />
+          <Compass className="w-5 h-5 mb-0.5 shrink-0" />
           <span className="truncate max-w-full leading-none">Browse</span>
         </button>
 
-        {/* Center Prominent Post Ad Button - Cleanly contained within grid cell */}
+        {/* Center Raised Prominent Post Ad Button */}
         <button
           onClick={() => setIsPostingAd(true)}
-          className="flex flex-col items-center justify-center py-0.5 px-1 rounded-lg cursor-pointer min-w-0 active:scale-95 transition-transform"
+          className="flex flex-col items-center justify-end pb-1 px-1 rounded-lg cursor-pointer min-w-0 active:scale-95 transition-transform"
+          style={{ overflow: 'visible' }}
           aria-label="Post an Ad"
         >
           <span
-            className="w-8 h-8 rounded-full shadow-md flex items-center justify-center border border-emerald-700 shrink-0"
-            style={{ backgroundColor: '#059669', color: '#ffffff' }}
+            className="w-11 h-11 rounded-full flex items-center justify-center shrink-0"
+            style={{
+              backgroundColor: '#059669',
+              color: '#ffffff',
+              marginTop: '-22px',
+              border: '3px solid #ffffff',
+              boxShadow: '0 4px 12px rgba(5, 150, 105, 0.38)'
+            }}
           >
-            <PlusCircle className="w-4 h-4 text-white stroke-[2.5]" style={{ color: '#ffffff' }} />
+            <PlusCircle className="w-5 h-5 text-white stroke-[2.2]" style={{ color: '#ffffff' }} />
           </span>
-          <span className="text-[8.5px] font-black text-emerald-800 leading-none mt-0.5 tracking-tight">Post</span>
+          <span
+            className="text-[10.5px] font-extrabold leading-none mt-1 tracking-tight"
+            style={{ color: '#047857' }}
+          >
+            Post
+          </span>
         </button>
 
         <button
           onClick={() => setCurrentView('wanted')}
-          className={`flex flex-col items-center justify-center py-1 px-1 rounded-lg text-[9.5px] font-bold transition-colors cursor-pointer min-w-0 ${
-            currentView === 'wanted' ? 'text-orange-600 font-black' : 'text-slate-800 hover:text-slate-950'
+          className={`flex flex-col items-center justify-center py-1 px-1 rounded-lg text-[10.5px] font-bold transition-colors cursor-pointer min-w-0 ${
+            currentView === 'wanted' ? 'text-orange-600' : 'text-slate-900 hover:text-slate-950'
           }`}
+          style={{ color: currentView === 'wanted' ? '#ea580c' : '#0f172a' }}
         >
-          <Bell className="w-4 h-4 mb-0.5 shrink-0" />
+          <Bell className="w-5 h-5 mb-0.5 shrink-0" />
           <span className="truncate max-w-full leading-none">Wanted</span>
         </button>
 
         <button
           onClick={() => setCurrentView('my_dashboard')}
-          className={`flex flex-col items-center justify-center py-1 px-1 rounded-lg text-[9.5px] font-bold transition-colors cursor-pointer min-w-0 ${
-            currentView === 'my_dashboard' || currentView === 'seller_dashboard' ? 'text-orange-600 font-black' : 'text-slate-800 hover:text-slate-950'
+          className={`flex flex-col items-center justify-center py-1 px-1 rounded-lg text-[10.5px] font-bold transition-colors cursor-pointer min-w-0 ${
+            currentView === 'my_dashboard' || currentView === 'seller_dashboard' ? 'text-orange-600' : 'text-slate-900 hover:text-slate-950'
           }`}
+          style={{ color: currentView === 'my_dashboard' || currentView === 'seller_dashboard' ? '#ea580c' : '#0f172a' }}
         >
-          <LayoutDashboard className="w-4 h-4 mb-0.5 shrink-0" />
+          <LayoutDashboard className="w-5 h-5 mb-0.5 shrink-0" />
           <span className="truncate max-w-full leading-none">Dashboard</span>
         </button>
       </nav>

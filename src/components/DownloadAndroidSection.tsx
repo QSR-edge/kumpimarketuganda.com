@@ -7,7 +7,7 @@ export const DownloadAndroidSection: React.FC = () => {
 
   const handleDownloadClick = () => {
     addToast(
-      'Downloading KumpiMarketUganda.apk (v3.1.0 • 478 KB). Open the file from Downloads when complete to install.',
+      'Downloading KumpiMarketUganda.apk (v3.3.1 • 386 KB). Open the file from Downloads when complete to install.',
       'info'
     );
   };
@@ -39,7 +39,7 @@ export const DownloadAndroidSection: React.FC = () => {
                   Download Android App
                 </h2>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[10px] font-extrabold uppercase tracking-wide">
-                  Native APK • v3.1.0 • 478 KB
+                  Native APK • v3.3.1 • 386 KB
                 </span>
               </div>
 
@@ -64,7 +64,7 @@ export const DownloadAndroidSection: React.FC = () => {
                 <div className="flex items-start gap-1.5 bg-white/5 border border-white/10 rounded-xl px-2.5 py-2">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
                   <span>
-                    <strong className="text-white">3. Browse Fast:</strong> Signed native Android 6.0+ app (478 KB), zero WebView overhead.
+                    <strong className="text-white">3. Browse Fast:</strong> Signed native Android 5.0+ app (386 KB), zero WebView overhead.
                   </span>
                 </div>
               </div>
@@ -74,10 +74,10 @@ export const DownloadAndroidSection: React.FC = () => {
           {/* Right: Direct Download APK Button */}
           <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end justify-end gap-2 shrink-0">
             <a
-              href="/KumpiMarketUganda.apk"
+              href="/KumpiMarketUganda.apk?v=3.3.1"
               download="KumpiMarketUganda.apk"
               onClick={handleDownloadClick}
-              className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-black text-xs sm:text-sm text-slate-950 bg-amber-400 hover:bg-amber-300 active:scale-[0.98] shadow-lg transition-all cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-black text-xs sm:text-sm text-slate-950 bg-amber-400 hover:bg-amber-300 shadow-lg cursor-pointer whitespace-nowrap"
               style={{ backgroundColor: '#fbbf24', color: '#020617' }}
             >
               <Download className="w-4 h-4 stroke-[2.5]" />

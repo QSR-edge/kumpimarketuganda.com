@@ -19,47 +19,42 @@ OUT_APK_2="$ROOT_DIR/public/kumpi-market.apk"
 rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR/res_flat" "$BUILD_DIR/gen" "$BUILD_DIR/classes" "$BUILD_DIR/dex"
 
-# 1. Generate circular anti-aliased round launcher icons + adaptive foreground
-python3 - <<PYEOF
-import os
-from PIL import Image, ImageDraw
+# 1. Generate circular anti-aliased round launcher icons + square header logo
+RES_DIR="$APP_DIR/res"
+SRC_LOGO="$ROOT_DIR/public/pwa-512x512.png"
+mkdir -p "$RES_DIR/drawable-nodpi"
+rm -rf "$RES_DIR/mipmap-anydpi-v26"
 
-src = Image.open("$ROOT_DIR/public/pwa-512x512.png").convert("RGBA")
-res_dir = "$APP_DIR/res"
+for spec in "mipmap-mdpi:48" "mipmap-hdpi:72" "mipmap-xhdpi:96" "mipmap-xxhdpi:144" "mipmap-xxxhdpi:192"; do
+  folder="${spec%%:*}"
+  px="${spec##*:}"
+  mkdir -p "$RES_DIR/$folder"
+  HALF=$((px / 2))
+  EDGE=$((px - 2))
+  EDGE_IN=$((px - 4))
+  INNER=$((px * 78 / 100))
+  convert -size "${px}x${px}" xc:white \
+    \( "$SRC_LOGO" -resize "${INNER}x${INNER}" \) -gravity center -composite \
+    \( -size "${px}x${px}" xc:none -fill none -stroke "#059669" -strokewidth $((px >= 144 ? 4 : 2)) -draw "circle ${HALF},${HALF} ${HALF},${EDGE_IN}" \) -composite \
+    \( -size "${px}x${px}" xc:none -fill white -draw "circle ${HALF},${HALF} ${HALF},1" \) \
+    -alpha off -compose CopyOpacity -composite \
+    "PNG32:$RES_DIR/$folder/ic_launcher_round.png"
+  cp "$RES_DIR/$folder/ic_launcher_round.png" "$RES_DIR/$folder/ic_launcher.png"
+done
 
-def make_round(img, size):
-    big = size * 4
-    resized = img.resize((big, big), Image.Resampling.LANCZOS)
-    mask = Image.new("L", (big, big), 0)
-    draw = ImageDraw.Draw(mask)
-    draw.ellipse((0, 0, big - 1, big - 1), fill=255)
-    out = Image.new("RGBA", (big, big), (0, 0, 0, 0))
-    out.paste(resized, (0, 0), mask)
-    return out.resize((size, size), Image.Resampling.LANCZOS)
+convert -size 256x256 xc:white \
+  \( "$SRC_LOGO" -resize 200x200 \) -gravity center -composite \
+  \( -size 256x256 xc:none -fill none -stroke "#059669" -strokewidth 5 -draw "circle 128,128 128,4" \) -composite \
+  \( -size 256x256 xc:none -fill white -draw "circle 128,128 128,1" \) \
+  -alpha off -compose CopyOpacity -composite \
+  "PNG32:$RES_DIR/drawable-nodpi/app_logo.png"
 
-densities = {
-    "mipmap-mdpi": 48,
-    "mipmap-hdpi": 72,
-    "mipmap-xhdpi": 96,
-    "mipmap-xxhdpi": 144,
-    "mipmap-xxxhdpi": 192,
-}
+rm -f "$RES_DIR/drawable-nodpi/ic_launcher_foreground.png"
 
-for folder, px in densities.items():
-    d = os.path.join(res_dir, folder)
-    os.makedirs(d, exist_ok=True)
-    round_icon = make_round(src, px)
-    round_icon.save(os.path.join(d, "ic_launcher.png"), "PNG")
-    round_icon.save(os.path.join(d, "ic_launcher_round.png"), "PNG")
-
-os.makedirs(os.path.join(res_dir, "drawable-nodpi"), exist_ok=True)
-fg = Image.new("RGBA", (432, 432), (0, 0, 0, 0))
-logo_inner = make_round(src, 300)
-fg.paste(logo_inner, ((432 - 300) // 2, (432 - 300) // 2), logo_inner)
-fg.save(os.path.join(res_dir, "drawable-nodpi", "ic_launcher_foreground.png"), "PNG")
-make_round(src, 256).save(os.path.join(res_dir, "drawable-nodpi", "app_logo.png"), "PNG")
-print("Generated round icons OK")
-PYEOF
+# Square white-backed logo for top orange header bar & hero badge
+convert "$SRC_LOGO" -resize 224x224 -gravity center -background white -extent 256x256 \
+  "$RES_DIR/drawable-nodpi/app_logo_square.png"
+echo "Generated round circular icons & header square logo OK"
 
 # 2. Compile & link Android resources with aapt2
 "$BUILD_TOOLS/aapt2" compile --dir "$APP_DIR/res" -o "$BUILD_DIR/res_compiled.zip"
@@ -68,10 +63,10 @@ PYEOF
   -I "$ANDROID_JAR" \
   --manifest "$APP_DIR/AndroidManifest.xml" \
   --java "$BUILD_DIR/gen" \
-  --min-sdk-version 23 \
+  --min-sdk-version 21 \
   --target-sdk-version 34 \
-  --version-code 4 \
-  --version-name "3.1.0" \
+  --version-code 7 \
+  --version-name "3.3.1" \
   "$BUILD_DIR/res_compiled.zip"
 
 # 3. Compile native Java sources -> JVM bytecode -> Dalvik classes.dex
@@ -81,7 +76,7 @@ javac --release 8 -encoding UTF-8 \
   -d "$BUILD_DIR/classes" \
   @"$BUILD_DIR/sources.txt"
 
-"$BUILD_TOOLS/d8" --release --min-api 23 --lib "$ANDROID_JAR" \
+"$BUILD_TOOLS/d8" --release --min-api 21 --lib "$ANDROID_JAR" \
   --output "$BUILD_DIR/dex" \
   $(find "$BUILD_DIR/classes" -name "*.class")
 

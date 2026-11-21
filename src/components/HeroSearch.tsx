@@ -47,52 +47,72 @@ export const HeroSearch: React.FC = () => {
         }}
       />
       {/* Dark vignette gradient overlay for guaranteed text legibility */}
-      <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-transparent to-black/60 pointer-events-none" />
+      <div
+        className="absolute inset-0 pointer-events-none"
+        style={{ background: 'linear-gradient(180deg, rgba(0, 0, 0, 0.35) 0%, rgba(0, 0, 0, 0) 50%, rgba(0, 0, 0, 0.55) 100%)' }}
+      />
 
-      <div className="relative max-w-5xl mx-auto px-2.5 sm:px-6 lg:px-8 text-center z-10 w-full min-w-0">
+      <div className="relative max-w-5xl mx-auto px-3 sm:px-6 lg:px-8 text-center z-10 w-full min-w-0">
         {/* Official Brand Badge */}
-        <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-950/90 border border-emerald-400/50 text-emerald-200 text-[10px] font-bold mb-2 shadow-sm max-w-full min-w-0 overflow-hidden">
+        <div
+          className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold mb-2.5 shadow-sm max-w-full min-w-0 overflow-hidden"
+          style={{
+            backgroundColor: 'rgba(2, 44, 34, 0.92)',
+            border: '1px solid rgba(52, 211, 153, 0.55)',
+            color: '#d1fae5'
+          }}
+        >
           <img
             src="/assets/aistudio/Kumpi_Market_Uganda_Classifieds_Poster_d5f297fe.png"
             alt="Kumpi Market Uganda Logo"
-            className="w-3.5 h-3.5 object-contain rounded shrink-0"
+            className="w-4 h-4 object-contain rounded shrink-0 bg-white p-0.5"
+            style={{ backgroundColor: '#ffffff', borderRadius: '4px' }}
           />
           <span className="truncate min-w-0">Kumpi Market Uganda • Buy &amp; Sell</span>
         </div>
 
         {/* Headline */}
-        <h1 className="text-lg xs:text-xl sm:text-2xl md:text-3xl font-extrabold tracking-tight text-white max-w-3xl mx-auto text-balance leading-tight drop-shadow-sm">
+        <h1 className="text-xl sm:text-2xl md:text-3xl font-extrabold tracking-tight text-white max-w-3xl mx-auto leading-tight drop-shadow-sm" style={{ color: '#ffffff' }}>
           Buy &amp; Sell. Connect. Grow.
         </h1>
-        <p className="mt-1 text-[10px] sm:text-xs text-emerald-100 max-w-xl mx-auto font-medium leading-normal drop-shadow-xs">
+        <p className="mt-1.5 text-xs sm:text-sm max-w-xl mx-auto font-medium leading-snug" style={{ color: '#d1fae5' }}>
           Anyone can post • Connect directly with buyers &amp; sellers across Uganda with zero commission.
         </p>
 
         {/* Search Bar Form */}
         <form
           onSubmit={handleSearchSubmit}
-          className="mt-3 sm:mt-4 bg-white p-1.5 sm:p-2.5 rounded-xl sm:rounded-2xl shadow-xl max-w-4xl mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-1.5 text-slate-800 border border-emerald-500/20"
+          className="mt-4 bg-white p-2.5 sm:p-3 rounded-2xl shadow-xl max-w-4xl mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 text-slate-800"
+          style={{ backgroundColor: '#ffffff', border: '1px solid rgba(16, 185, 129, 0.2)', borderRadius: '16px' }}
         >
           {/* Keyword Input */}
-          <div className="col-span-1 sm:col-span-2 lg:col-span-5 flex items-center px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-300 focus-within:border-emerald-600 focus-within:bg-white focus-within:ring-1 focus-within:ring-emerald-500/20 transition-all min-w-0">
-            <Search className="w-3.5 h-3.5 text-emerald-700 shrink-0 mr-1.5" />
+          <div
+            className="col-span-1 sm:col-span-2 lg:col-span-5 flex items-center px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-300 focus-within:border-emerald-600 focus-within:bg-white transition-all min-w-0"
+            style={{ backgroundColor: '#f8fafc', borderColor: '#cbd5e1' }}
+          >
+            <Search className="w-4 h-4 text-emerald-700 shrink-0 mr-2" />
             <input
               type="text"
               value={searchState.query}
               onChange={(e) => setSearchState(prev => ({ ...prev, query: e.target.value }))}
               placeholder="Search items (e.g. Laptop, Cow, Plot)..."
-              className="w-full min-w-0 bg-transparent text-xs font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none"
+              className="w-full min-w-0 bg-transparent text-xs sm:text-sm font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none"
+              style={{ color: '#0f172a' }}
             />
           </div>
 
           {/* Category Dropdown */}
-          <div className="col-span-1 sm:col-span-1 lg:col-span-3 flex items-center px-2 py-1.5 rounded-lg bg-slate-50 border border-slate-300 focus-within:border-emerald-600 focus-within:bg-white focus-within:ring-1 focus-within:ring-emerald-500/20 transition-all min-w-0">
-            <Tag className="w-3 h-3 text-emerald-700 shrink-0 mr-1" />
+          <div
+            className="col-span-1 sm:col-span-1 lg:col-span-3 flex items-center px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-300 focus-within:border-emerald-600 focus-within:bg-white transition-all min-w-0"
+            style={{ backgroundColor: '#f8fafc', borderColor: '#cbd5e1' }}
+          >
+            <Tag className="w-4 h-4 text-emerald-700 shrink-0 mr-2" />
             <select
               value={searchState.category}
               onChange={(e) => setSearchState(prev => ({ ...prev, category: e.target.value }))}
               aria-label="Filter by category"
-              className="w-full min-w-0 bg-transparent text-xs font-semibold text-slate-900 focus:outline-none truncate cursor-pointer"
+              className="w-full min-w-0 bg-transparent text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none truncate cursor-pointer"
+              style={{ color: '#0f172a' }}
             >
               <option value="">All Categories</option>
               {categories
@@ -106,13 +126,17 @@ export const HeroSearch: React.FC = () => {
           </div>
 
           {/* District Dropdown */}
-          <div className="col-span-1 sm:col-span-1 lg:col-span-2 flex items-center px-2 py-1.5 rounded-lg bg-slate-50 border border-slate-300 focus-within:border-emerald-600 focus-within:bg-white focus-within:ring-1 focus-within:ring-emerald-500/20 transition-all min-w-0">
-            <MapPin className="w-3 h-3 text-emerald-700 shrink-0 mr-1" />
+          <div
+            className="col-span-1 sm:col-span-1 lg:col-span-2 flex items-center px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-300 focus-within:border-emerald-600 focus-within:bg-white transition-all min-w-0"
+            style={{ backgroundColor: '#f8fafc', borderColor: '#cbd5e1' }}
+          >
+            <MapPin className="w-4 h-4 text-emerald-700 shrink-0 mr-2" />
             <select
               value={searchState.district}
               onChange={(e) => setSearchState(prev => ({ ...prev, district: e.target.value }))}
               aria-label="Filter by district"
-              className="w-full min-w-0 bg-transparent text-xs font-semibold text-slate-900 focus:outline-none truncate cursor-pointer"
+              className="w-full min-w-0 bg-transparent text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none truncate cursor-pointer"
+              style={{ color: '#0f172a' }}
             >
               <option value="all">All Uganda</option>
               {UGANDA_REGIONS.map((group) => (
@@ -131,45 +155,55 @@ export const HeroSearch: React.FC = () => {
           <div className="col-span-1 sm:col-span-2 lg:col-span-2 min-w-0">
             <button
               type="submit"
-              className="w-full h-full min-h-[36px] flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg font-bold text-xs text-white bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 shadow-sm transition-all cursor-pointer whitespace-nowrap active:scale-[0.98]"
+              className="w-full min-h-[42px] flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl font-bold text-sm text-white bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 shadow-sm transition-all cursor-pointer whitespace-nowrap active:scale-[0.98]"
               style={{ backgroundColor: '#059669', color: '#ffffff' }}
             >
               <span>Search</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <ArrowRight className="w-4 h-4" />
             </button>
           </div>
         </form>
 
         {/* Popular Quick Suggestions (Functional button tabs) */}
-        <div className="mt-2.5 sm:mt-3 flex flex-wrap items-center justify-center gap-1 text-[9.5px] text-emerald-100">
-          <span className="text-emerald-200 font-semibold text-[9.5px] drop-shadow-xs">Quick:</span>
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-emerald-100">
+          <span className="font-semibold" style={{ color: '#a7f3d0' }}>Quick:</span>
           <button
+            type="button"
             onClick={() => handleQuickSuggestion('MacBook', 'cat_electronics', 'Kampala')}
-            className="px-2 py-0.5 rounded text-[9.5px] bg-white/20 hover:bg-white/30 text-white font-medium border border-white/25 transition-colors cursor-pointer drop-shadow-xs"
+            className="px-2.5 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer"
+            style={{ backgroundColor: 'rgba(255, 255, 255, 0.16)', border: '1px solid rgba(255, 255, 255, 0.28)', color: '#ffffff' }}
           >
             📍 Kampala: MacBook
           </button>
           <button
+            type="button"
             onClick={() => handleQuickSuggestion('Tractor', 'cat_vehicles', 'Lira')}
-            className="px-2 py-0.5 rounded text-[9.5px] bg-emerald-500/30 hover:bg-emerald-500/40 text-emerald-200 border border-emerald-400/50 transition-colors cursor-pointer font-bold drop-shadow-xs"
+            className="px-2.5 py-1 rounded text-[11px] font-bold transition-colors cursor-pointer"
+            style={{ backgroundColor: 'rgba(16, 185, 129, 0.28)', border: '1px solid rgba(52, 211, 153, 0.58)', color: '#a7f3d0' }}
           >
             📍 Lira: Tractor
           </button>
           <button
+            type="button"
             onClick={() => handleQuickSuggestion('Sunflower', 'cat_agriculture', 'Lira')}
-            className="px-2 py-0.5 rounded text-[9.5px] bg-white/20 hover:bg-white/30 text-white font-medium border border-white/25 transition-colors cursor-pointer drop-shadow-xs"
+            className="px-2.5 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer"
+            style={{ backgroundColor: 'rgba(255, 255, 255, 0.16)', border: '1px solid rgba(255, 255, 255, 0.28)', color: '#ffffff' }}
           >
             📍 Lira: Sunflower
           </button>
           <button
+            type="button"
             onClick={() => handleQuickSuggestion('Toyota RAV4', 'cat_vehicles', 'Kampala')}
-            className="px-2 py-0.5 rounded text-[9.5px] bg-white/20 hover:bg-white/30 text-white font-medium border border-white/25 transition-colors cursor-pointer drop-shadow-xs"
+            className="px-2.5 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer"
+            style={{ backgroundColor: 'rgba(255, 255, 255, 0.16)', border: '1px solid rgba(255, 255, 255, 0.28)', color: '#ffffff' }}
           >
             📍 Kampala: RAV4
           </button>
           <button
+            type="button"
             onClick={() => handleQuickSuggestion('Coffee Beans', 'cat_agriculture', 'Mbarara')}
-            className="px-2 py-0.5 rounded text-[9.5px] bg-white/20 hover:bg-white/30 text-white font-medium border border-white/25 transition-colors cursor-pointer drop-shadow-xs"
+            className="px-2.5 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer"
+            style={{ backgroundColor: 'rgba(255, 255, 255, 0.16)', border: '1px solid rgba(255, 255, 255, 0.28)', color: '#ffffff' }}
           >
             Coffee
           </button>

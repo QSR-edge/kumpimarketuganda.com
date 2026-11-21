@@ -390,9 +390,11 @@ public class FirebaseRestClient {
 
     // ==================== LISTINGS CRUD ====================
 
-    public static List<Models.Advertisement> fetchListings() throws Exception {
+    private static final String CACHE_PREFS = "kumpi_listings_cache";
+
+    private static List<Models.Advertisement> parseAndSortListings(List<JSONObject> docs) {
         List<Models.Advertisement> valid = new ArrayList<>();
-        List<JSONObject> docs = runCollectionQuery("listings", 250);
+        long now = System.currentTimeMillis();
         for (JSONObject doc : docs) {
             Models.Advertisement ad = parseListingDoc(doc);
             if (ad == null) continue;
@@ -413,8 +415,48 @@ public class FirebaseRestClient {
                 return Long.compare(tb, ta);
             }
         });
-
         return valid;
+    }
+
+    public static List<Models.Advertisement> loadCachedListings(Context ctx) {
+        try {
+            String raw = ctx.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE).getString("docs_json", null);
+            if (raw == null || raw.isEmpty()) return new ArrayList<>();
+            JSONArray arr = new JSONArray(raw);
+            List<JSONObject> docs = new ArrayList<>();
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o != null) docs.add(o);
+            }
+            return parseAndSortListings(docs);
+        } catch (Exception ignored) {
+            return new ArrayList<>();
+        }
+    }
+
+    public static List<Models.Advertisement> fetchListingsAndCache(Context ctx) throws Exception {
+        List<JSONObject> docs = runCollectionQuery("listings", 250);
+        try {
+            JSONArray arr = new JSONArray();
+            int approxLen = 2;
+            for (JSONObject d : docs) {
+                String s = d.toString();
+                if (approxLen + s.length() > 1400000) break;
+                arr.put(d);
+                approxLen += s.length() + 1;
+            }
+            ctx.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString("docs_json", arr.toString())
+                    .apply();
+        } catch (Throwable ignored) {
+        }
+        return parseAndSortListings(docs);
+    }
+
+    public static List<Models.Advertisement> fetchListings() throws Exception {
+        List<JSONObject> docs = runCollectionQuery("listings", 250);
+        return parseAndSortListings(docs);
     }
 
     public static Models.Advertisement publishVerifiedListing(

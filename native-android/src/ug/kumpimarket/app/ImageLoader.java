@@ -22,8 +22,11 @@ public class ImageLoader {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
     public static void load(final String rawUrl, final ImageView target) {
-        target.setImageResource(R.drawable.app_logo);
-        if (rawUrl == null || rawUrl.trim().isEmpty()) return;
+        if (rawUrl == null || rawUrl.trim().isEmpty()) {
+            target.setTag(null);
+            target.setImageResource(R.drawable.app_logo);
+            return;
+        }
 
         final String url = rawUrl.startsWith("/") ? ("https://www.kumpimarketuganda.com" + rawUrl) : rawUrl;
         target.setTag(url);
@@ -33,6 +36,8 @@ public class ImageLoader {
             target.setImageBitmap(cached);
             return;
         }
+
+        target.setImageResource(R.drawable.app_logo);
 
         POOL.execute(() -> {
             Bitmap bmp = null;

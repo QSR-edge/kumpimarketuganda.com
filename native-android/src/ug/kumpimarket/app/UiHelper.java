@@ -1,7 +1,12 @@
 package ug.kumpimarket.app;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
@@ -14,15 +19,19 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 public class UiHelper {
+    public static final int ORANGE = Color.parseColor("#EA580C");
+    public static final int ORANGE_DARK = Color.parseColor("#C2410C");
     public static final int EMERALD = Color.parseColor("#059669");
     public static final int EMERALD_DARK = Color.parseColor("#065F46");
+    public static final int EMERALD_DEEP = Color.parseColor("#022C22");
+    public static final int EMERALD_HERO = Color.parseColor("#064E3B");
     public static final int EMERALD_LIGHT = Color.parseColor("#ECFDF5");
     public static final int SLATE_900 = Color.parseColor("#0F172A");
     public static final int SLATE_600 = Color.parseColor("#475569");
     public static final int SLATE_300 = Color.parseColor("#CBD5E1");
     public static final int SLATE_200 = Color.parseColor("#E2E8F0");
     public static final int SLATE_100 = Color.parseColor("#F1F5F9");
-    public static final int BG_PAGE = Color.parseColor("#F8FAFC");
+    public static final int BG_PAGE = Color.parseColor("#E9EEF4");
     public static final int AMBER = Color.parseColor("#D97706");
     public static final int AMBER_BG = Color.parseColor("#FEF3C7");
     public static final int RED = Color.parseColor("#DC2626");
@@ -49,6 +58,24 @@ public class UiHelper {
         return gd;
     }
 
+    public static GradientDrawable circleBg(Context ctx, int fillColor, int strokeColor, int strokeDp) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setShape(GradientDrawable.OVAL);
+        gd.setColor(fillColor);
+        if (strokeDp > 0) {
+            gd.setStroke(dp(ctx, strokeDp), strokeColor);
+        }
+        return gd;
+    }
+
+    public static GradientDrawable heroGradientBg() {
+        GradientDrawable gd = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{EMERALD_DEEP, EMERALD_HERO, SLATE_900}
+        );
+        return gd;
+    }
+
     public static LinearLayout.LayoutParams marginBottom(Context ctx, int bottomDp) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -56,11 +83,109 @@ public class UiHelper {
         return lp;
     }
 
+    /**
+     * Crisp Canvas-drawn vector icons matching Lucide stroke weight so icons look
+     * identical across all Android 6-15 OEM skins without emoji font differences.
+     */
+    public static Bitmap drawVectorIcon(Context ctx, String kind, int color, int sizeDp) {
+        int px = Math.max(24, dp(ctx, sizeDp));
+        Bitmap bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setColor(color);
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(Math.max(2f, px * 0.088f));
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeJoin(Paint.Join.ROUND);
+
+        float u = px / 24f;
+        if ("home".equals(kind)) {
+            Path path = new Path();
+            path.moveTo(3 * u, 10 * u);
+            path.lineTo(12 * u, 3 * u);
+            path.lineTo(21 * u, 10 * u);
+            path.lineTo(21 * u, 20 * u);
+            path.lineTo(15 * u, 20 * u);
+            path.lineTo(15 * u, 14 * u);
+            path.lineTo(9 * u, 14 * u);
+            path.lineTo(9 * u, 20 * u);
+            path.lineTo(3 * u, 20 * u);
+            path.close();
+            c.drawPath(path, p);
+        } else if ("browse".equals(kind)) {
+            c.drawCircle(12 * u, 12 * u, 9 * u, p);
+            Path needle = new Path();
+            needle.moveTo(15.5f * u, 8.5f * u);
+            needle.lineTo(13.5f * u, 13.5f * u);
+            needle.lineTo(8.5f * u, 15.5f * u);
+            needle.lineTo(10.5f * u, 10.5f * u);
+            needle.close();
+            c.drawPath(needle, p);
+        } else if ("plus".equals(kind)) {
+            c.drawCircle(12 * u, 12 * u, 9 * u, p);
+            c.drawLine(12 * u, 8 * u, 12 * u, 16 * u, p);
+            c.drawLine(8 * u, 12 * u, 16 * u, 12 * u, p);
+        } else if ("wanted".equals(kind)) {
+            Path bell = new Path();
+            bell.moveTo(6 * u, 15 * u);
+            bell.lineTo(6 * u, 10 * u);
+            bell.arcTo(new RectF(6 * u, 4 * u, 18 * u, 16 * u), 180, 180, false);
+            bell.lineTo(18 * u, 15 * u);
+            bell.lineTo(20 * u, 17 * u);
+            bell.lineTo(4 * u, 17 * u);
+            bell.close();
+            c.drawPath(bell, p);
+            c.drawArc(new RectF(10 * u, 18 * u, 14 * u, 21 * u), 0, 180, false, p);
+        } else if ("dashboard".equals(kind)) {
+            float r = 2f * u;
+            c.drawRoundRect(new RectF(3.5f * u, 3.5f * u, 10.5f * u, 10.5f * u), r, r, p);
+            c.drawRoundRect(new RectF(13.5f * u, 3.5f * u, 20.5f * u, 10.5f * u), r, r, p);
+            c.drawRoundRect(new RectF(3.5f * u, 13.5f * u, 10.5f * u, 20.5f * u), r, r, p);
+            c.drawRoundRect(new RectF(13.5f * u, 13.5f * u, 20.5f * u, 20.5f * u), r, r, p);
+        } else if ("search".equals(kind)) {
+            c.drawCircle(10.5f * u, 10.5f * u, 6.5f * u, p);
+            c.drawLine(15.5f * u, 15.5f * u, 20 * u, 20 * u, p);
+        } else if ("tag".equals(kind)) {
+            Path tag = new Path();
+            tag.moveTo(12 * u, 3 * u);
+            tag.lineTo(4 * u, 3 * u);
+            tag.lineTo(4 * u, 11 * u);
+            tag.lineTo(13 * u, 20 * u);
+            tag.lineTo(21 * u, 12 * u);
+            tag.close();
+            c.drawPath(tag, p);
+            c.drawCircle(8 * u, 7 * u, 1.2f * u, p);
+        } else if ("pin".equals(kind)) {
+            Path pin = new Path();
+            pin.moveTo(12 * u, 21 * u);
+            pin.quadTo(5 * u, 14 * u, 5 * u, 9.5f * u);
+            pin.arcTo(new RectF(5 * u, 3 * u, 19 * u, 16 * u), 180, 180, false);
+            pin.quadTo(19 * u, 14 * u, 12 * u, 21 * u);
+            c.drawPath(pin, p);
+            c.drawCircle(12 * u, 9.5f * u, 2.3f * u, p);
+        } else if ("menu".equals(kind)) {
+            c.drawLine(4 * u, 6.5f * u, 20 * u, 6.5f * u, p);
+            c.drawLine(4 * u, 12 * u, 20 * u, 12 * u, p);
+            c.drawLine(4 * u, 17.5f * u, 20 * u, 17.5f * u, p);
+        } else if ("login".equals(kind)) {
+            Path door = new Path();
+            door.moveTo(15 * u, 4 * u);
+            door.lineTo(19 * u, 4 * u);
+            door.lineTo(19 * u, 20 * u);
+            door.lineTo(15 * u, 20 * u);
+            c.drawPath(door, p);
+            c.drawLine(4 * u, 12 * u, 14 * u, 12 * u, p);
+            c.drawLine(10.5f * u, 8.5f * u, 14 * u, 12 * u, p);
+            c.drawLine(10.5f * u, 15.5f * u, 14 * u, 12 * u, p);
+        }
+        return bmp;
+    }
+
     public static TextView sectionHeader(Context ctx, String text) {
         TextView tv = new TextView(ctx);
         tv.setText(text);
         tv.setTextColor(SLATE_900);
-        tv.setTextSize(16);
+        tv.setTextSize(15);
         tv.setTypeface(null, Typeface.BOLD);
         return tv;
     }
@@ -77,7 +202,7 @@ public class UiHelper {
     public static EditText makeInput(Context ctx, String hint) {
         EditText et = new EditText(ctx);
         et.setHint(hint);
-        et.setHintTextColor(Color.parseColor("#94A3B8"));
+        et.setHintTextColor(Color.parseColor("#64748B"));
         et.setTextColor(SLATE_900);
         et.setTextSize(14);
         et.setBackground(outlinedBg(ctx, Color.WHITE, SLATE_300, 10));

@@ -18,7 +18,8 @@ import {
   UserPlus,
   LayoutDashboard,
   Smartphone,
-  Download
+  Download,
+  Clock
 } from 'lucide-react';
 
 export const Header: React.FC = () => {
@@ -64,17 +65,22 @@ export const Header: React.FC = () => {
 
   return (
     <header
-      className={`sticky top-0 z-50 transition-colors duration-200 shadow-md ${
+      className={`kmu-sticky-header transition-colors duration-200 shadow-md ${
         isProductsPage
           ? 'bg-[#f97316] border-b border-[#ea580c] text-white'
           : 'bg-[#ea580c] border-b border-[#c2410c] text-white'
       }`}
-      style={{ backgroundColor: isProductsPage ? '#f97316' : '#ea580c', color: '#ffffff' }}
+      style={{
+        backgroundColor: isProductsPage ? '#f97316' : '#ea580c',
+        color: '#ffffff',
+        borderBottom: `1px solid ${isProductsPage ? '#ea580c' : '#c2410c'}`
+      }}
     >
       <div
-        className={`max-w-7xl mx-auto px-2.5 sm:px-4 lg:px-8 transition-colors ${
+        className={`max-w-7xl mx-auto px-3 sm:px-4 lg:px-8 transition-colors ${
           isProductsPage ? 'bg-[#f97316] text-white' : 'bg-[#ea580c] text-white'
         }`}
+        style={{ backgroundColor: isProductsPage ? '#f97316' : '#ea580c', color: '#ffffff' }}
       >
         <div className="h-14 sm:h-16 flex items-center justify-between gap-x-2 sm:gap-x-4">
           {/* Zone 1: Brand Wordmark & Official Logo */}
@@ -86,12 +92,19 @@ export const Header: React.FC = () => {
               <img
                 src="/assets/aistudio/Kumpi_Market_Uganda_Classifieds_Poster_d5f297fe.png"
                 alt="Kumpi Market Uganda"
-                className="w-8 h-8 sm:w-10 sm:h-10 object-contain shrink-0 rounded-lg drop-shadow-xs bg-white/20 p-0.5"
-                style={{ imageRendering: '-webkit-optimize-contrast' }}
+                className="w-8 h-8 sm:w-10 sm:h-10 object-contain shrink-0 rounded-lg bg-white p-0.5 shadow-sm"
+                style={{
+                  backgroundColor: '#ffffff',
+                  borderRadius: '8px',
+                  imageRendering: '-webkit-optimize-contrast'
+                }}
               />
               <div className="flex flex-col min-w-0 justify-center">
-                <span className="text-xs xs:text-sm sm:text-base font-black tracking-tight text-white group-hover:text-orange-100 transition-colors truncate drop-shadow-2xs">
-                  Kumpi Market<span className="hidden xs:inline text-orange-200"> Uganda</span>
+                <span
+                  className="text-sm sm:text-base font-black tracking-tight text-white group-hover:text-orange-100 transition-colors truncate"
+                  style={{ color: '#ffffff' }}
+                >
+                  Kumpi Market<span className="hidden sm:inline text-orange-100"> Uganda</span>
                 </span>
                 <span className="text-[9px] sm:text-[10px] text-orange-100 font-semibold tracking-normal -mt-0.5 truncate hidden sm:inline">
                   Buy &amp; Sell. Connect. Grow.
@@ -112,6 +125,18 @@ export const Header: React.FC = () => {
             >
               <Compass className="w-3 h-3 shrink-0 text-orange-200" />
               <span>Browse<span className="hidden xl:inline"> Listings</span></span>
+            </button>
+
+            <button
+              onClick={() => handleNav('recent_ads')}
+              className={`px-2 py-1 rounded-md transition-colors whitespace-nowrap flex items-center gap-1 shrink-0 text-[11px] font-bold cursor-pointer ${
+                currentView === 'recent_ads'
+                  ? 'bg-orange-950/80 text-white font-bold border border-orange-400/50 shadow-xs'
+                  : 'hover:bg-white/15 text-white/95 hover:text-white'
+              }`}
+            >
+              <Clock className="w-3 h-3 shrink-0 text-orange-200" />
+              <span>Recent Ads</span>
             </button>
 
             <button
@@ -295,18 +320,20 @@ export const Header: React.FC = () => {
               </div>
             ) : (
               /* Unauthenticated Guest Actions */
-              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 <button
                   onClick={openLoginModal}
-                  className="h-9 flex items-center gap-1 px-2 xs:px-2.5 sm:px-3 text-xs font-bold text-white hover:bg-white/15 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="h-9 flex items-center gap-1 px-2.5 sm:px-3 text-xs font-bold text-white hover:bg-white/15 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  style={{ color: '#ffffff' }}
                 >
-                  <LogIn className="w-3.5 h-3.5 shrink-0 text-orange-100" />
+                  <LogIn className="w-4 h-4 shrink-0 text-orange-100" style={{ color: '#ffedd5' }} />
                   <span>Log In</span>
                 </button>
 
                 <button
                   onClick={openRegisterModal}
                   className="hidden sm:flex h-9 items-center gap-1 px-2.5 sm:px-3 text-xs font-bold text-orange-950 bg-white hover:bg-orange-50 border border-white/90 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
+                  style={{ backgroundColor: '#ffffff', color: '#431407' }}
                 >
                   <UserPlus className="w-3.5 h-3.5 text-orange-700 shrink-0" />
                   <span>Register</span>
@@ -319,6 +346,7 @@ export const Header: React.FC = () => {
               <button
                 onClick={handleInstallApp}
                 className="hidden md:flex h-9 items-center gap-1 px-2.5 text-xs font-bold text-orange-950 bg-white hover:bg-orange-50 border border-white/80 rounded-lg shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                style={{ backgroundColor: '#ffffff', color: '#431407' }}
                 title="Install Kumpi Market App to your device"
               >
                 <Download className="w-3.5 h-3.5 text-orange-700 shrink-0" />
@@ -330,6 +358,7 @@ export const Header: React.FC = () => {
             <button
               onClick={() => setIsPostingAd(true)}
               className="hidden sm:flex h-9 items-center gap-1.5 px-3 text-xs font-bold text-white bg-slate-950 hover:bg-black active:scale-[0.98] rounded-lg shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer border border-white/20"
+              style={{ backgroundColor: '#020617', color: '#ffffff' }}
             >
               <PlusCircle className="w-3.5 h-3.5 shrink-0 stroke-[2.5] text-amber-400" />
               <span>Post an Ad</span>
@@ -338,7 +367,12 @@ export const Header: React.FC = () => {
             {/* Responsive Menu Toggle for Phone Screen */}
             <button
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              className="lg:hidden h-9 w-9 flex items-center justify-center text-white hover:bg-white/15 active:bg-white/25 focus:outline-none rounded-lg shrink-0 cursor-pointer border border-white/20 shadow-xs"
+              className="lg:hidden h-9 w-9 flex items-center justify-center text-white focus:outline-none rounded-lg shrink-0 cursor-pointer shadow-xs"
+              style={{
+                color: '#ffffff',
+                backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                border: '1px solid rgba(255, 255, 255, 0.38)'
+              }}
               aria-label="Toggle menu"
             >
               {isMobileMenuOpen ? <X className="w-5 h-5 text-white" /> : <Menu className="w-5 h-5 text-white stroke-[2.5]" />}
@@ -417,6 +451,15 @@ export const Header: React.FC = () => {
             className="w-full text-left py-2 text-sm font-medium text-slate-700 hover:text-emerald-700"
           >
             Home
+          </button>
+          <button
+            onClick={() => handleNav('recent_ads')}
+            className={`w-full text-left py-2 text-sm font-semibold flex items-center gap-2 ${
+              currentView === 'recent_ads' ? 'text-orange-600' : 'text-slate-700 hover:text-emerald-700'
+            }`}
+          >
+            <Clock className="w-4 h-4 text-orange-500 shrink-0" />
+            <span>Recent Ads</span>
           </button>
           <button
             onClick={() => handleNav('search')}

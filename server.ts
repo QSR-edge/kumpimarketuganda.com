@@ -2309,6 +2309,7 @@ async function startServer() {
     res.setHeader('Content-Disposition', 'attachment; filename="KumpiMarketUganda.apk"');
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
     res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     res.sendFile(apkPath);
   });
 
@@ -2326,7 +2327,14 @@ async function startServer() {
       immutable: true,
       etag: true,
       setHeaders: (res, filePath) => {
-        if (filePath.endsWith('.html') || filePath.endsWith('sw.js') || filePath.endsWith('.webmanifest') || filePath.endsWith('manifest.json')) {
+        if (
+          filePath.endsWith('.html') ||
+          filePath.endsWith('sw.js') ||
+          filePath.endsWith('.webmanifest') ||
+          filePath.endsWith('manifest.json') ||
+          filePath.endsWith('version.json') ||
+          filePath.endsWith('.apk')
+        ) {
           res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
           res.setHeader('Pragma', 'no-cache');
           res.setHeader('Expires', '0');
