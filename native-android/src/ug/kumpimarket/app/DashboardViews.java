@@ -198,12 +198,10 @@ public class DashboardViews {
         col.addView(UiHelper.sectionHeader(act, "Saved Favorites (" + favAds.size() + ")"), UiHelper.marginBottom(act, 8));
         if (favAds.isEmpty()) {
             col.addView(UiHelper.emptyCard(act, "No saved ads",
-                    "Tap Save on any product to bookmark it here.",
+                    "Tap the heart icon on any product to bookmark it here.",
                     "Browse Listings", () -> act.switchTab(1)), UiHelper.marginBottom(act, 14));
         } else {
-            for (Models.Advertisement ad : favAds) {
-                col.addView(act.buildListingCard(ad, false), UiHelper.marginBottom(act, 8));
-            }
+            act.addTwoColumnGrid(col, favAds, favAds.size());
         }
 
         // 3. Saved Searches

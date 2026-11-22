@@ -1,6 +1,7 @@
 package ug.kumpimarket.app;
 
 import android.content.Context;
+import com.kumpimarketuganda.app.R;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
@@ -45,21 +46,20 @@ public class ImageLoader {
                 if (url.startsWith("data:image") && url.contains("base64,")) {
                     bmp = decodeDataUriBitmap(url);
                 } else if (url.startsWith("http")) {
-                    HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
-                    conn.setConnectTimeout(10000);
-                    conn.setReadTimeout(12000);
-                    if (conn.getResponseCode() >= 200 && conn.getResponseCode() < 300) {
-                        try (InputStream is = conn.getInputStream();
-                             ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
-                            byte[] buf = new byte[8192];
-                            int n;
-                            while ((n = is.read(buf)) != -1) {
-                                bos.write(buf, 0, n);
-                            }
-                            bmp = decodeSampled(bos.toByteArray(), 600, 600);
+                    bmp = fetchBitmapUrl(url);
+                    if (bmp == null && url.contains("/api/uploads")) {
+                        String altUrl = null;
+                        if (url.startsWith("https://www.kumpimarketuganda.com")) {
+                            altUrl = "https://ais-pre-5i77vcbtru72el2cnrmkn5-388305781853.europe-west1.run.app"
+                                    + url.substring("https://www.kumpimarketuganda.com".length());
+                        } else if (url.startsWith("https://ais-pre-5i77vcbtru72el2cnrmkn5-388305781853.europe-west1.run.app")) {
+                            altUrl = "https://www.kumpimarketuganda.com"
+                                    + url.substring("https://ais-pre-5i77vcbtru72el2cnrmkn5-388305781853.europe-west1.run.app".length());
+                        }
+                        if (altUrl != null) {
+                            bmp = fetchBitmapUrl(altUrl);
                         }
                     }
-                    conn.disconnect();
                 }
             } catch (Exception ignored) {
             }
@@ -74,6 +74,35 @@ public class ImageLoader {
                 });
             }
         });
+    }
+
+    private static Bitmap fetchBitmapUrl(String targetUrl) {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(targetUrl).openConnection();
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(12000);
+            if (conn.getResponseCode() >= 200 && conn.getResponseCode() < 300) {
+                try (InputStream is = conn.getInputStream();
+                     ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+                    byte[] buf = new byte[8192];
+                    int n;
+                    while ((n = is.read(buf)) != -1) {
+                        bos.write(buf, 0, n);
+                    }
+                    return decodeSampled(bos.toByteArray(), 600, 600);
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (conn != null) {
+                try {
+                    conn.disconnect();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        return null;
     }
 
     public static Bitmap decodeDataUriBitmap(String dataUri) {

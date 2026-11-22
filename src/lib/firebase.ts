@@ -4,6 +4,8 @@ import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   GoogleAuthProvider,
   signOut as firebaseSignOut,
   sendPasswordResetEmail,
@@ -46,6 +48,25 @@ function cleanForFirestore<T>(input: T): T {
   return input;
 }
 
+function mirrorDocToD1(
+  type: 'user' | 'listing' | 'settings' | 'category' | 'wanted_request' | 'report',
+  data: unknown
+): void {
+  if (typeof window === 'undefined' || !data) return;
+  try {
+    const proto = window.location.protocol;
+    const apiBase =
+      proto === 'file:' || proto === 'capacitor:' || proto === 'ionic:'
+        ? 'https://kumpimarketuganda.com/api'
+        : '/api';
+    void fetch(`${apiBase}/d1?action=push-item`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ type, data }),
+    }).catch(() => {});
+  } catch {}
+}
+
 // Silence Firebase internal SDK logs completely
 try {
   setAppLogLevel('silent');
@@ -65,13 +86,12 @@ export const auth = getAuth(app);
 export async function ensureAuthPersistence(): Promise<void> {
   if (typeof window === 'undefined') return;
   try {
-    await setPersistence(auth, browserLocalPersistence);
+    await Promise.race([
+      setPersistence(auth, browserLocalPersistence).catch(() => setPersistence(auth, indexedDBLocalPersistence)),
+      new Promise<void>((resolve) => setTimeout(resolve, 1200))
+    ]);
   } catch {
-    try {
-      await setPersistence(auth, indexedDBLocalPersistence);
-    } catch {
-      // Silent failover if browser storage is restricted
-    }
+    // Silent failover if browser storage is restricted
   }
 }
 void ensureAuthPersistence();
@@ -152,7 +172,7 @@ export async function strictGetUserProfile(uid: string): Promise<User | null> {
     const docRef = doc(db, 'users', uid);
     const snap = await Promise.race([
       getDoc(docRef),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('offline-timeout')), 4000))
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('offline-timeout')), 2500))
     ]);
     if (!snap.exists()) {
       return null;
@@ -271,9 +291,13 @@ export async function saveUserProfile(user: User): Promise<void> {
       joinedDate: (user.joinedDate || new Date().toISOString().split('T')[0]).slice(0, 50),
       avatarUrl: (user.avatarUrl || '').slice(0, 2048)
     };
-    await setDoc(docRef, payload);
+    await Promise.race([
+      setDoc(docRef, payload),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('offline-timeout')), 2500))
+    ]);
+    mirrorDocToD1('user', payload);
   } catch (err: any) {
-    if (isOfflineOrTokenError(err)) {
+    if (isOfflineOrTokenError(err) || (err?.message && err.message.includes('timeout'))) {
       try {
         localStorage.setItem('findit_auth_user', JSON.stringify(user));
       } catch {}
@@ -296,9 +320,12 @@ export async function updateUserProfile(uid: string, updates: Partial<User>): Pr
         cleanUpdates[k] = v;
       }
     }
-    await updateDoc(docRef, cleanUpdates);
+    await Promise.race([
+      updateDoc(docRef, cleanUpdates),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('offline-timeout')), 2500))
+    ]);
   } catch (err: any) {
-    if (isOfflineOrTokenError(err)) {
+    if (isOfflineOrTokenError(err) || (err?.message && err.message.includes('timeout'))) {
       try {
         const stored = localStorage.getItem('findit_auth_user');
         if (stored) {
@@ -358,6 +385,7 @@ export async function saveListingToFirestore(listing: Advertisement): Promise<bo
     }
 
     await setDoc(docRef, payload, { merge: true });
+    mirrorDocToD1('listing', payload);
     return true;
   } catch (err: any) {
     console.warn(`[Firestore] Failed to persist listing ${listing.id}:`, err?.message || err);
@@ -463,10 +491,12 @@ export async function deleteListingFromFirestore(listingId: string): Promise<boo
 export async function saveSettingsToFirestore(settings: PlatformSettings): Promise<void> {
   try {
     const docRef = doc(db, 'settings', 'platform');
-    await setDoc(docRef, cleanForFirestore({
+    const settingsPayload = cleanForFirestore({
       ...settings,
       updatedAt: new Date().toISOString()
-    }), { merge: true });
+    });
+    await setDoc(docRef, settingsPayload, { merge: true });
+    mirrorDocToD1('settings', settingsPayload);
   } catch (err: any) {
     // Silent failover
   }
@@ -494,7 +524,9 @@ export async function getSettingsFromFirestore(): Promise<PlatformSettings | nul
 export async function saveCategoryToFirestore(category: Category): Promise<void> {
   try {
     const docRef = doc(db, 'categories', category.id);
-    await setDoc(docRef, cleanForFirestore(category), { merge: true });
+    const catPayload = cleanForFirestore(category);
+    await setDoc(docRef, catPayload, { merge: true });
+    mirrorDocToD1('category', catPayload);
   } catch (err: any) {
     // Silent failover
   }
@@ -534,7 +566,9 @@ export async function deleteCategoryFromFirestore(categoryId: string): Promise<v
 export async function saveWantedRequestToFirestore(request: WantedRequest): Promise<void> {
   try {
     const docRef = doc(db, 'wanted_requests', request.id);
-    await setDoc(docRef, cleanForFirestore(request), { merge: true });
+    const wantedPayload = cleanForFirestore(request);
+    await setDoc(docRef, wantedPayload, { merge: true });
+    mirrorDocToD1('wanted_request', wantedPayload);
   } catch (err: any) {
     // Silent failover
   }
@@ -574,7 +608,9 @@ export async function deleteWantedRequestFromFirestore(requestId: string): Promi
 export async function saveReportToFirestore(report: ListingReport): Promise<void> {
   try {
     const docRef = doc(db, 'reports', report.id);
-    await setDoc(docRef, cleanForFirestore(report), { merge: true });
+    const reportPayload = cleanForFirestore(report);
+    await setDoc(docRef, reportPayload, { merge: true });
+    mirrorDocToD1('report', reportPayload);
   } catch (err: any) {
     // Silent failover
   }
@@ -584,6 +620,8 @@ export {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   firebaseSignOut,
   sendPasswordResetEmail,
   updateProfile,

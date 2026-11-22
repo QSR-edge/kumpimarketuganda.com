@@ -49,7 +49,7 @@ export const AuthModal: React.FC = () => {
   const [googleLoading, setGoogleLoading] = useState(false);
 
   // Auto-detected Device Location state (no manual selection)
-  const [detectedDistrict, setDetectedDistrict] = useState<string>(userLocation || '');
+  const [detectedDistrict, setDetectedDistrict] = useState<string>(userLocation || 'Kampala Capital City');
   const [detectedSource, setDetectedSource] = useState<'gps' | 'network'>('gps');
   const [isDetectingLocation, setIsDetectingLocation] = useState<boolean>(true);
 
@@ -174,10 +174,6 @@ export const AuthModal: React.FC = () => {
     setLoginError(null);
     setRedirectNotice(null);
 
-    if (isDetectingLocation && !detectedDistrict) {
-      setLoginError('Please wait a moment while we detect your device location.');
-      return;
-    }
     if (!loginIdentifier.trim()) {
       setLoginError('Please enter your registered email or phone number.');
       return;
@@ -217,9 +213,6 @@ export const AuthModal: React.FC = () => {
   };
 
   const handleGoogleSignIn = async () => {
-    if (isDetectingLocation && !detectedDistrict) {
-      return;
-    }
     setGoogleLoading(true);
     setLoginError(null);
     setRegError(null);
@@ -275,10 +268,6 @@ export const AuthModal: React.FC = () => {
     setRegError(null);
     setRedirectNotice(null);
 
-    if (isDetectingLocation && !detectedDistrict) {
-      setRegError('Please wait a moment while your device location is detected.');
-      return;
-    }
     if (!regName.trim()) {
       setRegError('Please enter your full name or company representative name.');
       return;
@@ -499,24 +488,14 @@ export const AuthModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setAuthStep('form')}
-                  disabled={isDetectingLocation && !detectedDistrict}
-                  className="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                  className="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  {isDetectingLocation && !detectedDistrict ? (
-                    <>
-                      <RefreshCw className="w-4 h-4 animate-spin" />
-                      <span>Detecting Device Location...</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>
-                        {activeTab === 'login'
-                          ? 'Continue to Sign In'
-                          : 'Continue to Registration'}
-                      </span>
-                      <ArrowRight className="w-4 h-4" />
-                    </>
-                  )}
+                  <span>
+                    {activeTab === 'login'
+                      ? 'Continue to Sign In'
+                      : 'Continue to Registration'}
+                  </span>
+                  <ArrowRight className="w-4 h-4" />
                 </button>
 
                 <p className="text-[11px] text-center text-slate-500">
@@ -614,7 +593,7 @@ export const AuthModal: React.FC = () => {
               <button
                 type="button"
                 onClick={handleGoogleSignIn}
-                disabled={googleLoading || (isDetectingLocation && !detectedDistrict)}
+                disabled={googleLoading}
                 className="w-full py-2.5 px-4 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs rounded-xl border border-slate-300 shadow-xs transition-all flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60"
               >
                 {googleLoading ? (
@@ -680,7 +659,7 @@ export const AuthModal: React.FC = () => {
 
                   <button
                     type="submit"
-                    disabled={checkingAccount || (isDetectingLocation && !detectedDistrict)}
+                    disabled={checkingAccount}
                     className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                   >
                     {checkingAccount ? (
@@ -775,7 +754,7 @@ export const AuthModal: React.FC = () => {
                   {/* Submit Button */}
                   <button
                     type="submit"
-                    disabled={loginLoading || (isDetectingLocation && !detectedDistrict)}
+                    disabled={loginLoading}
                     className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                   >
                     {loginLoading ? (
@@ -890,7 +869,7 @@ export const AuthModal: React.FC = () => {
               <button
                 type="button"
                 onClick={handleGoogleSignIn}
-                disabled={googleLoading || (isDetectingLocation && !detectedDistrict)}
+                disabled={googleLoading}
                 className="w-full py-2.5 px-4 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs rounded-xl border border-slate-300 shadow-xs transition-all flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60"
               >
                 {googleLoading ? (
@@ -1157,7 +1136,7 @@ export const AuthModal: React.FC = () => {
               {/* Submit Button */}
               <button
                 type="submit"
-                disabled={regLoading || (isDetectingLocation && !detectedDistrict)}
+                disabled={regLoading}
                 className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
               >
                 {regLoading ? (

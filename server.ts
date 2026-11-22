@@ -1,9 +1,34 @@
+import 'dotenv/config';
 import express, { Request, Response } from 'express';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
 import { db } from './server/db.ts';
+import {
+  storeImagesCloudflareOrFallback,
+  getObjectFromR2,
+  deleteObjectFromR2,
+  extractR2KeyFromUrl,
+  createR2PresignedPutUrl,
+  getR2Config,
+} from './server/r2Storage.ts';
+import {
+  deleteCategoryFromD1,
+  deleteListingFromD1,
+  deleteWantedFromD1,
+  exportSnapshotAsSqliteDump,
+  getD1Config,
+  getD1TableCounts,
+  syncCategoryToD1,
+  syncConversationToD1,
+  syncListingToD1,
+  syncReportToD1,
+  syncSettingsToD1,
+  syncSnapshotToD1,
+  syncUserToD1,
+  syncWantedToD1,
+} from './server/d1Storage.ts';
 import { User, Advertisement } from './src/types.ts';
 import jjumaHandler from './api/jjuma.ts';
 import { initializeApp as initServerFirebase, getApps as getServerFirebaseApps, setLogLevel as setServerFirebaseLogLevel } from 'firebase/app';
@@ -69,10 +94,12 @@ function isLegitimateServerListing(listing: Partial<Advertisement> | undefined |
 }
 
 async function pushListingToFirestore(listing: Advertisement | undefined | null): Promise<boolean> {
-  if (!serverFirestoreDb || !listing || !listing.id) return false;
+  if (!listing || !listing.id) return false;
   if (!isLegitimateServerListing(listing)) {
     return false;
   }
+  void syncListingToD1(listing);
+  if (!serverFirestoreDb) return false;
   try {
     const payload = cleanForFirestore({
       ...listing,
@@ -88,7 +115,9 @@ async function pushListingToFirestore(listing: Advertisement | undefined | null)
 }
 
 async function pushCategoryToFirestore(category: any): Promise<boolean> {
-  if (!serverFirestoreDb || !category || !category.id) return false;
+  if (!category || !category.id) return false;
+  void syncCategoryToD1(category);
+  if (!serverFirestoreDb) return false;
   try {
     const docRef = serverDoc(serverFirestoreDb, 'categories', category.id);
     await serverSetDoc(docRef, cleanForFirestore(category), { merge: true });
@@ -100,7 +129,9 @@ async function pushCategoryToFirestore(category: any): Promise<boolean> {
 }
 
 async function pushWantedRequestToFirestore(reqItem: any): Promise<boolean> {
-  if (!serverFirestoreDb || !reqItem || !reqItem.id) return false;
+  if (!reqItem || !reqItem.id) return false;
+  void syncWantedToD1(reqItem);
+  if (!serverFirestoreDb) return false;
   try {
     const docRef = serverDoc(serverFirestoreDb, 'wanted_requests', reqItem.id);
     await serverSetDoc(docRef, cleanForFirestore(reqItem), { merge: true });
@@ -112,7 +143,9 @@ async function pushWantedRequestToFirestore(reqItem: any): Promise<boolean> {
 }
 
 async function pushReportToFirestore(report: any): Promise<boolean> {
-  if (!serverFirestoreDb || !report || !report.id) return false;
+  if (!report || !report.id) return false;
+  void syncReportToD1(report);
+  if (!serverFirestoreDb) return false;
   try {
     const docRef = serverDoc(serverFirestoreDb, 'reports', report.id);
     await serverSetDoc(docRef, cleanForFirestore(report), { merge: true });
@@ -124,7 +157,9 @@ async function pushReportToFirestore(report: any): Promise<boolean> {
 }
 
 async function pushSettingsToFirestore(settingsObj: any): Promise<boolean> {
-  if (!serverFirestoreDb || !settingsObj) return false;
+  if (!settingsObj) return false;
+  void syncSettingsToD1(settingsObj, 'platform');
+  if (!serverFirestoreDb) return false;
   try {
     const payload = cleanForFirestore({
       ...settingsObj,
@@ -187,14 +222,98 @@ async function startServer() {
     etag: true
   }));
 
-  app.post('/api/uploads', (req: Request, res: Response) => {
-    const { images, prefix } = req.body || {};
+  const isSafeR2Key = (k: string): boolean =>
+    Boolean(k) && k.startsWith('listings/') && !k.includes('..') && /^[a-zA-Z0-9/_\-.]+$/.test(k);
+
+  app.get('/api/uploads', async (req: Request, res: Response) => {
+    const key = typeof req.query.key === 'string' ? req.query.key.trim() : '';
+    if (key) {
+      if (!isSafeR2Key(key)) {
+        res.status(400).json({ error: 'Invalid storage object key' });
+        return;
+      }
+      try {
+        const obj = await getObjectFromR2(key);
+        if (!obj) {
+          res.status(404).json({ error: 'Object not found in Cloudflare R2' });
+          return;
+        }
+        res.setHeader('Content-Type', obj.contentType);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        res.send(obj.buffer);
+        return;
+      } catch {
+        res.status(502).json({ error: 'Failed to read object from storage' });
+        return;
+      }
+    }
+    const cfg = getR2Config();
+    res.setHeader('Cache-Control', 'no-store, max-age=0');
+    res.json({
+      success: true,
+      configured: cfg.configured,
+      provider: cfg.configured ? 'cloudflare_r2' : 'local_disk',
+      bucketConfigured: Boolean(cfg.bucketName),
+      publicUrlConfigured: Boolean(cfg.publicUrl),
+    });
+  });
+
+  app.post('/api/uploads', async (req: Request, res: Response) => {
+    const body = req.body || {};
+    const action = String(req.query.action || body.action || 'upload').toLowerCase();
+    if (action === 'presign') {
+      const prefix = String(body.prefix || 'ad').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20) || 'ad';
+      const rawExt = String(body.ext || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
+      const safeExt = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'].includes(rawExt) ? rawExt : 'jpg';
+      const dateFolder = new Date().toISOString().slice(0, 7);
+      const key = `listings/${dateFolder}/${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
+      const signed = createR2PresignedPutUrl(key, 300);
+      if (!signed) {
+        res.status(503).json({
+          success: false,
+          error: 'Cloudflare R2 storage is not configured on the server.',
+        });
+        return;
+      }
+      res.json({ success: true, ...signed });
+      return;
+    }
+
+    const { images, prefix } = body;
     if (!Array.isArray(images)) {
       res.status(400).json({ error: 'images array is required' });
       return;
     }
-    const urls = extractAndStoreImagesOnBackend(images, typeof prefix === 'string' ? prefix : 'ad');
-    res.json({ success: true, urls });
+    const result = await storeImagesCloudflareOrFallback(
+      images,
+      typeof prefix === 'string' ? prefix : 'ad',
+      { allowLocalDiskFallback: true }
+    );
+    res.json({ success: true, urls: result.urls, provider: result.provider });
+  });
+
+  app.delete('/api/uploads', async (req: Request, res: Response) => {
+    const actor = getActor(req);
+    if (actor.role !== 'admin' && !req.headers['x-user-id']) {
+      res.status(403).json({ error: 'Unauthorized to delete storage objects' });
+      return;
+    }
+    const candidates: string[] = [];
+    if (typeof req.query.key === 'string' && isSafeR2Key(req.query.key)) candidates.push(req.query.key);
+    if (typeof req.body?.key === 'string' && isSafeR2Key(req.body.key)) candidates.push(req.body.key);
+    if (Array.isArray(req.body?.urls)) {
+      for (const u of req.body.urls) {
+        const k = extractR2KeyFromUrl(u);
+        if (k && isSafeR2Key(k)) candidates.push(k);
+      }
+    }
+    let deleted = 0;
+    for (const k of candidates) {
+      if (await deleteObjectFromR2(k)) deleted++;
+    }
+    res.json({ success: true, deleted });
   });
 
   // Helper to extract actor user from request header or default to guest/admin
@@ -378,6 +497,7 @@ async function startServer() {
 
     // Sanitized user output
     const { password: _, ...sanitized } = newUser;
+    void syncUserToD1(sanitized as User);
     const token = `token_${newUser.id}_${Date.now()}`;
 
     res.status(201).json({
@@ -505,6 +625,7 @@ async function startServer() {
       isVerified: false
     });
     const { password: _, ...sanitized } = newUser;
+    void syncUserToD1(sanitized as User);
     res.status(201).json(sanitized);
   });
 
@@ -520,6 +641,7 @@ async function startServer() {
       res.status(404).json({ error: 'User not found' });
       return;
     }
+    void syncUserToD1(updated);
     res.json(updated);
   });
 
@@ -678,7 +800,7 @@ async function startServer() {
     const categoryName = cat ? cat.name : (body.categoryName || 'General');
 
     const storedImages = Array.isArray(body.images) && body.images.length > 0
-      ? extractAndStoreImagesOnBackend(body.images, 'ad')
+      ? (await storeImagesCloudflareOrFallback(body.images, 'ad', { allowLocalDiskFallback: true })).urls
       : ['/assets/images/hero_marketplace_uganda_1792597314940.jpg'];
 
     const newAd = db.createListing({
@@ -760,7 +882,7 @@ async function startServer() {
 
     const patchBody = { ...req.body };
     if (Array.isArray(patchBody.images)) {
-      patchBody.images = extractAndStoreImagesOnBackend(patchBody.images, 'ad');
+      patchBody.images = (await storeImagesCloudflareOrFallback(patchBody.images, 'ad', { allowLocalDiskFallback: true })).urls;
     }
 
     const updated = db.updateListing(id, patchBody);
@@ -860,6 +982,7 @@ async function startServer() {
     if (existing) {
       db.deleteListing(id, actor);
     }
+    void deleteListingFromD1(id);
 
     if (serverFirestoreDb) {
       try {
@@ -1092,7 +1215,7 @@ async function startServer() {
   }, 15 * 60 * 1000);
 
   // Helper to commit verified paid ads to the persistent database
-  function finalizePaidAd(identifier: string, txn?: any, actor?: User) {
+  async function finalizePaidAd(identifier: string, txn?: any, actor?: User) {
     const { postingFeeUgx, renewalFeeUgx } = getJjumaFees();
     const effectiveActor = actor || (txn ? db.getUser(txn.sellerId) : undefined) || {
       id: 'usr_seller',
@@ -1115,7 +1238,7 @@ async function startServer() {
       const categoryName = cat ? cat.name : (d.categoryName || 'General');
 
       const storedImages = Array.isArray(d.images) && d.images.length > 0
-        ? extractAndStoreImagesOnBackend(d.images, 'ad')
+        ? (await storeImagesCloudflareOrFallback(d.images, 'ad', { allowLocalDiskFallback: true })).urls
         : ['/assets/images/hero_marketplace_uganda_1792597314940.jpg'];
 
       // CRITICAL: Now and only now upon verified payment, write to persistent database!
@@ -1331,7 +1454,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/payments/verify', (req: Request, res: Response) => {
+  app.post('/api/payments/verify', async (req: Request, res: Response) => {
     const actor = getActor(req);
     const { transactionId, simulateSuccess } = req.body;
 
@@ -1362,7 +1485,7 @@ async function startServer() {
     const listing = db.getListing(confirmed.listingId);
     if (listing) {
       if (Array.isArray(listing.images) && listing.images.some(img => typeof img === 'string' && img.startsWith('data:image/'))) {
-        const storedImages = extractAndStoreImagesOnBackend(listing.images, `ad_${listing.id}`);
+        const storedImages = (await storeImagesCloudflareOrFallback(listing.images, `ad_${listing.id}`, { allowLocalDiskFallback: true })).urls;
         db.updateListing(listing.id, { images: storedImages });
         listing.images = storedImages;
       }
@@ -1636,7 +1759,7 @@ async function startServer() {
 
     if (verifiedOnUpstream || (txn && txn.status === 'successful')) {
       // PAYMENT VERIFIED: Commit to persistent database now!
-      const liveListing = finalizePaidAd(identifier, txn, actor);
+      const liveListing = await finalizePaidAd(identifier, txn, actor);
       res.json({
         success: true,
         verified: true,
@@ -1704,7 +1827,7 @@ async function startServer() {
       return;
     }
 
-    const liveListing = finalizePaidAd(checkId, txn, actor);
+    const liveListing = await finalizePaidAd(checkId, txn, actor);
     if (!liveListing) {
       res.status(404).json({ error: 'Could not find pending advertisement draft or active listing to confirm.' });
       return;
@@ -1761,7 +1884,7 @@ async function startServer() {
     }
 
     // Finalize paid ad to database and Google Cloud Firestore
-    const liveListing = finalizePaidAd(checkId, txn, actor);
+    const liveListing = await finalizePaidAd(checkId, txn, actor);
     if (!liveListing) {
       res.status(400).json({ error: 'Could not finalize advertisement after PIN confirmation.' });
       return;
@@ -1815,8 +1938,9 @@ async function startServer() {
       );
 
       if (match) {
-        finalizePaidAd(match.id, match);
-        console.log(`[Jjuma Webhook] Verified payment processed. Ad activated for 30 days.`);
+        void finalizePaidAd(match.id, match).then(() => {
+          console.log(`[Jjuma Webhook] Verified payment processed. Ad activated for 30 days.`);
+        }).catch(() => {});
       }
     }
 
@@ -2049,7 +2173,7 @@ async function startServer() {
         }
         firestoreListingIds.add(d.id);
         if (Array.isArray(adData.images)) {
-          adData.images = extractAndStoreImagesOnBackend(adData.images, 'ad');
+          adData.images = (await storeImagesCloudflareOrFallback(adData.images, 'ad', { allowLocalDiskFallback: true })).urls;
         }
         if (db.upsertListingFromSync(adData)) pulled++;
       }
@@ -2098,6 +2222,22 @@ async function startServer() {
       if (pulled > 0 || pushed > 0) {
         console.log(`[Firebase Sync] Two-way sync complete: pulled ${pulled}, pushed ${pushed}`);
       }
+
+      // Mirror full Firestore snapshot to Cloudflare D1 SQLite (if configured) and export SQL file
+      const snapshot = {
+        settings: db.getSettings(),
+        categories: db.getCategories(),
+        listings: db.getAllListingsRaw(),
+        users: db.getUsers(),
+        wantedRequests: db.getAllWantedRequestsRaw(),
+        reports: db.getReports(),
+      };
+      try {
+        const sqlDump = exportSnapshotAsSqliteDump(snapshot);
+        fs.writeFileSync(path.resolve(process.cwd(), 'data', 'd1_export.sql'), sqlDump, 'utf-8');
+      } catch {}
+      void syncSnapshotToD1(snapshot).catch(() => {});
+
       return { pulled, pushed };
     } catch (err: any) {
       syncStats.lastError = err?.message || 'Sync failed';
@@ -2116,11 +2256,23 @@ async function startServer() {
             const docData = { id: change.doc.id, ...change.doc.data() } as Advertisement;
             if (change.type === 'removed') {
               db.removeListingFromSync(change.doc.id);
+              void deleteListingFromD1(change.doc.id);
             } else {
-              if (Array.isArray(docData.images)) {
-                docData.images = extractAndStoreImagesOnBackend(docData.images, 'ad');
+              if (Array.isArray(docData.images) && docData.images.some((u) => typeof u === 'string' && u.startsWith('data:image/'))) {
+                void storeImagesCloudflareOrFallback(docData.images, 'ad', { allowLocalDiskFallback: true })
+                  .then((res) => {
+                    docData.images = res.urls;
+                    db.upsertListingFromSync(docData);
+                    void syncListingToD1(docData);
+                  })
+                  .catch(() => {
+                    db.upsertListingFromSync(docData);
+                    void syncListingToD1(docData);
+                  });
+              } else {
+                db.upsertListingFromSync(docData);
+                void syncListingToD1(docData);
               }
-              db.upsertListingFromSync(docData);
             }
           });
           syncStats.lastSyncedAt = new Date().toISOString();
@@ -2137,8 +2289,10 @@ async function startServer() {
             const catData = { id: change.doc.id, ...change.doc.data() } as any;
             if (change.type === 'removed') {
               db.removeCategoryFromSync(change.doc.id);
+              void deleteCategoryFromD1(change.doc.id);
             } else {
               db.upsertCategoryFromSync(catData);
+              void syncCategoryToD1(catData);
             }
           });
         },
@@ -2154,8 +2308,10 @@ async function startServer() {
             const reqData = { id: change.doc.id, ...change.doc.data() } as any;
             if (change.type === 'removed') {
               db.removeWantedRequestFromSync(change.doc.id);
+              void deleteWantedFromD1(change.doc.id);
             } else {
               db.upsertWantedRequestFromSync(reqData);
+              void syncWantedToD1(reqData);
             }
           });
         },
@@ -2169,7 +2325,9 @@ async function startServer() {
         (snapshot: any) => {
           snapshot.docChanges().forEach((change: any) => {
             if (change.type !== 'removed') {
-              db.upsertReportFromSync({ id: change.doc.id, ...change.doc.data() } as any);
+              const repData = { id: change.doc.id, ...change.doc.data() } as any;
+              db.upsertReportFromSync(repData);
+              void syncReportToD1(repData);
             }
           });
         },
@@ -2182,7 +2340,9 @@ async function startServer() {
         serverDoc(serverFirestoreDb, 'settings', 'platform'),
         (docSnap: any) => {
           if (docSnap.exists()) {
-            db.upsertSettingsFromSync(docSnap.data());
+            const settingsData = docSnap.data();
+            db.upsertSettingsFromSync(settingsData);
+            void syncSettingsToD1(settingsData, 'platform');
           }
         },
         (err: any) => {
@@ -2246,7 +2406,7 @@ async function startServer() {
         return;
       }
       if (Array.isArray(cleanListing.images)) {
-        cleanListing.images = extractAndStoreImagesOnBackend(cleanListing.images, 'ad');
+        cleanListing.images = (await storeImagesCloudflareOrFallback(cleanListing.images, 'ad', { allowLocalDiskFallback: true })).urls;
       }
       stored = db.upsertListingFromSync(cleanListing);
       pushedToFirestore = await pushListingToFirestore(cleanListing);
@@ -2262,10 +2422,81 @@ async function startServer() {
     } else if (type === 'settings') {
       stored = db.upsertSettingsFromSync(data);
       pushedToFirestore = await pushSettingsToFirestore(data);
+    } else if (type === 'user') {
+      await syncUserToD1(data);
+      stored = true;
+    } else if (type === 'conversation') {
+      await syncConversationToD1(data);
+      stored = true;
     }
 
     syncStats.lastSyncedAt = new Date().toISOString();
     res.json({ success: true, storedInBackend: stored, syncedToFirestore: pushedToFirestore });
+  });
+
+  // --- Cloudflare D1 SQLite Sync & Export Endpoints ---
+  app.get('/api/d1', async (req: Request, res: Response) => {
+    const action = String(req.query.action || '').toLowerCase();
+    const snapshot = {
+      settings: db.getSettings(),
+      categories: db.getCategories(),
+      listings: db.getAllListingsRaw(),
+      users: db.getUsers(),
+      wantedRequests: db.getAllWantedRequestsRaw(),
+      reports: db.getReports(),
+    };
+    if (action === 'export-sql') {
+      const sql = exportSnapshotAsSqliteDump(snapshot);
+      res.setHeader('Content-Type', 'application/sql; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="kumpi_firestore_to_d1.sql"');
+      res.status(200).send(sql);
+      return;
+    }
+    const cfg = getD1Config();
+    const tables = cfg.configured ? await getD1TableCounts().catch(() => null) : null;
+    res.json({
+      success: true,
+      configured: cfg.configured,
+      databaseId: cfg.databaseId,
+      tables,
+      localSnapshotCounts: {
+        settings: 1,
+        categories: snapshot.categories.length,
+        listings: snapshot.listings.length,
+        users: snapshot.users.length,
+        wanted_requests: snapshot.wantedRequests.length,
+        reports: snapshot.reports.length,
+      },
+    });
+  });
+
+  app.post('/api/d1', async (req: Request, res: Response) => {
+    const body = req.body || {};
+    const action = String(req.query.action || body.action || 'sync').toLowerCase();
+
+    if (action === 'sync') {
+      await syncFirebaseAndBackend();
+    }
+
+    const snapshot = {
+      settings: db.getSettings(),
+      categories: db.getCategories(),
+      listings: db.getAllListingsRaw(),
+      users: db.getUsers(),
+      wantedRequests: db.getAllWantedRequestsRaw(),
+      reports: db.getReports(),
+      ...(body.snapshot || {}),
+    };
+
+    if (action === 'export-sql') {
+      const sql = exportSnapshotAsSqliteDump(snapshot);
+      res.setHeader('Content-Type', 'application/sql; charset=utf-8');
+      res.status(200).send(sql);
+      return;
+    }
+
+    const result = await syncSnapshotToD1(snapshot);
+    res.status(result.success || !result.configured ? 200 : 502).json(result);
   });
 
   // Catch-all for unhandled /api/* routes

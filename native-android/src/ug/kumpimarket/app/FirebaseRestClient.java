@@ -2,6 +2,12 @@ package ug.kumpimarket.app;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.net.Uri;
+import android.util.Log;
+import com.kumpimarketuganda.app.R;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.BufferedReader;
@@ -10,23 +16,106 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
 public class FirebaseRestClient {
-    private static final String API_KEY = "AIzaSyDSro2DcKDIKdWP0pjQySJtSqsn8nT9z0I";
-    private static final String PROJECT_ID = "deductive-falcon-m3kqt";
-    private static final String DB_ID = "ai-studio-finditmarketugan-69b2daea-a9a7-4ceb-a3c4-e112e4add806";
-    private static final String FIRESTORE_BASE =
+    private static final String TAG = "KumpiFirebase";
+    private static final String DEFAULT_ANDROID_API_KEY = "AIzaSyBJa7XKRfE7MwleW2KTFCdzSbWuQn11rFc";
+    private static final String FALLBACK_WEB_API_KEY = "AIzaSyDSro2DcKDIKdWP0pjQySJtSqsn8nT9z0I";
+    private static volatile String API_KEY = DEFAULT_ANDROID_API_KEY;
+    private static volatile String PROJECT_ID = "deductive-falcon-m3kqt";
+    private static volatile String DB_ID = "ai-studio-finditmarketugan-69b2daea-a9a7-4ceb-a3c4-e112e4add806";
+    private static volatile String MOBILE_SDK_APP_ID = "1:467310946718:android:f6a5153dafb3801172ce8f";
+    private static volatile String STORAGE_BUCKET = "deductive-falcon-m3kqt.firebasestorage.app";
+    private static volatile String OAUTH_CLIENT_ID = "467310946718-npua2hpumf1fklg84c7r6716l891ibl2.apps.googleusercontent.com";
+    private static volatile String ANDROID_PACKAGE_NAME = "com.kumpimarketuganda.app";
+    private static volatile String ANDROID_CERT_SHA1 = "D342B0157AAC6F8555C687D39831C602CC3CD91D";
+    private static volatile String FIRESTORE_BASE =
             "https://firestore.googleapis.com/v1/projects/" + PROJECT_ID + "/databases/" + DB_ID + "/documents";
+    private static volatile Context appContext = null;
     private static final String PREFS_NAME = "kumpi_firebase_auth";
     private static final String BUYER_PREFS = "kumpi_buyer_local";
+    private static final String REG_USERS_PREFS = "kumpi_registered_users";
+    private static final String PRIMARY_WEB_BASE = "https://www.kumpimarketuganda.com";
+    private static final String FALLBACK_WEB_BASE = "https://ais-pre-5i77vcbtru72el2cnrmkn5-388305781853.europe-west1.run.app";
+
+    @SuppressWarnings("deprecation")
+    public static void initFirebaseConfig(Context ctx) {
+        if (ctx == null) return;
+        appContext = ctx.getApplicationContext();
+        try {
+            String pkg = ctx.getPackageName();
+            if (pkg != null && !pkg.isEmpty()) {
+                ANDROID_PACKAGE_NAME = pkg;
+            }
+            String k = ctx.getString(R.string.google_api_key);
+            if (k != null && !k.isEmpty()) API_KEY = k;
+            String p = ctx.getString(R.string.project_id);
+            if (p != null && !p.isEmpty()) PROJECT_ID = p;
+            String d = ctx.getString(R.string.firebase_database_id);
+            if (d != null && !d.isEmpty()) DB_ID = d;
+            String a = ctx.getString(R.string.google_app_id);
+            if (a != null && !a.isEmpty()) MOBILE_SDK_APP_ID = a;
+            String sb = ctx.getString(R.string.google_storage_bucket);
+            if (sb != null && !sb.isEmpty()) STORAGE_BUCKET = sb;
+            String oc = ctx.getString(R.string.default_web_client_id);
+            if (oc != null && !oc.isEmpty()) OAUTH_CLIENT_ID = oc;
+            FIRESTORE_BASE = "https://firestore.googleapis.com/v1/projects/" + PROJECT_ID + "/databases/" + DB_ID + "/documents";
+
+            PackageInfo pi = ctx.getPackageManager().getPackageInfo(pkg, PackageManager.GET_SIGNATURES);
+            if (pi != null && pi.signatures != null && pi.signatures.length > 0) {
+                Signature sig = pi.signatures[0];
+                MessageDigest md = MessageDigest.getInstance("SHA-1");
+                byte[] digest = md.digest(sig.toByteArray());
+                StringBuilder hex = new StringBuilder();
+                for (byte b : digest) {
+                    hex.append(String.format(Locale.US, "%02X", b));
+                }
+                if (hex.length() == 40) {
+                    ANDROID_CERT_SHA1 = hex.toString();
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static void testFirestoreConnection() {
+        try {
+            HttpResp hr = jsonRequest("GET", FIRESTORE_BASE + "/settings/platform", null, null, null);
+            if (hr.code >= 200 && hr.code < 300) {
+                Log.i(TAG, "Firestore connected (" + PROJECT_ID + "/" + DB_ID + ")");
+            } else {
+                Log.w(TAG, "Firestore check HTTP " + hr.code);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Firestore check error: " + e.getMessage());
+        }
+    }
+
+    public static class AccountCheckResult {
+        public boolean exists = false;
+        public String name = "";
+        public String email = "";
+    }
+
+    public static class GoogleCallbackResult {
+        public boolean cancelled = false;
+        public boolean notRegistered = false;
+        public String prefillName = "";
+        public String prefillEmail = "";
+        public Models.UserProfile user = null;
+        public String error = "";
+    }
 
     private static class HttpResp {
         int code;
@@ -36,20 +125,67 @@ public class FirebaseRestClient {
     // ==================== AUTH & PROFILE ====================
 
     public static void saveAuthTokens(Context ctx, String uid, String email, String idToken, String refreshToken) {
+        if (ctx == null) ctx = appContext;
+        if (ctx == null) return;
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
                 .putString("uid", uid)
                 .putString("email", email)
                 .putString("idToken", idToken)
                 .putString("refreshToken", refreshToken)
+                .putLong("tokenSavedAt", System.currentTimeMillis())
                 .apply();
     }
 
     public static String getSavedUid(Context ctx) {
+        if (ctx == null) ctx = appContext;
+        if (ctx == null) return null;
         return ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString("uid", null);
     }
 
     public static String getSavedIdToken(Context ctx) {
+        if (ctx == null) ctx = appContext;
+        if (ctx == null) return null;
         return ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString("idToken", null);
+    }
+
+    public static String ensureFreshIdToken(Context ctx) {
+        if (ctx == null) ctx = appContext;
+        if (ctx == null) return null;
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String idToken = prefs.getString("idToken", "");
+        String refreshToken = prefs.getString("refreshToken", "");
+        String uid = prefs.getString("uid", "");
+        String email = prefs.getString("email", "");
+        long savedAt = prefs.getLong("tokenSavedAt", 0L);
+        if (!idToken.isEmpty() && (System.currentTimeMillis() - savedAt) < 45L * 60L * 1000L) {
+            return idToken;
+        }
+        if (refreshToken.isEmpty()) {
+            return idToken.isEmpty() ? null : idToken;
+        }
+        try {
+            String form = "grant_type=refresh_token&refresh_token=" + URLEncoder.encode(refreshToken, "UTF-8");
+            HttpResp hr = rawRequest(
+                    "POST",
+                    "https://securetoken.googleapis.com/v1/token?key=" + API_KEY,
+                    form,
+                    "application/x-www-form-urlencoded",
+                    null,
+                    null
+            );
+            if (hr.code >= 200 && hr.code < 300 && hr.body != null && !hr.body.isEmpty()) {
+                JSONObject json = new JSONObject(hr.body);
+                String newIdToken = json.optString("id_token", "");
+                String newRefresh = json.optString("refresh_token", refreshToken);
+                String newUid = json.optString("user_id", uid);
+                if (!newIdToken.isEmpty()) {
+                    saveAuthTokens(ctx, newUid, email, newIdToken, newRefresh);
+                    return newIdToken;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return idToken.isEmpty() ? null : idToken;
     }
 
     public static void signOut(Context ctx) {
@@ -95,7 +231,140 @@ public class FirebaseRestClient {
         return null;
     }
 
+    public static void saveToLocalRegistry(Context ctx, Models.UserProfile user, String password) {
+        if (ctx == null || user == null) return;
+        try {
+            JSONObject obj = new JSONObject();
+            obj.put("id", user.id);
+            obj.put("email", user.email != null ? user.email.trim().toLowerCase() : "");
+            obj.put("name", user.name != null ? user.name : "");
+            obj.put("role", user.role != null ? user.role : "buyer");
+            obj.put("phone", user.phone != null ? user.phone : "");
+            obj.put("whatsapp", user.whatsapp != null ? user.whatsapp : "");
+            obj.put("district", user.district != null ? user.district : "Kampala Capital City");
+            obj.put("businessName", user.businessName != null ? user.businessName : "");
+            obj.put("isVerified", user.isVerified);
+            obj.put("joinedDate", user.joinedDate != null ? user.joinedDate : Models.formatTodayDate());
+            obj.put("avatarUrl", user.avatarUrl != null ? user.avatarUrl : "");
+            if (password != null && !password.isEmpty()) {
+                obj.put("password", password);
+            }
+            SharedPreferences.Editor ed = ctx.getSharedPreferences(REG_USERS_PREFS, Context.MODE_PRIVATE).edit();
+            String json = obj.toString();
+            if (user.email != null && !user.email.trim().isEmpty()) {
+                ed.putString("email_" + user.email.trim().toLowerCase(), json);
+            }
+            if (user.phone != null) {
+                String digits = user.phone.replaceAll("\\D", "");
+                if (digits.length() >= 9) {
+                    String tail = digits.substring(digits.length() - 9);
+                    ed.putString("phone_" + tail, json);
+                }
+            }
+            ed.apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static JSONObject findLocalRegistryRecord(Context ctx, String identifier) {
+        if (ctx == null || identifier == null) return null;
+        try {
+            SharedPreferences prefs = ctx.getSharedPreferences(REG_USERS_PREFS, Context.MODE_PRIVATE);
+            String clean = identifier.trim();
+            if (clean.contains("@")) {
+                String raw = prefs.getString("email_" + clean.toLowerCase(), null);
+                if (raw != null) return new JSONObject(raw);
+            } else {
+                String digits = clean.replaceAll("\\D", "");
+                if (digits.length() >= 9) {
+                    String tail = digits.substring(digits.length() - 9);
+                    String raw = prefs.getString("phone_" + tail, null);
+                    if (raw != null) return new JSONObject(raw);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    private static Models.UserProfile userFromJson(JSONObject obj) {
+        if (obj == null) return null;
+        Models.UserProfile u = new Models.UserProfile();
+        u.id = obj.optString("id", "");
+        u.email = obj.optString("email", "").toLowerCase();
+        u.name = obj.optString("name", "Kumpi User");
+        String role = obj.optString("role", "buyer");
+        u.role = Models.ADMIN_EMAIL.equalsIgnoreCase(u.email) ? "admin" : (role.isEmpty() ? "buyer" : role);
+        u.phone = obj.optString("phone", "");
+        u.whatsapp = obj.optString("whatsapp", "");
+        u.district = obj.optString("district", "Kampala Capital City");
+        if (u.district.isEmpty()) u.district = "Kampala Capital City";
+        u.businessName = obj.optString("businessName", "");
+        u.isVerified = obj.optBoolean("isVerified", false);
+        u.joinedDate = obj.optString("joinedDate", Models.formatTodayDate());
+        u.avatarUrl = obj.optString("avatarUrl", "");
+        return u;
+    }
+
+    public static AccountCheckResult checkAccountExists(Context ctx, String identifier) {
+        AccountCheckResult res = new AccountCheckResult();
+        if (identifier == null || identifier.trim().isEmpty()) return res;
+        String clean = identifier.trim();
+        if (clean.equalsIgnoreCase(Models.ADMIN_EMAIL)) {
+            res.exists = true;
+            res.name = "Admin";
+            res.email = Models.ADMIN_EMAIL;
+            return res;
+        }
+        JSONObject local = findLocalRegistryRecord(ctx, clean);
+        if (local != null) {
+            res.exists = true;
+            res.name = local.optString("name", clean);
+            res.email = local.optString("email", "");
+            return res;
+        }
+        try {
+            JSONObject payload = new JSONObject();
+            if (clean.contains("@")) {
+                payload.put("email", clean.toLowerCase());
+            } else {
+                payload.put("phone", clean);
+            }
+            HttpResp hr = rawRequestWithTimeouts(
+                    "POST",
+                    PRIMARY_WEB_BASE + "/api/auth/check-registered",
+                    payload.toString(),
+                    "application/json; charset=UTF-8",
+                    null,
+                    null,
+                    2500,
+                    2500
+            );
+            if (hr.code >= 200 && hr.code < 300 && hr.body != null && !hr.body.isEmpty()) {
+                JSONObject json = new JSONObject(hr.body);
+                if (json.optBoolean("registered", false)) {
+                    res.exists = true;
+                    JSONObject u = json.optJSONObject("user");
+                    if (u != null) {
+                        res.name = u.optString("name", clean);
+                        res.email = u.optString("email", "");
+                        saveToLocalRegistry(ctx, userFromJson(u), null);
+                    } else {
+                        res.name = clean;
+                    }
+                    return res;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return res;
+    }
+
     public static Models.UserProfile signIn(Context ctx, String email, String password) throws Exception {
+        return signIn(ctx, email, password, null);
+    }
+
+    public static Models.UserProfile signIn(Context ctx, String email, String password, String deviceDistrict) throws Exception {
         JSONObject req = new JSONObject();
         req.put("email", email.trim());
         req.put("password", password);
@@ -115,21 +384,109 @@ public class FirebaseRestClient {
         String uid = json.getString("localId");
         String idToken = json.getString("idToken");
         String refreshToken = json.optString("refreshToken", "");
-        String cleanEmail = json.optString("email", email.trim().toLowerCase());
+        String cleanEmail = json.optString("email", email.trim().toLowerCase()).toLowerCase();
         saveAuthTokens(ctx, uid, cleanEmail, idToken, refreshToken);
 
         Models.UserProfile profile = fetchUserProfile(uid, idToken);
-        if (profile != null) return profile;
+        if (profile == null) {
+            JSONObject local = findLocalRegistryRecord(ctx, cleanEmail);
+            if (local != null) {
+                profile = userFromJson(local);
+                profile.id = uid;
+            }
+        }
+        if (profile != null) {
+            if (deviceDistrict != null && !deviceDistrict.trim().isEmpty() && !deviceDistrict.equalsIgnoreCase(profile.district)) {
+                profile.district = deviceDistrict.trim();
+                final Models.UserProfile updatedCopy = profile;
+                final String tok = idToken;
+                new Thread(() -> {
+                    try { saveUserProfile(updatedCopy, tok); } catch (Exception ignored) {}
+                }).start();
+            }
+            saveToLocalRegistry(ctx, profile, password);
+            return profile;
+        }
 
         Models.UserProfile created = new Models.UserProfile();
         created.id = uid;
-        created.email = cleanEmail.toLowerCase();
+        created.email = cleanEmail;
         created.name = cleanEmail.contains("@") ? cleanEmail.substring(0, cleanEmail.indexOf('@')) : "Kumpi User";
         created.role = Models.ADMIN_EMAIL.equalsIgnoreCase(cleanEmail) ? "admin" : "buyer";
-        created.district = "Kampala Capital City";
+        created.district = (deviceDistrict != null && !deviceDistrict.trim().isEmpty()) ? deviceDistrict.trim() : "Kampala Capital City";
         created.joinedDate = Models.formatTodayDate();
-        saveUserProfile(created, idToken);
+        try {
+            created.avatarUrl = "https://api.dicebear.com/7.x/initials/svg?seed="
+                    + URLEncoder.encode(created.name, "UTF-8") + "&backgroundColor=059669";
+        } catch (Exception ignored) {}
+        saveToLocalRegistry(ctx, created, password);
+        final String tok = idToken;
+        new Thread(() -> {
+            try { saveUserProfile(created, tok); } catch (Exception ignored) {}
+        }).start();
         return created;
+    }
+
+    public static Models.UserProfile signInWithPhone(Context ctx, String phone, String password, String deviceDistrict) throws Exception {
+        String normPhone = JjumaPayClient.normalizeUgandaPhone(phone);
+        try {
+            JSONObject payload = new JSONObject();
+            payload.put("identifier", normPhone);
+            payload.put("password", password);
+            if (deviceDistrict != null && !deviceDistrict.trim().isEmpty()) {
+                payload.put("district", deviceDistrict.trim());
+            }
+            HttpResp hr = rawRequestWithTimeouts(
+                    "POST",
+                    PRIMARY_WEB_BASE + "/api/auth/login",
+                    payload.toString(),
+                    "application/json; charset=UTF-8",
+                    null,
+                    null,
+                    3500,
+                    4000
+            );
+            if (hr.code >= 200 && hr.code < 300 && hr.body != null && !hr.body.isEmpty()) {
+                JSONObject json = new JSONObject(hr.body);
+                JSONObject uObj = json.optJSONObject("user");
+                if (uObj != null) {
+                    Models.UserProfile prof = userFromJson(uObj);
+                    if (prof.email != null && !prof.email.isEmpty()) {
+                        try {
+                            return signIn(ctx, prof.email, password, deviceDistrict);
+                        } catch (Exception ignored) {}
+                    }
+                    saveAuthTokens(ctx, prof.id, prof.email, "", "");
+                    saveToLocalRegistry(ctx, prof, password);
+                    return prof;
+                }
+            } else if (hr.code == 401) {
+                throw new Exception("Incorrect password. Please try again.");
+            }
+        } catch (Exception netOrAuthErr) {
+            if ("Incorrect password. Please try again.".equals(netOrAuthErr.getMessage())) {
+                throw netOrAuthErr;
+            }
+        }
+
+        JSONObject local = findLocalRegistryRecord(ctx, normPhone);
+        if (local != null) {
+            String savedEmail = local.optString("email", "");
+            String savedPass = local.optString("password", "");
+            if (!savedEmail.isEmpty()) {
+                return signIn(ctx, savedEmail, password, deviceDistrict);
+            }
+            if (!savedPass.isEmpty() && !savedPass.equals(password)) {
+                throw new Exception("Incorrect password. Please try again.");
+            }
+            Models.UserProfile prof = userFromJson(local);
+            if (deviceDistrict != null && !deviceDistrict.trim().isEmpty()) {
+                prof.district = deviceDistrict.trim();
+            }
+            saveAuthTokens(ctx, prof.id, prof.email, "", "");
+            return prof;
+        }
+        throw new Exception("Sign in using your registered Email & Password, or tap Continue with Google.");
     }
 
     public static Models.UserProfile register(
@@ -138,6 +495,20 @@ public class FirebaseRestClient {
             String email,
             String password,
             String phone,
+            String district,
+            String role
+    ) throws Exception {
+        return register(ctx, name, email, password, phone, phone, "", district, role);
+    }
+
+    public static Models.UserProfile register(
+            Context ctx,
+            String name,
+            String email,
+            String password,
+            String phone,
+            String whatsapp,
+            String businessName,
             String district,
             String role
     ) throws Exception {
@@ -171,14 +542,122 @@ public class FirebaseRestClient {
                 ? "admin"
                 : ("seller".equals(role) ? "seller" : "buyer");
         String normPhone = JjumaPayClient.normalizeUgandaPhone(phone);
+        String rawWa = (whatsapp == null || whatsapp.trim().isEmpty()) ? normPhone : JjumaPayClient.normalizeUgandaPhone(whatsapp);
         profile.phone = normPhone;
-        profile.whatsapp = normPhone;
-        profile.district = (district == null || district.trim().isEmpty()) ? "Kampala Capital City" : district;
+        profile.whatsapp = rawWa;
+        profile.district = (district == null || district.trim().isEmpty()) ? "Kampala Capital City" : district.trim();
+        profile.businessName = businessName == null ? "" : businessName.trim();
         profile.isVerified = false;
         profile.joinedDate = Models.formatTodayDate();
-        profile.avatarUrl = "";
-        saveUserProfile(profile, idToken);
+        try {
+            profile.avatarUrl = "https://api.dicebear.com/7.x/initials/svg?seed="
+                    + URLEncoder.encode(profile.name, "UTF-8") + "&backgroundColor=059669";
+        } catch (Exception ignored) {
+            profile.avatarUrl = "";
+        }
+        saveToLocalRegistry(ctx, profile, password);
+        final String tok = idToken;
+        new Thread(() -> {
+            try { saveUserProfile(profile, tok); } catch (Exception ignored) {}
+        }).start();
         return profile;
+    }
+
+    public static GoogleCallbackResult completeGoogleAuthCallback(Context ctx, Uri uri, String fallbackDistrict) {
+        GoogleCallbackResult res = new GoogleCallbackResult();
+        if (uri == null) {
+            res.error = "Empty authentication callback.";
+            return res;
+        }
+        if ("1".equals(uri.getQueryParameter("cancelled"))) {
+            res.cancelled = true;
+            return res;
+        }
+        if ("1".equals(uri.getQueryParameter("notRegistered"))) {
+            res.notRegistered = true;
+            String n = uri.getQueryParameter("name");
+            String e = uri.getQueryParameter("email");
+            res.prefillName = n != null ? n : "";
+            res.prefillEmail = e != null ? e : "";
+            res.error = "This Google account is not registered yet. Please register first below.";
+            return res;
+        }
+
+        String uid = uri.getQueryParameter("uid");
+        String email = uri.getQueryParameter("email");
+        if (uid == null || uid.isEmpty() || email == null || email.isEmpty()) {
+            res.error = "Incomplete Google authentication response.";
+            return res;
+        }
+
+        String cleanEmail = email.trim().toLowerCase();
+        String name = uri.getQueryParameter("name");
+        String role = uri.getQueryParameter("role");
+        String district = uri.getQueryParameter("district");
+        String phone = uri.getQueryParameter("phone");
+        String whatsapp = uri.getQueryParameter("whatsapp");
+        String businessName = uri.getQueryParameter("businessName");
+        String verified = uri.getQueryParameter("verified");
+        String avatar = uri.getQueryParameter("avatar");
+        String idToken = uri.getQueryParameter("idToken");
+        String refreshToken = uri.getQueryParameter("refreshToken");
+
+        saveAuthTokens(ctx, uid, cleanEmail, idToken != null ? idToken : "", refreshToken != null ? refreshToken : "");
+
+        Models.UserProfile u = new Models.UserProfile();
+        u.id = uid;
+        u.email = cleanEmail;
+        u.name = (name != null && !name.trim().isEmpty())
+                ? name.trim()
+                : (cleanEmail.contains("@") ? cleanEmail.substring(0, cleanEmail.indexOf('@')) : "Google User");
+        u.role = Models.ADMIN_EMAIL.equalsIgnoreCase(cleanEmail)
+                ? "admin"
+                : ("seller".equalsIgnoreCase(role) ? "seller" : "buyer");
+        u.district = (district != null && !district.trim().isEmpty())
+                ? district.trim()
+                : (fallbackDistrict != null && !fallbackDistrict.trim().isEmpty() ? fallbackDistrict.trim() : "Kampala Capital City");
+        u.phone = phone != null ? phone : "";
+        u.whatsapp = whatsapp != null ? whatsapp : "";
+        u.businessName = businessName != null ? businessName : "";
+        u.isVerified = "1".equals(verified) || "true".equalsIgnoreCase(verified);
+        u.joinedDate = Models.formatTodayDate();
+        u.avatarUrl = avatar != null ? avatar : "";
+
+        saveToLocalRegistry(ctx, u, null);
+        LocationHelper.saveLocation(ctx, u.district, "gps");
+
+        if (idToken != null && !idToken.isEmpty()) {
+            final Models.UserProfile copy = u;
+            final String tok = idToken;
+            new Thread(() -> {
+                try { saveUserProfile(copy, tok); } catch (Exception ignored) {}
+            }).start();
+        }
+        res.user = u;
+        return res;
+    }
+
+    public static String resolveApkGoogleAuthBaseUrl() {
+        try {
+            HttpResp hr = rawRequestWithTimeouts(
+                    "GET",
+                    PRIMARY_WEB_BASE + "/version.json?t=" + (System.currentTimeMillis() / 60000L),
+                    null,
+                    "application/json",
+                    null,
+                    null,
+                    1500,
+                    1500
+            );
+            if (hr.code >= 200 && hr.code < 300 && hr.body != null && !hr.body.isEmpty()) {
+                JSONObject json = new JSONObject(hr.body);
+                if (json.optBoolean("apkGoogleAuth", false)) {
+                    return PRIMARY_WEB_BASE;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return FALLBACK_WEB_BASE;
     }
 
     public static void sendPasswordReset(String email) throws Exception {
@@ -226,11 +705,23 @@ public class FirebaseRestClient {
     }
 
     public static void updateUserProfile(Context ctx, Models.UserProfile user) throws Exception {
-        String idToken = getSavedIdToken(ctx);
+        String idToken = ensureFreshIdToken(ctx);
         if (idToken == null || idToken.isEmpty()) {
             throw new Exception("Session expired. Sign out and sign in again to edit profile.");
         }
-        saveUserProfile(user, idToken);
+        try {
+            saveUserProfile(user, idToken);
+        } catch (Exception e) {
+            // Force refresh once and retry in case token was revoked/expired early
+            SharedPreferences prefs = (ctx != null ? ctx : appContext).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+            prefs.edit().putLong("tokenSavedAt", 0L).apply();
+            String fresh = ensureFreshIdToken(ctx);
+            if (fresh != null && !fresh.isEmpty() && !fresh.equals(idToken)) {
+                saveUserProfile(user, fresh);
+            } else {
+                throw e;
+            }
+        }
     }
 
     private static void saveUserProfile(Models.UserProfile user, String idToken) throws Exception {
@@ -459,6 +950,68 @@ public class FirebaseRestClient {
         return parseAndSortListings(docs);
     }
 
+    public static List<String> uploadImagesToCloudflareR2(List<String> images, String prefix) {
+        if (images == null || images.isEmpty()) return new ArrayList<>();
+        boolean hasDataUri = false;
+        for (String img : images) {
+            if (img != null && img.startsWith("data:image/")) {
+                hasDataUri = true;
+                break;
+            }
+        }
+        if (!hasDataUri) return new ArrayList<>(images);
+
+        String[] bases = new String[]{PRIMARY_WEB_BASE, FALLBACK_WEB_BASE};
+        for (String base : bases) {
+            try {
+                JSONObject payload = new JSONObject();
+                JSONArray arr = new JSONArray();
+                for (String img : images) {
+                    if (img != null && !img.isEmpty()) arr.put(img);
+                }
+                payload.put("images", arr);
+                payload.put("prefix", prefix != null ? prefix : "ad");
+
+                HttpResp hr = rawRequestWithTimeouts(
+                        "POST",
+                        base + "/api/uploads",
+                        payload.toString(),
+                        "application/json; charset=UTF-8",
+                        null,
+                        null,
+                        5000,
+                        10000
+                );
+                if (hr.code >= 200 && hr.code < 300 && hr.body != null && !hr.body.isEmpty()) {
+                    JSONObject json = new JSONObject(hr.body);
+                    String provider = json.optString("provider", "");
+                    JSONArray urlsArr = json.optJSONArray("urls");
+                    if (urlsArr != null && urlsArr.length() > 0) {
+                        List<String> out = new ArrayList<>();
+                        boolean anyDataUri = false;
+                        for (int i = 0; i < urlsArr.length(); i++) {
+                            String u = urlsArr.optString(i, "");
+                            if (!u.isEmpty()) {
+                                if (u.startsWith("data:image/")) {
+                                    anyDataUri = true;
+                                }
+                                if (u.startsWith("/")) {
+                                    u = base + u;
+                                }
+                                out.add(u);
+                            }
+                        }
+                        if (!out.isEmpty() && ("cloudflare_r2".equals(provider) || !anyDataUri)) {
+                            return out;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return new ArrayList<>(images);
+    }
+
     public static Models.Advertisement publishVerifiedListing(
             Models.UserProfile seller,
             String title,
@@ -503,13 +1056,16 @@ public class FirebaseRestClient {
         ad.district = district;
         ad.town = district;
 
+        List<String> uploadedImgs = uploadImagesToCloudflareR2(pickedImages, "ad");
         List<String> safeImgs = new ArrayList<>();
         int totalChars = 0;
-        if (pickedImages != null) {
-            for (String img : pickedImages) {
-                if (img != null && !img.isEmpty() && (totalChars + img.length()) < 840000) {
-                    safeImgs.add(img);
-                    totalChars += img.length();
+        if (uploadedImgs != null) {
+            for (String img : uploadedImgs) {
+                if (img != null && !img.isEmpty()) {
+                    if (!img.startsWith("data:") || (totalChars + img.length()) < 840000) {
+                        safeImgs.add(img);
+                        totalChars += img.length();
+                    }
                 }
             }
         }
@@ -1151,11 +1707,57 @@ public class FirebaseRestClient {
     }
 
     private static HttpResp rawRequest(String method, String urlString, String body, String contentType, String bearerToken, String methodOverride) throws Exception {
+        return rawRequestWithTimeouts(method, urlString, body, contentType, bearerToken, methodOverride, 8000, 10000);
+    }
+
+    private static String appendApiKeyIfGoogle(String urlString, String keyToUse) {
+        if (urlString == null) return "";
+        if ((urlString.contains("firestore.googleapis.com")
+                || urlString.contains("identitytoolkit.googleapis.com")
+                || urlString.contains("securetoken.googleapis.com"))
+                && !urlString.contains("key=")) {
+            return urlString + (urlString.contains("?") ? "&key=" : "?key=") + keyToUse;
+        }
+        return urlString;
+    }
+
+    private static String replaceApiKeyInUrl(String urlString, String newKey) {
+        if (urlString == null) return "";
+        return urlString.replaceAll("([?&])key=[^&]*", "$1key=" + newKey);
+    }
+
+    private static HttpResp rawRequestWithTimeouts(String method, String urlString, String body, String contentType, String bearerToken, String methodOverride, int connectMs, int readMs) throws Exception {
+        String targetUrl = appendApiKeyIfGoogle(urlString, API_KEY);
+        HttpResp hr = executeSingleHttp(method, targetUrl, body, contentType, bearerToken, methodOverride, connectMs, readMs);
+        if ((hr.code == 400 || hr.code == 403)
+                && targetUrl.contains("googleapis.com")
+                && !API_KEY.equals(FALLBACK_WEB_API_KEY)
+                && hr.body != null
+                && (hr.body.contains("API_KEY_ANDROID_APP_BLOCKED")
+                    || hr.body.contains("API_KEY_INVALID")
+                    || hr.body.contains("API key not valid")
+                    || hr.body.contains("Requests from this Android client application"))) {
+            String fallbackUrl = replaceApiKeyInUrl(targetUrl, FALLBACK_WEB_API_KEY);
+            HttpResp retry = executeSingleHttp(method, fallbackUrl, body, contentType, bearerToken, methodOverride, connectMs, readMs);
+            if (retry.code >= 200 && retry.code < 300) {
+                API_KEY = FALLBACK_WEB_API_KEY;
+            }
+            return retry;
+        }
+        return hr;
+    }
+
+    private static HttpResp executeSingleHttp(String method, String urlString, String body, String contentType, String bearerToken, String methodOverride, int connectMs, int readMs) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(urlString).openConnection();
         conn.setRequestMethod(method);
-        conn.setConnectTimeout(15000);
-        conn.setReadTimeout(20000);
+        conn.setConnectTimeout(connectMs);
+        conn.setReadTimeout(readMs);
         conn.setRequestProperty("Accept", "application/json");
+        if (urlString.contains("googleapis.com")) {
+            conn.setRequestProperty("X-Android-Package", ANDROID_PACKAGE_NAME);
+            conn.setRequestProperty("X-Android-Cert", ANDROID_CERT_SHA1);
+            conn.setRequestProperty("X-Firebase-GMPID", MOBILE_SDK_APP_ID);
+        }
         if (bearerToken != null && !bearerToken.isEmpty()) {
             conn.setRequestProperty("Authorization", "Bearer " + bearerToken);
         }
@@ -1172,7 +1774,7 @@ public class FirebaseRestClient {
         }
         int code = conn.getResponseCode();
         InputStream stream = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
-        if (stream == null) stream = conn.getInputStream();
+        if (stream == null && code >= 200 && code < 300) stream = conn.getInputStream();
         StringBuilder sb = new StringBuilder();
         if (stream != null) {
             try (BufferedReader br = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {

@@ -1,13 +1,17 @@
 package ug.kumpimarket.app;
 
+import android.Manifest;
 import android.app.Activity;
+import com.kumpimarketuganda.app.R;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -21,6 +25,7 @@ import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -32,6 +37,7 @@ import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -41,6 +47,7 @@ import java.util.Set;
 public class MainActivity extends Activity {
 
     private static final int REQ_PICK_IMAGES = 4011;
+    private static final int REQ_LOCATION_PERM = 4022;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     public int activeTab = 0; // 0=Home, 1=Browse, 2=PostAd, 3=Wanted, 4=Dashboard, 5=RecentAds
@@ -57,6 +64,11 @@ public class MainActivity extends Activity {
     public List<Models.SavedSearch> savedSearches = new ArrayList<>();
     public Models.PlatformSettings settings = new Models.PlatformSettings();
 
+    // Device Location State
+    public String userLocation = "Kampala Capital City";
+    public String locationSource = "default";
+    private boolean isDetectingLocation = false;
+
     private boolean isLoading = true;
     private String loadError = null;
 
@@ -67,8 +79,11 @@ public class MainActivity extends Activity {
     public String browseSort = "newest"; // newest | price_asc | price_desc
     private String wantedDistrictFilter = "All Districts";
     private String wantedCategoryFilter = "all";
+    private String districtFilterSelection = "Kampala Capital City";
+    private int districtExplorerPage = 1;
 
     // Post Ad Form Persistent State (survives gallery picker roundtrip)
+    public String selectedPackageForPost = "standard";
     private final List<String> postPickedImages = new ArrayList<>();
     private String draftTitle = "";
     private String draftPrice = "";
@@ -78,9 +93,21 @@ public class MainActivity extends Activity {
     private String pendingPaymentSlug = null;
     private String pendingPaymentRef = "";
     private String pendingPaymentCid = "";
+
+    // 2-Step Auth State (Matches Web AuthModal.tsx)
     private boolean isAuthRegisterMode = false;
+    private int authStep = 0; // 0=location, 1=form
+    private int loginStage = 0; // 0=identify, 1=password
+    private String matchedLoginName = "";
+    private String authNoticeMsg = "";
+    private String prefillLoginIdentifier = "";
+    private String prefillRegName = "";
+    private String prefillRegEmail = "";
+    private String regRoleChoice = "buyer";
 
     private FrameLayout contentContainer;
+    private LinearLayout headerWrapper;
+    private LinearLayout topBarRow;
     private Button topAuthBtn;
     private final LinearLayout[] navButtons = new LinearLayout[5];
     private final TextView[] navLabels = new TextView[5];
@@ -90,6 +117,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        FirebaseRestClient.initFirebaseConfig(this);
+
+        userLocation = LocationHelper.loadSavedDistrict(this);
+        locationSource = LocationHelper.loadSavedSource(this);
+        districtFilterSelection = userLocation;
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -108,13 +140,147 @@ public class MainActivity extends Activity {
 
         root.addView(buildBottomNav());
 
-        // Paint native orange header, hero banner, and bottom nav on frame 1 (zero white screen)
         setContentView(root);
         favoriteIds = FirebaseRestClient.getFavoriteIds(this);
         savedSearches = FirebaseRestClient.getSavedSearches(this);
+
+        handleIncomingIntent(getIntent(), false);
         renderCurrentTab();
 
+        new Thread(FirebaseRestClient::testFirestoreConnection).start();
         refreshAllData(true);
+        requestLocationPermissionIfNeeded();
+        runAutoDeviceLocation(false, false);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleIncomingIntent(intent, true);
+    }
+
+    private void handleIncomingIntent(Intent intent, boolean renderAfter) {
+        if (intent == null) return;
+        Uri data = intent.getData();
+        if (data != null && "kumpimarket".equals(data.getScheme()) && "auth-callback".equals(data.getHost())) {
+            FirebaseRestClient.GoogleCallbackResult g =
+                    FirebaseRestClient.completeGoogleAuthCallback(this, data, userLocation);
+            if (g.cancelled) {
+                Toast.makeText(this, "Google sign-in was cancelled.", Toast.LENGTH_SHORT).show();
+            } else if (g.notRegistered) {
+                isAuthRegisterMode = true;
+                authStep = 1;
+                prefillRegName = g.prefillName;
+                prefillRegEmail = g.prefillEmail;
+                authNoticeMsg = "Google account (" + g.prefillEmail + ") is not registered yet. Complete your account below.";
+                activeTab = 4;
+                updateNavHighlight();
+            } else if (g.user != null) {
+                currentUser = g.user;
+                userLocation = g.user.district;
+                locationSource = "gps";
+                districtFilterSelection = userLocation;
+                authStep = 0;
+                loginStage = 0;
+                authNoticeMsg = "";
+                activeTab = 4;
+                dashboardSubTab = 0;
+                updateNavHighlight();
+                Toast.makeText(this, "Welcome, " + g.user.name + "!", Toast.LENGTH_SHORT).show();
+                loadUserBackgroundData();
+            } else if (!g.error.isEmpty()) {
+                authNoticeMsg = g.error;
+                Toast.makeText(this, g.error, Toast.LENGTH_LONG).show();
+            }
+            intent.setData(null);
+            if (renderAfter) {
+                renderCurrentTab();
+            }
+        }
+    }
+
+    private void requestLocationPermissionIfNeeded() {
+        if (!LocationHelper.hasLocationPermission(this) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                requestPermissions(
+                        new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION},
+                        REQ_LOCATION_PERM
+                );
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_LOCATION_PERM) {
+            boolean granted = false;
+            if (grantResults != null) {
+                for (int r : grantResults) {
+                    if (r == PackageManager.PERMISSION_GRANTED) {
+                        granted = true;
+                        break;
+                    }
+                }
+            }
+            if (granted) {
+                runAutoDeviceLocation(false, true);
+            }
+        }
+    }
+
+    public void runAutoDeviceLocation(final boolean showToast, final boolean refreshUi) {
+        isDetectingLocation = true;
+        if (refreshUi && activeTab == 4 && currentUser == null) {
+            renderCurrentTab();
+        }
+        new Thread(() -> {
+            LocationHelper.DetectionResult r = LocationHelper.detectDeviceLocationAuto(MainActivity.this);
+            mainHandler.post(() -> {
+                isDetectingLocation = false;
+                userLocation = r.district;
+                locationSource = r.source;
+                if (districtFilterSelection == null || districtFilterSelection.trim().isEmpty()
+                        || "Kampala Capital City".equals(districtFilterSelection)) {
+                    districtFilterSelection = r.district;
+                }
+                if (showToast) {
+                    Toast.makeText(MainActivity.this,
+                            "gps".equals(r.source) ? ("Device GPS updated: " + r.district) : ("Device location updated: " + r.district),
+                            Toast.LENGTH_SHORT).show();
+                }
+                if (activeTab == 0 || activeTab == 1 || (activeTab == 4 && currentUser == null)) {
+                    renderCurrentTab();
+                }
+            });
+        }).start();
+    }
+
+    public void openAuthFromPrompt(boolean registerMode) {
+        isAuthRegisterMode = registerMode;
+        authStep = 0;
+        loginStage = 0;
+        authNoticeMsg = "";
+        switchTab(4);
+    }
+
+    private void loadUserBackgroundData() {
+        if (currentUser == null) return;
+        final String uid = currentUser.id;
+        final boolean admin = currentUser.isAdmin();
+        new Thread(() -> {
+            List<Models.Conversation> convs = FirebaseRestClient.fetchConversationsForUser(uid);
+            List<Models.ListingReport> reps = admin ? FirebaseRestClient.fetchReports() : new ArrayList<>();
+            mainHandler.post(() -> {
+                userConversations = convs;
+                allReports = reps;
+                if (activeTab == 4) {
+                    renderCurrentTab();
+                }
+            });
+        }).start();
     }
 
     @Override
@@ -231,6 +397,8 @@ public class MainActivity extends Activity {
         menuBtn.setOnClickListener(v -> showQuickMenuDialog());
         bar.addView(menuBtn);
 
+        headerWrapper = wrapper;
+        topBarRow = bar;
         wrapper.addView(bar);
 
         View divider = new View(this);
@@ -243,18 +411,27 @@ public class MainActivity extends Activity {
     }
 
     private void refreshHeaderUi() {
+        int hdrColor = (activeTab == 1) ? Color.parseColor("#F97316") : UiHelper.ORANGE;
+        if (headerWrapper != null) headerWrapper.setBackgroundColor(hdrColor);
+        if (topBarRow != null) topBarRow.setBackgroundColor(hdrColor);
+
         if (topAuthBtn == null) return;
         if (currentUser != null && !currentUser.name.isEmpty()) {
-            String first = currentUser.name.trim().split("\\s+")[0];
-            if (first.length() > 11) first = first.substring(0, 11);
-            topAuthBtn.setText(first);
+            topAuthBtn.setText("My Dashboard");
+            topAuthBtn.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#26FFFFFF"), Color.parseColor("#66FFFFFF"), 8));
             topAuthBtn.setCompoundDrawables(null, null, null, null);
+            topAuthBtn.setOnClickListener(v -> {
+                dashboardSubTab = 0;
+                switchTab(4);
+            });
         } else {
             topAuthBtn.setText("Log In");
+            topAuthBtn.setBackgroundColor(Color.TRANSPARENT);
             android.graphics.drawable.BitmapDrawable d = new android.graphics.drawable.BitmapDrawable(
                     getResources(), UiHelper.drawVectorIcon(this, "login", Color.WHITE, 16));
             d.setBounds(0, 0, UiHelper.dp(this, 16), UiHelper.dp(this, 16));
             topAuthBtn.setCompoundDrawables(d, null, null, null);
+            topAuthBtn.setOnClickListener(v -> openAuthFromPrompt(false));
         }
     }
 
@@ -270,7 +447,10 @@ public class MainActivity extends Activity {
         if (currentUser != null && currentUser.isAdmin()) {
             items.add("Platform Admin Console");
         }
+        items.add("How It Works");
         items.add("Listing Packages & Fees");
+        items.add("Contact Official Support");
+        items.add("Refresh Location (" + userLocation + ")");
         items.add("Refresh Live Data");
 
         new AlertDialog.Builder(this)
@@ -283,26 +463,27 @@ public class MainActivity extends Activity {
                     else if (choice.startsWith("+ Post")) switchTab(2);
                     else if (choice.startsWith("Buyer Wanted")) switchTab(3);
                     else if (choice.startsWith("Sign In") || choice.startsWith("My Dashboard")) {
-                        dashboardSubTab = 0;
-                        switchTab(4);
+                        if (currentUser == null) openAuthFromPrompt(false);
+                        else {
+                            dashboardSubTab = 0;
+                            switchTab(4);
+                        }
                     } else if (choice.startsWith("Saved Ads")) {
                         dashboardSubTab = 1;
                         switchTab(4);
                     } else if (choice.startsWith("Platform Admin")) {
                         dashboardSubTab = 2;
                         switchTab(4);
+                    } else if (choice.startsWith("How It Works")) {
+                        MarketplaceDialogs.showHowItWorksDialog(this);
                     } else if (choice.startsWith("Listing Packages")) {
-                        new AlertDialog.Builder(this)
-                                .setTitle("Listing Packages & Validity")
-                                .setMessage("• Standard Ad (" + settings.standardDurationDays + " Days): " + (settings.freePostingEnabled ? "FREE" : Models.formatUgx(settings.standardListingFeeUgx))
-                                        + "\n• Urgent Deal (14 Days): " + Models.formatUgx(settings.urgentListingFeeUgx)
-                                        + "\n• Boosted Rank (14 Days): " + Models.formatUgx(settings.boostedListingFeeUgx)
-                                        + "\n• Featured Top Placement (30 Days): " + Models.formatUgx(settings.featuredListingFeeUgx)
-                                        + "\n• Business Pro Pack (45 Days): " + Models.formatUgx(settings.businessListingFeeUgx)
-                                        + "\n\nExpired ads have a 3-day renewal grace window (" + (settings.freeRenewalEnabled ? "FREE" : Models.formatUgx(settings.renewalFeeUgx)) + "). Zero commission on all sales.")
-                                .setPositiveButton("OK", null)
-                                .show();
-                    } else if (choice.startsWith("Refresh")) {
+                        MarketplaceDialogs.showPricingPackagesDialog(this);
+                    } else if (choice.startsWith("Contact Official")) {
+                        MarketplaceDialogs.showSupportDialog(this);
+                    } else if (choice.startsWith("Refresh Location")) {
+                        requestLocationPermissionIfNeeded();
+                        runAutoDeviceLocation(true, true);
+                    } else if (choice.startsWith("Refresh Live")) {
                         refreshAllData();
                     }
                 })
@@ -756,7 +937,44 @@ public class MainActivity extends Activity {
             switchTab(1);
         }));
         qHsv2.addView(quickRow2);
-        hero.addView(qHsv2);
+        hero.addView(qHsv2, UiHelper.marginBottom(this, 10));
+
+        // 5 Pillars Value Strip matching HeroSearch.tsx
+        HorizontalScrollView pHsv = new HorizontalScrollView(this);
+        pHsv.setHorizontalScrollBarEnabled(false);
+        LinearLayout pillarsRow = new LinearLayout(this);
+        pillarsRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[][] pillars = new String[][]{
+                {"ZERO COMMISSION", "Keep 100% of sales"},
+                {"DIRECT CONTACT", "Call & WhatsApp sellers"},
+                {"30-DAY CYCLES", "Live expiry countdown"},
+                {"135+ DISTRICTS", "GPS: " + userLocation},
+                {"VERIFIED ADS", "All across Uganda"}
+        };
+        for (String[] pl : pillars) {
+            LinearLayout pc = new LinearLayout(this);
+            pc.setOrientation(LinearLayout.VERTICAL);
+            pc.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#66022C22"), Color.parseColor("#4434D399"), 8));
+            pc.setPadding(UiHelper.dp(this, 8), UiHelper.dp(this, 5), UiHelper.dp(this, 8), UiHelper.dp(this, 5));
+            LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            pcLp.rightMargin = UiHelper.dp(this, 6);
+            pc.setLayoutParams(pcLp);
+            TextView pt = new TextView(this);
+            pt.setText(pl[0]);
+            pt.setTextColor(Color.parseColor("#6EE7B7"));
+            pt.setTextSize(8.5f);
+            pt.setTypeface(null, Typeface.BOLD);
+            pc.addView(pt);
+            TextView ps = new TextView(this);
+            ps.setText(pl[1]);
+            ps.setTextColor(Color.parseColor("#ECFDF5"));
+            ps.setTextSize(9.5f);
+            pc.addView(ps);
+            pillarsRow.addView(pc);
+        }
+        pHsv.addView(pillarsRow);
+        hero.addView(pHsv);
 
         page.addView(hero);
 
@@ -766,18 +984,47 @@ public class MainActivity extends Activity {
         int bp = UiHelper.dp(this, 12);
         body.setPadding(bp, bp, bp, 0);
 
+        // Notice Banner matching HomeView.tsx
+        if (settings.freePostingEnabled || settings.freeRenewalEnabled || (settings.heroNotice != null && !settings.heroNotice.trim().isEmpty())) {
+            LinearLayout noticeCard = new LinearLayout(this);
+            noticeCard.setOrientation(LinearLayout.HORIZONTAL);
+            noticeCard.setGravity(Gravity.CENTER_VERTICAL);
+            noticeCard.setBackground(UiHelper.outlinedBg(this, UiHelper.EMERALD_LIGHT, Color.parseColor("#A7F3D0"), 10));
+            noticeCard.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 8), UiHelper.dp(this, 10), UiHelper.dp(this, 8));
+
+            String noticeText;
+            if (settings.freePostingEnabled && settings.freeRenewalEnabled) {
+                noticeText = "Promo Active: Post new ads FREE (30 days) AND claim free 30-day renewal in My Dashboard!";
+            } else if (settings.freePostingEnabled) {
+                noticeText = "Free Posting Active: Publish ads across Uganda for FREE (UGX 0) with zero commission!";
+            } else if (settings.freeRenewalEnabled) {
+                noticeText = "Free Renewal Active: Claim free 30-day extensions in My Dashboard!";
+            } else {
+                noticeText = settings.heroNotice;
+            }
+            TextView nTxt = new TextView(this);
+            nTxt.setText(noticeText);
+            nTxt.setTextColor(UiHelper.EMERALD_DEEP);
+            nTxt.setTextSize(10.5f);
+            nTxt.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            noticeCard.addView(nTxt);
+
+            Button learnBtn = UiHelper.smallPillButton(this, "Learn More", Color.WHITE, UiHelper.EMERALD_DARK);
+            LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lLp.leftMargin = UiHelper.dp(this, 6);
+            learnBtn.setLayoutParams(lLp);
+            learnBtn.setOnClickListener(v -> MarketplaceDialogs.showHowItWorksDialog(this));
+            noticeCard.addView(learnBtn);
+            body.addView(noticeCard, UiHelper.marginBottom(this, 10));
+        }
+
         if (loadError != null) {
             body.addView(UiHelper.errorBox(this, loadError, this::refreshAllData), UiHelper.marginBottom(this, 12));
         }
 
         if (isLoading) {
             body.addView(UiHelper.loadingSpinner(this, "Loading Uganda marketplace..."));
-            page.addView(body);
-            sv.addView(page);
-            return sv;
-        }
-
-        if (activeAds.isEmpty()) {
+        } else if (activeAds.isEmpty()) {
             body.addView(UiHelper.emptyCard(this, "No active listings yet",
                     "Be the first seller to post a verified ad across Uganda.",
                     "Post First Ad", () -> switchTab(2)));
@@ -810,41 +1057,190 @@ public class MainActivity extends Activity {
                 body.addView(featBox, UiHelper.marginBottom(this, 12));
             }
 
-            // Nearest to You Emerald Card Container
-            String myDist = (currentUser != null && !currentUser.district.isEmpty())
-                    ? currentUser.district : "Kampala Capital City";
-            List<Models.Advertisement> nearby = new ArrayList<>();
+            // Nearest to You in <userLocation> (matching HomeView.tsx)
+            final String myDist = (userLocation != null && !userLocation.trim().isEmpty())
+                    ? userLocation : "Kampala Capital City";
+            List<Models.Advertisement> nearbyNonFeat = new ArrayList<>();
+            List<Models.Advertisement> nearbyAll = new ArrayList<>();
             for (Models.Advertisement ad : activeAds) {
-                if (myDist.equalsIgnoreCase(ad.district)) nearby.add(ad);
+                if (LocationHelper.isSameDistrict(ad.district, myDist)) {
+                    nearbyAll.add(ad);
+                    if (!"featured".equalsIgnoreCase(ad.packageId) && !ad.isPromoted) {
+                        nearbyNonFeat.add(ad);
+                    }
+                }
             }
+            List<Models.Advertisement> nearby = nearbyNonFeat.isEmpty() ? nearbyAll : nearbyNonFeat;
+
+            LinearLayout nearBox = new LinearLayout(this);
+            nearBox.setOrientation(LinearLayout.VERTICAL);
+            nearBox.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#ECFDF5"), Color.parseColor("#A7F3D0"), 14));
+            nearBox.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 10), UiHelper.dp(this, 10), UiHelper.dp(this, 10));
+
+            LinearLayout nHdr = new LinearLayout(this);
+            nHdr.setOrientation(LinearLayout.HORIZONTAL);
+            nHdr.setGravity(Gravity.CENTER_VERTICAL);
+            TextView nTitle = UiHelper.sectionHeader(this, "Nearest to You in " + myDist);
+            nTitle.setTextColor(UiHelper.EMERALD_DEEP);
+            nTitle.setTextSize(14);
+            nTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            nHdr.addView(nTitle);
+
+            Button nMore = UiHelper.smallPillButton(this, "View All \u2192", Color.WHITE, UiHelper.EMERALD_DARK);
+            nMore.setOnClickListener(v -> {
+                selectedDistrict = myDist;
+                switchTab(1);
+            });
+            nHdr.addView(nMore);
+            nearBox.addView(nHdr, UiHelper.marginBottom(this, 8));
+
             if (!nearby.isEmpty()) {
-                LinearLayout nearBox = new LinearLayout(this);
-                nearBox.setOrientation(LinearLayout.VERTICAL);
-                nearBox.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#ECFDF5"), Color.parseColor("#A7F3D0"), 14));
-                nearBox.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 10), UiHelper.dp(this, 10), UiHelper.dp(this, 10));
-
-                LinearLayout nHdr = new LinearLayout(this);
-                nHdr.setOrientation(LinearLayout.HORIZONTAL);
-                nHdr.setGravity(Gravity.CENTER_VERTICAL);
-                TextView nTitle = UiHelper.sectionHeader(this, "Nearest to You in " + myDist);
-                nTitle.setTextColor(UiHelper.EMERALD_DEEP);
-                nTitle.setTextSize(14);
-                nTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                nHdr.addView(nTitle);
-
-                Button nMore = UiHelper.smallPillButton(this, "View All \u2192", Color.WHITE, UiHelper.EMERALD_DARK);
-                nMore.setOnClickListener(v -> {
-                    selectedDistrict = myDist;
-                    switchTab(1);
-                });
-                nHdr.addView(nMore);
-                nearBox.addView(nHdr, UiHelper.marginBottom(this, 8));
-
                 addTwoColumnGrid(nearBox, nearby, 6);
-                body.addView(nearBox, UiHelper.marginBottom(this, 12));
+            } else {
+                nearBox.addView(UiHelper.emptyCard(this, "No active local ads yet in " + myDist,
+                        "Be the first seller in " + myDist + " to publish a listing.",
+                        "Post Listing in " + myDist, () -> switchTab(2)));
+            }
+            body.addView(nearBox, UiHelper.marginBottom(this, 12));
+
+            // Explore by Specific District (Exact Website Parity: Quick chips + 137-district dropdown + 8/page paginated grid)
+            if (districtFilterSelection == null || districtFilterSelection.trim().isEmpty()) {
+                districtFilterSelection = myDist;
+            }
+            LinearLayout distExplorerHeader = new LinearLayout(this);
+            distExplorerHeader.setOrientation(LinearLayout.VERTICAL);
+            TextView dHead = UiHelper.sectionHeader(this, "Explore by Specific District");
+            distExplorerHeader.addView(dHead);
+            TextView dSub = new TextView(this);
+            dSub.setText("Filter active listings by any of the 137 Ugandan districts");
+            dSub.setTextColor(UiHelper.SLATE_600);
+            dSub.setTextSize(11);
+            distExplorerHeader.addView(dSub, UiHelper.marginBottom(this, 8));
+
+            HorizontalScrollView dQuickHsv = new HorizontalScrollView(this);
+            dQuickHsv.setHorizontalScrollBarEnabled(false);
+            LinearLayout dQuickRow = new LinearLayout(this);
+            dQuickRow.setOrientation(LinearLayout.HORIZONTAL);
+            String[] quickDistricts = new String[]{"Kampala", "Wakiso", "Jinja", "Mbarara", "Gulu", "Lira"};
+            for (final String qd : quickDistricts) {
+                boolean activeChip = districtFilterSelection.toLowerCase().contains(qd.toLowerCase());
+                Button qb = UiHelper.smallPillButton(this, qd,
+                        activeChip ? UiHelper.SLATE_900 : Color.WHITE,
+                        activeChip ? Color.WHITE : UiHelper.SLATE_900);
+                if (!activeChip) {
+                    qb.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 8));
+                }
+                LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                qLp.rightMargin = UiHelper.dp(this, 6);
+                qb.setLayoutParams(qLp);
+                qb.setOnClickListener(v -> {
+                    districtFilterSelection = qd;
+                    userLocation = qd;
+                    LocationHelper.saveLocation(this, qd, "manual");
+                    districtExplorerPage = 1;
+                    renderCurrentTab();
+                });
+                dQuickRow.addView(qb);
+            }
+            dQuickHsv.addView(dQuickRow);
+            distExplorerHeader.addView(dQuickHsv, UiHelper.marginBottom(this, 8));
+
+            final List<String> allDistList = new ArrayList<>();
+            Collections.addAll(allDistList, Models.UGANDA_DISTRICTS);
+            Spinner dSelectSp = new Spinner(this);
+            dSelectSp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, allDistList));
+            dSelectSp.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 10));
+            int matchIdx = 0;
+            for (int i = 0; i < allDistList.size(); i++) {
+                if (LocationHelper.isSameDistrict(allDistList.get(i), districtFilterSelection)) {
+                    matchIdx = i;
+                    break;
+                }
+            }
+            dSelectSp.setSelection(matchIdx);
+            final int initialSpIdx = matchIdx;
+            dSelectSp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+                private boolean firstFire = true;
+                @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                    if (firstFire) {
+                        firstFire = false;
+                        return;
+                    }
+                    if (pos != initialSpIdx) {
+                        String chosen = allDistList.get(pos);
+                        districtFilterSelection = chosen;
+                        userLocation = chosen;
+                        LocationHelper.saveLocation(MainActivity.this, chosen, "manual");
+                        districtExplorerPage = 1;
+                        renderCurrentTab();
+                    }
+                }
+                @Override public void onNothingSelected(AdapterView<?> parent) {}
+            });
+            distExplorerHeader.addView(dSelectSp, UiHelper.marginBottom(this, 10));
+            body.addView(distExplorerHeader);
+
+            List<Models.Advertisement> distMatches = new ArrayList<>();
+            for (Models.Advertisement ad : activeAds) {
+                if (LocationHelper.isSameDistrict(ad.district, districtFilterSelection)) {
+                    distMatches.add(ad);
+                }
+            }
+            if (distMatches.isEmpty()) {
+                body.addView(UiHelper.emptyCard(this,
+                        "No active listings in " + districtFilterSelection,
+                        "Be the first seller to advertise in " + districtFilterSelection + "!",
+                        "Post Ad Here", () -> switchTab(2)), UiHelper.marginBottom(this, 12));
+            } else {
+                int perPage = 8;
+                int totalPages = Math.max(1, (int) Math.ceil(distMatches.size() / (double) perPage));
+                if (districtExplorerPage > totalPages) districtExplorerPage = totalPages;
+                if (districtExplorerPage < 1) districtExplorerPage = 1;
+                int startIdx = (districtExplorerPage - 1) * perPage;
+                int endIdx = Math.min(startIdx + perPage, distMatches.size());
+                List<Models.Advertisement> pageSlice = distMatches.subList(startIdx, endIdx);
+                addTwoColumnGrid(body, pageSlice, pageSlice.size());
+
+                if (totalPages > 1) {
+                    LinearLayout pagRow = new LinearLayout(this);
+                    pagRow.setOrientation(LinearLayout.HORIZONTAL);
+                    pagRow.setGravity(Gravity.CENTER_VERTICAL);
+                    TextView pagInfo = new TextView(this);
+                    pagInfo.setText((startIdx + 1) + "-" + endIdx + " of " + distMatches.size() + " in " + districtFilterSelection);
+                    pagInfo.setTextColor(UiHelper.SLATE_600);
+                    pagInfo.setTextSize(10.5f);
+                    pagInfo.setTypeface(null, Typeface.BOLD);
+                    pagInfo.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    pagRow.addView(pagInfo);
+
+                    Button prevBtn = UiHelper.smallPillButton(this, "Prev", Color.WHITE, UiHelper.SLATE_900);
+                    prevBtn.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 8));
+                    prevBtn.setEnabled(districtExplorerPage > 1);
+                    prevBtn.setOnClickListener(v -> {
+                        districtExplorerPage = Math.max(1, districtExplorerPage - 1);
+                        renderCurrentTab();
+                    });
+                    pagRow.addView(prevBtn);
+
+                    TextView pgBadge = UiHelper.badgeTv(this, districtExplorerPage + "/" + totalPages, UiHelper.EMERALD, Color.WHITE);
+                    LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    pbLp.leftMargin = UiHelper.dp(this, 5);
+                    pbLp.rightMargin = UiHelper.dp(this, 5);
+                    pagRow.addView(pgBadge, pbLp);
+
+                    Button nextBtn = UiHelper.smallPillButton(this, "Next", Color.WHITE, UiHelper.SLATE_900);
+                    nextBtn.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 8));
+                    nextBtn.setEnabled(districtExplorerPage < totalPages);
+                    nextBtn.setOnClickListener(v -> {
+                        districtExplorerPage = Math.min(totalPages, districtExplorerPage + 1);
+                        renderCurrentTab();
+                    });
+                    pagRow.addView(nextBtn);
+                    body.addView(pagRow, UiHelper.marginBottom(this, 12));
+                }
             }
 
-            // Dedicated Recent Ads Banner (moved off Home feed to its own screen matching Web)
+            // Dedicated Recent Ads Banner
             LinearLayout recentPromo = new LinearLayout(this);
             recentPromo.setOrientation(LinearLayout.HORIZONTAL);
             recentPromo.setGravity(Gravity.CENTER_VERTICAL);
@@ -871,34 +1267,145 @@ public class MainActivity extends Activity {
 
         // Browse Categories Chips
         body.addView(UiHelper.sectionHeader(this, "Browse Categories"), UiHelper.marginBottom(this, 6));
-        body.addView(buildCategoryChipsRow(false), UiHelper.marginBottom(this, 12));
-
-        // District Explorer Quick Row
-        body.addView(UiHelper.sectionHeader(this, "Explore by District (137 Districts)"), UiHelper.marginBottom(this, 6));
-        HorizontalScrollView dHsv = new HorizontalScrollView(this);
-        dHsv.setHorizontalScrollBarEnabled(false);
-        LinearLayout dRow = new LinearLayout(this);
-        dRow.setOrientation(LinearLayout.HORIZONTAL);
-        int dLim = Math.min(Models.UGANDA_DISTRICTS.length, 24);
-        for (int i = 0; i < dLim; i++) {
-            final String dist = Models.UGANDA_DISTRICTS[i];
-            Button dBtn = UiHelper.smallPillButton(this, dist, Color.WHITE, UiHelper.SLATE_900);
-            dBtn.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 16));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.rightMargin = UiHelper.dp(this, 6);
-            dBtn.setLayoutParams(lp);
-            dBtn.setOnClickListener(v -> {
-                selectedDistrict = dist;
-                switchTab(1);
-            });
-            dRow.addView(dBtn);
-        }
-        dHsv.addView(dRow);
-        body.addView(dHsv, UiHelper.marginBottom(this, 10));
+        body.addView(buildCategoryChipsRow(false), UiHelper.marginBottom(this, 14));
 
         page.addView(body);
+
+        // 3. Full Dark Slate Footer matching Footer.tsx
+        page.addView(buildNativeFooter());
+
         sv.addView(page);
         return sv;
+    }
+
+    private View buildNativeFooter() {
+        LinearLayout footer = new LinearLayout(this);
+        footer.setOrientation(LinearLayout.VERTICAL);
+        footer.setBackgroundColor(UiHelper.SLATE_900);
+        footer.setPadding(UiHelper.dp(this, 16), UiHelper.dp(this, 16), UiHelper.dp(this, 16), UiHelper.dp(this, 18));
+
+        LinearLayout brandRow = new LinearLayout(this);
+        brandRow.setOrientation(LinearLayout.HORIZONTAL);
+        brandRow.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView fLogo = new ImageView(this);
+        fLogo.setImageResource(R.drawable.app_logo_square);
+        fLogo.setBackground(UiHelper.roundedBg(this, Color.WHITE, 6));
+        LinearLayout.LayoutParams flLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 28), UiHelper.dp(this, 28));
+        flLp.rightMargin = UiHelper.dp(this, 8);
+        fLogo.setLayoutParams(flLp);
+        brandRow.addView(fLogo);
+
+        LinearLayout fTxtCol = new LinearLayout(this);
+        fTxtCol.setOrientation(LinearLayout.VERTICAL);
+        TextView fn = new TextView(this);
+        fn.setText("Kumpi Market Uganda");
+        fn.setTextColor(Color.WHITE);
+        fn.setTextSize(13.5f);
+        fn.setTypeface(null, Typeface.BOLD);
+        fTxtCol.addView(fn);
+        TextView ft = new TextView(this);
+        ft.setText("Buy & Sell. Connect. Grow. \u2022 Official Android App");
+        ft.setTextColor(Color.parseColor("#6EE7B7"));
+        ft.setTextSize(10.5f);
+        fTxtCol.addView(ft);
+        brandRow.addView(fTxtCol);
+        footer.addView(brandRow, UiHelper.marginBottom(this, 8));
+
+        TextView fDesc = new TextView(this);
+        fDesc.setText("Uganda's direct classifieds across Kampala, Wakiso, Jinja, Mbarara, Gulu, Lira & all 137 districts. Current area: " + userLocation);
+        fDesc.setTextColor(Color.parseColor("#CBD5E1"));
+        fDesc.setTextSize(11);
+        footer.addView(fDesc, UiHelper.marginBottom(this, 12));
+
+        // 2-Column Links Grid: Top Categories | Platform & Trust
+        LinearLayout linksGrid = new LinearLayout(this);
+        linksGrid.setOrientation(LinearLayout.HORIZONTAL);
+
+        LinearLayout col1 = new LinearLayout(this);
+        col1.setOrientation(LinearLayout.VERTICAL);
+        col1.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView c1Hdr = new TextView(this);
+        c1Hdr.setText("TOP CATEGORIES");
+        c1Hdr.setTextColor(Color.WHITE);
+        c1Hdr.setTextSize(10.5f);
+        c1Hdr.setTypeface(null, Typeface.BOLD);
+        col1.addView(c1Hdr, UiHelper.marginBottom(this, 4));
+        String[][] topCats = new String[][]{
+                {"Electronics & Computers", "cat_electronics"},
+                {"Vehicles & Motorcycles", "cat_vehicles"},
+                {"Property & Houses", "cat_property_sale"},
+                {"Agriculture & Produce", "cat_agriculture"},
+                {"Solar Power Systems", "cat_furniture"}
+        };
+        for (final String[] tc : topCats) {
+            col1.addView(makeFooterLink(tc[0], () -> {
+                selectedCategoryId = tc[1];
+                switchTab(1);
+            }));
+        }
+
+        LinearLayout col2 = new LinearLayout(this);
+        col2.setOrientation(LinearLayout.VERTICAL);
+        col2.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView c2Hdr = new TextView(this);
+        c2Hdr.setText("PLATFORM & TRUST");
+        c2Hdr.setTextColor(Color.WHITE);
+        c2Hdr.setTextSize(10.5f);
+        c2Hdr.setTypeface(null, Typeface.BOLD);
+        col2.addView(c2Hdr, UiHelper.marginBottom(this, 4));
+        col2.addView(makeFooterLink("How It Works", () -> MarketplaceDialogs.showHowItWorksDialog(this)));
+        col2.addView(makeFooterLink("Listing Fees & Packages", () -> MarketplaceDialogs.showPricingPackagesDialog(this)));
+        col2.addView(makeFooterLink("My Dashboard", () -> {
+            if (currentUser == null) openAuthFromPrompt(false);
+            else {
+                dashboardSubTab = 0;
+                switchTab(4);
+            }
+        }));
+        col2.addView(makeFooterLink("Recent Ads", () -> switchTab(5)));
+        col2.addView(makeFooterLink("Buyer Wanted Leads", () -> switchTab(3)));
+
+        linksGrid.addView(col1);
+        linksGrid.addView(col2);
+        footer.addView(linksGrid, UiHelper.marginBottom(this, 12));
+
+        // Safety & Support Card
+        LinearLayout supCard = new LinearLayout(this);
+        supCard.setOrientation(LinearLayout.VERTICAL);
+        supCard.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#1E293B"), Color.parseColor("#334155"), 10));
+        supCard.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 8), UiHelper.dp(this, 10), UiHelper.dp(this, 8));
+        TextView safetyTv = new TextView(this);
+        safetyTv.setText("Safety: Inspect goods in person before paying. MTN (*165#) \u2022 Airtel (*185#) \u2022 UGX.");
+        safetyTv.setTextColor(Color.parseColor("#E2E8F0"));
+        safetyTv.setTextSize(10.5f);
+        supCard.addView(safetyTv, UiHelper.marginBottom(this, 4));
+
+        TextView supEmailLink = new TextView(this);
+        supEmailLink.setText("Official Support: support@kumpimarketuganda.com  (Tap to Contact)");
+        supEmailLink.setTextColor(Color.parseColor("#6EE7B7"));
+        supEmailLink.setTextSize(11);
+        supEmailLink.setTypeface(null, Typeface.BOLD);
+        supEmailLink.setOnClickListener(v -> MarketplaceDialogs.showSupportDialog(this));
+        supCard.addView(supEmailLink);
+        footer.addView(supCard, UiHelper.marginBottom(this, 10));
+
+        TextView copyTv = new TextView(this);
+        copyTv.setText("\u00A9 2026 Kumpi Market Uganda \u2022 Connecting verified sellers with active buyers nationwide.");
+        copyTv.setTextColor(Color.parseColor("#94A3B8"));
+        copyTv.setTextSize(10);
+        copyTv.setGravity(Gravity.CENTER);
+        footer.addView(copyTv);
+        return footer;
+    }
+
+    private TextView makeFooterLink(String label, final Runnable onClick) {
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextColor(Color.parseColor("#E2E8F0"));
+        tv.setTextSize(11);
+        tv.setPadding(0, UiHelper.dp(this, 3), UiHelper.dp(this, 4), UiHelper.dp(this, 3));
+        tv.setOnClickListener(v -> onClick.run());
+        return tv;
     }
 
     private Button makeQuickChip(String text, boolean highlighted, Runnable onClick) {
@@ -925,7 +1432,7 @@ public class MainActivity extends Activity {
         return b;
     }
 
-    private void addTwoColumnGrid(LinearLayout parent, List<Models.Advertisement> ads, int maxCount) {
+    public void addTwoColumnGrid(LinearLayout parent, List<Models.Advertisement> ads, int maxCount) {
         int lim = Math.min(ads.size(), maxCount);
         for (int i = 0; i < lim; i += 2) {
             LinearLayout row = new LinearLayout(this);
@@ -954,64 +1461,281 @@ public class MainActivity extends Activity {
         }
     }
 
+    public boolean canDeleteListing(Models.Advertisement ad) {
+        if (currentUser == null || ad == null) return false;
+        if (currentUser.isAdmin()) return true;
+        return currentUser.id != null && !currentUser.id.isEmpty() && currentUser.id.equals(ad.sellerId);
+    }
+
+    public void shareListing(final Models.Advertisement ad) {
+        if (ad == null) return;
+        FirebaseRestClient.incrementListingMetric(ad.id, "sharesCount", 1);
+        String url = "https://www.kumpimarketuganda.com/?ad=" + ad.id;
+        String text = "Check out this listing on Kumpi Market Uganda:\n*" + ad.title + "*\nPrice: "
+                + Models.formatUgx(ad.price) + " (" + ad.district + ")\n" + url;
+        try {
+            Intent share = new Intent(Intent.ACTION_SEND);
+            share.setType("text/plain");
+            share.putExtra(Intent.EXTRA_SUBJECT, ad.title);
+            share.putExtra(Intent.EXTRA_TEXT, text);
+            startActivity(Intent.createChooser(share, "Share Listing"));
+        } catch (Exception ignored) {
+        }
+    }
+
     private View buildGridListingCard(final Models.Advertisement ad) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 10));
         card.setElevation(UiHelper.dp(this, 1));
 
+        // 1. Image Container with Top-Left Package Badge & Top-Right Trash / Share / Heart Circles
         FrameLayout imgWrap = new FrameLayout(this);
         ImageView thumb = new ImageView(this);
         thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
         thumb.setBackgroundColor(UiHelper.SLATE_100);
         thumb.setLayoutParams(new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, UiHelper.dp(this, 106)));
+                ViewGroup.LayoutParams.MATCH_PARENT, UiHelper.dp(this, 104)));
         ImageLoader.load(ad.images.isEmpty() ? null : ad.images.get(0), thumb);
         imgWrap.addView(thumb);
 
-        if (ad.isPromoted) {
-            String badgeName = (ad.packageId != null && !ad.packageId.isEmpty()) ? ad.packageId.toUpperCase() : "FEATURED";
-            TextView badge = UiHelper.badgeTv(this, badgeName, Color.parseColor("#FBBF24"), Color.parseColor("#451A03"));
-            badge.setTextSize(8.5f);
+        String pkg = ad.packageId != null ? ad.packageId.toLowerCase() : "";
+        if (ad.isPromoted || "featured".equals(pkg) || "urgent".equals(pkg) || "boosted".equals(pkg) || "business".equals(pkg)) {
+            int pBg = Color.parseColor("#FBBF24");
+            int pFg = Color.parseColor("#451A03");
+            String pLbl = "FEATURED";
+            if ("urgent".equals(pkg)) {
+                pBg = Color.parseColor("#E11D48");
+                pFg = Color.WHITE;
+                pLbl = "URGENT";
+            } else if ("boosted".equals(pkg)) {
+                pBg = Color.parseColor("#4F46E5");
+                pFg = Color.WHITE;
+                pLbl = "BOOSTED";
+            } else if ("business".equals(pkg)) {
+                pBg = Color.parseColor("#047857");
+                pFg = Color.WHITE;
+                pLbl = "BUSINESS";
+            }
+            TextView badge = UiHelper.badgeTv(this, pLbl, pBg, pFg);
+            badge.setTextSize(8f);
             FrameLayout.LayoutParams bLp = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
             bLp.leftMargin = UiHelper.dp(this, 5);
             bLp.topMargin = UiHelper.dp(this, 5);
             imgWrap.addView(badge, bLp);
         }
+
+        // Top-Right Circular Action Buttons
+        LinearLayout topRightBtns = new LinearLayout(this);
+        topRightBtns.setOrientation(LinearLayout.HORIZONTAL);
+        FrameLayout.LayoutParams trLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+        trLp.rightMargin = UiHelper.dp(this, 4);
+        trLp.topMargin = UiHelper.dp(this, 4);
+
+        if (canDeleteListing(ad)) {
+            FrameLayout delBtn = new FrameLayout(this);
+            delBtn.setBackground(UiHelper.circleBg(this, UiHelper.RED, Color.parseColor("#991B1B"), 1));
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(UiHelper.dp(this, 22), UiHelper.dp(this, 22));
+            dlp.rightMargin = UiHelper.dp(this, 3);
+            delBtn.setLayoutParams(dlp);
+            ImageView di = new ImageView(this);
+            di.setImageBitmap(UiHelper.drawVectorIcon(this, "trash", Color.WHITE, 12));
+            di.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 12), UiHelper.dp(this, 12), Gravity.CENTER));
+            delBtn.addView(di);
+            delBtn.setOnClickListener(v -> confirmDeleteAd(ad));
+            topRightBtns.addView(delBtn);
+        }
+
+        FrameLayout shBtn = new FrameLayout(this);
+        shBtn.setBackground(UiHelper.circleBg(this, Color.WHITE, UiHelper.SLATE_300, 1));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(UiHelper.dp(this, 22), UiHelper.dp(this, 22));
+        slp.rightMargin = UiHelper.dp(this, 3);
+        shBtn.setLayoutParams(slp);
+        ImageView si = new ImageView(this);
+        si.setImageBitmap(UiHelper.drawVectorIcon(this, "share", UiHelper.SLATE_900, 11));
+        si.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 11), UiHelper.dp(this, 11), Gravity.CENTER));
+        shBtn.addView(si);
+        shBtn.setOnClickListener(v -> shareListing(ad));
+        topRightBtns.addView(shBtn);
+
+        boolean isFav = favoriteIds.contains(ad.id);
+        FrameLayout favBtn = new FrameLayout(this);
+        favBtn.setBackground(UiHelper.circleBg(this, Color.WHITE, UiHelper.SLATE_300, 1));
+        favBtn.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(this, 22), UiHelper.dp(this, 22)));
+        ImageView fi = new ImageView(this);
+        fi.setImageBitmap(UiHelper.drawVectorIcon(this, isFav ? "heart_filled" : "heart",
+                isFav ? UiHelper.RED : UiHelper.SLATE_900, 11));
+        fi.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 11), UiHelper.dp(this, 11), Gravity.CENTER));
+        favBtn.addView(fi);
+        favBtn.setOnClickListener(v -> {
+            toggleFavorite(ad);
+            renderCurrentTab();
+        });
+        topRightBtns.addView(favBtn);
+
+        imgWrap.addView(topRightBtns, trLp);
         card.addView(imgWrap);
 
+        // 2. Content Section (Matching ListingCard.tsx)
         LinearLayout info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
-        info.setPadding(UiHelper.dp(this, 7), UiHelper.dp(this, 6), UiHelper.dp(this, 7), UiHelper.dp(this, 7));
+        info.setPadding(UiHelper.dp(this, 7), UiHelper.dp(this, 6), UiHelper.dp(this, 7), UiHelper.dp(this, 6));
+
+        // Meta Row: Pin + District  |  Near you / Subcategory
+        LinearLayout locRow = new LinearLayout(this);
+        locRow.setOrientation(LinearLayout.HORIZONTAL);
+        locRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        ImageView pinIv = new ImageView(this);
+        pinIv.setImageBitmap(UiHelper.drawVectorIcon(this, "pin", UiHelper.SLATE_600, 10));
+        LinearLayout.LayoutParams pinLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 10), UiHelper.dp(this, 10));
+        pinLp.rightMargin = UiHelper.dp(this, 2);
+        pinIv.setLayoutParams(pinLp);
+        locRow.addView(pinIv);
 
         TextView distTv = new TextView(this);
         distTv.setText(ad.district);
         distTv.setTextColor(UiHelper.SLATE_600);
-        distTv.setTextSize(9.5f);
+        distTv.setTextSize(9f);
+        distTv.setTypeface(null, Typeface.BOLD);
         distTv.setSingleLine(true);
         distTv.setEllipsize(TextUtils.TruncateAt.END);
-        info.addView(distTv);
+        distTv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        locRow.addView(distTv);
 
+        if (LocationHelper.isSameDistrict(ad.district, userLocation)) {
+            TextView nearBadge = UiHelper.badgeTv(this, "Near you", UiHelper.EMERALD_LIGHT, UiHelper.EMERALD_DARK);
+            nearBadge.setTextSize(8f);
+            locRow.addView(nearBadge);
+        } else if (ad.subcategory != null && !ad.subcategory.isEmpty()) {
+            TextView subTv = new TextView(this);
+            subTv.setText(ad.subcategory);
+            subTv.setTextColor(UiHelper.SLATE_600);
+            subTv.setTextSize(8f);
+            subTv.setMaxWidth(UiHelper.dp(this, 60));
+            subTv.setSingleLine(true);
+            subTv.setEllipsize(TextUtils.TruncateAt.END);
+            locRow.addView(subTv);
+        }
+        info.addView(locRow);
+
+        // Title (2 lines)
         TextView tTv = new TextView(this);
         tTv.setText(ad.title);
         tTv.setTextColor(UiHelper.SLATE_900);
-        tTv.setTextSize(12);
+        tTv.setTextSize(11f);
         tTv.setTypeface(null, Typeface.BOLD);
         tTv.setMaxLines(2);
+        tTv.setMinLines(2);
         tTv.setEllipsize(TextUtils.TruncateAt.END);
+        tTv.setPadding(0, UiHelper.dp(this, 2), 0, 0);
         info.addView(tTv);
+
+        // Price Row + Negotiable / Contact tag
+        LinearLayout priceRow = new LinearLayout(this);
+        priceRow.setOrientation(LinearLayout.HORIZONTAL);
+        priceRow.setGravity(Gravity.CENTER_VERTICAL);
+        priceRow.setPadding(0, UiHelper.dp(this, 2), 0, UiHelper.dp(this, 4));
 
         TextView pTv = new TextView(this);
         pTv.setText(Models.formatUgx(ad.price));
-        pTv.setTextColor(UiHelper.EMERALD_DARK);
-        pTv.setTextSize(12.5f);
+        pTv.setTextColor(UiHelper.SLATE_900);
+        pTv.setTextSize(11.5f);
         pTv.setTypeface(null, Typeface.BOLD);
-        pTv.setPadding(0, UiHelper.dp(this, 3), 0, 0);
         pTv.setSingleLine(true);
         pTv.setEllipsize(TextUtils.TruncateAt.END);
-        info.addView(pTv);
+        pTv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        priceRow.addView(pTv);
 
+        if ("negotiable".equals(ad.priceType)) {
+            TextView negTv = new TextView(this);
+            negTv.setText("Neg.");
+            negTv.setTextColor(UiHelper.SLATE_600);
+            negTv.setTextSize(8.5f);
+            negTv.setTypeface(null, Typeface.BOLD);
+            priceRow.addView(negTv);
+        } else if ("contact_for_price".equals(ad.priceType)) {
+            TextView cfpTv = new TextView(this);
+            cfpTv.setText("Contact");
+            cfpTv.setTextColor(UiHelper.SLATE_600);
+            cfpTv.setTextSize(8.5f);
+            cfpTv.setTypeface(null, Typeface.BOLD);
+            priceRow.addView(cfpTv);
+        }
+        info.addView(priceRow);
+
+        // Hairline Divider
+        View hair = new View(this);
+        hair.setBackgroundColor(UiHelper.SLATE_100);
+        hair.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiHelper.dp(this, 1)));
+        info.addView(hair);
+
+        // Footer Row: Seller Name + Verified Tick | WhatsApp + Call Icon Buttons
+        LinearLayout sellerRow = new LinearLayout(this);
+        sellerRow.setOrientation(LinearLayout.HORIZONTAL);
+        sellerRow.setGravity(Gravity.CENTER_VERTICAL);
+        sellerRow.setPadding(0, UiHelper.dp(this, 4), 0, 0);
+
+        LinearLayout sellerLeft = new LinearLayout(this);
+        sellerLeft.setOrientation(LinearLayout.HORIZONTAL);
+        sellerLeft.setGravity(Gravity.CENTER_VERTICAL);
+        sellerLeft.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView sellerTv = new TextView(this);
+        sellerTv.setText(ad.sellerName != null && !ad.sellerName.isEmpty() ? ad.sellerName : "Verified");
+        sellerTv.setTextColor(UiHelper.SLATE_900);
+        sellerTv.setTextSize(9f);
+        sellerTv.setTypeface(null, Typeface.BOLD);
+        sellerTv.setSingleLine(true);
+        sellerTv.setEllipsize(TextUtils.TruncateAt.END);
+        sellerLeft.addView(sellerTv);
+
+        if (ad.sellerVerified) {
+            ImageView verIv = new ImageView(this);
+            verIv.setImageBitmap(UiHelper.drawVectorIcon(this, "verified", UiHelper.EMERALD, 11));
+            LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 11), UiHelper.dp(this, 11));
+            vLp.leftMargin = UiHelper.dp(this, 2);
+            verIv.setLayoutParams(vLp);
+            sellerLeft.addView(verIv);
+        }
+        sellerRow.addView(sellerLeft);
+
+        String waPhone = (ad.sellerWhatsapp != null && !ad.sellerWhatsapp.isEmpty()) ? ad.sellerWhatsapp : ad.sellerPhone;
+        if (waPhone != null && !waPhone.trim().isEmpty()) {
+            FrameLayout waIconBtn = new FrameLayout(this);
+            waIconBtn.setBackground(UiHelper.outlinedBg(this, UiHelper.EMERALD_LIGHT, Color.parseColor("#6EE7B7"), 6));
+            LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 24), UiHelper.dp(this, 24));
+            wLp.rightMargin = UiHelper.dp(this, 4);
+            waIconBtn.setLayoutParams(wLp);
+            ImageView wi = new ImageView(this);
+            wi.setImageBitmap(UiHelper.drawVectorIcon(this, "whatsapp", UiHelper.EMERALD_DARK, 12));
+            wi.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 12), UiHelper.dp(this, 12), Gravity.CENTER));
+            waIconBtn.addView(wi);
+            waIconBtn.setOnClickListener(v -> {
+                ad.whatsappClicksCount += 1;
+                FirebaseRestClient.incrementListingMetric(ad.id, "whatsappClicksCount", ad.whatsappClicksCount);
+                openWhatsApp(waPhone, "Hello " + ad.sellerName + ", I saw your listing \"" + ad.title + "\" on Kumpi Market Uganda.");
+            });
+            sellerRow.addView(waIconBtn);
+        }
+
+        FrameLayout callIconBtn = new FrameLayout(this);
+        callIconBtn.setBackground(UiHelper.outlinedBg(this, UiHelper.SLATE_100, UiHelper.SLATE_300, 6));
+        callIconBtn.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(this, 24), UiHelper.dp(this, 24)));
+        ImageView ci = new ImageView(this);
+        ci.setImageBitmap(UiHelper.drawVectorIcon(this, "phone", UiHelper.SLATE_900, 12));
+        ci.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 12), UiHelper.dp(this, 12), Gravity.CENTER));
+        callIconBtn.addView(ci);
+        callIconBtn.setOnClickListener(v -> {
+            ad.phoneClicksCount += 1;
+            FirebaseRestClient.incrementListingMetric(ad.id, "phoneClicksCount", ad.phoneClicksCount);
+            dialPhone(ad.sellerPhone);
+        });
+        sellerRow.addView(callIconBtn);
+
+        info.addView(sellerRow);
         card.addView(info);
         card.setOnClickListener(v -> MarketplaceDialogs.showListingDetail(this, ad));
         return card;
@@ -1119,9 +1843,7 @@ public class MainActivity extends Activity {
                             renderCurrentTab();
                         }));
             } else {
-                for (Models.Advertisement ad : matches) {
-                    resultsContainer.addView(buildListingCard(ad, false), UiHelper.marginBottom(MainActivity.this, 8));
-                }
+                addTwoColumnGrid(resultsContainer, matches, matches.size());
             }
         };
 
@@ -1256,9 +1978,7 @@ public class MainActivity extends Activity {
                     }
             ));
         } else {
-            for (Models.Advertisement ad : filtered) {
-                col.addView(buildListingCard(ad, false), UiHelper.marginBottom(this, 8));
-            }
+            addTwoColumnGrid(col, filtered, filtered.size());
         }
         return makeScrollablePage(col);
     }
@@ -1384,16 +2104,16 @@ public class MainActivity extends Activity {
             @Override public void onNothingSelected(AdapterView<?> parent) {}
         });
 
-        // District Spinner
+        // District Spinner (uses userLocation when signed out or currentUser.district when signed in)
         Spinner distSpinner = new Spinner(this);
         distSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, Models.UGANDA_DISTRICTS));
         distSpinner.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 10));
-        if (currentUser != null) {
-            for (int i = 0; i < Models.UGANDA_DISTRICTS.length; i++) {
-                if (Models.UGANDA_DISTRICTS[i].equalsIgnoreCase(currentUser.district)) {
-                    distSpinner.setSelection(i);
-                    break;
-                }
+        String defaultPostDist = (currentUser != null && !currentUser.district.isEmpty())
+                ? currentUser.district : userLocation;
+        for (int i = 0; i < Models.UGANDA_DISTRICTS.length; i++) {
+            if (LocationHelper.isSameDistrict(Models.UGANDA_DISTRICTS[i], defaultPostDist)) {
+                distSpinner.setSelection(i);
+                break;
             }
         }
 
@@ -1423,12 +2143,16 @@ public class MainActivity extends Activity {
         RadioGroup pkgGroup = new RadioGroup(this);
         pkgGroup.setOrientation(LinearLayout.VERTICAL);
         final RadioButton[] pkgRbs = new RadioButton[5];
+        int preIdx = 0;
+        for (int i = 0; i < 5; i++) {
+            if (pkgIds[i].equals(selectedPackageForPost)) preIdx = i;
+        }
         for (int i = 0; i < 5; i++) {
             pkgRbs[i] = new RadioButton(this);
             pkgRbs[i].setId(View.generateViewId());
             pkgRbs[i].setText(pkgNames[i] + " — " + (pkgFees[i] == 0 ? "FREE" : Models.formatUgx(pkgFees[i])));
             pkgRbs[i].setTextSize(13);
-            if (i == 0) pkgRbs[i].setChecked(true);
+            if (i == preIdx) pkgRbs[i].setChecked(true);
             pkgGroup.addView(pkgRbs[i]);
         }
 
@@ -1841,116 +2565,525 @@ public class MainActivity extends Activity {
         return card;
     }
 
-    // ==================== AUTH VIEW ====================
+    // ==================== AUTH VIEW (2-STEP DEVICE LOCATION + GOOGLE + EMAIL/PHONE) ====================
 
     private View buildAuthView() {
         LinearLayout col = new LinearLayout(this);
-        col.addView(UiHelper.sectionHeader(this, "Seller & Buyer Account"), UiHelper.marginBottom(this, 4));
-        TextView sub = new TextView(this);
-        sub.setText("Sign in once — your account stays logged in automatically.");
-        sub.setTextColor(UiHelper.SLATE_600);
-        sub.setTextSize(13);
-        col.addView(sub, UiHelper.marginBottom(this, 12));
 
+        // Dark Slate Header Card matching AuthModal.tsx
+        LinearLayout authHdr = new LinearLayout(this);
+        authHdr.setOrientation(LinearLayout.VERTICAL);
+        authHdr.setBackground(UiHelper.roundedBg(this, UiHelper.SLATE_900, 14));
+        authHdr.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 14), UiHelper.dp(this, 14), UiHelper.dp(this, 14));
+
+        LinearLayout brand = new LinearLayout(this);
+        brand.setOrientation(LinearLayout.HORIZONTAL);
+        brand.setGravity(Gravity.CENTER_VERTICAL);
+        TextView kBadge = new TextView(this);
+        kBadge.setText("K");
+        kBadge.setTextColor(Color.WHITE);
+        kBadge.setTextSize(15);
+        kBadge.setTypeface(null, Typeface.BOLD);
+        kBadge.setGravity(Gravity.CENTER);
+        kBadge.setBackground(UiHelper.roundedBg(this, UiHelper.EMERALD, 8));
+        LinearLayout.LayoutParams kbLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 30), UiHelper.dp(this, 30));
+        kbLp.rightMargin = UiHelper.dp(this, 10);
+        kBadge.setLayoutParams(kbLp);
+        brand.addView(kBadge);
+
+        LinearLayout hdrTxt = new LinearLayout(this);
+        hdrTxt.setOrientation(LinearLayout.VERTICAL);
+        TextView ht = new TextView(this);
+        ht.setText("Kumpi Market Uganda");
+        ht.setTextColor(Color.WHITE);
+        ht.setTextSize(15.5f);
+        ht.setTypeface(null, Typeface.BOLD);
+        hdrTxt.addView(ht);
+        TextView hs = new TextView(this);
+        hs.setText(authStep == 0
+                ? "Step 1 of 2: Device Location Verification"
+                : ("Step 2 of 2: " + (isAuthRegisterMode ? "Create Account" : "Sign In")));
+        hs.setTextColor(Color.parseColor("#CBD5E1"));
+        hs.setTextSize(11);
+        hdrTxt.addView(hs);
+        brand.addView(hdrTxt);
+        authHdr.addView(brand, UiHelper.marginBottom(this, 10));
+
+        // Mode Tabs (Sign In / Create Account)
         LinearLayout tabsRow = new LinearLayout(this);
         tabsRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button signInTab = isAuthRegisterMode ? UiHelper.secondaryButton(this, "Sign In") : UiHelper.primaryButton(this, "Sign In");
-        Button regTab = isAuthRegisterMode ? UiHelper.primaryButton(this, "Create Account") : UiHelper.secondaryButton(this, "Create Account");
+        tabsRow.setBackground(UiHelper.roundedBg(this, Color.parseColor("#1E293B"), 10));
+        tabsRow.setPadding(UiHelper.dp(this, 4), UiHelper.dp(this, 4), UiHelper.dp(this, 4), UiHelper.dp(this, 4));
+
+        Button signInTab = UiHelper.smallPillButton(this, "Sign In",
+                !isAuthRegisterMode ? UiHelper.EMERALD : Color.TRANSPARENT, Color.WHITE);
+        Button regTab = UiHelper.smallPillButton(this, "Create Account",
+                isAuthRegisterMode ? UiHelper.EMERALD : Color.TRANSPARENT, Color.WHITE);
+        signInTab.setTextSize(12.5f);
+        regTab.setTextSize(12.5f);
+        signInTab.setPadding(0, UiHelper.dp(this, 8), 0, UiHelper.dp(this, 8));
+        regTab.setPadding(0, UiHelper.dp(this, 8), 0, UiHelper.dp(this, 8));
         signInTab.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams regLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        regLp.leftMargin = UiHelper.dp(this, 8);
-        regTab.setLayoutParams(regLp);
-        signInTab.setOnClickListener(v -> { isAuthRegisterMode = false; renderCurrentTab(); });
-        regTab.setOnClickListener(v -> { isAuthRegisterMode = true; renderCurrentTab(); });
+        regTab.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        signInTab.setOnClickListener(v -> {
+            isAuthRegisterMode = false;
+            loginStage = 0;
+            authNoticeMsg = "";
+            renderCurrentTab();
+        });
+        regTab.setOnClickListener(v -> {
+            isAuthRegisterMode = true;
+            renderCurrentTab();
+        });
         tabsRow.addView(signInTab);
         tabsRow.addView(regTab);
-        col.addView(tabsRow, UiHelper.marginBottom(this, 14));
+        authHdr.addView(tabsRow);
+        col.addView(authHdr, UiHelper.marginBottom(this, 12));
 
-        EditText nameInput = UiHelper.makeInput(this, "Full Name *");
-        EditText phoneInput = UiHelper.makeInput(this, "Phone Number (e.g. 0772123456) *");
-        phoneInput.setInputType(InputType.TYPE_CLASS_PHONE);
-        Spinner distSpinner = new Spinner(this);
-        distSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, Models.UGANDA_DISTRICTS));
-        distSpinner.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 10));
-
-        RadioGroup roleGroup = new RadioGroup(this);
-        roleGroup.setOrientation(LinearLayout.HORIZONTAL);
-        RadioButton rbSeller = new RadioButton(this);
-        rbSeller.setId(View.generateViewId());
-        rbSeller.setText("Seller");
-        rbSeller.setChecked(true);
-        RadioButton rbBuyer = new RadioButton(this);
-        rbBuyer.setId(View.generateViewId());
-        rbBuyer.setText("Buyer");
-        roleGroup.addView(rbSeller);
-        roleGroup.addView(rbBuyer);
-
-        if (isAuthRegisterMode) {
-            col.addView(nameInput, UiHelper.marginBottom(this, 10));
-            col.addView(phoneInput, UiHelper.marginBottom(this, 10));
-            col.addView(distSpinner, UiHelper.marginBottom(this, 10));
-            col.addView(roleGroup, UiHelper.marginBottom(this, 10));
+        if (authNoticeMsg != null && !authNoticeMsg.isEmpty()) {
+            TextView noticeTv = new TextView(this);
+            noticeTv.setText(authNoticeMsg);
+            noticeTv.setTextColor(Color.parseColor("#78350F"));
+            noticeTv.setTextSize(12);
+            noticeTv.setTypeface(null, Typeface.BOLD);
+            noticeTv.setBackground(UiHelper.outlinedBg(this, UiHelper.AMBER_BG, Color.parseColor("#F59E0B"), 10));
+            noticeTv.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 10), UiHelper.dp(this, 12), UiHelper.dp(this, 10));
+            col.addView(noticeTv, UiHelper.marginBottom(this, 10));
         }
 
-        EditText emailInput = UiHelper.makeInput(this, "Email Address *");
-        emailInput.setInputType(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
-        EditText passInput = UiHelper.makeInput(this, "Password *");
-        passInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        // STEP 1: DEVICE LOCATION VERIFICATION PAGE
+        if (authStep == 0) {
+            LinearLayout locPage = new LinearLayout(this);
+            locPage.setOrientation(LinearLayout.VERTICAL);
+            locPage.setGravity(Gravity.CENTER_HORIZONTAL);
+            locPage.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_200, 14));
+            locPage.setPadding(UiHelper.dp(this, 16), UiHelper.dp(this, 18), UiHelper.dp(this, 16), UiHelper.dp(this, 18));
+
+            FrameLayout iconBox = new FrameLayout(this);
+            iconBox.setBackground(UiHelper.outlinedBg(this, UiHelper.EMERALD_LIGHT, Color.parseColor("#6EE7B7"), 16));
+            LinearLayout.LayoutParams ibLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 56), UiHelper.dp(this, 56));
+            ibLp.bottomMargin = UiHelper.dp(this, 10);
+            iconBox.setLayoutParams(ibLp);
+            ImageView pinIv = new ImageView(this);
+            pinIv.setImageBitmap(UiHelper.drawVectorIcon(this, isDetectingLocation ? "crosshair" : "pin", UiHelper.EMERALD_DARK, 28));
+            pinIv.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 28), UiHelper.dp(this, 28), Gravity.CENTER));
+            iconBox.addView(pinIv);
+            locPage.addView(iconBox);
+
+            TextView badge = UiHelper.badgeTv(this, "STEP 1 \u2022 DEVICE LOCATION", UiHelper.EMERALD_LIGHT, UiHelper.EMERALD_DARK);
+            locPage.addView(badge, UiHelper.marginBottom(this, 6));
+
+            TextView locHeading = UiHelper.sectionHeader(this, "Your Device Location");
+            locHeading.setTextSize(17);
+            locHeading.setGravity(Gravity.CENTER);
+            locPage.addView(locHeading);
+
+            TextView locSub = new TextView(this);
+            locSub.setText("Kumpi Market automatically detects your device location so nearby products and local sellers appear first.");
+            locSub.setTextColor(UiHelper.SLATE_600);
+            locSub.setTextSize(12);
+            locSub.setGravity(Gravity.CENTER);
+            locSub.setPadding(0, UiHelper.dp(this, 4), 0, UiHelper.dp(this, 12));
+            locPage.addView(locSub);
+
+            LinearLayout distBox = new LinearLayout(this);
+            distBox.setOrientation(LinearLayout.VERTICAL);
+            distBox.setGravity(Gravity.CENTER_HORIZONTAL);
+            distBox.setBackground(UiHelper.outlinedBg(this, UiHelper.EMERALD_LIGHT, UiHelper.EMERALD, 12));
+            distBox.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 12), UiHelper.dp(this, 14), UiHelper.dp(this, 12));
+            distBox.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            TextView srcTv = new TextView(this);
+            srcTv.setText(isDetectingLocation
+                    ? "UPDATING DEVICE GPS / NETWORK..."
+                    : ("gps".equals(locationSource) ? "AUTO-SELECTED VIA DEVICE GPS" : "AUTO-DETECTED VIA NETWORK"));
+            srcTv.setTextColor(UiHelper.EMERALD_DARK);
+            srcTv.setTextSize(10.5f);
+            srcTv.setTypeface(null, Typeface.BOLD);
+            distBox.addView(srcTv);
+
+            TextView valTv = new TextView(this);
+            valTv.setText(userLocation);
+            valTv.setTextColor(UiHelper.SLATE_900);
+            valTv.setTextSize(18);
+            valTv.setTypeface(null, Typeface.BOLD);
+            valTv.setPadding(0, UiHelper.dp(this, 3), 0, UiHelper.dp(this, 2));
+            distBox.addView(valTv);
+
+            locPage.addView(distBox, UiHelper.marginBottom(this, 10));
+
+            Button refreshLocBtn = UiHelper.secondaryButton(this, "Refresh Device Location");
+            refreshLocBtn.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            refreshLocBtn.setOnClickListener(v -> {
+                requestLocationPermissionIfNeeded();
+                runAutoDeviceLocation(true, true);
+            });
+            locPage.addView(refreshLocBtn, UiHelper.marginBottom(this, 8));
+
+            Button continueBtn = UiHelper.primaryButton(this,
+                    isAuthRegisterMode ? "Continue to Registration   \u2192" : "Continue to Sign In   \u2192");
+            continueBtn.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            continueBtn.setOnClickListener(v -> {
+                authStep = 1;
+                renderCurrentTab();
+            });
+            locPage.addView(continueBtn);
+
+            col.addView(locPage);
+            return makeScrollablePage(col);
+        }
+
+        // STEP 2: FORM (Google Auth + Email/Phone Sign In / Register)
+        LinearLayout locBar = new LinearLayout(this);
+        locBar.setOrientation(LinearLayout.HORIZONTAL);
+        locBar.setGravity(Gravity.CENTER_VERTICAL);
+        locBar.setBackground(UiHelper.outlinedBg(this, UiHelper.EMERALD_LIGHT, Color.parseColor("#A7F3D0"), 10));
+        locBar.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 8), UiHelper.dp(this, 10), UiHelper.dp(this, 8));
+
+        TextView autoLocTxt = new TextView(this);
+        autoLocTxt.setText("Auto Location: " + userLocation);
+        autoLocTxt.setTextColor(UiHelper.EMERALD_DEEP);
+        autoLocTxt.setTextSize(12);
+        autoLocTxt.setTypeface(null, Typeface.BOLD);
+        autoLocTxt.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        locBar.addView(autoLocTxt);
+
+        Button changeLocBtn = UiHelper.smallPillButton(this, "Location", Color.WHITE, UiHelper.EMERALD_DARK);
+        changeLocBtn.setOnClickListener(v -> {
+            authStep = 0;
+            renderCurrentTab();
+        });
+        locBar.addView(changeLocBtn);
+        col.addView(locBar, UiHelper.marginBottom(this, 10));
+
+        // Google Sign-In / Register Button
+        LinearLayout googleBtn = new LinearLayout(this);
+        googleBtn.setOrientation(LinearLayout.HORIZONTAL);
+        googleBtn.setGravity(Gravity.CENTER);
+        googleBtn.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 10));
+        googleBtn.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 11), UiHelper.dp(this, 14), UiHelper.dp(this, 11));
+
+        ImageView gIcon = new ImageView(this);
+        gIcon.setImageBitmap(UiHelper.drawGoogleBadge(this, 18));
+        LinearLayout.LayoutParams gLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 18), UiHelper.dp(this, 18));
+        gLp.rightMargin = UiHelper.dp(this, 10);
+        gIcon.setLayoutParams(gLp);
+        googleBtn.addView(gIcon);
+
+        final TextView gLabel = new TextView(this);
+        gLabel.setText(isAuthRegisterMode ? "Register with Google" : "Continue with Google");
+        gLabel.setTextColor(UiHelper.SLATE_900);
+        gLabel.setTextSize(14);
+        gLabel.setTypeface(null, Typeface.BOLD);
+        googleBtn.addView(gLabel);
+
+        googleBtn.setOnClickListener(v -> {
+            googleBtn.setEnabled(false);
+            gLabel.setText("Opening Google...");
+            final String modeParam = isAuthRegisterMode ? "register" : "login";
+            final String distParam = userLocation != null ? userLocation : "Kampala Capital City";
+            new Thread(() -> {
+                String baseUrl = FirebaseRestClient.resolveApkGoogleAuthBaseUrl();
+                String encodedDist = "Kampala%20Capital%20City";
+                try {
+                    encodedDist = URLEncoder.encode(distParam, "UTF-8");
+                } catch (Exception ignored) {}
+                final String authUrl = baseUrl + "/?apk_google_auth=1&mode=" + modeParam + "&district=" + encodedDist;
+                mainHandler.post(() -> {
+                    googleBtn.setEnabled(true);
+                    gLabel.setText(isAuthRegisterMode ? "Register with Google" : "Continue with Google");
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)));
+                    } catch (Exception e) {
+                        Toast.makeText(MainActivity.this, "No browser found for Google sign-in.", Toast.LENGTH_LONG).show();
+                    }
+                });
+            }).start();
+        });
+        col.addView(googleBtn, UiHelper.marginBottom(this, 10));
+
+        TextView orDiv = new TextView(this);
+        orDiv.setText("OR CONTINUE WITH EMAIL OR PHONE");
+        orDiv.setTextColor(UiHelper.SLATE_600);
+        orDiv.setTextSize(10.5f);
+        orDiv.setTypeface(null, Typeface.BOLD);
+        orDiv.setGravity(Gravity.CENTER);
+        col.addView(orDiv, UiHelper.marginBottom(this, 10));
 
         TextView errTv = new TextView(this);
         errTv.setVisibility(View.GONE);
         errTv.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 10), UiHelper.dp(this, 12), UiHelper.dp(this, 10));
 
-        Button submitBtn = UiHelper.primaryButton(this, isAuthRegisterMode ? "Create Account" : "Sign In");
-
-        col.addView(emailInput, UiHelper.marginBottom(this, 10));
-        col.addView(passInput, UiHelper.marginBottom(this, 12));
-        col.addView(errTv, UiHelper.marginBottom(this, 10));
-        col.addView(submitBtn, UiHelper.marginBottom(this, 10));
-
         if (!isAuthRegisterMode) {
-            Button forgotBtn = UiHelper.secondaryButton(this, "Forgot Password?");
-            forgotBtn.setOnClickListener(v -> MarketplaceDialogs.showForgotPasswordDialog(this, emailInput.getText().toString()));
-            col.addView(forgotBtn);
-        }
+            // SIGN IN FORM (STAGE 0: IDENTIFY, STAGE 1: PASSWORD)
+            if (loginStage == 0) {
+                EditText idInput = UiHelper.makeInput(this, "Email Address or Phone Number *");
+                idInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+                idInput.setText(prefillLoginIdentifier);
+                Button contBtn = UiHelper.primaryButton(this, "Continue   \u2192");
 
-        submitBtn.setOnClickListener(v -> {
-            String em = emailInput.getText().toString().trim();
-            String pw = passInput.getText().toString();
-            if (em.isEmpty() || pw.length() < 6) {
-                UiHelper.showFeedback(this, errTv, "Enter a valid email and password (at least 6 characters).", true);
-                return;
-            }
-            submitBtn.setEnabled(false);
-            UiHelper.showFeedback(this, errTv, isAuthRegisterMode ? "Creating account..." : "Signing in...", false);
+                TextView directBtn = new TextView(this);
+                directBtn.setText("Already have an email & password? Enter password directly \u2192");
+                directBtn.setTextColor(UiHelper.EMERALD_DARK);
+                directBtn.setTextSize(12);
+                directBtn.setTypeface(null, Typeface.BOLD);
+                directBtn.setGravity(Gravity.CENTER);
+                directBtn.setPadding(0, UiHelper.dp(this, 10), 0, UiHelper.dp(this, 6));
+                directBtn.setOnClickListener(v -> {
+                    prefillLoginIdentifier = idInput.getText().toString().trim();
+                    loginStage = 1;
+                    renderCurrentTab();
+                });
 
-            final String nm = nameInput.getText().toString().trim();
-            final String ph = phoneInput.getText().toString().trim();
-            final String ds = (String) distSpinner.getSelectedItem();
-            final String rl = rbSeller.isChecked() ? "seller" : "buyer";
+                col.addView(idInput, UiHelper.marginBottom(this, 10));
+                col.addView(errTv, UiHelper.marginBottom(this, 8));
+                col.addView(contBtn);
+                col.addView(directBtn);
 
-            new Thread(() -> {
-                try {
-                    Models.UserProfile prof;
-                    if (isAuthRegisterMode) {
-                        if (nm.isEmpty()) throw new Exception("Full name is required.");
-                        prof = FirebaseRestClient.register(MainActivity.this, nm, em, pw, ph, ds, rl);
-                    } else {
-                        prof = FirebaseRestClient.signIn(MainActivity.this, em, pw);
+                contBtn.setOnClickListener(v -> {
+                    final String cleanId = idInput.getText().toString().trim();
+                    if (cleanId.isEmpty()) {
+                        UiHelper.showFeedback(this, errTv, "Enter your registered email address or phone number.", true);
+                        return;
                     }
-                    mainHandler.post(() -> {
-                        currentUser = prof;
-                        refreshAllData();
-                    });
-                } catch (Exception e) {
-                    mainHandler.post(() -> {
-                        submitBtn.setEnabled(true);
-                        UiHelper.showFeedback(MainActivity.this, errTv,
-                                e.getMessage() != null ? e.getMessage() : "Authentication failed.", true);
-                    });
+                    prefillLoginIdentifier = cleanId;
+                    contBtn.setEnabled(false);
+                    contBtn.setText("Checking account...");
+                    new Thread(() -> {
+                        FirebaseRestClient.AccountCheckResult chk = FirebaseRestClient.checkAccountExists(MainActivity.this, cleanId);
+                        mainHandler.post(() -> {
+                            contBtn.setEnabled(true);
+                            contBtn.setText("Continue   \u2192");
+                            if (chk.exists) {
+                                matchedLoginName = chk.name;
+                                if (!chk.email.isEmpty()) prefillLoginIdentifier = chk.email;
+                                loginStage = 1;
+                                renderCurrentTab();
+                            } else {
+                                if (cleanId.contains("@")) {
+                                    prefillRegEmail = cleanId.toLowerCase();
+                                }
+                                authNoticeMsg = "No account exists for \"" + cleanId + "\" yet. Please register first below before signing in.";
+                                isAuthRegisterMode = true;
+                                renderCurrentTab();
+                            }
+                        });
+                    }).start();
+                });
+            } else {
+                LinearLayout acctRow = new LinearLayout(this);
+                acctRow.setOrientation(LinearLayout.HORIZONTAL);
+                acctRow.setGravity(Gravity.CENTER_VERTICAL);
+                acctRow.setBackground(UiHelper.outlinedBg(this, UiHelper.SLATE_100, UiHelper.SLATE_300, 10));
+                acctRow.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 8), UiHelper.dp(this, 10), UiHelper.dp(this, 8));
+                TextView aName = new TextView(this);
+                String who = !matchedLoginName.isEmpty() ? (matchedLoginName + " (" + prefillLoginIdentifier + ")") : prefillLoginIdentifier;
+                aName.setText(who.isEmpty() ? "Sign in with Email / Phone" : who);
+                aName.setTextColor(UiHelper.SLATE_900);
+                aName.setTextSize(12);
+                aName.setTypeface(null, Typeface.BOLD);
+                aName.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                acctRow.addView(aName);
+                Button swBtn = UiHelper.smallPillButton(this, "Switch", Color.WHITE, UiHelper.SLATE_900);
+                swBtn.setOnClickListener(v -> {
+                    loginStage = 0;
+                    renderCurrentTab();
+                });
+                acctRow.addView(swBtn);
+                col.addView(acctRow, UiHelper.marginBottom(this, 10));
+
+                EditText idInput = UiHelper.makeInput(this, "Email Address or Phone Number *");
+                idInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+                idInput.setText(prefillLoginIdentifier);
+                if (!prefillLoginIdentifier.isEmpty()) idInput.setVisibility(View.GONE);
+
+                EditText passInput = UiHelper.makeInput(this, "Password *");
+                passInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+
+                Button signInBtn = UiHelper.primaryButton(this, "Sign In");
+                Button forgotBtn = UiHelper.secondaryButton(this, "Forgot Password?");
+                forgotBtn.setOnClickListener(v -> MarketplaceDialogs.showForgotPasswordDialog(this, idInput.getText().toString()));
+
+                col.addView(idInput, UiHelper.marginBottom(this, 8));
+                col.addView(passInput, UiHelper.marginBottom(this, 10));
+                col.addView(errTv, UiHelper.marginBottom(this, 8));
+                col.addView(signInBtn, UiHelper.marginBottom(this, 8));
+                col.addView(forgotBtn);
+
+                signInBtn.setOnClickListener(v -> {
+                    final String ident = idInput.getText().toString().trim();
+                    final String pw = passInput.getText().toString();
+                    if (ident.isEmpty() || pw.length() < 6) {
+                        UiHelper.showFeedback(this, errTv, "Enter your email/phone and password (at least 6 characters).", true);
+                        return;
+                    }
+                    signInBtn.setEnabled(false);
+                    UiHelper.showFeedback(this, errTv, "Signing in...", false);
+                    new Thread(() -> {
+                        try {
+                            Models.UserProfile prof = ident.contains("@")
+                                    ? FirebaseRestClient.signIn(MainActivity.this, ident, pw, userLocation)
+                                    : FirebaseRestClient.signInWithPhone(MainActivity.this, ident, pw, userLocation);
+                            mainHandler.post(() -> {
+                                currentUser = prof;
+                                dashboardSubTab = 0;
+                                authStep = 0;
+                                loginStage = 0;
+                                authNoticeMsg = "";
+                                renderCurrentTab();
+                                loadUserBackgroundData();
+                            });
+                        } catch (Exception e) {
+                            mainHandler.post(() -> {
+                                signInBtn.setEnabled(true);
+                                UiHelper.showFeedback(MainActivity.this, errTv,
+                                        e.getMessage() != null ? e.getMessage() : "Sign-in failed.", true);
+                            });
+                        }
+                    }).start();
+                });
+            }
+        } else {
+            // REGISTER FORM (Matching AuthModal.tsx Role Cards + Phone + WhatsApp + Business Name + Confirm Password + Terms)
+            LinearLayout roleRow = new LinearLayout(this);
+            roleRow.setOrientation(LinearLayout.HORIZONTAL);
+            Button buyerCardBtn = UiHelper.smallPillButton(this, "I am a Buyer",
+                    "buyer".equals(regRoleChoice) ? UiHelper.EMERALD : Color.WHITE,
+                    "buyer".equals(regRoleChoice) ? Color.WHITE : UiHelper.SLATE_900);
+            if (!"buyer".equals(regRoleChoice)) {
+                buyerCardBtn.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 10));
+            }
+            buyerCardBtn.setTextSize(12.5f);
+            buyerCardBtn.setPadding(0, UiHelper.dp(this, 10), 0, UiHelper.dp(this, 10));
+            buyerCardBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            Button sellerCardBtn = UiHelper.smallPillButton(this, "I am a Seller",
+                    "seller".equals(regRoleChoice) ? UiHelper.EMERALD : Color.WHITE,
+                    "seller".equals(regRoleChoice) ? Color.WHITE : UiHelper.SLATE_900);
+            if (!"seller".equals(regRoleChoice)) {
+                sellerCardBtn.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 10));
+            }
+            sellerCardBtn.setTextSize(12.5f);
+            sellerCardBtn.setPadding(0, UiHelper.dp(this, 10), 0, UiHelper.dp(this, 10));
+            LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            scLp.leftMargin = UiHelper.dp(this, 8);
+            sellerCardBtn.setLayoutParams(scLp);
+
+            buyerCardBtn.setOnClickListener(v -> {
+                regRoleChoice = "buyer";
+                renderCurrentTab();
+            });
+            sellerCardBtn.setOnClickListener(v -> {
+                regRoleChoice = "seller";
+                renderCurrentTab();
+            });
+            roleRow.addView(buyerCardBtn);
+            roleRow.addView(sellerCardBtn);
+            col.addView(roleRow, UiHelper.marginBottom(this, 10));
+
+            EditText nameInput = UiHelper.makeInput(this, "Full Name or Company Representative *");
+            nameInput.setText(prefillRegName);
+            EditText emailInput = UiHelper.makeInput(this, "Email Address *");
+            emailInput.setInputType(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+            emailInput.setText(prefillRegEmail);
+            EditText phoneInput = UiHelper.makeInput(this, "Phone Number (e.g. +256 772 123456) *");
+            phoneInput.setInputType(InputType.TYPE_CLASS_PHONE);
+
+            CheckBox sameWaCb = new CheckBox(this);
+            sameWaCb.setText("WhatsApp number is same as Phone Number");
+            sameWaCb.setChecked(true);
+            sameWaCb.setTextSize(12);
+            sameWaCb.setTextColor(UiHelper.SLATE_900);
+
+            EditText waInput = UiHelper.makeInput(this, "Separate WhatsApp Number");
+            waInput.setInputType(InputType.TYPE_CLASS_PHONE);
+            waInput.setVisibility(View.GONE);
+            sameWaCb.setOnCheckedChangeListener((btn, checked) -> waInput.setVisibility(checked ? View.GONE : View.VISIBLE));
+
+            EditText bizInput = UiHelper.makeInput(this, "Business / Shop Name (Optional)");
+            EditText passInput = UiHelper.makeInput(this, "Password (min 6 characters) *");
+            passInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            EditText confirmPassInput = UiHelper.makeInput(this, "Confirm Password *");
+            confirmPassInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+
+            CheckBox termsCb = new CheckBox(this);
+            termsCb.setText("I accept Kumpi Market Uganda Terms of Service");
+            termsCb.setChecked(true);
+            termsCb.setTextSize(12);
+            termsCb.setTextColor(UiHelper.SLATE_900);
+
+            Button regBtn = UiHelper.primaryButton(this, "Create Account");
+
+            col.addView(nameInput, UiHelper.marginBottom(this, 8));
+            col.addView(emailInput, UiHelper.marginBottom(this, 8));
+            col.addView(phoneInput, UiHelper.marginBottom(this, 4));
+            col.addView(sameWaCb, UiHelper.marginBottom(this, 6));
+            col.addView(waInput, UiHelper.marginBottom(this, 8));
+            col.addView(bizInput, UiHelper.marginBottom(this, 8));
+            col.addView(passInput, UiHelper.marginBottom(this, 8));
+            col.addView(confirmPassInput, UiHelper.marginBottom(this, 6));
+            col.addView(termsCb, UiHelper.marginBottom(this, 8));
+            col.addView(errTv, UiHelper.marginBottom(this, 8));
+            col.addView(regBtn, UiHelper.marginBottom(this, 14));
+
+            regBtn.setOnClickListener(v -> {
+                String nm = nameInput.getText().toString().trim();
+                String em = emailInput.getText().toString().trim();
+                String ph = phoneInput.getText().toString().trim();
+                String wa = sameWaCb.isChecked() ? ph : waInput.getText().toString().trim();
+                String bz = bizInput.getText().toString().trim();
+                String pw = passInput.getText().toString();
+                String cpw = confirmPassInput.getText().toString();
+
+                if (nm.isEmpty()) {
+                    UiHelper.showFeedback(this, errTv, "Please enter your full name.", true);
+                    return;
                 }
-            }).start();
-        });
+                if (!em.contains("@")) {
+                    UiHelper.showFeedback(this, errTv, "Please provide a valid email address.", true);
+                    return;
+                }
+                if (ph.replaceAll("\\D", "").length() < 9) {
+                    UiHelper.showFeedback(this, errTv, "Please provide a valid Uganda phone number.", true);
+                    return;
+                }
+                if (pw.length() < 6) {
+                    UiHelper.showFeedback(this, errTv, "Password must be at least 6 characters long.", true);
+                    return;
+                }
+                if (!pw.equals(cpw)) {
+                    UiHelper.showFeedback(this, errTv, "Passwords do not match.", true);
+                    return;
+                }
+                if (!termsCb.isChecked()) {
+                    UiHelper.showFeedback(this, errTv, "Please accept the Terms of Service.", true);
+                    return;
+                }
+
+                regBtn.setEnabled(false);
+                UiHelper.showFeedback(this, errTv, "Creating your Kumpi Market account...", false);
+                new Thread(() -> {
+                    try {
+                        Models.UserProfile prof = FirebaseRestClient.register(
+                                MainActivity.this, nm, em, pw, ph, wa, bz, userLocation, regRoleChoice);
+                        mainHandler.post(() -> {
+                            currentUser = prof;
+                            dashboardSubTab = 0;
+                            authStep = 0;
+                            authNoticeMsg = "";
+                            renderCurrentTab();
+                            loadUserBackgroundData();
+                        });
+                    } catch (Exception e) {
+                        mainHandler.post(() -> {
+                            regBtn.setEnabled(true);
+                            UiHelper.showFeedback(MainActivity.this, errTv,
+                                    e.getMessage() != null ? e.getMessage() : "Registration failed.", true);
+                        });
+                    }
+                }).start();
+            });
+        }
 
         return makeScrollablePage(col);
     }
@@ -2128,7 +3261,7 @@ public class MainActivity extends Activity {
         return added;
     }
 
-    private void confirmDeleteAd(final Models.Advertisement ad) {
+    public void confirmDeleteAd(final Models.Advertisement ad) {
         new AlertDialog.Builder(this)
                 .setTitle("Delete Advertisement")
                 .setMessage("Permanently remove \"" + ad.title + "\" from Kumpi Market Uganda?")

@@ -12,23 +12,51 @@ export function usePWAInstall() {
     }
     return null;
   });
-  const [isInstalled, setIsInstalled] = useState(false);
-  const [isIOS, setIsIOS] = useState(false);
-  const [isAndroid, setIsAndroid] = useState(false);
-  const [isDesktop, setIsDesktop] = useState(true);
-  const [isRunningInApk, setIsRunningInApk] = useState(false);
+  const getEnv = () => {
+    if (typeof window === 'undefined') {
+      return {
+        apkMode: false,
+        isIOSDevice: false,
+        isAndroidDevice: false,
+        isDesktopDevice: true,
+        isStandalone: false,
+      };
+    }
+    const ua = (window.navigator.userAgent || '').toLowerCase();
+    const apkMode = ua.includes('kumpimarketapp');
+    const isIOSDevice = /iphone|ipad|ipod/.test(ua) && !(window as any).MSStream;
+    const isAndroidDevice = /android/.test(ua);
+    const isMobile = isIOSDevice || isAndroidDevice || /mobile|tablet/.test(ua);
+    const isStandalone =
+      apkMode ||
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true ||
+      document.referrer.includes('android-app://');
+    return {
+      apkMode,
+      isIOSDevice,
+      isAndroidDevice,
+      isDesktopDevice: !isMobile && !apkMode,
+      isStandalone,
+    };
+  };
+
+  const initialEnv = getEnv();
+  const [isInstalled, setIsInstalled] = useState(initialEnv.isStandalone);
+  const [isIOS, setIsIOS] = useState(initialEnv.isIOSDevice);
+  const [isAndroid, setIsAndroid] = useState(initialEnv.isAndroidDevice);
+  const [isDesktop, setIsDesktop] = useState(initialEnv.isDesktopDevice);
+  const [isRunningInApk, setIsRunningInApk] = useState(initialEnv.apkMode);
 
   useEffect(() => {
-    const userAgent = (window.navigator.userAgent || '').toLowerCase();
-    const apkMode = userAgent.includes('kumpimarketapp');
-    const isIOSDevice = /iphone|ipad|ipod/.test(userAgent) && !(window as any).MSStream;
-    const isAndroidDevice = /android/.test(userAgent);
-    const isMobile = isIOSDevice || isAndroidDevice || /mobile|tablet/.test(userAgent);
+    const env = getEnv();
+    const apkMode = env.apkMode;
+    const isMobile = !env.isDesktopDevice && !apkMode;
 
-    setIsRunningInApk(apkMode);
-    setIsIOS(isIOSDevice);
-    setIsAndroid(isAndroidDevice);
-    setIsDesktop(!isMobile && !apkMode);
+    setIsRunningInApk(env.apkMode);
+    setIsIOS(env.isIOSDevice);
+    setIsAndroid(env.isAndroidDevice);
+    setIsDesktop(env.isDesktopDevice);
 
     const checkStandalone = () => {
       const isStandalone =

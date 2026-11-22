@@ -14,8 +14,8 @@ import java.util.UUID
 
 object FirebaseRepository {
     private const val PROJECT_ID = "deductive-falcon-m3kqt"
-    private const val APP_ID = "1:467310946718:web:83e4f01e27a975f972ce8f"
-    private const val API_KEY = "AIzaSyDSro2DcKDIKdWP0pjQySJtSqsn8nT9z0I"
+    private const val APP_ID = "1:467310946718:android:f6a5153dafb3801172ce8f"
+    private const val API_KEY = "AIzaSyBJa7XKRfE7MwleW2KTFCdzSbWuQn11rFc"
     private const val STORAGE_BUCKET = "deductive-falcon-m3kqt.firebasestorage.app"
     private const val SENDER_ID = "467310946718"
     private const val FIRESTORE_DB_ID = "ai-studio-finditmarketugan-69b2daea-a9a7-4ceb-a3c4-e112e4add806"

@@ -574,16 +574,17 @@ export const PostAdWizardModal: React.FC = () => {
       } catch {}
 
       const selectedCat = categories.find(c => c.id === selectedCategoryId);
-      const finalImages: string[] = [];
+      const rawImages: string[] = [];
       if (uploadedImages.length > 0) {
-        finalImages.push(...uploadedImages);
+        rawImages.push(...uploadedImages);
       }
-      if (imageUrl && imageUrl.trim() && !imageUrl.startsWith('data:') && !finalImages.includes(imageUrl.trim())) {
-        finalImages.push(imageUrl.trim());
+      if (imageUrl && imageUrl.trim() && !imageUrl.startsWith('data:') && !rawImages.includes(imageUrl.trim())) {
+        rawImages.push(imageUrl.trim());
       }
-      if (finalImages.length === 0) {
-        finalImages.push('/assets/images/hero_marketplace_uganda_1792597314940.jpg');
+      if (rawImages.length === 0) {
+        rawImages.push('/assets/images/hero_marketplace_uganda_1792597314940.jpg');
       }
+      const finalImages = await api.uploadImagesToStorage(rawImages, 'ad');
 
       // If admin enabled Free Ad Posting, publish directly at UGX 0 without Mobile Money checkout
       if (isFreePosting) {

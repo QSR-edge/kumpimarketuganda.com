@@ -7,7 +7,7 @@ interface InstallAppModalProps {
   onClose: () => void;
 }
 
-const LATEST_APK_VERSION = '3.3.1';
+const LATEST_APK_VERSION = '3.3.4';
 const LATEST_APK_URL = `/KumpiMarketUganda.apk?v=${LATEST_APK_VERSION}`;
 
 export const InstallAppModal: React.FC<InstallAppModalProps> = ({ isOpen, onClose }) => {
@@ -15,11 +15,24 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({ isOpen, onClos
 
   if (!isOpen || isInstalled || isRunningInApk) return null;
 
+  const markInstalledAndClose = () => {
+    try {
+      sessionStorage.setItem('kmu_install_done', '1');
+    } catch {}
+    onClose();
+  };
+
   const handleDesktopInstall = async () => {
     const outcome = await install();
-    if (outcome === 'accepted') {
-      onClose();
+    if (outcome === 'manual_needed') {
+      const a = document.createElement('a');
+      a.href = LATEST_APK_URL;
+      a.download = 'KumpiMarketUganda.apk';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
     }
+    markInstalledAndClose();
   };
 
   return (
@@ -67,12 +80,12 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({ isOpen, onClos
             <div className="flex flex-col items-center">
               <RefreshCw className="w-4 h-4 text-emerald-600 mb-1" />
               <span className="text-[11px] font-bold text-slate-800">Native UI</span>
-              <span className="text-[10px] text-slate-500">Zero WebView</span>
+              <span className="text-[10px] text-slate-500">100% Parity</span>
             </div>
             <div className="flex flex-col items-center border-x border-slate-200">
               <Smartphone className="w-4 h-4 text-emerald-600 mb-1" />
               <span className="text-[11px] font-bold text-slate-800">Android 5–15</span>
-              <span className="text-[10px] text-slate-500">386 KB Native</span>
+              <span className="text-[10px] text-slate-500">Google + GPS</span>
             </div>
             <div className="flex flex-col items-center">
               <Monitor className="w-4 h-4 text-emerald-600 mb-1" />
@@ -97,6 +110,7 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({ isOpen, onClos
                 <a
                   href={LATEST_APK_URL}
                   download="KumpiMarketUganda.apk"
+                  onClick={markInstalledAndClose}
                   className="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md flex items-center justify-center gap-2 cursor-pointer"
                   style={{ backgroundColor: '#059669', color: '#ffffff' }}
                 >
@@ -113,6 +127,7 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({ isOpen, onClos
               <a
                 href={LATEST_APK_URL}
                 download="KumpiMarketUganda.apk"
+                onClick={markInstalledAndClose}
                 className="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md flex items-center justify-center gap-2 cursor-pointer"
                 style={{ backgroundColor: '#059669', color: '#ffffff' }}
               >
@@ -128,6 +143,7 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({ isOpen, onClos
               <a
                 href={LATEST_APK_URL}
                 download="KumpiMarketUganda.apk"
+                onClick={markInstalledAndClose}
                 className="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md flex items-center justify-center gap-2 cursor-pointer"
                 style={{ backgroundColor: '#059669', color: '#ffffff' }}
               >
@@ -136,7 +152,7 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({ isOpen, onClos
               </a>
               <div className="bg-emerald-50/80 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-950 space-y-1">
                 <p className="font-bold text-emerald-900">How to install:</p>
-                <p>1. Tap <strong>Install App</strong> above to download <strong>KumpiMarketUganda.apk</strong> (v{LATEST_APK_VERSION} • 386 KB).</p>
+                <p>1. Tap <strong>Install App</strong> above to download <strong>KumpiMarketUganda.apk</strong> (v{LATEST_APK_VERSION}).</p>
                 <p>2. Open the downloaded file and tap <strong>Install</strong>.</p>
                 <p>3. Works smoothly on Android 5.0 through Android 15.</p>
               </div>

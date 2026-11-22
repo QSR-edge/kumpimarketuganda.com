@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("com.google.gms.google-services")
 }
 
 android {
@@ -8,11 +9,11 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "ug.kumpimarket.app"
+        applicationId = "com.kumpimarketuganda.app"
         minSdk = 23
         targetSdk = 34
-        versionCode = 3
-        versionName = "3.0.0"
+        versionCode = 10
+        versionName = "3.3.4"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -62,9 +63,10 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
 
-    implementation(platform("com.google.firebase:firebase-bom:33.3.0"))
-    implementation("com.google.firebase:firebase-auth-ktx")
-    implementation("com.google.firebase:firebase-firestore-ktx")
+    implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-firestore")
+    implementation("com.google.firebase:firebase-analytics")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")

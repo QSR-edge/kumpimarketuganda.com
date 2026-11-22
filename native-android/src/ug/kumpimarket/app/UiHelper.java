@@ -177,7 +177,117 @@ public class UiHelper {
             c.drawLine(4 * u, 12 * u, 14 * u, 12 * u, p);
             c.drawLine(10.5f * u, 8.5f * u, 14 * u, 12 * u, p);
             c.drawLine(10.5f * u, 15.5f * u, 14 * u, 12 * u, p);
+        } else if ("trash".equals(kind)) {
+            c.drawLine(4 * u, 6.5f * u, 20 * u, 6.5f * u, p);
+            c.drawLine(9 * u, 6.5f * u, 9 * u, 4 * u, p);
+            c.drawLine(9 * u, 4 * u, 15 * u, 4 * u, p);
+            c.drawLine(15 * u, 4 * u, 15 * u, 6.5f * u, p);
+            Path bin = new Path();
+            bin.moveTo(6 * u, 6.5f * u);
+            bin.lineTo(7 * u, 20 * u);
+            bin.lineTo(17 * u, 20 * u);
+            bin.lineTo(18 * u, 6.5f * u);
+            c.drawPath(bin, p);
+            c.drawLine(10 * u, 10.5f * u, 10 * u, 16.5f * u, p);
+            c.drawLine(14 * u, 10.5f * u, 14 * u, 16.5f * u, p);
+        } else if ("share".equals(kind)) {
+            c.drawCircle(18 * u, 5.5f * u, 2.5f * u, p);
+            c.drawCircle(6 * u, 12 * u, 2.5f * u, p);
+            c.drawCircle(18 * u, 18.5f * u, 2.5f * u, p);
+            c.drawLine(8.2f * u, 10.7f * u, 15.8f * u, 6.8f * u, p);
+            c.drawLine(8.2f * u, 13.3f * u, 15.8f * u, 17.2f * u, p);
+        } else if ("heart".equals(kind) || "heart_filled".equals(kind)) {
+            Path hp = new Path();
+            hp.moveTo(12 * u, 20.5f * u);
+            hp.cubicTo(4 * u, 14.5f * u, 2.5f * u, 9.5f * u, 5.5f * u, 6.2f * u);
+            hp.cubicTo(7.8f * u, 3.8f * u, 11 * u, 5.2f * u, 12 * u, 7.6f * u);
+            hp.cubicTo(13 * u, 5.2f * u, 16.2f * u, 3.8f * u, 18.5f * u, 6.2f * u);
+            hp.cubicTo(21.5f * u, 9.5f * u, 20 * u, 14.5f * u, 12 * u, 20.5f * u);
+            hp.close();
+            if ("heart_filled".equals(kind)) {
+                Paint fp = new Paint(p);
+                fp.setStyle(Paint.Style.FILL_AND_STROKE);
+                c.drawPath(hp, fp);
+            } else {
+                c.drawPath(hp, p);
+            }
+        } else if ("verified".equals(kind)) {
+            c.drawCircle(12 * u, 12 * u, 9 * u, p);
+            Path chk = new Path();
+            chk.moveTo(8.5f * u, 12.2f * u);
+            chk.lineTo(11 * u, 14.7f * u);
+            chk.lineTo(15.8f * u, 9.5f * u);
+            c.drawPath(chk, p);
+        } else if ("whatsapp".equals(kind)) {
+            Path bubble = new Path();
+            bubble.addArc(new RectF(3.5f * u, 3.5f * u, 20.5f * u, 20.5f * u), 135, 315);
+            bubble.lineTo(4 * u, 20 * u);
+            bubble.close();
+            c.drawPath(bubble, p);
+            Path hs = new Path();
+            hs.moveTo(9 * u, 8.5f * u);
+            hs.quadTo(9 * u, 15 * u, 15.5f * u, 15 * u);
+            c.drawPath(hs, p);
+        } else if ("phone".equals(kind)) {
+            Path ph = new Path();
+            ph.moveTo(6.2f * u, 4.5f * u);
+            ph.lineTo(9.2f * u, 4.5f * u);
+            ph.lineTo(10.5f * u, 8.2f * u);
+            ph.lineTo(8.4f * u, 9.8f * u);
+            ph.quadTo(10.2f * u, 13.8f * u, 14.2f * u, 15.6f * u);
+            ph.lineTo(15.8f * u, 13.5f * u);
+            ph.lineTo(19.5f * u, 14.8f * u);
+            ph.lineTo(19.5f * u, 17.8f * u);
+            ph.quadTo(19 * u, 20 * u, 16.5f * u, 19.6f * u);
+            ph.quadTo(7 * u, 17.8f * u, 4.4f * u, 7.5f * u);
+            ph.quadTo(4 * u, 5 * u, 6.2f * u, 4.5f * u);
+            c.drawPath(ph, p);
+        } else if ("crosshair".equals(kind)) {
+            c.drawCircle(12 * u, 12 * u, 7 * u, p);
+            c.drawLine(12 * u, 2.5f * u, 12 * u, 6 * u, p);
+            c.drawLine(12 * u, 18 * u, 12 * u, 21.5f * u, p);
+            c.drawLine(2.5f * u, 12 * u, 6 * u, 12 * u, p);
+            c.drawLine(18 * u, 12 * u, 21.5f * u, 12 * u, p);
+            c.drawCircle(12 * u, 12 * u, 2.2f * u, p);
+        } else if ("clock".equals(kind)) {
+            c.drawCircle(12 * u, 12 * u, 9 * u, p);
+            c.drawLine(12 * u, 7 * u, 12 * u, 12.2f * u, p);
+            c.drawLine(12 * u, 12.2f * u, 15.5f * u, 14.2f * u, p);
         }
+        return bmp;
+    }
+
+    public static Bitmap drawGoogleBadge(Context ctx, int sizeDp) {
+        int px = Math.max(24, dp(ctx, sizeDp));
+        Bitmap bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setStyle(Paint.Style.STROKE);
+        float sw = px * 0.19f;
+        p.setStrokeWidth(sw);
+        p.setStrokeCap(Paint.Cap.BUTT);
+        float pad = sw * 0.72f;
+        RectF oval = new RectF(pad, pad, px - pad, px - pad);
+
+        // Red top arc
+        p.setColor(Color.parseColor("#EA4335"));
+        c.drawArc(oval, 200, 115, false, p);
+        // Yellow left arc
+        p.setColor(Color.parseColor("#FBBC05"));
+        c.drawArc(oval, 130, 75, false, p);
+        // Green bottom arc
+        p.setColor(Color.parseColor("#34A853"));
+        c.drawArc(oval, 25, 110, false, p);
+        // Blue right arc + crossbar
+        p.setColor(Color.parseColor("#4285F4"));
+        c.drawArc(oval, -12, 42, false, p);
+
+        Paint bar = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bar.setColor(Color.parseColor("#4285F4"));
+        bar.setStyle(Paint.Style.STROKE);
+        bar.setStrokeWidth(sw * 0.92f);
+        bar.setStrokeCap(Paint.Cap.BUTT);
+        c.drawLine(px * 0.50f, px * 0.50f, px - pad + sw * 0.25f, px * 0.50f, bar);
         return bmp;
     }
 

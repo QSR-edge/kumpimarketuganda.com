@@ -193,10 +193,14 @@ export async function fetchApi<T>(path: string, options: RequestInit = {}, user?
 
   let response: Response;
   try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
     response = await fetch(`${API_BASE}${path}`, {
       ...options,
-      headers
+      headers,
+      signal: options.signal || controller.signal
     });
+    clearTimeout(timer);
   } catch {
     isServerBackendAvailable = false;
     throw new Error(`API endpoint ${path} unreachable (offline or static hosting)`);
@@ -764,11 +768,45 @@ export const api = {
     }
   },
 
+  uploadImagesToStorage: async (images: string[], prefix = 'ad'): Promise<string[]> => {
+    if (!Array.isArray(images) || images.length === 0) return [];
+    const hasDataUri = images.some((img) => typeof img === 'string' && img.startsWith('data:image/'));
+    if (!hasDataUri) return images;
+
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 7000);
+      try {
+        const res = await fetch(`${API_BASE}/uploads`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({ images, prefix }),
+          signal: controller.signal,
+        });
+        if (res.ok) {
+          const json = await res.json();
+          if (Array.isArray(json?.urls) && json.urls.length === images.length) {
+            return json.urls;
+          }
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {
+      // Safe fallback to compressed data URIs if offline
+    }
+    return images;
+  },
+
   createListing: async (data: Partial<Advertisement> & { paymentProvider?: string; paymentPhone?: string; transactionId?: string; paymentReference?: string }, user: User): Promise<Advertisement> => {
+    const uploadedImgs = Array.isArray(data.images) && data.images.length > 0
+      ? await api.uploadImagesToStorage(data.images, 'ad')
+      : data.images;
+    const payloadData = { ...data, images: uploadedImgs };
     let createdAd: Advertisement | null = null;
     let savedOnBackend = false;
     try {
-      createdAd = await fetchApi<Advertisement>('/listings', { method: 'POST', body: JSON.stringify(data) }, user);
+      createdAd = await fetchApi<Advertisement>('/listings', { method: 'POST', body: JSON.stringify(payloadData) }, user);
       savedOnBackend = true;
     } catch (err: any) {
       // STRICT ZERO-FAKE-ADS SECURITY:
@@ -804,8 +842,8 @@ export const api = {
         subcategory: data.subcategory || 'General',
         district: data.district || 'Kampala Capital City',
         town: data.town || '',
-        images: Array.isArray(data.images) && data.images.length > 0
-          ? data.images.map(normalizeImageUrl)
+        images: Array.isArray(payloadData.images) && payloadData.images.length > 0
+          ? payloadData.images.map(normalizeImageUrl)
           : ['/assets/images/hero_marketplace_uganda_1792597314940.jpg'],
         attributes: data.attributes || {},
         sellerId: user?.id || data.sellerId || `usr_${Date.now()}`,
@@ -857,10 +895,13 @@ export const api = {
 
   updateListing: async (id: string, data: Partial<Advertisement>, user: User): Promise<Advertisement> => {
     invalidateListingsCache();
+    const patchData = Array.isArray(data.images) && data.images.length > 0
+      ? { ...data, images: await api.uploadImagesToStorage(data.images, `ad_${id}`) }
+      : data;
     let updatedAd: Advertisement | null = null;
     let savedOnBackend = false;
     try {
-      updatedAd = await fetchApi<Advertisement>(`/listings/${id}`, { method: 'PUT', body: JSON.stringify(data) }, user);
+      updatedAd = await fetchApi<Advertisement>(`/listings/${id}`, { method: 'PUT', body: JSON.stringify(patchData) }, user);
       savedOnBackend = true;
     } catch {}
 
@@ -870,7 +911,7 @@ export const api = {
       const existing: Advertisement[] = stored ? JSON.parse(stored) : [];
       const index = existing.findIndex(l => l.id === id);
       if (index !== -1) {
-        const merged = updatedAd || { ...existing[index], ...data };
+        const merged = updatedAd || { ...existing[index], ...patchData };
         existing[index] = merged;
         localStorage.setItem('findit_cached_listings', JSON.stringify(existing));
         if (!savedOnBackend) {
@@ -886,7 +927,7 @@ export const api = {
       }
       return updatedAd;
     }
-    return { id, ...data } as Advertisement;
+    return { id, ...patchData } as Advertisement;
   },
 
   bulkUpdateListingPrices: async (
@@ -1980,9 +2021,14 @@ export const api = {
         ? rawId
         : `ad_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
 
+    const uploadedImages = Array.isArray(draftAd?.images) && draftAd.images.length > 0
+      ? await api.uploadImagesToStorage(draftAd.images, 'ad')
+      : draftAd?.images;
+
     const publishedAtIso = new Date().toISOString();
     const liveListing: Advertisement = {
       ...draftAd,
+      images: uploadedImages,
       id: liveId,
       status: 'active',
       feePaidUgx: paidFee,

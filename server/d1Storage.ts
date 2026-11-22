@@ -1,0 +1,851 @@
+import type {
+  Advertisement,
+  Category,
+  Conversation,
+  ListingReport,
+  PlatformSettings,
+  User,
+  WantedRequest,
+} from '../src/types';
+
+export interface D1Config {
+  accountId: string;
+  databaseId: string;
+  apiToken: string;
+  configured: boolean;
+}
+
+export interface D1SyncSnapshot {
+  settings?: PlatformSettings | Record<string, any> | null;
+  categories?: Category[];
+  listings?: Advertisement[];
+  users?: User[];
+  wantedRequests?: WantedRequest[];
+  reports?: ListingReport[];
+  conversations?: Conversation[];
+}
+
+export function getD1Config(): D1Config {
+  const accountId = (
+    process.env.CLOUDFLARE_ACCOUNT_ID ||
+    process.env.R2_ACCOUNT_ID ||
+    process.env.CLOUDFLARE_R2_ACCOUNT_ID ||
+    ''
+  ).trim();
+  const databaseId = (
+    process.env.CLOUDFLARE_D1_DATABASE_ID ||
+    process.env.D1_DATABASE_ID ||
+    'fac8c3eb-b26e-448b-a288-850ba3df904b'
+  ).trim();
+  const apiToken = (
+    process.env.CLOUDFLARE_D1_API_TOKEN ||
+    process.env.CLOUDFLARE_API_TOKEN ||
+    ''
+  ).trim();
+
+  return {
+    accountId,
+    databaseId,
+    apiToken,
+    configured: Boolean(accountId && databaseId && apiToken),
+  };
+}
+
+export const D1_SCHEMA_STATEMENTS: string[] = [
+  `CREATE TABLE IF NOT EXISTS categories (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    slug TEXT NOT NULL,
+    icon TEXT DEFAULT '',
+    description TEXT DEFAULT '',
+    listing_fee_ugx REAL DEFAULT 0,
+    subcategories_json TEXT DEFAULT '[]',
+    fields_json TEXT DEFAULT '[]',
+    raw_json TEXT NOT NULL,
+    updated_at TEXT DEFAULT ''
+  )`,
+  `CREATE TABLE IF NOT EXISTS listings (
+    id TEXT PRIMARY KEY,
+    seller_id TEXT DEFAULT '',
+    seller_name TEXT DEFAULT '',
+    seller_phone TEXT DEFAULT '',
+    seller_whatsapp TEXT DEFAULT '',
+    seller_verified INTEGER DEFAULT 0,
+    category_id TEXT DEFAULT '',
+    category_name TEXT DEFAULT '',
+    subcategory TEXT DEFAULT '',
+    title TEXT NOT NULL,
+    description TEXT DEFAULT '',
+    price REAL DEFAULT 0,
+    price_type TEXT DEFAULT 'negotiable',
+    condition TEXT DEFAULT 'used_good',
+    district TEXT DEFAULT '',
+    town TEXT DEFAULT '',
+    images_json TEXT DEFAULT '[]',
+    attributes_json TEXT DEFAULT '{}',
+    status TEXT DEFAULT 'active',
+    package_id TEXT DEFAULT 'standard',
+    fee_paid_ugx REAL DEFAULT 0,
+    is_promoted INTEGER DEFAULT 0,
+    is_free_listing INTEGER DEFAULT 0,
+    payment_provider TEXT DEFAULT '',
+    payment_phone TEXT DEFAULT '',
+    views_count INTEGER DEFAULT 0,
+    impressions_count INTEGER DEFAULT 0,
+    phone_clicks_count INTEGER DEFAULT 0,
+    whatsapp_clicks_count INTEGER DEFAULT 0,
+    inquiries_count INTEGER DEFAULT 0,
+    favorites_count INTEGER DEFAULT 0,
+    shares_count INTEGER DEFAULT 0,
+    created_at TEXT DEFAULT '',
+    expires_at TEXT DEFAULT '',
+    updated_at TEXT DEFAULT '',
+    raw_json TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS settings (
+    id TEXT PRIMARY KEY,
+    site_name TEXT DEFAULT '',
+    tagline TEXT DEFAULT '',
+    default_currency TEXT DEFAULT 'UGX',
+    standard_listing_fee_ugx REAL DEFAULT 0,
+    renewal_fee_ugx REAL DEFAULT 0,
+    standard_duration_days INTEGER DEFAULT 30,
+    free_posting_enabled INTEGER DEFAULT 0,
+    free_renewal_enabled INTEGER DEFAULT 0,
+    packages_json TEXT DEFAULT '{}',
+    raw_json TEXT NOT NULL,
+    updated_at TEXT DEFAULT ''
+  )`,
+  `CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    email TEXT DEFAULT '',
+    name TEXT DEFAULT '',
+    role TEXT DEFAULT 'buyer',
+    phone TEXT DEFAULT '',
+    whatsapp TEXT DEFAULT '',
+    district TEXT DEFAULT '',
+    business_name TEXT DEFAULT '',
+    is_verified INTEGER DEFAULT 0,
+    joined_date TEXT DEFAULT '',
+    avatar_url TEXT DEFAULT '',
+    raw_json TEXT NOT NULL,
+    updated_at TEXT DEFAULT ''
+  )`,
+  `CREATE TABLE IF NOT EXISTS wanted_requests (
+    id TEXT PRIMARY KEY,
+    buyer_id TEXT DEFAULT '',
+    buyer_name TEXT DEFAULT '',
+    buyer_phone TEXT DEFAULT '',
+    buyer_whatsapp TEXT DEFAULT '',
+    title TEXT NOT NULL,
+    description TEXT DEFAULT '',
+    category_id TEXT DEFAULT '',
+    category_name TEXT DEFAULT '',
+    district TEXT DEFAULT '',
+    budget_ugx REAL DEFAULT 0,
+    status TEXT DEFAULT 'active',
+    responses_count INTEGER DEFAULT 0,
+    created_at TEXT DEFAULT '',
+    raw_json TEXT NOT NULL,
+    updated_at TEXT DEFAULT ''
+  )`,
+  `CREATE TABLE IF NOT EXISTS reports (
+    id TEXT PRIMARY KEY,
+    listing_id TEXT DEFAULT '',
+    listing_title TEXT DEFAULT '',
+    reporter_id TEXT DEFAULT '',
+    reporter_name TEXT DEFAULT '',
+    reason TEXT DEFAULT '',
+    details TEXT DEFAULT '',
+    status TEXT DEFAULT 'pending',
+    created_at TEXT DEFAULT '',
+    raw_json TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS conversations (
+    id TEXT PRIMARY KEY,
+    listing_id TEXT DEFAULT '',
+    buyer_id TEXT DEFAULT '',
+    seller_id TEXT DEFAULT '',
+    participants_json TEXT DEFAULT '[]',
+    messages_json TEXT DEFAULT '[]',
+    raw_json TEXT NOT NULL,
+    updated_at TEXT DEFAULT ''
+  )`,
+  `CREATE TABLE IF NOT EXISTS firestore_documents (
+    collection_name TEXT NOT NULL,
+    doc_id TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    synced_at TEXT NOT NULL,
+    PRIMARY KEY (collection_name, doc_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_listings_status_district ON listings(status, district)`,
+  `CREATE INDEX IF NOT EXISTS idx_listings_category ON listings(category_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_wanted_status ON wanted_requests(status)`,
+  `CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)`,
+];
+
+let schemaInitializedForDb = '';
+
+export async function d1Query<T = any>(
+  sql: string,
+  params: unknown[] = []
+): Promise<{ success: boolean; results: T[]; meta?: any; error?: string }> {
+  const cfg = getD1Config();
+  if (!cfg.configured) {
+    return { success: false, results: [], error: 'Cloudflare D1 API token not configured' };
+  }
+
+  const endpoint = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cfg.accountId)}/d1/database/${encodeURIComponent(cfg.databaseId)}/query`;
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${cfg.apiToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(params.length > 0 ? { sql, params } : { sql }),
+  });
+
+  const payload: any = await res.json().catch(() => ({}));
+  if (!res.ok || payload?.success === false) {
+    const errMsg =
+      payload?.errors?.[0]?.message ||
+      payload?.messages?.[0]?.message ||
+      `Cloudflare D1 HTTP ${res.status}`;
+    return { success: false, results: [], error: errMsg };
+  }
+
+  const first = Array.isArray(payload?.result) ? payload.result[0] : payload?.result;
+  return {
+    success: true,
+    results: Array.isArray(first?.results) ? first.results : [],
+    meta: first?.meta,
+  };
+}
+
+export async function ensureD1Schema(force = false): Promise<{ ok: boolean; error?: string }> {
+  const cfg = getD1Config();
+  if (!cfg.configured) {
+    return { ok: false, error: 'Cloudflare D1 API token not configured' };
+  }
+  if (!force && schemaInitializedForDb === cfg.databaseId) {
+    return { ok: true };
+  }
+
+  const combined = `${D1_SCHEMA_STATEMENTS.join(';\n')};`;
+  const res = await d1Query(combined);
+  if (!res.success) {
+    return { ok: false, error: res.error };
+  }
+  schemaInitializedForDb = cfg.databaseId;
+  return { ok: true };
+}
+
+function sanitizeUserRecord(u: User | Record<string, any>): Record<string, any> {
+  const { password: _pw, ...safe } = u as any;
+  return safe;
+}
+
+function nowIso(): string {
+  return new Date().toISOString();
+}
+
+function buildCategoryMutation(cat: Category | Record<string, any>): { sql: string; params: unknown[] }[] {
+  const raw = JSON.stringify(cat);
+  const ts = String((cat as any).updatedAt || nowIso());
+  return [
+    {
+      sql: `INSERT INTO categories (id, name, slug, icon, description, listing_fee_ugx, subcategories_json, fields_json, raw_json, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              name = excluded.name,
+              slug = excluded.slug,
+              icon = excluded.icon,
+              description = excluded.description,
+              listing_fee_ugx = excluded.listing_fee_ugx,
+              subcategories_json = excluded.subcategories_json,
+              fields_json = excluded.fields_json,
+              raw_json = excluded.raw_json,
+              updated_at = excluded.updated_at`,
+      params: [
+        String(cat.id),
+        String(cat.name || ''),
+        String(cat.slug || cat.id),
+        String(cat.icon || ''),
+        String(cat.description || ''),
+        Number(cat.listingFeeUgx || 0),
+        JSON.stringify(Array.isArray(cat.subcategories) ? cat.subcategories : []),
+        JSON.stringify(Array.isArray(cat.fields) ? cat.fields : []),
+        raw,
+        ts,
+      ],
+    },
+    {
+      sql: `INSERT INTO firestore_documents (collection_name, doc_id, data_json, synced_at)
+            VALUES ('categories', ?, ?, ?)
+            ON CONFLICT(collection_name, doc_id) DO UPDATE SET
+              data_json = excluded.data_json,
+              synced_at = excluded.synced_at`,
+      params: [String(cat.id), raw, ts],
+    },
+  ];
+}
+
+function buildListingMutation(ad: Advertisement | Record<string, any>): { sql: string; params: unknown[] }[] {
+  const raw = JSON.stringify(ad);
+  const ts = String((ad as any).updatedAt || nowIso());
+  return [
+    {
+      sql: `INSERT INTO listings (
+              id, seller_id, seller_name, seller_phone, seller_whatsapp, seller_verified,
+              category_id, category_name, subcategory, title, description, price, price_type,
+              condition, district, town, images_json, attributes_json, status, package_id,
+              fee_paid_ugx, is_promoted, is_free_listing, payment_provider, payment_phone,
+              views_count, impressions_count, phone_clicks_count, whatsapp_clicks_count,
+              inquiries_count, favorites_count, shares_count, created_at, expires_at, updated_at, raw_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              seller_id = excluded.seller_id,
+              seller_name = excluded.seller_name,
+              seller_phone = excluded.seller_phone,
+              seller_whatsapp = excluded.seller_whatsapp,
+              seller_verified = excluded.seller_verified,
+              category_id = excluded.category_id,
+              category_name = excluded.category_name,
+              subcategory = excluded.subcategory,
+              title = excluded.title,
+              description = excluded.description,
+              price = excluded.price,
+              price_type = excluded.price_type,
+              condition = excluded.condition,
+              district = excluded.district,
+              town = excluded.town,
+              images_json = excluded.images_json,
+              attributes_json = excluded.attributes_json,
+              status = excluded.status,
+              package_id = excluded.package_id,
+              fee_paid_ugx = excluded.fee_paid_ugx,
+              is_promoted = excluded.is_promoted,
+              is_free_listing = excluded.is_free_listing,
+              payment_provider = excluded.payment_provider,
+              payment_phone = excluded.payment_phone,
+              views_count = excluded.views_count,
+              impressions_count = excluded.impressions_count,
+              phone_clicks_count = excluded.phone_clicks_count,
+              whatsapp_clicks_count = excluded.whatsapp_clicks_count,
+              inquiries_count = excluded.inquiries_count,
+              favorites_count = excluded.favorites_count,
+              shares_count = excluded.shares_count,
+              created_at = excluded.created_at,
+              expires_at = excluded.expires_at,
+              updated_at = excluded.updated_at,
+              raw_json = excluded.raw_json`,
+      params: [
+        String(ad.id),
+        String(ad.sellerId || ''),
+        String(ad.sellerName || ''),
+        String(ad.sellerPhone || ''),
+        String(ad.sellerWhatsapp || ''),
+        ad.sellerVerified ? 1 : 0,
+        String(ad.categoryId || ''),
+        String(ad.categoryName || ''),
+        String(ad.subcategory || ''),
+        String(ad.title || ''),
+        String(ad.description || ''),
+        Number(ad.price || 0),
+        String(ad.priceType || 'negotiable'),
+        String(ad.condition || 'used_good'),
+        String(ad.district || ''),
+        String(ad.town || ''),
+        JSON.stringify(Array.isArray(ad.images) ? ad.images : []),
+        JSON.stringify(ad.attributes && typeof ad.attributes === 'object' ? ad.attributes : {}),
+        String(ad.status || 'active'),
+        String(ad.packageId || 'standard'),
+        Number(ad.feePaidUgx || 0),
+        ad.isPromoted ? 1 : 0,
+        ad.isFreeListing ? 1 : 0,
+        String(ad.paymentProvider || ''),
+        String(ad.paymentPhone || ''),
+        Number(ad.viewsCount || 0),
+        Number(ad.impressionsCount || 0),
+        Number(ad.phoneClicksCount || 0),
+        Number(ad.whatsappClicksCount || 0),
+        Number(ad.inquiriesCount || 0),
+        Number(ad.favoritesCount || 0),
+        Number(ad.sharesCount || 0),
+        String(ad.createdAt || ''),
+        String(ad.expiresAt || ''),
+        ts,
+        raw,
+      ],
+    },
+    {
+      sql: `INSERT INTO firestore_documents (collection_name, doc_id, data_json, synced_at)
+            VALUES ('listings', ?, ?, ?)
+            ON CONFLICT(collection_name, doc_id) DO UPDATE SET
+              data_json = excluded.data_json,
+              synced_at = excluded.synced_at`,
+      params: [String(ad.id), raw, ts],
+    },
+  ];
+}
+
+function buildSettingsMutation(s: PlatformSettings | Record<string, any>, docId = 'platform'): { sql: string; params: unknown[] }[] {
+  const raw = JSON.stringify(s);
+  const ts = String((s as any).updatedAt || nowIso());
+  return [
+    {
+      sql: `INSERT INTO settings (
+              id, site_name, tagline, default_currency, standard_listing_fee_ugx, renewal_fee_ugx,
+              standard_duration_days, free_posting_enabled, free_renewal_enabled, packages_json, raw_json, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              site_name = excluded.site_name,
+              tagline = excluded.tagline,
+              default_currency = excluded.default_currency,
+              standard_listing_fee_ugx = excluded.standard_listing_fee_ugx,
+              renewal_fee_ugx = excluded.renewal_fee_ugx,
+              standard_duration_days = excluded.standard_duration_days,
+              free_posting_enabled = excluded.free_posting_enabled,
+              free_renewal_enabled = excluded.free_renewal_enabled,
+              packages_json = excluded.packages_json,
+              raw_json = excluded.raw_json,
+              updated_at = excluded.updated_at`,
+      params: [
+        docId,
+        String(s.siteName || 'Kumpi Market Uganda'),
+        String(s.tagline || ''),
+        String(s.defaultCurrency || 'UGX'),
+        Number(s.standardListingFeeUgx || 0),
+        Number(s.renewalFeeUgx || 0),
+        Number(s.standardDurationDays || 30),
+        s.freePostingEnabled ? 1 : 0,
+        s.freeRenewalEnabled ? 1 : 0,
+        JSON.stringify(s.packages && typeof s.packages === 'object' ? s.packages : {}),
+        raw,
+        ts,
+      ],
+    },
+    {
+      sql: `INSERT INTO firestore_documents (collection_name, doc_id, data_json, synced_at)
+            VALUES ('settings', ?, ?, ?)
+            ON CONFLICT(collection_name, doc_id) DO UPDATE SET
+              data_json = excluded.data_json,
+              synced_at = excluded.synced_at`,
+      params: [docId, raw, ts],
+    },
+  ];
+}
+
+function buildUserMutation(user: User | Record<string, any>): { sql: string; params: unknown[] }[] {
+  const safe = sanitizeUserRecord(user);
+  const raw = JSON.stringify(safe);
+  const ts = nowIso();
+  return [
+    {
+      sql: `INSERT INTO users (id, email, name, role, phone, whatsapp, district, business_name, is_verified, joined_date, avatar_url, raw_json, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              email = excluded.email,
+              name = excluded.name,
+              role = excluded.role,
+              phone = excluded.phone,
+              whatsapp = excluded.whatsapp,
+              district = excluded.district,
+              business_name = excluded.business_name,
+              is_verified = excluded.is_verified,
+              joined_date = excluded.joined_date,
+              avatar_url = excluded.avatar_url,
+              raw_json = excluded.raw_json,
+              updated_at = excluded.updated_at`,
+      params: [
+        String(safe.id),
+        String(safe.email || ''),
+        String(safe.name || ''),
+        String(safe.role || 'buyer'),
+        String(safe.phone || ''),
+        String(safe.whatsapp || ''),
+        String(safe.district || ''),
+        String(safe.businessName || ''),
+        safe.isVerified ? 1 : 0,
+        String(safe.joinedDate || ''),
+        String(safe.avatarUrl || ''),
+        raw,
+        ts,
+      ],
+    },
+    {
+      sql: `INSERT INTO firestore_documents (collection_name, doc_id, data_json, synced_at)
+            VALUES ('users', ?, ?, ?)
+            ON CONFLICT(collection_name, doc_id) DO UPDATE SET
+              data_json = excluded.data_json,
+              synced_at = excluded.synced_at`,
+      params: [String(safe.id), raw, ts],
+    },
+  ];
+}
+
+function buildWantedMutation(w: WantedRequest | Record<string, any>): { sql: string; params: unknown[] }[] {
+  const raw = JSON.stringify(w);
+  const ts = nowIso();
+  return [
+    {
+      sql: `INSERT INTO wanted_requests (id, buyer_id, buyer_name, buyer_phone, buyer_whatsapp, title, description, category_id, category_name, district, budget_ugx, status, responses_count, created_at, raw_json, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              buyer_id = excluded.buyer_id,
+              buyer_name = excluded.buyer_name,
+              buyer_phone = excluded.buyer_phone,
+              buyer_whatsapp = excluded.buyer_whatsapp,
+              title = excluded.title,
+              description = excluded.description,
+              category_id = excluded.category_id,
+              category_name = excluded.category_name,
+              district = excluded.district,
+              budget_ugx = excluded.budget_ugx,
+              status = excluded.status,
+              responses_count = excluded.responses_count,
+              created_at = excluded.created_at,
+              raw_json = excluded.raw_json,
+              updated_at = excluded.updated_at`,
+      params: [
+        String(w.id),
+        String(w.buyerId || ''),
+        String(w.buyerName || ''),
+        String(w.buyerPhone || ''),
+        String(w.buyerWhatsapp || ''),
+        String(w.title || ''),
+        String(w.description || ''),
+        String(w.categoryId || ''),
+        String(w.categoryName || ''),
+        String(w.district || ''),
+        Number(w.budgetUgx || 0),
+        String(w.status || 'active'),
+        Number(w.responsesCount || 0),
+        String(w.createdAt || ''),
+        raw,
+        ts,
+      ],
+    },
+    {
+      sql: `INSERT INTO firestore_documents (collection_name, doc_id, data_json, synced_at)
+            VALUES ('wanted_requests', ?, ?, ?)
+            ON CONFLICT(collection_name, doc_id) DO UPDATE SET
+              data_json = excluded.data_json,
+              synced_at = excluded.synced_at`,
+      params: [String(w.id), raw, ts],
+    },
+  ];
+}
+
+function buildReportMutation(r: ListingReport | Record<string, any>): { sql: string; params: unknown[] }[] {
+  const raw = JSON.stringify(r);
+  const ts = nowIso();
+  return [
+    {
+      sql: `INSERT INTO reports (id, listing_id, listing_title, reporter_id, reporter_name, reason, details, status, created_at, raw_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              listing_id = excluded.listing_id,
+              listing_title = excluded.listing_title,
+              reporter_id = excluded.reporter_id,
+              reporter_name = excluded.reporter_name,
+              reason = excluded.reason,
+              details = excluded.details,
+              status = excluded.status,
+              created_at = excluded.created_at,
+              raw_json = excluded.raw_json`,
+      params: [
+        String(r.id),
+        String(r.listingId || ''),
+        String(r.listingTitle || ''),
+        String(r.reporterId || ''),
+        String(r.reporterName || ''),
+        String(r.reason || ''),
+        String(r.details || ''),
+        String(r.status || 'pending'),
+        String(r.createdAt || ''),
+        raw,
+      ],
+    },
+    {
+      sql: `INSERT INTO firestore_documents (collection_name, doc_id, data_json, synced_at)
+            VALUES ('reports', ?, ?, ?)
+            ON CONFLICT(collection_name, doc_id) DO UPDATE SET
+              data_json = excluded.data_json,
+              synced_at = excluded.synced_at`,
+      params: [String(r.id), raw, ts],
+    },
+  ];
+}
+
+function buildConversationMutation(c: Conversation | Record<string, any>): { sql: string; params: unknown[] }[] {
+  const raw = JSON.stringify(c);
+  const ts = String((c as any).updatedAt || nowIso());
+  return [
+    {
+      sql: `INSERT INTO conversations (id, listing_id, buyer_id, seller_id, participants_json, messages_json, raw_json, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              listing_id = excluded.listing_id,
+              buyer_id = excluded.buyer_id,
+              seller_id = excluded.seller_id,
+              participants_json = excluded.participants_json,
+              messages_json = excluded.messages_json,
+              raw_json = excluded.raw_json,
+              updated_at = excluded.updated_at`,
+      params: [
+        String(c.id),
+        String((c as any).listingId || ''),
+        String((c as any).buyerId || ''),
+        String((c as any).sellerId || ''),
+        JSON.stringify(Array.isArray((c as any).participants) ? (c as any).participants : []),
+        JSON.stringify(Array.isArray((c as any).messages) ? (c as any).messages : []),
+        raw,
+        ts,
+      ],
+    },
+    {
+      sql: `INSERT INTO firestore_documents (collection_name, doc_id, data_json, synced_at)
+            VALUES ('conversations', ?, ?, ?)
+            ON CONFLICT(collection_name, doc_id) DO UPDATE SET
+              data_json = excluded.data_json,
+              synced_at = excluded.synced_at`,
+      params: [String(c.id), raw, ts],
+    },
+  ];
+}
+
+async function runMutations(mutations: { sql: string; params: unknown[] }[]): Promise<boolean> {
+  const cfg = getD1Config();
+  if (!cfg.configured || mutations.length === 0) return false;
+  const schema = await ensureD1Schema();
+  if (!schema.ok) return false;
+  for (const m of mutations) {
+    const r = await d1Query(m.sql, m.params);
+    if (!r.success) return false;
+  }
+  return true;
+}
+
+export async function syncCategoryToD1(cat: Category | Record<string, any>): Promise<boolean> {
+  if (!cat?.id) return false;
+  return runMutations(buildCategoryMutation(cat)).catch(() => false);
+}
+
+export async function deleteCategoryFromD1(id: string): Promise<boolean> {
+  if (!id) return false;
+  return runMutations([
+    { sql: 'DELETE FROM categories WHERE id = ?', params: [id] },
+    { sql: "DELETE FROM firestore_documents WHERE collection_name = 'categories' AND doc_id = ?", params: [id] },
+  ]).catch(() => false);
+}
+
+export async function syncListingToD1(ad: Advertisement | Record<string, any>): Promise<boolean> {
+  if (!ad?.id) return false;
+  return runMutations(buildListingMutation(ad)).catch(() => false);
+}
+
+export async function deleteListingFromD1(id: string): Promise<boolean> {
+  if (!id) return false;
+  return runMutations([
+    { sql: 'DELETE FROM listings WHERE id = ?', params: [id] },
+    { sql: "DELETE FROM firestore_documents WHERE collection_name = 'listings' AND doc_id = ?", params: [id] },
+  ]).catch(() => false);
+}
+
+export async function syncSettingsToD1(s: PlatformSettings | Record<string, any>, docId = 'platform'): Promise<boolean> {
+  if (!s) return false;
+  return runMutations(buildSettingsMutation(s, docId)).catch(() => false);
+}
+
+export async function syncUserToD1(u: User | Record<string, any>): Promise<boolean> {
+  if (!u?.id) return false;
+  return runMutations(buildUserMutation(u)).catch(() => false);
+}
+
+export async function syncWantedToD1(w: WantedRequest | Record<string, any>): Promise<boolean> {
+  if (!w?.id) return false;
+  return runMutations(buildWantedMutation(w)).catch(() => false);
+}
+
+export async function deleteWantedFromD1(id: string): Promise<boolean> {
+  if (!id) return false;
+  return runMutations([
+    { sql: 'DELETE FROM wanted_requests WHERE id = ?', params: [id] },
+    { sql: "DELETE FROM firestore_documents WHERE collection_name = 'wanted_requests' AND doc_id = ?", params: [id] },
+  ]).catch(() => false);
+}
+
+export async function syncReportToD1(r: ListingReport | Record<string, any>): Promise<boolean> {
+  if (!r?.id) return false;
+  return runMutations(buildReportMutation(r)).catch(() => false);
+}
+
+export async function syncConversationToD1(c: Conversation | Record<string, any>): Promise<boolean> {
+  if (!c?.id) return false;
+  return runMutations(buildConversationMutation(c)).catch(() => false);
+}
+
+export async function syncSnapshotToD1(snapshot: D1SyncSnapshot): Promise<{
+  success: boolean;
+  configured: boolean;
+  databaseId: string;
+  counts: {
+    settings: number;
+    categories: number;
+    listings: number;
+    users: number;
+    wanted_requests: number;
+    reports: number;
+    conversations: number;
+  };
+  syncedAt?: string;
+  error?: string;
+}> {
+  const cfg = getD1Config();
+  const counts = {
+    settings: snapshot.settings ? 1 : 0,
+    categories: snapshot.categories?.length || 0,
+    listings: snapshot.listings?.length || 0,
+    users: snapshot.users?.length || 0,
+    wanted_requests: snapshot.wantedRequests?.length || 0,
+    reports: snapshot.reports?.length || 0,
+    conversations: snapshot.conversations?.length || 0,
+  };
+
+  if (!cfg.configured) {
+    return {
+      success: false,
+      configured: false,
+      databaseId: cfg.databaseId,
+      counts,
+      error: 'Cloudflare D1 API token (CLOUDFLARE_D1_API_TOKEN with D1 Edit permission) is not configured yet.',
+    };
+  }
+
+  const schema = await ensureD1Schema(true);
+  if (!schema.ok) {
+    return {
+      success: false,
+      configured: true,
+      databaseId: cfg.databaseId,
+      counts,
+      error: schema.error,
+    };
+  }
+
+  const mutations: { sql: string; params: unknown[] }[] = [];
+  if (snapshot.settings) {
+    mutations.push(...buildSettingsMutation(snapshot.settings, 'platform'));
+  }
+  for (const cat of snapshot.categories || []) {
+    if (cat?.id) mutations.push(...buildCategoryMutation(cat));
+  }
+  for (const ad of snapshot.listings || []) {
+    if (ad?.id) mutations.push(...buildListingMutation(ad));
+  }
+  for (const u of snapshot.users || []) {
+    if (u?.id) mutations.push(...buildUserMutation(u));
+  }
+  for (const w of snapshot.wantedRequests || []) {
+    if (w?.id) mutations.push(...buildWantedMutation(w));
+  }
+  for (const rep of snapshot.reports || []) {
+    if (rep?.id) mutations.push(...buildReportMutation(rep));
+  }
+  for (const conv of snapshot.conversations || []) {
+    if (conv?.id) mutations.push(...buildConversationMutation(conv));
+  }
+
+  for (const m of mutations) {
+    const res = await d1Query(m.sql, m.params);
+    if (!res.success) {
+      return {
+        success: false,
+        configured: true,
+        databaseId: cfg.databaseId,
+        counts,
+        error: res.error,
+      };
+    }
+  }
+
+  return {
+    success: true,
+    configured: true,
+    databaseId: cfg.databaseId,
+    counts,
+    syncedAt: nowIso(),
+  };
+}
+
+export async function getD1TableCounts(): Promise<Record<string, number> | null> {
+  const cfg = getD1Config();
+  if (!cfg.configured) return null;
+  const res = await d1Query<{ tbl: string; cnt: number }>(
+    `SELECT 'categories' AS tbl, COUNT(*) AS cnt FROM categories
+     UNION ALL SELECT 'listings', COUNT(*) FROM listings
+     UNION ALL SELECT 'settings', COUNT(*) FROM settings
+     UNION ALL SELECT 'users', COUNT(*) FROM users
+     UNION ALL SELECT 'wanted_requests', COUNT(*) FROM wanted_requests
+     UNION ALL SELECT 'reports', COUNT(*) FROM reports
+     UNION ALL SELECT 'conversations', COUNT(*) FROM conversations
+     UNION ALL SELECT 'firestore_documents', COUNT(*) FROM firestore_documents`
+  );
+  if (!res.success) return null;
+  const out: Record<string, number> = {};
+  for (const row of res.results) {
+    out[row.tbl] = Number(row.cnt || 0);
+  }
+  return out;
+}
+
+function sqlLit(val: unknown): string {
+  if (val === null || val === undefined) return 'NULL';
+  if (typeof val === 'number') return Number.isFinite(val) ? String(val) : '0';
+  if (typeof val === 'boolean') return val ? '1' : '0';
+  return `'${String(val).replace(/'/g, "''")}'`;
+}
+
+function formatSqlInsert(sqlTemplate: string, params: unknown[]): string {
+  let idx = 0;
+  return sqlTemplate.replace(/\?/g, () => sqlLit(params[idx++]));
+}
+
+export function exportSnapshotAsSqliteDump(snapshot: D1SyncSnapshot): string {
+  const lines: string[] = [
+    '-- Kumpi Market Uganda — Firestore to Cloudflare D1 SQLite Export',
+    `-- Target Database ID: ${getD1Config().databaseId}`,
+    `-- Generated At: ${nowIso()}`,
+    '',
+    ...D1_SCHEMA_STATEMENTS.map((s) => `${s};`),
+    '',
+  ];
+
+  const allMutations: { sql: string; params: unknown[] }[] = [];
+  if (snapshot.settings) allMutations.push(...buildSettingsMutation(snapshot.settings, 'platform'));
+  for (const cat of snapshot.categories || []) {
+    if (cat?.id) allMutations.push(...buildCategoryMutation(cat));
+  }
+  for (const ad of snapshot.listings || []) {
+    if (ad?.id) allMutations.push(...buildListingMutation(ad));
+  }
+  for (const u of snapshot.users || []) {
+    if (u?.id) allMutations.push(...buildUserMutation(u));
+  }
+  for (const w of snapshot.wantedRequests || []) {
+    if (w?.id) allMutations.push(...buildWantedMutation(w));
+  }
+  for (const rep of snapshot.reports || []) {
+    if (rep?.id) allMutations.push(...buildReportMutation(rep));
+  }
+  for (const conv of snapshot.conversations || []) {
+    if (conv?.id) allMutations.push(...buildConversationMutation(conv));
+  }
+
+  for (const m of allMutations) {
+    lines.push(`${formatSqlInsert(m.sql, m.params)};`);
+  }
+
+  return `${lines.join('\n')}\n`;
+}

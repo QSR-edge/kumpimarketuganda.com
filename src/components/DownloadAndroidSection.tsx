@@ -7,7 +7,7 @@ export const DownloadAndroidSection: React.FC = () => {
 
   const handleDownloadClick = () => {
     addToast(
-      'Downloading KumpiMarketUganda.apk (v3.3.1 • 386 KB). Open the file from Downloads when complete to install.',
+      'Downloading KumpiMarketUganda.apk (v3.3.4). Open the file from Downloads when complete to install.',
       'info'
     );
   };
@@ -39,12 +39,12 @@ export const DownloadAndroidSection: React.FC = () => {
                   Download Android App
                 </h2>
                 <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[10px] font-extrabold uppercase tracking-wide">
-                  Native APK • v3.3.1 • 386 KB
+                  Native APK • v3.3.4
                 </span>
               </div>
 
               <p className="text-xs sm:text-sm text-slate-200 leading-relaxed max-w-2xl">
-                Download <strong className="text-white">KumpiMarketUganda.apk</strong> directly from our host—no Play Store required. Built 100% natively for Android with a fast circular launcher icon, direct Firebase database access, and instant Mobile Money ad posting.
+                Download <strong className="text-white">KumpiMarketUganda.apk</strong> directly from our host—no Play Store required. Built 100% natively for Android with Google Sign-In, GPS Location, circular launcher icon, direct Firebase database access, and instant Mobile Money ad posting.
               </p>
 
               {/* Step-by-step host install instructions */}
@@ -64,7 +64,7 @@ export const DownloadAndroidSection: React.FC = () => {
                 <div className="flex items-start gap-1.5 bg-white/5 border border-white/10 rounded-xl px-2.5 py-2">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
                   <span>
-                    <strong className="text-white">3. Browse Fast:</strong> Signed native Android 5.0+ app (386 KB), zero WebView overhead.
+                    <strong className="text-white">3. Full Parity:</strong> Signed native Android 5.0+ app with exact website design &amp; features.
                   </span>
                 </div>
               </div>
@@ -74,7 +74,7 @@ export const DownloadAndroidSection: React.FC = () => {
           {/* Right: Direct Download APK Button */}
           <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end justify-end gap-2 shrink-0">
             <a
-              href="/KumpiMarketUganda.apk?v=3.3.1"
+              href="/KumpiMarketUganda.apk?v=3.3.4"
               download="KumpiMarketUganda.apk"
               onClick={handleDownloadClick}
               className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-black text-xs sm:text-sm text-slate-950 bg-amber-400 hover:bg-amber-300 shadow-lg cursor-pointer whitespace-nowrap"

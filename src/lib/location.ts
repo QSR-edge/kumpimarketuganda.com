@@ -151,13 +151,23 @@ export function detectBrowserGpsLocation(): Promise<GpsDetectionResult | null> {
       return;
     }
 
+    let settled = false;
+    const finish = (val: GpsDetectionResult | null) => {
+      if (settled) return;
+      settled = true;
+      resolve(val);
+    };
+
+    const guardTimer = setTimeout(() => finish(null), 2000);
+
     try {
       navigator.geolocation.getCurrentPosition(
         (pos) => {
+          clearTimeout(guardTimer);
           const { latitude, longitude, accuracy } = pos.coords;
           const nearest = getNearestUgandaDistrict(latitude, longitude);
 
-          resolve({
+          finish({
             district: nearest.district.name,
             latitude,
             longitude,
@@ -166,18 +176,19 @@ export function detectBrowserGpsLocation(): Promise<GpsDetectionResult | null> {
             source: 'gps'
           });
         },
-        (error) => {
-          // Gracefully resolve null so no unhandled promise rejection error occurs
-          resolve(null);
+        () => {
+          clearTimeout(guardTimer);
+          finish(null);
         },
         {
           enableHighAccuracy: false,
-          timeout: 3500,
+          timeout: 1800,
           maximumAge: 300000
         }
       );
-    } catch (syncErr) {
-      resolve(null);
+    } catch {
+      clearTimeout(guardTimer);
+      finish(null);
     }
   });
 }
@@ -204,7 +215,7 @@ export async function detectDeviceLocationAuto(): Promise<{
   // 2. Automatic network/IP geolocation fallback when device GPS is unavailable/blocked
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2500);
+    const timer = setTimeout(() => controller.abort(), 1600);
     const resp = await fetch('https://get.geojs.io/v1/ip/geo.json', {
       signal: controller.signal
     });

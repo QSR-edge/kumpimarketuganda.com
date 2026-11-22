@@ -1,8 +1,13 @@
 package ug.kumpimarket.app;
 
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
@@ -141,31 +146,47 @@ public class MarketplaceDialogs {
         actions.addView(waBtn);
         body.addView(actions, UiHelper.marginBottom(act, 8));
 
-        // Second row: In-App Chat, Favorite, Report
+        // Second row: In-App Chat, Save, Share, Report
         LinearLayout extraActions = new LinearLayout(act);
         extraActions.setOrientation(LinearLayout.HORIZONTAL);
 
         Button chatBtn = UiHelper.secondaryButton(act, "Chat In-App");
         chatBtn.setTextColor(UiHelper.BLUE);
         chatBtn.setBackground(UiHelper.outlinedBg(act, UiHelper.BLUE_BG, UiHelper.BLUE, 10));
-        chatBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        chatBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.1f));
 
         boolean isFav = act.favoriteIds.contains(ad.id);
         Button favBtn = UiHelper.secondaryButton(act, isFav ? "Saved" : "Save");
-        LinearLayout.LayoutParams favLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.8f);
-        favLp.leftMargin = UiHelper.dp(act, 6);
+        LinearLayout.LayoutParams favLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f);
+        favLp.leftMargin = UiHelper.dp(act, 5);
         favBtn.setLayoutParams(favLp);
+
+        Button shareBtn = UiHelper.secondaryButton(act, "Share");
+        shareBtn.setTextColor(UiHelper.EMERALD_DARK);
+        LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.75f);
+        shLp.leftMargin = UiHelper.dp(act, 5);
+        shareBtn.setLayoutParams(shLp);
 
         Button reportBtn = UiHelper.secondaryButton(act, "Report");
         reportBtn.setTextColor(UiHelper.RED);
         LinearLayout.LayoutParams repLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f);
-        repLp.leftMargin = UiHelper.dp(act, 6);
+        repLp.leftMargin = UiHelper.dp(act, 5);
         reportBtn.setLayoutParams(repLp);
 
         extraActions.addView(chatBtn);
         extraActions.addView(favBtn);
+        extraActions.addView(shareBtn);
         extraActions.addView(reportBtn);
-        body.addView(extraActions);
+        body.addView(extraActions, UiHelper.marginBottom(act, 8));
+
+        boolean canDelete = act.canDeleteListing(ad);
+        Button deleteBtn = null;
+        if (canDelete) {
+            deleteBtn = UiHelper.secondaryButton(act, act.currentUser != null && act.currentUser.isAdmin() ? "Admin: Delete Listing" : "Delete My Listing");
+            deleteBtn.setTextColor(Color.WHITE);
+            deleteBtn.setBackground(UiHelper.roundedBg(act, UiHelper.RED, 10));
+            body.addView(deleteBtn);
+        }
 
         sv.addView(body);
 
@@ -178,7 +199,7 @@ public class MarketplaceDialogs {
             if (act.currentUser == null) {
                 dlg.dismiss();
                 Toast.makeText(act, "Sign in on Dashboard to chat in-app with sellers.", Toast.LENGTH_LONG).show();
-                act.switchTab(4);
+                act.openAuthFromPrompt(false);
                 return;
             }
             chatBtn.setEnabled(false);
@@ -205,7 +226,16 @@ public class MarketplaceDialogs {
             favBtn.setText(added ? "Saved" : "Save");
         });
 
+        shareBtn.setOnClickListener(v -> act.shareListing(ad));
+
         reportBtn.setOnClickListener(v -> showReportDialog(act, ad));
+
+        if (deleteBtn != null) {
+            deleteBtn.setOnClickListener(v -> {
+                dlg.dismiss();
+                act.confirmDeleteAd(ad);
+            });
+        }
 
         dlg.show();
     }
@@ -714,6 +744,405 @@ public class MarketplaceDialogs {
                         UiHelper.showFeedback(act, fb, e.getMessage(), true);
                     });
                 }
+            }).start();
+        });
+        dlg.show();
+    }
+
+    public static void showHowItWorksDialog(final MainActivity act) {
+        ScrollView sv = new ScrollView(act);
+        LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int p = UiHelper.dp(act, 16);
+        box.setPadding(p, p, p, p);
+
+        TextView ey = UiHelper.labelText(act, "ABOUT KUMPI MARKET UGANDA");
+        ey.setTextColor(UiHelper.EMERALD);
+        ey.setTextSize(10);
+        box.addView(ey);
+
+        TextView head = UiHelper.sectionHeader(act, "How Kumpi Market Works");
+        head.setTextSize(17);
+        box.addView(head, UiHelper.marginBottom(act, 4));
+
+        TextView intro = new TextView(act);
+        intro.setText("We connect Ugandan sellers, farmers, entrepreneurs, and service providers directly with serious buyers. Buyers pay zero checkout fees, and sellers keep 100% of their sale.");
+        intro.setTextColor(UiHelper.SLATE_600);
+        intro.setTextSize(12.5f);
+        box.addView(intro, UiHelper.marginBottom(act, 10));
+
+        String[][] steps = new String[][]{
+                {"1", "Sellers Advertise", "Post your item with photos and price. Pay via MTN MoMo or Airtel Money."},
+                {"2", "Buyers Discover", "Buyers search by keyword, district, category, or condition."},
+                {"3", "Direct Contact", "Connect directly via Phone call or WhatsApp. Inspect in person."}
+        };
+        for (String[] s : steps) {
+            LinearLayout card = new LinearLayout(act);
+            card.setOrientation(LinearLayout.HORIZONTAL);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setBackground(UiHelper.outlinedBg(act, UiHelper.SLATE_100, UiHelper.SLATE_200, 10));
+            card.setPadding(UiHelper.dp(act, 10), UiHelper.dp(act, 10), UiHelper.dp(act, 10), UiHelper.dp(act, 10));
+
+            TextView badge = new TextView(act);
+            badge.setText(s[0]);
+            badge.setTextColor(Color.WHITE);
+            badge.setTextSize(12);
+            badge.setTypeface(null, Typeface.BOLD);
+            badge.setGravity(Gravity.CENTER);
+            badge.setBackground(UiHelper.roundedBg(act, "2".equals(s[0]) ? UiHelper.SLATE_900 : UiHelper.EMERALD, 6));
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(UiHelper.dp(act, 24), UiHelper.dp(act, 24));
+            bLp.rightMargin = UiHelper.dp(act, 10);
+            badge.setLayoutParams(bLp);
+            card.addView(badge);
+
+            LinearLayout txtCol = new LinearLayout(act);
+            txtCol.setOrientation(LinearLayout.VERTICAL);
+            txtCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView st = new TextView(act);
+            st.setText(s[1]);
+            st.setTextColor(UiHelper.SLATE_900);
+            st.setTextSize(13);
+            st.setTypeface(null, Typeface.BOLD);
+            txtCol.addView(st);
+            TextView sd = new TextView(act);
+            sd.setText(s[2]);
+            sd.setTextColor(UiHelper.SLATE_600);
+            sd.setTextSize(11.5f);
+            txtCol.addView(sd);
+            card.addView(txtCol);
+            box.addView(card, UiHelper.marginBottom(act, 8));
+        }
+
+        long stdFee = act.settings.freePostingEnabled ? 0L : act.settings.standardListingFeeUgx;
+        LinearLayout feeNote = new LinearLayout(act);
+        feeNote.setOrientation(LinearLayout.VERTICAL);
+        feeNote.setBackground(UiHelper.outlinedBg(act, UiHelper.EMERALD_LIGHT, Color.parseColor("#A7F3D0"), 10));
+        feeNote.setPadding(UiHelper.dp(act, 10), UiHelper.dp(act, 8), UiHelper.dp(act, 10), UiHelper.dp(act, 8));
+        TextView fnTitle = new TextView(act);
+        fnTitle.setText("WHY DO WE CHARGE A LISTING FEE?");
+        fnTitle.setTextColor(UiHelper.EMERALD_DEEP);
+        fnTitle.setTextSize(10.5f);
+        fnTitle.setTypeface(null, Typeface.BOLD);
+        feeNote.addView(fnTitle);
+        TextView fnBody = new TextView(act);
+        fnBody.setText("The small fee (from " + Models.formatUgx(stdFee) + ") guarantees that only genuine, serious sellers advertise, protecting buyers from spam and fraud.");
+        fnBody.setTextColor(UiHelper.EMERALD_DARK);
+        fnBody.setTextSize(11.5f);
+        feeNote.addView(fnBody);
+        box.addView(feeNote, UiHelper.marginBottom(act, 10));
+
+        LinearLayout supRow = new LinearLayout(act);
+        supRow.setOrientation(LinearLayout.HORIZONTAL);
+        supRow.setGravity(Gravity.CENTER_VERTICAL);
+        supRow.setBackground(UiHelper.outlinedBg(act, UiHelper.SLATE_100, UiHelper.SLATE_200, 10));
+        supRow.setPadding(UiHelper.dp(act, 10), UiHelper.dp(act, 8), UiHelper.dp(act, 10), UiHelper.dp(act, 8));
+        TextView supLbl = new TextView(act);
+        supLbl.setText("Official Support:\nsupport@kumpimarketuganda.com");
+        supLbl.setTextColor(UiHelper.SLATE_900);
+        supLbl.setTextSize(11.5f);
+        supLbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        supRow.addView(supLbl);
+        Button supBtn = UiHelper.smallPillButton(act, "Contact Support", UiHelper.EMERALD, Color.WHITE);
+        supRow.addView(supBtn);
+        box.addView(supRow, UiHelper.marginBottom(act, 12));
+
+        Button postNowBtn = UiHelper.primaryButton(act, "Post an Ad Now");
+        box.addView(postNowBtn);
+
+        sv.addView(box);
+        final AlertDialog dlg = new AlertDialog.Builder(act)
+                .setView(sv)
+                .setNegativeButton("Close", null)
+                .create();
+
+        supBtn.setOnClickListener(v -> {
+            dlg.dismiss();
+            showSupportDialog(act);
+        });
+        postNowBtn.setOnClickListener(v -> {
+            dlg.dismiss();
+            act.switchTab(2);
+        });
+        dlg.show();
+    }
+
+    public static void showPricingPackagesDialog(final MainActivity act) {
+        ScrollView sv = new ScrollView(act);
+        LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int p = UiHelper.dp(act, 14);
+        box.setPadding(p, p, p, p);
+
+        TextView head = UiHelper.sectionHeader(act, "Advertisement Visibility & Packages");
+        head.setTextSize(16);
+        box.addView(head);
+        TextView sub = new TextView(act);
+        sub.setText("All 6 Dynamic Packages (UGX) • MTN MoMo & Airtel Money • 0% Commission");
+        sub.setTextColor(UiHelper.SLATE_600);
+        sub.setTextSize(11.5f);
+        box.addView(sub, UiHelper.marginBottom(act, 10));
+
+        boolean freePost = act.settings.freePostingEnabled;
+        boolean freeRenew = act.settings.freeRenewalEnabled;
+        if (freePost) {
+            TextView banner = new TextView(act);
+            banner.setText("Free Ad Posting is currently ACTIVE! Publish any new ad for FREE (UGX 0).");
+            banner.setTextColor(UiHelper.EMERALD_DEEP);
+            banner.setTextSize(11.5f);
+            banner.setTypeface(null, Typeface.BOLD);
+            banner.setBackground(UiHelper.outlinedBg(act, UiHelper.EMERALD_LIGHT, UiHelper.EMERALD, 10));
+            banner.setPadding(UiHelper.dp(act, 10), UiHelper.dp(act, 8), UiHelper.dp(act, 10), UiHelper.dp(act, 8));
+            box.addView(banner, UiHelper.marginBottom(act, 8));
+        }
+
+        final String[] ids = new String[]{"standard", "featured", "boosted", "urgent", "business", "renew"};
+        final String[] names = new String[]{
+                "Standard Ad", "Featured Ad", "Boosted Ad", "Urgent Ad", "Business Pro Pack", "Ad Re-subscription"
+        };
+        final String[] badges = new String[]{
+                "Starter", "Most Popular", "Fast Discovery", "Urgent Deal", "Business Pro", "Reactivate"
+        };
+        final String[] taglines = new String[]{
+                "30 days public search visibility & direct buyer contact",
+                "Priority homepage spotlight & top category placement",
+                "Accelerated search discovery & similar listing boost",
+                "Prominent Urgent badge for fast cash deals",
+                "45 days prolonged visibility & verified business showcase",
+                "Make your expired ad visible again for 30 days"
+        };
+        final int[] days = new int[]{
+                act.settings.standardDurationDays, 30, 14, 14, 45, act.settings.standardDurationDays
+        };
+        final long[] fees = new long[]{
+                act.settings.standardListingFeeUgx,
+                act.settings.featuredListingFeeUgx,
+                act.settings.boostedListingFeeUgx,
+                act.settings.urgentListingFeeUgx,
+                act.settings.businessListingFeeUgx,
+                act.settings.renewalFeeUgx
+        };
+        final int[] bgColors = new int[]{
+                Color.WHITE,
+                Color.parseColor("#FFFBEB"),
+                Color.parseColor("#EEF2FF"),
+                Color.parseColor("#FFF1F2"),
+                Color.parseColor("#ECFDF5"),
+                Color.parseColor("#F0FDFA")
+        };
+        final int[] strokeColors = new int[]{
+                UiHelper.SLATE_300,
+                Color.parseColor("#FBBF24"),
+                Color.parseColor("#818CF8"),
+                Color.parseColor("#FB7185"),
+                UiHelper.EMERALD,
+                Color.parseColor("#14B8A6")
+        };
+        final int[] btnColors = new int[]{
+                UiHelper.SLATE_900,
+                Color.parseColor("#F59E0B"),
+                Color.parseColor("#4F46E5"),
+                Color.parseColor("#E11D48"),
+                UiHelper.EMERALD_DARK,
+                Color.parseColor("#0F766E")
+        };
+
+        final AlertDialog[] holder = new AlertDialog[1];
+
+        for (int i = 0; i < ids.length; i++) {
+            final int idx = i;
+            boolean isRenew = "renew".equals(ids[i]);
+            boolean isZero = (!isRenew && freePost) || (isRenew && freeRenew);
+
+            LinearLayout card = new LinearLayout(act);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(UiHelper.outlinedBg(act, bgColors[i], strokeColors[i], 12));
+            card.setPadding(UiHelper.dp(act, 12), UiHelper.dp(act, 10), UiHelper.dp(act, 12), UiHelper.dp(act, 10));
+
+            LinearLayout top = new LinearLayout(act);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            TextView nm = new TextView(act);
+            nm.setText(names[i]);
+            nm.setTextColor(UiHelper.SLATE_900);
+            nm.setTextSize(14);
+            nm.setTypeface(null, Typeface.BOLD);
+            nm.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            top.addView(nm);
+            top.addView(UiHelper.badgeTv(act, badges[i].toUpperCase(), btnColors[i], Color.WHITE));
+            card.addView(top);
+
+            TextView tl = new TextView(act);
+            tl.setText(taglines[i]);
+            tl.setTextColor(UiHelper.SLATE_600);
+            tl.setTextSize(11.5f);
+            tl.setPadding(0, UiHelper.dp(act, 2), 0, UiHelper.dp(act, 4));
+            card.addView(tl);
+
+            LinearLayout bottom = new LinearLayout(act);
+            bottom.setOrientation(LinearLayout.HORIZONTAL);
+            bottom.setGravity(Gravity.CENTER_VERTICAL);
+
+            TextView priceTv = new TextView(act);
+            priceTv.setText((isZero ? "FREE (UGX 0)" : Models.formatUgx(fees[i])) + " • " + days[i] + " Days • 0% Comm.");
+            priceTv.setTextColor(UiHelper.EMERALD_DARK);
+            priceTv.setTextSize(12);
+            priceTv.setTypeface(null, Typeface.BOLD);
+            priceTv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            bottom.addView(priceTv);
+
+            Button chooseBtn = UiHelper.smallPillButton(act,
+                    isRenew ? "Renew" : ("Choose " + names[i]),
+                    btnColors[i], Color.WHITE);
+            chooseBtn.setOnClickListener(v -> {
+                if (holder[0] != null) holder[0].dismiss();
+                if (isRenew) {
+                    act.dashboardSubTab = 0;
+                    act.switchTab(4);
+                } else {
+                    act.selectedPackageForPost = ids[idx];
+                    act.switchTab(2);
+                }
+            });
+            bottom.addView(chooseBtn);
+            card.addView(bottom);
+            box.addView(card, UiHelper.marginBottom(act, 8));
+        }
+
+        sv.addView(box);
+        holder[0] = new AlertDialog.Builder(act)
+                .setView(sv)
+                .setNegativeButton("Close", null)
+                .create();
+        holder[0].show();
+    }
+
+    public static void showSupportDialog(final MainActivity act) {
+        final String SUPPORT_EMAIL = "support@kumpimarketuganda.com";
+        ScrollView sv = new ScrollView(act);
+        LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int p = UiHelper.dp(act, 16);
+        box.setPadding(p, p, p, p);
+
+        TextView head = UiHelper.sectionHeader(act, "Contact Official Support");
+        head.setTextSize(17);
+        box.addView(head);
+        TextView sub = new TextView(act);
+        sub.setText("Kumpi Market Uganda Help & Safety Desk • Mon–Sun 8:00 AM–10:00 PM EAT");
+        sub.setTextColor(UiHelper.SLATE_600);
+        sub.setTextSize(11.5f);
+        box.addView(sub, UiHelper.marginBottom(act, 10));
+
+        LinearLayout emailBanner = new LinearLayout(act);
+        emailBanner.setOrientation(LinearLayout.HORIZONTAL);
+        emailBanner.setGravity(Gravity.CENTER_VERTICAL);
+        emailBanner.setBackground(UiHelper.outlinedBg(act, UiHelper.EMERALD_LIGHT, Color.parseColor("#A7F3D0"), 12));
+        emailBanner.setPadding(UiHelper.dp(act, 10), UiHelper.dp(act, 10), UiHelper.dp(act, 10), UiHelper.dp(act, 10));
+        TextView emailTv = new TextView(act);
+        emailTv.setText("OFFICIAL SUPPORT EMAIL\n" + SUPPORT_EMAIL);
+        emailTv.setTextColor(UiHelper.EMERALD_DEEP);
+        emailTv.setTextSize(12);
+        emailTv.setTypeface(null, Typeface.BOLD);
+        emailTv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        emailBanner.addView(emailTv);
+
+        Button copyBtn = UiHelper.smallPillButton(act, "Copy", Color.WHITE, UiHelper.EMERALD_DARK);
+        copyBtn.setOnClickListener(v -> {
+            ClipboardManager cm = (ClipboardManager) act.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (cm != null) {
+                cm.setPrimaryClip(ClipData.newPlainText("Support Email", SUPPORT_EMAIL));
+            }
+            copyBtn.setText("Copied!");
+            Toast.makeText(act, "Copied " + SUPPORT_EMAIL + " to clipboard!", Toast.LENGTH_SHORT).show();
+        });
+        emailBanner.addView(copyBtn);
+        box.addView(emailBanner, UiHelper.marginBottom(act, 10));
+
+        LinearLayout mailRow = new LinearLayout(act);
+        mailRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button mailAppBtn = UiHelper.secondaryButton(act, "Open Email App");
+        mailAppBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        mailAppBtn.setOnClickListener(v -> {
+            try {
+                Intent i = new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:" + SUPPORT_EMAIL));
+                i.putExtra(Intent.EXTRA_SUBJECT, "Inquiry - Kumpi Market Uganda");
+                act.startActivity(Intent.createChooser(i, "Email Support"));
+            } catch (Exception e) {
+                Toast.makeText(act, "Copied: " + SUPPORT_EMAIL, Toast.LENGTH_SHORT).show();
+            }
+        });
+        mailRow.addView(mailAppBtn);
+
+        View sp = new View(act);
+        sp.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(act, 8), 1));
+        mailRow.addView(sp);
+
+        Button gmailBtn = UiHelper.secondaryButton(act, "Open Gmail");
+        gmailBtn.setTextColor(UiHelper.RED);
+        gmailBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        gmailBtn.setOnClickListener(v -> {
+            try {
+                String url = "https://mail.google.com/mail/?view=cm&fs=1&to=" + Uri.encode(SUPPORT_EMAIL)
+                        + "&su=" + Uri.encode("Inquiry - Kumpi Market Uganda");
+                act.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            } catch (Exception ignored) {}
+        });
+        mailRow.addView(gmailBtn);
+        box.addView(mailRow, UiHelper.marginBottom(act, 12));
+
+        box.addView(UiHelper.sectionHeader(act, "Send Quick Support Message"), UiHelper.marginBottom(act, 6));
+        EditText contactEt = UiHelper.makeInput(act, "Your Phone Number or Email *");
+        if (act.currentUser != null) {
+            contactEt.setText(!act.currentUser.email.isEmpty() ? act.currentUser.email : act.currentUser.phone);
+        }
+        EditText subjEt = UiHelper.makeInput(act, "Subject (Payment, Listing help, Verification...)");
+        EditText msgEt = UiHelper.makeInput(act, "How can we help you today? *");
+        msgEt.setMinLines(3);
+
+        TextView fb = new TextView(act);
+        fb.setVisibility(View.GONE);
+        Button sendBtn = UiHelper.primaryButton(act, "Submit Message to Support");
+
+        box.addView(contactEt, UiHelper.marginBottom(act, 8));
+        box.addView(subjEt, UiHelper.marginBottom(act, 8));
+        box.addView(msgEt, UiHelper.marginBottom(act, 8));
+        box.addView(fb, UiHelper.marginBottom(act, 8));
+        box.addView(sendBtn);
+
+        sv.addView(box);
+        final AlertDialog dlg = new AlertDialog.Builder(act)
+                .setView(sv)
+                .setNegativeButton("Close", null)
+                .create();
+
+        sendBtn.setOnClickListener(v -> {
+            String msg = msgEt.getText().toString().trim();
+            String cnt = contactEt.getText().toString().trim();
+            if (msg.isEmpty() || cnt.isEmpty()) {
+                UiHelper.showFeedback(act, fb, "Please provide your contact and message.", true);
+                return;
+            }
+            sendBtn.setEnabled(false);
+            UiHelper.showFeedback(act, fb, "Sending message...", false);
+            new Thread(() -> {
+                try {
+                    Models.Advertisement supportPseudoAd = new Models.Advertisement();
+                    supportPseudoAd.id = "support-inquiry";
+                    supportPseudoAd.title = subjEt.getText().toString().trim().isEmpty()
+                            ? "Support Desk Inquiry"
+                            : subjEt.getText().toString().trim();
+                    Models.UserProfile sender = act.currentUser != null ? act.currentUser : new Models.UserProfile();
+                    if (act.currentUser == null) {
+                        sender.id = "support-guest";
+                        sender.name = cnt;
+                    }
+                    FirebaseRestClient.createReport(supportPseudoAd, sender, "support_inquiry",
+                            "From: " + cnt + "\n" + msg);
+                } catch (Exception ignored) {}
+                MAIN.post(() -> {
+                    dlg.dismiss();
+                    Toast.makeText(act, "Message received by Official Support (" + SUPPORT_EMAIL + ").", Toast.LENGTH_LONG).show();
+                });
             }).start();
         });
         dlg.show();

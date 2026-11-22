@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="google_app_id" translatable="false">1:467310946718:android:f6a5153dafb3801172ce8f</string>
+    <string name="google_api_key" translatable="false">AIzaSyBJa7XKRfE7MwleW2KTFCdzSbWuQn11rFc</string>
+    <string name="google_crash_reporting_api_key" translatable="false">AIzaSyBJa7XKRfE7MwleW2KTFCdzSbWuQn11rFc</string>
+    <string name="gcm_defaultSenderId" translatable="false">467310946718</string>
+    <string name="default_web_client_id" translatable="false">467310946718-npua2hpumf1fklg84c7r6716l891ibl2.apps.googleusercontent.com</string>
+    <string name="project_id" translatable="false">deductive-falcon-m3kqt</string>
+    <string name="google_storage_bucket" translatable="false">deductive-falcon-m3kqt.firebasestorage.app</string>
+    <string name="firebase_database_id" translatable="false">ai-studio-finditmarketugan-69b2daea-a9a7-4ceb-a3c4-e112e4add806</string>
+</resources>
