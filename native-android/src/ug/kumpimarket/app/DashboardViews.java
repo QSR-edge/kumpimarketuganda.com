@@ -26,6 +26,7 @@ public class DashboardViews {
 
     public static View buildDashboard(final MainActivity act) {
         LinearLayout col = new LinearLayout(act);
+        col.setOrientation(LinearLayout.VERTICAL);
 
         // Profile Summary Header
         LinearLayout profCard = new LinearLayout(act);
@@ -61,6 +62,9 @@ public class DashboardViews {
         Button signOutBtn = UiHelper.secondaryButton(act, "Sign Out");
         signOutBtn.setTextColor(Color.WHITE);
         signOutBtn.setBackground(UiHelper.outlinedBg(act, Color.TRANSPARENT, Color.parseColor("#475569"), 8));
+        signOutBtn.setMinHeight(UiHelper.dp(act, 40));
+        signOutBtn.setMinimumHeight(UiHelper.dp(act, 40));
+        signOutBtn.setPadding(UiHelper.dp(act, 14), UiHelper.dp(act, 8), UiHelper.dp(act, 14), UiHelper.dp(act, 8));
         signOutBtn.setOnClickListener(v -> {
             FirebaseRestClient.signOut(act);
             act.currentUser = null;
@@ -68,7 +72,7 @@ public class DashboardViews {
             act.renderCurrentTab();
         });
         profCard.addView(signOutBtn);
-        col.addView(profCard, UiHelper.marginBottom(act, 12));
+        col.addView(profCard, UiHelper.marginBottom(act, 14));
 
         // Sub-tab switcher: My Ads | Buyer Hub | Admin (if admin) | Profile
         HorizontalScrollView hsv = new HorizontalScrollView(act);
@@ -98,11 +102,14 @@ public class DashboardViews {
             if (!sel) {
                 tabBtn.setBackground(UiHelper.outlinedBg(act, Color.WHITE, UiHelper.SLATE_300, 10));
             }
+            tabBtn.setTextSize(12.5f);
+            tabBtn.setMinHeight(UiHelper.dp(act, 40));
+            tabBtn.setMinimumHeight(UiHelper.dp(act, 40));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.rightMargin = UiHelper.dp(act, 8);
             tabBtn.setLayoutParams(lp);
-            tabBtn.setPadding(UiHelper.dp(act, 14), UiHelper.dp(act, 8), UiHelper.dp(act, 14), UiHelper.dp(act, 8));
+            tabBtn.setPadding(UiHelper.dp(act, 16), UiHelper.dp(act, 8), UiHelper.dp(act, 16), UiHelper.dp(act, 8));
             tabBtn.setOnClickListener(v -> {
                 act.dashboardSubTab = id;
                 act.renderCurrentTab();
@@ -142,9 +149,12 @@ public class DashboardViews {
         hdr.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         hdrRow.addView(hdr);
         Button addBtn = UiHelper.secondaryButton(act, "+ Post New");
+        addBtn.setMinHeight(UiHelper.dp(act, 40));
+        addBtn.setMinimumHeight(UiHelper.dp(act, 40));
+        addBtn.setPadding(UiHelper.dp(act, 14), UiHelper.dp(act, 8), UiHelper.dp(act, 14), UiHelper.dp(act, 8));
         addBtn.setOnClickListener(v -> act.switchTab(2));
         hdrRow.addView(addBtn);
-        col.addView(hdrRow, UiHelper.marginBottom(act, 10));
+        col.addView(hdrRow, UiHelper.marginBottom(act, 12));
 
         if (myAds.isEmpty()) {
             col.addView(UiHelper.emptyCard(act, "No active listings yet",
@@ -287,7 +297,7 @@ public class DashboardViews {
         LinearLayout setBox = new LinearLayout(act);
         setBox.setOrientation(LinearLayout.VERTICAL);
         setBox.setBackground(UiHelper.outlinedBg(act, Color.WHITE, UiHelper.SLATE_200, 12));
-        setBox.setPadding(UiHelper.dp(act, 12), UiHelper.dp(act, 12), UiHelper.dp(act, 12), UiHelper.dp(act, 12));
+        setBox.setPadding(UiHelper.dp(act, 14), UiHelper.dp(act, 14), UiHelper.dp(act, 14), UiHelper.dp(act, 14));
 
         EditText stdFeeEt = UiHelper.makeInput(act, "Standard Fee (UGX)");
         stdFeeEt.setInputType(InputType.TYPE_CLASS_NUMBER);
@@ -306,25 +316,29 @@ public class DashboardViews {
 
         CheckBox cbFreePost = new CheckBox(act);
         cbFreePost.setText("Enable Free Posting Promo (UGX 0)");
+        cbFreePost.setTextSize(13);
+        cbFreePost.setMinHeight(UiHelper.dp(act, 42));
         cbFreePost.setChecked(act.settings.freePostingEnabled);
 
         CheckBox cbFreeRenew = new CheckBox(act);
         cbFreeRenew.setText("Enable Free Renewal Promo (UGX 0)");
+        cbFreeRenew.setTextSize(13);
+        cbFreeRenew.setMinHeight(UiHelper.dp(act, 42));
         cbFreeRenew.setChecked(act.settings.freeRenewalEnabled);
 
         Button saveSetBtn = UiHelper.primaryButton(act, "Save Platform Settings");
 
-        setBox.addView(UiHelper.labelText(act, "Standard Fee (UGX)"), UiHelper.marginBottom(act, 3));
-        setBox.addView(stdFeeEt, UiHelper.marginBottom(act, 8));
-        setBox.addView(UiHelper.labelText(act, "Renewal Fee (UGX)"), UiHelper.marginBottom(act, 3));
-        setBox.addView(renFeeEt, UiHelper.marginBottom(act, 8));
-        setBox.addView(UiHelper.labelText(act, "Featured Placement Fee (UGX)"), UiHelper.marginBottom(act, 3));
-        setBox.addView(featFeeEt, UiHelper.marginBottom(act, 8));
-        setBox.addView(UiHelper.labelText(act, "Hero Announcement Banner"), UiHelper.marginBottom(act, 3));
-        setBox.addView(noticeEt, UiHelper.marginBottom(act, 8));
-        setBox.addView(cbFreePost);
-        setBox.addView(cbFreeRenew, UiHelper.marginBottom(act, 10));
-        setBox.addView(saveSetBtn);
+        setBox.addView(UiHelper.labelText(act, "Standard Fee (UGX)"), UiHelper.marginBottom(act, 4));
+        setBox.addView(stdFeeEt, UiHelper.marginBottom(act, 10));
+        setBox.addView(UiHelper.labelText(act, "Renewal Fee (UGX)"), UiHelper.marginBottom(act, 4));
+        setBox.addView(renFeeEt, UiHelper.marginBottom(act, 10));
+        setBox.addView(UiHelper.labelText(act, "Featured Placement Fee (UGX)"), UiHelper.marginBottom(act, 4));
+        setBox.addView(featFeeEt, UiHelper.marginBottom(act, 10));
+        setBox.addView(UiHelper.labelText(act, "Hero Announcement Banner"), UiHelper.marginBottom(act, 4));
+        setBox.addView(noticeEt, UiHelper.marginBottom(act, 10));
+        setBox.addView(cbFreePost, UiHelper.marginBottom(act, 4));
+        setBox.addView(cbFreeRenew, UiHelper.marginBottom(act, 12));
+        setBox.addView(saveSetBtn, UiHelper.fullWidthParams());
         col.addView(setBox, UiHelper.marginBottom(act, 14));
 
         saveSetBtn.setOnClickListener(v -> {
@@ -438,7 +452,7 @@ public class DashboardViews {
 
         Spinner distSp = new Spinner(act);
         distSp.setAdapter(new ArrayAdapter<>(act, android.R.layout.simple_spinner_dropdown_item, Models.UGANDA_DISTRICTS));
-        distSp.setBackground(UiHelper.outlinedBg(act, Color.WHITE, UiHelper.SLATE_300, 10));
+        UiHelper.styleSpinner(act, distSp);
         for (int i = 0; i < Models.UGANDA_DISTRICTS.length; i++) {
             if (Models.UGANDA_DISTRICTS[i].equalsIgnoreCase(act.currentUser.district)) {
                 distSp.setSelection(i);
@@ -450,19 +464,19 @@ public class DashboardViews {
         fb.setVisibility(View.GONE);
         Button saveBtn = UiHelper.primaryButton(act, "Save Profile");
 
-        box.addView(UiHelper.labelText(act, "Full Name"), UiHelper.marginBottom(act, 3));
-        box.addView(nameEt, UiHelper.marginBottom(act, 8));
-        box.addView(UiHelper.labelText(act, "Phone"), UiHelper.marginBottom(act, 3));
-        box.addView(phoneEt, UiHelper.marginBottom(act, 8));
-        box.addView(UiHelper.labelText(act, "WhatsApp"), UiHelper.marginBottom(act, 3));
-        box.addView(waEt, UiHelper.marginBottom(act, 8));
-        box.addView(UiHelper.labelText(act, "District"), UiHelper.marginBottom(act, 3));
-        box.addView(distSp, UiHelper.marginBottom(act, 8));
-        box.addView(UiHelper.labelText(act, "Business Name"), UiHelper.marginBottom(act, 3));
-        box.addView(bizEt, UiHelper.marginBottom(act, 10));
-        box.addView(fb, UiHelper.marginBottom(act, 8));
-        box.addView(saveBtn);
-        col.addView(box);
+        box.addView(UiHelper.labelText(act, "Full Name"), UiHelper.marginBottom(act, 4));
+        box.addView(nameEt, UiHelper.marginBottom(act, 10));
+        box.addView(UiHelper.labelText(act, "Phone"), UiHelper.marginBottom(act, 4));
+        box.addView(phoneEt, UiHelper.marginBottom(act, 10));
+        box.addView(UiHelper.labelText(act, "WhatsApp"), UiHelper.marginBottom(act, 4));
+        box.addView(waEt, UiHelper.marginBottom(act, 10));
+        box.addView(UiHelper.labelText(act, "District"), UiHelper.marginBottom(act, 4));
+        box.addView(distSp, UiHelper.marginBottom(act, 10));
+        box.addView(UiHelper.labelText(act, "Business Name"), UiHelper.marginBottom(act, 4));
+        box.addView(bizEt, UiHelper.marginBottom(act, 12));
+        box.addView(fb, UiHelper.marginBottom(act, 10));
+        box.addView(saveBtn, UiHelper.fullWidthParams());
+        col.addView(box, UiHelper.fullWidthParams());
 
         saveBtn.setOnClickListener(v -> {
             String nm = nameEt.getText().toString().trim();

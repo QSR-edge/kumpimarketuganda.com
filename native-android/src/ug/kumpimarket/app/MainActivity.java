@@ -349,8 +349,8 @@ public class MainActivity extends Activity {
         FrameLayout logoBox = new FrameLayout(this);
         logoBox.setBackground(UiHelper.roundedBg(this, Color.WHITE, 8));
         logoBox.setPadding(UiHelper.dp(this, 2), UiHelper.dp(this, 2), UiHelper.dp(this, 2), UiHelper.dp(this, 2));
-        LinearLayout.LayoutParams logoBoxLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 34), UiHelper.dp(this, 34));
-        logoBoxLp.rightMargin = UiHelper.dp(this, 9);
+        LinearLayout.LayoutParams logoBoxLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 36), UiHelper.dp(this, 36));
+        logoBoxLp.rightMargin = UiHelper.dp(this, 10);
         logoBox.setLayoutParams(logoBoxLp);
 
         ImageView logo = new ImageView(this);
@@ -364,7 +364,7 @@ public class MainActivity extends Activity {
         TextView title = new TextView(this);
         title.setText("Kumpi Market");
         title.setTextColor(Color.WHITE);
-        title.setTextSize(17);
+        title.setTextSize(17.5f);
         title.setTypeface(null, Typeface.BOLD);
         title.setSingleLine(true);
         brandGroup.addView(title);
@@ -376,22 +376,23 @@ public class MainActivity extends Activity {
         topAuthBtn.setTextColor(Color.WHITE);
         topAuthBtn.setTextSize(13);
         topAuthBtn.setTypeface(null, Typeface.BOLD);
+        topAuthBtn.setSingleLine(true);
         topAuthBtn.setBackgroundColor(Color.TRANSPARENT);
-        topAuthBtn.setPadding(UiHelper.dp(this, 8), UiHelper.dp(this, 4), UiHelper.dp(this, 10), UiHelper.dp(this, 4));
-        topAuthBtn.setCompoundDrawablePadding(UiHelper.dp(this, 5));
-        topAuthBtn.setMinHeight(0);
-        topAuthBtn.setMinimumHeight(0);
+        topAuthBtn.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 7), UiHelper.dp(this, 12), UiHelper.dp(this, 7));
+        topAuthBtn.setCompoundDrawablePadding(UiHelper.dp(this, 6));
+        topAuthBtn.setMinHeight(UiHelper.dp(this, 38));
+        topAuthBtn.setMinimumHeight(UiHelper.dp(this, 38));
         topAuthBtn.setOnClickListener(v -> switchTab(4));
         bar.addView(topAuthBtn);
 
         FrameLayout menuBtn = new FrameLayout(this);
         menuBtn.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#1AFFFFFF"), Color.parseColor("#66FFFFFF"), 8));
-        LinearLayout.LayoutParams menuLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 36), UiHelper.dp(this, 36));
-        menuLp.leftMargin = UiHelper.dp(this, 4);
+        LinearLayout.LayoutParams menuLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 42), UiHelper.dp(this, 42));
+        menuLp.leftMargin = UiHelper.dp(this, 6);
         menuBtn.setLayoutParams(menuLp);
         ImageView menuIcon = new ImageView(this);
-        menuIcon.setImageBitmap(UiHelper.drawVectorIcon(this, "menu", Color.WHITE, 20));
-        FrameLayout.LayoutParams miLp = new FrameLayout.LayoutParams(UiHelper.dp(this, 20), UiHelper.dp(this, 20), Gravity.CENTER);
+        menuIcon.setImageBitmap(UiHelper.drawVectorIcon(this, "menu", Color.WHITE, 22));
+        FrameLayout.LayoutParams miLp = new FrameLayout.LayoutParams(UiHelper.dp(this, 22), UiHelper.dp(this, 22), Gravity.CENTER);
         menuIcon.setLayoutParams(miLp);
         menuBtn.addView(menuIcon);
         menuBtn.setOnClickListener(v -> showQuickMenuDialog());
@@ -510,7 +511,8 @@ public class MainActivity extends Activity {
         nav.setClipChildren(false);
         nav.setClipToPadding(false);
         nav.setGravity(Gravity.BOTTOM);
-        nav.setPadding(UiHelper.dp(this, 4), UiHelper.dp(this, 4), UiHelper.dp(this, 4), UiHelper.dp(this, 6));
+        nav.setMinimumHeight(UiHelper.dp(this, 60));
+        nav.setPadding(UiHelper.dp(this, 4), UiHelper.dp(this, 6), UiHelper.dp(this, 4), UiHelper.dp(this, 8));
 
         String[] labels = new String[]{"Home", "Browse", "Post", "Wanted", "Dashboard"};
 
@@ -530,29 +532,29 @@ public class MainActivity extends Activity {
                 FrameLayout circle = new FrameLayout(this);
                 circle.setBackground(UiHelper.circleBg(this, UiHelper.EMERALD, Color.WHITE, 2));
                 circle.setElevation(UiHelper.dp(this, 6));
-                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 44), UiHelper.dp(this, 44));
-                cLp.topMargin = UiHelper.dp(this, -16);
+                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 48), UiHelper.dp(this, 48));
+                cLp.topMargin = UiHelper.dp(this, -18);
                 circle.setLayoutParams(cLp);
 
-                ico.setImageBitmap(UiHelper.drawVectorIcon(this, "plus", Color.WHITE, 22));
-                ico.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 22), UiHelper.dp(this, 22), Gravity.CENTER));
+                ico.setImageBitmap(UiHelper.drawVectorIcon(this, "plus", Color.WHITE, 24));
+                ico.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 24), UiHelper.dp(this, 24), Gravity.CENTER));
                 circle.addView(ico);
                 item.addView(circle);
             } else {
                 LinearLayout.LayoutParams icoLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 22), UiHelper.dp(this, 22));
-                icoLp.bottomMargin = UiHelper.dp(this, 2);
+                icoLp.bottomMargin = UiHelper.dp(this, 3);
                 ico.setLayoutParams(icoLp);
                 item.addView(ico);
             }
 
             TextView lbl = new TextView(this);
             lbl.setText(labels[i]);
-            lbl.setTextSize(10.5f);
+            lbl.setTextSize(11f);
             lbl.setTypeface(null, Typeface.BOLD);
             lbl.setGravity(Gravity.CENTER);
             lbl.setSingleLine(true);
             if (i == 2) {
-                lbl.setPadding(0, UiHelper.dp(this, 2), 0, 0);
+                lbl.setPadding(0, UiHelper.dp(this, 3), 0, 0);
             }
             item.addView(lbl);
             item.setOnClickListener(v -> switchTab(tabIndex));
@@ -711,10 +713,13 @@ public class MainActivity extends Activity {
     public ScrollView makeScrollablePage(LinearLayout inner) {
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
+        sv.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         inner.setOrientation(LinearLayout.VERTICAL);
         int pad = UiHelper.dp(this, 14);
-        inner.setPadding(pad, pad, pad, UiHelper.dp(this, 24));
-        sv.addView(inner);
+        inner.setPadding(pad, pad, pad, UiHelper.dp(this, 28));
+        sv.addView(inner, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return sv;
     }
 
@@ -723,10 +728,12 @@ public class MainActivity extends Activity {
     private View buildHomeView() {
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
+        sv.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(0, 0, 0, UiHelper.dp(this, 26));
+        page.setPadding(0, 0, 0, UiHelper.dp(this, 28));
 
         List<Models.Advertisement> activeAds = getActiveAds();
 
@@ -735,14 +742,15 @@ public class MainActivity extends Activity {
         hero.setOrientation(LinearLayout.VERTICAL);
         hero.setGravity(Gravity.CENTER_HORIZONTAL);
         hero.setBackground(UiHelper.heroGradientBg());
-        hero.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 14), UiHelper.dp(this, 14), UiHelper.dp(this, 18));
+        hero.setPadding(UiHelper.dp(this, 16), UiHelper.dp(this, 16), UiHelper.dp(this, 16), UiHelper.dp(this, 20));
+        hero.setLayoutParams(UiHelper.fullWidthParams());
 
         // Official Pill Badge
         LinearLayout pill = new LinearLayout(this);
         pill.setOrientation(LinearLayout.HORIZONTAL);
         pill.setGravity(Gravity.CENTER_VERTICAL);
         pill.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#E6022C22"), Color.parseColor("#8834D399"), 18));
-        pill.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 4), UiHelper.dp(this, 12), UiHelper.dp(this, 4));
+        pill.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 5), UiHelper.dp(this, 12), UiHelper.dp(this, 5));
         LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         pillLp.bottomMargin = UiHelper.dp(this, 10);
@@ -768,7 +776,7 @@ public class MainActivity extends Activity {
         TextView hTitle = new TextView(this);
         hTitle.setText("Buy & Sell. Connect. Grow.");
         hTitle.setTextColor(Color.WHITE);
-        hTitle.setTextSize(21);
+        hTitle.setTextSize(22);
         hTitle.setTypeface(null, Typeface.BOLD);
         hTitle.setGravity(Gravity.CENTER);
         hero.addView(hTitle);
@@ -776,9 +784,9 @@ public class MainActivity extends Activity {
         TextView hSub = new TextView(this);
         hSub.setText("Anyone can post \u2022 Connect directly with buyers & sellers across Uganda with zero commission.");
         hSub.setTextColor(Color.parseColor("#D1FAE5"));
-        hSub.setTextSize(12.5f);
+        hSub.setTextSize(13);
         hSub.setGravity(Gravity.CENTER);
-        hSub.setPadding(UiHelper.dp(this, 6), UiHelper.dp(this, 5), UiHelper.dp(this, 6), UiHelper.dp(this, 14));
+        hSub.setPadding(UiHelper.dp(this, 6), UiHelper.dp(this, 6), UiHelper.dp(this, 6), UiHelper.dp(this, 14));
         hero.addView(hSub);
 
         // White Rounded Search Card
@@ -786,18 +794,19 @@ public class MainActivity extends Activity {
         searchCard.setOrientation(LinearLayout.VERTICAL);
         searchCard.setBackground(UiHelper.roundedBg(this, Color.WHITE, 14));
         searchCard.setElevation(UiHelper.dp(this, 6));
-        searchCard.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 10), UiHelper.dp(this, 10), UiHelper.dp(this, 10));
+        searchCard.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 12), UiHelper.dp(this, 12), UiHelper.dp(this, 12));
 
         // Field 1: Search Input
         LinearLayout kwBox = new LinearLayout(this);
         kwBox.setOrientation(LinearLayout.HORIZONTAL);
         kwBox.setGravity(Gravity.CENTER_VERTICAL);
-        kwBox.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#F8FAFC"), UiHelper.SLATE_300, 9));
-        kwBox.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 2), UiHelper.dp(this, 10), UiHelper.dp(this, 2));
+        kwBox.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#F8FAFC"), UiHelper.SLATE_300, 10));
+        kwBox.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 2), UiHelper.dp(this, 12), UiHelper.dp(this, 2));
+        kwBox.setMinimumHeight(UiHelper.dp(this, 46));
 
         ImageView sIco = new ImageView(this);
-        sIco.setImageBitmap(UiHelper.drawVectorIcon(this, "search", UiHelper.EMERALD_DARK, 16));
-        LinearLayout.LayoutParams sIcoLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 16), UiHelper.dp(this, 16));
+        sIco.setImageBitmap(UiHelper.drawVectorIcon(this, "search", UiHelper.EMERALD_DARK, 17));
+        LinearLayout.LayoutParams sIcoLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 17), UiHelper.dp(this, 17));
         sIcoLp.rightMargin = UiHelper.dp(this, 8);
         sIco.setLayoutParams(sIcoLp);
         kwBox.addView(sIco);
@@ -806,25 +815,25 @@ public class MainActivity extends Activity {
         searchInput.setHint("Search items (e.g. Laptop, Cow, Plot)...");
         searchInput.setHintTextColor(Color.parseColor("#64748B"));
         searchInput.setTextColor(UiHelper.SLATE_900);
-        searchInput.setTextSize(13.5f);
+        searchInput.setTextSize(14f);
         searchInput.setBackgroundColor(Color.TRANSPARENT);
-        searchInput.setPadding(0, UiHelper.dp(this, 8), 0, UiHelper.dp(this, 8));
+        searchInput.setPadding(0, UiHelper.dp(this, 9), 0, UiHelper.dp(this, 9));
         searchInput.setSingleLine(true);
         searchInput.setText(searchQuery);
         searchInput.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         kwBox.addView(searchInput);
-        searchCard.addView(kwBox, UiHelper.marginBottom(this, 7));
+        searchCard.addView(kwBox, UiHelper.marginBottom(this, 8));
 
         // Field 2: Category Spinner
         LinearLayout catBox = new LinearLayout(this);
         catBox.setOrientation(LinearLayout.HORIZONTAL);
         catBox.setGravity(Gravity.CENTER_VERTICAL);
-        catBox.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#F8FAFC"), UiHelper.SLATE_300, 9));
-        catBox.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 1), UiHelper.dp(this, 6), UiHelper.dp(this, 1));
+        catBox.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#F8FAFC"), UiHelper.SLATE_300, 10));
+        catBox.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 2), UiHelper.dp(this, 8), UiHelper.dp(this, 2));
 
         ImageView tagIco = new ImageView(this);
-        tagIco.setImageBitmap(UiHelper.drawVectorIcon(this, "tag", UiHelper.EMERALD_DARK, 16));
-        LinearLayout.LayoutParams tIcoLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 16), UiHelper.dp(this, 16));
+        tagIco.setImageBitmap(UiHelper.drawVectorIcon(this, "tag", UiHelper.EMERALD_DARK, 17));
+        LinearLayout.LayoutParams tIcoLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 17), UiHelper.dp(this, 17));
         tIcoLp.rightMargin = UiHelper.dp(this, 6);
         tagIco.setLayoutParams(tIcoLp);
         catBox.addView(tagIco);
@@ -836,20 +845,20 @@ public class MainActivity extends Activity {
             if (categories.get(i).id.equals(selectedCategoryId)) catSelIdx = i;
         }
         heroCatSp.setSelection(catSelIdx);
-        heroCatSp.setLayoutParams(new LinearLayout.LayoutParams(0, UiHelper.dp(this, 40), 1f));
+        heroCatSp.setLayoutParams(new LinearLayout.LayoutParams(0, UiHelper.dp(this, 44), 1f));
         catBox.addView(heroCatSp);
-        searchCard.addView(catBox, UiHelper.marginBottom(this, 7));
+        searchCard.addView(catBox, UiHelper.marginBottom(this, 8));
 
         // Field 3: District Spinner ("All Uganda" first)
         LinearLayout distBox = new LinearLayout(this);
         distBox.setOrientation(LinearLayout.HORIZONTAL);
         distBox.setGravity(Gravity.CENTER_VERTICAL);
-        distBox.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#F8FAFC"), UiHelper.SLATE_300, 9));
-        distBox.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 1), UiHelper.dp(this, 6), UiHelper.dp(this, 1));
+        distBox.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#F8FAFC"), UiHelper.SLATE_300, 10));
+        distBox.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 2), UiHelper.dp(this, 8), UiHelper.dp(this, 2));
 
         ImageView pinIco = new ImageView(this);
-        pinIco.setImageBitmap(UiHelper.drawVectorIcon(this, "pin", UiHelper.EMERALD_DARK, 16));
-        LinearLayout.LayoutParams pIcoLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 16), UiHelper.dp(this, 16));
+        pinIco.setImageBitmap(UiHelper.drawVectorIcon(this, "pin", UiHelper.EMERALD_DARK, 17));
+        LinearLayout.LayoutParams pIcoLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 17), UiHelper.dp(this, 17));
         pIcoLp.rightMargin = UiHelper.dp(this, 6);
         pinIco.setLayoutParams(pIcoLp);
         distBox.addView(pinIco);
@@ -861,17 +870,17 @@ public class MainActivity extends Activity {
         heroDistSp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, heroDistOpts));
         int distSelIdx = "All Districts".equals(selectedDistrict) ? 0 : Math.max(0, heroDistOpts.indexOf(selectedDistrict));
         heroDistSp.setSelection(distSelIdx);
-        heroDistSp.setLayoutParams(new LinearLayout.LayoutParams(0, UiHelper.dp(this, 40), 1f));
+        heroDistSp.setLayoutParams(new LinearLayout.LayoutParams(0, UiHelper.dp(this, 44), 1f));
         distBox.addView(heroDistSp);
-        searchCard.addView(distBox, UiHelper.marginBottom(this, 8));
+        searchCard.addView(distBox, UiHelper.marginBottom(this, 10));
 
         // Field 4: Green Search Button
         Button goBtn = UiHelper.primaryButton(this, "Search   \u2192");
-        goBtn.setTextSize(14.5f);
-        goBtn.setBackground(UiHelper.roundedBg(this, UiHelper.EMERALD, 9));
-        goBtn.setPadding(0, UiHelper.dp(this, 11), 0, UiHelper.dp(this, 11));
-        goBtn.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        goBtn.setTextSize(15f);
+        goBtn.setBackground(UiHelper.roundedBg(this, UiHelper.EMERALD, 10));
+        goBtn.setPadding(0, UiHelper.dp(this, 12), 0, UiHelper.dp(this, 12));
+        goBtn.setMinHeight(UiHelper.dp(this, 46));
+        goBtn.setMinimumHeight(UiHelper.dp(this, 46));
         goBtn.setOnClickListener(v -> {
             searchQuery = searchInput.getText().toString();
             Models.CategoryOption pickedCat = (Models.CategoryOption) heroCatSp.getSelectedItem();
@@ -880,7 +889,7 @@ public class MainActivity extends Activity {
             selectedDistrict = (pickedDist == null || "All Uganda".equals(pickedDist)) ? "All Districts" : pickedDist;
             switchTab(1);
         });
-        searchCard.addView(goBtn);
+        searchCard.addView(goBtn, UiHelper.fullWidthParams());
         hero.addView(searchCard, UiHelper.marginBottom(this, 12));
 
         // Quick Filter Chips matching screenshot (scroll-safe on narrow screens)
@@ -893,7 +902,7 @@ public class MainActivity extends Activity {
         TextView quickLbl = new TextView(this);
         quickLbl.setText("Quick:  ");
         quickLbl.setTextColor(Color.parseColor("#A7F3D0"));
-        quickLbl.setTextSize(11);
+        quickLbl.setTextSize(11.5f);
         quickLbl.setTypeface(null, Typeface.BOLD);
         quickRow1.addView(quickLbl);
 
@@ -910,7 +919,7 @@ public class MainActivity extends Activity {
             switchTab(1);
         }));
         qHsv1.addView(quickRow1);
-        hero.addView(qHsv1, UiHelper.marginBottom(this, 6));
+        hero.addView(qHsv1, UiHelper.marginBottom(this, 8));
 
         HorizontalScrollView qHsv2 = new HorizontalScrollView(this);
         qHsv2.setHorizontalScrollBarEnabled(false);
@@ -937,7 +946,7 @@ public class MainActivity extends Activity {
             switchTab(1);
         }));
         qHsv2.addView(quickRow2);
-        hero.addView(qHsv2, UiHelper.marginBottom(this, 10));
+        hero.addView(qHsv2, UiHelper.marginBottom(this, 12));
 
         // 5 Pillars Value Strip matching HeroSearch.tsx
         HorizontalScrollView pHsv = new HorizontalScrollView(this);
@@ -954,34 +963,35 @@ public class MainActivity extends Activity {
         for (String[] pl : pillars) {
             LinearLayout pc = new LinearLayout(this);
             pc.setOrientation(LinearLayout.VERTICAL);
-            pc.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#66022C22"), Color.parseColor("#4434D399"), 8));
-            pc.setPadding(UiHelper.dp(this, 8), UiHelper.dp(this, 5), UiHelper.dp(this, 8), UiHelper.dp(this, 5));
+            pc.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#66022C22"), Color.parseColor("#4434D399"), 10));
+            pc.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 7), UiHelper.dp(this, 10), UiHelper.dp(this, 7));
             LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            pcLp.rightMargin = UiHelper.dp(this, 6);
+            pcLp.rightMargin = UiHelper.dp(this, 8);
             pc.setLayoutParams(pcLp);
             TextView pt = new TextView(this);
             pt.setText(pl[0]);
             pt.setTextColor(Color.parseColor("#6EE7B7"));
-            pt.setTextSize(8.5f);
+            pt.setTextSize(9.5f);
             pt.setTypeface(null, Typeface.BOLD);
             pc.addView(pt);
             TextView ps = new TextView(this);
             ps.setText(pl[1]);
             ps.setTextColor(Color.parseColor("#ECFDF5"));
-            ps.setTextSize(9.5f);
+            ps.setTextSize(11f);
             pc.addView(ps);
             pillarsRow.addView(pc);
         }
         pHsv.addView(pillarsRow);
-        hero.addView(pHsv);
+        hero.addView(pHsv, UiHelper.fullWidthParams());
 
         page.addView(hero);
 
         // 2. Content Body Below Hero
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        int bp = UiHelper.dp(this, 12);
+        body.setLayoutParams(UiHelper.fullWidthParams());
+        int bp = UiHelper.dp(this, 14);
         body.setPadding(bp, bp, bp, 0);
 
         // Notice Banner matching HomeView.tsx
@@ -1038,23 +1048,24 @@ public class MainActivity extends Activity {
                 LinearLayout featBox = new LinearLayout(this);
                 featBox.setOrientation(LinearLayout.VERTICAL);
                 featBox.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#FFFBEB"), Color.parseColor("#FCD34D"), 14));
-                featBox.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 10), UiHelper.dp(this, 10), UiHelper.dp(this, 10));
+                featBox.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 12), UiHelper.dp(this, 12), UiHelper.dp(this, 12));
 
                 LinearLayout fHdr = new LinearLayout(this);
                 fHdr.setOrientation(LinearLayout.HORIZONTAL);
                 fHdr.setGravity(Gravity.CENTER_VERTICAL);
                 TextView fTitle = UiHelper.sectionHeader(this, "Featured Products (" + featured.size() + ")");
                 fTitle.setTextColor(Color.parseColor("#451A03"));
+                fTitle.setTextSize(15.5f);
                 fTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 fHdr.addView(fTitle);
 
                 Button fMore = UiHelper.smallPillButton(this, "Browse All \u2192", Color.WHITE, Color.parseColor("#78350F"));
                 fMore.setOnClickListener(v -> switchTab(1));
                 fHdr.addView(fMore);
-                featBox.addView(fHdr, UiHelper.marginBottom(this, 8));
+                featBox.addView(fHdr, UiHelper.marginBottom(this, 10));
 
                 addTwoColumnGrid(featBox, featured, 6);
-                body.addView(featBox, UiHelper.marginBottom(this, 12));
+                body.addView(featBox, UiHelper.marginBottom(this, 14));
             }
 
             // Nearest to You in <userLocation> (matching HomeView.tsx)
@@ -1075,14 +1086,14 @@ public class MainActivity extends Activity {
             LinearLayout nearBox = new LinearLayout(this);
             nearBox.setOrientation(LinearLayout.VERTICAL);
             nearBox.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#ECFDF5"), Color.parseColor("#A7F3D0"), 14));
-            nearBox.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 10), UiHelper.dp(this, 10), UiHelper.dp(this, 10));
+            nearBox.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 12), UiHelper.dp(this, 12), UiHelper.dp(this, 12));
 
             LinearLayout nHdr = new LinearLayout(this);
             nHdr.setOrientation(LinearLayout.HORIZONTAL);
             nHdr.setGravity(Gravity.CENTER_VERTICAL);
             TextView nTitle = UiHelper.sectionHeader(this, "Nearest to You in " + myDist);
             nTitle.setTextColor(UiHelper.EMERALD_DEEP);
-            nTitle.setTextSize(14);
+            nTitle.setTextSize(15f);
             nTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             nHdr.addView(nTitle);
 
@@ -1092,7 +1103,7 @@ public class MainActivity extends Activity {
                 switchTab(1);
             });
             nHdr.addView(nMore);
-            nearBox.addView(nHdr, UiHelper.marginBottom(this, 8));
+            nearBox.addView(nHdr, UiHelper.marginBottom(this, 10));
 
             if (!nearby.isEmpty()) {
                 addTwoColumnGrid(nearBox, nearby, 6);
@@ -1101,7 +1112,7 @@ public class MainActivity extends Activity {
                         "Be the first seller in " + myDist + " to publish a listing.",
                         "Post Listing in " + myDist, () -> switchTab(2)));
             }
-            body.addView(nearBox, UiHelper.marginBottom(this, 12));
+            body.addView(nearBox, UiHelper.marginBottom(this, 14));
 
             // Explore by Specific District (Exact Website Parity: Quick chips + 137-district dropdown + 8/page paginated grid)
             if (districtFilterSelection == null || districtFilterSelection.trim().isEmpty()) {
@@ -1109,12 +1120,13 @@ public class MainActivity extends Activity {
             }
             LinearLayout distExplorerHeader = new LinearLayout(this);
             distExplorerHeader.setOrientation(LinearLayout.VERTICAL);
+            distExplorerHeader.setLayoutParams(UiHelper.fullWidthParams());
             TextView dHead = UiHelper.sectionHeader(this, "Explore by Specific District");
             distExplorerHeader.addView(dHead);
             TextView dSub = new TextView(this);
             dSub.setText("Filter active listings by any of the 137 Ugandan districts");
             dSub.setTextColor(UiHelper.SLATE_600);
-            dSub.setTextSize(11);
+            dSub.setTextSize(12);
             distExplorerHeader.addView(dSub, UiHelper.marginBottom(this, 8));
 
             HorizontalScrollView dQuickHsv = new HorizontalScrollView(this);
@@ -1131,7 +1143,7 @@ public class MainActivity extends Activity {
                     qb.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 8));
                 }
                 LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                qLp.rightMargin = UiHelper.dp(this, 6);
+                qLp.rightMargin = UiHelper.dp(this, 8);
                 qb.setLayoutParams(qLp);
                 qb.setOnClickListener(v -> {
                     districtFilterSelection = qd;
@@ -1143,13 +1155,13 @@ public class MainActivity extends Activity {
                 dQuickRow.addView(qb);
             }
             dQuickHsv.addView(dQuickRow);
-            distExplorerHeader.addView(dQuickHsv, UiHelper.marginBottom(this, 8));
+            distExplorerHeader.addView(dQuickHsv, UiHelper.marginBottom(this, 10));
 
             final List<String> allDistList = new ArrayList<>();
             Collections.addAll(allDistList, Models.UGANDA_DISTRICTS);
             Spinner dSelectSp = new Spinner(this);
             dSelectSp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, allDistList));
-            dSelectSp.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 10));
+            UiHelper.styleSpinner(this, dSelectSp);
             int matchIdx = 0;
             for (int i = 0; i < allDistList.size(); i++) {
                 if (LocationHelper.isSameDistrict(allDistList.get(i), districtFilterSelection)) {
@@ -1177,7 +1189,7 @@ public class MainActivity extends Activity {
                 }
                 @Override public void onNothingSelected(AdapterView<?> parent) {}
             });
-            distExplorerHeader.addView(dSelectSp, UiHelper.marginBottom(this, 10));
+            distExplorerHeader.addView(dSelectSp, UiHelper.marginBottom(this, 12));
             body.addView(distExplorerHeader);
 
             List<Models.Advertisement> distMatches = new ArrayList<>();
@@ -1190,7 +1202,7 @@ public class MainActivity extends Activity {
                 body.addView(UiHelper.emptyCard(this,
                         "No active listings in " + districtFilterSelection,
                         "Be the first seller to advertise in " + districtFilterSelection + "!",
-                        "Post Ad Here", () -> switchTab(2)), UiHelper.marginBottom(this, 12));
+                        "Post Ad Here", () -> switchTab(2)), UiHelper.marginBottom(this, 14));
             } else {
                 int perPage = 8;
                 int totalPages = Math.max(1, (int) Math.ceil(distMatches.size() / (double) perPage));
@@ -1208,13 +1220,15 @@ public class MainActivity extends Activity {
                     TextView pagInfo = new TextView(this);
                     pagInfo.setText((startIdx + 1) + "-" + endIdx + " of " + distMatches.size() + " in " + districtFilterSelection);
                     pagInfo.setTextColor(UiHelper.SLATE_600);
-                    pagInfo.setTextSize(10.5f);
+                    pagInfo.setTextSize(11.5f);
                     pagInfo.setTypeface(null, Typeface.BOLD);
                     pagInfo.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                     pagRow.addView(pagInfo);
 
                     Button prevBtn = UiHelper.smallPillButton(this, "Prev", Color.WHITE, UiHelper.SLATE_900);
                     prevBtn.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 8));
+                    prevBtn.setMinHeight(UiHelper.dp(this, 38));
+                    prevBtn.setMinimumHeight(UiHelper.dp(this, 38));
                     prevBtn.setEnabled(districtExplorerPage > 1);
                     prevBtn.setOnClickListener(v -> {
                         districtExplorerPage = Math.max(1, districtExplorerPage - 1);
@@ -1224,19 +1238,21 @@ public class MainActivity extends Activity {
 
                     TextView pgBadge = UiHelper.badgeTv(this, districtExplorerPage + "/" + totalPages, UiHelper.EMERALD, Color.WHITE);
                     LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                    pbLp.leftMargin = UiHelper.dp(this, 5);
-                    pbLp.rightMargin = UiHelper.dp(this, 5);
+                    pbLp.leftMargin = UiHelper.dp(this, 6);
+                    pbLp.rightMargin = UiHelper.dp(this, 6);
                     pagRow.addView(pgBadge, pbLp);
 
                     Button nextBtn = UiHelper.smallPillButton(this, "Next", Color.WHITE, UiHelper.SLATE_900);
                     nextBtn.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 8));
+                    nextBtn.setMinHeight(UiHelper.dp(this, 38));
+                    nextBtn.setMinimumHeight(UiHelper.dp(this, 38));
                     nextBtn.setEnabled(districtExplorerPage < totalPages);
                     nextBtn.setOnClickListener(v -> {
                         districtExplorerPage = Math.min(totalPages, districtExplorerPage + 1);
                         renderCurrentTab();
                     });
                     pagRow.addView(nextBtn);
-                    body.addView(pagRow, UiHelper.marginBottom(this, 12));
+                    body.addView(pagRow, UiHelper.marginBottom(this, 14));
                 }
             }
 
@@ -1245,7 +1261,7 @@ public class MainActivity extends Activity {
             recentPromo.setOrientation(LinearLayout.HORIZONTAL);
             recentPromo.setGravity(Gravity.CENTER_VERTICAL);
             recentPromo.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 12));
-            recentPromo.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 10), UiHelper.dp(this, 12), UiHelper.dp(this, 10));
+            recentPromo.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 12), UiHelper.dp(this, 14), UiHelper.dp(this, 12));
 
             LinearLayout recInfo = new LinearLayout(this);
             recInfo.setOrientation(LinearLayout.VERTICAL);
@@ -1255,26 +1271,27 @@ public class MainActivity extends Activity {
             TextView rSub = new TextView(this);
             rSub.setText("Browse newest listings posted across all districts");
             rSub.setTextColor(UiHelper.SLATE_600);
-            rSub.setTextSize(11.5f);
+            rSub.setTextSize(12);
             recInfo.addView(rSub);
             recentPromo.addView(recInfo);
 
             Button rOpenBtn = UiHelper.smallPillButton(this, "Open Recent Ads \u2192", UiHelper.ORANGE, Color.WHITE);
             rOpenBtn.setOnClickListener(v -> switchTab(5));
             recentPromo.addView(rOpenBtn);
-            body.addView(recentPromo, UiHelper.marginBottom(this, 12));
+            body.addView(recentPromo, UiHelper.marginBottom(this, 14));
         }
 
         // Browse Categories Chips
-        body.addView(UiHelper.sectionHeader(this, "Browse Categories"), UiHelper.marginBottom(this, 6));
-        body.addView(buildCategoryChipsRow(false), UiHelper.marginBottom(this, 14));
+        body.addView(UiHelper.sectionHeader(this, "Browse Categories"), UiHelper.marginBottom(this, 8));
+        body.addView(buildCategoryChipsRow(false), UiHelper.marginBottom(this, 16));
 
         page.addView(body);
 
         // 3. Full Dark Slate Footer matching Footer.tsx
-        page.addView(buildNativeFooter());
+        page.addView(buildNativeFooter(), UiHelper.fullWidthParams());
 
-        sv.addView(page);
+        sv.addView(page, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return sv;
     }
 
@@ -1412,21 +1429,22 @@ public class MainActivity extends Activity {
         Button b = new Button(this);
         b.setText(text);
         b.setAllCaps(false);
-        b.setTextSize(10.5f);
-        b.setMinHeight(0);
-        b.setMinimumHeight(0);
-        b.setPadding(UiHelper.dp(this, 9), UiHelper.dp(this, 4), UiHelper.dp(this, 9), UiHelper.dp(this, 4));
+        b.setSingleLine(true);
+        b.setTextSize(11.5f);
+        b.setMinHeight(UiHelper.dp(this, 36));
+        b.setMinimumHeight(UiHelper.dp(this, 36));
+        b.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 6), UiHelper.dp(this, 12), UiHelper.dp(this, 6));
         if (highlighted) {
             b.setTextColor(Color.parseColor("#A7F3D0"));
             b.setTypeface(null, Typeface.BOLD);
-            b.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#4410B981"), Color.parseColor("#9934D399"), 6));
+            b.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#4410B981"), Color.parseColor("#9934D399"), 8));
         } else {
             b.setTextColor(Color.WHITE);
-            b.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#2BFFFFFF"), Color.parseColor("#47FFFFFF"), 6));
+            b.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#2BFFFFFF"), Color.parseColor("#47FFFFFF"), 8));
         }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.rightMargin = UiHelper.dp(this, 5);
+        lp.rightMargin = UiHelper.dp(this, 8);
         b.setLayoutParams(lp);
         b.setOnClickListener(v -> onClick.run());
         return b;
@@ -1495,7 +1513,7 @@ public class MainActivity extends Activity {
         thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
         thumb.setBackgroundColor(UiHelper.SLATE_100);
         thumb.setLayoutParams(new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, UiHelper.dp(this, 104)));
+                ViewGroup.LayoutParams.MATCH_PARENT, UiHelper.dp(this, 120)));
         ImageLoader.load(ad.images.isEmpty() ? null : ad.images.get(0), thumb);
         imgWrap.addView(thumb);
 
@@ -1518,11 +1536,11 @@ public class MainActivity extends Activity {
                 pLbl = "BUSINESS";
             }
             TextView badge = UiHelper.badgeTv(this, pLbl, pBg, pFg);
-            badge.setTextSize(8f);
+            badge.setTextSize(9f);
             FrameLayout.LayoutParams bLp = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
-            bLp.leftMargin = UiHelper.dp(this, 5);
-            bLp.topMargin = UiHelper.dp(this, 5);
+            bLp.leftMargin = UiHelper.dp(this, 6);
+            bLp.topMargin = UiHelper.dp(this, 6);
             imgWrap.addView(badge, bLp);
         }
 
@@ -1531,18 +1549,18 @@ public class MainActivity extends Activity {
         topRightBtns.setOrientation(LinearLayout.HORIZONTAL);
         FrameLayout.LayoutParams trLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
-        trLp.rightMargin = UiHelper.dp(this, 4);
-        trLp.topMargin = UiHelper.dp(this, 4);
+        trLp.rightMargin = UiHelper.dp(this, 6);
+        trLp.topMargin = UiHelper.dp(this, 6);
 
         if (canDeleteListing(ad)) {
             FrameLayout delBtn = new FrameLayout(this);
             delBtn.setBackground(UiHelper.circleBg(this, UiHelper.RED, Color.parseColor("#991B1B"), 1));
-            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(UiHelper.dp(this, 22), UiHelper.dp(this, 22));
-            dlp.rightMargin = UiHelper.dp(this, 3);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(UiHelper.dp(this, 28), UiHelper.dp(this, 28));
+            dlp.rightMargin = UiHelper.dp(this, 4);
             delBtn.setLayoutParams(dlp);
             ImageView di = new ImageView(this);
-            di.setImageBitmap(UiHelper.drawVectorIcon(this, "trash", Color.WHITE, 12));
-            di.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 12), UiHelper.dp(this, 12), Gravity.CENTER));
+            di.setImageBitmap(UiHelper.drawVectorIcon(this, "trash", Color.WHITE, 14));
+            di.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 14), UiHelper.dp(this, 14), Gravity.CENTER));
             delBtn.addView(di);
             delBtn.setOnClickListener(v -> confirmDeleteAd(ad));
             topRightBtns.addView(delBtn);
@@ -1550,12 +1568,12 @@ public class MainActivity extends Activity {
 
         FrameLayout shBtn = new FrameLayout(this);
         shBtn.setBackground(UiHelper.circleBg(this, Color.WHITE, UiHelper.SLATE_300, 1));
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(UiHelper.dp(this, 22), UiHelper.dp(this, 22));
-        slp.rightMargin = UiHelper.dp(this, 3);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(UiHelper.dp(this, 28), UiHelper.dp(this, 28));
+        slp.rightMargin = UiHelper.dp(this, 4);
         shBtn.setLayoutParams(slp);
         ImageView si = new ImageView(this);
-        si.setImageBitmap(UiHelper.drawVectorIcon(this, "share", UiHelper.SLATE_900, 11));
-        si.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 11), UiHelper.dp(this, 11), Gravity.CENTER));
+        si.setImageBitmap(UiHelper.drawVectorIcon(this, "share", UiHelper.SLATE_900, 14));
+        si.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 14), UiHelper.dp(this, 14), Gravity.CENTER));
         shBtn.addView(si);
         shBtn.setOnClickListener(v -> shareListing(ad));
         topRightBtns.addView(shBtn);
@@ -1563,11 +1581,11 @@ public class MainActivity extends Activity {
         boolean isFav = favoriteIds.contains(ad.id);
         FrameLayout favBtn = new FrameLayout(this);
         favBtn.setBackground(UiHelper.circleBg(this, Color.WHITE, UiHelper.SLATE_300, 1));
-        favBtn.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(this, 22), UiHelper.dp(this, 22)));
+        favBtn.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(this, 28), UiHelper.dp(this, 28)));
         ImageView fi = new ImageView(this);
         fi.setImageBitmap(UiHelper.drawVectorIcon(this, isFav ? "heart_filled" : "heart",
-                isFav ? UiHelper.RED : UiHelper.SLATE_900, 11));
-        fi.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 11), UiHelper.dp(this, 11), Gravity.CENTER));
+                isFav ? UiHelper.RED : UiHelper.SLATE_900, 14));
+        fi.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 14), UiHelper.dp(this, 14), Gravity.CENTER));
         favBtn.addView(fi);
         favBtn.setOnClickListener(v -> {
             toggleFavorite(ad);
@@ -1581,7 +1599,7 @@ public class MainActivity extends Activity {
         // 2. Content Section (Matching ListingCard.tsx)
         LinearLayout info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
-        info.setPadding(UiHelper.dp(this, 7), UiHelper.dp(this, 6), UiHelper.dp(this, 7), UiHelper.dp(this, 6));
+        info.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 8), UiHelper.dp(this, 10), UiHelper.dp(this, 10));
 
         // Meta Row: Pin + District  |  Near you / Subcategory
         LinearLayout locRow = new LinearLayout(this);
@@ -1589,16 +1607,16 @@ public class MainActivity extends Activity {
         locRow.setGravity(Gravity.CENTER_VERTICAL);
 
         ImageView pinIv = new ImageView(this);
-        pinIv.setImageBitmap(UiHelper.drawVectorIcon(this, "pin", UiHelper.SLATE_600, 10));
-        LinearLayout.LayoutParams pinLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 10), UiHelper.dp(this, 10));
-        pinLp.rightMargin = UiHelper.dp(this, 2);
+        pinIv.setImageBitmap(UiHelper.drawVectorIcon(this, "pin", UiHelper.SLATE_600, 12));
+        LinearLayout.LayoutParams pinLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 12), UiHelper.dp(this, 12));
+        pinLp.rightMargin = UiHelper.dp(this, 3);
         pinIv.setLayoutParams(pinLp);
         locRow.addView(pinIv);
 
         TextView distTv = new TextView(this);
         distTv.setText(ad.district);
         distTv.setTextColor(UiHelper.SLATE_600);
-        distTv.setTextSize(9f);
+        distTv.setTextSize(10.5f);
         distTv.setTypeface(null, Typeface.BOLD);
         distTv.setSingleLine(true);
         distTv.setEllipsize(TextUtils.TruncateAt.END);
@@ -1607,14 +1625,14 @@ public class MainActivity extends Activity {
 
         if (LocationHelper.isSameDistrict(ad.district, userLocation)) {
             TextView nearBadge = UiHelper.badgeTv(this, "Near you", UiHelper.EMERALD_LIGHT, UiHelper.EMERALD_DARK);
-            nearBadge.setTextSize(8f);
+            nearBadge.setTextSize(9f);
             locRow.addView(nearBadge);
         } else if (ad.subcategory != null && !ad.subcategory.isEmpty()) {
             TextView subTv = new TextView(this);
             subTv.setText(ad.subcategory);
             subTv.setTextColor(UiHelper.SLATE_600);
-            subTv.setTextSize(8f);
-            subTv.setMaxWidth(UiHelper.dp(this, 60));
+            subTv.setTextSize(9.5f);
+            subTv.setMaxWidth(UiHelper.dp(this, 68));
             subTv.setSingleLine(true);
             subTv.setEllipsize(TextUtils.TruncateAt.END);
             locRow.addView(subTv);
@@ -1625,24 +1643,24 @@ public class MainActivity extends Activity {
         TextView tTv = new TextView(this);
         tTv.setText(ad.title);
         tTv.setTextColor(UiHelper.SLATE_900);
-        tTv.setTextSize(11f);
+        tTv.setTextSize(12.5f);
         tTv.setTypeface(null, Typeface.BOLD);
         tTv.setMaxLines(2);
         tTv.setMinLines(2);
         tTv.setEllipsize(TextUtils.TruncateAt.END);
-        tTv.setPadding(0, UiHelper.dp(this, 2), 0, 0);
+        tTv.setPadding(0, UiHelper.dp(this, 4), 0, 0);
         info.addView(tTv);
 
         // Price Row + Negotiable / Contact tag
         LinearLayout priceRow = new LinearLayout(this);
         priceRow.setOrientation(LinearLayout.HORIZONTAL);
         priceRow.setGravity(Gravity.CENTER_VERTICAL);
-        priceRow.setPadding(0, UiHelper.dp(this, 2), 0, UiHelper.dp(this, 4));
+        priceRow.setPadding(0, UiHelper.dp(this, 4), 0, UiHelper.dp(this, 6));
 
         TextView pTv = new TextView(this);
         pTv.setText(Models.formatUgx(ad.price));
         pTv.setTextColor(UiHelper.SLATE_900);
-        pTv.setTextSize(11.5f);
+        pTv.setTextSize(13f);
         pTv.setTypeface(null, Typeface.BOLD);
         pTv.setSingleLine(true);
         pTv.setEllipsize(TextUtils.TruncateAt.END);
@@ -1653,14 +1671,14 @@ public class MainActivity extends Activity {
             TextView negTv = new TextView(this);
             negTv.setText("Neg.");
             negTv.setTextColor(UiHelper.SLATE_600);
-            negTv.setTextSize(8.5f);
+            negTv.setTextSize(9.5f);
             negTv.setTypeface(null, Typeface.BOLD);
             priceRow.addView(negTv);
         } else if ("contact_for_price".equals(ad.priceType)) {
             TextView cfpTv = new TextView(this);
             cfpTv.setText("Contact");
             cfpTv.setTextColor(UiHelper.SLATE_600);
-            cfpTv.setTextSize(8.5f);
+            cfpTv.setTextSize(9.5f);
             cfpTv.setTypeface(null, Typeface.BOLD);
             priceRow.addView(cfpTv);
         }
@@ -1676,7 +1694,7 @@ public class MainActivity extends Activity {
         LinearLayout sellerRow = new LinearLayout(this);
         sellerRow.setOrientation(LinearLayout.HORIZONTAL);
         sellerRow.setGravity(Gravity.CENTER_VERTICAL);
-        sellerRow.setPadding(0, UiHelper.dp(this, 4), 0, 0);
+        sellerRow.setPadding(0, UiHelper.dp(this, 6), 0, 0);
 
         LinearLayout sellerLeft = new LinearLayout(this);
         sellerLeft.setOrientation(LinearLayout.HORIZONTAL);
@@ -1686,7 +1704,7 @@ public class MainActivity extends Activity {
         TextView sellerTv = new TextView(this);
         sellerTv.setText(ad.sellerName != null && !ad.sellerName.isEmpty() ? ad.sellerName : "Verified");
         sellerTv.setTextColor(UiHelper.SLATE_900);
-        sellerTv.setTextSize(9f);
+        sellerTv.setTextSize(10.5f);
         sellerTv.setTypeface(null, Typeface.BOLD);
         sellerTv.setSingleLine(true);
         sellerTv.setEllipsize(TextUtils.TruncateAt.END);
@@ -1694,9 +1712,9 @@ public class MainActivity extends Activity {
 
         if (ad.sellerVerified) {
             ImageView verIv = new ImageView(this);
-            verIv.setImageBitmap(UiHelper.drawVectorIcon(this, "verified", UiHelper.EMERALD, 11));
-            LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 11), UiHelper.dp(this, 11));
-            vLp.leftMargin = UiHelper.dp(this, 2);
+            verIv.setImageBitmap(UiHelper.drawVectorIcon(this, "verified", UiHelper.EMERALD, 13));
+            LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 13), UiHelper.dp(this, 13));
+            vLp.leftMargin = UiHelper.dp(this, 3);
             verIv.setLayoutParams(vLp);
             sellerLeft.addView(verIv);
         }
@@ -1705,13 +1723,13 @@ public class MainActivity extends Activity {
         String waPhone = (ad.sellerWhatsapp != null && !ad.sellerWhatsapp.isEmpty()) ? ad.sellerWhatsapp : ad.sellerPhone;
         if (waPhone != null && !waPhone.trim().isEmpty()) {
             FrameLayout waIconBtn = new FrameLayout(this);
-            waIconBtn.setBackground(UiHelper.outlinedBg(this, UiHelper.EMERALD_LIGHT, Color.parseColor("#6EE7B7"), 6));
-            LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 24), UiHelper.dp(this, 24));
-            wLp.rightMargin = UiHelper.dp(this, 4);
+            waIconBtn.setBackground(UiHelper.outlinedBg(this, UiHelper.EMERALD_LIGHT, Color.parseColor("#6EE7B7"), 8));
+            LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 32), UiHelper.dp(this, 32));
+            wLp.rightMargin = UiHelper.dp(this, 6);
             waIconBtn.setLayoutParams(wLp);
             ImageView wi = new ImageView(this);
-            wi.setImageBitmap(UiHelper.drawVectorIcon(this, "whatsapp", UiHelper.EMERALD_DARK, 12));
-            wi.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 12), UiHelper.dp(this, 12), Gravity.CENTER));
+            wi.setImageBitmap(UiHelper.drawVectorIcon(this, "whatsapp", UiHelper.EMERALD_DARK, 15));
+            wi.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 15), UiHelper.dp(this, 15), Gravity.CENTER));
             waIconBtn.addView(wi);
             waIconBtn.setOnClickListener(v -> {
                 ad.whatsappClicksCount += 1;
@@ -1722,11 +1740,11 @@ public class MainActivity extends Activity {
         }
 
         FrameLayout callIconBtn = new FrameLayout(this);
-        callIconBtn.setBackground(UiHelper.outlinedBg(this, UiHelper.SLATE_100, UiHelper.SLATE_300, 6));
-        callIconBtn.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(this, 24), UiHelper.dp(this, 24)));
+        callIconBtn.setBackground(UiHelper.outlinedBg(this, UiHelper.SLATE_100, UiHelper.SLATE_300, 8));
+        callIconBtn.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(this, 32), UiHelper.dp(this, 32)));
         ImageView ci = new ImageView(this);
-        ci.setImageBitmap(UiHelper.drawVectorIcon(this, "phone", UiHelper.SLATE_900, 12));
-        ci.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 12), UiHelper.dp(this, 12), Gravity.CENTER));
+        ci.setImageBitmap(UiHelper.drawVectorIcon(this, "phone", UiHelper.SLATE_900, 15));
+        ci.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 15), UiHelper.dp(this, 15), Gravity.CENTER));
         callIconBtn.addView(ci);
         callIconBtn.setOnClickListener(v -> {
             ad.phoneClicksCount += 1;
@@ -1745,13 +1763,14 @@ public class MainActivity extends Activity {
 
     private View buildBrowseView() {
         LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
         List<Models.Advertisement> activeAds = getActiveAds();
 
         EditText searchBox = UiHelper.makeInput(this, "Search items, districts, categories...");
         searchBox.setText(searchQuery);
-        col.addView(searchBox, UiHelper.marginBottom(this, 8));
+        col.addView(searchBox, UiHelper.marginBottom(this, 10));
 
-        col.addView(buildCategoryChipsRow(true), UiHelper.marginBottom(this, 8));
+        col.addView(buildCategoryChipsRow(true), UiHelper.marginBottom(this, 10));
 
         // District + Sort row
         LinearLayout filterRow = new LinearLayout(this);
@@ -1764,22 +1783,22 @@ public class MainActivity extends Activity {
         Collections.addAll(distOptions, Models.UGANDA_DISTRICTS);
         districtSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, distOptions));
         districtSpinner.setSelection(Math.max(0, distOptions.indexOf(selectedDistrict)));
-        districtSpinner.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 10));
-        districtSpinner.setLayoutParams(new LinearLayout.LayoutParams(0, UiHelper.dp(this, 42), 1.3f));
+        UiHelper.styleSpinner(this, districtSpinner);
+        districtSpinner.setLayoutParams(new LinearLayout.LayoutParams(0, UiHelper.dp(this, 46), 1.3f));
         filterRow.addView(districtSpinner);
 
         Spinner sortSpinner = new Spinner(this);
         final String[] sortKeys = new String[]{"newest", "price_asc", "price_desc"};
         sortSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
                 new String[]{"Newest", "Price: Low–High", "Price: High–Low"}));
-        sortSpinner.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 10));
+        UiHelper.styleSpinner(this, sortSpinner);
         int sIdx = "price_asc".equals(browseSort) ? 1 : ("price_desc".equals(browseSort) ? 2 : 0);
         sortSpinner.setSelection(sIdx);
-        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(0, UiHelper.dp(this, 42), 1f);
-        spLp.leftMargin = UiHelper.dp(this, 6);
+        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(0, UiHelper.dp(this, 46), 1f);
+        spLp.leftMargin = UiHelper.dp(this, 8);
         sortSpinner.setLayoutParams(spLp);
         filterRow.addView(sortSpinner);
-        col.addView(filterRow, UiHelper.marginBottom(this, 8));
+        col.addView(filterRow, UiHelper.marginBottom(this, 10));
 
         LinearLayout metaRow = new LinearLayout(this);
         metaRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1798,11 +1817,11 @@ public class MainActivity extends Activity {
             Toast.makeText(MainActivity.this, "Search alert saved to Buyer Hub.", Toast.LENGTH_SHORT).show();
         });
         metaRow.addView(saveAlertBtn);
-        col.addView(metaRow, UiHelper.marginBottom(this, 10));
+        col.addView(metaRow, UiHelper.marginBottom(this, 12));
 
         LinearLayout resultsContainer = new LinearLayout(this);
         resultsContainer.setOrientation(LinearLayout.VERTICAL);
-        col.addView(resultsContainer);
+        col.addView(resultsContainer, UiHelper.fullWidthParams());
 
         Runnable applyFilter = () -> {
             resultsContainer.removeAllViews();
@@ -1886,6 +1905,7 @@ public class MainActivity extends Activity {
 
     private View buildRecentAdsView() {
         LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
         List<Models.Advertisement> activeAds = getActiveAds();
 
         // Header Banner
@@ -1893,7 +1913,7 @@ public class MainActivity extends Activity {
         headerCard.setOrientation(LinearLayout.HORIZONTAL);
         headerCard.setGravity(Gravity.CENTER_VERTICAL);
         headerCard.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 14));
-        headerCard.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 12), UiHelper.dp(this, 12), UiHelper.dp(this, 12));
+        headerCard.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 14), UiHelper.dp(this, 14), UiHelper.dp(this, 14));
 
         LinearLayout hInfo = new LinearLayout(this);
         hInfo.setOrientation(LinearLayout.VERTICAL);
@@ -1904,14 +1924,14 @@ public class MainActivity extends Activity {
         TextView hSub = new TextView(this);
         hSub.setText("Newest listings across Uganda, ordered from most recent");
         hSub.setTextColor(UiHelper.SLATE_600);
-        hSub.setTextSize(11.5f);
+        hSub.setTextSize(12);
         hInfo.addView(hSub);
         headerCard.addView(hInfo);
 
         Button refreshBtn = UiHelper.smallPillButton(this, "Refresh", UiHelper.EMERALD_LIGHT, UiHelper.EMERALD_DARK);
         refreshBtn.setOnClickListener(v -> refreshAllData());
         headerCard.addView(refreshBtn);
-        col.addView(headerCard, UiHelper.marginBottom(this, 10));
+        col.addView(headerCard, UiHelper.marginBottom(this, 12));
 
         // Time range filter chips
         HorizontalScrollView tHsv = new HorizontalScrollView(this);
@@ -1937,7 +1957,7 @@ public class MainActivity extends Activity {
             }
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.rightMargin = UiHelper.dp(this, 6);
+            lp.rightMargin = UiHelper.dp(this, 8);
             b.setLayoutParams(lp);
             b.setOnClickListener(v -> {
                 recentTimeRange = r[0];
@@ -1946,7 +1966,7 @@ public class MainActivity extends Activity {
             tRow.addView(b);
         }
         tHsv.addView(tRow);
-        col.addView(tHsv, UiHelper.marginBottom(this, 10));
+        col.addView(tHsv, UiHelper.marginBottom(this, 12));
 
         // Sort strictly newest-first by createdAt
         List<Models.Advertisement> sorted = new ArrayList<>(activeAds);
@@ -1987,34 +2007,35 @@ public class MainActivity extends Activity {
 
     private View buildPostAdView() {
         LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
 
         TextView heading = UiHelper.sectionHeader(this, "Post a New Advertisement");
-        heading.setTextSize(19);
+        heading.setTextSize(19.5f);
         col.addView(heading, UiHelper.marginBottom(this, 4));
 
         TextView sub = new TextView(this);
         sub.setText("Add up to 4 real photos, pick your district & package, and publish via MTN MoMo or Airtel Money.");
         sub.setTextColor(UiHelper.SLATE_600);
-        sub.setTextSize(12);
-        col.addView(sub, UiHelper.marginBottom(this, 10));
+        sub.setTextSize(12.5f);
+        col.addView(sub, UiHelper.marginBottom(this, 12));
 
         if (currentUser == null) {
             LinearLayout tip = new LinearLayout(this);
             tip.setOrientation(LinearLayout.HORIZONTAL);
             tip.setBackground(UiHelper.roundedBg(this, UiHelper.AMBER_BG, 10));
-            tip.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 8), UiHelper.dp(this, 10), UiHelper.dp(this, 8));
+            tip.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 10), UiHelper.dp(this, 12), UiHelper.dp(this, 10));
             tip.setGravity(Gravity.CENTER_VERTICAL);
             TextView tipTxt = new TextView(this);
             tipTxt.setText("Sign in on Dashboard to manage your ads later.");
             tipTxt.setTextColor(UiHelper.AMBER);
-            tipTxt.setTextSize(12);
+            tipTxt.setTextSize(12.5f);
             tipTxt.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             tip.addView(tipTxt);
 
             Button signBtn = UiHelper.secondaryButton(this, "Sign In");
             signBtn.setOnClickListener(v -> switchTab(4));
             tip.addView(signBtn);
-            col.addView(tip, UiHelper.marginBottom(this, 10));
+            col.addView(tip, UiHelper.marginBottom(this, 12));
         }
 
         // Photo Picker Strip
@@ -2022,7 +2043,7 @@ public class MainActivity extends Activity {
         LinearLayout photoBox = new LinearLayout(this);
         photoBox.setOrientation(LinearLayout.VERTICAL);
         photoBox.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 12));
-        photoBox.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 10), UiHelper.dp(this, 10), UiHelper.dp(this, 10));
+        photoBox.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 12), UiHelper.dp(this, 12), UiHelper.dp(this, 12));
 
         if (!postPickedImages.isEmpty()) {
             HorizontalScrollView pHsv = new HorizontalScrollView(this);
@@ -2033,13 +2054,13 @@ public class MainActivity extends Activity {
                 LinearLayout cell = new LinearLayout(this);
                 cell.setOrientation(LinearLayout.VERTICAL);
                 cell.setGravity(Gravity.CENTER_HORIZONTAL);
-                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 82), ViewGroup.LayoutParams.WRAP_CONTENT);
-                cLp.rightMargin = UiHelper.dp(this, 8);
+                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 86), ViewGroup.LayoutParams.WRAP_CONTENT);
+                cLp.rightMargin = UiHelper.dp(this, 10);
                 cell.setLayoutParams(cLp);
 
                 ImageView iv = new ImageView(this);
                 iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                iv.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(this, 78), UiHelper.dp(this, 78)));
+                iv.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(this, 82), UiHelper.dp(this, 82)));
                 iv.setBackground(UiHelper.roundedBg(this, UiHelper.SLATE_100, 8));
                 Bitmap bmp = ImageLoader.decodeDataUriBitmap(postPickedImages.get(idx));
                 if (bmp != null) iv.setImageBitmap(bmp);
@@ -2047,7 +2068,7 @@ public class MainActivity extends Activity {
 
                 Button rmBtn = UiHelper.smallPillButton(this, "Remove", UiHelper.RED_BG, UiHelper.RED);
                 LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                rLp.topMargin = UiHelper.dp(this, 4);
+                rLp.topMargin = UiHelper.dp(this, 6);
                 rmBtn.setLayoutParams(rLp);
                 rmBtn.setOnClickListener(v -> {
                     postPickedImages.remove(idx);
@@ -2057,12 +2078,12 @@ public class MainActivity extends Activity {
                 pRow.addView(cell);
             }
             pHsv.addView(pRow);
-            photoBox.addView(pHsv, UiHelper.marginBottom(this, 8));
+            photoBox.addView(pHsv, UiHelper.marginBottom(this, 10));
         }
 
         Button pickPhotoBtn = UiHelper.secondaryButton(this, "+ Choose Photos from Phone Gallery");
-        photoBox.addView(pickPhotoBtn);
-        col.addView(photoBox, UiHelper.marginBottom(this, 10));
+        photoBox.addView(pickPhotoBtn, UiHelper.fullWidthParams());
+        col.addView(photoBox, UiHelper.marginBottom(this, 12));
 
         EditText titleInput = UiHelper.makeInput(this, "Item / Service Title *");
         titleInput.setText(draftTitle);
@@ -2075,13 +2096,13 @@ public class MainActivity extends Activity {
         Spinner priceTypeSp = new Spinner(this);
         priceTypeSp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
                 new String[]{"Negotiable", "Fixed Price", "Contact for Price"}));
-        priceTypeSp.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 10));
+        UiHelper.styleSpinner(this, priceTypeSp);
 
         final String[] condKeys = new String[]{"used_good", "new", "used_like_new", "used_fair", "not_applicable"};
         Spinner condSp = new Spinner(this);
         condSp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
                 new String[]{"Used - Good", "Brand New", "Used - Like New", "Used - Fair", "N/A"}));
-        condSp.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 10));
+        UiHelper.styleSpinner(this, condSp);
 
         // Category & Cascading Subcategory
         final List<Models.CategoryOption> postCats = new ArrayList<>();
@@ -2090,10 +2111,10 @@ public class MainActivity extends Activity {
         }
         Spinner catSpinner = new Spinner(this);
         catSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, postCats));
-        catSpinner.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 10));
+        UiHelper.styleSpinner(this, catSpinner);
 
         Spinner subCatSpinner = new Spinner(this);
-        subCatSpinner.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 10));
+        UiHelper.styleSpinner(this, subCatSpinner);
         catSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
                 Models.CategoryOption sel = postCats.get(pos);
@@ -2107,7 +2128,7 @@ public class MainActivity extends Activity {
         // District Spinner (uses userLocation when signed out or currentUser.district when signed in)
         Spinner distSpinner = new Spinner(this);
         distSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, Models.UGANDA_DISTRICTS));
-        distSpinner.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 10));
+        UiHelper.styleSpinner(this, distSpinner);
         String defaultPostDist = (currentUser != null && !currentUser.district.isEmpty())
                 ? currentUser.district : userLocation;
         for (int i = 0; i < Models.UGANDA_DISTRICTS.length; i++) {
@@ -2151,7 +2172,9 @@ public class MainActivity extends Activity {
             pkgRbs[i] = new RadioButton(this);
             pkgRbs[i].setId(View.generateViewId());
             pkgRbs[i].setText(pkgNames[i] + " — " + (pkgFees[i] == 0 ? "FREE" : Models.formatUgx(pkgFees[i])));
-            pkgRbs[i].setTextSize(13);
+            pkgRbs[i].setTextSize(13.5f);
+            pkgRbs[i].setMinHeight(UiHelper.dp(this, 42));
+            pkgRbs[i].setPadding(UiHelper.dp(this, 4), UiHelper.dp(this, 6), UiHelper.dp(this, 4), UiHelper.dp(this, 6));
             if (i == preIdx) pkgRbs[i].setChecked(true);
             pkgGroup.addView(pkgRbs[i]);
         }
@@ -2190,22 +2213,22 @@ public class MainActivity extends Activity {
             startActivityForResult(Intent.createChooser(intent, "Select Product Photos (up to 4)"), REQ_PICK_IMAGES);
         });
 
-        col.addView(titleInput, UiHelper.marginBottom(this, 8));
-        col.addView(priceInput, UiHelper.marginBottom(this, 8));
-        col.addView(priceTypeSp, UiHelper.marginBottom(this, 8));
-        col.addView(condSp, UiHelper.marginBottom(this, 8));
-        col.addView(UiHelper.sectionHeader(this, "Category, Subcategory & District"), UiHelper.marginBottom(this, 6));
-        col.addView(catSpinner, UiHelper.marginBottom(this, 8));
-        col.addView(subCatSpinner, UiHelper.marginBottom(this, 8));
-        col.addView(distSpinner, UiHelper.marginBottom(this, 8));
-        col.addView(phoneInput, UiHelper.marginBottom(this, 8));
-        col.addView(descInput, UiHelper.marginBottom(this, 10));
-        col.addView(UiHelper.sectionHeader(this, "Listing Package"), UiHelper.marginBottom(this, 4));
-        col.addView(pkgGroup, UiHelper.marginBottom(this, 8));
-        col.addView(momoInput, UiHelper.marginBottom(this, 8));
-        col.addView(feedbackTv, UiHelper.marginBottom(this, 8));
-        col.addView(verifyManualBtn, UiHelper.marginBottom(this, 8));
-        col.addView(submitBtn, UiHelper.marginBottom(this, 16));
+        col.addView(titleInput, UiHelper.marginBottom(this, 10));
+        col.addView(priceInput, UiHelper.marginBottom(this, 10));
+        col.addView(priceTypeSp, UiHelper.marginBottom(this, 10));
+        col.addView(condSp, UiHelper.marginBottom(this, 10));
+        col.addView(UiHelper.sectionHeader(this, "Category, Subcategory & District"), UiHelper.marginBottom(this, 8));
+        col.addView(catSpinner, UiHelper.marginBottom(this, 10));
+        col.addView(subCatSpinner, UiHelper.marginBottom(this, 10));
+        col.addView(distSpinner, UiHelper.marginBottom(this, 10));
+        col.addView(phoneInput, UiHelper.marginBottom(this, 10));
+        col.addView(descInput, UiHelper.marginBottom(this, 12));
+        col.addView(UiHelper.sectionHeader(this, "Listing Package"), UiHelper.marginBottom(this, 6));
+        col.addView(pkgGroup, UiHelper.marginBottom(this, 10));
+        col.addView(momoInput, UiHelper.marginBottom(this, 10));
+        col.addView(feedbackTv, UiHelper.marginBottom(this, 10));
+        col.addView(verifyManualBtn, UiHelper.marginBottom(this, 10));
+        col.addView(submitBtn, UiHelper.marginBottom(this, 18));
 
         verifyManualBtn.setOnClickListener(v -> {
             if (pendingPaymentSlug == null) return;
@@ -2403,6 +2426,7 @@ public class MainActivity extends Activity {
 
     private View buildWantedView() {
         LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
 
         LinearLayout hdrRow = new LinearLayout(this);
         hdrRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -2415,24 +2439,24 @@ public class MainActivity extends Activity {
         Button postReqBtn = UiHelper.primaryButton(this, "+ Post Request");
         postReqBtn.setOnClickListener(v -> MarketplaceDialogs.showPostWantedDialog(this));
         hdrRow.addView(postReqBtn);
-        col.addView(hdrRow, UiHelper.marginBottom(this, 6));
+        col.addView(hdrRow, UiHelper.marginBottom(this, 8));
 
         TextView sub = new TextView(this);
         sub.setText("Real Uganda buyers looking for products or services. Call or WhatsApp them directly with your offer.");
         sub.setTextColor(UiHelper.SLATE_600);
-        sub.setTextSize(12);
-        col.addView(sub, UiHelper.marginBottom(this, 10));
+        sub.setTextSize(12.5f);
+        col.addView(sub, UiHelper.marginBottom(this, 12));
 
         // Filter spinners
         LinearLayout fRow = new LinearLayout(this);
         fRow.setOrientation(LinearLayout.HORIZONTAL);
         Spinner catSp = new Spinner(this);
         catSp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, categories));
-        catSp.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 10));
+        UiHelper.styleSpinner(this, catSp);
         int cPos = 0;
         for (int i = 0; i < categories.size(); i++) if (categories.get(i).id.equals(wantedCategoryFilter)) cPos = i;
         catSp.setSelection(cPos);
-        catSp.setLayoutParams(new LinearLayout.LayoutParams(0, UiHelper.dp(this, 42), 1f));
+        catSp.setLayoutParams(new LinearLayout.LayoutParams(0, UiHelper.dp(this, 46), 1f));
         fRow.addView(catSp);
 
         final List<String> distOpts = new ArrayList<>();
@@ -2440,9 +2464,9 @@ public class MainActivity extends Activity {
         Collections.addAll(distOpts, Models.UGANDA_DISTRICTS);
         Spinner distSp = new Spinner(this);
         distSp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, distOpts));
-        distSp.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 10));
+        UiHelper.styleSpinner(this, distSp);
         distSp.setSelection(Math.max(0, distOpts.indexOf(wantedDistrictFilter)));
-        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(0, UiHelper.dp(this, 42), 1f);
+        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(0, UiHelper.dp(this, 46), 1f);
         dLp.leftMargin = UiHelper.dp(this, 8);
         distSp.setLayoutParams(dLp);
         fRow.addView(distSp);
@@ -2485,7 +2509,7 @@ public class MainActivity extends Activity {
                     "Post Wanted Request", () -> MarketplaceDialogs.showPostWantedDialog(this)));
         } else {
             for (final Models.WantedRequest wr : filtered) {
-                col.addView(buildWantedCard(wr), UiHelper.marginBottom(this, 10));
+                col.addView(buildWantedCard(wr), UiHelper.marginBottom(this, 12));
             }
         }
         return makeScrollablePage(col);
@@ -2495,7 +2519,7 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_200, 14));
-        card.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 12), UiHelper.dp(this, 12), UiHelper.dp(this, 12));
+        card.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 14), UiHelper.dp(this, 14), UiHelper.dp(this, 14));
 
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
@@ -2504,42 +2528,46 @@ public class MainActivity extends Activity {
                 "fulfilled".equals(wr.status) ? UiHelper.SLATE_600 : UiHelper.EMERALD_DARK));
         if (wr.budgetUgx > 0) {
             View sp = new View(this);
-            sp.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(this, 6), 1));
+            sp.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(this, 8), 1));
             top.addView(sp);
             top.addView(UiHelper.badgeTv(this, "Budget: " + Models.formatUgx(wr.budgetUgx), UiHelper.AMBER_BG, UiHelper.AMBER));
         }
-        card.addView(top, UiHelper.marginBottom(this, 6));
+        card.addView(top, UiHelper.marginBottom(this, 8));
 
         TextView t = new TextView(this);
         t.setText(wr.title);
         t.setTextColor(UiHelper.SLATE_900);
-        t.setTextSize(15);
+        t.setTextSize(15.5f);
         t.setTypeface(null, Typeface.BOLD);
         card.addView(t);
 
         TextView desc = new TextView(this);
         desc.setText(wr.description);
         desc.setTextColor(UiHelper.SLATE_600);
-        desc.setTextSize(13);
-        desc.setPadding(0, UiHelper.dp(this, 4), 0, UiHelper.dp(this, 6));
+        desc.setTextSize(13.5f);
+        desc.setPadding(0, UiHelper.dp(this, 5), 0, UiHelper.dp(this, 8));
         card.addView(desc);
 
         TextView meta = new TextView(this);
         meta.setText(wr.buyerName + " • " + wr.district + " • " + wr.categoryName);
         meta.setTextColor(UiHelper.SLATE_600);
-        meta.setTextSize(11);
-        card.addView(meta, UiHelper.marginBottom(this, 8));
+        meta.setTextSize(11.5f);
+        card.addView(meta, UiHelper.marginBottom(this, 10));
 
         LinearLayout btns = new LinearLayout(this);
         btns.setOrientation(LinearLayout.HORIZONTAL);
 
         Button callBtn = UiHelper.smallPillButton(this, "Call Buyer", UiHelper.EMERALD, Color.WHITE);
+        callBtn.setMinHeight(UiHelper.dp(this, 40));
+        callBtn.setMinimumHeight(UiHelper.dp(this, 40));
         callBtn.setOnClickListener(v -> dialPhone(wr.buyerPhone));
         btns.addView(callBtn);
 
         Button waBtn = UiHelper.smallPillButton(this, "WhatsApp", UiHelper.EMERALD_LIGHT, UiHelper.EMERALD_DARK);
+        waBtn.setMinHeight(UiHelper.dp(this, 40));
+        waBtn.setMinimumHeight(UiHelper.dp(this, 40));
         LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        wLp.leftMargin = UiHelper.dp(this, 6);
+        wLp.leftMargin = UiHelper.dp(this, 8);
         waBtn.setLayoutParams(wLp);
         waBtn.setOnClickListener(v -> openWhatsApp(wr.buyerWhatsapp != null && !wr.buyerWhatsapp.isEmpty() ? wr.buyerWhatsapp : wr.buyerPhone,
                 "Hello " + wr.buyerName + ", I saw your Wanted Request \"" + wr.title + "\" on Kumpi Market Uganda."));
@@ -2548,8 +2576,10 @@ public class MainActivity extends Activity {
         boolean isOwner = currentUser != null && (currentUser.id.equals(wr.buyerId) || currentUser.isAdmin());
         if (isOwner) {
             Button delBtn = UiHelper.smallPillButton(this, "Delete", UiHelper.RED_BG, UiHelper.RED);
+            delBtn.setMinHeight(UiHelper.dp(this, 40));
+            delBtn.setMinimumHeight(UiHelper.dp(this, 40));
             LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            dLp.leftMargin = UiHelper.dp(this, 6);
+            dLp.leftMargin = UiHelper.dp(this, 8);
             delBtn.setLayoutParams(dLp);
             delBtn.setOnClickListener(v -> new Thread(() -> {
                 try {
@@ -2569,12 +2599,13 @@ public class MainActivity extends Activity {
 
     private View buildAuthView() {
         LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
 
         // Dark Slate Header Card matching AuthModal.tsx
         LinearLayout authHdr = new LinearLayout(this);
         authHdr.setOrientation(LinearLayout.VERTICAL);
         authHdr.setBackground(UiHelper.roundedBg(this, UiHelper.SLATE_900, 14));
-        authHdr.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 14), UiHelper.dp(this, 14), UiHelper.dp(this, 14));
+        authHdr.setPadding(UiHelper.dp(this, 16), UiHelper.dp(this, 16), UiHelper.dp(this, 16), UiHelper.dp(this, 16));
 
         LinearLayout brand = new LinearLayout(this);
         brand.setOrientation(LinearLayout.HORIZONTAL);
@@ -2586,7 +2617,7 @@ public class MainActivity extends Activity {
         kBadge.setTypeface(null, Typeface.BOLD);
         kBadge.setGravity(Gravity.CENTER);
         kBadge.setBackground(UiHelper.roundedBg(this, UiHelper.EMERALD, 8));
-        LinearLayout.LayoutParams kbLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 30), UiHelper.dp(this, 30));
+        LinearLayout.LayoutParams kbLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 32), UiHelper.dp(this, 32));
         kbLp.rightMargin = UiHelper.dp(this, 10);
         kBadge.setLayoutParams(kbLp);
         brand.addView(kBadge);
@@ -2596,7 +2627,7 @@ public class MainActivity extends Activity {
         TextView ht = new TextView(this);
         ht.setText("Kumpi Market Uganda");
         ht.setTextColor(Color.WHITE);
-        ht.setTextSize(15.5f);
+        ht.setTextSize(16f);
         ht.setTypeface(null, Typeface.BOLD);
         hdrTxt.addView(ht);
         TextView hs = new TextView(this);
@@ -2604,10 +2635,10 @@ public class MainActivity extends Activity {
                 ? "Step 1 of 2: Device Location Verification"
                 : ("Step 2 of 2: " + (isAuthRegisterMode ? "Create Account" : "Sign In")));
         hs.setTextColor(Color.parseColor("#CBD5E1"));
-        hs.setTextSize(11);
+        hs.setTextSize(11.5f);
         hdrTxt.addView(hs);
         brand.addView(hdrTxt);
-        authHdr.addView(brand, UiHelper.marginBottom(this, 10));
+        authHdr.addView(brand, UiHelper.marginBottom(this, 12));
 
         // Mode Tabs (Sign In / Create Account)
         LinearLayout tabsRow = new LinearLayout(this);
@@ -2619,10 +2650,14 @@ public class MainActivity extends Activity {
                 !isAuthRegisterMode ? UiHelper.EMERALD : Color.TRANSPARENT, Color.WHITE);
         Button regTab = UiHelper.smallPillButton(this, "Create Account",
                 isAuthRegisterMode ? UiHelper.EMERALD : Color.TRANSPARENT, Color.WHITE);
-        signInTab.setTextSize(12.5f);
-        regTab.setTextSize(12.5f);
-        signInTab.setPadding(0, UiHelper.dp(this, 8), 0, UiHelper.dp(this, 8));
-        regTab.setPadding(0, UiHelper.dp(this, 8), 0, UiHelper.dp(this, 8));
+        signInTab.setTextSize(13f);
+        regTab.setTextSize(13f);
+        signInTab.setMinHeight(UiHelper.dp(this, 42));
+        signInTab.setMinimumHeight(UiHelper.dp(this, 42));
+        regTab.setMinHeight(UiHelper.dp(this, 42));
+        regTab.setMinimumHeight(UiHelper.dp(this, 42));
+        signInTab.setPadding(0, UiHelper.dp(this, 10), 0, UiHelper.dp(this, 10));
+        regTab.setPadding(0, UiHelper.dp(this, 10), 0, UiHelper.dp(this, 10));
         signInTab.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         regTab.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         signInTab.setOnClickListener(v -> {
@@ -2637,18 +2672,18 @@ public class MainActivity extends Activity {
         });
         tabsRow.addView(signInTab);
         tabsRow.addView(regTab);
-        authHdr.addView(tabsRow);
-        col.addView(authHdr, UiHelper.marginBottom(this, 12));
+        authHdr.addView(tabsRow, UiHelper.fullWidthParams());
+        col.addView(authHdr, UiHelper.marginBottom(this, 14));
 
         if (authNoticeMsg != null && !authNoticeMsg.isEmpty()) {
             TextView noticeTv = new TextView(this);
             noticeTv.setText(authNoticeMsg);
             noticeTv.setTextColor(Color.parseColor("#78350F"));
-            noticeTv.setTextSize(12);
+            noticeTv.setTextSize(12.5f);
             noticeTv.setTypeface(null, Typeface.BOLD);
             noticeTv.setBackground(UiHelper.outlinedBg(this, UiHelper.AMBER_BG, Color.parseColor("#F59E0B"), 10));
-            noticeTv.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 10), UiHelper.dp(this, 12), UiHelper.dp(this, 10));
-            col.addView(noticeTv, UiHelper.marginBottom(this, 10));
+            noticeTv.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 12), UiHelper.dp(this, 14), UiHelper.dp(this, 12));
+            col.addView(noticeTv, UiHelper.marginBottom(this, 12));
         }
 
         // STEP 1: DEVICE LOCATION VERIFICATION PAGE
@@ -2657,79 +2692,79 @@ public class MainActivity extends Activity {
             locPage.setOrientation(LinearLayout.VERTICAL);
             locPage.setGravity(Gravity.CENTER_HORIZONTAL);
             locPage.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_200, 14));
-            locPage.setPadding(UiHelper.dp(this, 16), UiHelper.dp(this, 18), UiHelper.dp(this, 16), UiHelper.dp(this, 18));
+            locPage.setPadding(UiHelper.dp(this, 18), UiHelper.dp(this, 20), UiHelper.dp(this, 18), UiHelper.dp(this, 20));
 
             FrameLayout iconBox = new FrameLayout(this);
             iconBox.setBackground(UiHelper.outlinedBg(this, UiHelper.EMERALD_LIGHT, Color.parseColor("#6EE7B7"), 16));
-            LinearLayout.LayoutParams ibLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 56), UiHelper.dp(this, 56));
-            ibLp.bottomMargin = UiHelper.dp(this, 10);
+            LinearLayout.LayoutParams ibLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 58), UiHelper.dp(this, 58));
+            ibLp.bottomMargin = UiHelper.dp(this, 12);
             iconBox.setLayoutParams(ibLp);
             ImageView pinIv = new ImageView(this);
-            pinIv.setImageBitmap(UiHelper.drawVectorIcon(this, isDetectingLocation ? "crosshair" : "pin", UiHelper.EMERALD_DARK, 28));
-            pinIv.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 28), UiHelper.dp(this, 28), Gravity.CENTER));
+            pinIv.setImageBitmap(UiHelper.drawVectorIcon(this, isDetectingLocation ? "crosshair" : "pin", UiHelper.EMERALD_DARK, 30));
+            pinIv.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 30), UiHelper.dp(this, 30), Gravity.CENTER));
             iconBox.addView(pinIv);
             locPage.addView(iconBox);
 
             TextView badge = UiHelper.badgeTv(this, "STEP 1 \u2022 DEVICE LOCATION", UiHelper.EMERALD_LIGHT, UiHelper.EMERALD_DARK);
-            locPage.addView(badge, UiHelper.marginBottom(this, 6));
+            locPage.addView(badge, UiHelper.marginBottom(this, 8));
 
             TextView locHeading = UiHelper.sectionHeader(this, "Your Device Location");
-            locHeading.setTextSize(17);
+            locHeading.setTextSize(18);
             locHeading.setGravity(Gravity.CENTER);
             locPage.addView(locHeading);
 
             TextView locSub = new TextView(this);
             locSub.setText("Kumpi Market automatically detects your device location so nearby products and local sellers appear first.");
             locSub.setTextColor(UiHelper.SLATE_600);
-            locSub.setTextSize(12);
+            locSub.setTextSize(12.5f);
             locSub.setGravity(Gravity.CENTER);
-            locSub.setPadding(0, UiHelper.dp(this, 4), 0, UiHelper.dp(this, 12));
+            locSub.setPadding(0, UiHelper.dp(this, 6), 0, UiHelper.dp(this, 14));
             locPage.addView(locSub);
 
             LinearLayout distBox = new LinearLayout(this);
             distBox.setOrientation(LinearLayout.VERTICAL);
             distBox.setGravity(Gravity.CENTER_HORIZONTAL);
             distBox.setBackground(UiHelper.outlinedBg(this, UiHelper.EMERALD_LIGHT, UiHelper.EMERALD, 12));
-            distBox.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 12), UiHelper.dp(this, 14), UiHelper.dp(this, 12));
-            distBox.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            distBox.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 14), UiHelper.dp(this, 14), UiHelper.dp(this, 14));
+            distBox.setLayoutParams(UiHelper.fullWidthParams());
 
             TextView srcTv = new TextView(this);
             srcTv.setText(isDetectingLocation
                     ? "UPDATING DEVICE GPS / NETWORK..."
                     : ("gps".equals(locationSource) ? "AUTO-SELECTED VIA DEVICE GPS" : "AUTO-DETECTED VIA NETWORK"));
             srcTv.setTextColor(UiHelper.EMERALD_DARK);
-            srcTv.setTextSize(10.5f);
+            srcTv.setTextSize(11f);
             srcTv.setTypeface(null, Typeface.BOLD);
+            srcTv.setGravity(Gravity.CENTER);
             distBox.addView(srcTv);
 
             TextView valTv = new TextView(this);
             valTv.setText(userLocation);
             valTv.setTextColor(UiHelper.SLATE_900);
-            valTv.setTextSize(18);
+            valTv.setTextSize(18.5f);
             valTv.setTypeface(null, Typeface.BOLD);
-            valTv.setPadding(0, UiHelper.dp(this, 3), 0, UiHelper.dp(this, 2));
+            valTv.setGravity(Gravity.CENTER);
+            valTv.setPadding(0, UiHelper.dp(this, 4), 0, UiHelper.dp(this, 2));
             distBox.addView(valTv);
 
-            locPage.addView(distBox, UiHelper.marginBottom(this, 10));
+            locPage.addView(distBox, UiHelper.marginBottom(this, 12));
 
             Button refreshLocBtn = UiHelper.secondaryButton(this, "Refresh Device Location");
-            refreshLocBtn.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             refreshLocBtn.setOnClickListener(v -> {
                 requestLocationPermissionIfNeeded();
                 runAutoDeviceLocation(true, true);
             });
-            locPage.addView(refreshLocBtn, UiHelper.marginBottom(this, 8));
+            locPage.addView(refreshLocBtn, UiHelper.marginBottom(this, 10));
 
             Button continueBtn = UiHelper.primaryButton(this,
                     isAuthRegisterMode ? "Continue to Registration   \u2192" : "Continue to Sign In   \u2192");
-            continueBtn.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             continueBtn.setOnClickListener(v -> {
                 authStep = 1;
                 renderCurrentTab();
             });
-            locPage.addView(continueBtn);
+            locPage.addView(continueBtn, UiHelper.fullWidthParams());
 
-            col.addView(locPage);
+            col.addView(locPage, UiHelper.fullWidthParams());
             return makeScrollablePage(col);
         }
 
@@ -2738,12 +2773,12 @@ public class MainActivity extends Activity {
         locBar.setOrientation(LinearLayout.HORIZONTAL);
         locBar.setGravity(Gravity.CENTER_VERTICAL);
         locBar.setBackground(UiHelper.outlinedBg(this, UiHelper.EMERALD_LIGHT, Color.parseColor("#A7F3D0"), 10));
-        locBar.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 8), UiHelper.dp(this, 10), UiHelper.dp(this, 8));
+        locBar.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 10), UiHelper.dp(this, 12), UiHelper.dp(this, 10));
 
         TextView autoLocTxt = new TextView(this);
         autoLocTxt.setText("Auto Location: " + userLocation);
         autoLocTxt.setTextColor(UiHelper.EMERALD_DEEP);
-        autoLocTxt.setTextSize(12);
+        autoLocTxt.setTextSize(12.5f);
         autoLocTxt.setTypeface(null, Typeface.BOLD);
         autoLocTxt.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         locBar.addView(autoLocTxt);
@@ -2754,14 +2789,15 @@ public class MainActivity extends Activity {
             renderCurrentTab();
         });
         locBar.addView(changeLocBtn);
-        col.addView(locBar, UiHelper.marginBottom(this, 10));
+        col.addView(locBar, UiHelper.marginBottom(this, 12));
 
         // Google Sign-In / Register Button
         LinearLayout googleBtn = new LinearLayout(this);
         googleBtn.setOrientation(LinearLayout.HORIZONTAL);
         googleBtn.setGravity(Gravity.CENTER);
+        googleBtn.setMinimumHeight(UiHelper.dp(this, 46));
         googleBtn.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 10));
-        googleBtn.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 11), UiHelper.dp(this, 14), UiHelper.dp(this, 11));
+        googleBtn.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 12), UiHelper.dp(this, 14), UiHelper.dp(this, 12));
 
         ImageView gIcon = new ImageView(this);
         gIcon.setImageBitmap(UiHelper.drawGoogleBadge(this, 18));
@@ -2836,9 +2872,9 @@ public class MainActivity extends Activity {
                 });
 
                 col.addView(idInput, UiHelper.marginBottom(this, 10));
-                col.addView(errTv, UiHelper.marginBottom(this, 8));
-                col.addView(contBtn);
-                col.addView(directBtn);
+                col.addView(errTv, UiHelper.marginBottom(this, 10));
+                col.addView(contBtn, UiHelper.marginBottom(this, 10));
+                col.addView(directBtn, UiHelper.fullWidthParams());
 
                 contBtn.setOnClickListener(v -> {
                     final String cleanId = idInput.getText().toString().trim();
@@ -2875,12 +2911,12 @@ public class MainActivity extends Activity {
                 acctRow.setOrientation(LinearLayout.HORIZONTAL);
                 acctRow.setGravity(Gravity.CENTER_VERTICAL);
                 acctRow.setBackground(UiHelper.outlinedBg(this, UiHelper.SLATE_100, UiHelper.SLATE_300, 10));
-                acctRow.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 8), UiHelper.dp(this, 10), UiHelper.dp(this, 8));
+                acctRow.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 10), UiHelper.dp(this, 12), UiHelper.dp(this, 10));
                 TextView aName = new TextView(this);
                 String who = !matchedLoginName.isEmpty() ? (matchedLoginName + " (" + prefillLoginIdentifier + ")") : prefillLoginIdentifier;
                 aName.setText(who.isEmpty() ? "Sign in with Email / Phone" : who);
                 aName.setTextColor(UiHelper.SLATE_900);
-                aName.setTextSize(12);
+                aName.setTextSize(12.5f);
                 aName.setTypeface(null, Typeface.BOLD);
                 aName.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 acctRow.addView(aName);
@@ -2890,7 +2926,7 @@ public class MainActivity extends Activity {
                     renderCurrentTab();
                 });
                 acctRow.addView(swBtn);
-                col.addView(acctRow, UiHelper.marginBottom(this, 10));
+                col.addView(acctRow, UiHelper.marginBottom(this, 12));
 
                 EditText idInput = UiHelper.makeInput(this, "Email Address or Phone Number *");
                 idInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
@@ -2904,11 +2940,11 @@ public class MainActivity extends Activity {
                 Button forgotBtn = UiHelper.secondaryButton(this, "Forgot Password?");
                 forgotBtn.setOnClickListener(v -> MarketplaceDialogs.showForgotPasswordDialog(this, idInput.getText().toString()));
 
-                col.addView(idInput, UiHelper.marginBottom(this, 8));
-                col.addView(passInput, UiHelper.marginBottom(this, 10));
-                col.addView(errTv, UiHelper.marginBottom(this, 8));
-                col.addView(signInBtn, UiHelper.marginBottom(this, 8));
-                col.addView(forgotBtn);
+                col.addView(idInput, UiHelper.marginBottom(this, 10));
+                col.addView(passInput, UiHelper.marginBottom(this, 12));
+                col.addView(errTv, UiHelper.marginBottom(this, 10));
+                col.addView(signInBtn, UiHelper.marginBottom(this, 10));
+                col.addView(forgotBtn, UiHelper.fullWidthParams());
 
                 signInBtn.setOnClickListener(v -> {
                     final String ident = idInput.getText().toString().trim();
@@ -2953,7 +2989,9 @@ public class MainActivity extends Activity {
             if (!"buyer".equals(regRoleChoice)) {
                 buyerCardBtn.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 10));
             }
-            buyerCardBtn.setTextSize(12.5f);
+            buyerCardBtn.setTextSize(13f);
+            buyerCardBtn.setMinHeight(UiHelper.dp(this, 44));
+            buyerCardBtn.setMinimumHeight(UiHelper.dp(this, 44));
             buyerCardBtn.setPadding(0, UiHelper.dp(this, 10), 0, UiHelper.dp(this, 10));
             buyerCardBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -2963,7 +3001,9 @@ public class MainActivity extends Activity {
             if (!"seller".equals(regRoleChoice)) {
                 sellerCardBtn.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 10));
             }
-            sellerCardBtn.setTextSize(12.5f);
+            sellerCardBtn.setTextSize(13f);
+            sellerCardBtn.setMinHeight(UiHelper.dp(this, 44));
+            sellerCardBtn.setMinimumHeight(UiHelper.dp(this, 44));
             sellerCardBtn.setPadding(0, UiHelper.dp(this, 10), 0, UiHelper.dp(this, 10));
             LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             scLp.leftMargin = UiHelper.dp(this, 8);
@@ -2979,7 +3019,7 @@ public class MainActivity extends Activity {
             });
             roleRow.addView(buyerCardBtn);
             roleRow.addView(sellerCardBtn);
-            col.addView(roleRow, UiHelper.marginBottom(this, 10));
+            col.addView(roleRow, UiHelper.marginBottom(this, 12));
 
             EditText nameInput = UiHelper.makeInput(this, "Full Name or Company Representative *");
             nameInput.setText(prefillRegName);
@@ -2992,7 +3032,8 @@ public class MainActivity extends Activity {
             CheckBox sameWaCb = new CheckBox(this);
             sameWaCb.setText("WhatsApp number is same as Phone Number");
             sameWaCb.setChecked(true);
-            sameWaCb.setTextSize(12);
+            sameWaCb.setTextSize(12.5f);
+            sameWaCb.setMinHeight(UiHelper.dp(this, 42));
             sameWaCb.setTextColor(UiHelper.SLATE_900);
 
             EditText waInput = UiHelper.makeInput(this, "Separate WhatsApp Number");
@@ -3009,22 +3050,23 @@ public class MainActivity extends Activity {
             CheckBox termsCb = new CheckBox(this);
             termsCb.setText("I accept Kumpi Market Uganda Terms of Service");
             termsCb.setChecked(true);
-            termsCb.setTextSize(12);
+            termsCb.setTextSize(12.5f);
+            termsCb.setMinHeight(UiHelper.dp(this, 42));
             termsCb.setTextColor(UiHelper.SLATE_900);
 
             Button regBtn = UiHelper.primaryButton(this, "Create Account");
 
-            col.addView(nameInput, UiHelper.marginBottom(this, 8));
-            col.addView(emailInput, UiHelper.marginBottom(this, 8));
-            col.addView(phoneInput, UiHelper.marginBottom(this, 4));
-            col.addView(sameWaCb, UiHelper.marginBottom(this, 6));
-            col.addView(waInput, UiHelper.marginBottom(this, 8));
-            col.addView(bizInput, UiHelper.marginBottom(this, 8));
-            col.addView(passInput, UiHelper.marginBottom(this, 8));
-            col.addView(confirmPassInput, UiHelper.marginBottom(this, 6));
-            col.addView(termsCb, UiHelper.marginBottom(this, 8));
-            col.addView(errTv, UiHelper.marginBottom(this, 8));
-            col.addView(regBtn, UiHelper.marginBottom(this, 14));
+            col.addView(nameInput, UiHelper.marginBottom(this, 10));
+            col.addView(emailInput, UiHelper.marginBottom(this, 10));
+            col.addView(phoneInput, UiHelper.marginBottom(this, 6));
+            col.addView(sameWaCb, UiHelper.marginBottom(this, 8));
+            col.addView(waInput, UiHelper.marginBottom(this, 10));
+            col.addView(bizInput, UiHelper.marginBottom(this, 10));
+            col.addView(passInput, UiHelper.marginBottom(this, 10));
+            col.addView(confirmPassInput, UiHelper.marginBottom(this, 8));
+            col.addView(termsCb, UiHelper.marginBottom(this, 10));
+            col.addView(errTv, UiHelper.marginBottom(this, 10));
+            col.addView(regBtn, UiHelper.marginBottom(this, 16));
 
             regBtn.setOnClickListener(v -> {
                 String nm = nameInput.getText().toString().trim();
@@ -3101,10 +3143,11 @@ public class MainActivity extends Activity {
             Button chip = new Button(this);
             chip.setText(cat.name);
             chip.setAllCaps(false);
-            chip.setTextSize(12);
-            chip.setMinHeight(0);
-            chip.setMinimumHeight(0);
-            chip.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 6), UiHelper.dp(this, 12), UiHelper.dp(this, 6));
+            chip.setSingleLine(true);
+            chip.setTextSize(12.5f);
+            chip.setMinHeight(UiHelper.dp(this, 38));
+            chip.setMinimumHeight(UiHelper.dp(this, 38));
+            chip.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 8), UiHelper.dp(this, 14), UiHelper.dp(this, 8));
             chip.setTextColor(selected ? UiHelper.EMERALD : UiHelper.SLATE_900);
             chip.setBackground(selected
                     ? UiHelper.outlinedBg(this, UiHelper.EMERALD_LIGHT, UiHelper.EMERALD, 18)
@@ -3127,7 +3170,7 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_200, 14));
-        card.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 12), UiHelper.dp(this, 12), UiHelper.dp(this, 12));
+        card.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 14), UiHelper.dp(this, 14), UiHelper.dp(this, 14));
         card.setElevation(UiHelper.dp(this, 2));
 
         LinearLayout topRow = new LinearLayout(this);
@@ -3137,7 +3180,7 @@ public class MainActivity extends Activity {
         ImageView thumb = new ImageView(this);
         thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
         thumb.setBackground(UiHelper.roundedBg(this, UiHelper.SLATE_100, 10));
-        LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 82), UiHelper.dp(this, 82));
+        LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 88), UiHelper.dp(this, 88));
         thumbLp.rightMargin = UiHelper.dp(this, 12);
         thumb.setLayoutParams(thumbLp);
         ImageLoader.load(ad.images.isEmpty() ? null : ad.images.get(0), thumb);
@@ -3149,7 +3192,7 @@ public class MainActivity extends Activity {
 
         if (ad.isPromoted) {
             LinearLayout.LayoutParams fbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            fbLp.bottomMargin = UiHelper.dp(this, 3);
+            fbLp.bottomMargin = UiHelper.dp(this, 4);
             String badgeName = (ad.packageId != null && !ad.packageId.isEmpty()) ? ad.packageId.toUpperCase() : "FEATURED";
             info.addView(UiHelper.badgeTv(this, badgeName, UiHelper.AMBER_BG, UiHelper.AMBER), fbLp);
         }
@@ -3168,7 +3211,7 @@ public class MainActivity extends Activity {
         pTv.setTextColor(UiHelper.EMERALD);
         pTv.setTextSize(15);
         pTv.setTypeface(null, Typeface.BOLD);
-        pTv.setPadding(0, UiHelper.dp(this, 2), 0, UiHelper.dp(this, 2));
+        pTv.setPadding(0, UiHelper.dp(this, 3), 0, UiHelper.dp(this, 3));
         info.addView(pTv);
 
         TextView metaTv = new TextView(this);
@@ -3201,9 +3244,9 @@ public class MainActivity extends Activity {
             int graceHours = Models.computeGraceHoursRemaining(ad.expiresAt);
 
             TextView cycleTv = new TextView(this);
-            cycleTv.setTextSize(11);
+            cycleTv.setTextSize(11.5f);
             cycleTv.setTypeface(null, Typeface.BOLD);
-            cycleTv.setPadding(UiHelper.dp(this, 8), UiHelper.dp(this, 4), UiHelper.dp(this, 8), UiHelper.dp(this, 4));
+            cycleTv.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 6), UiHelper.dp(this, 10), UiHelper.dp(this, 6));
             if (expired) {
                 cycleTv.setText("Expired (" + graceHours + "h grace left) • Views: " + ad.viewsCount + " • Calls: " + ad.phoneClicksCount);
                 cycleTv.setTextColor(UiHelper.RED);
@@ -3214,13 +3257,13 @@ public class MainActivity extends Activity {
                 cycleTv.setBackground(UiHelper.roundedBg(this, UiHelper.EMERALD_LIGHT, 6));
             }
             LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            cLp.topMargin = UiHelper.dp(this, 8);
+            cLp.topMargin = UiHelper.dp(this, 10);
             card.addView(cycleTv, cLp);
 
             LinearLayout dashBtns = new LinearLayout(this);
             dashBtns.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams dbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            dbLp.topMargin = UiHelper.dp(this, 8);
+            dbLp.topMargin = UiHelper.dp(this, 10);
 
             Button editBtn = UiHelper.smallPillButton(this, "Edit", UiHelper.SLATE_100, UiHelper.SLATE_900);
             editBtn.setOnClickListener(v -> MarketplaceDialogs.showEditListingDialog(this, ad));
@@ -3231,7 +3274,7 @@ public class MainActivity extends Activity {
                         settings.freeRenewalEnabled ? "Renew Free" : ("Renew (" + Models.formatUgx(settings.renewalFeeUgx) + ")"),
                         UiHelper.EMERALD, Color.WHITE);
                 LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                rLp.leftMargin = UiHelper.dp(this, 6);
+                rLp.leftMargin = UiHelper.dp(this, 8);
                 renBtn.setLayoutParams(rLp);
                 renBtn.setOnClickListener(v -> MarketplaceDialogs.showRenewalDialog(this, ad));
                 dashBtns.addView(renBtn);
@@ -3239,7 +3282,7 @@ public class MainActivity extends Activity {
 
             Button delBtn = UiHelper.smallPillButton(this, "Delete", UiHelper.RED_BG, UiHelper.RED);
             LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            dLp.leftMargin = UiHelper.dp(this, 6);
+            dLp.leftMargin = UiHelper.dp(this, 8);
             delBtn.setLayoutParams(dLp);
             delBtn.setOnClickListener(v -> confirmDeleteAd(ad));
             dashBtns.addView(delBtn);

@@ -13,10 +13,6 @@ import {
 } from '../types';
 import { INITIAL_LISTINGS, INITIAL_SETTINGS, INITIAL_CATEGORIES, INITIAL_WANTED_REQUESTS } from '../data/initialData';
 import {
-  saveListingToFirestore,
-  getListingsFromFirestore,
-  deleteListingFromFirestore,
-  purgeExpiredListingsFromFirestore,
   saveUserProfile,
   saveSettingsToFirestore,
   getSettingsFromFirestore,
@@ -289,6 +285,94 @@ async function syncRecordToBackend(
     return true;
   } catch {
     return false;
+  }
+}
+
+async function fetchD1Json<T = any>(pathAndQuery: string, options: RequestInit = {}): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(`${API_BASE}/d1${pathAndQuery}`, {
+      ...options,
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        ...(options.headers || {})
+      },
+      cache: 'no-store',
+      signal: options.signal || controller.signal
+    });
+    const ct = res.headers.get('content-type') || '';
+    if (!res.ok || !ct.includes('application/json')) {
+      throw new Error(`D1 HTTP ${res.status}`);
+    }
+    const json = await res.json();
+    if (json && json.configured === false) {
+      throw new Error('Cloudflare D1 not configured');
+    }
+    return json as T;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function saveListingToD1(listing: Advertisement): Promise<boolean> {
+  if (!listing || !listing.id) return false;
+  try {
+    const res = await fetchD1Json<{ success?: boolean }>('?action=create-listing', {
+      method: 'POST',
+      body: JSON.stringify({ listing })
+    });
+    return Boolean(res?.success);
+  } catch {
+    return false;
+  }
+}
+
+async function updateListingInD1(id: string, patch: Partial<Advertisement>): Promise<Advertisement | null> {
+  if (!id) return null;
+  try {
+    const res = await fetchD1Json<{ success?: boolean; listing?: Advertisement }>('?action=update-listing', {
+      method: 'POST',
+      body: JSON.stringify({ id, patch })
+    });
+    return res?.listing || null;
+  } catch {
+    return null;
+  }
+}
+
+async function deleteListingInD1(id: string): Promise<boolean> {
+  if (!id) return false;
+  try {
+    const res = await fetchD1Json<{ success?: boolean }>('?action=delete-listing', {
+      method: 'POST',
+      body: JSON.stringify({ id })
+    });
+    return Boolean(res?.success);
+  } catch {
+    return false;
+  }
+}
+
+async function getListingsFromD1(): Promise<Advertisement[]> {
+  try {
+    const res = await fetchD1Json<{ success?: boolean; listings?: Advertisement[] }>('?action=listings');
+    return Array.isArray(res?.listings) ? res.listings : [];
+  } catch {
+    return [];
+  }
+}
+
+async function getListingFromD1(id: string): Promise<Advertisement | null> {
+  if (!id) return null;
+  try {
+    const res = await fetchD1Json<{ success?: boolean; listing?: Advertisement }>(
+      `?action=listing&id=${encodeURIComponent(id)}`
+    );
+    return res?.listing || null;
+  } catch {
+    return null;
   }
 }
 
@@ -622,8 +706,8 @@ export const api = {
       return normalized;
     }
 
-    // Fallback path ONLY when Express backend is unreachable / static hosting:
-    // Use local cache first within TTL to avoid hitting Firestore repeatedly on every UI action.
+    // Fallback path when Express backend is unreachable / static hosting:
+    // Read listings directly from Cloudflare D1 SQLite (/api/d1?action=listings) + local cache.
     let cachedItems: Advertisement[] = [];
     try {
       const cached = localStorage.getItem('findit_cached_listings');
@@ -633,18 +717,20 @@ export const api = {
       }
     } catch {}
 
-    let firestoreItems: Advertisement[] = [];
-    const shouldFetchFirestore = forceRefresh || cachedItems.length === 0 || (now - lastFirestoreListingsFetchMs > FIRESTORE_FALLBACK_TTL);
-    if (shouldFetchFirestore) {
+    let d1Items: Advertisement[] = [];
+    const shouldFetchD1 = forceRefresh || cachedItems.length === 0 || (now - lastFirestoreListingsFetchMs > FIRESTORE_FALLBACK_TTL);
+    if (shouldFetchD1) {
       try {
-        firestoreItems = await getListingsFromFirestore();
-        lastFirestoreListingsFetchMs = now;
+        d1Items = await getListingsFromD1();
+        if (d1Items.length > 0) {
+          lastFirestoreListingsFetchMs = now;
+        }
       } catch {}
     }
 
     const map = new Map<string, Advertisement>();
     cachedItems.filter(item => item && !isMockListingId(item.id)).forEach(item => map.set(item.id, item));
-    firestoreItems.filter(item => item && !isMockListingId(item.id)).forEach(item => map.set(item.id, item));
+    d1Items.filter(item => item && !isMockListingId(item.id)).forEach(item => map.set(item.id, item));
 
     let all: Advertisement[] = [];
     Array.from(map.values()).forEach(item => {
@@ -737,8 +823,8 @@ export const api = {
     let rawListing = allListings.find(l => l.id === id);
     if (!rawListing) {
       try {
-        const firestoreAds = await getListingsFromFirestore();
-        rawListing = firestoreAds.find(l => l.id === id && !isMockListingId(l.id));
+        rawListing = (await getListingFromD1(id)) || undefined;
+        if (rawListing && isMockListingId(rawListing.id)) rawListing = undefined;
       } catch {}
     }
     if (!rawListing) {
@@ -879,7 +965,7 @@ export const api = {
 
     if (isLegitCreated) {
       if (!savedOnBackend) {
-        saveListingToFirestore(createdAd).catch(() => {});
+        await saveListingToD1(createdAd).catch(() => {});
       }
       try {
         const stored = localStorage.getItem('findit_cached_listings');
@@ -905,7 +991,7 @@ export const api = {
       savedOnBackend = true;
     } catch {}
 
-    // Merge into local cache (and Firestore only on offline fallback)
+    // Merge into local cache (and Cloudflare D1 when static/serverless)
     try {
       const stored = localStorage.getItem('findit_cached_listings');
       const existing: Advertisement[] = stored ? JSON.parse(stored) : [];
@@ -915,7 +1001,7 @@ export const api = {
         existing[index] = merged;
         localStorage.setItem('findit_cached_listings', JSON.stringify(existing));
         if (!savedOnBackend) {
-          saveListingToFirestore(merged).catch(() => {});
+          await saveListingToD1(merged).catch(() => {});
         }
         if (!updatedAd) updatedAd = merged;
       }
@@ -923,9 +1009,13 @@ export const api = {
 
     if (updatedAd) {
       if (!savedOnBackend) {
-        saveListingToFirestore(updatedAd).catch(() => {});
+        await saveListingToD1(updatedAd).catch(() => {});
       }
       return updatedAd;
+    }
+    if (!savedOnBackend) {
+      const d1Updated = await updateListingInD1(id, patchData);
+      if (d1Updated) return d1Updated;
     }
     return { id, ...patchData } as Advertisement;
   },
@@ -959,14 +1049,14 @@ export const api = {
       return res;
     }
 
-    // Fallback: direct Firestore + localStorage bulk price update
+    // Fallback: direct Cloudflare D1 + localStorage bulk price update
     const updatedList: Advertisement[] = [];
     try {
-      const firestoreListings = await getListingsFromFirestore();
+      const d1Listings = await getListingsFromD1();
       const stored = localStorage.getItem('findit_cached_listings');
       const localListings: Advertisement[] = stored ? JSON.parse(stored) : [];
       const mergedMap = new Map<string, Advertisement>();
-      [...localListings, ...firestoreListings].forEach(item => {
+      [...localListings, ...d1Listings].forEach(item => {
         if (item?.id) mergedMap.set(item.id, item);
       });
 
@@ -982,7 +1072,7 @@ export const api = {
         const updatedItem: Advertisement = { ...existing, price: newPrice };
         mergedMap.set(id, updatedItem);
         updatedList.push(updatedItem);
-        await saveListingToFirestore(updatedItem).catch(() => {});
+        await saveListingToD1(updatedItem).catch(() => {});
       }
 
       localStorage.setItem('findit_cached_listings', JSON.stringify(Array.from(mergedMap.values())));
@@ -1007,9 +1097,9 @@ export const api = {
 
     if (!deletedOnBackend) {
       try {
-        await deleteListingFromFirestore(id);
+        await deleteListingInD1(id);
       } catch (e) {
-        console.error('deleteListingFromFirestore error:', e);
+        console.error('deleteListingInD1 error:', e);
       }
     }
 
@@ -1033,11 +1123,21 @@ export const api = {
         purgedIds: serverRes?.purgedIds || []
       };
     } catch {
-      const firestorePurged = await purgeExpiredListingsFromFirestore();
+      const d1Listings = await getListingsFromD1();
+      const nowMs = Date.now();
+      const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+      const purgedIds: string[] = [];
+      for (const ad of d1Listings) {
+        const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
+        if (!isNaN(expMs) && nowMs >= expMs + threeDaysMs) {
+          const ok = await deleteListingInD1(ad.id);
+          if (ok) purgedIds.push(ad.id);
+        }
+      }
       return {
         success: true,
-        purgedCount: firestorePurged.length,
-        purgedIds: firestorePurged
+        purgedCount: purgedIds.length,
+        purgedIds
       };
     }
   },
@@ -1078,7 +1178,7 @@ export const api = {
 
     if (result) {
       if (!savedOnBackend) {
-        saveListingToFirestore(result).catch(() => {});
+        await saveListingToD1(result).catch(() => {});
       }
 
       // Update local storage cache
@@ -1096,6 +1196,14 @@ export const api = {
       return result;
     }
 
+    if (!savedOnBackend) {
+      const updated = await updateListingInD1(id, {
+        status: targetStatus,
+        rejectionReason: action === 'reject' ? reason : undefined
+      });
+      if (updated) return updated;
+    }
+
     return { id, status: targetStatus } as Advertisement;
   },
   trackContact: async (id: string, type: 'phone' | 'whatsapp' | 'favorite' | 'share') => {
@@ -1103,6 +1211,19 @@ export const api = {
       try {
         return await fetchApi<{ success: boolean }>(`/listings/${id}/track-contact`, { method: 'POST', body: JSON.stringify({ type }) });
       } catch {}
+    }
+    const fieldMap: Record<string, string> = {
+      phone: 'phoneClicksCount',
+      whatsapp: 'whatsappClicksCount',
+      favorite: 'favoritesCount',
+      share: 'sharesCount'
+    };
+    const field = fieldMap[type];
+    if (field) {
+      fetchD1Json('?action=increment-metric', {
+        method: 'POST',
+        body: JSON.stringify({ id, field, delta: 1 })
+      }).catch(() => {});
     }
     return { success: true };
   },
@@ -1196,7 +1317,7 @@ export const api = {
       completedAt: now.toISOString(),
       receiptNumber: `REC-${Date.now().toString().slice(-6)}`
     };
-    saveListingToFirestore(liveListing).catch(() => {});
+    saveListingToD1(liveListing).catch(() => {});
     return {
       success: true,
       transaction: txn,
@@ -1467,7 +1588,7 @@ export const api = {
               return serverRes;
             }
 
-            // Stateless serverless verification fallback: promote matching local draft into Firestore + cache
+            // Stateless serverless verification fallback: promote matching local draft into Cloudflare D1 + cache
             try {
               const draftRaw =
                 localStorage.getItem(`findit_draft_${identifier}`) ||
@@ -1484,8 +1605,12 @@ export const api = {
 
               if (draftObj) {
                 const paidAmount = Number(serverRes.amountUgx || draftObj.feePaidUgx || 2000) || 2000;
+                const uploadedImgs = Array.isArray(draftObj.images) && draftObj.images.length > 0
+                  ? await api.uploadImagesToStorage(draftObj.images, 'ad')
+                  : draftObj.images;
                 const liveListing: Advertisement = {
                   ...draftObj,
+                  images: uploadedImgs,
                   id:
                     draftObj.id && !String(draftObj.id).startsWith('ad_pending_')
                       ? draftObj.id
@@ -1496,7 +1621,7 @@ export const api = {
                   expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString()
                 };
 
-                await saveListingToFirestore(liveListing).catch(() => {});
+                await saveListingToD1(liveListing).catch(() => {});
 
                 try {
                   const cached = localStorage.getItem('findit_cached_listings');
@@ -1534,7 +1659,7 @@ export const api = {
       } catch {}
     }
 
-    // Direct Google Cloud Firestore & local storage resolution for ALREADY active listings
+    // Cloudflare D1 & local storage resolution for ALREADY active listings
     let liveListing: Advertisement | null = null;
     try {
       const stored = localStorage.getItem('findit_cached_listings');
@@ -1545,7 +1670,7 @@ export const api = {
           liveListing = found;
           if (liveListing.expiresAt && new Date(liveListing.expiresAt).getTime() <= Date.now()) {
             liveListing.expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
-            saveListingToFirestore(liveListing).catch(() => {});
+            await saveListingToD1(liveListing).catch(() => {});
             const idx = list.findIndex(l => l.id === liveListing!.id);
             if (idx !== -1) list[idx] = liveListing;
             localStorage.setItem('findit_cached_listings', JSON.stringify(list));
@@ -1822,7 +1947,7 @@ export const api = {
     }
 
     if (!savedOnBackend) {
-      await saveListingToFirestore(updated).catch(() => {});
+      await saveListingToD1(updated).catch(() => {});
     }
 
     try {
@@ -1968,7 +2093,7 @@ export const api = {
       rejectionReason: undefined
     };
 
-    await saveListingToFirestore(updated).catch(() => {});
+    await saveListingToD1(updated).catch(() => {});
 
     try {
       const stored = localStorage.getItem('findit_cached_listings');
@@ -2045,7 +2170,7 @@ export const api = {
 
     const syncedOnBackend = await syncRecordToBackend('listing', liveListing, sellerActor);
     if (!syncedOnBackend) {
-      await saveListingToFirestore(liveListing).catch(() => {});
+      await saveListingToD1(liveListing).catch(() => {});
     }
 
     try {

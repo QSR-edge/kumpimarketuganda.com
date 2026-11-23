@@ -7,7 +7,7 @@ export const DownloadAndroidSection: React.FC = () => {
 
   const handleDownloadClick = () => {
     addToast(
-      'Downloading KumpiMarketUganda.apk (v3.3.4). Open the file from Downloads when complete to install.',
+      'Downloading KumpiMarketUganda.apk (v3.3.6). Open the file from Downloads when complete to install.',
       'info'
     );
   };
@@ -16,10 +16,10 @@ export const DownloadAndroidSection: React.FC = () => {
     <section
       id="download-android-app"
       aria-label="Download Android App"
-      className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-8 w-full min-w-0"
+      className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 w-full min-w-0"
     >
       <div
-        className="rounded-2xl border border-emerald-500/30 shadow-md overflow-hidden text-white p-4 sm:p-6"
+        className="rounded-2xl border border-emerald-500/30 shadow-md overflow-hidden text-white p-5 sm:p-6"
         style={{
           background: 'linear-gradient(135deg, #0f172a 0%, #064e3b 65%, #022c22 100%)',
           backgroundColor: '#0f172a'
@@ -38,8 +38,8 @@ export const DownloadAndroidSection: React.FC = () => {
                 <h2 className="text-base sm:text-lg font-black text-white tracking-tight">
                   Download Android App
                 </h2>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[10px] font-extrabold uppercase tracking-wide">
-                  Native APK • v3.3.4
+                <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[11px] font-extrabold uppercase tracking-wide">
+                  Native APK • v3.3.6
                 </span>
               </div>
 
@@ -74,16 +74,16 @@ export const DownloadAndroidSection: React.FC = () => {
           {/* Right: Direct Download APK Button */}
           <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end justify-end gap-2 shrink-0">
             <a
-              href="/KumpiMarketUganda.apk?v=3.3.4"
+              href="/KumpiMarketUganda.apk?v=3.3.6"
               download="KumpiMarketUganda.apk"
               onClick={handleDownloadClick}
-              className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-black text-xs sm:text-sm text-slate-950 bg-amber-400 hover:bg-amber-300 shadow-lg cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-black text-xs sm:text-sm text-slate-950 bg-amber-400 hover:bg-amber-300 shadow-lg cursor-pointer whitespace-nowrap"
               style={{ backgroundColor: '#fbbf24', color: '#020617' }}
             >
               <Download className="w-4 h-4 stroke-[2.5]" />
               <span>Download APK</span>
             </a>
-            <span className="text-[10px] text-emerald-200/90 font-semibold text-center lg:text-right">
+            <span className="text-[11px] text-emerald-200/90 font-semibold text-center lg:text-right">
               Direct host file: /KumpiMarketUganda.apk
             </span>
           </div>

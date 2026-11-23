@@ -18,8 +18,15 @@ import {
   deleteListingFromD1,
   deleteWantedFromD1,
   exportSnapshotAsSqliteDump,
+  getCategoriesFromD1,
   getD1Config,
   getD1TableCounts,
+  getListingByIdFromD1,
+  getListingsFromD1,
+  getReportsFromD1,
+  getSettingsFromD1,
+  getWantedRequestsFromD1,
+  incrementListingMetricInD1,
   syncCategoryToD1,
   syncConversationToD1,
   syncListingToD1,
@@ -28,6 +35,7 @@ import {
   syncSnapshotToD1,
   syncUserToD1,
   syncWantedToD1,
+  updateListingFieldsInD1,
 } from './server/d1Storage.ts';
 import { User, Advertisement } from './src/types.ts';
 import jjumaHandler from './api/jjuma.ts';
@@ -98,20 +106,8 @@ async function pushListingToFirestore(listing: Advertisement | undefined | null)
   if (!isLegitimateServerListing(listing)) {
     return false;
   }
-  void syncListingToD1(listing);
-  if (!serverFirestoreDb) return false;
-  try {
-    const payload = cleanForFirestore({
-      ...listing,
-      updatedAt: (listing as any).updatedAt || new Date().toISOString()
-    });
-    const docRef = serverDoc(serverFirestoreDb, 'listings', listing.id);
-    await serverSetDoc(docRef, payload, { merge: true });
-    return true;
-  } catch (err: any) {
-    console.warn(`Firestore listing sync note (${listing.id}):`, err?.message || err);
-    return false;
-  }
+  // All new & updated listings are stored in Cloudflare D1 (+ R2 photos), NOT Firebase Firestore
+  return syncListingToD1(listing);
 }
 
 async function pushCategoryToFirestore(category: any): Promise<boolean> {
@@ -1004,6 +1000,12 @@ async function startServer() {
     const purgedDb = newlyPurged.length;
     let purgedFirestore = 0;
     const purgedIds: string[] = [...combinedPurgedIds];
+
+    if (combinedPurgedIds.length > 0) {
+      for (const id of combinedPurgedIds) {
+        void deleteListingFromD1(id);
+      }
+    }
 
     if (serverFirestoreDb) {
       for (const id of combinedPurgedIds) {
@@ -2128,6 +2130,22 @@ async function startServer() {
     const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
 
     try {
+      // 0. Primary Cloudflare D1 hydration first so D1 is always authoritative
+      if (getD1Config().configured) {
+        const [d1Settings, d1Cats, d1Listings, d1Wanted, d1Reports] = await Promise.all([
+          getSettingsFromD1().catch(() => null),
+          getCategoriesFromD1().catch(() => []),
+          getListingsFromD1().catch(() => []),
+          getWantedRequestsFromD1().catch(() => []),
+          getReportsFromD1().catch(() => []),
+        ]);
+        if (d1Settings) db.upsertSettingsFromSync(d1Settings as any);
+        for (const c of d1Cats) db.upsertCategoryFromSync(c);
+        for (const ad of d1Listings) db.upsertListingFromSync(ad);
+        for (const w of d1Wanted) db.upsertWantedRequestFromSync(w);
+        for (const r of d1Reports) db.upsertReportFromSync(r);
+      }
+
       // 1. Settings sync (Firebase <-> Backend)
       const platformSettingsRef = serverDoc(serverFirestoreDb, 'settings', 'platform');
       const platformSettingsSnap = await serverGetDoc(platformSettingsRef);
@@ -2158,29 +2176,23 @@ async function startServer() {
         }
       }
 
-      // 3. Listings sync (pull from Firestore into data/database.json, then push missing backend items to Firestore)
+      // 3. Listings: pull any legacy listings from Firestore into D1, NEVER push new listings back to Firestore
+      const existingIds = new Set(db.getAllListingsRaw().map((a) => a.id));
       const listSnap = await serverGetDocs(serverCollection(serverFirestoreDb, 'listings'));
-      const firestoreListingIds = new Set<string>();
       for (const d of listSnap.docs) {
         if (!d.exists()) continue;
+        if (existingIds.has(d.id)) continue;
         const adData = { id: d.id, ...d.data() } as Advertisement;
         const expMs = adData.expiresAt ? new Date(adData.expiresAt).getTime() : NaN;
         const isPastGrace = !isNaN(expMs) && now >= expMs + threeDaysMs;
         const isUnpaidFake = !isLegitimateServerListing(adData);
         if (isPastGrace || isUnpaidFake) {
-          serverDeleteDoc(serverDoc(serverFirestoreDb, 'listings', d.id)).catch(() => {});
           continue;
         }
-        firestoreListingIds.add(d.id);
         if (Array.isArray(adData.images)) {
           adData.images = (await storeImagesCloudflareOrFallback(adData.images, 'ad', { allowLocalDiskFallback: true })).urls;
         }
         if (db.upsertListingFromSync(adData)) pulled++;
-      }
-      for (const localAd of db.getAllListingsRaw()) {
-        if (!firestoreListingIds.has(localAd.id)) {
-          if (await pushListingToFirestore(localAd)) pushed++;
-        }
       }
 
       // 4. Wanted Requests sync
@@ -2249,27 +2261,15 @@ async function startServer() {
   function startFirestoreRealtimeSync() {
     if (!serverFirestoreDb || syncStats.realtimeActive) return;
     try {
+      // Legacy Firestore listings listener disabled for deletes/overwrites — Cloudflare D1 is the source of truth for listings
       serverOnSnapshot(
         serverCollection(serverFirestoreDb, 'listings'),
         (snapshot: any) => {
           snapshot.docChanges().forEach((change: any) => {
-            const docData = { id: change.doc.id, ...change.doc.data() } as Advertisement;
-            if (change.type === 'removed') {
-              db.removeListingFromSync(change.doc.id);
-              void deleteListingFromD1(change.doc.id);
-            } else {
-              if (Array.isArray(docData.images) && docData.images.some((u) => typeof u === 'string' && u.startsWith('data:image/'))) {
-                void storeImagesCloudflareOrFallback(docData.images, 'ad', { allowLocalDiskFallback: true })
-                  .then((res) => {
-                    docData.images = res.urls;
-                    db.upsertListingFromSync(docData);
-                    void syncListingToD1(docData);
-                  })
-                  .catch(() => {
-                    db.upsertListingFromSync(docData);
-                    void syncListingToD1(docData);
-                  });
-              } else {
+            if (change.type === 'added') {
+              const docData = { id: change.doc.id, ...change.doc.data() } as Advertisement;
+              const alreadyLocal = db.getListing(docData.id);
+              if (!alreadyLocal && isLegitimateServerListing(docData)) {
                 db.upsertListingFromSync(docData);
                 void syncListingToD1(docData);
               }
@@ -2434,9 +2434,42 @@ async function startServer() {
     res.json({ success: true, storedInBackend: stored, syncedToFirestore: pushedToFirestore });
   });
 
-  // --- Cloudflare D1 SQLite Sync & Export Endpoints ---
+  // --- Cloudflare D1 SQLite Primary Storage, Sync & Export Endpoints ---
   app.get('/api/d1', async (req: Request, res: Response) => {
     const action = String(req.query.action || '').toLowerCase();
+    const cfg = getD1Config();
+
+    if (action === 'listings') {
+      const listings = cfg.configured ? await getListingsFromD1() : db.getAllListingsRaw();
+      res.json({ success: true, configured: cfg.configured, listings });
+      return;
+    }
+
+    if (action === 'listing') {
+      const id = String(req.query.id || '').trim();
+      const listing = cfg.configured ? await getListingByIdFromD1(id) : (db.getListing(id) || null);
+      res.status(listing ? 200 : 404).json({ success: Boolean(listing), configured: cfg.configured, listing });
+      return;
+    }
+
+    if (action === 'categories') {
+      const categories = cfg.configured ? await getCategoriesFromD1() : db.getCategories();
+      res.json({ success: true, configured: cfg.configured, categories });
+      return;
+    }
+
+    if (action === 'settings') {
+      const settings = (cfg.configured ? await getSettingsFromD1() : null) || db.getSettings();
+      res.json({ success: true, configured: cfg.configured, settings });
+      return;
+    }
+
+    if (action === 'wanted') {
+      const wantedRequests = cfg.configured ? await getWantedRequestsFromD1() : db.getAllWantedRequestsRaw();
+      res.json({ success: true, configured: cfg.configured, wantedRequests });
+      return;
+    }
+
     const snapshot = {
       settings: db.getSettings(),
       categories: db.getCategories(),
@@ -2452,7 +2485,6 @@ async function startServer() {
       res.status(200).send(sql);
       return;
     }
-    const cfg = getD1Config();
     const tables = cfg.configured ? await getD1TableCounts().catch(() => null) : null;
     res.json({
       success: true,
@@ -2470,9 +2502,119 @@ async function startServer() {
     });
   });
 
+  app.delete('/api/d1', async (req: Request, res: Response) => {
+    const id = String(req.query.id || '').trim();
+    const type = String(req.query.type || 'listing').toLowerCase();
+    if (!id) {
+      res.status(400).json({ success: false, error: 'id is required' });
+      return;
+    }
+    let deleted = false;
+    if (type === 'listing') {
+      db.removeListingFromSync(id);
+      deleted = await deleteListingFromD1(id);
+    } else if (type === 'category') {
+      db.removeCategoryFromSync(id);
+      deleted = await deleteCategoryFromD1(id);
+    } else if (type === 'wanted_request') {
+      db.removeWantedRequestFromSync(id);
+      deleted = await deleteWantedFromD1(id);
+    }
+    res.json({ success: true, deleted, configured: getD1Config().configured });
+  });
+
   app.post('/api/d1', async (req: Request, res: Response) => {
     const body = req.body || {};
     const action = String(req.query.action || body.action || 'sync').toLowerCase();
+    const cfg = getD1Config();
+
+    if (action === 'create-listing' || (action === 'push-item' && String(body.type || '').toLowerCase() === 'listing')) {
+      const raw = body.data || body.listing || body;
+      if (!raw || !raw.id) {
+        res.status(400).json({ success: false, error: 'listing with id is required' });
+        return;
+      }
+      const listing = { ...(raw as Advertisement) };
+      if (Array.isArray(listing.images) && listing.images.some((u) => typeof u === 'string' && u.startsWith('data:image/'))) {
+        listing.images = (await storeImagesCloudflareOrFallback(listing.images, 'ad', { allowLocalDiskFallback: true })).urls;
+      }
+      db.upsertListingFromSync(listing);
+      const ok = await syncListingToD1(listing);
+      res.status(ok || !cfg.configured ? 200 : 503).json({ success: ok, configured: cfg.configured, listing });
+      return;
+    }
+
+    if (action === 'update-listing') {
+      const id = String(body.id || req.query.id || '').trim();
+      const patch = body.patch || body.data || body;
+      if (!id) {
+        res.status(400).json({ success: false, error: 'id is required' });
+        return;
+      }
+      const nextPatch = { ...patch };
+      if (Array.isArray(nextPatch.images) && nextPatch.images.some((u: any) => typeof u === 'string' && u.startsWith('data:image/'))) {
+        nextPatch.images = (await storeImagesCloudflareOrFallback(nextPatch.images, `ad_${id}`, { allowLocalDiskFallback: true })).urls;
+      }
+      const updated = (cfg.configured ? await updateListingFieldsInD1(id, nextPatch) : null) || db.updateListing(id, nextPatch);
+      if (updated) db.upsertListingFromSync(updated);
+      res.json({ success: Boolean(updated), configured: cfg.configured, listing: updated });
+      return;
+    }
+
+    if (action === 'delete-listing') {
+      const id = String(body.id || req.query.id || '').trim();
+      if (!id) {
+        res.status(400).json({ success: false, error: 'id is required' });
+        return;
+      }
+      db.removeListingFromSync(id);
+      const ok = await deleteListingFromD1(id);
+      res.json({ success: ok, configured: cfg.configured });
+      return;
+    }
+
+    if (action === 'increment-metric') {
+      const id = String(body.id || '').trim();
+      const field = String(body.field || '') as any;
+      const allowed = ['viewsCount', 'impressionsCount', 'phoneClicksCount', 'whatsappClicksCount', 'inquiriesCount', 'favoritesCount', 'sharesCount'];
+      if (!id || !allowed.includes(field)) {
+        res.status(400).json({ success: false, error: 'Valid id and metric field required' });
+        return;
+      }
+      const updated = await incrementListingMetricInD1(id, field, Number(body.delta || 1));
+      if (updated) db.upsertListingFromSync(updated);
+      res.json({ success: Boolean(updated), configured: cfg.configured, listing: updated });
+      return;
+    }
+
+    if (action === 'push-item') {
+      const type = String(body.type || '').toLowerCase();
+      const data = body.data;
+      if (!data) {
+        res.status(400).json({ success: false, error: 'data is required' });
+        return;
+      }
+      let ok = false;
+      if (type === 'category') {
+        db.upsertCategoryFromSync(data);
+        ok = await syncCategoryToD1(data);
+      } else if (type === 'settings') {
+        db.upsertSettingsFromSync(data);
+        ok = await syncSettingsToD1(data);
+      } else if (type === 'user') {
+        ok = await syncUserToD1(data);
+      } else if (type === 'wanted_request') {
+        db.upsertWantedRequestFromSync(data);
+        ok = await syncWantedToD1(data);
+      } else if (type === 'report') {
+        db.upsertReportFromSync(data);
+        ok = await syncReportToD1(data);
+      } else if (type === 'conversation') {
+        ok = await syncConversationToD1(data);
+      }
+      res.json({ success: true, synced: ok, configured: cfg.configured });
+      return;
+    }
 
     if (action === 'sync') {
       await syncFirebaseAndBackend();

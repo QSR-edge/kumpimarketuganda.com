@@ -976,45 +976,46 @@ export const PostAdWizardModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-1.5 sm:p-3">
-      <div className={`relative bg-white w-full ${step === 'jjuma_checkout' ? 'max-w-xl' : 'max-w-md'} rounded-xl shadow-xl border border-slate-200 overflow-hidden my-2 animate-fade-in text-slate-800 transition-all`}>
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4">
+      <div className={`relative bg-white w-full ${step === 'jjuma_checkout' ? 'max-w-xl' : 'max-w-lg'} rounded-2xl shadow-xl border border-slate-200 overflow-hidden my-2 animate-fade-in text-slate-800 transition-all`}>
         {/* Modal Header */}
-        <div className="bg-slate-900 text-white px-3 py-1.5 flex items-center justify-between">
-          <div className="flex items-center gap-1.5">
-            <div className="w-5 h-5 rounded bg-emerald-600 flex items-center justify-center text-white font-black text-[10px]">
+        <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-6 rounded-md bg-emerald-600 flex items-center justify-center text-white font-black text-[10px]">
               UGX
             </div>
             <div>
-              <h3 className="text-xs sm:text-sm font-bold text-white">Post an Advertisement</h3>
+              <h3 className="text-sm sm:text-base font-bold text-white">Post an Advertisement</h3>
             </div>
           </div>
           <button
             onClick={handleClose}
-            className="p-1 text-slate-400 hover:text-white rounded hover:bg-slate-800 transition-colors cursor-pointer"
+            className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
+            aria-label="Close modal"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* STEP 1: SHORT & EASY MANUAL AD FORM */}
         {step === 'form' && (
-          <form onSubmit={handlePublishAd} className="p-3.5 sm:p-4 space-y-2.5 max-h-[82vh] overflow-y-auto text-xs">
+          <form onSubmit={handlePublishAd} className="p-4 sm:p-5 space-y-3.5 max-h-[84vh] overflow-y-auto text-xs sm:text-sm">
             {isFreePosting && (
-              <div className="p-2.5 bg-emerald-50 border border-emerald-300 rounded-xl text-emerald-950 text-[11px] font-bold flex items-center gap-2">
+              <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-xl text-emerald-950 text-xs font-bold flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                 <span>Free Ad Posting is Active! Post your advertisement now for FREE (UGX 0).</span>
               </div>
             )}
             {/* 1. Category */}
             <div>
-              <label className="block text-[11px] font-bold text-slate-800 mb-0.5">
+              <label className="block text-xs font-bold text-slate-800 mb-1">
                 Category <span className="text-rose-500">*</span>
               </label>
               <select
                 value={selectedCategoryId}
                 onChange={(e) => setSelectedCategoryId(e.target.value)}
                 required
-                className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all cursor-pointer font-medium"
+                className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all cursor-pointer font-medium"
               >
                 <option value="">
                   {isFreePosting
@@ -1031,7 +1032,7 @@ export const PostAdWizardModal: React.FC = () => {
 
             {/* 2. Ad Title */}
             <div>
-              <label className="block text-[11px] font-bold text-slate-800 mb-0.5">
+              <label className="block text-xs font-bold text-slate-800 mb-1">
                 Ad Title <span className="text-rose-500">*</span>
               </label>
               <input
@@ -1040,18 +1041,18 @@ export const PostAdWizardModal: React.FC = () => {
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="e.g. Toyota Fielder 2015 or iPhone 13 Pro 128GB"
                 required
-                className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all"
+                className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all"
               />
             </div>
 
             {/* 3. Price & Price Type */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-bold text-slate-800 mb-0.5">
+                <label className="block text-xs font-bold text-slate-800 mb-1">
                   Price in UGX <span className="text-rose-500">*</span>
                 </label>
                 <div className="relative">
-                  <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[10px] font-bold text-slate-400">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400">
                     UGX
                   </span>
                   <input
@@ -1061,20 +1062,20 @@ export const PostAdWizardModal: React.FC = () => {
                     placeholder="e.g. 850000"
                     min="1"
                     required
-                    className="w-full pl-10 pr-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all font-semibold"
+                    className="w-full min-h-[42px] pl-11 pr-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all font-semibold"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-800 mb-0.5">
+                <label className="block text-xs font-bold text-slate-800 mb-1">
                   Pricing Type
                 </label>
-                <div className="grid grid-cols-2 gap-1 p-0.5 bg-slate-100 rounded-lg text-xs">
+                <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl text-xs min-h-[42px]">
                   <button
                     type="button"
                     onClick={() => setPriceType('negotiable')}
-                    className={`py-1 px-2 rounded-md font-bold text-[11px] transition-colors cursor-pointer ${
+                    className={`min-h-[34px] py-1.5 px-2.5 rounded-lg font-bold text-xs transition-colors cursor-pointer ${
                       priceType === 'negotiable' ? 'bg-white text-emerald-800 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
@@ -1083,7 +1084,7 @@ export const PostAdWizardModal: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setPriceType('fixed')}
-                    className={`py-1 px-2 rounded-md font-bold text-[11px] transition-colors cursor-pointer ${
+                    className={`min-h-[34px] py-1.5 px-2.5 rounded-lg font-bold text-xs transition-colors cursor-pointer ${
                       priceType === 'fixed' ? 'bg-white text-emerald-800 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
@@ -1094,16 +1095,16 @@ export const PostAdWizardModal: React.FC = () => {
             </div>
 
             {/* 4. District & Town */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-bold text-slate-800 mb-0.5">
+                <label className="block text-xs font-bold text-slate-800 mb-1">
                   District in Uganda <span className="text-rose-500">*</span>
                 </label>
                 <select
                   value={district}
                   onChange={(e) => setDistrict(e.target.value)}
                   required
-                  className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all cursor-pointer font-medium"
+                  className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all cursor-pointer font-medium"
                 >
                   {ALL_DISTRICTS.map((d) => (
                     <option key={d} value={d}>
@@ -1114,7 +1115,7 @@ export const PostAdWizardModal: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-800 mb-0.5">
+                <label className="block text-xs font-bold text-slate-800 mb-1">
                   Area / Town / Landmark
                 </label>
                 <input
@@ -1122,19 +1123,19 @@ export const PostAdWizardModal: React.FC = () => {
                   value={town}
                   onChange={(e) => setTown(e.target.value)}
                   placeholder="e.g. Ntinda, Bugolobi, Kireka"
-                  className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all"
+                  className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all"
                 />
               </div>
             </div>
 
             {/* 5. Direct Contact Numbers */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-bold text-slate-800 mb-0.5">
+                <label className="block text-xs font-bold text-slate-800 mb-1">
                   Phone Number for Calls <span className="text-rose-500">*</span>
                 </label>
                 <div className="relative">
-                  <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="tel"
                     value={sellerPhone}
@@ -1144,23 +1145,23 @@ export const PostAdWizardModal: React.FC = () => {
                     }}
                     placeholder="e.g. 0772 123 456"
                     required
-                    className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all"
+                    className="w-full min-h-[42px] pl-9 pr-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold text-slate-800 mb-0.5">
+                <label className="block text-xs font-bold text-slate-800 mb-1">
                   WhatsApp Number (Optional)
                 </label>
                 <div className="relative">
-                  <MessageCircle className="w-3.5 h-3.5 text-emerald-600 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <MessageCircle className="w-4 h-4 text-emerald-600 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="tel"
                     value={sellerWhatsapp}
                     onChange={(e) => setSellerWhatsapp(e.target.value)}
                     placeholder="e.g. 0772 123 456"
-                    className="w-full pl-8 pr-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all"
+                    className="w-full min-h-[42px] pl-9 pr-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all"
                   />
                 </div>
               </div>
@@ -1168,23 +1169,23 @@ export const PostAdWizardModal: React.FC = () => {
 
             {/* 6. Description (Manual) */}
             <div>
-              <label className="block text-[11px] font-bold text-slate-800 mb-0.5">
-                Description & Specifications <span className="text-rose-500">*</span>
+              <label className="block text-xs font-bold text-slate-800 mb-1">
+                Description &amp; Specifications <span className="text-rose-500">*</span>
               </label>
               <textarea
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                rows={2}
+                rows={3}
                 placeholder="Item condition, specs, warranty, included accessories..."
                 required
-                className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all resize-none"
+                className="w-full px-3 py-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all resize-none"
               />
             </div>
 
             {/* 7. Item Photos with Copy & Paste Support */}
             <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-[11px] font-bold text-slate-800">
+              <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
+                <label className="block text-xs font-bold text-slate-800">
                   Item Photos <span className="text-slate-500 font-normal">({uploadedImages.length}/4 attached)</span>
                 </label>
                 <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100/90 px-2 py-0.5 rounded-md flex items-center gap-1">
@@ -1207,7 +1208,7 @@ export const PostAdWizardModal: React.FC = () => {
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
                     <div className="flex items-center gap-2 flex-wrap">
                       {/* Upload from Computer / Phone Button */}
-                      <label className={`flex-1 sm:flex-none flex items-center justify-center gap-1.5 py-2 px-3 border border-emerald-500 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition-colors shadow-2xs ${
+                      <label className={`flex-1 sm:flex-none min-h-[40px] flex items-center justify-center gap-1.5 py-2.5 px-3.5 border border-emerald-500 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white transition-colors shadow-2xs ${
                         uploadedImages.length >= 4 || isProcessingImage
                           ? 'opacity-50 cursor-not-allowed'
                           : 'cursor-pointer'
@@ -1238,7 +1239,7 @@ export const PostAdWizardModal: React.FC = () => {
                         type="button"
                         onClick={handlePasteFromClipboard}
                         disabled={uploadedImages.length >= 4 || isProcessingImage}
-                        className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 py-2 px-3 border border-slate-300 rounded-lg bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
+                        className="flex-1 sm:flex-none min-h-[40px] flex items-center justify-center gap-1.5 py-2.5 px-3.5 border border-slate-300 rounded-xl bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
                         title="Paste copied screenshot or image directly from clipboard (or press Ctrl+V anywhere)"
                       >
                         <Clipboard className="w-3.5 h-3.5 text-emerald-600" />
@@ -1247,7 +1248,7 @@ export const PostAdWizardModal: React.FC = () => {
                     </div>
 
                     {/* Image URL input with direct Add button */}
-                    <div className="flex items-center gap-1.5 sm:w-1/2">
+                    <div className="flex items-center gap-2 sm:w-1/2">
                       <input
                         type="url"
                         value={imageUrl}
@@ -1259,13 +1260,13 @@ export const PostAdWizardModal: React.FC = () => {
                           }
                         }}
                         placeholder="Or paste image URL / link..."
-                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                        className="w-full min-h-[40px] px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500"
                       />
                       {imageUrl.trim() && (
                         <button
                           type="button"
                           onClick={handleAddImageUrl}
-                          className="px-2.5 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg shrink-0 cursor-pointer"
+                          className="min-h-[40px] px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl shrink-0 cursor-pointer"
                         >
                           Add
                         </button>
@@ -1326,7 +1327,7 @@ export const PostAdWizardModal: React.FC = () => {
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2" role="radiogroup" aria-label="Visibility packages">
+              <div className="grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-3 gap-2.5" role="radiogroup" aria-label="Visibility packages">
                 {publishablePackageList.map((pkg) => {
                   const isSelected = selectedPackageId === pkg.id;
                   const IconComp = pkg.icon;
@@ -1341,7 +1342,7 @@ export const PostAdWizardModal: React.FC = () => {
                         e.stopPropagation();
                         setSelectedPackageId(pkg.id);
                       }}
-                      className={`p-2.5 rounded-xl border-2 text-left transition-colors duration-100 cursor-pointer flex flex-col justify-between relative select-none ${
+                      className={`p-3 rounded-xl border-2 text-left transition-colors duration-100 cursor-pointer flex flex-col justify-between relative select-none ${
                         isSelected
                           ? 'border-emerald-600 bg-emerald-50/90 shadow-xs'
                           : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/80 shadow-2xs'
@@ -1456,34 +1457,34 @@ export const PostAdWizardModal: React.FC = () => {
                     )}
                   </div>
                   <div className="relative">
-                    <Smartphone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <Smartphone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="tel"
                       value={paymentPhone}
                       onChange={(e) => setPaymentPhone(e.target.value)}
                       placeholder="e.g. 0772 123 456 or 0701 234 567"
                       required
-                      className="w-full pl-8 pr-2.5 py-1.5 text-xs font-medium bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all"
+                      className="w-full min-h-[42px] pl-9 pr-3 py-2 text-xs sm:text-sm font-medium bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all"
                     />
                   </div>
-                  <p className="text-[10px] text-slate-500">
+                  <p className="text-[11px] text-slate-500">
                     MTN MoMo or Airtel Money phone number used to pay the posting fee.
                   </p>
                 </div>
 
-                <div className="p-2 bg-emerald-50/70 rounded-lg border border-emerald-200/80 text-[10px] text-emerald-900 flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                <div className="p-2.5 bg-emerald-50/70 rounded-xl border border-emerald-200/80 text-[11px] text-emerald-900 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
                   <span>Supports MTN MoMo, Airtel Money, Visa &amp; Mastercard via Jjuma Pay.</span>
                 </div>
               </div>
             )}
 
             {/* Action Buttons (Div 9) */}
-            <div className="pt-2 border-t border-slate-200 flex items-center justify-between gap-2">
+            <div className="pt-3 border-t border-slate-200 flex items-center justify-between gap-2.5">
               <button
                 type="button"
                 onClick={handleClose}
-                className="px-3 py-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+                className="min-h-[44px] px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-500 hover:text-slate-800 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
               >
                 Cancel
               </button>
@@ -1491,16 +1492,16 @@ export const PostAdWizardModal: React.FC = () => {
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="flex items-center justify-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg shadow-xs hover:shadow transition-all cursor-pointer disabled:opacity-60 shrink-0 whitespace-nowrap"
+                className="min-h-[44px] flex items-center justify-center gap-1.5 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs hover:shadow transition-all cursor-pointer disabled:opacity-60 shrink-0 whitespace-nowrap"
               >
                 {isSubmitting ? (
                   <>
-                    <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
+                    <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
                     <span>{isFreePosting ? 'Publishing Free Ad...' : 'Preparing...'}</span>
                   </>
                 ) : (
                   <>
-                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
                     <span>
                       {isFreePosting
                         ? 'Publish Ad for Free'
@@ -1591,35 +1592,35 @@ export const PostAdWizardModal: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">Full Name</label>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">Full Name</label>
                   <input
                     type="text"
                     value={payerName}
                     onChange={(e) => setPayerName(e.target.value)}
                     placeholder="Your full name"
-                    className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500"
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">Mobile Money Phone</label>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Mobile Money Phone</label>
                     <input
                       type="tel"
                       value={paymentPhone}
                       onChange={(e) => setPaymentPhone(e.target.value)}
                       placeholder="e.g. 0772 123 456"
-                      className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">Email (Receipt)</label>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">Email (Receipt)</label>
                     <input
                       type="email"
                       value={payerEmail}
                       onChange={(e) => setPayerEmail(e.target.value)}
                       placeholder="you@example.com"
-                      className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500"
                     />
                   </div>
                 </div>
@@ -1643,11 +1644,11 @@ export const PostAdWizardModal: React.FC = () => {
                 type="button"
                 onClick={handleTriggerJjumaPay}
                 disabled={isInitiatingPay}
-                className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
+                className="w-full min-h-[44px] py-3 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
               >
                 {isInitiatingPay ? (
                   <>
-                    <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
                     <span>Connecting to Jjuma Pay...</span>
                   </>
                 ) : (
@@ -1663,14 +1664,14 @@ export const PostAdWizardModal: React.FC = () => {
               </button>
 
               {/* API Payment Status Verification Action */}
-              <div className="flex items-center justify-center pt-2 border-t border-slate-200 text-[11px]">
+              <div className="flex items-center justify-center pt-2 border-t border-slate-200 text-xs">
                 <button
                   type="button"
                   onClick={handleVerifyJjuma}
                   disabled={isVerifyingJjuma}
-                  className="text-slate-700 hover:text-emerald-700 font-bold cursor-pointer flex items-center gap-1"
+                  className="text-slate-700 hover:text-emerald-700 font-bold cursor-pointer flex items-center gap-1.5 py-1.5"
                 >
-                  <RotateCw className={`w-3 h-3 ${isVerifyingJjuma ? 'animate-spin' : ''}`} />
+                  <RotateCw className={`w-3.5 h-3.5 ${isVerifyingJjuma ? 'animate-spin' : ''}`} />
                   <span>I Have Completed Payment — Verify Now</span>
                 </button>
               </div>

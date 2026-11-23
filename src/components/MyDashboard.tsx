@@ -708,16 +708,16 @@ export const MyDashboard: React.FC = () => {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+    <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-6">
       {/* 1. Header Banner */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs">
-        <div className="flex items-center gap-4">
-          <div className="w-14 h-14 rounded-2xl bg-emerald-600 text-white font-black text-2xl flex items-center justify-center shadow-md shrink-0">
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs">
+        <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+          <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-emerald-600 text-white font-black text-xl sm:text-2xl flex items-center justify-center shadow-md shrink-0">
             {currentUser?.name ? currentUser.name.charAt(0).toUpperCase() : 'M'}
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+              <h1 className="text-lg sm:text-2xl font-black text-slate-900 tracking-tight">
                 My Dashboard
               </h1>
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
@@ -752,7 +752,7 @@ export const MyDashboard: React.FC = () => {
           {!currentUser && (
             <button
               onClick={openLoginModal}
-              className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+              className="px-4 py-2.5 min-h-[42px] bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
             >
               <LogIn className="w-4 h-4 text-slate-600" />
               <span>Log In / Register</span>
@@ -761,7 +761,7 @@ export const MyDashboard: React.FC = () => {
 
           <button
             onClick={() => setIsPostingAd(true)}
-            className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer"
+            className="px-5 py-2.5 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer"
           >
             <PlusCircle className="w-4 h-4" />
             <span>Post New Advertisement (UGX {publishingFeeUgx.toLocaleString()})</span>
@@ -771,7 +771,7 @@ export const MyDashboard: React.FC = () => {
 
       {/* Guest or Non-logged-in Phone Lookup Strip */}
       {!currentUser && (
-        <div className="bg-gradient-to-r from-emerald-50 via-teal-50 to-slate-50 border border-emerald-200 rounded-2xl p-5 shadow-xs">
+        <div className="bg-gradient-to-r from-emerald-50 via-teal-50 to-slate-50 border border-emerald-200 rounded-2xl p-4 sm:p-5 shadow-xs">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
@@ -785,17 +785,17 @@ export const MyDashboard: React.FC = () => {
               </p>
             </div>
 
-            <form onSubmit={handlePhoneSearchSubmit} className="flex items-center gap-2 shrink-0">
+            <form onSubmit={handlePhoneSearchSubmit} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full md:w-auto shrink-0">
               <input
                 type="text"
                 value={lookupPhone}
                 onChange={(e) => setLookupPhone(e.target.value)}
                 placeholder="e.g. 0772 123 456"
-                className="w-48 sm:w-56 px-3.5 py-2 text-xs border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="w-full sm:w-56 min-h-[42px] px-3.5 py-2 text-xs border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
               <button
                 type="submit"
-                className="px-4 py-2 bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
+                className="px-4 py-2 min-h-[42px] justify-center bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
               >
                 <Search className="w-3.5 h-3.5" />
                 <span>Find My Ads</span>
@@ -872,10 +872,10 @@ export const MyDashboard: React.FC = () => {
       </div>
 
       {/* 3. Navigation Tabs */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-2">
+      <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
         <button
           onClick={() => setActiveTab('listings')}
-          className={`px-4 py-2 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
+          className={`px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
             activeTab === 'listings' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
@@ -891,7 +891,7 @@ export const MyDashboard: React.FC = () => {
         {currentUser && (
           <button
             onClick={() => setActiveTab('inquiries')}
-            className={`px-4 py-2 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
+            className={`px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
               activeTab === 'inquiries' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
@@ -908,7 +908,7 @@ export const MyDashboard: React.FC = () => {
         {currentUser && (
           <button
             onClick={() => setActiveTab('receipts')}
-            className={`px-4 py-2 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
+            className={`px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
               activeTab === 'receipts' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
             }`}
           >
@@ -924,7 +924,7 @@ export const MyDashboard: React.FC = () => {
 
         <button
           onClick={() => setActiveTab('analytics')}
-          className={`px-4 py-2 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
+          className={`px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
             activeTab === 'analytics' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
@@ -935,7 +935,7 @@ export const MyDashboard: React.FC = () => {
         <button
           onClick={loadDashboardData}
           title="Refresh Dashboard"
-          className="ml-auto p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
+          className="ml-auto p-2.5 min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
         >
           <RotateCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-emerald-600' : ''}`} />
         </button>
@@ -945,14 +945,14 @@ export const MyDashboard: React.FC = () => {
       {activeTab === 'listings' && (
         <div className="space-y-4">
           {listings.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center max-w-xl mx-auto space-y-4 shadow-xs">
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-10 text-center max-w-xl mx-auto space-y-4 shadow-xs">
               <div className="w-16 h-16 rounded-full bg-emerald-50 text-emerald-700 flex items-center justify-center mx-auto">
                 <ShoppingBag className="w-8 h-8" />
               </div>
               <div className="space-y-1">
                 <h3 className="text-base font-bold text-slate-900">
                   {!currentUser && !effectivePhone
-                    ? 'Manage Your Ads on FindIt Market'
+                    ? 'Manage Your Ads on Kumpi Market'
                     : 'No Advertisements Found'}
                 </h3>
                 <p className="text-xs text-slate-500 leading-relaxed">
@@ -965,7 +965,7 @@ export const MyDashboard: React.FC = () => {
               <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
                 <button
                   onClick={() => setIsPostingAd(true)}
-                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer"
+                  className="px-5 py-2.5 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer"
                 >
                   <PlusCircle className="w-4 h-4" />
                   <span>Post Advertisement (UGX {publishingFeeUgx.toLocaleString()})</span>
@@ -974,7 +974,7 @@ export const MyDashboard: React.FC = () => {
                 {!currentUser && (
                   <button
                     onClick={openLoginModal}
-                    className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+                    className="px-5 py-2.5 min-h-[42px] bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
                   >
                     <LogIn className="w-4 h-4 text-slate-600" />
                     <span>Log In</span>
@@ -985,11 +985,11 @@ export const MyDashboard: React.FC = () => {
           ) : (
             <div className="space-y-4">
               {/* Listings Sub-Filter Pills */}
-              <div className="flex flex-wrap items-center gap-2 pb-1">
+              <div className="flex items-center gap-2 overflow-x-auto pb-1">
                 <button
                   type="button"
                   onClick={() => setListingFilter('all')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  className={`px-3.5 py-2 min-h-[38px] whitespace-nowrap shrink-0 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                     listingFilter === 'all'
                       ? 'bg-slate-900 text-white shadow-xs'
                       : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
@@ -1000,7 +1000,7 @@ export const MyDashboard: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setListingFilter('active')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  className={`px-3.5 py-2 min-h-[38px] whitespace-nowrap shrink-0 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                     listingFilter === 'active'
                       ? 'bg-emerald-700 text-white shadow-xs'
                       : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
@@ -1011,7 +1011,7 @@ export const MyDashboard: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setListingFilter('pending')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                  className={`px-3.5 py-2 min-h-[38px] whitespace-nowrap shrink-0 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                     listingFilter === 'pending'
                       ? 'bg-amber-600 text-white shadow-xs'
                       : pendingPaymentCount > 0
@@ -1028,7 +1028,7 @@ export const MyDashboard: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setListingFilter('expired')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                  className={`px-3.5 py-2 min-h-[38px] whitespace-nowrap shrink-0 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                     listingFilter === 'expired'
                       ? 'bg-rose-700 text-white shadow-xs'
                       : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
@@ -1279,7 +1279,7 @@ export const MyDashboard: React.FC = () => {
                                 addToast(err?.message || 'Could not publish free listing', 'error');
                               }
                             }}
-                            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                            className="px-4 py-2 min-h-[40px] bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
                           >
                             <CheckCircle className="w-4 h-4" />
                             <span>Publish for Free (UGX 0)</span>
@@ -1287,7 +1287,7 @@ export const MyDashboard: React.FC = () => {
                         ) : (
                           <button
                             onClick={() => setVerifyingPendingAd(ad)}
-                            className="px-4 py-2 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white text-xs font-black rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                            className="px-4 py-2 min-h-[40px] bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white text-xs font-black rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
                           >
                             <CreditCard className="w-4 h-4" />
                             <span>Enter PIN / Complete Payment (UGX {getPackageFeeForAd(ad).toLocaleString()})</span>
@@ -1302,7 +1302,7 @@ export const MyDashboard: React.FC = () => {
                             <button
                               onClick={() => handleClaimFreeRenewal(ad)}
                               disabled={claimingFreeRenewId === ad.id}
-                              className="px-3.5 py-2 bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 disabled:opacity-60 text-white text-xs font-black rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                              className="px-3.5 py-2 min-h-[40px] bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 disabled:opacity-60 text-white text-xs font-black rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
                             >
                               {claimingFreeRenewId === ad.id ? (
                                 <>
@@ -1324,7 +1324,7 @@ export const MyDashboard: React.FC = () => {
                           <div className="flex flex-col items-end gap-1">
                             <button
                               onClick={() => openRenewModal(ad)}
-                              className="px-3.5 py-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-bold rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                              className="px-3.5 py-2 min-h-[40px] bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-bold rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
                             >
                               <Sparkles className="w-3.5 h-3.5" />
                               <span>Re-subscribe (UGX {renewalFeeUgx.toLocaleString()})</span>
@@ -1341,7 +1341,7 @@ export const MyDashboard: React.FC = () => {
                       <div className="flex items-center gap-1.5">
                         <button
                           onClick={() => setSelectedListingId(ad.id)}
-                          className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors cursor-pointer flex items-center gap-1"
+                          className="px-3 py-1.5 min-h-[36px] bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors cursor-pointer flex items-center gap-1"
                           title="Preview full advertisement"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
@@ -1352,7 +1352,7 @@ export const MyDashboard: React.FC = () => {
                         {!isPending && (
                           <button
                             onClick={() => handleAction(ad.id, ad.status === 'sold' ? 'activate' : 'mark_sold')}
-                            className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                            className={`px-3 py-1.5 min-h-[36px] text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
                               ad.status === 'sold'
                                 ? 'bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200'
                                 : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
@@ -1366,7 +1366,7 @@ export const MyDashboard: React.FC = () => {
                         {!isPending && ad.status !== 'expired' && ad.status !== 'sold' && (
                           <button
                             onClick={() => handleAction(ad.id, ad.status === 'paused' ? 'activate' : 'pause')}
-                            className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg transition-colors cursor-pointer"
+                            className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg transition-colors cursor-pointer"
                             title={ad.status === 'paused' ? 'Activate Ad' : 'Pause Ad'}
                           >
                             {ad.status === 'paused' ? (
@@ -1380,7 +1380,7 @@ export const MyDashboard: React.FC = () => {
                         {/* Delete button */}
                         <button
                           onClick={() => isPending ? handleDeletePendingDraft(ad.id) : handleDeleteListing(ad)}
-                          className="p-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg transition-colors cursor-pointer"
+                          className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-lg transition-colors cursor-pointer"
                           title={isPending ? 'Discard Draft' : 'Delete Advertisement'}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1400,7 +1400,7 @@ export const MyDashboard: React.FC = () => {
       {activeTab === 'inquiries' && currentUser && (
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs grid grid-cols-1 md:grid-cols-3 min-h-[460px]">
           {/* Sidebar */}
-          <div className="border-r border-slate-200 p-4 space-y-2">
+          <div className="border-b md:border-b-0 md:border-r border-slate-200 p-4 space-y-2">
             <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">
               Buyer Conversations ({conversations.length})
             </h3>
@@ -1426,7 +1426,7 @@ export const MyDashboard: React.FC = () => {
           </div>
 
           {/* Conversation view */}
-          <div className="md:col-span-2 flex flex-col justify-between p-4">
+          <div className="md:col-span-2 flex flex-col justify-between p-4 sm:p-5">
             {selectedConversation ? (
               <>
                 <div className="border-b border-slate-100 pb-3 mb-3">
@@ -1454,18 +1454,18 @@ export const MyDashboard: React.FC = () => {
                   })}
                 </div>
 
-                <form onSubmit={handleSendReply} className="flex gap-2 pt-2 border-t border-slate-100">
+                <form onSubmit={handleSendReply} className="flex gap-2 pt-3 border-t border-slate-100">
                   <input
                     type="text"
                     value={replyText}
                     onChange={(e) => setReplyText(e.target.value)}
                     placeholder="Type your reply to buyer..."
-                    className="flex-1 px-4 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="flex-1 min-h-[42px] px-4 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                   <button
                     type="submit"
                     disabled={isSendingReply || !replyText.trim()}
-                    className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+                    className="px-4 py-2 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
                   >
                     <Send className="w-3.5 h-3.5" />
                     <span>Send</span>
@@ -1483,7 +1483,7 @@ export const MyDashboard: React.FC = () => {
 
       {/* 6. Tab Content: Payment Receipts */}
       {activeTab === 'receipts' && currentUser && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-4">
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-xs space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <h3 className="font-bold text-sm text-slate-900">Official Mobile Money & Card Receipts</h3>
@@ -1519,7 +1519,7 @@ export const MyDashboard: React.FC = () => {
                       <td className="py-3">
                         <button
                           onClick={() => setSelectedReceipt(p)}
-                          className="px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] font-semibold cursor-pointer"
+                          className="px-3 py-1.5 min-h-[34px] bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold cursor-pointer"
                         >
                           View Receipt
                         </button>
@@ -1558,8 +1558,8 @@ export const MyDashboard: React.FC = () => {
 
       {/* Renewal / Re-subscription Modal (UGX 2,000 for 30 days) */}
       {renewingAd && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-scale-up">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-fade-in">
+          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-5 animate-scale-up max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center">
@@ -1593,7 +1593,7 @@ export const MyDashboard: React.FC = () => {
                   type="button"
                   disabled={claimingFreeRenewId === renewingAd.id}
                   onClick={() => handleClaimFreeRenewal(renewingAd)}
-                  className="w-full py-2.5 px-4 bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white font-black text-xs rounded-xl flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                  className="w-full py-2.5 px-4 min-h-[42px] bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white font-black text-xs rounded-xl flex items-center justify-center gap-2 shadow-sm cursor-pointer"
                 >
                   <Sparkles className="w-4 h-4" />
                   <span>
@@ -1628,13 +1628,13 @@ export const MyDashboard: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setRenewProvider('jjuma_pay')}
-                  className="p-2.5 rounded-xl border border-emerald-500 bg-emerald-50 text-emerald-950 ring-2 ring-emerald-400 text-xs font-bold flex flex-col justify-between cursor-pointer transition-all"
+                  className="p-3 min-h-[44px] rounded-xl border border-emerald-500 bg-emerald-50 text-emerald-950 ring-2 ring-emerald-400 text-xs font-bold flex flex-col justify-between cursor-pointer transition-all text-left"
                 >
                   <div className="flex items-center gap-1.5 mb-1">
                     <span className="w-5 h-5 rounded-md bg-emerald-700 text-white font-black text-[10px] flex items-center justify-center shrink-0">JP</span>
                     <span className="font-extrabold text-xs">Jjuma Pay (Direct Payment API)</span>
                   </div>
-                  <div className="text-[9px] text-slate-600 font-normal">Direct MTN MoMo & Airtel Money STK/PIN prompt</div>
+                  <div className="text-[10px] text-slate-600 font-normal">Direct MTN MoMo & Airtel Money STK/PIN prompt</div>
                 </button>
               </div>
             </div>
@@ -1642,35 +1642,35 @@ export const MyDashboard: React.FC = () => {
             {/* Jjuma Pay Native In-App Renewal Checkout */}
             {renewProvider === 'jjuma_pay' ? (
               <div className="space-y-3 pt-1">
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2 text-xs">
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5 text-xs">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">Payer Name</label>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Payer Name</label>
                     <input
                       type="text"
                       value={renewName}
                       onChange={(e) => setRenewName(e.target.value)}
-                      className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      className="w-full px-3 py-2 min-h-[42px] text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
                     />
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">Mobile Money Phone</label>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">Mobile Money Phone</label>
                       <input
                         type="tel"
                         value={renewPhone}
                         onChange={(e) => setRenewPhone(e.target.value)}
                         placeholder="e.g. 0772 123 456"
-                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                        className="w-full px-3 py-2 min-h-[42px] text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
                       />
                     </div>
                     <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-0.5">Email (Optional)</label>
+                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">Email (Optional)</label>
                       <input
                         type="email"
                         value={renewEmail}
                         onChange={(e) => setRenewEmail(e.target.value)}
                         placeholder="you@example.com"
-                        className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                        className="w-full px-3 py-2 min-h-[42px] text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
                       />
                     </div>
                   </div>
@@ -1690,7 +1690,7 @@ export const MyDashboard: React.FC = () => {
                   type="button"
                   disabled={isInitiatingJjumaRenew}
                   onClick={handleStartJjumaRenewalPay}
-                  className="w-full py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                  className="w-full py-2.5 px-4 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-sm cursor-pointer"
                 >
                   {isInitiatingJjumaRenew ? (
                     <>
@@ -1707,23 +1707,23 @@ export const MyDashboard: React.FC = () => {
                   )}
                 </button>
 
-                <div className="space-y-1.5 pt-1 border-t border-slate-100">
+                <div className="space-y-1.5 pt-2 border-t border-slate-100">
                   <label className="text-[11px] font-bold text-slate-700 block">
                     Verify Renewal Status (or enter Jjuma reference)
                   </label>
-                  <div className="flex gap-2">
+                  <div className="flex flex-col sm:flex-row gap-2">
                     <input
                       type="text"
                       value={renewRefInput}
                       onChange={(e) => setRenewRefInput(e.target.value)}
                       placeholder="Optional: TXN-... or reference"
-                      className="flex-1 px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono bg-white"
+                      className="flex-1 min-h-[42px] px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 font-mono bg-white"
                     />
                     <button
                       type="button"
                       disabled={isVerifyingJjumaRenew}
                       onClick={() => handleConfirmJjumaRenewal()}
-                      className="px-4 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold rounded-xl cursor-pointer flex items-center gap-1.5"
+                      className="px-4 py-2 min-h-[42px] bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold rounded-xl cursor-pointer flex items-center justify-center gap-1.5 shrink-0"
                     >
                       {isVerifyingJjumaRenew ? (
                         <>
@@ -1754,7 +1754,7 @@ export const MyDashboard: React.FC = () => {
                   value={renewPhone}
                   onChange={(e) => setRenewPhone(e.target.value)}
                   placeholder="e.g. 0772 123 456 or +256..."
-                  className="w-full px-4 py-2.5 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
+                  className="w-full min-h-[42px] px-4 py-2.5 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 bg-white"
                 />
               </div>
             )}
@@ -1763,7 +1763,7 @@ export const MyDashboard: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setRenewingAd(null)}
-                className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+                className="px-4 py-2 min-h-[42px] text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
               >
                 Close
               </button>
@@ -1772,7 +1772,7 @@ export const MyDashboard: React.FC = () => {
                   type="button"
                   disabled={isProcessingRenew || !renewPhone.trim()}
                   onClick={handleRenewAd}
-                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-md flex items-center gap-2 cursor-pointer"
+                  className="px-5 py-2.5 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-md flex items-center gap-2 cursor-pointer"
                 >
                   <Sparkles className="w-4 h-4" />
                   <span>{isProcessingRenew ? 'Processing Renewal...' : `Pay UGX ${renewalFeeUgx.toLocaleString()} via MoMo`}</span>
@@ -1785,8 +1785,8 @@ export const MyDashboard: React.FC = () => {
 
       {/* Official Payment Receipt Modal */}
       {selectedReceipt && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <Receipt className="w-5 h-5 text-emerald-700" />
@@ -1794,7 +1794,7 @@ export const MyDashboard: React.FC = () => {
               </div>
               <button
                 onClick={() => setSelectedReceipt(null)}
-                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+                className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1836,7 +1836,7 @@ export const MyDashboard: React.FC = () => {
             <div className="pt-3">
               <button
                 onClick={() => setSelectedReceipt(null)}
-                className="w-full py-2 bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-slate-800 cursor-pointer"
+                className="w-full py-2.5 min-h-[42px] bg-slate-900 text-white rounded-xl text-xs font-bold hover:bg-slate-800 cursor-pointer"
               >
                 Close Receipt
               </button>
@@ -1847,8 +1847,8 @@ export const MyDashboard: React.FC = () => {
 
       {/* 8. Pending Payment & PIN Auto-Detection Modal */}
       {verifyingPendingAd && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-scale-up text-slate-800">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-fade-in">
+          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-5 animate-scale-up text-slate-800 max-h-[92vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-900 flex items-center justify-center font-bold">
@@ -1915,7 +1915,7 @@ export const MyDashboard: React.FC = () => {
                 type="button"
                 disabled={isVerifyingPendingPin}
                 onClick={handleConfirmPendingPin}
-                className="w-full py-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:opacity-60 text-white rounded-xl text-xs font-black transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-3 min-h-[44px] bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 disabled:opacity-60 text-white rounded-xl text-xs font-black transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
               >
                 {isVerifyingPendingPin ? (
                   <>
@@ -1934,7 +1934,7 @@ export const MyDashboard: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setVerifyingPendingAd(null)}
-                  className="text-slate-500 hover:text-slate-700 font-semibold cursor-pointer"
+                  className="min-h-[38px] px-2 text-slate-500 hover:text-slate-700 font-semibold cursor-pointer"
                 >
                   Close & Pay Later
                 </button>
@@ -1942,7 +1942,7 @@ export const MyDashboard: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => handleDeletePendingDraft(verifyingPendingAd.id)}
-                  className="text-rose-600 hover:text-rose-700 font-semibold cursor-pointer flex items-center gap-1"
+                  className="min-h-[38px] px-2 text-rose-600 hover:text-rose-700 font-semibold cursor-pointer flex items-center gap-1"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>Discard Draft</span>
@@ -1955,7 +1955,7 @@ export const MyDashboard: React.FC = () => {
 
       {/* 9. Delete Confirmation Modal (In-App Dialog, No window.confirm) */}
       {listingToDelete && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-fade-in">
           <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-rose-200 space-y-4 animate-scale-up text-slate-800">
             <div className="flex items-center gap-2.5 text-rose-600 font-bold text-sm">
               <div className="w-8 h-8 rounded-full bg-rose-100 flex items-center justify-center shrink-0">
@@ -1971,7 +1971,7 @@ export const MyDashboard: React.FC = () => {
                 type="button"
                 onClick={() => setListingToDelete(null)}
                 disabled={isDeletingListing}
-                className="px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                className="px-4 py-2 min-h-[40px] rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
                 Cancel
               </button>
@@ -1979,7 +1979,7 @@ export const MyDashboard: React.FC = () => {
                 type="button"
                 onClick={handleConfirmDeleteListing}
                 disabled={isDeletingListing}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-xs"
+                className="px-4 py-2 min-h-[40px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-xs"
               >
                 {isDeletingListing ? (
                   <>

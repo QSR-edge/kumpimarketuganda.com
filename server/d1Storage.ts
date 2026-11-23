@@ -779,25 +779,161 @@ export async function syncSnapshotToD1(snapshot: D1SyncSnapshot): Promise<{
   };
 }
 
+export async function getListingsFromD1(): Promise<Advertisement[]> {
+  const cfg = getD1Config();
+  if (!cfg.configured) return [];
+  await ensureD1Schema().catch(() => {});
+  const res = await d1Query<{ raw_json: string }>(
+    `SELECT raw_json FROM listings ORDER BY is_promoted DESC, created_at DESC`
+  );
+  if (!res.success) return [];
+  const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+  const now = Date.now();
+  const out: Advertisement[] = [];
+  for (const row of res.results) {
+    try {
+      const ad = JSON.parse(row.raw_json) as Advertisement;
+      if (!ad || !ad.id) continue;
+      const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
+      if (!isNaN(expMs) && now >= expMs + threeDaysMs) continue;
+      out.push(ad);
+    } catch {}
+  }
+  return out;
+}
+
+export async function getListingByIdFromD1(id: string): Promise<Advertisement | null> {
+  const cfg = getD1Config();
+  if (!cfg.configured || !id) return null;
+  await ensureD1Schema().catch(() => {});
+  const res = await d1Query<{ raw_json: string }>(
+    `SELECT raw_json FROM listings WHERE id = ? LIMIT 1`,
+    [id]
+  );
+  if (!res.success || !res.results[0]?.raw_json) return null;
+  try {
+    return JSON.parse(res.results[0].raw_json) as Advertisement;
+  } catch {
+    return null;
+  }
+}
+
+export async function updateListingFieldsInD1(id: string, patch: Partial<Advertisement>): Promise<Advertisement | null> {
+  const existing = await getListingByIdFromD1(id);
+  if (!existing) return null;
+  const merged: Advertisement = {
+    ...existing,
+    ...patch,
+    id: existing.id,
+  };
+  await syncListingToD1(merged);
+  return merged;
+}
+
+export async function incrementListingMetricInD1(
+  id: string,
+  field: 'viewsCount' | 'impressionsCount' | 'phoneClicksCount' | 'whatsappClicksCount' | 'inquiriesCount' | 'favoritesCount' | 'sharesCount',
+  delta = 1
+): Promise<Advertisement | null> {
+  const existing = await getListingByIdFromD1(id);
+  if (!existing) return null;
+  const nextVal = Math.max(0, Number((existing as any)[field] || 0) + delta);
+  const updated: Advertisement = {
+    ...existing,
+    [field]: nextVal,
+  };
+  await syncListingToD1(updated);
+  return updated;
+}
+
+export async function getCategoriesFromD1(): Promise<Category[]> {
+  const cfg = getD1Config();
+  if (!cfg.configured) return [];
+  await ensureD1Schema().catch(() => {});
+  const res = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM categories ORDER BY name ASC`);
+  if (!res.success) return [];
+  const out: Category[] = [];
+  for (const row of res.results) {
+    try {
+      const c = JSON.parse(row.raw_json) as Category;
+      if (c?.id) out.push(c);
+    } catch {}
+  }
+  return out;
+}
+
+export async function getSettingsFromD1(): Promise<PlatformSettings | null> {
+  const cfg = getD1Config();
+  if (!cfg.configured) return null;
+  await ensureD1Schema().catch(() => {});
+  const res = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM settings WHERE id = 'platform' LIMIT 1`);
+  if (!res.success || !res.results[0]?.raw_json) return null;
+  try {
+    return JSON.parse(res.results[0].raw_json) as PlatformSettings;
+  } catch {
+    return null;
+  }
+}
+
+export async function getWantedRequestsFromD1(): Promise<WantedRequest[]> {
+  const cfg = getD1Config();
+  if (!cfg.configured) return [];
+  await ensureD1Schema().catch(() => {});
+  const res = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM wanted_requests ORDER BY created_at DESC`);
+  if (!res.success) return [];
+  const out: WantedRequest[] = [];
+  for (const row of res.results) {
+    try {
+      const w = JSON.parse(row.raw_json) as WantedRequest;
+      if (w?.id) out.push(w);
+    } catch {}
+  }
+  return out;
+}
+
+export async function getReportsFromD1(): Promise<ListingReport[]> {
+  const cfg = getD1Config();
+  if (!cfg.configured) return [];
+  await ensureD1Schema().catch(() => {});
+  const res = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM reports ORDER BY created_at DESC`);
+  if (!res.success) return [];
+  const out: ListingReport[] = [];
+  for (const row of res.results) {
+    try {
+      const r = JSON.parse(row.raw_json) as ListingReport;
+      if (r?.id) out.push(r);
+    } catch {}
+  }
+  return out;
+}
+
 export async function getD1TableCounts(): Promise<Record<string, number> | null> {
   const cfg = getD1Config();
   if (!cfg.configured) return null;
-  const res = await d1Query<{ tbl: string; cnt: number }>(
-    `SELECT 'categories' AS tbl, COUNT(*) AS cnt FROM categories
-     UNION ALL SELECT 'listings', COUNT(*) FROM listings
-     UNION ALL SELECT 'settings', COUNT(*) FROM settings
-     UNION ALL SELECT 'users', COUNT(*) FROM users
-     UNION ALL SELECT 'wanted_requests', COUNT(*) FROM wanted_requests
-     UNION ALL SELECT 'reports', COUNT(*) FROM reports
-     UNION ALL SELECT 'conversations', COUNT(*) FROM conversations
-     UNION ALL SELECT 'firestore_documents', COUNT(*) FROM firestore_documents`
+  await ensureD1Schema().catch(() => {});
+  const res = await d1Query<Record<string, number>>(
+    `SELECT
+       (SELECT COUNT(*) FROM categories) AS categories,
+       (SELECT COUNT(*) FROM listings) AS listings,
+       (SELECT COUNT(*) FROM settings) AS settings,
+       (SELECT COUNT(*) FROM users) AS users,
+       (SELECT COUNT(*) FROM wanted_requests) AS wanted_requests,
+       (SELECT COUNT(*) FROM reports) AS reports,
+       (SELECT COUNT(*) FROM conversations) AS conversations,
+       (SELECT COUNT(*) FROM firestore_documents) AS firestore_documents`
   );
-  if (!res.success) return null;
-  const out: Record<string, number> = {};
-  for (const row of res.results) {
-    out[row.tbl] = Number(row.cnt || 0);
-  }
-  return out;
+  if (!res.success || !res.results[0]) return null;
+  const row = res.results[0];
+  return {
+    categories: Number(row.categories || 0),
+    listings: Number(row.listings || 0),
+    settings: Number(row.settings || 0),
+    users: Number(row.users || 0),
+    wanted_requests: Number(row.wanted_requests || 0),
+    reports: Number(row.reports || 0),
+    conversations: Number(row.conversations || 0),
+    firestore_documents: Number(row.firestore_documents || 0),
+  };
 }
 
 function sqlLit(val: unknown): string {

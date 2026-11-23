@@ -86,16 +86,16 @@ export const BuyerDashboard: React.FC = () => {
   };
 
   return (
-    <div className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6 w-full min-w-0">
+    <div className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-5 sm:space-y-6 w-full min-w-0">
       {/* Buyer Header */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-6 flex items-center justify-between shadow-sm">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 rounded-xl bg-blue-600 text-white font-bold text-xl flex items-center justify-center">
+      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
+        <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+          <div className="w-12 h-12 rounded-xl bg-blue-600 text-white font-bold text-xl flex items-center justify-center shrink-0">
             {currentUser ? currentUser.name.charAt(0) : 'G'}
           </div>
-          <div>
-            <h1 className="text-xl font-bold text-slate-900">{currentUser ? currentUser.name : 'Buyer Portal'}</h1>
-            <p className="text-xs text-slate-500">
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-bold text-slate-900 truncate">{currentUser ? currentUser.name : 'Buyer Portal'}</h1>
+            <p className="text-xs text-slate-500 mt-0.5">
               Manage saved listings, search alert notifications, and direct seller inquiries
             </p>
           </div>
@@ -103,7 +103,7 @@ export const BuyerDashboard: React.FC = () => {
 
         <button
           onClick={() => setCurrentView('search')}
-          className="px-4 py-2 bg-slate-900 text-white hover:bg-slate-800 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors"
+          className="px-4 py-2.5 min-h-[42px] w-full sm:w-auto justify-center bg-slate-900 text-white hover:bg-slate-800 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
         >
           <Search className="w-4 h-4" />
           <span>Browse Marketplace</span>
@@ -111,10 +111,10 @@ export const BuyerDashboard: React.FC = () => {
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-2">
+      <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
         <button
           onClick={() => setActiveTab('favorites')}
-          className={`px-4 py-2 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 ${
+          className={`px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
             activeTab === 'favorites' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
@@ -124,7 +124,7 @@ export const BuyerDashboard: React.FC = () => {
 
         <button
           onClick={() => setActiveTab('saved_searches')}
-          className={`px-4 py-2 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 ${
+          className={`px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
             activeTab === 'saved_searches' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
@@ -134,7 +134,7 @@ export const BuyerDashboard: React.FC = () => {
 
         <button
           onClick={() => setActiveTab('my_wanted')}
-          className={`px-4 py-2 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 ${
+          className={`px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
             activeTab === 'my_wanted' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
@@ -144,7 +144,7 @@ export const BuyerDashboard: React.FC = () => {
 
         <button
           onClick={() => setActiveTab('messages')}
-          className={`px-4 py-2 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 ${
+          className={`px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
             activeTab === 'messages' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
@@ -157,7 +157,7 @@ export const BuyerDashboard: React.FC = () => {
       {activeTab === 'favorites' && (
         <div>
           {favListings.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center">
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-10 text-center">
               <Heart className="w-10 h-10 text-slate-300 mx-auto mb-2" />
               <h3 className="text-base font-bold text-slate-900">No saved advertisements</h3>
               <p className="text-xs text-slate-500 mt-1 mb-4">
@@ -165,7 +165,7 @@ export const BuyerDashboard: React.FC = () => {
               </p>
               <button
                 onClick={() => setCurrentView('search')}
-                className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-bold"
+                className="px-4 py-2.5 min-h-[40px] bg-emerald-600 text-white rounded-xl text-xs font-bold cursor-pointer"
               >
                 Find Listings
               </button>
@@ -184,7 +184,7 @@ export const BuyerDashboard: React.FC = () => {
       {activeTab === 'saved_searches' && (
         <div className="space-y-3 max-w-2xl">
           {savedSearches.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center">
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-10 text-center">
               <Bookmark className="w-10 h-10 text-slate-300 mx-auto mb-2" />
               <h3 className="text-base font-bold text-slate-900">No saved search alerts</h3>
               <p className="text-xs text-slate-500 mt-1">
@@ -195,19 +195,19 @@ export const BuyerDashboard: React.FC = () => {
             savedSearches.map((s) => (
               <div
                 key={s.id}
-                className="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between gap-4"
+                className="bg-white rounded-xl border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
-                <div>
-                  <h4 className="text-sm font-bold text-slate-900">{s.name}</h4>
-                  <p className="text-xs text-slate-500">
+                <div className="min-w-0">
+                  <h4 className="text-sm font-bold text-slate-900 truncate">{s.name}</h4>
+                  <p className="text-xs text-slate-500 mt-0.5">
                     District: {s.district === 'all' ? 'All Uganda' : s.district} {s.category ? `· Category: ${s.category}` : ''}
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     onClick={() => handleRunSavedSearch(s)}
-                    className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors"
+                    className="px-3.5 py-2 min-h-[38px] bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <span>Run Search</span>
                     <ExternalLink className="w-3.5 h-3.5" />
@@ -215,7 +215,7 @@ export const BuyerDashboard: React.FC = () => {
 
                   <button
                     onClick={() => removeSavedSearch(s.id)}
-                    className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg transition-colors"
+                    className="p-2 min-h-[38px] min-w-[38px] flex items-center justify-center text-slate-400 hover:text-rose-600 rounded-lg transition-colors cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -230,7 +230,7 @@ export const BuyerDashboard: React.FC = () => {
       {activeTab === 'my_wanted' && (
         <div className="space-y-3 max-w-3xl">
           {myWanted.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-12 text-center">
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-10 text-center">
               <Bell className="w-10 h-10 text-slate-300 mx-auto mb-2" />
               <h3 className="text-base font-bold text-slate-900">No wanted requests posted</h3>
               <p className="text-xs text-slate-500 mt-1 mb-4">
@@ -238,14 +238,14 @@ export const BuyerDashboard: React.FC = () => {
               </p>
               <button
                 onClick={() => setCurrentView('wanted')}
-                className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-bold"
+                className="px-4 py-2.5 min-h-[40px] bg-emerald-600 text-white rounded-xl text-xs font-bold cursor-pointer"
               >
                 Go to Wanted Section
               </button>
             </div>
           ) : (
             myWanted.map((r) => (
-              <div key={r.id} className="bg-white rounded-xl border border-slate-200 p-5 space-y-2">
+              <div key={r.id} className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-emerald-700">{r.categoryName} · {r.district}</span>
                   <span className="text-[10px] uppercase font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded">
@@ -268,7 +268,7 @@ export const BuyerDashboard: React.FC = () => {
       {/* TAB 4: MESSAGES */}
       {activeTab === 'messages' && (
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm grid grid-cols-1 md:grid-cols-12 min-h-[420px]">
-          <div className="md:col-span-4 border-r border-slate-200 bg-slate-50/50 p-3 space-y-1">
+          <div className="md:col-span-4 border-b md:border-b-0 md:border-r border-slate-200 bg-slate-50/50 p-3 space-y-1">
             <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-2 py-1 block">
               Seller Inquiries
             </span>
@@ -296,7 +296,7 @@ export const BuyerDashboard: React.FC = () => {
             )}
           </div>
 
-          <div className="md:col-span-8 flex flex-col justify-between p-6">
+          <div className="md:col-span-8 flex flex-col justify-between p-4 sm:p-6">
             {selectedConv ? (
               <>
                 <div className="pb-3 border-b border-slate-200">
@@ -330,12 +330,12 @@ export const BuyerDashboard: React.FC = () => {
                     value={replyText}
                     onChange={(e) => setReplyText(e.target.value)}
                     placeholder="Type your reply to the seller..."
-                    className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs font-medium focus:outline-none focus:border-emerald-600"
+                    className="flex-1 min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs font-medium focus:outline-none focus:border-emerald-600"
                   />
                   <button
                     type="submit"
                     disabled={isSending || !replyText.trim()}
-                    className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1.5"
+                    className="px-4 sm:px-5 py-2.5 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
                   >
                     <Send className="w-3.5 h-3.5" />
                     <span>Send</span>

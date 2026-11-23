@@ -7,7 +7,7 @@ interface InstallAppModalProps {
   onClose: () => void;
 }
 
-const LATEST_APK_VERSION = '3.3.4';
+const LATEST_APK_VERSION = '3.3.6';
 const LATEST_APK_URL = `/KumpiMarketUganda.apk?v=${LATEST_APK_VERSION}`;
 
 export const InstallAppModal: React.FC<InstallAppModalProps> = ({ isOpen, onClose }) => {
@@ -74,23 +74,23 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({ isOpen, onClos
         </div>
 
         {/* Modal Body — No Skip Button, Only Install Button */}
-        <div className="p-5 space-y-4 text-slate-700">
+        <div className="p-5 sm:p-6 space-y-4 text-slate-700">
           {/* Key Highlights */}
-          <div className="grid grid-cols-3 gap-2 bg-slate-50 p-3 rounded-xl border border-slate-100 text-center">
+          <div className="grid grid-cols-3 gap-2.5 bg-slate-50 p-3.5 rounded-xl border border-slate-100 text-center">
             <div className="flex flex-col items-center">
               <RefreshCw className="w-4 h-4 text-emerald-600 mb-1" />
-              <span className="text-[11px] font-bold text-slate-800">Native UI</span>
-              <span className="text-[10px] text-slate-500">100% Parity</span>
+              <span className="text-xs font-bold text-slate-800">Native UI</span>
+              <span className="text-[11px] text-slate-500">100% Parity</span>
             </div>
-            <div className="flex flex-col items-center border-x border-slate-200">
+            <div className="flex flex-col items-center border-x border-slate-200 px-1">
               <Smartphone className="w-4 h-4 text-emerald-600 mb-1" />
-              <span className="text-[11px] font-bold text-slate-800">Android 5–15</span>
-              <span className="text-[10px] text-slate-500">Google + GPS</span>
+              <span className="text-xs font-bold text-slate-800">Android 5–15</span>
+              <span className="text-[11px] text-slate-500">Google + GPS</span>
             </div>
             <div className="flex flex-col items-center">
               <Monitor className="w-4 h-4 text-emerald-600 mb-1" />
-              <span className="text-[11px] font-bold text-slate-800">Round Icon</span>
-              <span className="text-[10px] text-slate-500">All Devices</span>
+              <span className="text-xs font-bold text-slate-800">Round Icon</span>
+              <span className="text-[11px] text-slate-500">All Devices</span>
             </div>
           </div>
 

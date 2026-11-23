@@ -879,22 +879,103 @@ public class FirebaseRestClient {
         return out.size() > 1 ? out : new ArrayList<>(Models.DEFAULT_CATEGORIES);
     }
 
-    // ==================== LISTINGS CRUD ====================
+    // ==================== LISTINGS CRUD (CLOUDFLARE D1 + R2) ====================
 
     private static final String CACHE_PREFS = "kumpi_listings_cache";
 
-    private static List<Models.Advertisement> parseAndSortListings(List<JSONObject> docs) {
+    private static JSONObject requestD1Json(String method, String pathAndQuery, String jsonBody) throws Exception {
+        String[] bases = new String[]{PRIMARY_WEB_BASE, FALLBACK_WEB_BASE};
+        Exception lastErr = null;
+        for (String base : bases) {
+            try {
+                HttpResp hr = rawRequestWithTimeouts(
+                        method,
+                        base + "/api/d1" + pathAndQuery,
+                        jsonBody,
+                        "application/json; charset=UTF-8",
+                        null,
+                        null,
+                        7000,
+                        12000
+                );
+                if (hr.code >= 200 && hr.code < 300 && hr.body != null && !hr.body.isEmpty()) {
+                    JSONObject json = new JSONObject(hr.body);
+                    if (json.has("configured") && !json.optBoolean("configured", true)) {
+                        lastErr = new Exception("Cloudflare D1 not configured on " + base);
+                        continue;
+                    }
+                    if (json.optBoolean("success", false)) {
+                        return json;
+                    }
+                    lastErr = new Exception(json.optString("error", "D1 request failed on " + base));
+                } else {
+                    lastErr = new Exception("D1 HTTP " + hr.code + " on " + base);
+                }
+            } catch (Exception e) {
+                lastErr = e;
+            }
+        }
+        throw (lastErr != null ? lastErr : new Exception("Unable to reach Cloudflare D1 API"));
+    }
+
+    private static Models.Advertisement parsePlainListingJson(JSONObject o) {
+        if (o == null) return null;
+        Models.Advertisement ad = new Models.Advertisement();
+        ad.id = o.optString("id", "");
+        if (ad.id.isEmpty()) return null;
+        ad.sellerId = o.optString("sellerId", "");
+        ad.sellerName = o.optString("sellerName", "");
+        ad.sellerPhone = o.optString("sellerPhone", "");
+        ad.sellerWhatsapp = o.optString("sellerWhatsapp", "");
+        ad.sellerVerified = o.optBoolean("sellerVerified", false);
+        ad.categoryId = o.optString("categoryId", "");
+        ad.categoryName = o.optString("categoryName", "");
+        ad.subcategory = o.optString("subcategory", "");
+        ad.title = o.optString("title", "");
+        ad.description = o.optString("description", "");
+        ad.price = o.optLong("price", 0L);
+        ad.priceType = o.optString("priceType", "negotiable");
+        if (ad.priceType.isEmpty()) ad.priceType = "negotiable";
+        ad.condition = o.optString("condition", "used_good");
+        if (ad.condition.isEmpty()) ad.condition = "used_good";
+        ad.district = o.optString("district", "Kampala Capital City");
+        if (ad.district.isEmpty()) ad.district = "Kampala Capital City";
+        ad.town = o.optString("town", "");
+        List<String> imgs = new ArrayList<>();
+        JSONArray imgArr = o.optJSONArray("images");
+        if (imgArr != null) {
+            for (int i = 0; i < imgArr.length(); i++) {
+                String u = imgArr.optString(i, "");
+                if (!u.isEmpty()) imgs.add(u);
+            }
+        }
+        ad.images = imgs;
+        ad.status = o.optString("status", "active");
+        if (ad.status.isEmpty()) ad.status = "active";
+        ad.packageId = o.optString("packageId", "standard");
+        ad.feePaidUgx = o.optLong("feePaidUgx", 0L);
+        ad.viewsCount = o.optLong("viewsCount", 0L);
+        ad.phoneClicksCount = o.optLong("phoneClicksCount", 0L);
+        ad.whatsappClicksCount = o.optLong("whatsappClicksCount", 0L);
+        ad.favoritesCount = o.optLong("favoritesCount", 0L);
+        ad.createdAt = o.optString("createdAt", "");
+        ad.expiresAt = o.optString("expiresAt", "");
+        ad.isPromoted = o.optBoolean("isPromoted", false);
+        ad.paymentPhone = o.optString("paymentPhone", "");
+        ad.paymentProvider = o.optString("paymentProvider", "");
+        ad.isFreeListing = o.optBoolean("isFreeListing", false);
+        return ad;
+    }
+
+    private static List<Models.Advertisement> sortValidAds(List<Models.Advertisement> input) {
         List<Models.Advertisement> valid = new ArrayList<>();
-        long now = System.currentTimeMillis();
-        for (JSONObject doc : docs) {
-            Models.Advertisement ad = parseListingDoc(doc);
+        for (Models.Advertisement ad : input) {
             if (ad == null) continue;
             if (!Models.isLegitimateListing(ad) || Models.isPastGracePeriod(ad)) {
                 continue;
             }
             valid.add(ad);
         }
-
         Collections.sort(valid, new Comparator<Models.Advertisement>() {
             @Override
             public int compare(Models.Advertisement a, Models.Advertisement b) {
@@ -909,9 +990,35 @@ public class FirebaseRestClient {
         return valid;
     }
 
+    private static List<Models.Advertisement> parseAndSortPlainListings(JSONArray arr) {
+        List<Models.Advertisement> list = new ArrayList<>();
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                Models.Advertisement ad = parsePlainListingJson(o);
+                if (ad != null) list.add(ad);
+            }
+        }
+        return sortValidAds(list);
+    }
+
+    private static List<Models.Advertisement> parseAndSortListings(List<JSONObject> docs) {
+        List<Models.Advertisement> list = new ArrayList<>();
+        for (JSONObject doc : docs) {
+            Models.Advertisement ad = parseListingDoc(doc);
+            if (ad != null) list.add(ad);
+        }
+        return sortValidAds(list);
+    }
+
     public static List<Models.Advertisement> loadCachedListings(Context ctx) {
         try {
-            String raw = ctx.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE).getString("docs_json", null);
+            SharedPreferences prefs = ctx.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE);
+            String d1Raw = prefs.getString("d1_listings_json", null);
+            if (d1Raw != null && !d1Raw.isEmpty()) {
+                return parseAndSortPlainListings(new JSONArray(d1Raw));
+            }
+            String raw = prefs.getString("docs_json", null);
             if (raw == null || raw.isEmpty()) return new ArrayList<>();
             JSONArray arr = new JSONArray(raw);
             List<JSONObject> docs = new ArrayList<>();
@@ -926,28 +1033,33 @@ public class FirebaseRestClient {
     }
 
     public static List<Models.Advertisement> fetchListingsAndCache(Context ctx) throws Exception {
-        List<JSONObject> docs = runCollectionQuery("listings", 250);
+        JSONObject res = requestD1Json("GET", "?action=listings", null);
+        JSONArray arr = res.optJSONArray("listings");
+        if (arr == null) arr = new JSONArray();
         try {
-            JSONArray arr = new JSONArray();
+            JSONArray capped = new JSONArray();
             int approxLen = 2;
-            for (JSONObject d : docs) {
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject d = arr.optJSONObject(i);
+                if (d == null) continue;
                 String s = d.toString();
                 if (approxLen + s.length() > 1400000) break;
-                arr.put(d);
+                capped.put(d);
                 approxLen += s.length() + 1;
             }
             ctx.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
                     .edit()
-                    .putString("docs_json", arr.toString())
+                    .putString("d1_listings_json", capped.toString())
                     .apply();
         } catch (Throwable ignored) {
         }
-        return parseAndSortListings(docs);
+        return parseAndSortPlainListings(arr);
     }
 
     public static List<Models.Advertisement> fetchListings() throws Exception {
-        List<JSONObject> docs = runCollectionQuery("listings", 250);
-        return parseAndSortListings(docs);
+        JSONObject res = requestD1Json("GET", "?action=listings", null);
+        JSONArray arr = res.optJSONArray("listings");
+        return parseAndSortPlainListings(arr);
     }
 
     public static List<String> uploadImagesToCloudflareR2(List<String> images, String prefix) {
@@ -1083,48 +1195,57 @@ public class FirebaseRestClient {
         ad.paymentProvider = isFree ? "free_posting" : "jjuma_pay";
         ad.isFreeListing = isFree;
 
-        JSONObject fields = new JSONObject();
-        fields.put("id", strVal(ad.id));
-        fields.put("sellerId", strVal(ad.sellerId));
-        fields.put("sellerName", strVal(ad.sellerName));
-        fields.put("sellerPhone", strVal(ad.sellerPhone));
-        fields.put("sellerWhatsapp", strVal(ad.sellerWhatsapp));
-        fields.put("sellerVerified", boolVal(ad.sellerVerified));
-        fields.put("categoryId", strVal(ad.categoryId));
-        fields.put("categoryName", strVal(ad.categoryName));
-        fields.put("subcategory", strVal(ad.subcategory));
-        fields.put("title", strVal(ad.title));
-        fields.put("description", strVal(ad.description));
-        fields.put("price", intVal(ad.price));
-        fields.put("priceType", strVal(ad.priceType));
-        fields.put("condition", strVal(ad.condition));
-        fields.put("district", strVal(ad.district));
-        fields.put("town", strVal(ad.town));
-        fields.put("images", strArrayVal(ad.images));
-        fields.put("status", strVal(ad.status));
-        fields.put("packageId", strVal(ad.packageId));
-        fields.put("feePaidUgx", intVal(ad.feePaidUgx));
-        fields.put("viewsCount", intVal(0L));
-        fields.put("impressionsCount", intVal(0L));
-        fields.put("phoneClicksCount", intVal(0L));
-        fields.put("whatsappClicksCount", intVal(0L));
-        fields.put("inquiriesCount", intVal(0L));
-        fields.put("favoritesCount", intVal(0L));
-        fields.put("sharesCount", intVal(0L));
-        fields.put("createdAt", strVal(ad.createdAt));
-        fields.put("expiresAt", strVal(ad.expiresAt));
-        fields.put("updatedAt", strVal(nowIso));
-        fields.put("isPromoted", boolVal(ad.isPromoted));
-        fields.put("paymentPhone", strVal(ad.paymentPhone));
-        fields.put("paymentProvider", strVal(ad.paymentProvider));
-        fields.put("isFreeListing", boolVal(ad.isFreeListing));
+        JSONArray imgArray = new JSONArray();
+        for (String imgUrl : ad.images) {
+            imgArray.put(imgUrl);
+        }
+
+        JSONObject listingObj = new JSONObject();
+        listingObj.put("id", ad.id);
+        listingObj.put("sellerId", ad.sellerId);
+        listingObj.put("sellerName", ad.sellerName);
+        listingObj.put("sellerPhone", ad.sellerPhone);
+        listingObj.put("sellerWhatsapp", ad.sellerWhatsapp);
+        listingObj.put("sellerVerified", ad.sellerVerified);
+        listingObj.put("categoryId", ad.categoryId);
+        listingObj.put("categoryName", ad.categoryName);
+        listingObj.put("subcategory", ad.subcategory);
+        listingObj.put("title", ad.title);
+        listingObj.put("description", ad.description);
+        listingObj.put("price", ad.price);
+        listingObj.put("priceType", ad.priceType);
+        listingObj.put("condition", ad.condition);
+        listingObj.put("district", ad.district);
+        listingObj.put("town", ad.town);
+        listingObj.put("images", imgArray);
+        listingObj.put("status", ad.status);
+        listingObj.put("packageId", ad.packageId);
+        listingObj.put("feePaidUgx", ad.feePaidUgx);
+        listingObj.put("viewsCount", 0L);
+        listingObj.put("impressionsCount", 0L);
+        listingObj.put("phoneClicksCount", 0L);
+        listingObj.put("whatsappClicksCount", 0L);
+        listingObj.put("inquiriesCount", 0L);
+        listingObj.put("favoritesCount", 0L);
+        listingObj.put("sharesCount", 0L);
+        listingObj.put("createdAt", ad.createdAt);
+        listingObj.put("expiresAt", ad.expiresAt);
+        listingObj.put("updatedAt", nowIso);
+        listingObj.put("isPromoted", ad.isPromoted);
+        listingObj.put("paymentPhone", ad.paymentPhone);
+        listingObj.put("paymentProvider", ad.paymentProvider);
+        listingObj.put("isFreeListing", ad.isFreeListing);
 
         JSONObject body = new JSONObject();
-        body.put("fields", fields);
+        body.put("listing", listingObj);
 
-        HttpResp hr = jsonRequest("POST", FIRESTORE_BASE + "/listings/" + ad.id, body.toString(), null, "PATCH");
-        if (hr.code < 200 || hr.code >= 300) {
-            throw new Exception("Failed to save listing to Firestore (HTTP " + hr.code + ")");
+        JSONObject res = requestD1Json("POST", "?action=create-listing", body.toString());
+        JSONObject savedObj = res.optJSONObject("listing");
+        if (savedObj != null) {
+            Models.Advertisement parsed = parsePlainListingJson(savedObj);
+            if (parsed != null && !parsed.images.isEmpty()) {
+                ad.images = parsed.images;
+            }
         }
         return ad;
     }
@@ -1137,20 +1258,18 @@ public class FirebaseRestClient {
             String description
     ) throws Exception {
         String nowIso = Models.formatIsoNow();
-        JSONObject fields = new JSONObject();
-        fields.put("title", strVal(title.trim()));
-        fields.put("price", intVal(price));
-        fields.put("status", strVal(status));
-        fields.put("description", strVal(description.trim()));
-        fields.put("updatedAt", strVal(nowIso));
+        JSONObject patch = new JSONObject();
+        patch.put("title", title.trim());
+        patch.put("price", price);
+        patch.put("status", status);
+        patch.put("description", description.trim());
+        patch.put("updatedAt", nowIso);
 
-        String mask = "updateMask.fieldPaths=title&updateMask.fieldPaths=price"
-                + "&updateMask.fieldPaths=status&updateMask.fieldPaths=description&updateMask.fieldPaths=updatedAt";
-        HttpResp hr = jsonRequest("POST", FIRESTORE_BASE + "/listings/" + ad.id + "?" + mask,
-                new JSONObject().put("fields", fields).toString(), null, "PATCH");
-        if (hr.code < 200 || hr.code >= 300) {
-            throw new Exception("Failed to update listing (HTTP " + hr.code + ")");
-        }
+        JSONObject body = new JSONObject();
+        body.put("id", ad.id);
+        body.put("patch", patch);
+
+        requestD1Json("POST", "?action=update-listing", body.toString());
         ad.title = title.trim();
         ad.price = price;
         ad.status = status;
@@ -1160,11 +1279,11 @@ public class FirebaseRestClient {
     public static void incrementListingMetric(final String adId, final String fieldName, final long newValue) {
         new Thread(() -> {
             try {
-                JSONObject fields = new JSONObject();
-                fields.put(fieldName, intVal(newValue));
-                String mask = "updateMask.fieldPaths=" + fieldName;
-                jsonRequest("POST", FIRESTORE_BASE + "/listings/" + adId + "?" + mask,
-                        new JSONObject().put("fields", fields).toString(), null, "PATCH");
+                JSONObject body = new JSONObject();
+                body.put("id", adId);
+                body.put("field", fieldName);
+                body.put("delta", 1);
+                requestD1Json("POST", "?action=increment-metric", body.toString());
             } catch (Exception ignored) {
             }
         }).start();
@@ -1183,25 +1302,20 @@ public class FirebaseRestClient {
         String normPay = JjumaPayClient.normalizeUgandaPhone(paymentPhone);
         String provider = isFree ? "free_posting" : "jjuma_pay";
 
-        JSONObject fields = new JSONObject();
-        fields.put("status", strVal("active"));
-        fields.put("expiresAt", strVal(newExp));
-        fields.put("updatedAt", strVal(nowIso));
-        fields.put("feePaidUgx", intVal(updatedFee));
-        fields.put("paymentPhone", strVal(normPay));
-        fields.put("paymentProvider", strVal(provider));
-        fields.put("isFreeListing", boolVal(isFree));
+        JSONObject patch = new JSONObject();
+        patch.put("status", "active");
+        patch.put("expiresAt", newExp);
+        patch.put("updatedAt", nowIso);
+        patch.put("feePaidUgx", updatedFee);
+        patch.put("paymentPhone", normPay);
+        patch.put("paymentProvider", provider);
+        patch.put("isFreeListing", isFree);
 
         JSONObject body = new JSONObject();
-        body.put("fields", fields);
+        body.put("id", ad.id);
+        body.put("patch", patch);
 
-        String mask = "updateMask.fieldPaths=status&updateMask.fieldPaths=expiresAt&updateMask.fieldPaths=updatedAt"
-                + "&updateMask.fieldPaths=feePaidUgx&updateMask.fieldPaths=paymentPhone"
-                + "&updateMask.fieldPaths=paymentProvider&updateMask.fieldPaths=isFreeListing";
-        HttpResp hr = jsonRequest("POST", FIRESTORE_BASE + "/listings/" + ad.id + "?" + mask, body.toString(), null, "PATCH");
-        if (hr.code < 200 || hr.code >= 300) {
-            throw new Exception("Failed to renew listing (HTTP " + hr.code + ")");
-        }
+        requestD1Json("POST", "?action=update-listing", body.toString());
         ad.status = "active";
         ad.expiresAt = newExp;
         ad.feePaidUgx = updatedFee;
@@ -1212,10 +1326,9 @@ public class FirebaseRestClient {
     }
 
     public static void deleteListing(String listingId) throws Exception {
-        HttpResp hr = jsonRequest("DELETE", FIRESTORE_BASE + "/listings/" + listingId, null, null, null);
-        if (hr.code < 200 || hr.code >= 300) {
-            throw new Exception("Delete failed (HTTP " + hr.code + ")");
-        }
+        JSONObject body = new JSONObject();
+        body.put("id", listingId);
+        requestD1Json("POST", "?action=delete-listing", body.toString());
     }
 
     // ==================== WANTED REQUESTS ====================

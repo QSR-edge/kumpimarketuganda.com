@@ -98,24 +98,24 @@ export const WantedRequestsView: React.FC = () => {
       window.location.href = `tel:${req.buyerPhone}`;
     } else {
       const cleanPhone = (req.buyerWhatsapp || req.buyerPhone).replace(/[^0-9]/g, '');
-      const text = encodeURIComponent(`Hello ${req.buyerName}, I am contacting you regarding your Wanted request on FindIt Market: "${req.title}". I have what you are looking for.`);
+      const text = encodeURIComponent(`Hello ${req.buyerName}, I am contacting you regarding your Wanted request on Kumpi Market: "${req.title}". I have what you are looking for.`);
       window.open(`https://wa.me/${cleanPhone}?text=${text}`, '_blank', 'noopener,noreferrer');
     }
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-2 sm:px-4 lg:px-8 py-3 sm:py-6 w-full min-w-0">
+    <div className="max-w-6xl mx-auto px-3 sm:px-5 lg:px-8 py-4 sm:py-6 w-full min-w-0">
       {/* Top Banner */}
-      <div className="bg-slate-900 text-white rounded-xl p-3.5 sm:p-6 mb-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+      <div className="bg-slate-900 text-white rounded-2xl p-4 sm:p-6 mb-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div>
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-500/20 text-emerald-300 text-xs font-bold uppercase tracking-wider mb-2">
             <Bell className="w-3.5 h-3.5" />
             <span>Buyer Intent & Direct Leads</span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white">
+          <h1 className="text-xl sm:text-3xl font-extrabold text-white">
             Buyer Wanted Requests
           </h1>
-          <p className="text-xs sm:text-sm text-slate-300 max-w-xl mt-1 leading-relaxed">
+          <p className="text-xs sm:text-sm text-slate-300 max-w-xl mt-1.5 leading-relaxed">
             Can't find what you're looking for? Post a request with your budget and location. Verified sellers and suppliers will contact you directly.
           </p>
         </div>
@@ -129,7 +129,7 @@ export const WantedRequestsView: React.FC = () => {
               setIsModalOpen(true);
             }
           }}
-          className="px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-all shadow-md flex items-center gap-2 shrink-0 cursor-pointer"
+          className="min-h-[44px] px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold transition-all shadow-md flex items-center gap-2 shrink-0 cursor-pointer"
         >
           <PlusCircle className="w-4 h-4" />
           <span>Post a Wanted Request</span>
@@ -137,12 +137,12 @@ export const WantedRequestsView: React.FC = () => {
       </div>
 
       {/* Filter Row */}
-      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-3 mb-6 bg-white p-3 sm:p-3.5 rounded-xl border border-slate-200 w-full min-w-0">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 w-full sm:w-auto min-w-0">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3 mb-6 bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 w-full min-w-0">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 w-full sm:w-auto min-w-0">
           <select
             value={selectedDistrict}
             onChange={(e) => setSelectedDistrict(e.target.value)}
-            className="w-full sm:w-auto min-w-0 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 sm:py-1.5 text-xs font-medium text-slate-700 cursor-pointer"
+            className="w-full sm:w-auto min-w-0 min-h-[42px] bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 cursor-pointer"
           >
             <option value="all">All Uganda / Districts</option>
             {UGANDA_REGIONS.map((group) => (
@@ -159,7 +159,7 @@ export const WantedRequestsView: React.FC = () => {
           <select
             value={selectedCategory}
             onChange={(e) => setSelectedCategory(e.target.value)}
-            className="w-full sm:w-auto min-w-0 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 sm:py-1.5 text-xs font-medium text-slate-700"
+            className="w-full sm:w-auto min-w-0 min-h-[42px] bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs sm:text-sm font-medium text-slate-700 cursor-pointer"
           >
             <option value="">All Categories</option>
             {categories
@@ -199,10 +199,10 @@ export const WantedRequestsView: React.FC = () => {
           {wantedList.map((req) => (
             <div
               key={req.id}
-              className="bg-white rounded-xl border border-slate-200 p-5 hover:border-slate-300 hover:shadow-sm transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 hover:border-slate-300 hover:shadow-sm transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4"
             >
-              <div className="space-y-1.5 max-w-2xl">
-                <div className="flex items-center gap-2 text-xs text-slate-700 font-semibold">
+              <div className="space-y-2 max-w-2xl">
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-700 font-semibold">
                   <span className="text-emerald-800 font-bold">{req.categoryName}</span>
                   <span aria-hidden="true">·</span>
                   <span className="flex items-center gap-0.5">
@@ -217,14 +217,14 @@ export const WantedRequestsView: React.FC = () => {
                 </div>
 
                 <h3 className="text-base font-bold text-slate-900">{req.title}</h3>
-                <p className="text-xs text-slate-800 leading-relaxed font-medium">{req.description}</p>
+                <p className="text-xs sm:text-sm text-slate-800 leading-relaxed font-medium">{req.description}</p>
 
-                <div className="pt-1 flex items-center gap-3">
+                <div className="pt-1 flex flex-wrap items-center gap-3">
                   <span className="text-xs text-slate-700 font-medium">
                     Buyer: <strong className="text-slate-900 font-bold">{req.buyerName}</strong>
                   </span>
                   {req.budgetUgx && (
-                    <span className="text-xs font-extrabold text-slate-900 tabular-nums bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
+                    <span className="text-xs font-extrabold text-slate-900 tabular-nums bg-slate-100 px-2.5 py-0.5 rounded border border-slate-200">
                       Budget: UGX {req.budgetUgx.toLocaleString()}
                     </span>
                   )}
@@ -232,10 +232,10 @@ export const WantedRequestsView: React.FC = () => {
               </div>
 
               {/* Action buttons for Sellers to contact Buyer */}
-              <div className="flex sm:flex-col items-center sm:items-end gap-2 shrink-0">
+              <div className="flex sm:flex-col items-center sm:items-end gap-2.5 shrink-0">
                 <button
                   onClick={() => handleContactBuyer(req, 'phone')}
-                  className="w-full flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors"
+                  className="w-full min-h-[40px] flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer"
                 >
                   <Phone className="w-3.5 h-3.5 text-emerald-400" />
                   <span>Call Buyer</span>
@@ -243,7 +243,7 @@ export const WantedRequestsView: React.FC = () => {
 
                 <button
                   onClick={() => handleContactBuyer(req, 'whatsapp')}
-                  className="w-full flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors"
+                  className="w-full min-h-[40px] flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors cursor-pointer"
                 >
                   <MessageCircle className="w-3.5 h-3.5" />
                   <span>WhatsApp</span>
@@ -256,11 +256,11 @@ export const WantedRequestsView: React.FC = () => {
 
       {/* Post Wanted Request Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl border border-slate-200">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-slate-200 my-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
               <h3 className="text-base font-bold text-slate-900">Post a Buyer Wanted Request</h3>
-              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-600">
+              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -275,17 +275,17 @@ export const WantedRequestsView: React.FC = () => {
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="e.g. Need 40 bags of dry white maize or used Dell Core i7"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-xs font-medium text-slate-900 focus:outline-none focus:border-emerald-600"
+                  className="w-full min-h-[42px] bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:border-emerald-600"
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-bold text-slate-800 block mb-1">Category *</label>
                   <select
                     value={formCategory}
                     onChange={(e) => setFormCategory(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2 text-xs font-medium"
+                    className="w-full min-h-[42px] bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-xs sm:text-sm font-medium"
                   >
                     <option value="">Select Category</option>
                     {categories.map((c) => (
@@ -299,7 +299,7 @@ export const WantedRequestsView: React.FC = () => {
                   <select
                     value={formDistrict}
                     onChange={(e) => setFormDistrict(e.target.value)}
-                    className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2 text-xs font-medium cursor-pointer"
+                    className="w-full min-h-[42px] bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-xs sm:text-sm font-medium cursor-pointer"
                   >
                     {UGANDA_REGIONS.map((group) => (
                       <optgroup key={group.region} label={group.region}>
@@ -321,7 +321,7 @@ export const WantedRequestsView: React.FC = () => {
                   value={contactPhone}
                   onChange={(e) => setContactPhone(e.target.value)}
                   placeholder="e.g. +256 772 123 456 or 0701234567"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2 text-xs font-semibold text-slate-900 focus:outline-none focus:border-emerald-600"
+                  className="w-full min-h-[42px] bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none focus:border-emerald-600"
                 />
               </div>
 
@@ -334,7 +334,7 @@ export const WantedRequestsView: React.FC = () => {
                   value={budgetUgx}
                   onChange={(e) => setBudgetUgx(e.target.value)}
                   placeholder="e.g. 1500000"
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2 text-xs font-bold tabular-nums"
+                  className="w-full min-h-[42px] bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-xs sm:text-sm font-bold tabular-nums"
                 />
               </div>
 
@@ -347,7 +347,7 @@ export const WantedRequestsView: React.FC = () => {
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Provide specifications, required delivery timeline, inspection terms..."
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-xs font-medium"
+                  className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-xs sm:text-sm font-medium"
                 />
               </div>
 
@@ -355,13 +355,13 @@ export const WantedRequestsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg"
+                  className="min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow-sm"
+                  className="min-h-[40px] px-5 py-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow-sm cursor-pointer"
                 >
                   Publish Wanted Request
                 </button>

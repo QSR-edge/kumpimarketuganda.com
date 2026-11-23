@@ -17,6 +17,7 @@ import android.view.ViewGroup;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -36,6 +37,7 @@ public class MarketplaceDialogs {
         FirebaseRestClient.incrementListingMetric(ad.id, "viewsCount", ad.viewsCount);
 
         ScrollView sv = new ScrollView(act);
+        sv.setFillViewport(true);
         LinearLayout body = new LinearLayout(act);
         body.setOrientation(LinearLayout.VERTICAL);
         int p = UiHelper.dp(act, 16);
@@ -49,12 +51,15 @@ public class MarketplaceDialogs {
         List<String> imgs = (ad.images == null || ad.images.isEmpty())
                 ? java.util.Collections.singletonList("https://www.kumpimarketuganda.com/pwa-512x512.png")
                 : ad.images;
+        int screenW = act.getResources().getDisplayMetrics().widthPixels;
+        int singleW = Math.min(UiHelper.dp(act, 300), Math.max(UiHelper.dp(act, 220), (int) (screenW * 0.72f)));
+        int multiW = Math.min(UiHelper.dp(act, 240), Math.max(UiHelper.dp(act, 180), (int) (screenW * 0.58f)));
         for (int i = 0; i < imgs.size(); i++) {
             ImageView iv = new ImageView(act);
             iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
             iv.setBackground(UiHelper.roundedBg(act, UiHelper.SLATE_100, 12));
-            int w = imgs.size() == 1 ? UiHelper.dp(act, 290) : UiHelper.dp(act, 230);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, UiHelper.dp(act, 200));
+            int w = imgs.size() == 1 ? singleW : multiW;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, UiHelper.dp(act, 210));
             lp.rightMargin = UiHelper.dp(act, 8);
             iv.setLayoutParams(lp);
             ImageLoader.load(imgs.get(i), iv);
@@ -146,38 +151,45 @@ public class MarketplaceDialogs {
         actions.addView(waBtn);
         body.addView(actions, UiHelper.marginBottom(act, 8));
 
-        // Second row: In-App Chat, Save, Share, Report
-        LinearLayout extraActions = new LinearLayout(act);
-        extraActions.setOrientation(LinearLayout.HORIZONTAL);
+        // Second & third rows: In-App Chat + Save | Share + Report (2 balanced columns per row)
+        LinearLayout extraRow1 = new LinearLayout(act);
+        extraRow1.setOrientation(LinearLayout.HORIZONTAL);
 
         Button chatBtn = UiHelper.secondaryButton(act, "Chat In-App");
         chatBtn.setTextColor(UiHelper.BLUE);
         chatBtn.setBackground(UiHelper.outlinedBg(act, UiHelper.BLUE_BG, UiHelper.BLUE, 10));
-        chatBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.1f));
+        chatBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        View sp4 = new View(act);
+        sp4.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(act, 8), 1));
 
         boolean isFav = act.favoriteIds.contains(ad.id);
-        Button favBtn = UiHelper.secondaryButton(act, isFav ? "Saved" : "Save");
-        LinearLayout.LayoutParams favLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f);
-        favLp.leftMargin = UiHelper.dp(act, 5);
-        favBtn.setLayoutParams(favLp);
+        Button favBtn = UiHelper.secondaryButton(act, isFav ? "Saved" : "Save Ad");
+        favBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        extraRow1.addView(chatBtn);
+        extraRow1.addView(sp4);
+        extraRow1.addView(favBtn);
+        body.addView(extraRow1, UiHelper.marginBottom(act, 8));
+
+        LinearLayout extraRow2 = new LinearLayout(act);
+        extraRow2.setOrientation(LinearLayout.HORIZONTAL);
 
         Button shareBtn = UiHelper.secondaryButton(act, "Share");
         shareBtn.setTextColor(UiHelper.EMERALD_DARK);
-        LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.75f);
-        shLp.leftMargin = UiHelper.dp(act, 5);
-        shareBtn.setLayoutParams(shLp);
+        shareBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        View sp5 = new View(act);
+        sp5.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(act, 8), 1));
 
         Button reportBtn = UiHelper.secondaryButton(act, "Report");
         reportBtn.setTextColor(UiHelper.RED);
-        LinearLayout.LayoutParams repLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.7f);
-        repLp.leftMargin = UiHelper.dp(act, 5);
-        reportBtn.setLayoutParams(repLp);
+        reportBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        extraActions.addView(chatBtn);
-        extraActions.addView(favBtn);
-        extraActions.addView(shareBtn);
-        extraActions.addView(reportBtn);
-        body.addView(extraActions, UiHelper.marginBottom(act, 8));
+        extraRow2.addView(shareBtn);
+        extraRow2.addView(sp5);
+        extraRow2.addView(reportBtn);
+        body.addView(extraRow2, UiHelper.marginBottom(act, 10));
 
         boolean canDelete = act.canDeleteListing(ad);
         Button deleteBtn = null;
@@ -185,10 +197,11 @@ public class MarketplaceDialogs {
             deleteBtn = UiHelper.secondaryButton(act, act.currentUser != null && act.currentUser.isAdmin() ? "Admin: Delete Listing" : "Delete My Listing");
             deleteBtn.setTextColor(Color.WHITE);
             deleteBtn.setBackground(UiHelper.roundedBg(act, UiHelper.RED, 10));
-            body.addView(deleteBtn);
+            body.addView(deleteBtn, UiHelper.fullWidthParams());
         }
 
-        sv.addView(body);
+        sv.addView(body, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         final AlertDialog dlg = new AlertDialog.Builder(act)
                 .setView(sv)
@@ -259,7 +272,7 @@ public class MarketplaceDialogs {
         };
         Spinner reasonSp = new Spinner(act);
         reasonSp.setAdapter(new ArrayAdapter<>(act, android.R.layout.simple_spinner_dropdown_item, reasonLabels));
-        reasonSp.setBackground(UiHelper.outlinedBg(act, Color.WHITE, UiHelper.SLATE_300, 10));
+        UiHelper.styleSpinner(act, reasonSp);
         box.addView(reasonSp, UiHelper.marginBottom(act, 10));
 
         EditText detailsEt = UiHelper.makeInput(act, "Explain what is wrong with this ad *");
@@ -420,6 +433,7 @@ public class MarketplaceDialogs {
 
     public static void showEditListingDialog(final MainActivity act, final Models.Advertisement ad) {
         ScrollView sv = new ScrollView(act);
+        sv.setFillViewport(true);
         LinearLayout box = new LinearLayout(act);
         box.setOrientation(LinearLayout.VERTICAL);
         int p = UiHelper.dp(act, 18);
@@ -429,34 +443,35 @@ public class MarketplaceDialogs {
 
         EditText titleEt = UiHelper.makeInput(act, "Title *");
         titleEt.setText(ad.title);
-        box.addView(titleEt, UiHelper.marginBottom(act, 8));
+        box.addView(titleEt, UiHelper.marginBottom(act, 10));
 
         EditText priceEt = UiHelper.makeInput(act, "Price (UGX) *");
         priceEt.setInputType(InputType.TYPE_CLASS_NUMBER);
         priceEt.setText(String.valueOf(ad.price));
-        box.addView(priceEt, UiHelper.marginBottom(act, 8));
+        box.addView(priceEt, UiHelper.marginBottom(act, 10));
 
         final String[] statuses = new String[]{"active", "paused", "sold"};
         Spinner statusSp = new Spinner(act);
         statusSp.setAdapter(new ArrayAdapter<>(act, android.R.layout.simple_spinner_dropdown_item,
                 new String[]{"Active (Visible)", "Paused (Hidden)", "Sold"}));
-        statusSp.setBackground(UiHelper.outlinedBg(act, Color.WHITE, UiHelper.SLATE_300, 10));
+        UiHelper.styleSpinner(act, statusSp);
         int sIdx = "paused".equals(ad.status) ? 1 : ("sold".equals(ad.status) ? 2 : 0);
         statusSp.setSelection(sIdx);
-        box.addView(statusSp, UiHelper.marginBottom(act, 8));
+        box.addView(statusSp, UiHelper.marginBottom(act, 10));
 
         EditText descEt = UiHelper.makeInput(act, "Description *");
         descEt.setMinLines(3);
         descEt.setText(ad.description);
-        box.addView(descEt, UiHelper.marginBottom(act, 10));
+        box.addView(descEt, UiHelper.marginBottom(act, 12));
 
         TextView fb = new TextView(act);
         fb.setVisibility(View.GONE);
-        box.addView(fb, UiHelper.marginBottom(act, 8));
+        box.addView(fb, UiHelper.marginBottom(act, 10));
 
         Button saveBtn = UiHelper.primaryButton(act, "Save Changes");
-        box.addView(saveBtn);
-        sv.addView(box);
+        box.addView(saveBtn, UiHelper.fullWidthParams());
+        sv.addView(box, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         final AlertDialog dlg = new AlertDialog.Builder(act)
                 .setView(sv)
@@ -603,6 +618,7 @@ public class MarketplaceDialogs {
 
     public static void showPostWantedDialog(final MainActivity act) {
         ScrollView sv = new ScrollView(act);
+        sv.setFillViewport(true);
         LinearLayout box = new LinearLayout(act);
         box.setOrientation(LinearLayout.VERTICAL);
         int p = UiHelper.dp(act, 18);
@@ -612,8 +628,8 @@ public class MarketplaceDialogs {
         TextView hint = new TextView(act);
         hint.setText("Tell verified Uganda sellers what you want to buy and your budget.");
         hint.setTextColor(UiHelper.SLATE_600);
-        hint.setTextSize(12);
-        box.addView(hint, UiHelper.marginBottom(act, 10));
+        hint.setTextSize(12.5f);
+        box.addView(hint, UiHelper.marginBottom(act, 12));
 
         EditText titleEt = UiHelper.makeInput(act, "What are you looking for? *");
         EditText budgetEt = UiHelper.makeInput(act, "Estimated Budget in UGX (Optional)");
@@ -625,11 +641,11 @@ public class MarketplaceDialogs {
         }
         Spinner catSp = new Spinner(act);
         catSp.setAdapter(new ArrayAdapter<>(act, android.R.layout.simple_spinner_dropdown_item, catOpts));
-        catSp.setBackground(UiHelper.outlinedBg(act, Color.WHITE, UiHelper.SLATE_300, 10));
+        UiHelper.styleSpinner(act, catSp);
 
         Spinner distSp = new Spinner(act);
         distSp.setAdapter(new ArrayAdapter<>(act, android.R.layout.simple_spinner_dropdown_item, Models.UGANDA_DISTRICTS));
-        distSp.setBackground(UiHelper.outlinedBg(act, Color.WHITE, UiHelper.SLATE_300, 10));
+        UiHelper.styleSpinner(act, distSp);
         if (act.currentUser != null) {
             for (int i = 0; i < Models.UGANDA_DISTRICTS.length; i++) {
                 if (Models.UGANDA_DISTRICTS[i].equalsIgnoreCase(act.currentUser.district)) {
@@ -647,20 +663,22 @@ public class MarketplaceDialogs {
 
         EditText descEt = UiHelper.makeInput(act, "Specs, condition, or delivery details *");
         descEt.setMinLines(3);
+        descEt.setGravity(Gravity.TOP | Gravity.START);
 
         TextView fb = new TextView(act);
         fb.setVisibility(View.GONE);
         Button postBtn = UiHelper.primaryButton(act, "Publish Wanted Request");
 
-        box.addView(titleEt, UiHelper.marginBottom(act, 8));
-        box.addView(budgetEt, UiHelper.marginBottom(act, 8));
-        box.addView(catSp, UiHelper.marginBottom(act, 8));
-        box.addView(distSp, UiHelper.marginBottom(act, 8));
-        box.addView(phoneEt, UiHelper.marginBottom(act, 8));
-        box.addView(descEt, UiHelper.marginBottom(act, 10));
-        box.addView(fb, UiHelper.marginBottom(act, 8));
-        box.addView(postBtn);
-        sv.addView(box);
+        box.addView(titleEt, UiHelper.marginBottom(act, 10));
+        box.addView(budgetEt, UiHelper.marginBottom(act, 10));
+        box.addView(catSp, UiHelper.marginBottom(act, 10));
+        box.addView(distSp, UiHelper.marginBottom(act, 10));
+        box.addView(phoneEt, UiHelper.marginBottom(act, 10));
+        box.addView(descEt, UiHelper.marginBottom(act, 12));
+        box.addView(fb, UiHelper.marginBottom(act, 10));
+        box.addView(postBtn, UiHelper.fullWidthParams());
+        sv.addView(box, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         final AlertDialog dlg = new AlertDialog.Builder(act)
                 .setView(sv)
@@ -714,10 +732,10 @@ public class MarketplaceDialogs {
 
         TextView fb = new TextView(act);
         fb.setVisibility(View.GONE);
-        box.addView(fb, UiHelper.marginBottom(act, 8));
+        box.addView(fb, UiHelper.marginBottom(act, 10));
 
         Button sendBtn = UiHelper.primaryButton(act, "Send Reset Email");
-        box.addView(sendBtn);
+        box.addView(sendBtn, UiHelper.fullWidthParams());
 
         final AlertDialog dlg = new AlertDialog.Builder(act)
                 .setView(box)
@@ -751,9 +769,10 @@ public class MarketplaceDialogs {
 
     public static void showHowItWorksDialog(final MainActivity act) {
         ScrollView sv = new ScrollView(act);
+        sv.setFillViewport(true);
         LinearLayout box = new LinearLayout(act);
         box.setOrientation(LinearLayout.VERTICAL);
-        int p = UiHelper.dp(act, 16);
+        int p = UiHelper.dp(act, 18);
         box.setPadding(p, p, p, p);
 
         TextView ey = UiHelper.labelText(act, "ABOUT KUMPI MARKET UGANDA");
@@ -847,9 +866,10 @@ public class MarketplaceDialogs {
         box.addView(supRow, UiHelper.marginBottom(act, 12));
 
         Button postNowBtn = UiHelper.primaryButton(act, "Post an Ad Now");
-        box.addView(postNowBtn);
+        box.addView(postNowBtn, UiHelper.fullWidthParams());
 
-        sv.addView(box);
+        sv.addView(box, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         final AlertDialog dlg = new AlertDialog.Builder(act)
                 .setView(sv)
                 .setNegativeButton("Close", null)
@@ -868,19 +888,20 @@ public class MarketplaceDialogs {
 
     public static void showPricingPackagesDialog(final MainActivity act) {
         ScrollView sv = new ScrollView(act);
+        sv.setFillViewport(true);
         LinearLayout box = new LinearLayout(act);
         box.setOrientation(LinearLayout.VERTICAL);
-        int p = UiHelper.dp(act, 14);
+        int p = UiHelper.dp(act, 16);
         box.setPadding(p, p, p, p);
 
         TextView head = UiHelper.sectionHeader(act, "Advertisement Visibility & Packages");
-        head.setTextSize(16);
+        head.setTextSize(17);
         box.addView(head);
         TextView sub = new TextView(act);
         sub.setText("All 6 Dynamic Packages (UGX) • MTN MoMo & Airtel Money • 0% Commission");
         sub.setTextColor(UiHelper.SLATE_600);
-        sub.setTextSize(11.5f);
-        box.addView(sub, UiHelper.marginBottom(act, 10));
+        sub.setTextSize(12);
+        box.addView(sub, UiHelper.marginBottom(act, 12));
 
         boolean freePost = act.settings.freePostingEnabled;
         boolean freeRenew = act.settings.freeRenewalEnabled;
@@ -888,11 +909,11 @@ public class MarketplaceDialogs {
             TextView banner = new TextView(act);
             banner.setText("Free Ad Posting is currently ACTIVE! Publish any new ad for FREE (UGX 0).");
             banner.setTextColor(UiHelper.EMERALD_DEEP);
-            banner.setTextSize(11.5f);
+            banner.setTextSize(12);
             banner.setTypeface(null, Typeface.BOLD);
             banner.setBackground(UiHelper.outlinedBg(act, UiHelper.EMERALD_LIGHT, UiHelper.EMERALD, 10));
-            banner.setPadding(UiHelper.dp(act, 10), UiHelper.dp(act, 8), UiHelper.dp(act, 10), UiHelper.dp(act, 8));
-            box.addView(banner, UiHelper.marginBottom(act, 8));
+            banner.setPadding(UiHelper.dp(act, 12), UiHelper.dp(act, 10), UiHelper.dp(act, 12), UiHelper.dp(act, 10));
+            box.addView(banner, UiHelper.marginBottom(act, 10));
         }
 
         final String[] ids = new String[]{"standard", "featured", "boosted", "urgent", "business", "renew"};
@@ -956,7 +977,7 @@ public class MarketplaceDialogs {
             LinearLayout card = new LinearLayout(act);
             card.setOrientation(LinearLayout.VERTICAL);
             card.setBackground(UiHelper.outlinedBg(act, bgColors[i], strokeColors[i], 12));
-            card.setPadding(UiHelper.dp(act, 12), UiHelper.dp(act, 10), UiHelper.dp(act, 12), UiHelper.dp(act, 10));
+            card.setPadding(UiHelper.dp(act, 14), UiHelper.dp(act, 12), UiHelper.dp(act, 14), UiHelper.dp(act, 12));
 
             LinearLayout top = new LinearLayout(act);
             top.setOrientation(LinearLayout.HORIZONTAL);
@@ -964,7 +985,7 @@ public class MarketplaceDialogs {
             TextView nm = new TextView(act);
             nm.setText(names[i]);
             nm.setTextColor(UiHelper.SLATE_900);
-            nm.setTextSize(14);
+            nm.setTextSize(14.5f);
             nm.setTypeface(null, Typeface.BOLD);
             nm.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             top.addView(nm);
@@ -974,25 +995,23 @@ public class MarketplaceDialogs {
             TextView tl = new TextView(act);
             tl.setText(taglines[i]);
             tl.setTextColor(UiHelper.SLATE_600);
-            tl.setTextSize(11.5f);
-            tl.setPadding(0, UiHelper.dp(act, 2), 0, UiHelper.dp(act, 4));
+            tl.setTextSize(12);
+            tl.setPadding(0, UiHelper.dp(act, 4), 0, UiHelper.dp(act, 6));
             card.addView(tl);
-
-            LinearLayout bottom = new LinearLayout(act);
-            bottom.setOrientation(LinearLayout.HORIZONTAL);
-            bottom.setGravity(Gravity.CENTER_VERTICAL);
 
             TextView priceTv = new TextView(act);
             priceTv.setText((isZero ? "FREE (UGX 0)" : Models.formatUgx(fees[i])) + " • " + days[i] + " Days • 0% Comm.");
             priceTv.setTextColor(UiHelper.EMERALD_DARK);
-            priceTv.setTextSize(12);
+            priceTv.setTextSize(13);
             priceTv.setTypeface(null, Typeface.BOLD);
-            priceTv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            bottom.addView(priceTv);
+            card.addView(priceTv, UiHelper.marginBottom(act, 8));
 
-            Button chooseBtn = UiHelper.smallPillButton(act,
-                    isRenew ? "Renew" : ("Choose " + names[i]),
-                    btnColors[i], Color.WHITE);
+            Button chooseBtn = UiHelper.primaryButton(act,
+                    isRenew ? "Renew Expired Ad" : ("Choose " + names[i]));
+            chooseBtn.setBackground(UiHelper.roundedBg(act, btnColors[i], 10));
+            chooseBtn.setTextSize(13f);
+            chooseBtn.setMinHeight(UiHelper.dp(act, 42));
+            chooseBtn.setMinimumHeight(UiHelper.dp(act, 42));
             chooseBtn.setOnClickListener(v -> {
                 if (holder[0] != null) holder[0].dismiss();
                 if (isRenew) {
@@ -1003,12 +1022,12 @@ public class MarketplaceDialogs {
                     act.switchTab(2);
                 }
             });
-            bottom.addView(chooseBtn);
-            card.addView(bottom);
-            box.addView(card, UiHelper.marginBottom(act, 8));
+            card.addView(chooseBtn, UiHelper.fullWidthParams());
+            box.addView(card, UiHelper.marginBottom(act, 10));
         }
 
-        sv.addView(box);
+        sv.addView(box, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         holder[0] = new AlertDialog.Builder(act)
                 .setView(sv)
                 .setNegativeButton("Close", null)
@@ -1019,9 +1038,10 @@ public class MarketplaceDialogs {
     public static void showSupportDialog(final MainActivity act) {
         final String SUPPORT_EMAIL = "support@kumpimarketuganda.com";
         ScrollView sv = new ScrollView(act);
+        sv.setFillViewport(true);
         LinearLayout box = new LinearLayout(act);
         box.setOrientation(LinearLayout.VERTICAL);
-        int p = UiHelper.dp(act, 16);
+        int p = UiHelper.dp(act, 18);
         box.setPadding(p, p, p, p);
 
         TextView head = UiHelper.sectionHeader(act, "Contact Official Support");
@@ -1103,13 +1123,14 @@ public class MarketplaceDialogs {
         fb.setVisibility(View.GONE);
         Button sendBtn = UiHelper.primaryButton(act, "Submit Message to Support");
 
-        box.addView(contactEt, UiHelper.marginBottom(act, 8));
-        box.addView(subjEt, UiHelper.marginBottom(act, 8));
-        box.addView(msgEt, UiHelper.marginBottom(act, 8));
-        box.addView(fb, UiHelper.marginBottom(act, 8));
-        box.addView(sendBtn);
+        box.addView(contactEt, UiHelper.marginBottom(act, 10));
+        box.addView(subjEt, UiHelper.marginBottom(act, 10));
+        box.addView(msgEt, UiHelper.marginBottom(act, 10));
+        box.addView(fb, UiHelper.marginBottom(act, 10));
+        box.addView(sendBtn, UiHelper.fullWidthParams());
 
-        sv.addView(box);
+        sv.addView(box, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         final AlertDialog dlg = new AlertDialog.Builder(act)
                 .setView(sv)
                 .setNegativeButton("Close", null)

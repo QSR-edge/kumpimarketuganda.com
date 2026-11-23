@@ -11,7 +11,7 @@
     "airtelMoneyEnabled": true,
     "cardPaymentsEnabled": true,
     "sandboxMode": true,
-    "freePostingEnabled": true,
+    "freePostingEnabled": false,
     "freeRenewalEnabled": false,
     "freeRenewalLimitPerUser": 3,
     "freeRenewalPromoId": "promo_1795040113381",
@@ -98,7 +98,7 @@
       },
       "airtel": {}
     },
-    "updatedAt": "2026-11-18T22:24:45.083Z"
+    "updatedAt": "2026-11-21T06:46:57.871Z"
   },
   "users": [
     {
@@ -415,18 +415,18 @@
       ],
       "fields": [
         {
-          "label": "Rent Frequency",
           "options": [
             "Per Month",
             "Per Day",
             "Per Year"
           ],
           "type": "select",
-          "name": "rentPeriod"
+          "name": "rentPeriod",
+          "label": "Rent Frequency"
         },
         {
-          "name": "bedrooms",
           "type": "number",
+          "name": "bedrooms",
           "label": "Bedrooms"
         },
         {
@@ -613,9 +613,9 @@
       ],
       "fields": [
         {
-          "label": "Brand / Manufacturer",
           "name": "brandOrOrigin",
-          "type": "text"
+          "type": "text",
+          "label": "Brand / Manufacturer"
         },
         {
           "options": [
@@ -623,9 +623,9 @@
             "Yes, Transport at Buyer Cost",
             "Self-Pickup Only"
           ],
+          "label": "Site Delivery Available?",
           "type": "select",
-          "name": "deliveryAvailable",
-          "label": "Site Delivery Available?"
+          "name": "deliveryAvailable"
         }
       ]
     },
@@ -646,18 +646,18 @@
       "fields": [
         {
           "label": "Years of Experience",
-          "name": "experienceYears",
-          "type": "number"
+          "type": "number",
+          "name": "experienceYears"
         },
         {
           "label": "Pricing Model",
+          "type": "select",
+          "name": "pricingModel",
           "options": [
             "Per Project",
             "Hourly Rate",
             "Consultation Basis"
-          ],
-          "type": "select",
-          "name": "pricingModel"
+          ]
         }
       ]
     },
@@ -677,19 +677,19 @@
       ],
       "fields": [
         {
-          "name": "serviceArea",
-          "type": "text",
           "required": true,
-          "label": "Service Coverage Area"
+          "label": "Service Coverage Area",
+          "type": "text",
+          "name": "serviceArea"
         },
         {
           "options": [
             "Yes, We Travel to Client",
             "Workshop Visit Only"
           ],
-          "label": "Mobile / Home Callout",
+          "name": "calloutAvailable",
           "type": "select",
-          "name": "calloutAvailable"
+          "label": "Mobile / Home Callout"
         }
       ]
     },
@@ -759,7 +759,7 @@
       "isPromoted": false,
       "sellerId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
       "images": [
-        "/uploads/ad_90e463d0460cd9ff.jpg"
+        "/api/uploads?key=listings%2F2026-11%2Fad_90e463d0460cd9fffeec.jpg"
       ],
       "impressionsCount": 5,
       "sellerWhatsapp": "",
@@ -785,10 +785,29 @@
       "expiresAt": "2026-12-18T22:29:27.439Z",
       "attributes": {},
       "favoritesCount": 0,
-      "viewsCount": 1
+      "viewsCount": 12
     }
   ],
   "payments": [
+    {
+      "reference": "MOMO-UG-7736581",
+      "listingId": "ad_1795427051362_wz1v",
+      "listingTitle": "Express Route D1 Verification",
+      "sellerId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
+      "sellerName": "Savior Quest",
+      "amountUgx": 5000,
+      "currency": "UGX",
+      "provider": "mtn_momo",
+      "accountOrPhone": "+256700000002",
+      "status": "successful",
+      "packageId": "standard",
+      "packageName": "Standard Listing (30 Days)",
+      "idempotencyKey": "idem_1795427051362_ad_1795427051362_wz1v",
+      "notes": "Paid publication fee of UGX 5,000 for 30 days active visibility",
+      "id": "pay_1795427051410_lsr9",
+      "createdAt": "2026-11-23T09:44:11.410Z",
+      "receiptNumber": "RCP-2026-54730"
+    },
     {
       "reference": "JJPAY-POST-123126-3096",
       "listingId": "draft_1794765123126_e38x",
@@ -1063,6 +1082,28 @@
   "conversations": [],
   "reports": [],
   "auditLogs": [
+    {
+      "actorId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
+      "actorName": "Savior Quest",
+      "actorRole": "admin",
+      "action": "DELETE_LISTING",
+      "targetType": "listing",
+      "targetId": "ad_1795427051362_wz1v",
+      "details": "Deleted listing Express Route D1 Verification",
+      "id": "log_1795427051936_k2vf",
+      "timestamp": "2026-11-23T09:44:11.936Z"
+    },
+    {
+      "actorId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
+      "actorName": "Savior Quest",
+      "actorRole": "admin",
+      "action": "PUBLISH_LISTING",
+      "targetType": "listing",
+      "targetId": "ad_1795427051362_wz1v",
+      "details": "Published ad: Express Route D1 Verification (Status: active)",
+      "id": "log_1795427051410_ykxo",
+      "timestamp": "2026-11-23T09:44:11.410Z"
+    },
     {
       "actorId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
       "actorName": "Savior Quest",

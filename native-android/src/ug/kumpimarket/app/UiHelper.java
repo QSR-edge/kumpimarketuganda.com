@@ -16,6 +16,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
+import android.widget.Spinner;
 import android.widget.TextView;
 
 public class UiHelper {
@@ -81,6 +82,17 @@ public class UiHelper {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(ctx, bottomDp);
         return lp;
+    }
+
+    public static LinearLayout.LayoutParams fullWidthParams() {
+        return new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    public static void styleSpinner(Context ctx, Spinner sp) {
+        sp.setBackground(outlinedBg(ctx, Color.WHITE, SLATE_300, 10));
+        sp.setMinimumHeight(dp(ctx, 46));
+        sp.setPadding(dp(ctx, 8), dp(ctx, 2), dp(ctx, 8), dp(ctx, 2));
     }
 
     /**
@@ -314,9 +326,10 @@ public class UiHelper {
         et.setHint(hint);
         et.setHintTextColor(Color.parseColor("#64748B"));
         et.setTextColor(SLATE_900);
-        et.setTextSize(14);
+        et.setTextSize(14.5f);
+        et.setMinHeight(dp(ctx, 46));
         et.setBackground(outlinedBg(ctx, Color.WHITE, SLATE_300, 10));
-        et.setPadding(dp(ctx, 12), dp(ctx, 10), dp(ctx, 12), dp(ctx, 10));
+        et.setPadding(dp(ctx, 14), dp(ctx, 11), dp(ctx, 14), dp(ctx, 11));
         return et;
     }
 
@@ -326,11 +339,12 @@ public class UiHelper {
         b.setAllCaps(false);
         b.setTextColor(Color.WHITE);
         b.setTypeface(null, Typeface.BOLD);
-        b.setTextSize(14);
+        b.setTextSize(14.5f);
+        b.setSingleLine(true);
         b.setBackground(roundedBg(ctx, EMERALD, 10));
-        b.setPadding(dp(ctx, 14), dp(ctx, 10), dp(ctx, 14), dp(ctx, 10));
-        b.setMinHeight(0);
-        b.setMinimumHeight(0);
+        b.setPadding(dp(ctx, 16), dp(ctx, 11), dp(ctx, 16), dp(ctx, 11));
+        b.setMinHeight(dp(ctx, 46));
+        b.setMinimumHeight(dp(ctx, 46));
         return b;
     }
 
@@ -340,11 +354,12 @@ public class UiHelper {
         b.setAllCaps(false);
         b.setTextColor(SLATE_900);
         b.setTypeface(null, Typeface.BOLD);
-        b.setTextSize(13);
+        b.setTextSize(13.5f);
+        b.setSingleLine(true);
         b.setBackground(outlinedBg(ctx, Color.WHITE, SLATE_300, 10));
-        b.setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 12), dp(ctx, 8));
-        b.setMinHeight(0);
-        b.setMinimumHeight(0);
+        b.setPadding(dp(ctx, 14), dp(ctx, 10), dp(ctx, 14), dp(ctx, 10));
+        b.setMinHeight(dp(ctx, 44));
+        b.setMinimumHeight(dp(ctx, 44));
         return b;
     }
 
@@ -354,22 +369,23 @@ public class UiHelper {
         b.setAllCaps(false);
         b.setTextColor(textColor);
         b.setTypeface(null, Typeface.BOLD);
-        b.setTextSize(11);
+        b.setTextSize(12f);
+        b.setSingleLine(true);
         b.setBackground(roundedBg(ctx, bgColor, 8));
-        b.setPadding(dp(ctx, 10), dp(ctx, 6), dp(ctx, 10), dp(ctx, 6));
-        b.setMinHeight(0);
-        b.setMinimumHeight(0);
+        b.setPadding(dp(ctx, 12), dp(ctx, 7), dp(ctx, 12), dp(ctx, 7));
+        b.setMinHeight(dp(ctx, 36));
+        b.setMinimumHeight(dp(ctx, 36));
         return b;
     }
 
     public static TextView badgeTv(Context ctx, String label, int bgColor, int textColor) {
         TextView tv = new TextView(ctx);
         tv.setText(label);
-        tv.setTextSize(10);
+        tv.setTextSize(10.5f);
         tv.setTypeface(null, Typeface.BOLD);
         tv.setTextColor(textColor);
         tv.setBackground(roundedBg(ctx, bgColor, 6));
-        tv.setPadding(dp(ctx, 6), dp(ctx, 2), dp(ctx, 6), dp(ctx, 2));
+        tv.setPadding(dp(ctx, 7), dp(ctx, 3), dp(ctx, 7), dp(ctx, 3));
         return tv;
     }
 
@@ -384,6 +400,7 @@ public class UiHelper {
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
+        box.setLayoutParams(fullWidthParams());
         box.setPadding(dp(ctx, 20), dp(ctx, 26), dp(ctx, 20), dp(ctx, 26));
         ProgressBar pb = new ProgressBar(ctx);
         box.addView(pb);
@@ -399,6 +416,7 @@ public class UiHelper {
     public static View errorBox(Context ctx, String msg, Runnable onRetry) {
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
+        box.setLayoutParams(fullWidthParams());
         box.setBackground(outlinedBg(ctx, RED_BG, RED, 12));
         box.setPadding(dp(ctx, 14), dp(ctx, 14), dp(ctx, 14), dp(ctx, 14));
         TextView tv = new TextView(ctx);
@@ -418,6 +436,7 @@ public class UiHelper {
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
+        box.setLayoutParams(fullWidthParams());
         box.setBackground(outlinedBg(ctx, Color.WHITE, SLATE_200, 14));
         box.setPadding(dp(ctx, 18), dp(ctx, 22), dp(ctx, 18), dp(ctx, 22));
 

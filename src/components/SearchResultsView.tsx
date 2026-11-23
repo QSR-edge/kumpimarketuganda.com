@@ -140,24 +140,24 @@ export const SearchResultsView: React.FC = () => {
 
   return (
     <div className="w-full bg-[#fff7ed] min-h-[calc(100vh-64px)] pb-12">
-      <div className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-8 py-3 sm:py-6 w-full min-w-0">
+      <div className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 py-4 sm:py-6 w-full min-w-0">
         {/* Top Search & Filter Bar */}
-        <div className="bg-white/95 rounded-xl border border-orange-200 p-2.5 sm:p-4 shadow-2xs mb-4 border-t-4 border-t-orange-400">
+        <div className="bg-white/95 rounded-2xl border border-orange-200 p-3.5 sm:p-5 shadow-2xs mb-5 border-t-4 border-t-orange-400">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 sm:gap-3 items-center w-full min-w-0">
             {/* Main search text */}
             <div className="col-span-1 sm:col-span-2 lg:col-span-5 relative min-w-0">
-              <Search className="absolute left-3.5 top-3 w-4 h-4 text-orange-600" />
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-orange-600" />
               <input
                 type="text"
                 value={searchState.query}
                 onChange={(e) => setSearchState(prev => ({ ...prev, query: e.target.value }))}
                 placeholder="Search by keywords, brand, model..."
-                className="w-full min-w-0 bg-white border border-orange-300 rounded-xl pl-10 pr-8 py-2 text-sm font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-orange-500 focus:bg-white"
+                className="w-full min-w-0 min-h-[42px] bg-white border border-orange-300 rounded-xl pl-10 pr-9 py-2.5 text-sm font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-orange-500 focus:bg-white"
               />
             {searchState.query && (
               <button
                 onClick={() => setSearchState(prev => ({ ...prev, query: '' }))}
-                className="absolute right-3 top-2.5 text-slate-600 hover:text-slate-900 cursor-pointer"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 hover:text-slate-900 cursor-pointer p-1"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -170,7 +170,7 @@ export const SearchResultsView: React.FC = () => {
               value={searchState.category}
               onChange={(e) => setSearchState(prev => ({ ...prev, category: e.target.value }))}
               aria-label="Filter listings by category"
-              className="w-full min-w-0 bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:border-emerald-600 cursor-pointer"
+              className="w-full min-w-0 min-h-[42px] bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:border-emerald-600 cursor-pointer"
             >
               <option value="">All Categories</option>
               {categories
@@ -189,7 +189,7 @@ export const SearchResultsView: React.FC = () => {
               value={searchState.district}
               onChange={(e) => setSearchState(prev => ({ ...prev, district: e.target.value }))}
               aria-label="Filter listings by district"
-              className="w-full min-w-0 bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:border-emerald-600 cursor-pointer"
+              className="w-full min-w-0 min-h-[42px] bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:border-emerald-600 cursor-pointer"
             >
               <option value="all">All Uganda / Districts</option>
               {UGANDA_REGIONS.map((group) => (
@@ -208,20 +208,20 @@ export const SearchResultsView: React.FC = () => {
           <div className="col-span-1 sm:col-span-2 lg:col-span-2 flex items-center gap-2 min-w-0">
             <button
               onClick={() => setIsFilterDrawerOpen(!isFilterDrawerOpen)}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+              className={`flex-1 min-h-[42px] flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
                 isFilterDrawerOpen || searchState.minPrice || searchState.maxPrice || searchState.verifiedOnly
                   ? 'border-emerald-700 bg-emerald-100 text-emerald-950 font-black'
                   : 'border-slate-300 text-slate-900 bg-white hover:bg-slate-50'
               }`}
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <SlidersHorizontal className="w-4 h-4" />
               <span>Filters</span>
             </button>
 
             <button
               onClick={handleSaveSearch}
               title="Save this search alert"
-              className="p-2 border border-slate-300 bg-white hover:border-emerald-600 hover:text-emerald-700 rounded-xl text-slate-700 transition-colors cursor-pointer"
+              className="min-h-[42px] min-w-[42px] flex items-center justify-center p-2.5 border border-slate-300 bg-white hover:border-emerald-600 hover:text-emerald-700 rounded-xl text-slate-700 transition-colors cursor-pointer"
             >
               <BookmarkPlus className="w-4 h-4" />
             </button>
@@ -230,16 +230,16 @@ export const SearchResultsView: React.FC = () => {
 
         {/* Expandable Advanced Filter Panel */}
         {isFilterDrawerOpen && (
-          <div className="mt-4 pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-4 gap-4 animate-in slide-in-from-top-2 duration-150">
+          <div className="mt-4 pt-4 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 animate-in slide-in-from-top-2 duration-150">
             {/* Condition */}
             <div>
-              <label className="text-[11px] font-extrabold text-slate-900 uppercase tracking-wider block mb-1">
+              <label className="text-[11px] font-extrabold text-slate-900 uppercase tracking-wider block mb-1.5">
                 Condition
               </label>
               <select
                 value={searchState.condition}
                 onChange={(e) => setSearchState(prev => ({ ...prev, condition: e.target.value }))}
-                className="w-full bg-white border border-slate-300 rounded-lg p-2 text-xs font-bold text-slate-900 cursor-pointer"
+                className="w-full min-h-[40px] bg-white border border-slate-300 rounded-lg p-2.5 text-xs sm:text-sm font-bold text-slate-900 cursor-pointer"
               >
                 <option value="all">Any Condition</option>
                 <option value="new">Brand New</option>
@@ -251,7 +251,7 @@ export const SearchResultsView: React.FC = () => {
 
             {/* Min Price */}
             <div>
-              <label className="text-[11px] font-extrabold text-slate-900 uppercase tracking-wider block mb-1">
+              <label className="text-[11px] font-extrabold text-slate-900 uppercase tracking-wider block mb-1.5">
                 Min Price (UGX)
               </label>
               <input
@@ -264,13 +264,13 @@ export const SearchResultsView: React.FC = () => {
                   }))
                 }
                 placeholder="e.g. 50000"
-                className="w-full bg-white border border-slate-300 rounded-lg p-2 text-xs font-semibold text-slate-900 placeholder:text-slate-500"
+                className="w-full min-h-[40px] bg-white border border-slate-300 rounded-lg p-2.5 text-xs sm:text-sm font-semibold text-slate-900 placeholder:text-slate-500"
               />
             </div>
 
             {/* Max Price */}
             <div>
-              <label className="text-[11px] font-extrabold text-slate-900 uppercase tracking-wider block mb-1">
+              <label className="text-[11px] font-extrabold text-slate-900 uppercase tracking-wider block mb-1.5">
                 Max Price (UGX)
               </label>
               <input
@@ -283,19 +283,19 @@ export const SearchResultsView: React.FC = () => {
                   }))
                 }
                 placeholder="e.g. 5000000"
-                className="w-full bg-white border border-slate-300 rounded-lg p-2 text-xs font-semibold text-slate-900 placeholder:text-slate-500"
+                className="w-full min-h-[40px] bg-white border border-slate-300 rounded-lg p-2.5 text-xs sm:text-sm font-semibold text-slate-900 placeholder:text-slate-500"
               />
             </div>
 
             {/* Verified & Sort */}
             <div>
-              <label className="text-[11px] font-extrabold text-slate-900 uppercase tracking-wider block mb-1">
+              <label className="text-[11px] font-extrabold text-slate-900 uppercase tracking-wider block mb-1.5">
                 Sort Order
               </label>
               <select
                 value={searchState.sort}
                 onChange={(e) => setSearchState(prev => ({ ...prev, sort: e.target.value as any }))}
-                className="w-full bg-white border border-slate-300 rounded-lg p-2 text-xs font-bold text-slate-900 cursor-pointer"
+                className="w-full min-h-[40px] bg-white border border-slate-300 rounded-lg p-2.5 text-xs sm:text-sm font-bold text-slate-900 cursor-pointer"
               >
                 <option value="relevance">Relevance & Promoted</option>
                 <option value="newest">Newest First</option>
@@ -309,18 +309,18 @@ export const SearchResultsView: React.FC = () => {
       </div>
 
       {/* Active Filter Chips & Header with Light Orange Theme */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4 bg-orange-100/90 text-orange-950 p-3 sm:p-3.5 rounded-xl shadow-2xs border border-orange-200">
+      <div className="flex flex-wrap items-center justify-between gap-3 mb-5 bg-orange-100/90 text-orange-950 p-3.5 sm:p-4 rounded-xl shadow-2xs border border-orange-200">
         <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap">
           <h2 className="text-sm sm:text-base font-extrabold text-orange-950">
             {searchState.category
               ? categories.find(c => c.id === searchState.category)?.name
               : 'All Verified Listings'}
           </h2>
-          <span className="text-[11px] text-orange-900 font-bold tabular-nums bg-orange-200/80 px-2 py-0.5 rounded-full border border-orange-300/60">
+          <span className="text-xs text-orange-900 font-bold tabular-nums bg-orange-200/80 px-2.5 py-0.5 rounded-full border border-orange-300/60">
             {listings.length} results
           </span>
-          <div className="hidden md:flex items-center gap-1.5 text-[10.5px] text-orange-900 bg-white/80 px-2.5 py-0.5 rounded-lg border border-orange-200 shadow-2xs">
-            <MapPin className="w-3 h-3 text-orange-600 shrink-0" />
+          <div className="hidden md:flex items-center gap-1.5 text-xs text-orange-900 bg-white/80 px-3 py-1 rounded-lg border border-orange-200 shadow-2xs">
+            <MapPin className="w-3.5 h-3.5 text-orange-600 shrink-0" />
             <span>Nearest to <strong>{userLocation}</strong> • Featured products at top</span>
           </div>
         </div>
@@ -328,7 +328,7 @@ export const SearchResultsView: React.FC = () => {
         {hasActiveFilters && (
           <button
             onClick={resetSearch}
-            className="text-xs font-bold text-orange-800 hover:text-orange-950 bg-white hover:bg-orange-50 border border-orange-200 px-2.5 py-1 rounded-md flex items-center gap-1 transition-colors cursor-pointer shadow-2xs"
+            className="text-xs font-bold text-orange-800 hover:text-orange-950 bg-white hover:bg-orange-50 border border-orange-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
           >
             <X className="w-3.5 h-3.5" />
             <span>Clear all filters</span>

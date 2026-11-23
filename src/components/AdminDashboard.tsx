@@ -553,7 +553,7 @@ export const AdminDashboard: React.FC = () => {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 space-y-5">
+    <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-5 sm:space-y-6">
       {/* Top Banner */}
       <div className="bg-slate-900 text-white rounded-xl p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-xs">
         <div className="flex items-center gap-2.5">
@@ -561,7 +561,7 @@ export const AdminDashboard: React.FC = () => {
             <ShieldCheck className="w-5 h-5" />
           </div>
           <div>
-            <h1 className="text-base sm:text-lg font-bold text-white">FindIt Market Uganda - Admin Console</h1>
+            <h1 className="text-base sm:text-lg font-bold text-white">Kumpi Market Uganda - Admin Console</h1>
             <p className="text-[11px] text-slate-400">
               Moderation, dynamic fee configurations, financial ledger, and audit logs.
             </p>
@@ -572,51 +572,51 @@ export const AdminDashboard: React.FC = () => {
           <button
             type="button"
             onClick={openSupportContact}
-            className="text-[11px] px-2.5 py-1 rounded bg-slate-800 text-emerald-400 font-mono flex items-center gap-1.5 border border-slate-700 hover:border-emerald-500 transition-colors cursor-pointer"
+            className="text-[11px] px-3 py-1.5 min-h-[34px] rounded bg-slate-800 text-emerald-400 font-mono flex items-center gap-1.5 border border-slate-700 hover:border-emerald-500 transition-colors cursor-pointer"
             title="Click to copy email & open options"
           >
             <Mail className="w-3 h-3 text-emerald-400" />
             <span>support@kumpimarketuganda.com</span>
           </button>
-          <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-mono">
+          <span className="text-[11px] px-2.5 py-1 rounded bg-slate-800 text-slate-300 font-mono">
             {settings?.sandboxMode ? 'MoMo Sandbox' : 'Live Production'}
           </span>
         </div>
       </div>
 
       {/* KPI Cards Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-2.5">
-        <div className="bg-white p-3 rounded-lg border border-slate-200 shadow-2xs">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3">
+        <div className="bg-white p-3.5 rounded-lg border border-slate-200 shadow-2xs">
           <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Total Revenue</span>
           <span className="text-base sm:text-lg font-black text-emerald-700 tabular-nums mt-0.5 block">
             UGX {stats?.totalRevenueUgx.toLocaleString() || '0'}
           </span>
         </div>
-        <div className="bg-white p-3 rounded-lg border border-slate-200 shadow-2xs">
+        <div className="bg-white p-3.5 rounded-lg border border-slate-200 shadow-2xs">
           <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Active Listings</span>
           <span className="text-base sm:text-lg font-black text-slate-900 tabular-nums mt-0.5 block">
             {stats?.activeListingsCount || 0}
           </span>
         </div>
-        <div className="bg-white p-3 rounded-lg border border-slate-200 shadow-2xs">
+        <div className="bg-white p-3.5 rounded-lg border border-slate-200 shadow-2xs">
           <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Paid Listings</span>
           <span className="text-base sm:text-lg font-black text-slate-900 tabular-nums mt-0.5 block">
             {stats?.paidListingsCount || 0}
           </span>
         </div>
-        <div className="bg-white p-3 rounded-lg border border-slate-200 shadow-2xs">
+        <div className="bg-white p-3.5 rounded-lg border border-slate-200 shadow-2xs">
           <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Pending Review</span>
           <span className="text-base sm:text-lg font-black text-amber-600 tabular-nums mt-0.5 block">
             {stats?.pendingReviewCount || 0}
           </span>
         </div>
-        <div className="bg-white p-3 rounded-lg border border-slate-200 shadow-2xs">
+        <div className="bg-white p-3.5 rounded-lg border border-slate-200 shadow-2xs">
           <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Reports Queue</span>
           <span className="text-base sm:text-lg font-black text-rose-600 tabular-nums mt-0.5 block">
             {stats?.reportedListingsCount || 0}
           </span>
         </div>
-        <div className="bg-white p-3 rounded-lg border border-slate-200 shadow-2xs">
+        <div className="bg-white p-3.5 rounded-lg border border-slate-200 shadow-2xs">
           <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wider block">Wanted Leads</span>
           <span className="text-base sm:text-lg font-black text-blue-600 tabular-nums mt-0.5 block">
             {stats?.totalWantedCount || 0}
@@ -625,10 +625,10 @@ export const AdminDashboard: React.FC = () => {
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex items-center gap-1.5 border-b border-slate-200 pb-1.5 overflow-x-auto">
+      <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
         <button
           onClick={() => setActiveTab('overview')}
-          className={`px-3 py-1.5 text-xs font-bold rounded-md whitespace-nowrap transition-colors ${
+          className={`px-3.5 py-2 min-h-[40px] text-xs font-bold rounded-lg whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
             activeTab === 'overview' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
@@ -636,7 +636,7 @@ export const AdminDashboard: React.FC = () => {
         </button>
         <button
           onClick={() => setActiveTab('moderation')}
-          className={`px-3 py-1.5 text-xs font-bold rounded-md whitespace-nowrap transition-colors flex items-center gap-1 ${
+          className={`px-3.5 py-2 min-h-[40px] text-xs font-bold rounded-lg whitespace-nowrap shrink-0 transition-colors flex items-center gap-1 cursor-pointer ${
             activeTab === 'moderation' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
@@ -647,38 +647,38 @@ export const AdminDashboard: React.FC = () => {
         </button>
         <button
           onClick={() => setActiveTab('pricing')}
-          className={`px-3 py-1.5 text-xs font-bold rounded-md whitespace-nowrap transition-colors flex items-center gap-1 ${
+          className={`px-3.5 py-2 min-h-[40px] text-xs font-bold rounded-lg whitespace-nowrap shrink-0 transition-colors flex items-center gap-1 cursor-pointer ${
             activeTab === 'pricing' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
-          <Settings className="w-3 h-3" />
+          <Settings className="w-3.5 h-3.5" />
           <span>Pricing &amp; Settings</span>
         </button>
         <button
           onClick={() => setActiveTab('categories')}
-          className={`px-3 py-1.5 text-xs font-bold rounded-md whitespace-nowrap transition-colors flex items-center gap-1 ${
+          className={`px-3.5 py-2 min-h-[40px] text-xs font-bold rounded-lg whitespace-nowrap shrink-0 transition-colors flex items-center gap-1 cursor-pointer ${
             activeTab === 'categories' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
-          <Layers className="w-3 h-3" />
+          <Layers className="w-3.5 h-3.5" />
           <span>Categories ({categories.length})</span>
         </button>
         <button
           onClick={() => setActiveTab('payments')}
-          className={`px-3 py-1.5 text-xs font-bold rounded-md whitespace-nowrap transition-colors flex items-center gap-1 ${
+          className={`px-3.5 py-2 min-h-[40px] text-xs font-bold rounded-lg whitespace-nowrap shrink-0 transition-colors flex items-center gap-1 cursor-pointer ${
             activeTab === 'payments' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
-          <CreditCard className="w-3 h-3" />
+          <CreditCard className="w-3.5 h-3.5" />
           <span>Ledger ({payments.length})</span>
         </button>
         <button
           onClick={() => setActiveTab('audit')}
-          className={`px-3 py-1.5 text-xs font-bold rounded-md whitespace-nowrap transition-colors flex items-center gap-1 ${
+          className={`px-3.5 py-2 min-h-[40px] text-xs font-bold rounded-lg whitespace-nowrap shrink-0 transition-colors flex items-center gap-1 cursor-pointer ${
             activeTab === 'audit' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
           }`}
         >
-          <ClipboardList className="w-3 h-3" />
+          <ClipboardList className="w-3.5 h-3.5" />
           <span>Audit Logs</span>
         </button>
       </div>
@@ -758,7 +758,7 @@ export const AdminDashboard: React.FC = () => {
                 type="button"
                 onClick={handleRunAutoPurge}
                 disabled={isPurgingExpired}
-                className="px-3 py-1.5 bg-rose-600/80 hover:bg-rose-600 text-white rounded-xl text-xs font-bold border border-rose-500/50 cursor-pointer shrink-0 transition-colors flex items-center gap-1.5 shadow-xs disabled:opacity-50"
+                className="px-3.5 py-2 min-h-[40px] bg-rose-600/80 hover:bg-rose-600 text-white rounded-xl text-xs font-bold border border-rose-500/50 cursor-pointer shrink-0 transition-colors flex items-center gap-1.5 shadow-xs disabled:opacity-50"
                 title="Automatically purge all expired ads from Firebase Firestore and Database"
               >
                 {isPurgingExpired ? (
@@ -777,20 +777,20 @@ export const AdminDashboard: React.FC = () => {
 
             <div className="flex flex-col sm:flex-row gap-2 mt-3">
               <div className="relative flex-1">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-3" />
                 <input
                   type="text"
                   value={manualDeleteInput}
                   onChange={(e) => setManualDeleteInput(e.target.value)}
                   onKeyDown={(e) => { if (e.key === 'Enter') handleManualSearch(); }}
                   placeholder="Paste Listing ID (e.g. ad_1793266041358_mxhi) or search title/phone..."
-                  className="w-full bg-slate-800/90 border border-slate-700 rounded-xl pl-9 pr-3 py-1.5 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-rose-500"
+                  className="w-full min-h-[42px] bg-slate-800/90 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-rose-500"
                 />
               </div>
               <button
                 type="button"
                 onClick={handleManualSearch}
-                className="px-4 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-bold border border-slate-700 cursor-pointer shrink-0 transition-colors"
+                className="px-4 py-2 min-h-[42px] bg-slate-800 hover:bg-slate-700 text-white rounded-xl text-xs font-bold border border-slate-700 cursor-pointer shrink-0 transition-colors"
               >
                 Find Listing
               </button>
@@ -870,7 +870,7 @@ export const AdminDashboard: React.FC = () => {
                   <select
                     value={bulkCategoryFilter}
                     onChange={(e) => setBulkCategoryFilter(e.target.value)}
-                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full min-h-[42px] bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   >
                     <option value="all">All Categories ({listings.length} listings)</option>
                     {categories.map((cat) => {
@@ -888,7 +888,7 @@ export const AdminDashboard: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => selectOnlyCategory(bulkCategoryFilter)}
-                    className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs"
+                    className="px-3.5 py-2 min-h-[42px] bg-emerald-700 hover:bg-emerald-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs"
                   >
                     <CheckSquare className="w-3.5 h-3.5" />
                     <span>
@@ -899,7 +899,7 @@ export const AdminDashboard: React.FC = () => {
                   <button
                     type="button"
                     onClick={toggleSelectAllFiltered}
-                    className="px-3 py-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                    className="px-3.5 py-2 min-h-[42px] bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
                     {isAllFilteredSelected ? <CheckSquare className="w-3.5 h-3.5 text-emerald-600" /> : <Square className="w-3.5 h-3.5 text-slate-400" />}
                     <span>{isAllFilteredSelected ? 'Deselect Visible' : 'Toggle Visible'}</span>
@@ -916,7 +916,7 @@ export const AdminDashboard: React.FC = () => {
                   <select
                     value={bulkPriceMode}
                     onChange={(e) => setBulkPriceMode(e.target.value as 'fixed' | 'percent' | 'flat')}
-                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full min-h-[42px] bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   >
                     <option value="fixed">Set Fixed Price (UGX)</option>
                     <option value="percent">Adjust by Percentage (+/- %)</option>
@@ -946,7 +946,7 @@ export const AdminDashboard: React.FC = () => {
                         ? 'e.g. 10 for +10% or -10 for -10%'
                         : 'e.g. 5000 or -5000'
                     }
-                    className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full min-h-[42px] bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                 </div>
 
@@ -955,7 +955,7 @@ export const AdminDashboard: React.FC = () => {
                     type="button"
                     disabled={isApplyingBulkPrice || selectedListingIds.length === 0 || bulkPriceValue.trim() === ''}
                     onClick={handleExecuteBulkPriceUpdate}
-                    className="w-full py-2 px-4 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-sm"
+                    className="w-full min-h-[42px] py-2 px-4 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors shadow-sm"
                   >
                     <Save className={`w-3.5 h-3.5 ${isApplyingBulkPrice ? 'animate-spin' : 'text-emerald-400'}`} />
                     <span>
@@ -1201,7 +1201,7 @@ export const AdminDashboard: React.FC = () => {
               aria-checked={freePostingEnabled}
               disabled={isTogglingFreePosting}
               onClick={() => handleToggleFreePosting(!freePostingEnabled)}
-              className={`shrink-0 px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all shadow-xs flex items-center gap-2 cursor-pointer disabled:opacity-60 ${
+              className={`shrink-0 min-h-[42px] px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all shadow-xs flex items-center gap-2 cursor-pointer disabled:opacity-60 ${
                 freePostingEnabled
                   ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                   : 'bg-slate-900 hover:bg-slate-800 text-white'
@@ -1226,7 +1226,7 @@ export const AdminDashboard: React.FC = () => {
 
           {/* Admin Toggle & Quota: Promotional Free Ad Renewal (+30 Days) */}
           <div
-            className={`p-5 rounded-2xl border-2 transition-all shadow-xs space-y-4 ${
+            className={`p-4 sm:p-5 rounded-2xl border-2 transition-all shadow-xs space-y-4 ${
               freeRenewalEnabled
                 ? 'bg-teal-50 border-teal-500'
                 : 'bg-slate-50 border-slate-200'
@@ -1259,7 +1259,7 @@ export const AdminDashboard: React.FC = () => {
                 aria-checked={freeRenewalEnabled}
                 disabled={isTogglingFreeRenewal}
                 onClick={() => handleToggleFreeRenewal(!freeRenewalEnabled)}
-                className={`shrink-0 px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all shadow-xs flex items-center gap-2 cursor-pointer disabled:opacity-60 ${
+                className={`shrink-0 min-h-[42px] px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all shadow-xs flex items-center gap-2 cursor-pointer disabled:opacity-60 ${
                   freeRenewalEnabled
                     ? 'bg-teal-600 hover:bg-teal-700 text-white'
                     : 'bg-slate-900 hover:bg-slate-800 text-white'
@@ -1295,13 +1295,13 @@ export const AdminDashboard: React.FC = () => {
                     step="1"
                     value={freeRenewalLimitPerUser}
                     onChange={(e) => setFreeRenewalLimitPerUser(Math.max(1, parseInt(e.target.value || '1', 10) || 1))}
-                    className="w-28 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-sm font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-teal-500"
+                    className="w-28 min-h-[40px] bg-white border border-slate-300 rounded-lg px-3 py-2 text-sm font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-teal-500"
                   />
                   <button
                     type="button"
                     disabled={isTogglingFreeRenewal}
                     onClick={handleSaveFreeRenewalLimit}
-                    className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg cursor-pointer disabled:opacity-60"
+                    className="px-3.5 py-2 min-h-[40px] bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg cursor-pointer disabled:opacity-60"
                   >
                     Apply Limit
                   </button>
@@ -1312,14 +1312,14 @@ export const AdminDashboard: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[11px] font-bold text-slate-700 bg-white border border-slate-200 px-2.5 py-1.5 rounded-lg">
-                  Claims in current promo: <strong className="text-teal-700">{freeRenewalCampaignClaims}</strong>
+                <span className="text-[11px] font-bold text-slate-700 bg-white border border-slate-200 px-3 py-2 min-h-[38px] inline-flex items-center rounded-lg">
+                  Claims in current promo: <strong className="text-teal-700 ml-1">{freeRenewalCampaignClaims}</strong>
                 </span>
                 <button
                   type="button"
                   disabled={isTogglingFreeRenewal}
                   onClick={handleStartNewRenewalPromoRound}
-                  className="px-3 py-1.5 bg-white hover:bg-teal-100 text-teal-800 border border-teal-300 text-xs font-bold rounded-lg cursor-pointer disabled:opacity-60"
+                  className="px-3.5 py-2 min-h-[38px] bg-white hover:bg-teal-100 text-teal-800 border border-teal-300 text-xs font-bold rounded-lg cursor-pointer disabled:opacity-60"
                   title="Start a fresh promotion round so users can claim up to the limit again"
                 >
                   Start New Promo Round
@@ -1353,7 +1353,7 @@ export const AdminDashboard: React.FC = () => {
                   </span>
                 </div>
                 <div className="relative">
-                  <span className="absolute left-3 top-2.5 text-xs font-bold text-slate-400">UGX</span>
+                  <span className="absolute left-3 top-3 text-xs font-bold text-slate-400">UGX</span>
                   <input
                     type="number"
                     min="0"
@@ -1367,7 +1367,7 @@ export const AdminDashboard: React.FC = () => {
                         standard: { ...(prev?.standard || {}), feeUgx: val }
                       }));
                     }}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg pl-12 pr-3 py-2 text-base font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-emerald-500 focus:bg-white"
+                    className="w-full min-h-[42px] bg-slate-50 border border-slate-300 rounded-lg pl-12 pr-3 py-2 text-base font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-emerald-500 focus:bg-white"
                   />
                 </div>
                 <p className="text-[11px] text-slate-500">
@@ -1385,7 +1385,7 @@ export const AdminDashboard: React.FC = () => {
                   </span>
                 </div>
                 <div className="relative">
-                  <span className="absolute left-3 top-2.5 text-xs font-bold text-slate-400">UGX</span>
+                  <span className="absolute left-3 top-3 text-xs font-bold text-slate-400">UGX</span>
                   <input
                     type="number"
                     min="0"
@@ -1399,7 +1399,7 @@ export const AdminDashboard: React.FC = () => {
                         renew: { ...(prev?.renew || {}), feeUgx: val }
                       }));
                     }}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg pl-12 pr-3 py-2 text-base font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-emerald-500 focus:bg-white"
+                    className="w-full min-h-[42px] bg-slate-50 border border-slate-300 rounded-lg pl-12 pr-3 py-2 text-base font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-emerald-500 focus:bg-white"
                   />
                 </div>
                 <p className="text-[11px] text-slate-500">
@@ -1460,7 +1460,7 @@ export const AdminDashboard: React.FC = () => {
                             if (key === 'standard') setStandardListingFeeUgx(val);
                             if (key === 'renew') setRenewalFeeUgx(val);
                           }}
-                          className="w-full bg-white border border-slate-300 rounded-lg p-2 text-xs font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-emerald-500"
+                          className="w-full min-h-[40px] bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-xs font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-emerald-500"
                         />
                       </div>
                       <div>
@@ -1475,7 +1475,7 @@ export const AdminDashboard: React.FC = () => {
                               [key]: { ...prev[key], durationDays: Number(e.target.value) }
                             }))
                           }
-                          className="w-full bg-white border border-slate-300 rounded-lg p-2 text-xs font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-emerald-500"
+                          className="w-full min-h-[40px] bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-xs font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-emerald-500"
                         />
                       </div>
                     </div>
@@ -1546,7 +1546,7 @@ export const AdminDashboard: React.FC = () => {
             <button
               onClick={handleSaveSettings}
               disabled={isSaving}
-              className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow-sm flex items-center gap-2 transition-colors cursor-pointer"
+              className="px-6 py-2.5 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold shadow-sm flex items-center gap-2 transition-colors cursor-pointer"
             >
               <Save className={`w-4 h-4 ${isSaving ? 'animate-spin' : ''}`} />
               <span>{isSaving ? 'Saving Settings...' : 'Save Pricing & Settings'}</span>
@@ -1559,7 +1559,7 @@ export const AdminDashboard: React.FC = () => {
       {activeTab === 'categories' && (
         <div className="space-y-6">
           {/* Add Category Form */}
-          <form onSubmit={handleCreateCategory} className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+          <form onSubmit={handleCreateCategory} className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
             <h3 className="text-sm font-bold text-slate-900">Add New Marketplace Category</h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <input
@@ -1567,26 +1567,26 @@ export const AdminDashboard: React.FC = () => {
                 value={newCatName}
                 onChange={(e) => setNewCatName(e.target.value)}
                 placeholder="Category Name (e.g. Solar & Renewable Energy)"
-                className="bg-slate-50 border border-slate-200 rounded-lg p-2 text-xs font-medium"
+                className="min-h-[42px] bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs font-medium"
               />
               <input
                 type="number"
                 value={newCatFee}
                 onChange={(e) => setNewCatFee(e.target.value)}
                 placeholder="Base Listing Fee (UGX)"
-                className="bg-slate-50 border border-slate-200 rounded-lg p-2 text-xs font-bold tabular-nums"
+                className="min-h-[42px] bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs font-bold tabular-nums"
               />
               <input
                 type="text"
                 value={newCatDesc}
                 onChange={(e) => setNewCatDesc(e.target.value)}
                 placeholder="Short Description"
-                className="bg-slate-50 border border-slate-200 rounded-lg p-2 text-xs font-medium"
+                className="min-h-[42px] bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs font-medium"
               />
             </div>
             <button
               type="submit"
-              className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold flex items-center gap-1.5"
+              className="px-4 py-2.5 min-h-[42px] bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>Add Category</span>
@@ -1746,7 +1746,7 @@ export const AdminDashboard: React.FC = () => {
 
       {/* In-App Confirmation Modal (Does not use window.confirm which is blocked in iframes) */}
       {deleteTarget && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center gap-3 text-rose-600 mb-3">
               <div className="w-10 h-10 rounded-full bg-rose-100 flex items-center justify-center shrink-0">
@@ -1767,7 +1767,7 @@ export const AdminDashboard: React.FC = () => {
                 type="button"
                 onClick={() => setDeleteTarget(null)}
                 disabled={Boolean(isDeletingId)}
-                className="px-3 py-1.5 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-50 font-bold text-xs cursor-pointer"
+                className="px-4 py-2 min-h-[40px] rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 font-bold text-xs cursor-pointer"
               >
                 Cancel
               </button>
@@ -1775,7 +1775,7 @@ export const AdminDashboard: React.FC = () => {
                 type="button"
                 onClick={() => executeDeleteListing(deleteTarget.id, deleteTarget.title)}
                 disabled={Boolean(isDeletingId)}
-                className="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-50"
+                className="px-4 py-2 min-h-[40px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-50"
               >
                 {isDeletingId === deleteTarget.id ? (
                   <>

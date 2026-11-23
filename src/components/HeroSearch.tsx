@@ -82,28 +82,28 @@ export const HeroSearch: React.FC = () => {
         {/* Search Bar Form */}
         <form
           onSubmit={handleSearchSubmit}
-          className="mt-4 bg-white p-2.5 sm:p-3 rounded-2xl shadow-xl max-w-4xl mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 text-slate-800"
+          className="mt-5 bg-white p-3 sm:p-4 rounded-2xl shadow-xl max-w-4xl mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 sm:gap-3 text-slate-800"
           style={{ backgroundColor: '#ffffff', border: '1px solid rgba(16, 185, 129, 0.2)', borderRadius: '16px' }}
         >
           {/* Keyword Input */}
           <div
-            className="col-span-1 sm:col-span-2 lg:col-span-5 flex items-center px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-300 focus-within:border-emerald-600 focus-within:bg-white transition-all min-w-0"
+            className="col-span-1 sm:col-span-2 lg:col-span-5 flex items-center min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 focus-within:border-emerald-600 focus-within:bg-white transition-all min-w-0"
             style={{ backgroundColor: '#f8fafc', borderColor: '#cbd5e1' }}
           >
-            <Search className="w-4 h-4 text-emerald-700 shrink-0 mr-2" />
+            <Search className="w-4 h-4 text-emerald-700 shrink-0 mr-2.5" />
             <input
               type="text"
               value={searchState.query}
               onChange={(e) => setSearchState(prev => ({ ...prev, query: e.target.value }))}
               placeholder="Search items (e.g. Laptop, Cow, Plot)..."
-              className="w-full min-w-0 bg-transparent text-xs sm:text-sm font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none"
+              className="w-full min-w-0 bg-transparent text-sm font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none"
               style={{ color: '#0f172a' }}
             />
           </div>
 
           {/* Category Dropdown */}
           <div
-            className="col-span-1 sm:col-span-1 lg:col-span-3 flex items-center px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-300 focus-within:border-emerald-600 focus-within:bg-white transition-all min-w-0"
+            className="col-span-1 sm:col-span-1 lg:col-span-3 flex items-center min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 focus-within:border-emerald-600 focus-within:bg-white transition-all min-w-0"
             style={{ backgroundColor: '#f8fafc', borderColor: '#cbd5e1' }}
           >
             <Tag className="w-4 h-4 text-emerald-700 shrink-0 mr-2" />
@@ -111,7 +111,7 @@ export const HeroSearch: React.FC = () => {
               value={searchState.category}
               onChange={(e) => setSearchState(prev => ({ ...prev, category: e.target.value }))}
               aria-label="Filter by category"
-              className="w-full min-w-0 bg-transparent text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none truncate cursor-pointer"
+              className="w-full min-w-0 bg-transparent text-sm font-semibold text-slate-900 focus:outline-none truncate cursor-pointer"
               style={{ color: '#0f172a' }}
             >
               <option value="">All Categories</option>
@@ -127,7 +127,7 @@ export const HeroSearch: React.FC = () => {
 
           {/* District Dropdown */}
           <div
-            className="col-span-1 sm:col-span-1 lg:col-span-2 flex items-center px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-300 focus-within:border-emerald-600 focus-within:bg-white transition-all min-w-0"
+            className="col-span-1 sm:col-span-1 lg:col-span-2 flex items-center min-h-[44px] px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 focus-within:border-emerald-600 focus-within:bg-white transition-all min-w-0"
             style={{ backgroundColor: '#f8fafc', borderColor: '#cbd5e1' }}
           >
             <MapPin className="w-4 h-4 text-emerald-700 shrink-0 mr-2" />
@@ -135,7 +135,7 @@ export const HeroSearch: React.FC = () => {
               value={searchState.district}
               onChange={(e) => setSearchState(prev => ({ ...prev, district: e.target.value }))}
               aria-label="Filter by district"
-              className="w-full min-w-0 bg-transparent text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none truncate cursor-pointer"
+              className="w-full min-w-0 bg-transparent text-sm font-semibold text-slate-900 focus:outline-none truncate cursor-pointer"
               style={{ color: '#0f172a' }}
             >
               <option value="all">All Uganda</option>
@@ -155,7 +155,7 @@ export const HeroSearch: React.FC = () => {
           <div className="col-span-1 sm:col-span-2 lg:col-span-2 min-w-0">
             <button
               type="submit"
-              className="w-full min-h-[42px] flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl font-bold text-sm text-white bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 shadow-sm transition-all cursor-pointer whitespace-nowrap active:scale-[0.98]"
+              className="w-full min-h-[44px] flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl font-bold text-sm text-white bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 shadow-sm transition-all cursor-pointer whitespace-nowrap active:scale-[0.98]"
               style={{ backgroundColor: '#059669', color: '#ffffff' }}
             >
               <span>Search</span>
@@ -165,12 +165,12 @@ export const HeroSearch: React.FC = () => {
         </form>
 
         {/* Popular Quick Suggestions (Functional button tabs) */}
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-emerald-100">
+        <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2 text-xs text-emerald-100">
           <span className="font-semibold" style={{ color: '#a7f3d0' }}>Quick:</span>
           <button
             type="button"
             onClick={() => handleQuickSuggestion('MacBook', 'cat_electronics', 'Kampala')}
-            className="px-2.5 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer"
+            className="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer"
             style={{ backgroundColor: 'rgba(255, 255, 255, 0.16)', border: '1px solid rgba(255, 255, 255, 0.28)', color: '#ffffff' }}
           >
             📍 Kampala: MacBook
@@ -178,7 +178,7 @@ export const HeroSearch: React.FC = () => {
           <button
             type="button"
             onClick={() => handleQuickSuggestion('Tractor', 'cat_vehicles', 'Lira')}
-            className="px-2.5 py-1 rounded text-[11px] font-bold transition-colors cursor-pointer"
+            className="px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer"
             style={{ backgroundColor: 'rgba(16, 185, 129, 0.28)', border: '1px solid rgba(52, 211, 153, 0.58)', color: '#a7f3d0' }}
           >
             📍 Lira: Tractor
@@ -186,7 +186,7 @@ export const HeroSearch: React.FC = () => {
           <button
             type="button"
             onClick={() => handleQuickSuggestion('Sunflower', 'cat_agriculture', 'Lira')}
-            className="px-2.5 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer"
+            className="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer"
             style={{ backgroundColor: 'rgba(255, 255, 255, 0.16)', border: '1px solid rgba(255, 255, 255, 0.28)', color: '#ffffff' }}
           >
             📍 Lira: Sunflower
@@ -194,7 +194,7 @@ export const HeroSearch: React.FC = () => {
           <button
             type="button"
             onClick={() => handleQuickSuggestion('Toyota RAV4', 'cat_vehicles', 'Kampala')}
-            className="px-2.5 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer"
+            className="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer"
             style={{ backgroundColor: 'rgba(255, 255, 255, 0.16)', border: '1px solid rgba(255, 255, 255, 0.28)', color: '#ffffff' }}
           >
             📍 Kampala: RAV4
@@ -202,7 +202,7 @@ export const HeroSearch: React.FC = () => {
           <button
             type="button"
             onClick={() => handleQuickSuggestion('Coffee Beans', 'cat_agriculture', 'Mbarara')}
-            className="px-2.5 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer"
+            className="px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer"
             style={{ backgroundColor: 'rgba(255, 255, 255, 0.16)', border: '1px solid rgba(255, 255, 255, 0.28)', color: '#ffffff' }}
           >
             Coffee
@@ -210,45 +210,45 @@ export const HeroSearch: React.FC = () => {
         </div>
 
         {/* Official Poster 5 Core Pillars (hidden on phone mode to balance the UI) */}
-        <div className="hidden sm:grid mt-4 sm:mt-7 pt-3 sm:pt-5 border-t border-slate-800/80 sm:grid-cols-5 gap-2 sm:gap-2.5 max-w-4xl mx-auto">
-          <div className="flex flex-col items-center text-center p-2 sm:p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/60">
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-emerald-600 flex items-center justify-center text-white mb-1.5 shadow-xs">
-              <PlusCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+        <div className="hidden sm:grid mt-5 sm:mt-7 pt-4 sm:pt-5 border-t border-slate-800/80 sm:grid-cols-5 gap-3 max-w-4xl mx-auto">
+          <div className="flex flex-col items-center text-center p-3 rounded-xl bg-slate-800/60 border border-slate-700/60">
+            <div className="w-8 h-8 rounded-full bg-emerald-600 flex items-center justify-center text-white mb-1.5 shadow-xs">
+              <PlusCircle className="w-4 h-4" />
             </div>
             <span className="text-xs font-bold text-white">Post Your Ad</span>
-            <span className="text-[10px] text-slate-400 leading-tight">Easy 2-min post</span>
+            <span className="text-[11px] text-slate-300 leading-tight mt-0.5">Easy 2-min post</span>
           </div>
 
-          <div className="flex flex-col items-center text-center p-2 sm:p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/60">
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-amber-500 flex items-center justify-center text-white mb-1.5 shadow-xs">
-              <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+          <div className="flex flex-col items-center text-center p-3 rounded-xl bg-slate-800/60 border border-slate-700/60">
+            <div className="w-8 h-8 rounded-full bg-amber-500 flex items-center justify-center text-white mb-1.5 shadow-xs">
+              <Search className="w-4 h-4" />
             </div>
             <span className="text-xs font-bold text-white">Find What You Need</span>
-            <span className="text-[10px] text-slate-400 leading-tight">Across 136+ districts</span>
+            <span className="text-[11px] text-slate-300 leading-tight mt-0.5">Across 136+ districts</span>
           </div>
 
-          <div className="flex flex-col items-center text-center p-2 sm:p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/60">
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-sky-500 flex items-center justify-center text-white mb-1.5 shadow-xs">
-              <MessageCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+          <div className="flex flex-col items-center text-center p-3 rounded-xl bg-slate-800/60 border border-slate-700/60">
+            <div className="w-8 h-8 rounded-full bg-sky-500 flex items-center justify-center text-white mb-1.5 shadow-xs">
+              <MessageCircle className="w-4 h-4" />
             </div>
             <span className="text-xs font-bold text-white">Contact Sellers</span>
-            <span className="text-[10px] text-slate-400 leading-tight">Direct phone &amp; WhatsApp</span>
+            <span className="text-[11px] text-slate-300 leading-tight mt-0.5">Direct phone &amp; WhatsApp</span>
           </div>
 
-          <div className="flex flex-col items-center text-center p-2 sm:p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/60">
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-purple-600 flex items-center justify-center text-white mb-1.5 shadow-xs">
-              <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+          <div className="flex flex-col items-center text-center p-3 rounded-xl bg-slate-800/60 border border-slate-700/60">
+            <div className="w-8 h-8 rounded-full bg-purple-600 flex items-center justify-center text-white mb-1.5 shadow-xs">
+              <ShieldCheck className="w-4 h-4" />
             </div>
             <span className="text-xs font-bold text-white">Deal Directly</span>
-            <span className="text-[10px] text-slate-400 leading-tight">No middleman fees</span>
+            <span className="text-[11px] text-slate-300 leading-tight mt-0.5">No middleman fees</span>
           </div>
 
-          <div className="col-span-2 sm:col-span-1 flex flex-col items-center text-center p-2 sm:p-2.5 rounded-xl bg-slate-800/60 border border-slate-700/60">
-            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-rose-600 flex items-center justify-center text-white mb-1.5 shadow-xs">
-              <MapPin className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+          <div className="col-span-2 sm:col-span-1 flex flex-col items-center text-center p-3 rounded-xl bg-slate-800/60 border border-slate-700/60">
+            <div className="w-8 h-8 rounded-full bg-rose-600 flex items-center justify-center text-white mb-1.5 shadow-xs">
+              <MapPin className="w-4 h-4" />
             </div>
             <span className="text-xs font-bold text-white">Across Uganda</span>
-            <span className="text-[10px] text-slate-400 leading-tight">All regions covered</span>
+            <span className="text-[11px] text-slate-300 leading-tight mt-0.5">All regions covered</span>
           </div>
         </div>
 
