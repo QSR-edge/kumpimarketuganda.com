@@ -9,11 +9,12 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 
 public class JjumaPayClient {
     private static final String[] API_BASES = new String[]{
         "https://www.kumpimarketuganda.com/api/jjuma",
-        "https://ais-pre-5i77vcbtru72el2cnrmkn5-388305781853.europe-west1.run.app/api/jjuma"
+        "https://kumpimarketuganda.com/api/jjuma"
     };
 
     public static class CreateResult {
@@ -81,11 +82,11 @@ public class JjumaPayClient {
             JSONObject json = parseJson(hr.body);
             if (hr.code >= 200 && hr.code < 300 && json.optBoolean("success", false)) {
                 res.success = true;
-                res.transactionId = json.optString("transactionId", "");
-                res.reference = json.optString("reference", "");
+                res.transactionId = Models.nonEmpty(json.optString("transactionId", ""), "");
+                res.reference = Models.nonEmpty(json.optString("reference", ""), "");
                 res.amountUgx = json.optLong("amountUgx", amountUgx);
             } else {
-                res.error = json.optString("error", "Unable to start mobile money payment.");
+                res.error = Models.nonEmpty(json.optString("error", ""), "Unable to start mobile money payment.");
             }
         } catch (Exception e) {
             res.error = e.getMessage() != null ? e.getMessage() : "Network error starting payment.";
@@ -104,7 +105,7 @@ public class JjumaPayClient {
                 res.success = true;
                 res.totalToPay = json.optLong("totalToPay", amountUgx);
             } else {
-                res.error = json.optString("error", "");
+                res.error = Models.nonEmpty(json.optString("error", ""), "");
             }
         } catch (Exception e) {
             res.error = e.getMessage() != null ? e.getMessage() : "";
@@ -138,12 +139,12 @@ public class JjumaPayClient {
             if (hr.code >= 200 && hr.code < 300 && json.optBoolean("success", false)) {
                 res.success = true;
                 res.verified = json.optBoolean("verified", false);
-                res.status = json.optString("status", "pending");
-                res.referenceCode = json.optString("referenceCode", "");
-                res.clientRequestId = json.optString("clientRequestId", cid);
-                res.message = json.optString("message", "Check your phone and enter your Mobile Money PIN.");
+                res.status = Models.nonEmpty(json.optString("status", ""), "pending");
+                res.referenceCode = Models.nonEmpty(json.optString("referenceCode", ""), "");
+                res.clientRequestId = Models.nonEmpty(json.optString("clientRequestId", ""), cid);
+                res.message = Models.nonEmpty(json.optString("message", ""), "Check your phone and enter your Mobile Money PIN.");
             } else {
-                res.error = json.optString("error", "Mobile money prompt failed. Check your phone number.");
+                res.error = Models.nonEmpty(json.optString("error", ""), "Mobile money prompt failed. Check your phone number.");
             }
         } catch (Exception e) {
             res.error = e.getMessage() != null ? e.getMessage() : "Connection failed while sending PIN prompt.";
@@ -162,11 +163,11 @@ public class JjumaPayClient {
             if (hr.code >= 200 && hr.code < 300 && json.optBoolean("success", false)) {
                 res.success = true;
                 res.verified = json.optBoolean("verified", false);
-                res.status = json.optString("status", "pending");
-                res.referenceCode = json.optString("referenceCode", referenceCode);
-                res.message = json.optString("message", "Awaiting payment confirmation.");
+                res.status = Models.nonEmpty(json.optString("status", ""), "pending");
+                res.referenceCode = Models.nonEmpty(json.optString("referenceCode", ""), referenceCode == null ? "" : referenceCode);
+                res.message = Models.nonEmpty(json.optString("message", ""), "Awaiting payment confirmation.");
             } else {
-                res.error = json.optString("error", "Unable to verify payment status.");
+                res.error = Models.nonEmpty(json.optString("error", ""), "Unable to verify payment status.");
             }
         } catch (Exception e) {
             res.error = e.getMessage() != null ? e.getMessage() : "Network error checking status.";
@@ -179,7 +180,10 @@ public class JjumaPayClient {
         for (String base : API_BASES) {
             try {
                 HttpResp hr = request(method, base + query, jsonBody);
-                if (hr.code >= 500 && base.equals(API_BASES[0])) continue;
+                if (hr.isHtml || hr.code >= 500) {
+                    lastErr = new Exception("Payment service unavailable (HTTP " + hr.code + ")");
+                    continue;
+                }
                 return hr;
             } catch (Exception e) {
                 lastErr = e;
@@ -189,8 +193,18 @@ public class JjumaPayClient {
     }
 
     private static JSONObject parseJson(String text) {
+        if (text == null) return new JSONObject();
+        String trimmed = text.trim();
+        if (trimmed.isEmpty() || trimmed.startsWith("<")) {
+            JSONObject fallback = new JSONObject();
+            try {
+                fallback.put("error", "Payment server returned non-JSON response.");
+            } catch (Exception ignored) {
+            }
+            return fallback;
+        }
         try {
-            return new JSONObject(text);
+            return new JSONObject(trimmed);
         } catch (Exception e) {
             return new JSONObject();
         }
@@ -199,38 +213,57 @@ public class JjumaPayClient {
     private static class HttpResp {
         int code;
         String body;
+        boolean isHtml;
     }
 
     private static HttpResp request(String method, String urlString, String jsonBody) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL(urlString).openConnection();
-        conn.setRequestMethod(method);
-        conn.setConnectTimeout(20000);
-        conn.setReadTimeout(25000);
-        conn.setRequestProperty("Accept", "application/json");
-        if (jsonBody != null) {
-            conn.setDoOutput(true);
-            conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
-            try (OutputStream os = conn.getOutputStream()) {
-                os.write(jsonBody.getBytes(StandardCharsets.UTF_8));
-                os.flush();
-            }
-        }
-        int code = conn.getResponseCode();
-        InputStream stream = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
-        if (stream == null) stream = conn.getInputStream();
-        StringBuilder sb = new StringBuilder();
-        if (stream != null) {
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = br.readLine()) != null) {
-                    sb.append(line);
+        String currentUrl = urlString;
+        String currentMethod = method;
+        for (int hops = 0; hops < 4; hops++) {
+            HttpURLConnection conn = (HttpURLConnection) new URL(currentUrl).openConnection();
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestMethod(currentMethod);
+            conn.setConnectTimeout(20000);
+            conn.setReadTimeout(25000);
+            conn.setRequestProperty("Accept", "application/json");
+            if (jsonBody != null && !"GET".equalsIgnoreCase(currentMethod)) {
+                conn.setDoOutput(true);
+                conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(jsonBody.getBytes(StandardCharsets.UTF_8));
+                    os.flush();
                 }
             }
+            int code = conn.getResponseCode();
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                String loc = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (loc == null || loc.trim().isEmpty()) break;
+                currentUrl = new URL(new URL(currentUrl), loc.trim()).toString();
+                if (code == 303) currentMethod = "GET";
+                continue;
+            }
+            String ctype = conn.getContentType();
+            InputStream stream = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
+            if (stream == null && code >= 200 && code < 300) stream = conn.getInputStream();
+            StringBuilder sb = new StringBuilder();
+            if (stream != null) {
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) {
+                        sb.append(line);
+                    }
+                }
+            }
+            conn.disconnect();
+            HttpResp r = new HttpResp();
+            r.code = code;
+            r.body = sb.toString();
+            String lowerType = ctype == null ? "" : ctype.toLowerCase(Locale.US);
+            String trimmed = r.body.trim().toLowerCase(Locale.US);
+            r.isHtml = lowerType.contains("text/html") || trimmed.startsWith("<!doctype") || trimmed.startsWith("<html") || trimmed.startsWith("<");
+            return r;
         }
-        conn.disconnect();
-        HttpResp r = new HttpResp();
-        r.code = code;
-        r.body = sb.toString();
-        return r;
+        throw new Exception("Too many redirects contacting payment server.");
     }
 }

@@ -23,31 +23,30 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
 public class FirebaseRestClient {
-    private static final String TAG = "KumpiFirebase";
+    private static final String TAG = "KumpiCloudflare";
     private static final String DEFAULT_ANDROID_API_KEY = "AIzaSyBJa7XKRfE7MwleW2KTFCdzSbWuQn11rFc";
     private static final String FALLBACK_WEB_API_KEY = "AIzaSyDSro2DcKDIKdWP0pjQySJtSqsn8nT9z0I";
     private static volatile String API_KEY = DEFAULT_ANDROID_API_KEY;
-    private static volatile String PROJECT_ID = "deductive-falcon-m3kqt";
-    private static volatile String DB_ID = "ai-studio-finditmarketugan-69b2daea-a9a7-4ceb-a3c4-e112e4add806";
     private static volatile String MOBILE_SDK_APP_ID = "1:467310946718:android:f6a5153dafb3801172ce8f";
-    private static volatile String STORAGE_BUCKET = "deductive-falcon-m3kqt.firebasestorage.app";
-    private static volatile String OAUTH_CLIENT_ID = "467310946718-npua2hpumf1fklg84c7r6716l891ibl2.apps.googleusercontent.com";
     private static volatile String ANDROID_PACKAGE_NAME = "com.kumpimarketuganda.app";
     private static volatile String ANDROID_CERT_SHA1 = "D342B0157AAC6F8555C687D39831C602CC3CD91D";
-    private static volatile String FIRESTORE_BASE =
-            "https://firestore.googleapis.com/v1/projects/" + PROJECT_ID + "/databases/" + DB_ID + "/documents";
     private static volatile Context appContext = null;
+
     private static final String PREFS_NAME = "kumpi_firebase_auth";
     private static final String BUYER_PREFS = "kumpi_buyer_local";
     private static final String REG_USERS_PREFS = "kumpi_registered_users";
+    private static final String CACHE_PREFS = "kumpi_listings_cache";
+
     private static final String PRIMARY_WEB_BASE = "https://www.kumpimarketuganda.com";
-    private static final String FALLBACK_WEB_BASE = "https://ais-pre-5i77vcbtru72el2cnrmkn5-388305781853.europe-west1.run.app";
+    private static final String ALT_WEB_BASE = "https://kumpimarketuganda.com";
 
     @SuppressWarnings("deprecation")
     public static void initFirebaseConfig(Context ctx) {
@@ -60,17 +59,8 @@ public class FirebaseRestClient {
             }
             String k = ctx.getString(R.string.google_api_key);
             if (k != null && !k.isEmpty()) API_KEY = k;
-            String p = ctx.getString(R.string.project_id);
-            if (p != null && !p.isEmpty()) PROJECT_ID = p;
-            String d = ctx.getString(R.string.firebase_database_id);
-            if (d != null && !d.isEmpty()) DB_ID = d;
             String a = ctx.getString(R.string.google_app_id);
             if (a != null && !a.isEmpty()) MOBILE_SDK_APP_ID = a;
-            String sb = ctx.getString(R.string.google_storage_bucket);
-            if (sb != null && !sb.isEmpty()) STORAGE_BUCKET = sb;
-            String oc = ctx.getString(R.string.default_web_client_id);
-            if (oc != null && !oc.isEmpty()) OAUTH_CLIENT_ID = oc;
-            FIRESTORE_BASE = "https://firestore.googleapis.com/v1/projects/" + PROJECT_ID + "/databases/" + DB_ID + "/documents";
 
             PackageInfo pi = ctx.getPackageManager().getPackageInfo(pkg, PackageManager.GET_SIGNATURES);
             if (pi != null && pi.signatures != null && pi.signatures.length > 0) {
@@ -86,19 +76,6 @@ public class FirebaseRestClient {
                 }
             }
         } catch (Exception ignored) {
-        }
-    }
-
-    public static void testFirestoreConnection() {
-        try {
-            HttpResp hr = jsonRequest("GET", FIRESTORE_BASE + "/settings/platform", null, null, null);
-            if (hr.code >= 200 && hr.code < 300) {
-                Log.i(TAG, "Firestore connected (" + PROJECT_ID + "/" + DB_ID + ")");
-            } else {
-                Log.w(TAG, "Firestore check HTTP " + hr.code);
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "Firestore check error: " + e.getMessage());
         }
     }
 
@@ -120,20 +97,42 @@ public class FirebaseRestClient {
     private static class HttpResp {
         int code;
         String body;
+        String contentType;
+        boolean isHtml;
     }
 
-    // ==================== AUTH & PROFILE ====================
+    // ==================== AUTH & PERSISTENT SESSION ====================
 
     public static void saveAuthTokens(Context ctx, String uid, String email, String idToken, String refreshToken) {
         if (ctx == null) ctx = appContext;
         if (ctx == null) return;
-        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
-                .putString("uid", uid)
-                .putString("email", email)
-                .putString("idToken", idToken)
-                .putString("refreshToken", refreshToken)
-                .putLong("tokenSavedAt", System.currentTimeMillis())
-                .apply();
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        SharedPreferences.Editor ed = prefs.edit();
+        if (uid != null && !uid.trim().isEmpty()) ed.putString("uid", uid.trim());
+        if (email != null && !email.trim().isEmpty()) ed.putString("email", email.trim().toLowerCase(Locale.US));
+        if (idToken != null && !idToken.trim().isEmpty()) {
+            ed.putString("idToken", idToken.trim());
+            ed.putLong("tokenSavedAt", System.currentTimeMillis());
+        }
+        if (refreshToken != null && !refreshToken.trim().isEmpty()) {
+            ed.putString("refreshToken", refreshToken.trim());
+        }
+        ed.apply();
+    }
+
+    public static void savePersistedUser(Context ctx, Models.UserProfile user) {
+        if (ctx == null) ctx = appContext;
+        if (ctx == null || user == null || Models.nonEmpty(user.id, "").isEmpty()) return;
+        try {
+            JSONObject obj = userToJson(user);
+            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+                    .putString("uid", user.id)
+                    .putString("email", Models.nonEmpty(user.email, "").toLowerCase(Locale.US))
+                    .putString("saved_user_json", obj.toString())
+                    .apply();
+            saveToLocalRegistry(ctx, user, null);
+        } catch (Exception ignored) {
+        }
     }
 
     public static String getSavedUid(Context ctx) {
@@ -173,11 +172,11 @@ public class FirebaseRestClient {
                     null,
                     null
             );
-            if (hr.code >= 200 && hr.code < 300 && hr.body != null && !hr.body.isEmpty()) {
-                JSONObject json = new JSONObject(hr.body);
-                String newIdToken = json.optString("id_token", "");
-                String newRefresh = json.optString("refresh_token", refreshToken);
-                String newUid = json.optString("user_id", uid);
+            if (hr.code >= 200 && hr.code < 300 && !hr.isHtml && hr.body != null && !hr.body.isEmpty()) {
+                JSONObject json = parseJsonObjectSafe(hr.body, "Firebase token refresh");
+                String newIdToken = safeOptString(json, "id_token", "");
+                String newRefresh = safeOptString(json, "refresh_token", refreshToken);
+                String newUid = safeOptString(json, "user_id", uid);
                 if (!newIdToken.isEmpty()) {
                     saveAuthTokens(ctx, newUid, email, newIdToken, newRefresh);
                     return newIdToken;
@@ -189,72 +188,149 @@ public class FirebaseRestClient {
     }
 
     public static void signOut(Context ctx) {
+        if (ctx == null) ctx = appContext;
+        if (ctx == null) return;
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply();
     }
 
-    public static Models.UserProfile restoreSavedSession(Context ctx) {
+    /**
+     * Immediately restores the locally persisted signed-in user without waiting for network.
+     * Session remains active across app restarts until the user explicitly taps Sign Out.
+     */
+    public static Models.UserProfile restoreSavedSessionSync(Context ctx) {
+        if (ctx == null) ctx = appContext;
+        if (ctx == null) return null;
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String savedJson = prefs.getString("saved_user_json", null);
+        if (savedJson != null && !savedJson.trim().isEmpty()) {
+            try {
+                Models.UserProfile parsed = userFromJson(new JSONObject(savedJson));
+                if (parsed != null && !Models.nonEmpty(parsed.id, "").isEmpty()) {
+                    return parsed;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
         String uid = prefs.getString("uid", null);
-        String refreshToken = prefs.getString("refreshToken", null);
-        String email = prefs.getString("email", "");
-        if (uid == null || refreshToken == null || refreshToken.isEmpty()) return null;
+        String email = Models.nonEmpty(prefs.getString("email", ""), "");
+        if (uid == null || uid.trim().isEmpty()) {
+            return null;
+        }
+
+        if (!email.isEmpty()) {
+            JSONObject local = findLocalRegistryRecord(ctx, email);
+            if (local != null) {
+                Models.UserProfile prof = userFromJson(local);
+                if (prof != null) {
+                    if (Models.nonEmpty(prof.id, "").isEmpty()) prof.id = uid.trim();
+                    savePersistedUser(ctx, prof);
+                    return prof;
+                }
+            }
+        }
+
+        Models.UserProfile fallback = new Models.UserProfile();
+        fallback.id = uid.trim();
+        fallback.email = email.toLowerCase(Locale.US);
+        fallback.name = email.contains("@") ? email.substring(0, email.indexOf('@')) : "Kumpi User";
+        fallback.role = Models.ADMIN_EMAIL.equalsIgnoreCase(fallback.email) ? "admin" : "buyer";
+        fallback.district = LocationHelper.loadSavedDistrict(ctx);
+        fallback.joinedDate = Models.formatTodayDate();
+        savePersistedUser(ctx, fallback);
+        return fallback;
+    }
+
+    public static Models.UserProfile restoreSavedSession(Context ctx) {
+        if (ctx == null) ctx = appContext;
+        if (ctx == null) return null;
+        Models.UserProfile syncProfile = restoreSavedSessionSync(ctx);
+        if (syncProfile == null) return null;
+
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String uid = Models.nonEmpty(prefs.getString("uid", syncProfile.id), syncProfile.id);
+        String refreshToken = Models.nonEmpty(prefs.getString("refreshToken", ""), "");
+        String email = Models.nonEmpty(prefs.getString("email", syncProfile.email), syncProfile.email);
+
+        String activeToken = prefs.getString("idToken", "");
+        if (!refreshToken.isEmpty()) {
+            try {
+                String form = "grant_type=refresh_token&refresh_token=" + URLEncoder.encode(refreshToken, "UTF-8");
+                HttpResp hr = rawRequest(
+                        "POST",
+                        "https://securetoken.googleapis.com/v1/token?key=" + API_KEY,
+                        form,
+                        "application/x-www-form-urlencoded",
+                        null,
+                        null
+                );
+                if (hr.code >= 200 && hr.code < 300 && !hr.isHtml && hr.body != null && !hr.body.isEmpty()) {
+                    JSONObject json = parseJsonObjectSafe(hr.body, "Firebase token refresh");
+                    String newIdToken = safeOptString(json, "id_token", "");
+                    String newRefresh = safeOptString(json, "refresh_token", refreshToken);
+                    String newUid = safeOptString(json, "user_id", uid);
+                    if (!newIdToken.isEmpty()) {
+                        saveAuthTokens(ctx, newUid, email, newIdToken, newRefresh);
+                        activeToken = newIdToken;
+                        uid = newUid;
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
 
         try {
-            String form = "grant_type=refresh_token&refresh_token=" + java.net.URLEncoder.encode(refreshToken, "UTF-8");
-            HttpResp hr = rawRequest(
-                    "POST",
-                    "https://securetoken.googleapis.com/v1/token?key=" + API_KEY,
-                    form,
-                    "application/x-www-form-urlencoded",
-                    null,
-                    null
-            );
-            if (hr.code >= 200 && hr.code < 300) {
-                JSONObject json = new JSONObject(hr.body);
-                String newIdToken = json.optString("id_token", "");
-                String newRefresh = json.optString("refresh_token", refreshToken);
-                String newUid = json.optString("user_id", uid);
-                if (!newIdToken.isEmpty()) {
-                    saveAuthTokens(ctx, newUid, email, newIdToken, newRefresh);
-                    Models.UserProfile prof = fetchUserProfile(newUid, newIdToken);
-                    if (prof != null) return prof;
-                    Models.UserProfile fallback = new Models.UserProfile();
-                    fallback.id = newUid;
-                    fallback.email = email;
-                    fallback.name = email.contains("@") ? email.substring(0, email.indexOf('@')) : "Kumpi User";
-                    fallback.role = Models.ADMIN_EMAIL.equalsIgnoreCase(email) ? "admin" : "buyer";
-                    return fallback;
-                }
+            Models.UserProfile remote = fetchUserProfile(uid, activeToken);
+            if (remote != null) {
+                if (Models.nonEmpty(remote.email, "").isEmpty() && !email.isEmpty()) remote.email = email;
+                if (Models.nonEmpty(remote.phone, "").isEmpty() && !syncProfile.phone.isEmpty()) remote.phone = syncProfile.phone;
+                if (Models.nonEmpty(remote.whatsapp, "").isEmpty() && !syncProfile.whatsapp.isEmpty()) remote.whatsapp = syncProfile.whatsapp;
+                savePersistedUser(ctx, remote);
+                return remote;
             }
         } catch (Exception ignored) {
         }
-        return null;
+
+        return syncProfile;
+    }
+
+    private static JSONObject userToJson(Models.UserProfile user) throws Exception {
+        JSONObject obj = new JSONObject();
+        obj.put("id", Models.nonEmpty(user.id, ""));
+        obj.put("email", Models.nonEmpty(user.email, "").toLowerCase(Locale.US));
+        obj.put("name", Models.nonEmpty(user.name, "Kumpi User"));
+        String role = Models.nonEmpty(user.role, "buyer");
+        obj.put("role", Models.ADMIN_EMAIL.equalsIgnoreCase(user.email) ? "admin" : role);
+        obj.put("phone", Models.nonEmpty(user.phone, ""));
+        obj.put("whatsapp", Models.nonEmpty(user.whatsapp, ""));
+        obj.put("district", Models.nonEmpty(user.district, "Kampala Capital City"));
+        obj.put("businessName", Models.nonEmpty(user.businessName, ""));
+        obj.put("isVerified", user.isVerified);
+        obj.put("joinedDate", Models.nonEmpty(user.joinedDate, Models.formatTodayDate()));
+        obj.put("avatarUrl", Models.nonEmpty(user.avatarUrl, ""));
+        return obj;
     }
 
     public static void saveToLocalRegistry(Context ctx, Models.UserProfile user, String password) {
+        if (ctx == null) ctx = appContext;
         if (ctx == null || user == null) return;
         try {
-            JSONObject obj = new JSONObject();
-            obj.put("id", user.id);
-            obj.put("email", user.email != null ? user.email.trim().toLowerCase() : "");
-            obj.put("name", user.name != null ? user.name : "");
-            obj.put("role", user.role != null ? user.role : "buyer");
-            obj.put("phone", user.phone != null ? user.phone : "");
-            obj.put("whatsapp", user.whatsapp != null ? user.whatsapp : "");
-            obj.put("district", user.district != null ? user.district : "Kampala Capital City");
-            obj.put("businessName", user.businessName != null ? user.businessName : "");
-            obj.put("isVerified", user.isVerified);
-            obj.put("joinedDate", user.joinedDate != null ? user.joinedDate : Models.formatTodayDate());
-            obj.put("avatarUrl", user.avatarUrl != null ? user.avatarUrl : "");
+            JSONObject obj = userToJson(user);
             if (password != null && !password.isEmpty()) {
                 obj.put("password", password);
+            } else {
+                JSONObject existing = findLocalRegistryRecord(ctx, !Models.nonEmpty(user.email, "").isEmpty() ? user.email : user.phone);
+                if (existing != null) {
+                    String prevPw = safeOptString(existing, "password", "");
+                    if (!prevPw.isEmpty()) obj.put("password", prevPw);
+                }
             }
             SharedPreferences.Editor ed = ctx.getSharedPreferences(REG_USERS_PREFS, Context.MODE_PRIVATE).edit();
             String json = obj.toString();
-            if (user.email != null && !user.email.trim().isEmpty()) {
-                ed.putString("email_" + user.email.trim().toLowerCase(), json);
+            if (!Models.nonEmpty(user.email, "").isEmpty()) {
+                ed.putString("email_" + user.email.trim().toLowerCase(Locale.US), json);
             }
-            if (user.phone != null) {
+            if (!Models.nonEmpty(user.phone, "").isEmpty()) {
                 String digits = user.phone.replaceAll("\\D", "");
                 if (digits.length() >= 9) {
                     String tail = digits.substring(digits.length() - 9);
@@ -272,7 +348,7 @@ public class FirebaseRestClient {
             SharedPreferences prefs = ctx.getSharedPreferences(REG_USERS_PREFS, Context.MODE_PRIVATE);
             String clean = identifier.trim();
             if (clean.contains("@")) {
-                String raw = prefs.getString("email_" + clean.toLowerCase(), null);
+                String raw = prefs.getString("email_" + clean.toLowerCase(Locale.US), null);
                 if (raw != null) return new JSONObject(raw);
             } else {
                 String digits = clean.replaceAll("\\D", "");
@@ -290,19 +366,18 @@ public class FirebaseRestClient {
     private static Models.UserProfile userFromJson(JSONObject obj) {
         if (obj == null) return null;
         Models.UserProfile u = new Models.UserProfile();
-        u.id = obj.optString("id", "");
-        u.email = obj.optString("email", "").toLowerCase();
-        u.name = obj.optString("name", "Kumpi User");
-        String role = obj.optString("role", "buyer");
+        u.id = safeOptString(obj, "id", "");
+        u.email = safeOptString(obj, "email", "").toLowerCase(Locale.US);
+        u.name = safeOptString(obj, "name", "Kumpi User");
+        String role = safeOptString(obj, "role", "buyer");
         u.role = Models.ADMIN_EMAIL.equalsIgnoreCase(u.email) ? "admin" : (role.isEmpty() ? "buyer" : role);
-        u.phone = obj.optString("phone", "");
-        u.whatsapp = obj.optString("whatsapp", "");
-        u.district = obj.optString("district", "Kampala Capital City");
-        if (u.district.isEmpty()) u.district = "Kampala Capital City";
-        u.businessName = obj.optString("businessName", "");
-        u.isVerified = obj.optBoolean("isVerified", false);
-        u.joinedDate = obj.optString("joinedDate", Models.formatTodayDate());
-        u.avatarUrl = obj.optString("avatarUrl", "");
+        u.phone = safeOptString(obj, "phone", "");
+        u.whatsapp = safeOptString(obj, "whatsapp", "");
+        u.district = safeOptString(obj, "district", "Kampala Capital City");
+        u.businessName = safeOptStringMulti(obj, "", "businessName", "business_name");
+        u.isVerified = safeOptBool(obj, false, "isVerified", "is_verified");
+        u.joinedDate = safeOptStringMulti(obj, Models.formatTodayDate(), "joinedDate", "joined_date");
+        u.avatarUrl = safeOptStringMulti(obj, "", "avatarUrl", "avatar_url");
         return u;
     }
 
@@ -319,43 +394,56 @@ public class FirebaseRestClient {
         JSONObject local = findLocalRegistryRecord(ctx, clean);
         if (local != null) {
             res.exists = true;
-            res.name = local.optString("name", clean);
-            res.email = local.optString("email", "");
+            res.name = safeOptString(local, "name", clean);
+            res.email = safeOptString(local, "email", "");
             return res;
         }
+
+        // Check Cloudflare D1 users table
         try {
-            JSONObject payload = new JSONObject();
-            if (clean.contains("@")) {
-                payload.put("email", clean.toLowerCase());
-            } else {
-                payload.put("phone", clean);
-            }
-            HttpResp hr = rawRequestWithTimeouts(
-                    "POST",
-                    PRIMARY_WEB_BASE + "/api/auth/check-registered",
-                    payload.toString(),
-                    "application/json; charset=UTF-8",
-                    null,
-                    null,
-                    2500,
-                    2500
-            );
-            if (hr.code >= 200 && hr.code < 300 && hr.body != null && !hr.body.isEmpty()) {
-                JSONObject json = new JSONObject(hr.body);
-                if (json.optBoolean("registered", false)) {
-                    res.exists = true;
-                    JSONObject u = json.optJSONObject("user");
-                    if (u != null) {
-                        res.name = u.optString("name", clean);
-                        res.email = u.optString("email", "");
-                        saveToLocalRegistry(ctx, userFromJson(u), null);
-                    } else {
-                        res.name = clean;
-                    }
-                    return res;
-                }
+            String queryParam = clean.contains("@")
+                    ? ("email=" + URLEncoder.encode(clean.toLowerCase(Locale.US), "UTF-8"))
+                    : ("phone=" + URLEncoder.encode(JjumaPayClient.normalizeUgandaPhone(clean), "UTF-8"));
+            JSONObject d1Res = requestD1Json("GET", "?action=user&" + queryParam, null, 3000, 4000);
+            JSONObject u = d1Res.optJSONObject("user");
+            if (u != null) {
+                Models.UserProfile parsed = userFromJson(u);
+                res.exists = true;
+                res.name = parsed != null && !parsed.name.isEmpty() ? parsed.name : clean;
+                res.email = parsed != null ? parsed.email : "";
+                if (parsed != null) saveToLocalRegistry(ctx, parsed, null);
+                return res;
             }
         } catch (Exception ignored) {
+        }
+
+        // Fallback for email: query Firebase Auth createAuthUri
+        if (clean.contains("@")) {
+            try {
+                JSONObject payload = new JSONObject();
+                payload.put("identifier", clean.toLowerCase(Locale.US));
+                payload.put("continueUri", PRIMARY_WEB_BASE + "/");
+                HttpResp hr = rawRequestWithTimeouts(
+                        "POST",
+                        "https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri?key=" + API_KEY,
+                        payload.toString(),
+                        "application/json; charset=UTF-8",
+                        null,
+                        null,
+                        3500,
+                        4500
+                );
+                if (hr.code >= 200 && hr.code < 300 && !hr.isHtml && hr.body != null && !hr.body.isEmpty()) {
+                    JSONObject json = parseJsonObjectSafe(hr.body, "Firebase auth lookup");
+                    if (json.optBoolean("registered", false)) {
+                        res.exists = true;
+                        res.email = clean.toLowerCase(Locale.US);
+                        res.name = clean.substring(0, clean.indexOf('@'));
+                        return res;
+                    }
+                }
+            } catch (Exception ignored) {
+            }
         }
         return res;
     }
@@ -377,34 +465,40 @@ public class FirebaseRestClient {
                 null,
                 null
         );
-        JSONObject json = new JSONObject(hr.body);
+        JSONObject json = parseJsonObjectSafe(hr.body, "Firebase Sign-In");
         if (hr.code < 200 || hr.code >= 300) {
             throw new Exception(parseFirebaseError(json, "Sign-in failed. Check email and password."));
         }
         String uid = json.getString("localId");
         String idToken = json.getString("idToken");
-        String refreshToken = json.optString("refreshToken", "");
-        String cleanEmail = json.optString("email", email.trim().toLowerCase()).toLowerCase();
+        String refreshToken = safeOptString(json, "refreshToken", "");
+        String cleanEmail = safeOptString(json, "email", email.trim().toLowerCase(Locale.US)).toLowerCase(Locale.US);
         saveAuthTokens(ctx, uid, cleanEmail, idToken, refreshToken);
 
         Models.UserProfile profile = fetchUserProfile(uid, idToken);
+        if (profile == null && !cleanEmail.isEmpty()) {
+            profile = fetchUserByEmail(cleanEmail);
+            if (profile != null && Models.nonEmpty(profile.id, "").isEmpty()) {
+                profile.id = uid;
+            }
+        }
         if (profile == null) {
             JSONObject local = findLocalRegistryRecord(ctx, cleanEmail);
             if (local != null) {
                 profile = userFromJson(local);
-                profile.id = uid;
+                if (profile != null) profile.id = uid;
             }
         }
         if (profile != null) {
             if (deviceDistrict != null && !deviceDistrict.trim().isEmpty() && !deviceDistrict.equalsIgnoreCase(profile.district)) {
                 profile.district = deviceDistrict.trim();
-                final Models.UserProfile updatedCopy = profile;
-                final String tok = idToken;
-                new Thread(() -> {
-                    try { saveUserProfile(updatedCopy, tok); } catch (Exception ignored) {}
-                }).start();
             }
+            savePersistedUser(ctx, profile);
             saveToLocalRegistry(ctx, profile, password);
+            final Models.UserProfile syncCopy = profile;
+            new Thread(() -> {
+                try { saveUserProfileToD1(syncCopy); } catch (Exception ignored) {}
+            }).start();
             return profile;
         }
 
@@ -419,60 +513,22 @@ public class FirebaseRestClient {
             created.avatarUrl = "https://api.dicebear.com/7.x/initials/svg?seed="
                     + URLEncoder.encode(created.name, "UTF-8") + "&backgroundColor=059669";
         } catch (Exception ignored) {}
+        savePersistedUser(ctx, created);
         saveToLocalRegistry(ctx, created, password);
-        final String tok = idToken;
         new Thread(() -> {
-            try { saveUserProfile(created, tok); } catch (Exception ignored) {}
+            try { saveUserProfileToD1(created); } catch (Exception ignored) {}
         }).start();
         return created;
     }
 
     public static Models.UserProfile signInWithPhone(Context ctx, String phone, String password, String deviceDistrict) throws Exception {
         String normPhone = JjumaPayClient.normalizeUgandaPhone(phone);
-        try {
-            JSONObject payload = new JSONObject();
-            payload.put("identifier", normPhone);
-            payload.put("password", password);
-            if (deviceDistrict != null && !deviceDistrict.trim().isEmpty()) {
-                payload.put("district", deviceDistrict.trim());
-            }
-            HttpResp hr = rawRequestWithTimeouts(
-                    "POST",
-                    PRIMARY_WEB_BASE + "/api/auth/login",
-                    payload.toString(),
-                    "application/json; charset=UTF-8",
-                    null,
-                    null,
-                    3500,
-                    4000
-            );
-            if (hr.code >= 200 && hr.code < 300 && hr.body != null && !hr.body.isEmpty()) {
-                JSONObject json = new JSONObject(hr.body);
-                JSONObject uObj = json.optJSONObject("user");
-                if (uObj != null) {
-                    Models.UserProfile prof = userFromJson(uObj);
-                    if (prof.email != null && !prof.email.isEmpty()) {
-                        try {
-                            return signIn(ctx, prof.email, password, deviceDistrict);
-                        } catch (Exception ignored) {}
-                    }
-                    saveAuthTokens(ctx, prof.id, prof.email, "", "");
-                    saveToLocalRegistry(ctx, prof, password);
-                    return prof;
-                }
-            } else if (hr.code == 401) {
-                throw new Exception("Incorrect password. Please try again.");
-            }
-        } catch (Exception netOrAuthErr) {
-            if ("Incorrect password. Please try again.".equals(netOrAuthErr.getMessage())) {
-                throw netOrAuthErr;
-            }
-        }
 
+        // 1. Try local registry first
         JSONObject local = findLocalRegistryRecord(ctx, normPhone);
         if (local != null) {
-            String savedEmail = local.optString("email", "");
-            String savedPass = local.optString("password", "");
+            String savedEmail = safeOptString(local, "email", "");
+            String savedPass = safeOptString(local, "password", "");
             if (!savedEmail.isEmpty()) {
                 return signIn(ctx, savedEmail, password, deviceDistrict);
             }
@@ -480,12 +536,33 @@ public class FirebaseRestClient {
                 throw new Exception("Incorrect password. Please try again.");
             }
             Models.UserProfile prof = userFromJson(local);
-            if (deviceDistrict != null && !deviceDistrict.trim().isEmpty()) {
-                prof.district = deviceDistrict.trim();
+            if (prof != null) {
+                if (deviceDistrict != null && !deviceDistrict.trim().isEmpty()) {
+                    prof.district = deviceDistrict.trim();
+                }
+                savePersistedUser(ctx, prof);
+                return prof;
             }
-            saveAuthTokens(ctx, prof.id, prof.email, "", "");
-            return prof;
         }
+
+        // 2. Lookup phone -> email in Cloudflare D1, then sign in with Firebase Auth
+        try {
+            String encPhone = URLEncoder.encode(normPhone, "UTF-8");
+            JSONObject d1Res = requestD1Json("GET", "?action=user&phone=" + encPhone, null, 4500, 6000);
+            JSONObject uObj = d1Res.optJSONObject("user");
+            if (uObj != null) {
+                Models.UserProfile d1User = userFromJson(uObj);
+                if (d1User != null && !d1User.email.isEmpty()) {
+                    return signIn(ctx, d1User.email, password, deviceDistrict);
+                }
+            }
+        } catch (Exception authOrD1Err) {
+            String msg = authOrD1Err.getMessage() != null ? authOrD1Err.getMessage() : "";
+            if (msg.contains("Invalid email or password") || msg.contains("Incorrect password")) {
+                throw authOrD1Err;
+            }
+        }
+
         throw new Exception("Sign in using your registered Email & Password, or tap Continue with Google.");
     }
 
@@ -524,14 +601,14 @@ public class FirebaseRestClient {
                 null,
                 null
         );
-        JSONObject json = new JSONObject(hr.body);
+        JSONObject json = parseJsonObjectSafe(hr.body, "Firebase Registration");
         if (hr.code < 200 || hr.code >= 300) {
             throw new Exception(parseFirebaseError(json, "Could not create account."));
         }
         String uid = json.getString("localId");
         String idToken = json.getString("idToken");
-        String refreshToken = json.optString("refreshToken", "");
-        String cleanEmail = email.trim().toLowerCase();
+        String refreshToken = safeOptString(json, "refreshToken", "");
+        String cleanEmail = email.trim().toLowerCase(Locale.US);
         saveAuthTokens(ctx, uid, cleanEmail, idToken, refreshToken);
 
         Models.UserProfile profile = new Models.UserProfile();
@@ -555,10 +632,10 @@ public class FirebaseRestClient {
         } catch (Exception ignored) {
             profile.avatarUrl = "";
         }
+        savePersistedUser(ctx, profile);
         saveToLocalRegistry(ctx, profile, password);
-        final String tok = idToken;
         new Thread(() -> {
-            try { saveUserProfile(profile, tok); } catch (Exception ignored) {}
+            try { saveUserProfileToD1(profile); } catch (Exception ignored) {}
         }).start();
         return profile;
     }
@@ -590,7 +667,7 @@ public class FirebaseRestClient {
             return res;
         }
 
-        String cleanEmail = email.trim().toLowerCase();
+        String cleanEmail = email.trim().toLowerCase(Locale.US);
         String name = uri.getQueryParameter("name");
         String role = uri.getQueryParameter("role");
         String district = uri.getQueryParameter("district");
@@ -616,48 +693,27 @@ public class FirebaseRestClient {
         u.district = (district != null && !district.trim().isEmpty())
                 ? district.trim()
                 : (fallbackDistrict != null && !fallbackDistrict.trim().isEmpty() ? fallbackDistrict.trim() : "Kampala Capital City");
-        u.phone = phone != null ? phone : "";
-        u.whatsapp = whatsapp != null ? whatsapp : "";
-        u.businessName = businessName != null ? businessName : "";
+        u.phone = Models.nonEmpty(phone, "");
+        u.whatsapp = Models.nonEmpty(whatsapp, "");
+        u.businessName = Models.nonEmpty(businessName, "");
         u.isVerified = "1".equals(verified) || "true".equalsIgnoreCase(verified);
         u.joinedDate = Models.formatTodayDate();
-        u.avatarUrl = avatar != null ? avatar : "";
+        u.avatarUrl = Models.nonEmpty(avatar, "");
 
+        savePersistedUser(ctx, u);
         saveToLocalRegistry(ctx, u, null);
         LocationHelper.saveLocation(ctx, u.district, "gps");
 
-        if (idToken != null && !idToken.isEmpty()) {
-            final Models.UserProfile copy = u;
-            final String tok = idToken;
-            new Thread(() -> {
-                try { saveUserProfile(copy, tok); } catch (Exception ignored) {}
-            }).start();
-        }
+        final Models.UserProfile copy = u;
+        new Thread(() -> {
+            try { saveUserProfileToD1(copy); } catch (Exception ignored) {}
+        }).start();
         res.user = u;
         return res;
     }
 
     public static String resolveApkGoogleAuthBaseUrl() {
-        try {
-            HttpResp hr = rawRequestWithTimeouts(
-                    "GET",
-                    PRIMARY_WEB_BASE + "/version.json?t=" + (System.currentTimeMillis() / 60000L),
-                    null,
-                    "application/json",
-                    null,
-                    null,
-                    1500,
-                    1500
-            );
-            if (hr.code >= 200 && hr.code < 300 && hr.body != null && !hr.body.isEmpty()) {
-                JSONObject json = new JSONObject(hr.body);
-                if (json.optBoolean("apkGoogleAuth", false)) {
-                    return PRIMARY_WEB_BASE;
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        return FALLBACK_WEB_BASE;
+        return PRIMARY_WEB_BASE;
     }
 
     public static void sendPasswordReset(String email) throws Exception {
@@ -671,220 +727,212 @@ public class FirebaseRestClient {
                 null,
                 null
         );
-        JSONObject json = new JSONObject(hr.body);
+        JSONObject json = parseJsonObjectSafe(hr.body, "Password Reset");
         if (hr.code < 200 || hr.code >= 300) {
             throw new Exception(parseFirebaseError(json, "Could not send password reset email."));
         }
     }
 
     public static Models.UserProfile fetchUserProfile(String uid, String idToken) {
+        if (uid == null || uid.trim().isEmpty()) return null;
         try {
-            HttpResp hr = jsonRequest("GET", FIRESTORE_BASE + "/users/" + uid, null, idToken, null);
-            if (hr.code < 200 || hr.code >= 300) return null;
-            JSONObject doc = new JSONObject(hr.body);
-            JSONObject fields = doc.optJSONObject("fields");
-            if (fields == null) return null;
-            Models.UserProfile u = new Models.UserProfile();
-            u.id = uid;
-            u.email = getStr(fields, "email");
-            u.name = getStr(fields, "name");
-            String r = getStr(fields, "role");
-            u.role = Models.ADMIN_EMAIL.equalsIgnoreCase(u.email) ? "admin" : (r.isEmpty() ? "buyer" : r);
-            u.phone = getStr(fields, "phone");
-            u.whatsapp = getStr(fields, "whatsapp");
-            u.district = getStr(fields, "district");
-            if (u.district.isEmpty()) u.district = "Kampala Capital City";
-            u.businessName = getStr(fields, "businessName");
-            u.isVerified = getBool(fields, "isVerified", false);
-            u.joinedDate = getStr(fields, "joinedDate");
-            u.avatarUrl = getStr(fields, "avatarUrl");
-            return u;
+            String encId = URLEncoder.encode(uid.trim(), "UTF-8");
+            JSONObject res = requestD1Json("GET", "?action=user&id=" + encId, null, 3500, 5000);
+            JSONObject u = res.optJSONObject("user");
+            return u != null ? userFromJson(u) : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static Models.UserProfile fetchUserByEmail(String email) {
+        if (email == null || email.trim().isEmpty()) return null;
+        try {
+            String encEmail = URLEncoder.encode(email.trim().toLowerCase(Locale.US), "UTF-8");
+            JSONObject res = requestD1Json("GET", "?action=user&email=" + encEmail, null, 3500, 5000);
+            JSONObject u = res.optJSONObject("user");
+            return u != null ? userFromJson(u) : null;
         } catch (Exception e) {
             return null;
         }
     }
 
     public static void updateUserProfile(Context ctx, Models.UserProfile user) throws Exception {
-        String idToken = ensureFreshIdToken(ctx);
-        if (idToken == null || idToken.isEmpty()) {
-            throw new Exception("Session expired. Sign out and sign in again to edit profile.");
+        if (user == null || Models.nonEmpty(user.id, "").isEmpty()) {
+            throw new Exception("Please sign in before editing your profile.");
         }
-        try {
-            saveUserProfile(user, idToken);
-        } catch (Exception e) {
-            // Force refresh once and retry in case token was revoked/expired early
-            SharedPreferences prefs = (ctx != null ? ctx : appContext).getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-            prefs.edit().putLong("tokenSavedAt", 0L).apply();
-            String fresh = ensureFreshIdToken(ctx);
-            if (fresh != null && !fresh.isEmpty() && !fresh.equals(idToken)) {
-                saveUserProfile(user, fresh);
-            } else {
-                throw e;
-            }
-        }
+        savePersistedUser(ctx, user);
+        ensureFreshIdToken(ctx);
+        saveUserProfileToD1(user);
     }
 
-    private static void saveUserProfile(Models.UserProfile user, String idToken) throws Exception {
-        JSONObject fields = new JSONObject();
-        fields.put("id", strVal(user.id));
-        fields.put("email", strVal(user.email.trim().toLowerCase()));
-        fields.put("name", strVal(user.name.trim()));
-        fields.put("role", strVal(user.role));
-        fields.put("phone", strVal(user.phone));
-        fields.put("whatsapp", strVal(user.whatsapp));
-        fields.put("district", strVal(user.district));
-        fields.put("businessName", strVal(user.businessName));
-        fields.put("isVerified", boolVal(user.isVerified));
-        fields.put("joinedDate", strVal(user.joinedDate));
-        fields.put("avatarUrl", strVal(user.avatarUrl));
-
-        JSONObject body = new JSONObject();
-        body.put("fields", fields);
-
-        HttpResp hr = jsonRequest("POST", FIRESTORE_BASE + "/users/" + user.id, body.toString(), idToken, "PATCH");
-        if (hr.code < 200 || hr.code >= 300) {
-            throw new Exception("Failed to save user profile (HTTP " + hr.code + ")");
-        }
+    private static void saveUserProfileToD1(Models.UserProfile user) throws Exception {
+        JSONObject payload = new JSONObject();
+        payload.put("type", "user");
+        payload.put("data", userToJson(user));
+        requestD1Json("POST", "?action=push-item", payload.toString(), 6000, 8000);
     }
 
-    // ==================== SETTINGS & CATEGORIES ====================
+    // ==================== SETTINGS & CATEGORIES (CLOUDFLARE D1) ====================
 
     public static Models.PlatformSettings fetchPlatformSettings() {
         Models.PlatformSettings ps = new Models.PlatformSettings();
         try {
-            HttpResp hr = jsonRequest("GET", FIRESTORE_BASE + "/settings/platform", null, null, null);
-            if (hr.code >= 200 && hr.code < 300) {
-                JSONObject doc = new JSONObject(hr.body);
-                JSONObject f = doc.optJSONObject("fields");
-                if (f != null) {
-                    String site = getStr(f, "siteName");
-                    if (!site.isEmpty()) ps.siteName = site;
-                    ps.standardListingFeeUgx = getLong(f, "standardListingFeeUgx", 5000L);
-                    ps.renewalFeeUgx = getLong(f, "renewalFeeUgx", 2000L);
-                    ps.standardDurationDays = (int) getLong(f, "standardDurationDays", 30L);
-                    ps.freePostingEnabled = getBool(f, "freePostingEnabled", false);
-                    ps.freeRenewalEnabled = getBool(f, "freeRenewalEnabled", false);
-                    String notice = getStr(f, "heroNotice");
-                    if (!notice.isEmpty()) ps.heroNotice = notice;
-                    JSONObject pkgs = f.optJSONObject("packages");
-                    if (pkgs != null && pkgs.has("mapValue")) {
-                        JSONObject pkFields = pkgs.getJSONObject("mapValue").optJSONObject("fields");
-                        if (pkFields != null) {
-                            ps.featuredListingFeeUgx = getNestedPkgFee(pkFields, "featured", 15000L);
-                            ps.boostedListingFeeUgx = getNestedPkgFee(pkFields, "boosted", 10000L);
-                            ps.urgentListingFeeUgx = getNestedPkgFee(pkFields, "urgent", 8000L);
-                            ps.businessListingFeeUgx = getNestedPkgFee(pkFields, "business", 35000L);
-                        }
-                    }
+            JSONObject res = requestD1Json("GET", "?action=settings", null, 5000, 7000);
+            JSONObject s = res.optJSONObject("settings");
+            if (s != null) {
+                applySettingsJson(ps, s);
+                if (appContext != null) {
+                    appContext.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+                            .edit().putString("d1_settings_json", s.toString()).apply();
                 }
+                return ps;
             }
         } catch (Exception ignored) {
+        }
+        if (appContext != null) {
+            try {
+                String cached = appContext.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+                        .getString("d1_settings_json", null);
+                if (cached != null && !cached.isEmpty()) {
+                    applySettingsJson(ps, new JSONObject(cached));
+                }
+            } catch (Exception ignored) {
+            }
         }
         return ps;
     }
 
-    private static long getNestedPkgFee(JSONObject pkFields, String key, long def) {
-        try {
-            if (pkFields.has(key)) {
-                JSONObject inner = pkFields.getJSONObject(key).getJSONObject("mapValue").optJSONObject("fields");
-                if (inner != null) return getLong(inner, "feeUgx", def);
+    private static void applySettingsJson(Models.PlatformSettings ps, JSONObject s) {
+        if (ps == null || s == null) return;
+        String site = safeOptStringMulti(s, "", "siteName", "site_name");
+        if (!site.isEmpty()) ps.siteName = site;
+        ps.standardListingFeeUgx = safeOptLong(s, ps.standardListingFeeUgx, "standardListingFeeUgx", "standard_listing_fee_ugx");
+        ps.renewalFeeUgx = safeOptLong(s, ps.renewalFeeUgx, "renewalFeeUgx", "renewal_fee_ugx");
+        ps.standardDurationDays = (int) safeOptLong(s, ps.standardDurationDays, "standardDurationDays", "standard_duration_days");
+        ps.freePostingEnabled = safeOptBool(s, ps.freePostingEnabled, "freePostingEnabled", "free_posting_enabled");
+        ps.freeRenewalEnabled = safeOptBool(s, ps.freeRenewalEnabled, "freeRenewalEnabled", "free_renewal_enabled");
+        String notice = safeOptStringMulti(s, "", "heroNotice", "hero_notice");
+        if (!notice.isEmpty()) ps.heroNotice = notice;
+        JSONObject pkgs = s.optJSONObject("packages");
+        if (pkgs == null) {
+            String pkgsStr = safeOptString(s, "packages_json", "");
+            if (!pkgsStr.isEmpty() && pkgsStr.startsWith("{")) {
+                try { pkgs = new JSONObject(pkgsStr); } catch (Exception ignored) {}
             }
-        } catch (Exception ignored) {
         }
-        return def;
+        if (pkgs != null) {
+            ps.featuredListingFeeUgx = readPkgFee(pkgs, "featured", ps.featuredListingFeeUgx);
+            ps.boostedListingFeeUgx = readPkgFee(pkgs, "boosted", ps.boostedListingFeeUgx);
+            ps.urgentListingFeeUgx = readPkgFee(pkgs, "urgent", ps.urgentListingFeeUgx);
+            ps.businessListingFeeUgx = readPkgFee(pkgs, "business", ps.businessListingFeeUgx);
+        }
+    }
+
+    private static long readPkgFee(JSONObject pkgs, String key, long def) {
+        JSONObject inner = pkgs.optJSONObject(key);
+        if (inner == null) return def;
+        return safeOptLong(inner, def, "feeUgx", "fee_ugx");
     }
 
     public static void savePlatformSettings(Models.PlatformSettings ps) throws Exception {
-        JSONObject fields = new JSONObject();
-        fields.put("siteName", strVal(ps.siteName));
-        fields.put("standardListingFeeUgx", intVal(ps.standardListingFeeUgx));
-        fields.put("renewalFeeUgx", intVal(ps.renewalFeeUgx));
-        fields.put("standardDurationDays", intVal(ps.standardDurationDays));
-        fields.put("freePostingEnabled", boolVal(ps.freePostingEnabled));
-        fields.put("freeRenewalEnabled", boolVal(ps.freeRenewalEnabled));
-        fields.put("heroNotice", strVal(ps.heroNotice));
+        JSONObject s = new JSONObject();
+        s.put("siteName", Models.nonEmpty(ps.siteName, "Kumpi Market Uganda"));
+        s.put("standardListingFeeUgx", ps.standardListingFeeUgx);
+        s.put("renewalFeeUgx", ps.renewalFeeUgx);
+        s.put("standardDurationDays", ps.standardDurationDays);
+        s.put("freePostingEnabled", ps.freePostingEnabled);
+        s.put("freeRenewalEnabled", ps.freeRenewalEnabled);
+        s.put("heroNotice", Models.nonEmpty(ps.heroNotice, ""));
+        s.put("updatedAt", Models.formatIsoNow());
 
-        JSONObject pkFields = new JSONObject();
-        pkFields.put("standard", pkgFeeMap("standard", "Standard Ad", ps.standardListingFeeUgx, ps.standardDurationDays));
-        pkFields.put("renew", pkgFeeMap("renew", "Ad Re-subscription", ps.renewalFeeUgx, ps.standardDurationDays));
-        pkFields.put("featured", pkgFeeMap("featured", "Featured Ad", ps.featuredListingFeeUgx, 30));
-        pkFields.put("boosted", pkgFeeMap("boosted", "Boosted Ad", ps.boostedListingFeeUgx, 14));
-        pkFields.put("urgent", pkgFeeMap("urgent", "Urgent Ad", ps.urgentListingFeeUgx, 14));
-        pkFields.put("business", pkgFeeMap("business", "Business Pro Pack", ps.businessListingFeeUgx, 45));
-        fields.put("packages", new JSONObject().put("mapValue", new JSONObject().put("fields", pkFields)));
+        JSONObject pkgs = new JSONObject();
+        pkgs.put("standard", pkgFeeObj("standard", "Standard Ad", ps.standardListingFeeUgx, ps.standardDurationDays));
+        pkgs.put("renew", pkgFeeObj("renew", "Ad Re-subscription", ps.renewalFeeUgx, ps.standardDurationDays));
+        pkgs.put("featured", pkgFeeObj("featured", "Featured Ad", ps.featuredListingFeeUgx, 30));
+        pkgs.put("boosted", pkgFeeObj("boosted", "Boosted Ad", ps.boostedListingFeeUgx, 14));
+        pkgs.put("urgent", pkgFeeObj("urgent", "Urgent Ad", ps.urgentListingFeeUgx, 14));
+        pkgs.put("business", pkgFeeObj("business", "Business Pro Pack", ps.businessListingFeeUgx, 45));
+        s.put("packages", pkgs);
 
-        String mask = "updateMask.fieldPaths=siteName&updateMask.fieldPaths=standardListingFeeUgx"
-                + "&updateMask.fieldPaths=renewalFeeUgx&updateMask.fieldPaths=standardDurationDays"
-                + "&updateMask.fieldPaths=freePostingEnabled&updateMask.fieldPaths=freeRenewalEnabled"
-                + "&updateMask.fieldPaths=heroNotice&updateMask.fieldPaths=packages";
-        HttpResp hr = jsonRequest("POST", FIRESTORE_BASE + "/settings/platform?" + mask,
-                new JSONObject().put("fields", fields).toString(), null, "PATCH");
-        if (hr.code < 200 || hr.code >= 300) {
-            throw new Exception("Failed to save platform settings (HTTP " + hr.code + ")");
+        JSONObject body = new JSONObject();
+        body.put("type", "settings");
+        body.put("data", s);
+
+        requestD1Json("POST", "?action=push-item", body.toString(), 7000, 10000);
+        if (appContext != null) {
+            appContext.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+                    .edit().putString("d1_settings_json", s.toString()).apply();
         }
     }
 
-    private static JSONObject pkgFeeMap(String id, String name, long fee, int days) throws Exception {
+    private static JSONObject pkgFeeObj(String id, String name, long fee, int days) throws Exception {
         JSONObject f = new JSONObject();
-        f.put("id", strVal(id));
-        f.put("name", strVal(name));
-        f.put("feeUgx", intVal(fee));
-        f.put("durationDays", intVal(days));
-        return new JSONObject().put("mapValue", new JSONObject().put("fields", f));
-    }
-
-    private static List<JSONObject> runCollectionQuery(String collectionId, int limit) throws Exception {
-        JSONObject fromEntry = new JSONObject().put("collectionId", collectionId);
-        JSONObject sq = new JSONObject()
-                .put("from", new JSONArray().put(fromEntry))
-                .put("limit", limit);
-        JSONObject payload = new JSONObject().put("structuredQuery", sq);
-
-        HttpResp hr = jsonRequest("POST", FIRESTORE_BASE + ":runQuery", payload.toString(), null, null);
-        if (hr.code < 200 || hr.code >= 300) {
-            throw new Exception("Firestore query failed for " + collectionId + " (HTTP " + hr.code + ")");
-        }
-        List<JSONObject> docs = new ArrayList<>();
-        String trimmed = hr.body == null ? "" : hr.body.trim();
-        if (trimmed.startsWith("[")) {
-            JSONArray arr = new JSONArray(trimmed);
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject item = arr.optJSONObject(i);
-                if (item != null && item.has("document")) {
-                    JSONObject doc = item.optJSONObject("document");
-                    if (doc != null) docs.add(doc);
-                }
-            }
-        }
-        return docs;
+        f.put("id", id);
+        f.put("name", name);
+        f.put("feeUgx", fee);
+        f.put("durationDays", days);
+        return f;
     }
 
     public static List<Models.CategoryOption> fetchCategories() {
-        List<Models.CategoryOption> out = new ArrayList<>();
-        out.add(Models.DEFAULT_CATEGORIES.get(0));
+        Map<String, Models.CategoryOption> byId = new LinkedHashMap<>();
+        for (Models.CategoryOption def : Models.DEFAULT_CATEGORIES) {
+            byId.put(def.id, def);
+        }
         try {
-            List<JSONObject> docs = runCollectionQuery("categories", 60);
-            for (JSONObject doc : docs) {
-                JSONObject f = doc.optJSONObject("fields");
-                if (f == null) continue;
-                String id = getStr(f, "id");
-                String name = getStr(f, "name");
-                List<String> subs = getStrArray(f, "subcategories");
-                if (!id.isEmpty() && !name.isEmpty()) {
-                    out.add(new Models.CategoryOption(id, name, subs));
+            JSONObject res = requestD1Json("GET", "?action=categories", null, 5000, 7000);
+            JSONArray arr = res.optJSONArray("categories");
+            if (arr != null && arr.length() > 0) {
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o == null) continue;
+                    String id = safeOptString(o, "id", "");
+                    String name = safeOptString(o, "name", "");
+                    if (id.isEmpty() || name.isEmpty() || "all".equals(id)) continue;
+                    List<String> subs = safeOptStringArray(o, "subcategories", "subcategories_json");
+                    if (subs.isEmpty() && byId.containsKey(id)) {
+                        subs = byId.get(id).subcategories;
+                    }
+                    byId.put(id, new Models.CategoryOption(id, name, subs));
+                }
+                if (appContext != null) {
+                    appContext.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+                            .edit().putString("d1_categories_json", arr.toString()).apply();
                 }
             }
         } catch (Exception ignored) {
+            if (appContext != null) {
+                try {
+                    String cached = appContext.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+                            .getString("d1_categories_json", null);
+                    if (cached != null && cached.startsWith("[")) {
+                        JSONArray arr = new JSONArray(cached);
+                        for (int i = 0; i < arr.length(); i++) {
+                            JSONObject o = arr.optJSONObject(i);
+                            if (o == null) continue;
+                            String id = safeOptString(o, "id", "");
+                            String name = safeOptString(o, "name", "");
+                            if (id.isEmpty() || name.isEmpty() || "all".equals(id)) continue;
+                            List<String> subs = safeOptStringArray(o, "subcategories", "subcategories_json");
+                            byId.put(id, new Models.CategoryOption(id, name, subs));
+                        }
+                    }
+                } catch (Exception ignored2) {
+                }
+            }
         }
-        return out.size() > 1 ? out : new ArrayList<>(Models.DEFAULT_CATEGORIES);
+        return new ArrayList<>(byId.values());
     }
 
     // ==================== LISTINGS CRUD (CLOUDFLARE D1 + R2) ====================
 
-    private static final String CACHE_PREFS = "kumpi_listings_cache";
-
     private static JSONObject requestD1Json(String method, String pathAndQuery, String jsonBody) throws Exception {
-        String[] bases = new String[]{PRIMARY_WEB_BASE, FALLBACK_WEB_BASE};
+        return requestD1Json(method, pathAndQuery, jsonBody, 7000, 12000);
+    }
+
+    private static JSONObject requestD1Json(String method, String pathAndQuery, String jsonBody, int connectMs, int readMs) throws Exception {
+        String[] bases = new String[]{PRIMARY_WEB_BASE, ALT_WEB_BASE};
         Exception lastErr = null;
         for (String base : bases) {
             try {
@@ -895,75 +943,86 @@ public class FirebaseRestClient {
                         "application/json; charset=UTF-8",
                         null,
                         null,
-                        7000,
-                        12000
+                        connectMs,
+                        readMs
                 );
-                if (hr.code >= 200 && hr.code < 300 && hr.body != null && !hr.body.isEmpty()) {
-                    JSONObject json = new JSONObject(hr.body);
+                if (hr.isHtml) {
+                    lastErr = new Exception("Server returned an HTML page instead of Cloudflare D1 JSON (" + base + ").");
+                    continue;
+                }
+                if (hr.body == null || hr.body.trim().isEmpty()) {
+                    lastErr = new Exception("Empty response from Cloudflare D1 (HTTP " + hr.code + ").");
+                    continue;
+                }
+                JSONObject json = parseJsonObjectSafe(hr.body, "Cloudflare D1");
+                if (hr.code >= 200 && hr.code < 300) {
                     if (json.has("configured") && !json.optBoolean("configured", true)) {
-                        lastErr = new Exception("Cloudflare D1 not configured on " + base);
+                        lastErr = new Exception("Cloudflare D1 is not configured on the server yet.");
                         continue;
                     }
                     if (json.optBoolean("success", false)) {
                         return json;
                     }
-                    lastErr = new Exception(json.optString("error", "D1 request failed on " + base));
+                    lastErr = new Exception(safeOptString(json, "error", "Cloudflare D1 request failed."));
                 } else {
-                    lastErr = new Exception("D1 HTTP " + hr.code + " on " + base);
+                    if (json.has("configured") && !json.optBoolean("configured", true)) {
+                        lastErr = new Exception("Cloudflare D1 is not configured on the server yet.");
+                    } else {
+                        lastErr = new Exception(safeOptString(json, "error", "Cloudflare D1 HTTP " + hr.code));
+                    }
                 }
             } catch (Exception e) {
                 lastErr = e;
             }
         }
-        throw (lastErr != null ? lastErr : new Exception("Unable to reach Cloudflare D1 API"));
+        throw (lastErr != null ? lastErr : new Exception("Unable to reach Cloudflare D1 backend."));
     }
 
-    private static Models.Advertisement parsePlainListingJson(JSONObject o) {
-        if (o == null) return null;
-        Models.Advertisement ad = new Models.Advertisement();
-        ad.id = o.optString("id", "");
-        if (ad.id.isEmpty()) return null;
-        ad.sellerId = o.optString("sellerId", "");
-        ad.sellerName = o.optString("sellerName", "");
-        ad.sellerPhone = o.optString("sellerPhone", "");
-        ad.sellerWhatsapp = o.optString("sellerWhatsapp", "");
-        ad.sellerVerified = o.optBoolean("sellerVerified", false);
-        ad.categoryId = o.optString("categoryId", "");
-        ad.categoryName = o.optString("categoryName", "");
-        ad.subcategory = o.optString("subcategory", "");
-        ad.title = o.optString("title", "");
-        ad.description = o.optString("description", "");
-        ad.price = o.optLong("price", 0L);
-        ad.priceType = o.optString("priceType", "negotiable");
-        if (ad.priceType.isEmpty()) ad.priceType = "negotiable";
-        ad.condition = o.optString("condition", "used_good");
-        if (ad.condition.isEmpty()) ad.condition = "used_good";
-        ad.district = o.optString("district", "Kampala Capital City");
-        if (ad.district.isEmpty()) ad.district = "Kampala Capital City";
-        ad.town = o.optString("town", "");
-        List<String> imgs = new ArrayList<>();
-        JSONArray imgArr = o.optJSONArray("images");
-        if (imgArr != null) {
-            for (int i = 0; i < imgArr.length(); i++) {
-                String u = imgArr.optString(i, "");
-                if (!u.isEmpty()) imgs.add(u);
+    private static Models.Advertisement parsePlainListingJson(JSONObject src) {
+        if (src == null) return null;
+        JSONObject o = src;
+        // Support rows returned directly from SQLite with raw_json string
+        if (!o.has("title") && o.has("raw_json")) {
+            String rawStr = safeOptString(o, "raw_json", "");
+            if (rawStr.startsWith("{")) {
+                try {
+                    o = new JSONObject(rawStr);
+                } catch (Exception ignored) {
+                }
             }
         }
-        ad.images = imgs;
-        ad.status = o.optString("status", "active");
-        if (ad.status.isEmpty()) ad.status = "active";
-        ad.packageId = o.optString("packageId", "standard");
-        ad.feePaidUgx = o.optLong("feePaidUgx", 0L);
-        ad.viewsCount = o.optLong("viewsCount", 0L);
-        ad.phoneClicksCount = o.optLong("phoneClicksCount", 0L);
-        ad.whatsappClicksCount = o.optLong("whatsappClicksCount", 0L);
-        ad.favoritesCount = o.optLong("favoritesCount", 0L);
-        ad.createdAt = o.optString("createdAt", "");
-        ad.expiresAt = o.optString("expiresAt", "");
-        ad.isPromoted = o.optBoolean("isPromoted", false);
-        ad.paymentPhone = o.optString("paymentPhone", "");
-        ad.paymentProvider = o.optString("paymentProvider", "");
-        ad.isFreeListing = o.optBoolean("isFreeListing", false);
+        Models.Advertisement ad = new Models.Advertisement();
+        ad.id = safeOptString(o, "id", "");
+        if (ad.id.isEmpty()) return null;
+        ad.sellerId = safeOptStringMulti(o, "", "sellerId", "seller_id");
+        ad.sellerName = safeOptStringMulti(o, "Verified Seller", "sellerName", "seller_name");
+        ad.sellerPhone = safeOptStringMulti(o, "", "sellerPhone", "seller_phone");
+        ad.sellerWhatsapp = safeOptStringMulti(o, "", "sellerWhatsapp", "seller_whatsapp");
+        ad.sellerVerified = safeOptBool(o, false, "sellerVerified", "seller_verified");
+        ad.categoryId = safeOptStringMulti(o, "", "categoryId", "category_id");
+        ad.categoryName = safeOptStringMulti(o, "General", "categoryName", "category_name");
+        ad.subcategory = safeOptString(o, "subcategory", "");
+        ad.title = safeOptString(o, "title", "Untitled Listing");
+        ad.description = safeOptString(o, "description", "");
+        ad.price = safeOptLong(o, 0L, "price");
+        ad.priceType = safeOptStringMulti(o, "negotiable", "priceType", "price_type");
+        ad.condition = safeOptString(o, "condition", "used_good");
+        ad.district = safeOptString(o, "district", "Kampala Capital City");
+        ad.town = safeOptString(o, "town", "");
+        ad.images = safeOptImages(o);
+        ad.status = safeOptString(o, "status", "active");
+        ad.packageId = safeOptStringMulti(o, "standard", "packageId", "package_id");
+        ad.feePaidUgx = safeOptLong(o, 0L, "feePaidUgx", "fee_paid_ugx");
+        ad.viewsCount = safeOptLong(o, 0L, "viewsCount", "views_count");
+        ad.phoneClicksCount = safeOptLong(o, 0L, "phoneClicksCount", "phone_clicks_count");
+        ad.whatsappClicksCount = safeOptLong(o, 0L, "whatsappClicksCount", "whatsapp_clicks_count");
+        ad.favoritesCount = safeOptLong(o, 0L, "favoritesCount", "favorites_count");
+        ad.createdAt = safeOptStringMulti(o, "", "createdAt", "created_at");
+        ad.expiresAt = safeOptStringMulti(o, "", "expiresAt", "expires_at");
+        ad.isPromoted = safeOptBool(o, false, "isPromoted", "is_promoted");
+        ad.paymentPhone = safeOptStringMulti(o, "", "paymentPhone", "payment_phone");
+        ad.paymentProvider = safeOptStringMulti(o, "", "paymentProvider", "payment_provider");
+        ad.isFreeListing = safeOptBool(o, false, "isFreeListing", "is_free_listing");
         return ad;
     }
 
@@ -992,50 +1051,32 @@ public class FirebaseRestClient {
 
     private static List<Models.Advertisement> parseAndSortPlainListings(JSONArray arr) {
         List<Models.Advertisement> list = new ArrayList<>();
-        if (arr != null) {
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.optJSONObject(i);
-                Models.Advertisement ad = parsePlainListingJson(o);
-                if (ad != null) list.add(ad);
-            }
-        }
-        return sortValidAds(list);
-    }
-
-    private static List<Models.Advertisement> parseAndSortListings(List<JSONObject> docs) {
-        List<Models.Advertisement> list = new ArrayList<>();
-        for (JSONObject doc : docs) {
-            Models.Advertisement ad = parseListingDoc(doc);
+        if (arr == null) return list;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            Models.Advertisement ad = parsePlainListingJson(o);
             if (ad != null) list.add(ad);
         }
         return sortValidAds(list);
     }
 
     public static List<Models.Advertisement> loadCachedListings(Context ctx) {
+        if (ctx == null) ctx = appContext;
+        if (ctx == null) return new ArrayList<>();
         try {
             SharedPreferences prefs = ctx.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE);
             String d1Raw = prefs.getString("d1_listings_json", null);
             if (d1Raw != null && !d1Raw.isEmpty()) {
                 return parseAndSortPlainListings(new JSONArray(d1Raw));
             }
-            String raw = prefs.getString("docs_json", null);
-            if (raw == null || raw.isEmpty()) return new ArrayList<>();
-            JSONArray arr = new JSONArray(raw);
-            List<JSONObject> docs = new ArrayList<>();
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.optJSONObject(i);
-                if (o != null) docs.add(o);
-            }
-            return parseAndSortListings(docs);
         } catch (Exception ignored) {
-            return new ArrayList<>();
         }
+        return new ArrayList<>();
     }
 
-    public static List<Models.Advertisement> fetchListingsAndCache(Context ctx) throws Exception {
-        JSONObject res = requestD1Json("GET", "?action=listings", null);
-        JSONArray arr = res.optJSONArray("listings");
-        if (arr == null) arr = new JSONArray();
+    private static void saveCachedListingsArray(Context ctx, JSONArray arr) {
+        if (ctx == null) ctx = appContext;
+        if (ctx == null || arr == null) return;
         try {
             JSONArray capped = new JSONArray();
             int approxLen = 2;
@@ -1053,7 +1094,24 @@ public class FirebaseRestClient {
                     .apply();
         } catch (Throwable ignored) {
         }
-        return parseAndSortPlainListings(arr);
+    }
+
+    public static List<Models.Advertisement> fetchListingsAndCache(Context ctx) throws Exception {
+        if (ctx == null) ctx = appContext;
+        try {
+            JSONObject res = requestD1Json("GET", "?action=listings", null);
+            JSONArray arr = res.optJSONArray("listings");
+            if (arr == null) arr = new JSONArray();
+            saveCachedListingsArray(ctx, arr);
+            return parseAndSortPlainListings(arr);
+        } catch (Exception e) {
+            List<Models.Advertisement> cached = loadCachedListings(ctx);
+            if (!cached.isEmpty()) {
+                Log.w(TAG, "D1 listings unavailable, using cached listings: " + e.getMessage());
+                return cached;
+            }
+            throw e;
+        }
     }
 
     public static List<Models.Advertisement> fetchListings() throws Exception {
@@ -1073,7 +1131,7 @@ public class FirebaseRestClient {
         }
         if (!hasDataUri) return new ArrayList<>(images);
 
-        String[] bases = new String[]{PRIMARY_WEB_BASE, FALLBACK_WEB_BASE};
+        String[] bases = new String[]{PRIMARY_WEB_BASE, ALT_WEB_BASE};
         for (String base : bases) {
             try {
                 JSONObject payload = new JSONObject();
@@ -1091,24 +1149,23 @@ public class FirebaseRestClient {
                         "application/json; charset=UTF-8",
                         null,
                         null,
-                        5000,
-                        10000
+                        6000,
+                        12000
                 );
-                if (hr.code >= 200 && hr.code < 300 && hr.body != null && !hr.body.isEmpty()) {
-                    JSONObject json = new JSONObject(hr.body);
-                    String provider = json.optString("provider", "");
+                if (hr.code >= 200 && hr.code < 300 && !hr.isHtml && hr.body != null && !hr.body.isEmpty()) {
+                    JSONObject json = parseJsonObjectSafe(hr.body, "Cloudflare R2 Upload");
+                    String provider = safeOptString(json, "provider", "");
                     JSONArray urlsArr = json.optJSONArray("urls");
                     if (urlsArr != null && urlsArr.length() > 0) {
                         List<String> out = new ArrayList<>();
                         boolean anyDataUri = false;
                         for (int i = 0; i < urlsArr.length(); i++) {
-                            String u = urlsArr.optString(i, "");
+                            String u = Models.nonEmpty(urlsArr.optString(i, ""), "");
                             if (!u.isEmpty()) {
                                 if (u.startsWith("data:image/")) {
                                     anyDataUri = true;
-                                }
-                                if (u.startsWith("/")) {
-                                    u = base + u;
+                                } else {
+                                    u = ImageLoader.resolveImageUrl(u);
                                 }
                                 out.add(u);
                             }
@@ -1152,37 +1209,35 @@ public class FirebaseRestClient {
 
         Models.Advertisement ad = new Models.Advertisement();
         ad.id = adId;
-        ad.sellerId = seller != null ? seller.id : ("guest-" + cleanPhone.replaceAll("\\D", ""));
-        ad.sellerName = (seller != null && !seller.name.trim().isEmpty()) ? seller.name : "Kumpi Seller";
+        ad.sellerId = seller != null ? Models.nonEmpty(seller.id, "guest-" + cleanPhone.replaceAll("\\D", "")) : ("guest-" + cleanPhone.replaceAll("\\D", ""));
+        ad.sellerName = (seller != null && !Models.nonEmpty(seller.name, "").isEmpty()) ? seller.name.trim() : "Kumpi Seller";
         ad.sellerPhone = cleanPhone;
-        ad.sellerWhatsapp = (seller != null && !seller.whatsapp.trim().isEmpty()) ? seller.whatsapp : cleanPhone;
+        ad.sellerWhatsapp = (seller != null && !Models.nonEmpty(seller.whatsapp, "").isEmpty()) ? seller.whatsapp.trim() : cleanPhone;
         ad.sellerVerified = seller != null && seller.isVerified;
-        ad.categoryId = category.id;
-        ad.categoryName = category.name;
-        ad.subcategory = (subcategory != null && !subcategory.isEmpty()) ? subcategory : category.getDefaultSubcategory();
+        ad.categoryId = category != null ? category.id : "cat_other";
+        ad.categoryName = category != null ? category.name : "General";
+        ad.subcategory = (subcategory != null && !subcategory.isEmpty()) ? subcategory : (category != null ? category.getDefaultSubcategory() : "General");
         ad.title = title.trim();
         ad.description = description.trim();
         ad.price = priceUgx;
         ad.priceType = (priceType != null && !priceType.isEmpty()) ? priceType : "negotiable";
         ad.condition = (condition != null && !condition.isEmpty()) ? condition : "used_good";
-        ad.district = district;
-        ad.town = district;
+        ad.district = Models.nonEmpty(district, "Kampala Capital City");
+        ad.town = ad.district;
 
         List<String> uploadedImgs = uploadImagesToCloudflareR2(pickedImages, "ad");
         List<String> safeImgs = new ArrayList<>();
         int totalChars = 0;
         if (uploadedImgs != null) {
             for (String img : uploadedImgs) {
-                if (img != null && !img.isEmpty()) {
-                    if (!img.startsWith("data:") || (totalChars + img.length()) < 840000) {
-                        safeImgs.add(img);
-                        totalChars += img.length();
+                String cleanImg = Models.nonEmpty(img, "");
+                if (!cleanImg.isEmpty()) {
+                    if (!cleanImg.startsWith("data:") || (totalChars + cleanImg.length()) < 840000) {
+                        safeImgs.add(cleanImg);
+                        totalChars += cleanImg.length();
                     }
                 }
             }
-        }
-        if (safeImgs.isEmpty()) {
-            safeImgs.add("https://www.kumpimarketuganda.com/pwa-512x512.png");
         }
         ad.images = safeImgs;
         ad.status = "active";
@@ -1277,6 +1332,7 @@ public class FirebaseRestClient {
     }
 
     public static void incrementListingMetric(final String adId, final String fieldName, final long newValue) {
+        if (adId == null || adId.isEmpty() || fieldName == null || fieldName.isEmpty()) return;
         new Thread(() -> {
             try {
                 JSONObject body = new JSONObject();
@@ -1331,41 +1387,59 @@ public class FirebaseRestClient {
         requestD1Json("POST", "?action=delete-listing", body.toString());
     }
 
-    // ==================== WANTED REQUESTS ====================
+    // ==================== WANTED REQUESTS (CLOUDFLARE D1) ====================
 
     public static List<Models.WantedRequest> fetchWantedRequests() {
         List<Models.WantedRequest> out = new ArrayList<>();
         try {
-            List<JSONObject> docs = runCollectionQuery("wanted_requests", 120);
-            for (JSONObject doc : docs) {
-                JSONObject f = doc.optJSONObject("fields");
-                if (f == null) continue;
-                String path = doc.optString("name", "");
-                String docId = path.contains("/") ? path.substring(path.lastIndexOf('/') + 1) : "";
-                Models.WantedRequest wr = new Models.WantedRequest();
-                wr.id = getStr(f, "id");
-                if (wr.id.isEmpty()) wr.id = docId;
-                wr.buyerId = getStr(f, "buyerId");
-                wr.buyerName = getStr(f, "buyerName");
-                wr.buyerPhone = getStr(f, "buyerPhone");
-                wr.buyerWhatsapp = getStr(f, "buyerWhatsapp");
-                wr.title = getStr(f, "title");
-                wr.description = getStr(f, "description");
-                wr.categoryId = getStr(f, "categoryId");
-                wr.categoryName = getStr(f, "categoryName");
-                wr.district = getStr(f, "district");
-                if (wr.district.isEmpty()) wr.district = "Kampala Capital City";
-                wr.budgetUgx = getLong(f, "budgetUgx", 0L);
-                wr.status = getStr(f, "status");
-                if (wr.status.isEmpty()) wr.status = "active";
-                wr.createdAt = getStr(f, "createdAt");
-                wr.responsesCount = getLong(f, "responsesCount", 0L);
-                out.add(wr);
+            JSONObject res = requestD1Json("GET", "?action=wanted", null, 5000, 7000);
+            JSONArray arr = res.optJSONArray("wantedRequests");
+            if (arr != null) {
+                parseWantedArray(arr, out);
+                if (appContext != null) {
+                    appContext.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+                            .edit().putString("d1_wanted_json", arr.toString()).apply();
+                }
             }
         } catch (Exception ignored) {
+            if (appContext != null) {
+                try {
+                    String cached = appContext.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+                            .getString("d1_wanted_json", null);
+                    if (cached != null && cached.startsWith("[")) {
+                        parseWantedArray(new JSONArray(cached), out);
+                    }
+                } catch (Exception ignored2) {
+                }
+            }
         }
         Collections.sort(out, (a, b) -> Long.compare(Models.parseIsoMillis(b.createdAt), Models.parseIsoMillis(a.createdAt)));
         return out;
+    }
+
+    private static void parseWantedArray(JSONArray arr, List<Models.WantedRequest> out) {
+        if (arr == null) return;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            Models.WantedRequest wr = new Models.WantedRequest();
+            wr.id = safeOptString(o, "id", "");
+            if (wr.id.isEmpty()) continue;
+            wr.buyerId = safeOptStringMulti(o, "", "buyerId", "buyer_id");
+            wr.buyerName = safeOptStringMulti(o, "Kumpi Buyer", "buyerName", "buyer_name");
+            wr.buyerPhone = safeOptStringMulti(o, "", "buyerPhone", "buyer_phone");
+            wr.buyerWhatsapp = safeOptStringMulti(o, wr.buyerPhone, "buyerWhatsapp", "buyer_whatsapp");
+            wr.title = safeOptString(o, "title", "Buyer Request");
+            wr.description = safeOptString(o, "description", "");
+            wr.categoryId = safeOptStringMulti(o, "", "categoryId", "category_id");
+            wr.categoryName = safeOptStringMulti(o, "General", "categoryName", "category_name");
+            wr.district = safeOptString(o, "district", "Kampala Capital City");
+            wr.budgetUgx = safeOptLong(o, 0L, "budgetUgx", "budget_ugx");
+            wr.status = safeOptString(o, "status", "active");
+            wr.createdAt = safeOptStringMulti(o, "", "createdAt", "created_at");
+            wr.responsesCount = safeOptLong(o, 0L, "responsesCount", "responses_count");
+            out.add(wr);
+        }
     }
 
     public static Models.WantedRequest createWantedRequest(
@@ -1380,129 +1454,207 @@ public class FirebaseRestClient {
         Models.WantedRequest wr = new Models.WantedRequest();
         wr.id = "wr-" + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 5);
         String cleanPhone = JjumaPayClient.normalizeUgandaPhone(phone);
-        wr.buyerId = buyer != null ? buyer.id : ("guest-" + cleanPhone.replaceAll("\\D", ""));
-        wr.buyerName = (buyer != null && !buyer.name.isEmpty()) ? buyer.name : "Kumpi Buyer";
+        wr.buyerId = buyer != null ? Models.nonEmpty(buyer.id, "guest-" + cleanPhone.replaceAll("\\D", "")) : ("guest-" + cleanPhone.replaceAll("\\D", ""));
+        wr.buyerName = (buyer != null && !Models.nonEmpty(buyer.name, "").isEmpty()) ? buyer.name.trim() : "Kumpi Buyer";
         wr.buyerPhone = cleanPhone;
         wr.buyerWhatsapp = cleanPhone;
         wr.title = title.trim();
         wr.description = description.trim();
-        wr.categoryId = cat.id;
-        wr.categoryName = cat.name;
-        wr.district = district;
+        wr.categoryId = cat != null ? cat.id : "cat_other";
+        wr.categoryName = cat != null ? cat.name : "General";
+        wr.district = Models.nonEmpty(district, "Kampala Capital City");
         wr.budgetUgx = budgetUgx;
         wr.status = "active";
         wr.createdAt = Models.formatIsoNow();
         wr.responsesCount = 0L;
 
-        JSONObject fields = new JSONObject();
-        fields.put("id", strVal(wr.id));
-        fields.put("buyerId", strVal(wr.buyerId));
-        fields.put("buyerName", strVal(wr.buyerName));
-        fields.put("buyerPhone", strVal(wr.buyerPhone));
-        fields.put("buyerWhatsapp", strVal(wr.buyerWhatsapp));
-        fields.put("title", strVal(wr.title));
-        fields.put("description", strVal(wr.description));
-        fields.put("categoryId", strVal(wr.categoryId));
-        fields.put("categoryName", strVal(wr.categoryName));
-        fields.put("district", strVal(wr.district));
-        fields.put("budgetUgx", intVal(wr.budgetUgx));
-        fields.put("status", strVal(wr.status));
-        fields.put("createdAt", strVal(wr.createdAt));
-        fields.put("responsesCount", intVal(0L));
+        JSONObject w = new JSONObject();
+        w.put("id", wr.id);
+        w.put("buyerId", wr.buyerId);
+        w.put("buyerName", wr.buyerName);
+        w.put("buyerPhone", wr.buyerPhone);
+        w.put("buyerWhatsapp", wr.buyerWhatsapp);
+        w.put("title", wr.title);
+        w.put("description", wr.description);
+        w.put("categoryId", wr.categoryId);
+        w.put("categoryName", wr.categoryName);
+        w.put("district", wr.district);
+        w.put("budgetUgx", wr.budgetUgx);
+        w.put("status", wr.status);
+        w.put("createdAt", wr.createdAt);
+        w.put("responsesCount", 0L);
 
-        HttpResp hr = jsonRequest("POST", FIRESTORE_BASE + "/wanted_requests/" + wr.id,
-                new JSONObject().put("fields", fields).toString(), null, "PATCH");
-        if (hr.code < 200 || hr.code >= 300) {
-            throw new Exception("Failed to post buyer request (HTTP " + hr.code + ")");
-        }
+        JSONObject body = new JSONObject();
+        body.put("type", "wanted_request");
+        body.put("data", w);
+
+        requestD1Json("POST", "?action=push-item", body.toString());
         return wr;
     }
 
     public static void updateWantedStatus(String id, String status) throws Exception {
-        JSONObject fields = new JSONObject().put("status", strVal(status));
-        HttpResp hr = jsonRequest("POST", FIRESTORE_BASE + "/wanted_requests/" + id + "?updateMask.fieldPaths=status",
-                new JSONObject().put("fields", fields).toString(), null, "PATCH");
-        if (hr.code < 200 || hr.code >= 300) throw new Exception("Failed to update status.");
+        JSONObject body = new JSONObject();
+        body.put("id", id);
+        body.put("status", status);
+        requestD1Json("POST", "?action=update-wanted", body.toString());
     }
 
     public static void deleteWantedRequest(String id) throws Exception {
-        HttpResp hr = jsonRequest("DELETE", FIRESTORE_BASE + "/wanted_requests/" + id, null, null, null);
-        if (hr.code < 200 || hr.code >= 300) throw new Exception("Delete failed.");
+        String encId = URLEncoder.encode(id, "UTF-8");
+        requestD1Json("DELETE", "?action=delete&type=wanted_request&id=" + encId, null);
     }
 
-    // ==================== REPORTS ====================
+    // ==================== REPORTS (CLOUDFLARE D1) ====================
 
     public static List<Models.ListingReport> fetchReports() {
         List<Models.ListingReport> out = new ArrayList<>();
         try {
-            List<JSONObject> docs = runCollectionQuery("reports", 100);
-            for (JSONObject doc : docs) {
-                JSONObject f = doc.optJSONObject("fields");
-                if (f == null) continue;
-                Models.ListingReport r = new Models.ListingReport();
-                r.id = getStr(f, "id");
-                r.listingId = getStr(f, "listingId");
-                r.listingTitle = getStr(f, "listingTitle");
-                r.reporterId = getStr(f, "reporterId");
-                r.reporterName = getStr(f, "reporterName");
-                r.reason = getStr(f, "reason");
-                r.details = getStr(f, "details");
-                r.status = getStr(f, "status");
-                if (r.status.isEmpty()) r.status = "pending";
-                r.createdAt = getStr(f, "createdAt");
-                out.add(r);
+            JSONObject res = requestD1Json("GET", "?action=reports", null, 5000, 7000);
+            JSONArray arr = res.optJSONArray("reports");
+            if (arr != null) {
+                parseReportsArray(arr, out);
+                if (appContext != null) {
+                    appContext.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+                            .edit().putString("d1_reports_json", arr.toString()).apply();
+                }
             }
         } catch (Exception ignored) {
+            if (appContext != null) {
+                try {
+                    String cached = appContext.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+                            .getString("d1_reports_json", null);
+                    if (cached != null && cached.startsWith("[")) {
+                        parseReportsArray(new JSONArray(cached), out);
+                    }
+                } catch (Exception ignored2) {
+                }
+            }
         }
         Collections.sort(out, (a, b) -> Long.compare(Models.parseIsoMillis(b.createdAt), Models.parseIsoMillis(a.createdAt)));
         return out;
     }
 
+    private static void parseReportsArray(JSONArray arr, List<Models.ListingReport> out) {
+        if (arr == null) return;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            Models.ListingReport r = new Models.ListingReport();
+            r.id = safeOptString(o, "id", "");
+            if (r.id.isEmpty()) continue;
+            r.listingId = safeOptStringMulti(o, "", "listingId", "listing_id");
+            r.listingTitle = safeOptStringMulti(o, "Reported Listing", "listingTitle", "listing_title");
+            r.reporterId = safeOptStringMulti(o, "", "reporterId", "reporter_id");
+            r.reporterName = safeOptStringMulti(o, "Kumpi User", "reporterName", "reporter_name");
+            r.reason = safeOptString(o, "reason", "other");
+            r.details = safeOptString(o, "details", "");
+            r.status = safeOptString(o, "status", "pending");
+            r.createdAt = safeOptStringMulti(o, "", "createdAt", "created_at");
+            out.add(r);
+        }
+    }
+
     public static void createReport(Models.Advertisement ad, Models.UserProfile reporter, String reason, String details) throws Exception {
         String id = "rep-" + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 5);
-        JSONObject fields = new JSONObject();
-        fields.put("id", strVal(id));
-        fields.put("listingId", strVal(ad.id));
-        fields.put("listingTitle", strVal(ad.title));
-        fields.put("reporterId", strVal(reporter != null ? reporter.id : "guest"));
-        fields.put("reporterName", strVal(reporter != null ? reporter.name : "Android User"));
-        fields.put("reason", strVal(reason));
-        fields.put("details", strVal(details.trim()));
-        fields.put("status", strVal("pending"));
-        fields.put("createdAt", strVal(Models.formatIsoNow()));
+        JSONObject r = new JSONObject();
+        r.put("id", id);
+        r.put("listingId", ad != null ? Models.nonEmpty(ad.id, "") : "");
+        r.put("listingTitle", ad != null ? Models.nonEmpty(ad.title, "Listing") : "Listing");
+        r.put("reporterId", reporter != null ? Models.nonEmpty(reporter.id, "guest") : "guest");
+        r.put("reporterName", reporter != null ? Models.nonEmpty(reporter.name, "Android User") : "Android User");
+        r.put("reason", Models.nonEmpty(reason, "other"));
+        r.put("details", details != null ? details.trim() : "");
+        r.put("status", "pending");
+        r.put("createdAt", Models.formatIsoNow());
 
-        HttpResp hr = jsonRequest("POST", FIRESTORE_BASE + "/reports/" + id,
-                new JSONObject().put("fields", fields).toString(), null, "PATCH");
-        if (hr.code < 200 || hr.code >= 300) {
-            throw new Exception("Unable to submit report (HTTP " + hr.code + ")");
-        }
+        JSONObject body = new JSONObject();
+        body.put("type", "report");
+        body.put("data", r);
+
+        requestD1Json("POST", "?action=push-item", body.toString());
     }
 
     public static void updateReportStatus(String reportId, String status) throws Exception {
-        JSONObject fields = new JSONObject().put("status", strVal(status));
-        HttpResp hr = jsonRequest("POST", FIRESTORE_BASE + "/reports/" + reportId + "?updateMask.fieldPaths=status",
-                new JSONObject().put("fields", fields).toString(), null, "PATCH");
-        if (hr.code < 200 || hr.code >= 300) throw new Exception("Failed to update report status.");
+        JSONObject body = new JSONObject();
+        body.put("id", reportId);
+        body.put("status", status);
+        requestD1Json("POST", "?action=update-report", body.toString());
     }
 
-    // ==================== CONVERSATIONS / IN-APP CHAT ====================
+    // ==================== CONVERSATIONS / IN-APP CHAT (CLOUDFLARE D1) ====================
 
     public static List<Models.Conversation> fetchConversationsForUser(String userId) {
         List<Models.Conversation> out = new ArrayList<>();
-        if (userId == null || userId.isEmpty()) return out;
+        if (userId == null || userId.trim().isEmpty()) return out;
+        String cleanUid = userId.trim();
         try {
-            List<JSONObject> docs = runCollectionQuery("conversations", 120);
-            for (JSONObject doc : docs) {
-                Models.Conversation c = parseConversationDoc(doc);
-                if (c == null) continue;
-                if (userId.equals(c.buyerId) || userId.equals(c.sellerId)) {
-                    out.add(c);
+            String encUid = URLEncoder.encode(cleanUid, "UTF-8");
+            JSONObject res = requestD1Json("GET", "?action=conversations&userId=" + encUid, null, 5000, 7000);
+            JSONArray arr = res.optJSONArray("conversations");
+            if (arr != null) {
+                parseConversationsArray(arr, cleanUid, out);
+                if (appContext != null) {
+                    appContext.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+                            .edit().putString("d1_convs_" + cleanUid, arr.toString()).apply();
                 }
             }
         } catch (Exception ignored) {
+            if (appContext != null) {
+                try {
+                    String cached = appContext.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+                            .getString("d1_convs_" + cleanUid, null);
+                    if (cached != null && cached.startsWith("[")) {
+                        parseConversationsArray(new JSONArray(cached), cleanUid, out);
+                    }
+                } catch (Exception ignored2) {
+                }
+            }
         }
         Collections.sort(out, (a, b) -> Long.compare(Models.parseIsoMillis(b.updatedAt), Models.parseIsoMillis(a.updatedAt)));
         return out;
+    }
+
+    private static void parseConversationsArray(JSONArray arr, String userId, List<Models.Conversation> out) {
+        if (arr == null) return;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject o = arr.optJSONObject(i);
+            if (o == null) continue;
+            Models.Conversation c = new Models.Conversation();
+            c.id = safeOptString(o, "id", "");
+            if (c.id.isEmpty()) continue;
+            c.listingId = safeOptStringMulti(o, "", "listingId", "listing_id");
+            c.listingTitle = safeOptStringMulti(o, "Listing Chat", "listingTitle", "listing_title");
+            c.listingPrice = safeOptLong(o, 0L, "listingPrice", "listing_price");
+            c.buyerId = safeOptStringMulti(o, "", "buyerId", "buyer_id");
+            c.buyerName = safeOptStringMulti(o, "Buyer", "buyerName", "buyer_name");
+            c.sellerId = safeOptStringMulti(o, "", "sellerId", "seller_id");
+            c.sellerName = safeOptStringMulti(o, "Seller", "sellerName", "seller_name");
+            c.updatedAt = safeOptStringMulti(o, "", "updatedAt", "updated_at");
+            if (userId != null && !userId.equals(c.buyerId) && !userId.equals(c.sellerId)) {
+                continue;
+            }
+            JSONArray msgArr = o.optJSONArray("messages");
+            if (msgArr == null) {
+                String ms = safeOptString(o, "messages_json", "");
+                if (ms.startsWith("[")) {
+                    try { msgArr = new JSONArray(ms); } catch (Exception ignored) {}
+                }
+            }
+            if (msgArr != null) {
+                for (int j = 0; j < msgArr.length(); j++) {
+                    JSONObject mo = msgArr.optJSONObject(j);
+                    if (mo == null) continue;
+                    Models.ChatMessage m = new Models.ChatMessage();
+                    m.id = safeOptString(mo, "id", "msg-" + j);
+                    m.senderId = safeOptString(mo, "senderId", "");
+                    m.senderName = safeOptString(mo, "senderName", "User");
+                    m.text = safeOptString(mo, "text", "");
+                    m.timestamp = safeOptString(mo, "timestamp", "");
+                    if (!m.text.isEmpty()) c.messages.add(m);
+                }
+            }
+            out.add(c);
+        }
     }
 
     public static Models.Conversation startOrGetConversation(Models.Advertisement ad, Models.UserProfile buyer) throws Exception {
@@ -1514,13 +1666,13 @@ public class FirebaseRestClient {
         }
         Models.Conversation c = new Models.Conversation();
         c.id = "conv-" + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 5);
-        c.listingId = ad.id;
-        c.listingTitle = ad.title;
+        c.listingId = Models.nonEmpty(ad.id, "");
+        c.listingTitle = Models.nonEmpty(ad.title, "Listing Inquiry");
         c.listingPrice = ad.price;
-        c.buyerId = buyer.id;
-        c.buyerName = buyer.name;
-        c.sellerId = ad.sellerId;
-        c.sellerName = ad.sellerName;
+        c.buyerId = Models.nonEmpty(buyer.id, "");
+        c.buyerName = Models.nonEmpty(buyer.name, "Buyer");
+        c.sellerId = Models.nonEmpty(ad.sellerId, "");
+        c.sellerName = Models.nonEmpty(ad.sellerName, "Seller");
         c.updatedAt = Models.formatIsoNow();
         c.messages = new ArrayList<>();
         saveConversation(c);
@@ -1530,8 +1682,8 @@ public class FirebaseRestClient {
     public static Models.Conversation sendMessage(Models.Conversation conv, Models.UserProfile sender, String text) throws Exception {
         Models.ChatMessage msg = new Models.ChatMessage();
         msg.id = "msg-" + System.currentTimeMillis();
-        msg.senderId = sender.id;
-        msg.senderName = sender.name;
+        msg.senderId = Models.nonEmpty(sender.id, "");
+        msg.senderName = Models.nonEmpty(sender.name, "User");
         msg.text = text.trim();
         msg.timestamp = Models.formatIsoNow();
         conv.messages.add(msg);
@@ -1541,73 +1693,39 @@ public class FirebaseRestClient {
     }
 
     private static void saveConversation(Models.Conversation c) throws Exception {
-        JSONObject fields = new JSONObject();
-        fields.put("id", strVal(c.id));
-        fields.put("listingId", strVal(c.listingId));
-        fields.put("listingTitle", strVal(c.listingTitle));
-        fields.put("listingPrice", intVal(c.listingPrice));
-        fields.put("buyerId", strVal(c.buyerId));
-        fields.put("buyerName", strVal(c.buyerName));
-        fields.put("sellerId", strVal(c.sellerId));
-        fields.put("sellerName", strVal(c.sellerName));
-        fields.put("updatedAt", strVal(c.updatedAt));
+        JSONObject obj = new JSONObject();
+        obj.put("id", Models.nonEmpty(c.id, ""));
+        obj.put("listingId", Models.nonEmpty(c.listingId, ""));
+        obj.put("listingTitle", Models.nonEmpty(c.listingTitle, "Listing Inquiry"));
+        obj.put("listingPrice", c.listingPrice);
+        obj.put("buyerId", Models.nonEmpty(c.buyerId, ""));
+        obj.put("buyerName", Models.nonEmpty(c.buyerName, "Buyer"));
+        obj.put("sellerId", Models.nonEmpty(c.sellerId, ""));
+        obj.put("sellerName", Models.nonEmpty(c.sellerName, "Seller"));
+        obj.put("updatedAt", Models.nonEmpty(c.updatedAt, Models.formatIsoNow()));
+
+        JSONArray parts = new JSONArray();
+        if (!Models.nonEmpty(c.buyerId, "").isEmpty()) parts.put(c.buyerId);
+        if (!Models.nonEmpty(c.sellerId, "").isEmpty()) parts.put(c.sellerId);
+        obj.put("participants", parts);
 
         JSONArray msgArr = new JSONArray();
         for (Models.ChatMessage m : c.messages) {
-            JSONObject mf = new JSONObject();
-            mf.put("id", strVal(m.id));
-            mf.put("senderId", strVal(m.senderId));
-            mf.put("senderName", strVal(m.senderName));
-            mf.put("text", strVal(m.text));
-            mf.put("timestamp", strVal(m.timestamp));
-            msgArr.put(new JSONObject().put("mapValue", new JSONObject().put("fields", mf)));
+            JSONObject mo = new JSONObject();
+            mo.put("id", Models.nonEmpty(m.id, ""));
+            mo.put("senderId", Models.nonEmpty(m.senderId, ""));
+            mo.put("senderName", Models.nonEmpty(m.senderName, "User"));
+            mo.put("text", Models.nonEmpty(m.text, ""));
+            mo.put("timestamp", Models.nonEmpty(m.timestamp, ""));
+            msgArr.put(mo);
         }
-        fields.put("messages", new JSONObject().put("arrayValue", new JSONObject().put("values", msgArr)));
+        obj.put("messages", msgArr);
 
-        HttpResp hr = jsonRequest("POST", FIRESTORE_BASE + "/conversations/" + c.id,
-                new JSONObject().put("fields", fields).toString(), null, "PATCH");
-        if (hr.code < 200 || hr.code >= 300) {
-            throw new Exception("Failed to send chat message (HTTP " + hr.code + ")");
-        }
-    }
+        JSONObject body = new JSONObject();
+        body.put("type", "conversation");
+        body.put("data", obj);
 
-    private static Models.Conversation parseConversationDoc(JSONObject doc) {
-        JSONObject f = doc.optJSONObject("fields");
-        if (f == null) return null;
-        Models.Conversation c = new Models.Conversation();
-        c.id = getStr(f, "id");
-        c.listingId = getStr(f, "listingId");
-        c.listingTitle = getStr(f, "listingTitle");
-        c.listingPrice = getLong(f, "listingPrice", 0L);
-        c.buyerId = getStr(f, "buyerId");
-        c.buyerName = getStr(f, "buyerName");
-        c.sellerId = getStr(f, "sellerId");
-        c.sellerName = getStr(f, "sellerName");
-        c.updatedAt = getStr(f, "updatedAt");
-        JSONObject msgsObj = f.optJSONObject("messages");
-        if (msgsObj != null && msgsObj.has("arrayValue")) {
-            JSONObject arrObj = msgsObj.optJSONObject("arrayValue");
-            JSONArray vals = arrObj != null ? arrObj.optJSONArray("values") : null;
-            if (vals != null) {
-                for (int i = 0; i < vals.length(); i++) {
-                    JSONObject item = vals.optJSONObject(i);
-                    if (item != null && item.has("mapValue")) {
-                        JSONObject mv = item.optJSONObject("mapValue");
-                        JSONObject mf = mv != null ? mv.optJSONObject("fields") : null;
-                        if (mf != null) {
-                            Models.ChatMessage m = new Models.ChatMessage();
-                            m.id = getStr(mf, "id");
-                            m.senderId = getStr(mf, "senderId");
-                            m.senderName = getStr(mf, "senderName");
-                            m.text = getStr(mf, "text");
-                            m.timestamp = getStr(mf, "timestamp");
-                            c.messages.add(m);
-                        }
-                    }
-                }
-            }
-        }
-        return c;
+        requestD1Json("POST", "?action=push-item", body.toString());
     }
 
     // ==================== LOCAL BUYER FAVORITES & SAVED SEARCHES ====================
@@ -1639,11 +1757,11 @@ public class FirebaseRestClient {
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.getJSONObject(i);
                 Models.SavedSearch ss = new Models.SavedSearch();
-                ss.id = o.optString("id", "");
-                ss.query = o.optString("query", "");
-                ss.categoryId = o.optString("categoryId", "all");
-                ss.district = o.optString("district", "All Districts");
-                ss.createdAt = o.optString("createdAt", "");
+                ss.id = safeOptString(o, "id", "");
+                ss.query = safeOptString(o, "query", "");
+                ss.categoryId = safeOptString(o, "categoryId", "all");
+                ss.district = safeOptString(o, "district", "All Districts");
+                ss.createdAt = safeOptString(o, "createdAt", "");
                 list.add(ss);
             }
         } catch (Exception ignored) {
@@ -1690,56 +1808,124 @@ public class FirebaseRestClient {
         }
     }
 
-    // ==================== PARSING & HTTP HELPERS ====================
+    // ==================== SAFE JSON & HTTP HELPERS ====================
 
-    private static Models.Advertisement parseListingDoc(JSONObject doc) {
-        JSONObject f = doc.optJSONObject("fields");
-        if (f == null) return null;
-        String namePath = doc.optString("name", "");
-        String docId = namePath.contains("/") ? namePath.substring(namePath.lastIndexOf('/') + 1) : "";
+    private static String safeOptString(JSONObject o, String key, String fallback) {
+        if (o == null || key == null || !o.has(key) || o.isNull(key)) {
+            return fallback;
+        }
+        Object raw = o.opt(key);
+        if (raw == null || raw == JSONObject.NULL) {
+            return fallback;
+        }
+        String s = String.valueOf(raw).trim();
+        if (s.isEmpty() || "null".equalsIgnoreCase(s) || "undefined".equalsIgnoreCase(s) || "(null)".equalsIgnoreCase(s)) {
+            return fallback;
+        }
+        return s;
+    }
 
-        Models.Advertisement ad = new Models.Advertisement();
-        ad.id = getStr(f, "id");
-        if (ad.id.isEmpty()) ad.id = docId;
-        ad.sellerId = getStr(f, "sellerId");
-        ad.sellerName = getStr(f, "sellerName");
-        ad.sellerPhone = getStr(f, "sellerPhone");
-        ad.sellerWhatsapp = getStr(f, "sellerWhatsapp");
-        ad.sellerVerified = getBool(f, "sellerVerified", false);
-        ad.categoryId = getStr(f, "categoryId");
-        ad.categoryName = getStr(f, "categoryName");
-        ad.subcategory = getStr(f, "subcategory");
-        ad.title = getStr(f, "title");
-        ad.description = getStr(f, "description");
-        ad.price = getLong(f, "price", 0L);
-        ad.priceType = getStr(f, "priceType");
-        if (ad.priceType.isEmpty()) ad.priceType = "negotiable";
-        ad.condition = getStr(f, "condition");
-        if (ad.condition.isEmpty()) ad.condition = "used_good";
-        ad.district = getStr(f, "district");
-        if (ad.district.isEmpty()) ad.district = "Kampala Capital City";
-        ad.town = getStr(f, "town");
-        ad.images = getStrArray(f, "images");
-        ad.status = getStr(f, "status");
-        if (ad.status.isEmpty()) ad.status = "active";
-        ad.packageId = getStr(f, "packageId");
-        ad.feePaidUgx = getLong(f, "feePaidUgx", 0L);
-        ad.viewsCount = getLong(f, "viewsCount", 0L);
-        ad.phoneClicksCount = getLong(f, "phoneClicksCount", 0L);
-        ad.whatsappClicksCount = getLong(f, "whatsappClicksCount", 0L);
-        ad.favoritesCount = getLong(f, "favoritesCount", 0L);
-        ad.createdAt = getStr(f, "createdAt");
-        ad.expiresAt = getStr(f, "expiresAt");
-        ad.isPromoted = getBool(f, "isPromoted", false);
-        ad.paymentPhone = getStr(f, "paymentPhone");
-        ad.paymentProvider = getStr(f, "paymentProvider");
-        ad.isFreeListing = getBool(f, "isFreeListing", false);
-        return ad;
+    private static String safeOptStringMulti(JSONObject o, String fallback, String... keys) {
+        if (o == null || keys == null) return fallback;
+        for (String k : keys) {
+            String v = safeOptString(o, k, "");
+            if (!v.isEmpty()) return v;
+        }
+        return fallback;
+    }
+
+    private static long safeOptLong(JSONObject o, long fallback, String... keys) {
+        if (o == null || keys == null) return fallback;
+        for (String k : keys) {
+            if (k == null || !o.has(k) || o.isNull(k)) continue;
+            Object raw = o.opt(k);
+            if (raw == null || raw == JSONObject.NULL) continue;
+            if (raw instanceof Number) {
+                return ((Number) raw).longValue();
+            }
+            String s = String.valueOf(raw).trim();
+            if (s.isEmpty() || "null".equalsIgnoreCase(s)) continue;
+            try {
+                return (long) Double.parseDouble(s);
+            } catch (Exception ignored) {
+            }
+        }
+        return fallback;
+    }
+
+    private static boolean safeOptBool(JSONObject o, boolean fallback, String... keys) {
+        if (o == null || keys == null) return fallback;
+        for (String k : keys) {
+            if (k == null || !o.has(k) || o.isNull(k)) continue;
+            Object raw = o.opt(k);
+            if (raw == null || raw == JSONObject.NULL) continue;
+            if (raw instanceof Boolean) return (Boolean) raw;
+            if (raw instanceof Number) return ((Number) raw).intValue() != 0;
+            String s = String.valueOf(raw).trim().toLowerCase(Locale.US);
+            if ("true".equals(s) || "1".equals(s) || "yes".equals(s)) return true;
+            if ("false".equals(s) || "0".equals(s) || "no".equals(s)) return false;
+        }
+        return fallback;
+    }
+
+    private static List<String> safeOptStringArray(JSONObject o, String... keys) {
+        List<String> out = new ArrayList<>();
+        if (o == null || keys == null) return out;
+        for (String k : keys) {
+            if (k == null || !o.has(k) || o.isNull(k)) continue;
+            JSONArray arr = o.optJSONArray(k);
+            if (arr == null) {
+                String raw = safeOptString(o, k, "");
+                if (raw.startsWith("[")) {
+                    try { arr = new JSONArray(raw); } catch (Exception ignored) {}
+                }
+            }
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    if (arr.isNull(i)) continue;
+                    String s = Models.nonEmpty(arr.optString(i, ""), "");
+                    if (!s.isEmpty()) out.add(s);
+                }
+                if (!out.isEmpty()) return out;
+            }
+        }
+        return out;
+    }
+
+    private static List<String> safeOptImages(JSONObject o) {
+        List<String> rawList = safeOptStringArray(o, "images", "images_json");
+        List<String> out = new ArrayList<>();
+        for (String u : rawList) {
+            String clean = Models.nonEmpty(u, "");
+            if (!clean.isEmpty()) {
+                out.add(clean);
+            }
+        }
+        return out;
+    }
+
+    private static JSONObject parseJsonObjectSafe(String body, String context) throws Exception {
+        if (body == null) {
+            throw new Exception(context + " returned an empty response.");
+        }
+        String trimmed = body.trim();
+        if (trimmed.isEmpty()) {
+            throw new Exception(context + " returned an empty response.");
+        }
+        String lower = trimmed.toLowerCase(Locale.US);
+        if (lower.startsWith("<!doctype") || lower.startsWith("<html") || lower.startsWith("<")) {
+            throw new Exception(context + " returned an HTML error page instead of JSON. Please check your connection or try again.");
+        }
+        try {
+            return new JSONObject(trimmed);
+        } catch (Exception e) {
+            throw new Exception(context + " returned invalid JSON data.");
+        }
     }
 
     private static String parseFirebaseError(JSONObject json, String fallback) {
         try {
-            String msg = json.getJSONObject("error").optString("message", "");
+            String msg = safeOptString(json.getJSONObject("error"), "message", "");
             if ("INVALID_LOGIN_CREDENTIALS".equals(msg) || "INVALID_PASSWORD".equals(msg) || "EMAIL_NOT_FOUND".equals(msg)) {
                 return "Invalid email or password.";
             }
@@ -1752,69 +1938,6 @@ public class FirebaseRestClient {
         return fallback;
     }
 
-    private static JSONObject strVal(String s) throws Exception {
-        return new JSONObject().put("stringValue", s == null ? "" : s);
-    }
-
-    private static JSONObject intVal(long v) throws Exception {
-        return new JSONObject().put("integerValue", String.valueOf(v));
-    }
-
-    private static JSONObject boolVal(boolean b) throws Exception {
-        return new JSONObject().put("booleanValue", b);
-    }
-
-    private static JSONObject strArrayVal(List<String> items) throws Exception {
-        JSONArray arr = new JSONArray();
-        for (String item : items) {
-            arr.put(strVal(item));
-        }
-        return new JSONObject().put("arrayValue", new JSONObject().put("values", arr));
-    }
-
-    private static String getStr(JSONObject f, String key) {
-        JSONObject o = f.optJSONObject(key);
-        return o != null ? o.optString("stringValue", "") : "";
-    }
-
-    private static boolean getBool(JSONObject f, String key, boolean def) {
-        JSONObject o = f.optJSONObject(key);
-        return (o != null && o.has("booleanValue")) ? o.optBoolean("booleanValue", def) : def;
-    }
-
-    private static long getLong(JSONObject f, String key, long def) {
-        JSONObject o = f.optJSONObject(key);
-        if (o == null) return def;
-        if (o.has("integerValue")) {
-            try {
-                return Long.parseLong(o.getString("integerValue"));
-            } catch (Exception ignored) {
-            }
-        }
-        if (o.has("doubleValue")) {
-            return (long) o.optDouble("doubleValue", def);
-        }
-        return def;
-    }
-
-    private static List<String> getStrArray(JSONObject f, String key) {
-        List<String> out = new ArrayList<>();
-        JSONObject o = f.optJSONObject(key);
-        if (o == null) return out;
-        JSONObject av = o.optJSONObject("arrayValue");
-        if (av == null) return out;
-        JSONArray vals = av.optJSONArray("values");
-        if (vals == null) return out;
-        for (int i = 0; i < vals.length(); i++) {
-            JSONObject item = vals.optJSONObject(i);
-            if (item != null) {
-                String s = item.optString("stringValue", "");
-                if (!s.isEmpty()) out.add(s);
-            }
-        }
-        return out;
-    }
-
     private static HttpResp jsonRequest(String method, String urlString, String jsonBody, String bearerToken, String methodOverride) throws Exception {
         return rawRequest(method, urlString, jsonBody, "application/json; charset=UTF-8", bearerToken, methodOverride);
     }
@@ -1825,8 +1948,7 @@ public class FirebaseRestClient {
 
     private static String appendApiKeyIfGoogle(String urlString, String keyToUse) {
         if (urlString == null) return "";
-        if ((urlString.contains("firestore.googleapis.com")
-                || urlString.contains("identitytoolkit.googleapis.com")
+        if ((urlString.contains("identitytoolkit.googleapis.com")
                 || urlString.contains("securetoken.googleapis.com"))
                 && !urlString.contains("key=")) {
             return urlString + (urlString.contains("?") ? "&key=" : "?key=") + keyToUse;
@@ -1861,46 +1983,73 @@ public class FirebaseRestClient {
     }
 
     private static HttpResp executeSingleHttp(String method, String urlString, String body, String contentType, String bearerToken, String methodOverride, int connectMs, int readMs) throws Exception {
-        HttpURLConnection conn = (HttpURLConnection) new URL(urlString).openConnection();
-        conn.setRequestMethod(method);
-        conn.setConnectTimeout(connectMs);
-        conn.setReadTimeout(readMs);
-        conn.setRequestProperty("Accept", "application/json");
-        if (urlString.contains("googleapis.com")) {
-            conn.setRequestProperty("X-Android-Package", ANDROID_PACKAGE_NAME);
-            conn.setRequestProperty("X-Android-Cert", ANDROID_CERT_SHA1);
-            conn.setRequestProperty("X-Firebase-GMPID", MOBILE_SDK_APP_ID);
-        }
-        if (bearerToken != null && !bearerToken.isEmpty()) {
-            conn.setRequestProperty("Authorization", "Bearer " + bearerToken);
-        }
-        if (methodOverride != null && !methodOverride.isEmpty()) {
-            conn.setRequestProperty("X-HTTP-Method-Override", methodOverride);
-        }
-        if (body != null) {
-            conn.setDoOutput(true);
-            conn.setRequestProperty("Content-Type", contentType);
-            try (OutputStream os = conn.getOutputStream()) {
-                os.write(body.getBytes(StandardCharsets.UTF_8));
-                os.flush();
+        String currentUrl = urlString;
+        String currentMethod = method;
+        for (int hops = 0; hops < 5; hops++) {
+            HttpURLConnection conn = (HttpURLConnection) new URL(currentUrl).openConnection();
+            conn.setInstanceFollowRedirects(false);
+            conn.setRequestMethod(currentMethod);
+            conn.setConnectTimeout(connectMs);
+            conn.setReadTimeout(readMs);
+            conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("User-Agent", "KumpiMarketApp/Android");
+            if (currentUrl.contains("googleapis.com")) {
+                conn.setRequestProperty("X-Android-Package", ANDROID_PACKAGE_NAME);
+                conn.setRequestProperty("X-Android-Cert", ANDROID_CERT_SHA1);
+                conn.setRequestProperty("X-Firebase-GMPID", MOBILE_SDK_APP_ID);
             }
-        }
-        int code = conn.getResponseCode();
-        InputStream stream = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
-        if (stream == null && code >= 200 && code < 300) stream = conn.getInputStream();
-        StringBuilder sb = new StringBuilder();
-        if (stream != null) {
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-                String line;
-                while ((line = br.readLine()) != null) {
-                    sb.append(line);
+            if (bearerToken != null && !bearerToken.isEmpty()) {
+                conn.setRequestProperty("Authorization", "Bearer " + bearerToken);
+            }
+            if (methodOverride != null && !methodOverride.isEmpty()) {
+                conn.setRequestProperty("X-HTTP-Method-Override", methodOverride);
+            }
+            if (body != null && !"GET".equalsIgnoreCase(currentMethod) && !"DELETE".equalsIgnoreCase(currentMethod)) {
+                conn.setDoOutput(true);
+                conn.setRequestProperty("Content-Type", contentType);
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(body.getBytes(StandardCharsets.UTF_8));
+                    os.flush();
                 }
             }
+            int code = conn.getResponseCode();
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                String loc = conn.getHeaderField("Location");
+                conn.disconnect();
+                if (loc == null || loc.trim().isEmpty()) {
+                    throw new Exception("Server returned redirect without destination.");
+                }
+                currentUrl = new URL(new URL(currentUrl), loc.trim()).toString();
+                if (code == 303) {
+                    currentMethod = "GET";
+                }
+                continue;
+            }
+            String ctype = conn.getContentType();
+            InputStream stream = (code >= 200 && code < 300) ? conn.getInputStream() : conn.getErrorStream();
+            if (stream == null && code >= 200 && code < 300) stream = conn.getInputStream();
+            StringBuilder sb = new StringBuilder();
+            if (stream != null) {
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) {
+                        sb.append(line);
+                    }
+                }
+            }
+            conn.disconnect();
+            HttpResp r = new HttpResp();
+            r.code = code;
+            r.body = sb.toString();
+            r.contentType = ctype != null ? ctype : "";
+            String lowerType = r.contentType.toLowerCase(Locale.US);
+            String trimmed = r.body.trim().toLowerCase(Locale.US);
+            r.isHtml = lowerType.contains("text/html")
+                    || trimmed.startsWith("<!doctype")
+                    || trimmed.startsWith("<html")
+                    || trimmed.startsWith("<");
+            return r;
         }
-        conn.disconnect();
-        HttpResp r = new HttpResp();
-        r.code = code;
-        r.body = sb.toString();
-        return r;
+        throw new Exception("Too many HTTP redirects while contacting backend.");
     }
 }

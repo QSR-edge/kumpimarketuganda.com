@@ -40,20 +40,22 @@ public class DashboardViews {
         infoCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView pName = new TextView(act);
-        pName.setText(act.currentUser.name);
+        pName.setText(Models.nonEmpty(act.currentUser.name, "Kumpi User"));
         pName.setTextColor(Color.WHITE);
         pName.setTextSize(17);
         pName.setTypeface(null, Typeface.BOLD);
         infoCol.addView(pName);
 
         TextView pEmail = new TextView(act);
-        pEmail.setText(act.currentUser.email);
+        pEmail.setText(Models.nonEmpty(act.currentUser.email, Models.nonEmpty(act.currentUser.phone, "")));
         pEmail.setTextColor(Color.parseColor("#94A3B8"));
         pEmail.setTextSize(12);
         infoCol.addView(pEmail);
 
         TextView pRole = new TextView(act);
-        pRole.setText(act.currentUser.district + " • " + (act.currentUser.isAdmin() ? "ADMIN" : act.currentUser.role.toUpperCase()));
+        String uDist = Models.nonEmpty(act.currentUser.district, "Kampala Capital City");
+        String uRole = Models.nonEmpty(act.currentUser.role, "buyer").toUpperCase();
+        pRole.setText(uDist + " • " + (act.currentUser.isAdmin() ? "ADMIN" : uRole));
         pRole.setTextColor(Color.parseColor("#34D399"));
         pRole.setTextSize(11);
         infoCol.addView(pRole);
@@ -182,15 +184,15 @@ public class DashboardViews {
                 card.setPadding(UiHelper.dp(act, 12), UiHelper.dp(act, 10), UiHelper.dp(act, 12), UiHelper.dp(act, 10));
 
                 TextView t = new TextView(act);
-                t.setText(c.listingTitle);
+                t.setText(Models.nonEmpty(c.listingTitle, "Listing Inquiry"));
                 t.setTextColor(UiHelper.SLATE_900);
                 t.setTypeface(null, Typeface.BOLD);
                 t.setTextSize(14);
                 card.addView(t);
 
-                String lastMsg = c.messages.isEmpty() ? "Tap to start chatting" : c.messages.get(c.messages.size() - 1).text;
+                String lastMsg = c.messages.isEmpty() ? "Tap to start chatting" : Models.nonEmpty(c.messages.get(c.messages.size() - 1).text, "");
                 TextView sub = new TextView(act);
-                sub.setText(c.sellerName + " • " + lastMsg);
+                sub.setText(Models.nonEmpty(c.sellerName, "Seller") + " • " + lastMsg);
                 sub.setTextColor(UiHelper.SLATE_600);
                 sub.setTextSize(12);
                 card.addView(sub);
@@ -357,7 +359,7 @@ public class DashboardViews {
                     MAIN.post(() -> {
                         saveSetBtn.setEnabled(true);
                         saveSetBtn.setText("Save Platform Settings");
-                        Toast.makeText(act, "Platform settings saved to Firestore.", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(act, "Platform settings saved to Cloudflare D1.", Toast.LENGTH_SHORT).show();
                         act.renderCurrentTab();
                     });
                 } catch (Exception e) {
@@ -382,13 +384,13 @@ public class DashboardViews {
                 rc.setPadding(UiHelper.dp(act, 12), UiHelper.dp(act, 10), UiHelper.dp(act, 12), UiHelper.dp(act, 10));
 
                 TextView rt = new TextView(act);
-                rt.setText(r.listingTitle + " (" + r.status.toUpperCase() + ")");
+                rt.setText(Models.nonEmpty(r.listingTitle, "Reported Listing") + " (" + Models.nonEmpty(r.status, "pending").toUpperCase() + ")");
                 rt.setTypeface(null, Typeface.BOLD);
                 rt.setTextColor(UiHelper.SLATE_900);
                 rc.addView(rt);
 
                 TextView rd = new TextView(act);
-                rd.setText(r.reason + ": " + r.details + "\nReported by: " + r.reporterName);
+                rd.setText(Models.nonEmpty(r.reason, "other") + ": " + Models.nonEmpty(r.details, "") + "\nReported by: " + Models.nonEmpty(r.reporterName, "User"));
                 rd.setTextColor(UiHelper.SLATE_600);
                 rd.setTextSize(12);
                 rc.addView(rd, UiHelper.marginBottom(act, 8));

@@ -49,7 +49,7 @@ public class MarketplaceDialogs {
         LinearLayout galleryRow = new LinearLayout(act);
         galleryRow.setOrientation(LinearLayout.HORIZONTAL);
         List<String> imgs = (ad.images == null || ad.images.isEmpty())
-                ? java.util.Collections.singletonList("https://www.kumpimarketuganda.com/pwa-512x512.png")
+                ? java.util.Collections.singletonList("")
                 : ad.images;
         int screenW = act.getResources().getDisplayMetrics().widthPixels;
         int singleW = Math.min(UiHelper.dp(act, 300), Math.max(UiHelper.dp(act, 220), (int) (screenW * 0.72f)));
@@ -72,7 +72,8 @@ public class MarketplaceDialogs {
         LinearLayout badgeRow = new LinearLayout(act);
         badgeRow.setOrientation(LinearLayout.HORIZONTAL);
         if (ad.isPromoted) {
-            badgeRow.addView(UiHelper.badgeTv(act, ad.packageId.toUpperCase(), UiHelper.AMBER_BG, UiHelper.AMBER));
+            String pkgBadge = Models.nonEmpty(ad.packageId, "featured").toUpperCase();
+            badgeRow.addView(UiHelper.badgeTv(act, pkgBadge, UiHelper.AMBER_BG, UiHelper.AMBER));
             View sp = new View(act);
             sp.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(act, 6), 1));
             badgeRow.addView(sp);
@@ -84,6 +85,12 @@ public class MarketplaceDialogs {
         badgeRow.addView(UiHelper.badgeTv(act, Models.formatPriceTypeLabel(ad.priceType), UiHelper.EMERALD_LIGHT, UiHelper.EMERALD_DARK));
         body.addView(badgeRow, UiHelper.marginBottom(act, 8));
 
+        String titleStr = Models.nonEmpty(ad.title, "Marketplace Listing");
+        String distStr = Models.nonEmpty(ad.district, "Uganda");
+        String catStr = Models.nonEmpty(ad.categoryName, "Marketplace");
+        String sellerStr = Models.nonEmpty(ad.sellerName, "Verified Seller");
+        String descStr = Models.nonEmpty(ad.description, "Contact the seller directly for more details.");
+
         TextView priceTv = new TextView(act);
         priceTv.setText(Models.formatUgx(ad.price));
         priceTv.setTextColor(UiHelper.EMERALD);
@@ -92,16 +99,17 @@ public class MarketplaceDialogs {
         body.addView(priceTv, UiHelper.marginBottom(act, 4));
 
         TextView titleTv = new TextView(act);
-        titleTv.setText(ad.title);
+        titleTv.setText(titleStr);
         titleTv.setTextColor(UiHelper.SLATE_900);
         titleTv.setTextSize(17);
         titleTv.setTypeface(null, Typeface.BOLD);
         body.addView(titleTv, UiHelper.marginBottom(act, 6));
 
         TextView metaTv = new TextView(act);
-        String subCat = (ad.subcategory != null && !ad.subcategory.isEmpty()) ? (" • " + ad.subcategory) : "";
-        metaTv.setText("Location: " + ad.district + "\nCategory: " + ad.categoryName + subCat
-                + "\nSeller: " + ad.sellerName + (ad.sellerVerified ? " (Verified)" : ""));
+        String cleanSub = Models.nonEmpty(ad.subcategory, "");
+        String subCat = !cleanSub.isEmpty() ? (" • " + cleanSub) : "";
+        metaTv.setText("Location: " + distStr + "\nCategory: " + catStr + subCat
+                + "\nSeller: " + sellerStr + (ad.sellerVerified ? " (Verified)" : ""));
         metaTv.setTextColor(UiHelper.SLATE_600);
         metaTv.setTextSize(13);
         body.addView(metaTv, UiHelper.marginBottom(act, 8));
@@ -116,7 +124,7 @@ public class MarketplaceDialogs {
         body.addView(metricsTv, UiHelper.marginBottom(act, 10));
 
         TextView descTv = new TextView(act);
-        descTv.setText(ad.description);
+        descTv.setText(descStr);
         descTv.setTextColor(UiHelper.SLATE_900);
         descTv.setTextSize(14);
         body.addView(descTv, UiHelper.marginBottom(act, 14));
@@ -130,7 +138,7 @@ public class MarketplaceDialogs {
         callBtn.setOnClickListener(v -> {
             ad.phoneClicksCount += 1;
             FirebaseRestClient.incrementListingMetric(ad.id, "phoneClicksCount", ad.phoneClicksCount);
-            act.dialPhone(ad.sellerPhone);
+            act.dialPhone(Models.nonEmpty(ad.sellerPhone, ""));
         });
         actions.addView(callBtn);
 
@@ -145,8 +153,10 @@ public class MarketplaceDialogs {
         waBtn.setOnClickListener(v -> {
             ad.whatsappClicksCount += 1;
             FirebaseRestClient.incrementListingMetric(ad.id, "whatsappClicksCount", ad.whatsappClicksCount);
-            String waNum = (ad.sellerWhatsapp != null && !ad.sellerWhatsapp.isEmpty()) ? ad.sellerWhatsapp : ad.sellerPhone;
-            act.openWhatsApp(waNum, "Hello " + ad.sellerName + ", I saw your listing \"" + ad.title + "\" on Kumpi Market Uganda.");
+            String waNum = !Models.nonEmpty(ad.sellerWhatsapp, "").isEmpty()
+                    ? Models.nonEmpty(ad.sellerWhatsapp, "")
+                    : Models.nonEmpty(ad.sellerPhone, "");
+            act.openWhatsApp(waNum, "Hello " + sellerStr + ", I saw your listing \"" + titleStr + "\" on Kumpi Market Uganda.");
         });
         actions.addView(waBtn);
         body.addView(actions, UiHelper.marginBottom(act, 8));
@@ -325,10 +335,10 @@ public class MarketplaceDialogs {
         int p = UiHelper.dp(act, 14);
         root.setPadding(p, p, p, p);
 
-        TextView head = UiHelper.sectionHeader(act, conv.listingTitle);
+        TextView head = UiHelper.sectionHeader(act, Models.nonEmpty(conv.listingTitle, "Listing Inquiry"));
         root.addView(head);
         TextView sub = new TextView(act);
-        sub.setText(Models.formatUgx(conv.listingPrice) + " • Buyer: " + conv.buyerName + " • Seller: " + conv.sellerName);
+        sub.setText(Models.formatUgx(conv.listingPrice) + " • Buyer: " + Models.nonEmpty(conv.buyerName, "Buyer") + " • Seller: " + Models.nonEmpty(conv.sellerName, "Seller"));
         sub.setTextColor(UiHelper.SLATE_600);
         sub.setTextSize(12);
         root.addView(sub, UiHelper.marginBottom(act, 10));
@@ -363,14 +373,14 @@ public class MarketplaceDialogs {
                     bubble.setPadding(UiHelper.dp(act, 10), UiHelper.dp(act, 8), UiHelper.dp(act, 10), UiHelper.dp(act, 8));
 
                     TextView who = new TextView(act);
-                    who.setText(m.senderName);
+                    who.setText(Models.nonEmpty(m.senderName, "User"));
                     who.setTextColor(isMe ? Color.parseColor("#D1FAE5") : UiHelper.SLATE_600);
                     who.setTextSize(10);
                     who.setTypeface(null, Typeface.BOLD);
                     bubble.addView(who);
 
                     TextView txt = new TextView(act);
-                    txt.setText(m.text);
+                    txt.setText(Models.nonEmpty(m.text, ""));
                     txt.setTextColor(isMe ? Color.WHITE : UiHelper.SLATE_900);
                     txt.setTextSize(13);
                     bubble.addView(txt);

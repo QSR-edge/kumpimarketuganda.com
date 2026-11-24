@@ -143,12 +143,15 @@ public class MainActivity extends Activity {
         setContentView(root);
         favoriteIds = FirebaseRestClient.getFavoriteIds(this);
         savedSearches = FirebaseRestClient.getSavedSearches(this);
+        currentUser = FirebaseRestClient.restoreSavedSessionSync(this);
 
         handleIncomingIntent(getIntent(), false);
         renderCurrentTab();
 
-        new Thread(FirebaseRestClient::testFirestoreConnection).start();
         refreshAllData(true);
+        if (currentUser != null) {
+            loadUserBackgroundData();
+        }
         requestLocationPermissionIfNeeded();
         runAutoDeviceLocation(false, false);
     }
@@ -417,7 +420,7 @@ public class MainActivity extends Activity {
         if (topBarRow != null) topBarRow.setBackgroundColor(hdrColor);
 
         if (topAuthBtn == null) return;
-        if (currentUser != null && !currentUser.name.isEmpty()) {
+        if (currentUser != null) {
             topAuthBtn.setText("My Dashboard");
             topAuthBtn.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#26FFFFFF"), Color.parseColor("#66FFFFFF"), 8));
             topAuthBtn.setCompoundDrawables(null, null, null, null);
@@ -443,7 +446,7 @@ public class MainActivity extends Activity {
         items.add("Browse All Listings");
         items.add("+ Post an Advertisement");
         items.add("Buyer Wanted Requests");
-        items.add(currentUser == null ? "Sign In / Create Account" : "My Dashboard (" + currentUser.name + ")");
+        items.add(currentUser == null ? "Sign In / Create Account" : "My Dashboard (" + Models.nonEmpty(currentUser.name, "Account") + ")");
         items.add("Saved Ads & Alerts (" + favoriteIds.size() + ")");
         if (currentUser != null && currentUser.isAdmin()) {
             items.add("Platform Admin Console");
@@ -631,7 +634,7 @@ public class MainActivity extends Activity {
                 });
 
                 boolean userChanged = false;
-                if (currentUser == null && FirebaseRestClient.getSavedUid(MainActivity.this) != null) {
+                if (FirebaseRestClient.getSavedUid(MainActivity.this) != null) {
                     Models.UserProfile restored = FirebaseRestClient.restoreSavedSession(MainActivity.this);
                     if (restored != null) {
                         currentUser = restored;
@@ -661,7 +664,12 @@ public class MainActivity extends Activity {
                 mainHandler.post(() -> {
                     isLoading = false;
                     if (allListings.isEmpty()) {
-                        loadError = e.getMessage() != null ? e.getMessage() : "Unable to load marketplace data.";
+                        String msg = e.getMessage() != null ? e.getMessage() : "Unable to load marketplace data.";
+                        String low = msg.toLowerCase();
+                        if (low.contains("<!doctype") || low.contains("<html")) {
+                            msg = "Marketplace API returned an unexpected web page. Tap Retry.";
+                        }
+                        loadError = msg;
                     }
                     renderCurrentTab();
                 });
@@ -1613,8 +1621,13 @@ public class MainActivity extends Activity {
         pinIv.setLayoutParams(pinLp);
         locRow.addView(pinIv);
 
+        String distStr = Models.nonEmpty(ad.district, "Uganda");
+        String subStr = Models.nonEmpty(ad.subcategory, "");
+        String titleStr = Models.nonEmpty(ad.title, "Marketplace Listing");
+        String sellerStr = Models.nonEmpty(ad.sellerName, "Verified Seller");
+
         TextView distTv = new TextView(this);
-        distTv.setText(ad.district);
+        distTv.setText(distStr);
         distTv.setTextColor(UiHelper.SLATE_600);
         distTv.setTextSize(10.5f);
         distTv.setTypeface(null, Typeface.BOLD);
@@ -1623,13 +1636,13 @@ public class MainActivity extends Activity {
         distTv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         locRow.addView(distTv);
 
-        if (LocationHelper.isSameDistrict(ad.district, userLocation)) {
+        if (LocationHelper.isSameDistrict(distStr, userLocation)) {
             TextView nearBadge = UiHelper.badgeTv(this, "Near you", UiHelper.EMERALD_LIGHT, UiHelper.EMERALD_DARK);
             nearBadge.setTextSize(9f);
             locRow.addView(nearBadge);
-        } else if (ad.subcategory != null && !ad.subcategory.isEmpty()) {
+        } else if (!subStr.isEmpty()) {
             TextView subTv = new TextView(this);
-            subTv.setText(ad.subcategory);
+            subTv.setText(subStr);
             subTv.setTextColor(UiHelper.SLATE_600);
             subTv.setTextSize(9.5f);
             subTv.setMaxWidth(UiHelper.dp(this, 68));
@@ -1641,7 +1654,7 @@ public class MainActivity extends Activity {
 
         // Title (2 lines)
         TextView tTv = new TextView(this);
-        tTv.setText(ad.title);
+        tTv.setText(titleStr);
         tTv.setTextColor(UiHelper.SLATE_900);
         tTv.setTextSize(12.5f);
         tTv.setTypeface(null, Typeface.BOLD);
@@ -1702,7 +1715,7 @@ public class MainActivity extends Activity {
         sellerLeft.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         TextView sellerTv = new TextView(this);
-        sellerTv.setText(ad.sellerName != null && !ad.sellerName.isEmpty() ? ad.sellerName : "Verified");
+        sellerTv.setText(sellerStr);
         sellerTv.setTextColor(UiHelper.SLATE_900);
         sellerTv.setTextSize(10.5f);
         sellerTv.setTypeface(null, Typeface.BOLD);
@@ -1720,8 +1733,10 @@ public class MainActivity extends Activity {
         }
         sellerRow.addView(sellerLeft);
 
-        String waPhone = (ad.sellerWhatsapp != null && !ad.sellerWhatsapp.isEmpty()) ? ad.sellerWhatsapp : ad.sellerPhone;
-        if (waPhone != null && !waPhone.trim().isEmpty()) {
+        String waPhone = !Models.nonEmpty(ad.sellerWhatsapp, "").isEmpty()
+                ? Models.nonEmpty(ad.sellerWhatsapp, "")
+                : Models.nonEmpty(ad.sellerPhone, "");
+        if (!waPhone.isEmpty()) {
             FrameLayout waIconBtn = new FrameLayout(this);
             waIconBtn.setBackground(UiHelper.outlinedBg(this, UiHelper.EMERALD_LIGHT, Color.parseColor("#6EE7B7"), 8));
             LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 32), UiHelper.dp(this, 32));
@@ -1734,7 +1749,7 @@ public class MainActivity extends Activity {
             waIconBtn.setOnClickListener(v -> {
                 ad.whatsappClicksCount += 1;
                 FirebaseRestClient.incrementListingMetric(ad.id, "whatsappClicksCount", ad.whatsappClicksCount);
-                openWhatsApp(waPhone, "Hello " + ad.sellerName + ", I saw your listing \"" + ad.title + "\" on Kumpi Market Uganda.");
+                openWhatsApp(waPhone, "Hello " + sellerStr + ", I saw your listing \"" + titleStr + "\" on Kumpi Market Uganda.");
             });
             sellerRow.addView(waIconBtn);
         }
@@ -1749,7 +1764,7 @@ public class MainActivity extends Activity {
         callIconBtn.setOnClickListener(v -> {
             ad.phoneClicksCount += 1;
             FirebaseRestClient.incrementListingMetric(ad.id, "phoneClicksCount", ad.phoneClicksCount);
-            dialPhone(ad.sellerPhone);
+            dialPhone(Models.nonEmpty(ad.sellerPhone, ""));
         });
         sellerRow.addView(callIconBtn);
 
@@ -1829,13 +1844,13 @@ public class MainActivity extends Activity {
             List<Models.Advertisement> matches = new ArrayList<>();
             for (Models.Advertisement ad : activeAds) {
                 boolean matchQ = q.isEmpty()
-                        || ad.title.toLowerCase().contains(q)
-                        || ad.description.toLowerCase().contains(q)
-                        || ad.categoryName.toLowerCase().contains(q)
-                        || (ad.subcategory != null && ad.subcategory.toLowerCase().contains(q))
-                        || ad.district.toLowerCase().contains(q);
+                        || Models.nonEmpty(ad.title, "").toLowerCase().contains(q)
+                        || Models.nonEmpty(ad.description, "").toLowerCase().contains(q)
+                        || Models.nonEmpty(ad.categoryName, "").toLowerCase().contains(q)
+                        || Models.nonEmpty(ad.subcategory, "").toLowerCase().contains(q)
+                        || Models.nonEmpty(ad.district, "").toLowerCase().contains(q);
                 boolean matchCat = "all".equals(selectedCategoryId) || selectedCategoryId.equals(ad.categoryId);
-                boolean matchDist = "All Districts".equals(selectedDistrict) || selectedDistrict.equalsIgnoreCase(ad.district);
+                boolean matchDist = "All Districts".equals(selectedDistrict) || selectedDistrict.equalsIgnoreCase(Models.nonEmpty(ad.district, ""));
                 if (matchQ && matchCat && matchDist) {
                     matches.add(ad);
                 }
@@ -2534,22 +2549,31 @@ public class MainActivity extends Activity {
         }
         card.addView(top, UiHelper.marginBottom(this, 8));
 
+        String wrTitle = Models.nonEmpty(wr.title, "Buyer Wanted Request");
+        String wrDesc = Models.nonEmpty(wr.description, "Contact buyer for details.");
+        String wrBuyer = Models.nonEmpty(wr.buyerName, "Verified Buyer");
+        String wrDist = Models.nonEmpty(wr.district, "Uganda");
+        String wrCat = Models.nonEmpty(wr.categoryName, "General");
+        String wrWa = !Models.nonEmpty(wr.buyerWhatsapp, "").isEmpty()
+                ? Models.nonEmpty(wr.buyerWhatsapp, "")
+                : Models.nonEmpty(wr.buyerPhone, "");
+
         TextView t = new TextView(this);
-        t.setText(wr.title);
+        t.setText(wrTitle);
         t.setTextColor(UiHelper.SLATE_900);
         t.setTextSize(15.5f);
         t.setTypeface(null, Typeface.BOLD);
         card.addView(t);
 
         TextView desc = new TextView(this);
-        desc.setText(wr.description);
+        desc.setText(wrDesc);
         desc.setTextColor(UiHelper.SLATE_600);
         desc.setTextSize(13.5f);
         desc.setPadding(0, UiHelper.dp(this, 5), 0, UiHelper.dp(this, 8));
         card.addView(desc);
 
         TextView meta = new TextView(this);
-        meta.setText(wr.buyerName + " • " + wr.district + " • " + wr.categoryName);
+        meta.setText(wrBuyer + " • " + wrDist + " • " + wrCat);
         meta.setTextColor(UiHelper.SLATE_600);
         meta.setTextSize(11.5f);
         card.addView(meta, UiHelper.marginBottom(this, 10));
@@ -2560,7 +2584,7 @@ public class MainActivity extends Activity {
         Button callBtn = UiHelper.smallPillButton(this, "Call Buyer", UiHelper.EMERALD, Color.WHITE);
         callBtn.setMinHeight(UiHelper.dp(this, 40));
         callBtn.setMinimumHeight(UiHelper.dp(this, 40));
-        callBtn.setOnClickListener(v -> dialPhone(wr.buyerPhone));
+        callBtn.setOnClickListener(v -> dialPhone(Models.nonEmpty(wr.buyerPhone, "")));
         btns.addView(callBtn);
 
         Button waBtn = UiHelper.smallPillButton(this, "WhatsApp", UiHelper.EMERALD_LIGHT, UiHelper.EMERALD_DARK);
@@ -2569,8 +2593,8 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         wLp.leftMargin = UiHelper.dp(this, 8);
         waBtn.setLayoutParams(wLp);
-        waBtn.setOnClickListener(v -> openWhatsApp(wr.buyerWhatsapp != null && !wr.buyerWhatsapp.isEmpty() ? wr.buyerWhatsapp : wr.buyerPhone,
-                "Hello " + wr.buyerName + ", I saw your Wanted Request \"" + wr.title + "\" on Kumpi Market Uganda."));
+        waBtn.setOnClickListener(v -> openWhatsApp(wrWa,
+                "Hello " + wrBuyer + ", I saw your Wanted Request \"" + wrTitle + "\" on Kumpi Market Uganda."));
         btns.addView(waBtn);
 
         boolean isOwner = currentUser != null && (currentUser.id.equals(wr.buyerId) || currentUser.isAdmin());
@@ -3198,7 +3222,7 @@ public class MainActivity extends Activity {
         }
 
         TextView tTv = new TextView(this);
-        tTv.setText(ad.title);
+        tTv.setText(Models.nonEmpty(ad.title, "Marketplace Listing"));
         tTv.setTextColor(UiHelper.SLATE_900);
         tTv.setTextSize(15);
         tTv.setTypeface(null, Typeface.BOLD);
@@ -3215,7 +3239,7 @@ public class MainActivity extends Activity {
         info.addView(pTv);
 
         TextView metaTv = new TextView(this);
-        metaTv.setText(ad.district + " • " + ad.categoryName);
+        metaTv.setText(Models.nonEmpty(ad.district, "Uganda") + " • " + Models.nonEmpty(ad.categoryName, "Marketplace"));
         metaTv.setTextColor(UiHelper.SLATE_600);
         metaTv.setTextSize(12);
         metaTv.setMaxLines(1);
@@ -3252,7 +3276,8 @@ public class MainActivity extends Activity {
                 cycleTv.setTextColor(UiHelper.RED);
                 cycleTv.setBackground(UiHelper.roundedBg(this, UiHelper.RED_BG, 6));
             } else {
-                cycleTv.setText(ad.status.toUpperCase() + " • " + daysLeft + " days left • Views: " + ad.viewsCount + " • Calls: " + ad.phoneClicksCount);
+                String stLabel = Models.nonEmpty(ad.status, "active").toUpperCase();
+                cycleTv.setText(stLabel + " • " + daysLeft + " days left • Views: " + ad.viewsCount + " • Calls: " + ad.phoneClicksCount);
                 cycleTv.setTextColor(UiHelper.EMERALD_DARK);
                 cycleTv.setBackground(UiHelper.roundedBg(this, UiHelper.EMERALD_LIGHT, 6));
             }

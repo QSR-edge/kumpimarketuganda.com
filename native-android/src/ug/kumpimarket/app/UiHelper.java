@@ -265,6 +265,16 @@ public class UiHelper {
             c.drawCircle(12 * u, 12 * u, 9 * u, p);
             c.drawLine(12 * u, 7 * u, 12 * u, 12.2f * u, p);
             c.drawLine(12 * u, 12.2f * u, 15.5f * u, 14.2f * u, p);
+        } else if ("image".equals(kind)) {
+            c.drawRoundRect(new RectF(3.5f * u, 4.5f * u, 20.5f * u, 19.5f * u), 2.5f * u, 2.5f * u, p);
+            c.drawCircle(8.5f * u, 9.5f * u, 1.5f * u, p);
+            Path mtn = new Path();
+            mtn.moveTo(4.5f * u, 17.5f * u);
+            mtn.lineTo(9.5f * u, 12.5f * u);
+            mtn.lineTo(13 * u, 16 * u);
+            mtn.lineTo(16 * u, 13 * u);
+            mtn.lineTo(19.5f * u, 17.5f * u);
+            c.drawPath(mtn, p);
         }
         return bmp;
     }

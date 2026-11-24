@@ -1,7 +1,6 @@
 package ug.kumpimarket.app;
 
 import android.content.Context;
-import com.kumpimarketuganda.app.R;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
@@ -14,31 +13,81 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class ImageLoader {
+    private static final String PRIMARY_WEB_BASE = "https://www.kumpimarketuganda.com";
     private static final LruCache<String, Bitmap> CACHE = new LruCache<>(80);
-    private static final ExecutorService POOL = Executors.newFixedThreadPool(3);
+    private static final ExecutorService POOL = Executors.newFixedThreadPool(4);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
+    public static String resolveImageUrl(String rawUrl) {
+        String clean = Models.nonEmpty(rawUrl, "");
+        if (clean.isEmpty()) return "";
+        if (clean.startsWith("data:image/")) return clean;
+        if (clean.startsWith("//")) return "https:" + clean;
+        if (clean.startsWith("http://kumpimarketuganda.com")) {
+            return PRIMARY_WEB_BASE + clean.substring("http://kumpimarketuganda.com".length());
+        }
+        if (clean.startsWith("https://kumpimarketuganda.com")) {
+            return PRIMARY_WEB_BASE + clean.substring("https://kumpimarketuganda.com".length());
+        }
+        if (clean.startsWith("http://")) {
+            return "https://" + clean.substring("http://".length());
+        }
+        if (clean.startsWith("https://")) {
+            return clean;
+        }
+        if (clean.startsWith("./")) {
+            clean = clean.substring(1);
+        }
+        if (clean.startsWith("/")) {
+            return PRIMARY_WEB_BASE + clean;
+        }
+        if (clean.startsWith("api/uploads")) {
+            return PRIMARY_WEB_BASE + "/" + clean;
+        }
+        // Raw R2 object key such as "listings/2026-11/ad_xxxx.jpg"
+        try {
+            return PRIMARY_WEB_BASE + "/api/uploads?key=" + URLEncoder.encode(clean, "UTF-8");
+        } catch (Exception e) {
+            return PRIMARY_WEB_BASE + "/api/uploads?key=" + clean;
+        }
+    }
+
+    private static void setNeutralPlaceholder(ImageView target) {
+        if (target == null) return;
+        target.setScaleType(ImageView.ScaleType.CENTER);
+        target.setImageBitmap(UiHelper.drawVectorIcon(target.getContext(), "image", UiHelper.SLATE_300, 32));
+    }
+
+    private static void setLoadedBitmap(ImageView target, Bitmap bmp) {
+        if (target == null || bmp == null) return;
+        target.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        target.setImageBitmap(bmp);
+    }
+
     public static void load(final String rawUrl, final ImageView target) {
-        if (rawUrl == null || rawUrl.trim().isEmpty()) {
+        if (target == null) return;
+        final String url = resolveImageUrl(rawUrl);
+        if (url.isEmpty()) {
             target.setTag(null);
-            target.setImageResource(R.drawable.app_logo);
+            setNeutralPlaceholder(target);
             return;
         }
 
-        final String url = rawUrl.startsWith("/") ? ("https://www.kumpimarketuganda.com" + rawUrl) : rawUrl;
         target.setTag(url);
 
         Bitmap cached = CACHE.get(url);
-        if (cached != null) {
-            target.setImageBitmap(cached);
+        if (cached != null && !cached.isRecycled()) {
+            setLoadedBitmap(target, cached);
             return;
         }
 
-        target.setImageResource(R.drawable.app_logo);
+        setNeutralPlaceholder(target);
 
         POOL.execute(() -> {
             Bitmap bmp = null;
@@ -47,19 +96,6 @@ public class ImageLoader {
                     bmp = decodeDataUriBitmap(url);
                 } else if (url.startsWith("http")) {
                     bmp = fetchBitmapUrl(url);
-                    if (bmp == null && url.contains("/api/uploads")) {
-                        String altUrl = null;
-                        if (url.startsWith("https://www.kumpimarketuganda.com")) {
-                            altUrl = "https://ais-pre-5i77vcbtru72el2cnrmkn5-388305781853.europe-west1.run.app"
-                                    + url.substring("https://www.kumpimarketuganda.com".length());
-                        } else if (url.startsWith("https://ais-pre-5i77vcbtru72el2cnrmkn5-388305781853.europe-west1.run.app")) {
-                            altUrl = "https://www.kumpimarketuganda.com"
-                                    + url.substring("https://ais-pre-5i77vcbtru72el2cnrmkn5-388305781853.europe-west1.run.app".length());
-                        }
-                        if (altUrl != null) {
-                            bmp = fetchBitmapUrl(altUrl);
-                        }
-                    }
                 }
             } catch (Exception ignored) {
             }
@@ -69,7 +105,7 @@ public class ImageLoader {
                 final Bitmap finalBmp = bmp;
                 MAIN.post(() -> {
                     if (url.equals(target.getTag())) {
-                        target.setImageBitmap(finalBmp);
+                        setLoadedBitmap(target, finalBmp);
                     }
                 });
             }
@@ -77,28 +113,59 @@ public class ImageLoader {
     }
 
     private static Bitmap fetchBitmapUrl(String targetUrl) {
-        HttpURLConnection conn = null;
-        try {
-            conn = (HttpURLConnection) new URL(targetUrl).openConnection();
-            conn.setConnectTimeout(10000);
-            conn.setReadTimeout(12000);
-            if (conn.getResponseCode() >= 200 && conn.getResponseCode() < 300) {
-                try (InputStream is = conn.getInputStream();
-                     ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
-                    byte[] buf = new byte[8192];
-                    int n;
-                    while ((n = is.read(buf)) != -1) {
-                        bos.write(buf, 0, n);
-                    }
-                    return decodeSampled(bos.toByteArray(), 600, 600);
-                }
-            }
-        } catch (Exception ignored) {
-        } finally {
-            if (conn != null) {
-                try {
+        String currentUrl = targetUrl;
+        for (int redirectCount = 0; redirectCount < 5; redirectCount++) {
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) new URL(currentUrl).openConnection();
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(10000);
+                conn.setReadTimeout(14000);
+                conn.setRequestProperty("Accept", "image/webp,image/png,image/jpeg,image/*;q=0.8");
+                conn.setRequestProperty("User-Agent", "KumpiMarketApp/Android");
+
+                int code = conn.getResponseCode();
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String location = conn.getHeaderField("Location");
                     conn.disconnect();
-                } catch (Exception ignored) {
+                    if (location == null || location.trim().isEmpty()) return null;
+                    currentUrl = new URL(new URL(currentUrl), location.trim()).toString();
+                    continue;
+                }
+
+                if (code >= 200 && code < 300) {
+                    String ctype = conn.getContentType();
+                    String lowerType = ctype == null ? "" : ctype.toLowerCase(Locale.US);
+                    if (lowerType.startsWith("text/") || lowerType.contains("json") || lowerType.contains("xml")) {
+                        return null;
+                    }
+                    try (InputStream is = conn.getInputStream();
+                         ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+                        byte[] buf = new byte[8192];
+                        int n;
+                        while ((n = is.read(buf)) != -1) {
+                            bos.write(buf, 0, n);
+                        }
+                        byte[] bytes = bos.toByteArray();
+                        if (bytes.length < 16) return null;
+                        // Guard against HTML/JSON payloads returned with generic content-type
+                        int probeLen = Math.min(bytes.length, 32);
+                        String head = new String(bytes, 0, probeLen).trim().toLowerCase(Locale.US);
+                        if (head.startsWith("<") || head.startsWith("{") || head.startsWith("[")) {
+                            return null;
+                        }
+                        return decodeSampled(bytes, 700, 700);
+                    }
+                }
+                return null;
+            } catch (Exception ignored) {
+                return null;
+            } finally {
+                if (conn != null) {
+                    try {
+                        conn.disconnect();
+                    } catch (Exception ignored) {
+                    }
                 }
             }
         }
@@ -110,7 +177,7 @@ public class ImageLoader {
             if (dataUri == null || !dataUri.contains("base64,")) return null;
             String b64 = dataUri.substring(dataUri.indexOf("base64,") + 7);
             byte[] bytes = Base64.decode(b64, Base64.DEFAULT);
-            return decodeSampled(bytes, 600, 600);
+            return decodeSampled(bytes, 700, 700);
         } catch (Exception e) {
             return null;
         }
@@ -166,6 +233,7 @@ public class ImageLoader {
         BitmapFactory.Options opts = new BitmapFactory.Options();
         opts.inJustDecodeBounds = true;
         BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+        if (opts.outWidth <= 0 || opts.outHeight <= 0) return null;
         int inSampleSize = 1;
         while ((opts.outWidth / inSampleSize) > reqW * 2 || (opts.outHeight / inSampleSize) > reqH * 2) {
             inSampleSize *= 2;

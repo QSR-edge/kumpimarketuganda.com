@@ -907,6 +907,91 @@ export async function getReportsFromD1(): Promise<ListingReport[]> {
   return out;
 }
 
+export async function getUserFromD1(params: {
+  id?: string;
+  email?: string;
+  phone?: string;
+}): Promise<Record<string, any> | null> {
+  const cfg = getD1Config();
+  if (!cfg.configured) return null;
+  await ensureD1Schema().catch(() => {});
+  const id = String(params.id || '').trim();
+  const email = String(params.email || '').trim().toLowerCase();
+  const phoneDigits = String(params.phone || '').replace(/\D/g, '');
+  let res: { success: boolean; results: { raw_json: string }[] } = { success: false, results: [] };
+  if (id) {
+    res = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM users WHERE id = ? LIMIT 1`, [id]);
+  } else if (email) {
+    res = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1`, [email]);
+  } else if (phoneDigits.length >= 9) {
+    const tail = phoneDigits.slice(-9);
+    res = await d1Query<{ raw_json: string }>(
+      `SELECT raw_json FROM users WHERE phone LIKE ? OR whatsapp LIKE ? LIMIT 1`,
+      [`%${tail}`, `%${tail}`]
+    );
+  }
+  if (!res.success || !res.results[0]?.raw_json) return null;
+  try {
+    return sanitizeUserRecord(JSON.parse(res.results[0].raw_json));
+  } catch {
+    return null;
+  }
+}
+
+export async function getConversationsFromD1(userId?: string): Promise<Conversation[]> {
+  const cfg = getD1Config();
+  if (!cfg.configured) return [];
+  await ensureD1Schema().catch(() => {});
+  const cleanUid = String(userId || '').trim();
+  const res = cleanUid
+    ? await d1Query<{ raw_json: string }>(
+        `SELECT raw_json FROM conversations WHERE buyer_id = ? OR seller_id = ? ORDER BY updated_at DESC`,
+        [cleanUid, cleanUid]
+      )
+    : await d1Query<{ raw_json: string }>(`SELECT raw_json FROM conversations ORDER BY updated_at DESC`);
+  if (!res.success) return [];
+  const out: Conversation[] = [];
+  for (const row of res.results) {
+    try {
+      const c = JSON.parse(row.raw_json) as Conversation;
+      if (c?.id) out.push(c);
+    } catch {}
+  }
+  return out;
+}
+
+export async function updateWantedStatusInD1(id: string, status: string): Promise<WantedRequest | null> {
+  const cfg = getD1Config();
+  if (!cfg.configured || !id) return null;
+  await ensureD1Schema().catch(() => {});
+  const res = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM wanted_requests WHERE id = ? LIMIT 1`, [id]);
+  if (!res.success || !res.results[0]?.raw_json) return null;
+  try {
+    const existing = JSON.parse(res.results[0].raw_json) as WantedRequest;
+    const updated: WantedRequest = { ...existing, status: status as WantedRequest['status'] };
+    await syncWantedToD1(updated);
+    return updated;
+  } catch {
+    return null;
+  }
+}
+
+export async function updateReportStatusInD1(id: string, status: string): Promise<ListingReport | null> {
+  const cfg = getD1Config();
+  if (!cfg.configured || !id) return null;
+  await ensureD1Schema().catch(() => {});
+  const res = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM reports WHERE id = ? LIMIT 1`, [id]);
+  if (!res.success || !res.results[0]?.raw_json) return null;
+  try {
+    const existing = JSON.parse(res.results[0].raw_json) as ListingReport;
+    const updated: ListingReport = { ...existing, status: status as any };
+    await syncReportToD1(updated);
+    return updated;
+  } catch {
+    return null;
+  }
+}
+
 export async function getD1TableCounts(): Promise<Record<string, number> | null> {
   const cfg = getD1Config();
   if (!cfg.configured) return null;

@@ -19,12 +19,14 @@ import {
   deleteWantedFromD1,
   exportSnapshotAsSqliteDump,
   getCategoriesFromD1,
+  getConversationsFromD1,
   getD1Config,
   getD1TableCounts,
   getListingByIdFromD1,
   getListingsFromD1,
   getReportsFromD1,
   getSettingsFromD1,
+  getUserFromD1,
   getWantedRequestsFromD1,
   incrementListingMetricInD1,
   syncCategoryToD1,
@@ -36,6 +38,8 @@ import {
   syncUserToD1,
   syncWantedToD1,
   updateListingFieldsInD1,
+  updateReportStatusInD1,
+  updateWantedStatusInD1,
 } from './server/d1Storage.ts';
 import { User, Advertisement } from './src/types.ts';
 import jjumaHandler from './api/jjuma.ts';
@@ -2470,6 +2474,41 @@ async function startServer() {
       return;
     }
 
+    if (action === 'user') {
+      const id = String(req.query.id || '').trim();
+      const email = String(req.query.email || '').trim();
+      const phone = String(req.query.phone || '').trim();
+      if (!id && !email && !phone) {
+        res.status(400).json({ success: false, error: 'id, email, or phone is required' });
+        return;
+      }
+      let user: any = cfg.configured ? await getUserFromD1({ id, email, phone }) : null;
+      if (!user) {
+        if (id) user = db.getUsers().find((u: any) => u.id === id) || null;
+        else if (email) user = db.getUserByEmail(email) || null;
+        else if (phone) user = db.getUserByPhone(phone) || null;
+      }
+      if (user) {
+        const { password: _pw, ...safe } = user;
+        user = safe;
+      }
+      res.status(user ? 200 : 404).json({ success: Boolean(user), configured: cfg.configured, user });
+      return;
+    }
+
+    if (action === 'reports') {
+      const reports = cfg.configured ? await getReportsFromD1() : db.getReports();
+      res.json({ success: true, configured: cfg.configured, reports });
+      return;
+    }
+
+    if (action === 'conversations') {
+      const userId = String(req.query.userId || '').trim();
+      const conversations = cfg.configured ? await getConversationsFromD1(userId) : [];
+      res.json({ success: true, configured: cfg.configured, conversations });
+      return;
+    }
+
     const snapshot = {
       settings: db.getSettings(),
       categories: db.getCategories(),
@@ -2613,6 +2652,30 @@ async function startServer() {
         ok = await syncConversationToD1(data);
       }
       res.json({ success: true, synced: ok, configured: cfg.configured });
+      return;
+    }
+
+    if (action === 'update-wanted') {
+      const id = String(body.id || req.query.id || '').trim();
+      const status = String(body.status || '').trim().toLowerCase();
+      if (!id || !['active', 'fulfilled', 'closed'].includes(status)) {
+        res.status(400).json({ success: false, error: 'Valid id and status required' });
+        return;
+      }
+      const updated = cfg.configured ? await updateWantedStatusInD1(id, status) : null;
+      res.json({ success: Boolean(updated || !cfg.configured), configured: cfg.configured, wantedRequest: updated });
+      return;
+    }
+
+    if (action === 'update-report') {
+      const id = String(body.id || req.query.id || '').trim();
+      const status = String(body.status || '').trim().toLowerCase();
+      if (!id || !['pending', 'dismissed', 'action_taken', 'resolved'].includes(status)) {
+        res.status(400).json({ success: false, error: 'Valid id and status required' });
+        return;
+      }
+      const updated = cfg.configured ? await updateReportStatusInD1(id, status) : null;
+      res.json({ success: Boolean(updated || !cfg.configured), configured: cfg.configured, report: updated });
       return;
     }
 

@@ -65,8 +65,8 @@ echo "Generated round circular icons & header square logo OK"
   --java "$BUILD_DIR/gen" \
   --min-sdk-version 21 \
   --target-sdk-version 34 \
-  --version-code 12 \
-  --version-name "3.3.6" \
+  --version-code 13 \
+  --version-name "3.3.7" \
   "$BUILD_DIR/res_compiled.zip"
 
 # 3. Compile native Java sources -> JVM bytecode -> Dalvik classes.dex

@@ -307,4 +307,17 @@ public class Models {
         if ("contact_for_price".equals(pt)) return "Contact for Price";
         return "Negotiable";
     }
+
+    public static String nonEmpty(String val, String fallback) {
+        String fb = fallback == null ? "" : fallback;
+        if (val == null) return fb;
+        String trimmed = val.trim();
+        if (trimmed.isEmpty()
+                || "null".equalsIgnoreCase(trimmed)
+                || "undefined".equalsIgnoreCase(trimmed)
+                || "(null)".equalsIgnoreCase(trimmed)) {
+            return fb;
+        }
+        return trimmed;
+    }
 }
