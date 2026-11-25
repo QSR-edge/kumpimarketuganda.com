@@ -167,11 +167,11 @@ function emitBuildVersionPlugin() {
     closeBundle() {
       const payload = JSON.stringify({
         version: BUILD_VERSION,
-        apkVersion: '3.3.4',
-        apkVersionCode: 10,
+        apkVersion: '3.3.7',
+        apkVersionCode: 13,
         apkGoogleAuth: true,
-        apkUrl: '/KumpiMarketUganda.apk?v=3.3.4',
-        apkSizeBytes: 423300,
+        apkUrl: '/KumpiMarketUganda.apk',
+        apkSizeBytes: 427396,
         builtAt: new Date().toISOString(),
       });
       try {

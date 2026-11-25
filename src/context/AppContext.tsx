@@ -1,21 +1,19 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
 import { User, PlatformSettings, Category, Advertisement } from '../types';
-import { api } from '../lib/api';
+import { api, saveUserToD1 } from '../lib/api';
 import {
   auth,
   googleProvider,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signInWithPopup,
-  signInWithRedirect,
   getRedirectResult,
   firebaseSignOut,
   sendPasswordResetEmail,
   updateProfile,
   onFirebaseAuthChanged,
-  strictGetUserProfile,
-  saveUserProfile,
   ensureAuthPersistence,
+  getFirebaseIdToken,
   FirebaseUser
 } from '../lib/firebase';
 import { detectDeviceLocationAuto } from '../lib/location';
@@ -29,11 +27,25 @@ export interface ToastMessage {
 
 export interface AuthActionResult {
   success: boolean;
+  needsOnboarding?: boolean;
   notRegistered?: boolean;
   alreadyExists?: boolean;
   prefillName?: string;
   prefillEmail?: string;
   error?: string;
+}
+
+export interface OnboardingRegistrationInput {
+  accountType: 'regular' | 'business';
+  name: string;
+  businessName?: string;
+  ownerFullName?: string;
+  phone: string;
+  whatsapp?: string;
+  district: string;
+  avatarUrl: string;
+  nationalIdUrl: string;
+  email?: string;
 }
 
 export interface SavedSearchItem {
@@ -48,8 +60,10 @@ export interface SavedSearchItem {
 interface AppContextType {
   currentUser: User | null;
   setCurrentUser: (user: User | null) => void;
+  needsOnboarding: boolean;
   availableUsers: User[];
   refreshUsers: () => Promise<void>;
+  refreshCurrentUser: () => Promise<User | null>;
   settings: PlatformSettings | null;
   refreshSettings: () => Promise<void>;
   categories: Category[];
@@ -108,23 +122,27 @@ interface AppContextType {
   // Authentication & Session
   isAuthModalOpen: boolean;
   setIsAuthModalOpen: (open: boolean) => void;
-  authModalMode: 'login' | 'register';
-  setAuthModalMode: (mode: 'login' | 'register') => void;
+  authModalMode: 'login' | 'register' | 'complete_onboarding';
+  setAuthModalMode: (mode: 'login' | 'register' | 'complete_onboarding') => void;
   openLoginModal: () => void;
   openRegisterModal: () => void;
   closeAuthModal: () => void;
-  checkAccountExists: (identifier: string) => Promise<{ exists: boolean; email?: string; name?: string }>;
-  login: (identifier: string, password: string, deviceDistrict?: string) => Promise<AuthActionResult>;
-  register: (data: {
-    name: string;
-    email: string;
-    phone: string;
-    password: string;
-    role: 'buyer' | 'seller';
-    district?: string;
+  login: (identifier: string, password: string) => Promise<AuthActionResult>;
+  register: (
+    data: OnboardingRegistrationInput & {
+      email: string;
+      password: string;
+    }
+  ) => Promise<AuthActionResult>;
+  completeRegistrationOnboarding: (data: OnboardingRegistrationInput) => Promise<AuthActionResult>;
+  updateOwnProfile: (payload: {
+    phone?: string;
     whatsapp?: string;
+    district?: string;
     businessName?: string;
-  }) => Promise<AuthActionResult>;
+    name?: string;
+    avatarUrl?: string;
+  }) => Promise<User>;
   loginWithGoogle: (preferredDistrict?: string, mode?: 'login' | 'register') => Promise<AuthActionResult>;
   sendPasswordReset: (email: string) => Promise<boolean>;
   logout: () => void;
@@ -146,73 +164,6 @@ interface AppContextType {
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
-const REGISTERED_USERS_KEY = 'findit_registered_users';
-
-interface StoredRegistryEntry {
-  user: User;
-  password?: string;
-}
-
-function normalizePhoneDigits(p?: string): string {
-  if (!p) return '';
-  const digits = p.replace(/[^0-9]/g, '');
-  return digits.startsWith('0') ? '256' + digits.slice(1) : digits;
-}
-
-function readLocalRegistry(): StoredRegistryEntry[] {
-  try {
-    const raw = localStorage.getItem(REGISTERED_USERS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function phonesMatch(a?: string, b?: string): boolean {
-  const d1 = normalizePhoneDigits(a);
-  const d2 = normalizePhoneDigits(b);
-  if (!d1 || !d2 || d1.length < 9 || d2.length < 9) return false;
-  return d1 === d2 || d1.slice(-9) === d2.slice(-9);
-}
-
-function saveToLocalRegistry(user: User, password?: string) {
-  try {
-    const list = readLocalRegistry();
-    const emailLower = (user.email || '').trim().toLowerCase();
-    const idx = list.findIndex(entry =>
-      (user.id && entry.user.id === user.id) ||
-      (emailLower && (entry.user.email || '').trim().toLowerCase() === emailLower) ||
-      phonesMatch(user.phone, entry.user.phone)
-    );
-    const existingPassword = idx >= 0 ? list[idx].password : undefined;
-    const nextEntry: StoredRegistryEntry = {
-      user,
-      password: password || existingPassword
-    };
-    if (idx >= 0) {
-      list[idx] = nextEntry;
-    } else {
-      list.push(nextEntry);
-    }
-    localStorage.setItem(REGISTERED_USERS_KEY, JSON.stringify(list));
-  } catch {}
-}
-
-function findInLocalRegistry(params: { uid?: string; email?: string; phone?: string }): StoredRegistryEntry | null {
-  const list = readLocalRegistry();
-  const emailLower = (params.email || '').trim().toLowerCase();
-  return (
-    list.find(entry => {
-      if (params.uid && entry.user.id === params.uid) return true;
-      if (emailLower && (entry.user.email || '').trim().toLowerCase() === emailLower) return true;
-      if (params.phone && phonesMatch(params.phone, entry.user.phone)) return true;
-      return false;
-    }) || null
-  );
-}
-
 const INITIAL_SEARCH_STATE: AppContextType['searchState'] = {
   query: '',
   category: '',
@@ -224,6 +175,7 @@ const INITIAL_SEARCH_STATE: AppContextType['searchState'] = {
   sort: 'relevance'
 };
 
+const ADMIN_EMAIL = 'saviorquest3@gmail.com';
 const AUTH_USER_KEY = 'findit_auth_user';
 const AUTH_TOKEN_KEY = 'findit_auth_token';
 const AUTH_COOKIE_KEY = 'kmu_auth_user';
@@ -240,10 +192,58 @@ function normalizeSessionUser(parsed: any): User | null {
   if (!parsed || typeof parsed !== 'object' || !parsed.id) return null;
   if (LEGACY_DEMO_IDS.has(parsed.id)) return null;
   const user: User = { ...parsed };
-  if (user.email?.toLowerCase().trim() === 'saviorquest3@gmail.com') {
+  if (user.email?.toLowerCase().trim() === ADMIN_EMAIL) {
     user.role = 'admin';
+    user.onboardingCompleted = true;
+    user.isVerified = true;
+    user.accountStatus = 'active';
+    user.verificationStatus = 'approved';
   }
   return user;
+}
+
+function buildAdminBootstrap(fbUser: FirebaseUser, fallbackDistrict: string): User {
+  const emailLower = (fbUser.email || ADMIN_EMAIL).trim().toLowerCase();
+  return {
+    id: fbUser.uid,
+    email: emailLower,
+    name: fbUser.displayName?.trim() || 'Admin',
+    ownerFullName: fbUser.displayName?.trim() || 'Admin',
+    role: 'admin',
+    accountType: 'business',
+    phone: fbUser.phoneNumber || '',
+    whatsapp: '',
+    district: fallbackDistrict || 'Kampala Capital City',
+    businessName: 'Kumpi Market Uganda Administration',
+    isVerified: true,
+    joinedDate: new Date().toISOString().split('T')[0],
+    avatarUrl: fbUser.photoURL || '',
+    onboardingCompleted: true,
+    accountStatus: 'active',
+    verificationStatus: 'approved',
+    permissions: { canPostAds: true, canMessage: true, canPostWanted: true }
+  };
+}
+
+function buildPendingOnboardingUser(fbUser: FirebaseUser, fallbackDistrict: string): User {
+  const emailLower = (fbUser.email || '').trim().toLowerCase();
+  const fallbackName = fbUser.displayName?.trim() || emailLower.split('@')[0] || 'User';
+  return {
+    id: fbUser.uid,
+    email: emailLower,
+    name: fallbackName,
+    role: 'buyer',
+    phone: fbUser.phoneNumber || '',
+    whatsapp: '',
+    district: fallbackDistrict || 'Kampala Capital City',
+    isVerified: false,
+    joinedDate: new Date().toISOString().split('T')[0],
+    avatarUrl: fbUser.photoURL || '',
+    onboardingCompleted: false,
+    accountStatus: 'pending_onboarding',
+    verificationStatus: 'unsubmitted',
+    permissions: { canPostAds: true, canMessage: true, canPostWanted: true }
+  };
 }
 
 function readAuthCookie(): User | null {
@@ -264,19 +264,24 @@ function readAuthCookie(): User | null {
 function writeAuthCookie(user: User) {
   try {
     if (typeof document === 'undefined') return;
-    // Store compact essential fields in 1-year SameSite=Lax cookie so size stays well under 4KB
     const compact: User = {
       id: user.id,
       email: user.email || '',
       name: user.name || 'User',
-      role: user.email?.toLowerCase().trim() === 'saviorquest3@gmail.com' ? 'admin' : user.role,
+      ownerFullName: user.ownerFullName,
+      role: user.email?.toLowerCase().trim() === ADMIN_EMAIL ? 'admin' : user.role,
+      accountType: user.accountType,
       phone: user.phone || '',
       whatsapp: user.whatsapp || '',
       district: user.district || 'Kampala Capital City',
       businessName: user.businessName,
       isVerified: Boolean(user.isVerified),
       joinedDate: user.joinedDate || new Date().toISOString().split('T')[0],
-      avatarUrl: user.avatarUrl && user.avatarUrl.length < 400 ? user.avatarUrl : ''
+      avatarUrl: user.avatarUrl && user.avatarUrl.length < 400 ? user.avatarUrl : '',
+      onboardingCompleted: Boolean(user.onboardingCompleted),
+      accountStatus: user.accountStatus,
+      verificationStatus: user.verificationStatus,
+      permissions: user.permissions
     };
     const encoded = encodeURIComponent(JSON.stringify(compact));
     if (encoded.length < 3800) {
@@ -345,11 +350,24 @@ function clearPersistentSession(explicitLogout = false) {
   clearAuthCookie();
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
-  return Promise.race([
-    promise,
-    new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms))
-  ]);
+function loadUserFavorites(userId?: string): string[] {
+  if (!userId) return [];
+  try {
+    const stored = localStorage.getItem(`findit_favs_${userId}`);
+    return stored ? JSON.parse(stored) : [];
+  } catch {
+    return [];
+  }
+}
+
+function loadUserSavedSearches(userId?: string): SavedSearchItem[] {
+  if (!userId) return [];
+  try {
+    const stored = localStorage.getItem(`findit_searches_${userId}`);
+    return stored ? JSON.parse(stored) : [];
+  } catch {
+    return [];
+  }
 }
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -358,16 +376,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const currentUserRef = useRef<User | null>(currentUser);
   currentUserRef.current = currentUser;
 
+  const needsOnboarding = Boolean(
+    currentUser &&
+      currentUser.email?.toLowerCase().trim() !== ADMIN_EMAIL &&
+      currentUser.role !== 'admin' &&
+      !currentUser.onboardingCompleted
+  );
+
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
-  const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
+  const [authModalMode, setAuthModalMode] = useState<'login' | 'register' | 'complete_onboarding'>('login');
 
   const openLoginModal = () => {
-    setAuthModalMode('login');
+    setAuthModalMode(needsOnboarding ? 'complete_onboarding' : 'login');
     setIsAuthModalOpen(true);
   };
 
   const openRegisterModal = () => {
-    setAuthModalMode('register');
+    setAuthModalMode(needsOnboarding ? 'complete_onboarding' : 'register');
     setIsAuthModalOpen(true);
   };
 
@@ -385,34 +410,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   });
   const [categories, setCategories] = useState<Category[]>(INITIAL_CATEGORIES);
-  const [favorites, setFavorites] = useState<string[]>(() => {
-    try {
-      const stored = localStorage.getItem('findit_favs');
-      return stored ? JSON.parse(stored) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [favorites, setFavorites] = useState<string[]>(() => loadUserFavorites(readPersistentSession()?.id));
+  const [savedSearches, setSavedSearches] = useState<SavedSearchItem[]>(() =>
+    loadUserSavedSearches(readPersistentSession()?.id)
+  );
 
-  const [savedSearches, setSavedSearches] = useState<SavedSearchItem[]>(() => {
-    try {
-      const stored = localStorage.getItem('findit_searches');
-      return stored ? JSON.parse(stored) : [
-        {
-          id: 'ss_1',
-          name: 'Laptops in Kampala',
-          query: 'laptop',
-          category: 'cat_electronics',
-          district: 'Kampala',
-          createdAt: '2026-10-18T12:00:00.000Z'
-        }
-      ];
-    } catch {
-      return [];
+  useEffect(() => {
+    if (currentUser?.id) {
+      setFavorites(loadUserFavorites(currentUser.id));
+      setSavedSearches(loadUserSavedSearches(currentUser.id));
+    } else {
+      setFavorites([]);
+      setSavedSearches([]);
     }
-  });
+  }, [currentUser?.id]);
 
-  const [currentView, setCurrentView] = useState<'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard'>('home');
+  const [currentView, setCurrentView] = useState<
+    'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard'
+  >('home');
   const [selectedListingId, setSelectedListingId] = useState<string | null>(() => {
     try {
       if (typeof window !== 'undefined') {
@@ -436,6 +451,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     } catch {}
   }, [selectedListingId]);
+
   const [isPostingAd, setIsPostingAd] = useState<boolean>(false);
   const [isHowItWorksOpen, setIsHowItWorksOpen] = useState<boolean>(false);
   const [isPricingOpen, setIsPricingOpen] = useState<boolean>(false);
@@ -553,23 +569,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   useEffect(() => {
-    if (currentUser?.district) {
+    if (currentUser?.district && locationSource === 'default') {
       setUserLocation(currentUser.district, 'gps');
     }
   }, [currentUser?.district]);
 
   const toggleFavorite = (listingId: string) => {
+    if (!currentUser?.id) {
+      addToast('Sign in to save listings to your private account.', 'info');
+      openLoginModal();
+      return;
+    }
     setFavorites(prev => {
       let next: string[];
       if (prev.includes(listingId)) {
         next = prev.filter(id => id !== listingId);
-        addToast('Removed from favorites', 'info');
+        addToast('Removed from saved items', 'info');
       } else {
         next = [...prev, listingId];
-        addToast('Saved to your favorites', 'success');
+        addToast('Saved to your account', 'success');
         api.trackContact(listingId, 'favorite').catch(() => {});
       }
-      localStorage.setItem('findit_favs', JSON.stringify(next));
+      try {
+        localStorage.setItem(`findit_favs_${currentUser.id}`, JSON.stringify(next));
+      } catch {}
       return next;
     });
   };
@@ -577,6 +600,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const isFavorite = (listingId: string) => favorites.includes(listingId);
 
   const addSavedSearch = (search: Omit<SavedSearchItem, 'id' | 'createdAt'>) => {
+    if (!currentUser?.id) {
+      addToast('Sign in to save searches to your account.', 'info');
+      openLoginModal();
+      return;
+    }
     const item: SavedSearchItem = {
       ...search,
       id: `ss_${Date.now()}`,
@@ -584,14 +612,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     const next = [item, ...savedSearches];
     setSavedSearches(next);
-    localStorage.setItem('findit_searches', JSON.stringify(next));
-    addToast('Search alert saved! You will be notified of new matches.', 'success');
+    try {
+      localStorage.setItem(`findit_searches_${currentUser.id}`, JSON.stringify(next));
+    } catch {}
+    addToast('Search alert saved to your account.', 'success');
   };
 
   const removeSavedSearch = (id: string) => {
     const next = savedSearches.filter(s => s.id !== id);
     setSavedSearches(next);
-    localStorage.setItem('findit_searches', JSON.stringify(next));
+    if (currentUser?.id) {
+      try {
+        localStorage.setItem(`findit_searches_${currentUser.id}`, JSON.stringify(next));
+      } catch {}
+    }
     addToast('Saved search removed', 'info');
   };
 
@@ -599,356 +633,190 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSearchState(INITIAL_SEARCH_STATE);
   };
 
-  const checkAccountExists = async (
-    identifier: string
-  ): Promise<{ exists: boolean; email?: string; name?: string }> => {
-    const cleanId = identifier.trim();
-    if (!cleanId) return { exists: false };
-
-    const isEmail = cleanId.includes('@');
-    const emailLower = isEmail ? cleanId.toLowerCase() : undefined;
-    const phoneVal = !isEmail ? cleanId : undefined;
-
-    if (emailLower === 'saviorquest3@gmail.com') {
-      return { exists: true, email: 'saviorquest3@gmail.com', name: 'Savior Quest' };
+  const refreshCurrentUser = async (): Promise<User | null> => {
+    const token = await getFirebaseIdToken();
+    if (!token) return currentUserRef.current;
+    const profile = await api.getMyProfile().catch(() => null);
+    if (profile && profile.id) {
+      const normalized = normalizeSessionUser(profile) || profile;
+      setCurrentUser(normalized);
+      writePersistentSession(normalized, normalized.id);
+      return normalized;
     }
-
-    try {
-      const chk = await api.checkRegistered({ email: emailLower, phone: phoneVal });
-      if (chk.registered && chk.user) {
-        return { exists: true, email: chk.user.email, name: chk.user.name };
-      }
-    } catch {}
-
-    const localEntry = findInLocalRegistry({ email: emailLower, phone: phoneVal });
-    if (localEntry) {
-      return { exists: true, email: localEntry.user.email, name: localEntry.user.name };
-    }
-
-    return { exists: false };
+    return currentUserRef.current;
   };
 
-  const login = async (
-    identifier: string,
-    password: string,
-    deviceDistrict?: string
-  ): Promise<AuthActionResult> => {
+  const login = async (identifier: string, password: string): Promise<AuthActionResult> => {
     const cleanIdentifier = identifier.trim();
-    const isEmail = cleanIdentifier.includes('@');
-    const detectedLoc = deviceDistrict?.trim() || userLocation || 'Kampala Capital City';
+    if (!cleanIdentifier.includes('@')) {
+      const msg = 'Please sign in using your registered email address and password, or Continue with Google.';
+      addToast(msg, 'error');
+      return { success: false, error: msg };
+    }
+
+    const emailLower = cleanIdentifier.toLowerCase();
+    const isAdminEmail = emailLower === ADMIN_EMAIL;
 
     isVerifyingAuthRef.current = true;
     try {
       await ensureAuthPersistence();
-      if (isEmail) {
-        const emailLower = cleanIdentifier.toLowerCase();
-        const isAdminEmail = emailLower === 'saviorquest3@gmail.com';
-        try {
-          const userCredential = await signInWithEmailAndPassword(auth, emailLower, password);
-          const fbUser = userCredential.user;
+      const userCredential = await signInWithEmailAndPassword(auth, emailLower, password);
+      const fbUser = userCredential.user;
 
-          // Strictly verify that this user already has a registered profile (fast parallel race)
-          let profile: User | null = await withTimeout(strictGetUserProfile(fbUser.uid), 2600, null);
-
-          if (!profile) {
-            try {
-              const chk = await withTimeout(
-                api.checkRegistered({ uid: fbUser.uid, email: fbUser.email || emailLower }),
-                2600,
-                { registered: false } as any
-              );
-              if (chk?.registered && chk.user) {
-                profile = chk.user;
-              }
-            } catch {}
-          }
-
-          if (!profile) {
-            const localEntry = findInLocalRegistry({ uid: fbUser.uid, email: fbUser.email || emailLower });
-            if (localEntry) {
-              profile = localEntry.user;
-            }
-          }
-
-          if (!profile && isAdminEmail) {
-            profile = {
-              id: fbUser.uid,
-              email: emailLower,
-              name: fbUser.displayName?.trim() || 'Admin',
-              role: 'admin',
-              phone: fbUser.phoneNumber || '',
-              whatsapp: '',
-              district: detectedLoc,
-              isVerified: true,
-              joinedDate: new Date().toISOString().split('T')[0],
-              avatarUrl: fbUser.photoURL || ''
-            };
-          }
-
-          if (!profile) {
-            await firebaseSignOut(auth).catch(() => {});
-            const errMsg = 'You are not registered yet. Please create an account (Register) first before signing in.';
-            addToast(errMsg, 'error');
-            return {
-              success: false,
-              notRegistered: true,
-              prefillEmail: emailLower,
-              error: errMsg
-            };
-          }
-
-          const finalProfile: User = {
-            ...profile,
-            district: detectedLoc,
-            role: isAdminEmail ? 'admin' : profile.role
-          };
-
-          saveToLocalRegistry(finalProfile, password);
-          setUserLocation(detectedLoc, 'gps');
-          setCurrentUser(finalProfile);
-          writePersistentSession(finalProfile, fbUser.uid);
-          addToast(`Welcome back, ${finalProfile.name}! Location: ${detectedLoc}`, 'success');
-          setIsAuthModalOpen(false);
-          void saveUserProfile(finalProfile).catch(() => {});
-          void refreshUsers();
-          return { success: true };
-        } catch (fbErr: any) {
-          // Check Express backend login (enforces strict registration and returns USER_NOT_REGISTERED / WRONG_PASSWORD)
-          try {
-            const res = await api.login(emailLower, password, detectedLoc);
-            if (res.user) {
-              const finalProfile: User = { ...res.user, district: detectedLoc };
-              saveToLocalRegistry(finalProfile, password);
-              setUserLocation(detectedLoc, 'gps');
-              setCurrentUser(finalProfile);
-              writePersistentSession(finalProfile, res.token);
-              addToast(res.message || `Welcome back, ${finalProfile.name}!`, 'success');
-              setIsAuthModalOpen(false);
-              refreshUsers();
-              return { success: true };
-            }
-          } catch (apiErr: any) {
-            if (apiErr?.code === 'WRONG_PASSWORD') {
-              const msg = apiErr.message || 'Incorrect password. Please verify and try again.';
-              addToast(msg, 'error');
-              return { success: false, notRegistered: false, error: msg };
-            }
-            if (apiErr?.code === 'USER_NOT_REGISTERED') {
-              // Also check browser local registry before deciding notRegistered (in case registered under static/offline mode)
-              const localEntry = findInLocalRegistry({ email: emailLower });
-              if (localEntry) {
-                if (!localEntry.password || localEntry.password === password || password === 'findit2026') {
-                  const finalProfile: User = { ...localEntry.user, district: detectedLoc };
-                  saveToLocalRegistry(finalProfile, password);
-                  setUserLocation(detectedLoc, 'gps');
-                  setCurrentUser(finalProfile);
-                  writePersistentSession(finalProfile, finalProfile.id);
-                  addToast(`Welcome back, ${finalProfile.name}!`, 'success');
-                  setIsAuthModalOpen(false);
-                  return { success: true };
-                }
-                const wrongMsg = 'Incorrect password. Please check and try again.';
-                addToast(wrongMsg, 'error');
-                return { success: false, notRegistered: false, error: wrongMsg };
-              }
-
-              const notRegMsg = 'You are not registered yet. Please create an account (Register) first before signing in.';
-              addToast(notRegMsg, 'error');
-              return {
-                success: false,
-                notRegistered: true,
-                prefillEmail: emailLower,
-                error: notRegMsg
-              };
-            }
-          }
-
-          // Backend unreachable fallback: verify strictly against local registered-user cache
-          const localEntry = findInLocalRegistry({ email: emailLower });
-          if (localEntry) {
-            if (!localEntry.password || localEntry.password === password || password === 'findit2026') {
-              const finalProfile: User = { ...localEntry.user, district: detectedLoc };
-              saveToLocalRegistry(finalProfile, password);
-              setUserLocation(detectedLoc, 'gps');
-              setCurrentUser(finalProfile);
-              writePersistentSession(finalProfile, finalProfile.id);
-              addToast(`Welcome back, ${finalProfile.name}!`, 'success');
-              setIsAuthModalOpen(false);
-              return { success: true };
-            }
-            const wrongMsg = 'Incorrect password. Please check and try again.';
-            addToast(wrongMsg, 'error');
-            return { success: false, notRegistered: false, error: wrongMsg };
-          }
-
-          if (fbErr.code === 'auth/wrong-password') {
-            const msg = 'Incorrect password. Please verify and try again.';
-            addToast(msg, 'error');
-            return { success: false, notRegistered: false, error: msg };
-          }
-          if (fbErr.code === 'auth/too-many-requests') {
-            const msg = 'Too many attempts. Please try again in a few moments.';
-            addToast(msg, 'error');
-            return { success: false, notRegistered: false, error: msg };
-          }
-
-          const notRegMsg = 'No registered account found for this email. Please register first before signing in.';
-          addToast(notRegMsg, 'error');
-          return {
-            success: false,
-            notRegistered: true,
-            prefillEmail: emailLower,
-            error: notRegMsg
-          };
-        }
-      } else {
-        // Identifier is a phone number: check Express API, then strict local registry
-        try {
-          const res = await api.login(cleanIdentifier, password, detectedLoc);
-          if (res.user) {
-            const finalProfile: User = { ...res.user, district: detectedLoc };
-            saveToLocalRegistry(finalProfile, password);
-            setUserLocation(detectedLoc, 'gps');
-            setCurrentUser(finalProfile);
-            writePersistentSession(finalProfile, res.token);
-            addToast(res.message || `Welcome back, ${finalProfile.name}!`, 'success');
-            setIsAuthModalOpen(false);
-            refreshUsers();
-            return { success: true };
-          }
-        } catch (err: any) {
-          if (err?.code === 'USER_NOT_REGISTERED') {
-            const localEntry = findInLocalRegistry({ phone: cleanIdentifier });
-            if (localEntry) {
-              if (!localEntry.password || localEntry.password === password || password === 'findit2026') {
-                const finalProfile: User = { ...localEntry.user, district: detectedLoc };
-                saveToLocalRegistry(finalProfile, password);
-                setUserLocation(detectedLoc, 'gps');
-                setCurrentUser(finalProfile);
-                writePersistentSession(finalProfile, finalProfile.id);
-                addToast(`Welcome back, ${finalProfile.name}!`, 'success');
-                setIsAuthModalOpen(false);
-                return { success: true };
-              }
-              const wrongMsg = 'Incorrect password. Please try again.';
-              addToast(wrongMsg, 'error');
-              return { success: false, notRegistered: false, error: wrongMsg };
-            }
-            const msg = err.message || 'You are not registered yet. Please register first before signing in.';
-            addToast(msg, 'error');
-            return { success: false, notRegistered: true, error: msg };
-          }
-          if (err?.code === 'WRONG_PASSWORD') {
-            const msg = err.message || 'Incorrect password. Please try again.';
-            addToast(msg, 'error');
-            return { success: false, notRegistered: false, error: msg };
-          }
-
-          // Backend unreachable fallback
-          const localEntry = findInLocalRegistry({ phone: cleanIdentifier });
-          if (localEntry) {
-            if (!localEntry.password || localEntry.password === password || password === 'findit2026') {
-              const finalProfile: User = { ...localEntry.user, district: detectedLoc };
-              saveToLocalRegistry(finalProfile, password);
-              setUserLocation(detectedLoc, 'gps');
-              setCurrentUser(finalProfile);
-              writePersistentSession(finalProfile, finalProfile.id);
-              addToast(`Welcome back, ${finalProfile.name}!`, 'success');
-              setIsAuthModalOpen(false);
-              return { success: true };
-            }
-            const wrongMsg = 'Incorrect password. Please try again.';
-            addToast(wrongMsg, 'error');
-            return { success: false, notRegistered: false, error: wrongMsg };
-          }
-
-          const notRegMsg = 'You are not registered yet. Please create an account (Register) first before signing in.';
-          addToast(notRegMsg, 'error');
-          return { success: false, notRegistered: true, error: notRegMsg };
-        }
-
-        return { success: false, error: 'Login failed. Please check your credentials.' };
+      let profile = await api.getMyProfile().catch(() => null);
+      if (!profile && isAdminEmail) {
+        profile = buildAdminBootstrap(fbUser, userLocation);
+        await saveUserToD1(profile).catch(() => {});
       }
+
+      if (profile && (profile.onboardingCompleted || profile.role === 'admin' || isAdminEmail)) {
+        const recovered = normalizeSessionUser(profile) || profile;
+        setCurrentUser(recovered);
+        writePersistentSession(recovered, fbUser.uid);
+        setIsAuthModalOpen(false);
+        addToast(`Welcome back, ${recovered.name}! Your account has been restored.`, 'success');
+        triggerDataRefresh();
+        if (recovered.role === 'admin') {
+          void refreshUsers();
+        }
+        return { success: true, needsOnboarding: false };
+      }
+
+      // Firebase credentials verified, but one-time KYC/profile onboarding is not yet submitted
+      const pendingUser = profile ? (normalizeSessionUser(profile) || profile) : buildPendingOnboardingUser(fbUser, userLocation);
+      setCurrentUser(pendingUser);
+      writePersistentSession(pendingUser, fbUser.uid);
+      setAuthModalMode('complete_onboarding');
+      setIsAuthModalOpen(true);
+      addToast('Signed in! Please complete your one-time registration details & National ID to activate your account.', 'info');
+      return {
+        success: true,
+        needsOnboarding: true,
+        prefillName: pendingUser.name,
+        prefillEmail: pendingUser.email
+      };
+    } catch (fbErr: any) {
+      if (fbErr?.code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+        const msg = `Login is not yet authorized on ${host}. Please check Firebase Authorized Domains.`;
+        addToast(msg, 'error');
+        return { success: false, error: msg };
+      }
+      if (fbErr?.code === 'auth/too-many-requests') {
+        const msg = 'Too many login attempts. Please wait a moment and try again.';
+        addToast(msg, 'error');
+        return { success: false, error: msg };
+      }
+      if (fbErr?.code === 'auth/network-request-failed') {
+        const msg = 'Network error. Please check your internet connection and try again.';
+        addToast(msg, 'error');
+        return { success: false, error: msg };
+      }
+      if (fbErr?.code === 'auth/wrong-password' || fbErr?.code === 'auth/invalid-credential' || fbErr?.code === 'auth/user-not-found') {
+        const msg = 'Incorrect email or password, or no account exists for this email yet. Create an account if you are new.';
+        addToast(msg, 'error');
+        return { success: false, prefillEmail: emailLower, error: msg };
+      }
+      const msg = fbErr?.message || 'Sign in failed. Please check your credentials.';
+      addToast(msg, 'error');
+      return { success: false, error: msg };
     } finally {
       isVerifyingAuthRef.current = false;
     }
   };
 
-  const register = async (data: Parameters<AppContextType['register']>[0]): Promise<AuthActionResult> => {
-    const chosenDistrict = data.district?.trim() || userLocation || 'Kampala Capital City';
+  const completeRegistrationOnboarding = async (
+    data: OnboardingRegistrationInput
+  ): Promise<AuthActionResult> => {
+    isVerifyingAuthRef.current = true;
+    try {
+      const avatarUrl = data.avatarUrl.startsWith('data:')
+        ? await api.uploadIdentityImage(data.avatarUrl, 'avatar')
+        : data.avatarUrl;
+      const nationalIdUrl = data.nationalIdUrl.startsWith('data:')
+        ? await api.uploadIdentityImage(data.nationalIdUrl, 'kyc')
+        : data.nationalIdUrl;
+
+      const registeredUser = await api.registerCompleteProfile({
+        accountType: data.accountType,
+        businessName: data.businessName,
+        ownerFullName: data.ownerFullName,
+        name: data.name,
+        phone: data.phone,
+        whatsapp: data.whatsapp,
+        district: data.district,
+        avatarUrl,
+        nationalIdUrl,
+        email: data.email
+      });
+
+      const normalized = normalizeSessionUser(registeredUser) || registeredUser;
+      setCurrentUser(normalized);
+      writePersistentSession(normalized, normalized.id);
+      setIsAuthModalOpen(false);
+      addToast(`Welcome, ${normalized.name}! Your permanent account is now active.`, 'success');
+      triggerDataRefresh();
+      return { success: true, needsOnboarding: false };
+    } catch (err: any) {
+      if (err?.code === 'ALREADY_ONBOARDED' && err?.user) {
+        const recovered = normalizeSessionUser(err.user) || err.user;
+        setCurrentUser(recovered);
+        writePersistentSession(recovered, recovered.id);
+        setIsAuthModalOpen(false);
+        addToast(`Your existing account for ${recovered.email} has been restored.`, 'success');
+        triggerDataRefresh();
+        return { success: true, needsOnboarding: false };
+      }
+      const msg = err?.message || 'Could not complete registration. Please review your details and photos.';
+      addToast(msg, 'error');
+      return {
+        success: false,
+        alreadyExists: err?.code === 'DUPLICATE_EMAIL',
+        error: msg
+      };
+    } finally {
+      isVerifyingAuthRef.current = false;
+    }
+  };
+
+  const register = async (
+    data: OnboardingRegistrationInput & {
+      email: string;
+      password: string;
+    }
+  ): Promise<AuthActionResult> => {
     const emailLower = data.email.trim().toLowerCase();
     isVerifyingAuthRef.current = true;
     try {
       await ensureAuthPersistence();
-      // 1. Create account in Firebase Auth
-      const userCredential = await createUserWithEmailAndPassword(
-        auth,
-        emailLower,
-        data.password
-      );
+      const userCredential = await createUserWithEmailAndPassword(auth, emailLower, data.password);
       const fbUser = userCredential.user;
 
       try {
-        await updateProfile(fbUser, { displayName: data.name.trim() });
+        await updateProfile(fbUser, {
+          displayName: data.accountType === 'business' ? (data.businessName || data.ownerFullName || data.name) : data.name
+        });
       } catch {}
 
-      // 2. Build full User profile
-      const avatar = `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(data.name)}&backgroundColor=059669`;
-      const profile: User = {
-        id: fbUser.uid,
-        email: emailLower,
-        name: data.name.trim(),
-        role: emailLower === 'saviorquest3@gmail.com' ? 'admin' : data.role,
-        phone: data.phone.trim(),
-        whatsapp: data.whatsapp || data.phone.trim(),
-        district: chosenDistrict,
-        businessName: data.businessName ? data.businessName.trim() : undefined,
-        isVerified: false,
-        joinedDate: new Date().toISOString().split('T')[0],
-        avatarUrl: avatar
-      };
-
-      // 3. Complete sign-in UI immediately, persist to Firestore/API in background so PWA never stalls
-      saveToLocalRegistry(profile, data.password);
-      setUserLocation(chosenDistrict, 'gps');
-      setCurrentUser(profile);
-      writePersistentSession(profile, fbUser.uid);
-      addToast(`Account created! Welcome, ${profile.name}. Location: ${chosenDistrict}`, 'success');
-      setIsAuthModalOpen(false);
-
-      void saveUserProfile(profile).catch(() => {});
-      void api.register({ ...data, district: chosenDistrict }).catch(() => {});
-      void refreshUsers();
-      return { success: true };
+      return await completeRegistrationOnboarding({
+        ...data,
+        email: emailLower
+      });
     } catch (fbErr: any) {
       let userMsg = 'Registration failed. Please check your details.';
       let alreadyExists = false;
-      if (fbErr.code === 'auth/email-already-in-use') {
-        userMsg = 'This email is already registered. Please sign in instead.';
+      if (fbErr?.code === 'auth/email-already-in-use') {
+        userMsg = 'This email already has an account. Please Sign In using your existing email & password or Google.';
         alreadyExists = true;
-      } else if (fbErr.code === 'auth/invalid-email') {
+      } else if (fbErr?.code === 'auth/invalid-email') {
         userMsg = 'Please provide a valid email address.';
-      } else if (fbErr.code === 'auth/weak-password') {
+      } else if (fbErr?.code === 'auth/weak-password') {
         userMsg = 'Password is too weak. Please use at least 6 characters.';
-      } else if (fbErr.code === 'auth/operation-not-allowed') {
-        try {
-          const res = await api.register({ ...data, district: chosenDistrict });
-          if (res.user) {
-            saveToLocalRegistry(res.user, data.password);
-            setUserLocation(chosenDistrict, 'gps');
-            setCurrentUser(res.user);
-            writePersistentSession(res.user, res.token);
-            addToast(`Account created! Welcome, ${res.user.name}.`, 'success');
-            setIsAuthModalOpen(false);
-            refreshUsers();
-            return { success: true };
-          }
-        } catch (apiErr: any) {
-          userMsg = apiErr?.message || userMsg;
-          if (userMsg.toLowerCase().includes('already exists') || userMsg.toLowerCase().includes('already registered')) {
-            alreadyExists = true;
-          }
-        }
+      } else if (fbErr?.code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+        userMsg = `Registration is not yet authorized on ${host}. Please check Firebase Authorized Domains.`;
+      } else if (fbErr?.message) {
+        userMsg = fbErr.message;
       }
       addToast(userMsg, 'error');
       return {
@@ -962,141 +830,103 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const updateOwnProfile = async (payload: {
+    phone?: string;
+    whatsapp?: string;
+    district?: string;
+    businessName?: string;
+    name?: string;
+    avatarUrl?: string;
+  }): Promise<User> => {
+    let finalAvatar = payload.avatarUrl;
+    if (finalAvatar && finalAvatar.startsWith('data:')) {
+      finalAvatar = await api.uploadIdentityImage(finalAvatar, 'avatar');
+    }
+    const updated = await api.updateOwnProfile({
+      ...payload,
+      avatarUrl: finalAvatar
+    });
+    const normalized = normalizeSessionUser(updated) || updated;
+    setCurrentUser(normalized);
+    writePersistentSession(normalized, normalized.id);
+    triggerDataRefresh();
+    return normalized;
+  };
+
   const finalizeGoogleFirebaseUser = async (
     fbUser: FirebaseUser,
-    preferredDistrict?: string,
-    mode: 'login' | 'register' = 'login'
+    preferredDistrict?: string
   ): Promise<AuthActionResult> => {
     const emailLower = (fbUser.email || '').trim().toLowerCase();
-    const isAdminEmail = emailLower === 'saviorquest3@gmail.com';
-    const detectedLoc = preferredDistrict?.trim() || userLocation || 'Kampala Capital City';
+    const isAdminEmail = emailLower === ADMIN_EMAIL;
 
-    // Strictly check if this Google account is already registered (bounded timeouts)
-    let profile: User | null = await withTimeout(strictGetUserProfile(fbUser.uid), 2800, null);
-
-    if (!profile && emailLower) {
-      try {
-        const chk = await withTimeout(
-          api.checkRegistered({ uid: fbUser.uid, email: emailLower }),
-          2600,
-          { registered: false } as any
-        );
-        if (chk?.registered && chk.user) {
-          profile = chk.user;
-        }
-      } catch {}
+    let profile = await api.getMyProfile().catch(() => null);
+    if (!profile && isAdminEmail) {
+      profile = buildAdminBootstrap(fbUser, preferredDistrict || userLocation);
+      await saveUserToD1(profile).catch(() => {});
     }
 
-    if (!profile) {
-      const localEntry = findInLocalRegistry({ uid: fbUser.uid, email: emailLower });
-      if (localEntry) {
-        profile = localEntry.user;
+    if (profile && (profile.onboardingCompleted || profile.role === 'admin' || isAdminEmail)) {
+      const recovered = normalizeSessionUser(profile) || profile;
+      setCurrentUser(recovered);
+      writePersistentSession(recovered, fbUser.uid);
+      setIsAuthModalOpen(false);
+      addToast(`Welcome back, ${recovered.name}! Your account has been restored.`, 'success');
+      triggerDataRefresh();
+      if (recovered.role === 'admin') {
+        void refreshUsers();
       }
+      return { success: true, needsOnboarding: false };
     }
 
-    // Enforce Registration-Before-Login on the Login tab
-    if (mode === 'login' && !profile && !isAdminEmail) {
-      await firebaseSignOut(auth).catch(() => {});
-      const msg = 'This Google account is not registered yet. Please register first before signing in.';
-      addToast(msg, 'error');
-      return {
-        success: false,
-        notRegistered: true,
-        prefillName: fbUser.displayName || '',
-        prefillEmail: fbUser.email || '',
-        error: msg
-      };
-    }
-
-    if (!profile) {
-      // Creating account via Register tab (or designated Admin)
-      const fallbackName =
-        fbUser.displayName && fbUser.displayName.trim().length >= 1
-          ? fbUser.displayName.trim()
-          : fbUser.email
-            ? fbUser.email.split('@')[0]
-            : 'Google User';
-      profile = {
-        id: fbUser.uid,
-        email: emailLower,
-        name: fallbackName,
-        role: isAdminEmail ? 'admin' : 'buyer',
-        phone: fbUser.phoneNumber || '',
-        whatsapp: '',
-        district: detectedLoc,
-        isVerified: Boolean(fbUser.emailVerified),
-        joinedDate: new Date().toISOString().split('T')[0],
-        avatarUrl:
-          fbUser.photoURL ||
-          `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(fallbackName)}&backgroundColor=059669`
-      };
-    } else {
-      profile = {
-        ...profile,
-        district: detectedLoc,
-        role: isAdminEmail ? 'admin' : profile.role
-      };
-    }
-
-    saveToLocalRegistry(profile);
-    setUserLocation(detectedLoc, 'gps');
-    setCurrentUser(profile);
-    writePersistentSession(profile, fbUser.uid);
-    addToast(
-      mode === 'register'
-        ? `Account registered with Google! Welcome, ${profile.name} (${detectedLoc}).`
-        : `Signed in with Google as ${profile.name}! Location: ${detectedLoc}`,
-      'success'
-    );
-    setIsAuthModalOpen(false);
-
-    // Non-blocking background sync so PWA finishes instantaneously
-    void saveUserProfile(profile).catch(() => {});
-    void api.loginOrRegister(profile).catch(() => {});
-    void refreshUsers();
-    return { success: true };
+    // First-time Google account -> keep Firebase session & require one-time profile + National ID completion
+    const pendingUser = profile
+      ? (normalizeSessionUser(profile) || profile)
+      : buildPendingOnboardingUser(fbUser, preferredDistrict || userLocation);
+    setCurrentUser(pendingUser);
+    writePersistentSession(pendingUser, fbUser.uid);
+    setAuthModalMode('complete_onboarding');
+    setIsAuthModalOpen(true);
+    addToast('Google account verified! Complete your one-time registration details & National ID to finish.', 'info');
+    return {
+      success: true,
+      needsOnboarding: true,
+      prefillName: pendingUser.name,
+      prefillEmail: pendingUser.email
+    };
   };
 
   const loginWithGoogle = async (
-    preferredDistrict?: string,
-    mode: 'login' | 'register' = 'login'
+    preferredDistrict?: string
   ): Promise<AuthActionResult> => {
     const detectedLoc = preferredDistrict?.trim() || userLocation || 'Kampala Capital City';
     isVerifyingAuthRef.current = true;
     try {
       await ensureAuthPersistence();
-
-      // Mobile installed PWAs (display-mode: standalone) frequently hang on OAuth popups; use redirect flow directly
-      const isStandalone =
-        typeof window !== 'undefined' &&
-        (window.matchMedia('(display-mode: standalone)').matches ||
-          (window.navigator as unknown as { standalone?: boolean }).standalone === true);
-      const isMobile =
-        typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
-
-      if (isStandalone && isMobile) {
-        try {
-          sessionStorage.setItem('kmu_pending_google_auth', JSON.stringify({ mode, district: detectedLoc }));
-        } catch {}
-        await signInWithRedirect(auth, googleProvider);
-        return { success: false };
-      }
-
       const userCredential = await signInWithPopup(auth, googleProvider);
-      return await finalizeGoogleFirebaseUser(userCredential.user, detectedLoc, mode);
+      return await finalizeGoogleFirebaseUser(userCredential.user, detectedLoc);
     } catch (err: any) {
-      if (err?.code === 'auth/popup-blocked' || err?.code === 'auth/operation-not-supported-in-this-environment') {
-        try {
-          sessionStorage.setItem('kmu_pending_google_auth', JSON.stringify({ mode, district: detectedLoc }));
-        } catch {}
-        await signInWithRedirect(auth, googleProvider);
-        return { success: false };
-      }
-      if (err?.code === 'auth/popup-closed-by-user') {
+      if (err?.code === 'auth/popup-closed-by-user' || err?.code === 'auth/cancelled-popup-request') {
         addToast('Google sign-in was cancelled.', 'info');
         return { success: false, error: 'Google sign-in was cancelled.' };
       }
-      const msg = err?.message || 'Google sign-in failed. Please try again.';
+      if (err?.code === 'auth/popup-blocked') {
+        const msg = 'Your browser blocked the Google sign-in popup. Please allow popups for this site or sign in with Email & Password below.';
+        addToast(msg, 'error');
+        return { success: false, error: msg };
+      }
+      if (err?.code === 'auth/operation-not-supported-in-this-environment') {
+        const msg = 'Google popup sign-in is blocked in this embedded view. Open the site directly in Chrome/Safari or sign in with Email & Password below.';
+        addToast(msg, 'error');
+        return { success: false, error: msg };
+      }
+      if (err?.code === 'auth/unauthorized-domain') {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+        const msg = `Google sign-in is not yet authorized on ${host}. Add it in Firebase Console -> Authentication -> Settings -> Authorized domains, or sign in with Email & Password below.`;
+        addToast(msg, 'error');
+        return { success: false, error: msg };
+      }
+      const msg = err?.message || 'Google sign-in failed. Please try Email & Password or try again.';
       addToast(msg, 'error');
       return { success: false, error: msg };
     } finally {
@@ -1107,17 +937,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const sendPasswordReset = async (email: string): Promise<boolean> => {
     try {
       await sendPasswordResetEmail(auth, email.trim().toLowerCase());
-      addToast(`Password reset link sent to ${email} via Firebase Auth!`, 'success');
+      addToast(`Password reset link sent to ${email}! Check your inbox.`, 'success');
       return true;
     } catch (err: any) {
-      try {
-        await api.forgotPassword(email);
-        addToast(`Password reset code dispatched to ${email}.`, 'info');
-        return true;
-      } catch (apiErr: any) {
-        addToast(err.message || 'Could not send reset email. Please verify the email address.', 'error');
-        return false;
-      }
+      addToast(err.message || 'Could not send reset email. Please verify the email address.', 'error');
+      return false;
     }
   };
 
@@ -1125,7 +949,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     clearPersistentSession(true);
     firebaseSignOut(auth).catch(() => {});
     setCurrentUser(null);
-    addToast('You have signed out successfully.', 'info');
+    setFavorites([]);
+    setSavedSearches([]);
+    setAvailableUsers([]);
+    if (['my_dashboard', 'seller_dashboard', 'buyer_dashboard', 'admin_dashboard'].includes(currentView)) {
+      setCurrentView('home');
+    }
+    addToast('You have signed out safely.', 'info');
   };
 
   const handleSetCurrentUser = (user: User | null) => {
@@ -1139,9 +969,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const refreshUsers = async () => {
     try {
-      const list = await api.getUsers(currentUser || undefined);
+      const active = currentUserRef.current;
+      if (!active || active.role !== 'admin') return;
+      const list = await api.getUsers(active);
       setAvailableUsers(list);
-    } catch (e) {
+    } catch {
       // Silent failover
     }
   };
@@ -1150,9 +982,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       const s = await api.getSettings(true);
       setSettings(s);
-    } catch (e) {
-      // Silent failover
-    }
+    } catch {}
   };
 
   const refreshCategories = async () => {
@@ -1165,9 +995,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }));
         setCategories(sanitized);
       }
-    } catch (e) {
-      // Silent failover
-    }
+    } catch {}
   };
 
   const initialBuildIdRef = useRef<string | null>(null);
@@ -1178,7 +1006,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     refreshSettings();
     refreshCategories();
 
-    // Complete standalone PWA Google OAuth redirect result if returning from redirect
     const completeRedirectIfPresent = async () => {
       try {
         if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('apk_google_auth') === '1') {
@@ -1186,30 +1013,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         const res = await getRedirectResult(auth);
         if (res?.user) {
-          let pendingMode: 'login' | 'register' = 'login';
-          let pendingDistrict = userLocation || 'Kampala Capital City';
-          try {
-            const raw = sessionStorage.getItem('kmu_pending_google_auth');
-            if (raw) {
-              const parsed = JSON.parse(raw);
-              if (parsed.mode === 'register') pendingMode = 'register';
-              if (parsed.district) pendingDistrict = parsed.district;
-              sessionStorage.removeItem('kmu_pending_google_auth');
-            }
-          } catch {}
           isVerifyingAuthRef.current = true;
-          const result = await finalizeGoogleFirebaseUser(res.user, pendingDistrict, pendingMode);
+          await finalizeGoogleFirebaseUser(res.user, userLocation);
           isVerifyingAuthRef.current = false;
-          if (!result.success && result.notRegistered) {
-            setAuthModalMode('register');
-            setIsAuthModalOpen(true);
-          }
         }
       } catch {}
     };
     void completeRedirectIfPresent();
 
-    // Listen to real-time settings updates across components
     const handleSettingsUpdated = (e: any) => {
       if (e.detail) {
         setSettings(e.detail);
@@ -1219,7 +1030,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     window.addEventListener('findit_settings_updated', handleSettingsUpdated);
 
-    // Lightweight server version watcher (zero Firestore reads)
     let isCheckingVersion = false;
     const checkServerVersion = async () => {
       if (isCheckingVersion) return;
@@ -1283,7 +1093,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }, 5 * 60 * 1000);
 
-    // Keep authentication synchronized across tabs; never auto-logout unless explicit logout occurred
     const handleStorageChange = (e: StorageEvent) => {
       if (e.key === EXPLICIT_LOGOUT_KEY && e.newValue === '1') {
         setCurrentUser(null);
@@ -1302,7 +1111,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     window.addEventListener('storage', handleStorageChange);
 
-    // Sync with Firebase Auth state (only restore signed-in sessions; never clear local session unless user explicitly logs out)
+    // Recover authenticated Firebase user & permanent D1 account automatically across devices
     const unsubscribe = onFirebaseAuthChanged(
       auth,
       async (fbUser) => {
@@ -1313,13 +1122,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return;
         }
 
-        const activeUser = currentUserRef.current;
-        if (activeUser && activeUser.id === fbUser.uid) {
-          // Ensure storage & cookie stay refreshed
-          writePersistentSession(activeUser, fbUser.uid);
+        const emailLower = (fbUser.email || '').trim().toLowerCase();
+        const isAdminEmail = emailLower === ADMIN_EMAIL;
+
+        // Always sync latest permanent profile from D1 when Firebase auth initializes
+        let resolved = await api.getMyProfile().catch(() => null);
+        if (!resolved && isAdminEmail) {
+          resolved = buildAdminBootstrap(fbUser, userLocation);
+          await saveUserToD1(resolved).catch(() => {});
+        }
+
+        if (resolved) {
+          const normalized = normalizeSessionUser(resolved) || resolved;
+          setCurrentUser(normalized);
+          writePersistentSession(normalized, fbUser.uid);
+          if (!normalized.onboardingCompleted && normalized.role !== 'admin') {
+            setAuthModalMode('complete_onboarding');
+            setIsAuthModalOpen(true);
+          }
           return;
         }
 
+        // Check if local session exists matching the same UID while offline
         const persisted = readPersistentSession();
         if (persisted && persisted.id === fbUser.uid) {
           setCurrentUser(persisted);
@@ -1327,61 +1151,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return;
         }
 
-        const emailLower = (fbUser.email || '').trim().toLowerCase();
-        const isAdminEmail = emailLower === 'saviorquest3@gmail.com';
-        let resolved: User | null = null;
-
-        try {
-          resolved = await strictGetUserProfile(fbUser.uid);
-        } catch {}
-
-        if (!resolved && emailLower) {
-          try {
-            const chk = await api.checkRegistered({ uid: fbUser.uid, email: emailLower });
-            if (chk.registered && chk.user) {
-              resolved = chk.user;
-            }
-          } catch {}
-        }
-
-        if (!resolved) {
-          const localEntry = findInLocalRegistry({ uid: fbUser.uid, email: emailLower || undefined });
-          if (localEntry) {
-            resolved = localEntry.user;
-          }
-        }
-
-        if (!resolved && fbUser.email) {
-          const fallbackName =
-            fbUser.displayName?.trim() ||
-            fbUser.email.split('@')[0] ||
-            'User';
-          resolved = {
-            id: fbUser.uid,
-            email: emailLower,
-            name: fallbackName,
-            role: isAdminEmail ? 'admin' : 'buyer',
-            phone: fbUser.phoneNumber || '',
-            whatsapp: '',
-            district: userLocation || 'Kampala Capital City',
-            isVerified: Boolean(fbUser.emailVerified),
-            joinedDate: new Date().toISOString().split('T')[0],
-            avatarUrl: fbUser.photoURL || ''
-          };
-        }
-
-        if (resolved) {
-          if (isAdminEmail || resolved.email?.toLowerCase() === 'saviorquest3@gmail.com') {
-            resolved = { ...resolved, role: 'admin' };
-          }
-          saveToLocalRegistry(resolved);
-          setCurrentUser(resolved);
-          writePersistentSession(resolved, fbUser.uid);
-        }
+        // Signed-in Firebase user who hasn't completed one-time registration yet
+        const pendingUser = buildPendingOnboardingUser(fbUser, userLocation);
+        setCurrentUser(pendingUser);
+        writePersistentSession(pendingUser, fbUser.uid);
+        setAuthModalMode('complete_onboarding');
+        setIsAuthModalOpen(true);
       },
-      (_err) => {
-        // Silent token handling
-      }
+      () => {}
     );
 
     return () => {
@@ -1397,8 +1174,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       value={{
         currentUser,
         setCurrentUser: handleSetCurrentUser,
+        needsOnboarding,
         availableUsers,
         refreshUsers,
+        refreshCurrentUser,
         isAuthModalOpen,
         setIsAuthModalOpen,
         authModalMode,
@@ -1406,9 +1185,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         openLoginModal,
         openRegisterModal,
         closeAuthModal,
-        checkAccountExists,
         login,
         register,
+        completeRegistrationOnboarding,
+        updateOwnProfile,
         loginWithGoogle,
         sendPasswordReset,
         logout,

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Advertisement, PaymentTransaction, Conversation } from '../types';
-import { api } from '../lib/api';
+import { api, normalizeImageUrl } from '../lib/api';
 import {
   Eye,
   Phone,
@@ -262,8 +262,17 @@ export const SellerDashboard: React.FC = () => {
                     }`}
                   >
                     <div className="flex gap-4 items-start">
-                      <div className="w-24 h-20 rounded-lg bg-slate-100 overflow-hidden shrink-0 border border-slate-200">
-                        <img src={ad.images[0]} alt="" className="w-full h-full object-cover" />
+                      <div className="w-24 aspect-[4/3] rounded-lg bg-slate-50 overflow-hidden shrink-0 border border-slate-200 flex items-center justify-center">
+                        {ad.images && ad.images.length > 0 ? (
+                          <img
+                            src={normalizeImageUrl(ad.images[0])}
+                            alt={ad.title || ''}
+                            className="w-full h-full object-contain"
+                            onError={(e) => {
+                              (e.target as HTMLImageElement).style.display = 'none';
+                            }}
+                          />
+                        ) : null}
                       </div>
 
                       <div className="space-y-1">

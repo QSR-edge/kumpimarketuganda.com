@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { extractBearerToken, isAdminToken, verifyFirebaseIdToken } from '../server/firebaseJwt.js';
 
 interface R2Config {
   accountId: string;
@@ -96,9 +97,15 @@ function getSigningKey(secretAccessKey: string, dateStamp: string, region = 'aut
   return hmacSha256(kService, 'aws4_request');
 }
 
-function resolveR2ObjectUrl(objectKey: string, cfg = getR2Config(), publicOrigin = ''): string {
+function resolveR2ObjectUrl(
+  objectKey: string,
+  cfg = getR2Config(),
+  publicOrigin = '',
+  forceProtectedProxy = false
+): string {
   const cleanKey = objectKey.replace(/^\/+/, '');
-  if (cfg.publicUrl) {
+  const isPrivateKyc = cleanKey.startsWith('kyc/') || forceProtectedProxy;
+  if (cfg.publicUrl && !isPrivateKyc) {
     return `${cfg.publicUrl}/${cleanKey}`;
   }
   const rel = `/api/uploads?key=${encodeURIComponent(cleanKey)}`;
@@ -213,6 +220,7 @@ async function uploadBufferToR2(
   const cfg = getR2Config();
   if (!cfg.configured) return null;
 
+  const isPrivateKyc = objectKey.replace(/^\/+/, '').startsWith('kyc/');
   const payloadHash = sha256Hex(buffer);
   const { url, headers } = buildSigV4Headers(cfg, 'PUT', objectKey, payloadHash);
   const res = await fetch(url, {
@@ -221,7 +229,7 @@ async function uploadBufferToR2(
       ...headers,
       'Content-Type': contentType,
       'Content-Length': String(buffer.length),
-      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Cache-Control': isPrivateKyc ? 'private, no-store, max-age=0' : 'public, max-age=31536000, immutable',
     },
     body: new Uint8Array(buffer),
   });
@@ -231,7 +239,7 @@ async function uploadBufferToR2(
     throw new Error(`Cloudflare R2 PUT failed (${res.status}): ${errText.slice(0, 200)}`);
   }
 
-  return resolveR2ObjectUrl(objectKey, cfg, publicOrigin);
+  return resolveR2ObjectUrl(objectKey, cfg, publicOrigin, isPrivateKyc);
 }
 
 async function getObjectFromR2(
@@ -277,42 +285,148 @@ function extractR2KeyFromUrl(rawUrl: string): string | null {
   return null;
 }
 
+const MAX_UPLOAD_IMAGE_BYTES = 4 * 1024 * 1024;
+const BLOCKED_IMAGE_PAYLOADS = [
+  '<script',
+  '</script',
+  '<!doctype',
+  '<html',
+  '<svg',
+  '<?xml',
+  '<?php',
+  'javascript:',
+  'vbscript:',
+  'onerror=',
+  'onload=',
+];
+
+function scanUploadedImageBuffer(
+  buffer: Buffer
+): { ok: true; ext: 'jpg' | 'png' | 'webp' | 'gif'; contentType: string } | { ok: false; reason: string } {
+  if (!buffer || buffer.length < 24) {
+    return { ok: false, reason: 'Uploaded file is empty or too small to be a valid image.' };
+  }
+  if (buffer.length > MAX_UPLOAD_IMAGE_BYTES) {
+    return { ok: false, reason: 'Uploaded image exceeds 4MB standardized size limit.' };
+  }
+  if (buffer[0] === 0x4d && buffer[1] === 0x5a) {
+    return { ok: false, reason: 'Blocked executable payload disguised as an image.' };
+  }
+  if (buffer[0] === 0x7f && buffer[1] === 0x45 && buffer[2] === 0x4c && buffer[3] === 0x46) {
+    return { ok: false, reason: 'Blocked binary executable disguised as an image.' };
+  }
+  if (buffer[0] === 0x25 && buffer[1] === 0x50 && buffer[2] === 0x44 && buffer[3] === 0x46) {
+    return { ok: false, reason: 'Blocked PDF payload disguised as an image.' };
+  }
+  if (buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04) {
+    return { ok: false, reason: 'Blocked archive file disguised as an image.' };
+  }
+
+  let detected: { ext: 'jpg' | 'png' | 'webp' | 'gif'; contentType: string } | null = null;
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    detected = { ext: 'jpg', contentType: 'image/jpeg' };
+  } else if (
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47 &&
+    buffer[4] === 0x0d &&
+    buffer[5] === 0x0a &&
+    buffer[6] === 0x1a &&
+    buffer[7] === 0x0a
+  ) {
+    detected = { ext: 'png', contentType: 'image/png' };
+  } else if (
+    buffer.length >= 12 &&
+    buffer[0] === 0x52 &&
+    buffer[1] === 0x49 &&
+    buffer[2] === 0x46 &&
+    buffer[3] === 0x46 &&
+    buffer[8] === 0x57 &&
+    buffer[9] === 0x45 &&
+    buffer[10] === 0x42 &&
+    buffer[11] === 0x50
+  ) {
+    detected = { ext: 'webp', contentType: 'image/webp' };
+  } else if (
+    buffer[0] === 0x47 &&
+    buffer[1] === 0x49 &&
+    buffer[2] === 0x46 &&
+    buffer[3] === 0x38 &&
+    (buffer[4] === 0x37 || buffer[4] === 0x39) &&
+    buffer[5] === 0x61
+  ) {
+    detected = { ext: 'gif', contentType: 'image/gif' };
+  }
+
+  if (!detected) {
+    return { ok: false, reason: 'Invalid image signature. Only genuine JPG, PNG, WebP, or GIF photos are accepted.' };
+  }
+
+  const head = buffer.subarray(0, Math.min(buffer.length, 4096)).toString('latin1');
+  const tail = buffer.subarray(Math.max(0, buffer.length - 2048)).toString('latin1');
+  const probe = `${head}\n${tail}`.toLowerCase();
+  for (const sig of BLOCKED_IMAGE_PAYLOADS) {
+    if (probe.includes(sig)) {
+      return { ok: false, reason: 'Blocked embedded markup or script payload inside image file.' };
+    }
+  }
+
+  return { ok: true, ...detected };
+}
+
 async function storeImagesCloudflare(
   images: string[],
   prefix = 'ad',
-  publicOrigin = ''
-): Promise<{ urls: string[]; provider: 'cloudflare_r2' | 'inline_fallback' }> {
+  publicOrigin = '',
+  ownerUid = ''
+): Promise<{ urls: string[]; provider: 'cloudflare_r2' | 'inline_fallback'; error?: string }> {
   if (!Array.isArray(images) || images.length === 0) {
     return { urls: [], provider: 'inline_fallback' };
   }
 
+  const parsedImages: Array<{ raw: string; buffer?: Buffer; ext?: string; contentType?: string }> = [];
+  for (const img of images) {
+    if (!img || typeof img !== 'string') continue;
+    if (img.startsWith('data:')) {
+      const match = img.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,([A-Za-z0-9+/=\s]+)$/);
+      if (!match || match[1].toLowerCase().includes('svg')) {
+        return { urls: [], provider: 'inline_fallback', error: 'Blocked unsupported or SVG data URI.' };
+      }
+      const buffer = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+      const scan = scanUploadedImageBuffer(buffer);
+      if (!scan.ok) {
+        return { urls: [], provider: 'inline_fallback', error: scan.reason };
+      }
+      parsedImages.push({ raw: img, buffer, ext: scan.ext, contentType: scan.contentType });
+    } else {
+      parsedImages.push({ raw: img });
+    }
+  }
+
   const r2Cfg = getR2Config();
   const safePrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20) || 'ad';
+  const cleanUid = ownerUid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  const isKyc = safePrefix === 'kyc' || safePrefix.startsWith('kyc_');
+  const isAvatar = safePrefix === 'avatar' || safePrefix.startsWith('avatar_');
   const dateFolder = new Date().toISOString().slice(0, 7);
   let usedR2 = false;
 
   const urls = await Promise.all(
-    images.map(async (img) => {
-      if (!img || typeof img !== 'string') return img;
-      const match = img.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/);
-      if (!match) return img;
+    parsedImages.map(async (item) => {
+      if (!item.buffer || !item.ext || !item.contentType) return item.raw;
 
-      const rawExt = match[1].toLowerCase();
-      const ext =
-        rawExt === 'jpeg'
-          ? 'jpg'
-          : rawExt === 'svg+xml'
-            ? 'svg'
-            : rawExt.replace(/[^a-z0-9]/g, '') || 'jpg';
-      const contentType = rawExt === 'svg+xml' ? 'image/svg+xml' : `image/${rawExt === 'jpg' ? 'jpeg' : rawExt}`;
-      const buffer = Buffer.from(match[2], 'base64');
-      const hash = crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 20);
-      const filename = `${safePrefix}_${hash}.${ext}`;
-      const objectKey = `listings/${dateFolder}/${filename}`;
+      const hash = crypto.createHash('sha256').update(item.buffer).digest('hex').slice(0, 20);
+      const filename = `${safePrefix}_${hash}.${item.ext}`;
+      const objectKey = isKyc
+        ? `kyc/${cleanUid}/${filename}`
+        : isAvatar
+        ? `avatars/${cleanUid}/${filename}`
+        : `listings/${dateFolder}/${filename}`;
 
       if (r2Cfg.configured) {
         try {
-          const r2Url = await uploadBufferToR2(objectKey, buffer, contentType, publicOrigin);
+          const r2Url = await uploadBufferToR2(objectKey, item.buffer, item.contentType, publicOrigin);
           if (r2Url) {
             usedR2 = true;
             return r2Url;
@@ -322,7 +436,7 @@ async function storeImagesCloudflare(
         }
       }
 
-      return img;
+      return item.raw;
     })
   );
 
@@ -345,13 +459,19 @@ function parseJsonBody(body: any): Record<string, any> {
   return {};
 }
 
-function isSafeListingsKey(key: string): boolean {
+function isSafeStorageKey(key: string): boolean {
   return (
     Boolean(key) &&
-    key.startsWith('listings/') &&
+    (key.startsWith('listings/') || key.startsWith('avatars/') || key.startsWith('kyc/')) &&
     !key.includes('..') &&
     /^[a-zA-Z0-9/_\-.]+$/.test(key)
   );
+}
+
+function extractKycOwnerUid(key: string): string {
+  if (!key.startsWith('kyc/')) return '';
+  const parts = key.split('/');
+  return parts[1] || '';
 }
 
 export default async function handler(req: any, res: any) {
@@ -372,9 +492,23 @@ export default async function handler(req: any, res: any) {
   if (req.method === 'GET') {
     const key = typeof query.key === 'string' ? query.key.trim() : '';
     if (key) {
-      if (!isSafeListingsKey(key)) {
+      if (!isSafeStorageKey(key)) {
         res.status(400).json({ error: 'Invalid storage object key' });
         return;
+      }
+      const isPrivateKyc = key.startsWith('kyc/');
+      if (isPrivateKyc) {
+        const bearer = extractBearerToken(req.headers?.authorization);
+        const authUser = await verifyFirebaseIdToken(bearer);
+        if (!authUser) {
+          res.status(401).json({ error: 'Authentication required to access National ID documents.' });
+          return;
+        }
+        const ownerUid = extractKycOwnerUid(key);
+        if (authUser.uid !== ownerUid && !isAdminToken(authUser)) {
+          res.status(403).json({ error: 'Access denied. You may only view your own verification document.' });
+          return;
+        }
       }
       try {
         const obj = await getObjectFromR2(key);
@@ -385,7 +519,10 @@ export default async function handler(req: any, res: any) {
         res.setHeader('Content-Type', obj.contentType);
         res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        res.setHeader(
+          'Cache-Control',
+          isPrivateKyc ? 'private, no-store, max-age=0' : 'public, max-age=31536000, immutable'
+        );
         res.status(200).send(obj.buffer);
         return;
       } catch {
@@ -410,13 +547,24 @@ export default async function handler(req: any, res: any) {
     try {
       const body = parseJsonBody(req.body);
       const action = String(query.action || body.action || 'upload').toLowerCase();
+      const bearer = extractBearerToken(req.headers?.authorization);
+      const authUser = await verifyFirebaseIdToken(bearer);
 
       if (action === 'presign') {
         const prefix = String(body.prefix || 'ad').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20) || 'ad';
+        if ((prefix === 'kyc' || prefix === 'avatar') && !authUser) {
+          res.status(401).json({ success: false, error: 'Sign in required for identity photo upload.' });
+          return;
+        }
         const rawExt = String(body.ext || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
         const safeExt = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'].includes(rawExt) ? rawExt : 'jpg';
         const dateFolder = new Date().toISOString().slice(0, 7);
-        const key = `listings/${dateFolder}/${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
+        const key =
+          prefix === 'kyc' && authUser
+            ? `kyc/${authUser.uid}/kyc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${safeExt}`
+            : prefix === 'avatar' && authUser
+            ? `avatars/${authUser.uid}/avatar_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${safeExt}`
+            : `listings/${dateFolder}/${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
         const signed = createR2PresignedPutUrl(key, 300);
         if (!signed) {
           res.status(503).json({
@@ -434,6 +582,16 @@ export default async function handler(req: any, res: any) {
         res.status(400).json({ error: 'images array is required' });
         return;
       }
+      const cleanPrefix = typeof prefix === 'string' ? prefix : 'ad';
+      const isIdentityUpload =
+        cleanPrefix === 'kyc' ||
+        cleanPrefix.startsWith('kyc_') ||
+        cleanPrefix === 'avatar' ||
+        cleanPrefix.startsWith('avatar_');
+      if (isIdentityUpload && !authUser) {
+        res.status(401).json({ success: false, error: 'Authentication required to upload profile or National ID photos.' });
+        return;
+      }
 
       const reqHost = req.headers?.['x-forwarded-host'] || req.headers?.host;
       const reqProto = req.headers?.['x-forwarded-proto'] || 'https';
@@ -441,9 +599,18 @@ export default async function handler(req: any, res: any) {
 
       const result = await storeImagesCloudflare(
         images,
-        typeof prefix === 'string' ? prefix : 'ad',
-        origin
+        cleanPrefix,
+        origin,
+        authUser?.uid || ''
       );
+
+      if (result.error) {
+        res.status(400).json({
+          success: false,
+          error: result.error,
+        });
+        return;
+      }
 
       res.status(200).json({
         success: true,
@@ -461,25 +628,31 @@ export default async function handler(req: any, res: any) {
   }
 
   if (req.method === 'DELETE') {
-    const userEmail = String(req.headers?.['x-user-email'] || '').toLowerCase().trim();
-    const userRole = String(req.headers?.['x-user-role'] || '').toLowerCase().trim();
-    const userId = String(req.headers?.['x-user-id'] || '').trim();
-    if (!userId && userRole !== 'admin' && userEmail !== 'saviorquest3@gmail.com') {
-      res.status(403).json({ error: 'Unauthorized to delete storage objects' });
+    const bearer = extractBearerToken(req.headers?.authorization);
+    const authUser = await verifyFirebaseIdToken(bearer);
+    if (!authUser) {
+      res.status(401).json({ error: 'Authentication required to delete storage objects' });
       return;
     }
+    const adminCaller = isAdminToken(authUser);
 
     try {
       const body = parseJsonBody(req.body);
-      const candidates: string[] = [];
-      if (typeof query.key === 'string' && isSafeListingsKey(query.key)) candidates.push(query.key);
-      if (typeof body.key === 'string' && isSafeListingsKey(body.key)) candidates.push(body.key);
+      const rawCandidates: string[] = [];
+      if (typeof query.key === 'string' && isSafeStorageKey(query.key)) rawCandidates.push(query.key);
+      if (typeof body.key === 'string' && isSafeStorageKey(body.key)) rawCandidates.push(body.key);
       if (Array.isArray(body.urls)) {
         for (const u of body.urls) {
           const k = extractR2KeyFromUrl(u);
-          if (k && isSafeListingsKey(k)) candidates.push(k);
+          if (k && isSafeStorageKey(k)) rawCandidates.push(k);
         }
       }
+      const candidates = rawCandidates.filter((k) => {
+        if (adminCaller) return true;
+        if (k.startsWith(`kyc/${authUser.uid}/`)) return false; // One-time KYC docs cannot be wiped by user
+        if (k.startsWith(`avatars/${authUser.uid}/`)) return true;
+        return k.startsWith('listings/');
+      });
       let deleted = 0;
       for (const k of candidates) {
         if (await deleteObjectFromR2(k)) deleted++;

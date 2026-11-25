@@ -2,6 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Advertisement, PriceType, ItemCondition, User } from '../types';
 import { api, setActiveCheckoutContext } from '../lib/api';
+import {
+  scanAndStandardizeImageFile,
+  scanAndValidateImageUrl,
+  STANDARD_IMAGE_WIDTH,
+  STANDARD_IMAGE_HEIGHT,
+} from '../lib/imageStandard';
 import { ALL_DISTRICTS } from '../data/districts';
 import { INITIAL_SETTINGS } from '../data/initialData';
 import {
@@ -31,64 +37,21 @@ import {
   Clipboard
 } from 'lucide-react';
 
-// Client-side image compression: converts computer files to crisp, lightweight web-optimized JPEG data URLs
-const compressImageFile = (file: File): Promise<string> => {
-  return new Promise((resolve) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const img = new Image();
-      img.onload = () => {
-        const MAX_SIZE = 960;
-        let width = img.width;
-        let height = img.height;
-
-        if (width > height) {
-          if (width > MAX_SIZE) {
-            height = Math.round((height * MAX_SIZE) / width);
-            width = MAX_SIZE;
-          }
-        } else {
-          if (height > MAX_SIZE) {
-            width = Math.round((width * MAX_SIZE) / height);
-            height = MAX_SIZE;
-          }
-        }
-
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(e.target?.result as string);
-          return;
-        }
-
-        ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', 0.8));
-      };
-      img.onerror = () => {
-        resolve(e.target?.result as string);
-      };
-      img.src = e.target?.result as string;
-    };
-    reader.onerror = () => resolve('');
-    reader.readAsDataURL(file);
-  });
-};
-
 export const PostAdWizardModal: React.FC = () => {
   const {
     isPostingAd,
     setIsPostingAd,
     categories,
     currentUser,
-    setCurrentUser,
+    needsOnboarding,
+    openLoginModal,
+    setAuthModalMode,
+    setIsAuthModalOpen,
     addToast,
     triggerDataRefresh,
     setSelectedListingId,
     setCurrentView,
     settings,
-    refreshSettings,
     selectedPackageForPost,
     setSelectedPackageForPost
   } = useApp();
@@ -264,13 +227,6 @@ export const PostAdWizardModal: React.FC = () => {
             ));
 
           setCreatedListing(liveAd);
-          const phoneToSave = paymentPhone.trim() || liveAd.sellerPhone || '';
-          if (phoneToSave) {
-            try {
-              localStorage.setItem('findit_dashboard_phone', phoneToSave);
-            } catch {}
-          }
-
           triggerDataRefresh();
           setStep('success');
           addToast(`Payment verified! Advertisement "${liveAd.title}" is now live for ${VISIBILITY_DAYS} days.`, 'success');
@@ -286,7 +242,7 @@ export const PostAdWizardModal: React.FC = () => {
     };
   }, [step, jjumaSession, payFlowInfo, draftAd, createdListing, paymentPhone, PUBLISHING_FEE_UGX, VISIBILITY_DAYS]);
 
-  // Reusable image processing function (works for file upload, paste, and drag & drop)
+  // Reusable image scanning & standardization function (works for file upload, paste, and drag & drop)
   const processImageFiles = async (files: FileList | File[]) => {
     if (!files || files.length === 0) return;
     setIsProcessingImage(true);
@@ -299,27 +255,29 @@ export const PostAdWizardModal: React.FC = () => {
         return;
       }
 
+      let lastScanError = '';
       for (let i = 0; i < files.length && newImages.length < limit; i++) {
         const file = files[i];
-        if (!file.type || !file.type.startsWith('image/')) continue;
-        if (file.size > 15 * 1024 * 1024) {
-          addToast(`File ${file.name || 'image'} is too large (>15MB)`, 'error');
-          continue;
-        }
-        const compressed = await compressImageFile(file);
-        if (compressed) {
-          newImages.push(compressed);
+        try {
+          const standardized = await scanAndStandardizeImageFile(file);
+          newImages.push(standardized.dataUrl);
+        } catch (scanErr: any) {
+          lastScanError = scanErr?.message || `Blocked invalid file "${file?.name || 'file'}".`;
+          addToast(lastScanError, 'error');
         }
       }
 
       if (newImages.length > 0) {
         setUploadedImages(prev => [...prev, ...newImages].slice(0, 4));
-        addToast(`Added ${newImages.length} photo(s) from clipboard/upload!`, 'success');
-      } else {
-        addToast('No valid image detected to paste', 'info');
+        addToast(
+          `Scanned & standardized ${newImages.length} photo(s) to ${STANDARD_IMAGE_WIDTH}×${STANDARD_IMAGE_HEIGHT} JPEG!`,
+          'success'
+        );
+      } else if (!lastScanError) {
+        addToast('No valid photograph detected.', 'info');
       }
-    } catch {
-      addToast('Could not process image. Please try another image.', 'error');
+    } catch (err: any) {
+      addToast(err?.message || 'Could not process image. Please choose a real photo.', 'error');
     } finally {
       setIsProcessingImage(false);
     }
@@ -367,7 +325,7 @@ export const PostAdWizardModal: React.FC = () => {
 
       // 3. Check for image URLs pasted
       const text = clipboardData.getData('text')?.trim();
-      if (text && (text.startsWith('data:image/') || /^https?:\/\/.*\.(png|jpe?g|webp|gif|svg)(\?.*)?$/i.test(text))) {
+      if (text && (text.startsWith('data:') || /^https?:\/\/.*\.(png|jpe?g|webp|gif)(\?.*)?$/i.test(text))) {
         const activeElem = document.activeElement as HTMLElement | null;
         const isStandardText = activeElem && (activeElem.tagName === 'TEXTAREA' || (activeElem.tagName === 'INPUT' && (activeElem as HTMLInputElement).type !== 'file'));
         if (!isStandardText || activeElem?.getAttribute('placeholder')?.includes('image URL')) {
@@ -376,12 +334,17 @@ export const PostAdWizardModal: React.FC = () => {
             addToast('Maximum 4 photos reached', 'info');
             return;
           }
+          const check = scanAndValidateImageUrl(text);
+          if (!check.ok) {
+            addToast(check.error || 'Blocked unsafe image link', 'error');
+            return;
+          }
           setUploadedImages(prev => {
-            if (prev.includes(text)) return prev;
-            return [...prev, text].slice(0, 4);
+            if (prev.includes(check.url)) return prev;
+            return [...prev, check.url].slice(0, 4);
           });
           setImageUrl('');
-          addToast('Image pasted from clipboard URL!', 'success');
+          addToast('Scanned & added image from clipboard URL!', 'success');
         }
       }
     };
@@ -424,13 +387,19 @@ export const PostAdWizardModal: React.FC = () => {
         }
         if (!found) {
           const text = (await navigator.clipboard.readText())?.trim();
-          if (text && (text.startsWith('data:image/') || text.startsWith('http://') || text.startsWith('https://'))) {
-            setUploadedImages(prev => {
-              if (prev.includes(text)) return prev;
-              return [...prev, text].slice(0, 4);
-            });
-            addToast('Image pasted from clipboard!', 'success');
-            found = true;
+          if (text && (text.startsWith('data:') || text.startsWith('http://') || text.startsWith('https://'))) {
+            const check = scanAndValidateImageUrl(text);
+            if (!check.ok) {
+              addToast(check.error || 'Blocked unsafe image link', 'error');
+              found = true;
+            } else {
+              setUploadedImages(prev => {
+                if (prev.includes(check.url)) return prev;
+                return [...prev, check.url].slice(0, 4);
+              });
+              addToast('Scanned & pasted image link from clipboard!', 'success');
+              found = true;
+            }
           }
         }
         if (!found) {
@@ -447,19 +416,24 @@ export const PostAdWizardModal: React.FC = () => {
   };
 
   const handleAddImageUrl = () => {
-    const trimmed = imageUrl.trim();
-    if (!trimmed) return;
+    const check = scanAndValidateImageUrl(imageUrl);
+    if (!check.ok) {
+      if (imageUrl.trim()) {
+        addToast(check.error || 'Invalid or unsafe image URL', 'error');
+      }
+      return;
+    }
     if (uploadedImages.length >= 4) {
       addToast('Maximum 4 photos allowed', 'info');
       return;
     }
-    if (uploadedImages.includes(trimmed)) {
+    if (uploadedImages.includes(check.url)) {
       addToast('This photo is already attached', 'info');
       return;
     }
-    setUploadedImages(prev => [...prev, trimmed].slice(0, 4));
+    setUploadedImages(prev => [...prev, check.url].slice(0, 4));
     setImageUrl('');
-    addToast('Photo added!', 'success');
+    addToast('Photo scanned & added!', 'success');
   };
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -531,55 +505,55 @@ export const PostAdWizardModal: React.FC = () => {
       return;
     }
 
+    if (isProcessingImage) {
+      addToast('Please wait while your photo finishes scanning and standardizing.', 'info');
+      return;
+    }
+
+    if (!currentUser?.id) {
+      addToast('Please sign in or register an account before posting an advertisement.', 'error');
+      setIsPostingAd(false);
+      openLoginModal();
+      return;
+    }
+    if (needsOnboarding || (!currentUser.onboardingCompleted && currentUser.role !== 'admin')) {
+      addToast('Please complete your one-time registration and National ID submission first.', 'error');
+      setIsPostingAd(false);
+      setAuthModalMode('complete_onboarding');
+      setIsAuthModalOpen(true);
+      return;
+    }
+    if (currentUser.accountStatus === 'suspended') {
+      addToast(
+        currentUser.suspensionReason
+          ? `Your account is suspended: ${currentUser.suspensionReason}`
+          : 'Your account is currently suspended. Contact support for assistance.',
+        'error'
+      );
+      return;
+    }
+    if (currentUser.permissions?.canPostAds === false) {
+      addToast('Posting advertisements has been restricted on your account.', 'error');
+      return;
+    }
+
     setIsSubmitting(true);
     try {
-      // 1. Ensure user session exists (auto-create seller account if not signed in)
-      let effectiveUser: User = currentUser as User;
-      if (!effectiveUser) {
-        const generatedName = sellerName.trim() || `Seller (${contactPhone})`;
-        const guestEmail = `seller_${contactPhone.replace(/[^0-9]/g, '') || Date.now()}@kumpimarketuganda.com`;
-        try {
-          const authRes = await api.loginOrRegister({
-            phone: contactPhone,
-            name: generatedName,
-            email: guestEmail,
-            role: 'seller',
-            district
-          });
-          if (authRes && authRes.id) {
-            effectiveUser = authRes;
-            setCurrentUser(authRes);
-            try {
-              localStorage.setItem('findit_auth_user', JSON.stringify(authRes));
-            } catch {}
-          }
-        } catch {
-          effectiveUser = {
-            id: `usr_${Date.now()}`,
-            name: generatedName,
-            email: guestEmail,
-            phone: contactPhone,
-            role: 'seller',
-            district,
-            isVerified: false,
-            joinedDate: new Date().toISOString()
-          };
-          setCurrentUser(effectiveUser);
-        }
-      }
-
-      // Always save phone to localStorage for My Dashboard phone lookup
-      try {
-        localStorage.setItem('findit_dashboard_phone', contactPhone);
-      } catch {}
+      const effectiveUser: User = currentUser;
 
       const selectedCat = categories.find(c => c.id === selectedCategoryId);
       const rawImages: string[] = [];
       if (uploadedImages.length > 0) {
         rawImages.push(...uploadedImages);
       }
-      if (imageUrl && imageUrl.trim() && !imageUrl.startsWith('data:') && !rawImages.includes(imageUrl.trim())) {
-        rawImages.push(imageUrl.trim());
+      if (imageUrl && imageUrl.trim()) {
+        const urlCheck = scanAndValidateImageUrl(imageUrl.trim());
+        if (!urlCheck.ok) {
+          throw new Error(urlCheck.error || 'Invalid image URL.');
+        }
+        if (!rawImages.includes(urlCheck.url)) {
+          rawImages.push(urlCheck.url);
+        }
       }
       if (rawImages.length === 0) {
         rawImages.push('/assets/images/hero_marketplace_uganda_1792597314940.jpg');
@@ -676,13 +650,10 @@ export const PostAdWizardModal: React.FC = () => {
         const updatedDrafts = [draftData, ...storedDrafts.filter(d => d.id !== pendingAdId && d.title !== draftData.title)];
         localStorage.setItem('findit_pending_drafts', JSON.stringify(updatedDrafts));
         localStorage.setItem('findit_current_draft', JSON.stringify(draftData));
-        if (effectivePaymentPhone || contactPhone) {
-          localStorage.setItem('findit_dashboard_phone', (effectivePaymentPhone || contactPhone).trim());
-        }
       } catch {}
 
       // Mobile Money Checkout Dispatch (Jjuma Pay Dynamic Session)
-      // STRICT REQUIREMENT: No advertisement is ever stored in Firestore or made active before payment is verified!
+      // STRICT REQUIREMENT: No advertisement is ever saved or made active before payment is verified!
       const resolvedCustomerName = (sellerName.trim() || effectiveUser.name || currentUser?.name || '').trim() || 'Kumpi Market Seller';
       const rawAcctEmail = (effectiveUser.email && !effectiveUser.email.includes('guest@')
         ? effectiveUser.email
@@ -938,12 +909,6 @@ export const PostAdWizardModal: React.FC = () => {
             else existing.unshift(liveAd);
             localStorage.setItem('findit_cached_listings', JSON.stringify(existing));
           } catch {}
-          const phoneToSave = paymentPhone.trim() || liveAd.sellerPhone || '';
-          if (phoneToSave) {
-            try {
-              localStorage.setItem('findit_dashboard_phone', phoneToSave);
-            } catch {}
-          }
           triggerDataRefresh();
           setIsPostingAd(false);
           setCurrentView('my_dashboard');
@@ -973,6 +938,8 @@ export const PostAdWizardModal: React.FC = () => {
     setDescription('');
     setImageUrl('');
     setImagePreview('');
+    setUploadedImages([]);
+    setIsProcessingImage(false);
   };
 
   return (
@@ -1000,6 +967,49 @@ export const PostAdWizardModal: React.FC = () => {
         {/* STEP 1: SHORT & EASY MANUAL AD FORM */}
         {step === 'form' && (
           <form onSubmit={handlePublishAd} className="p-4 sm:p-5 space-y-3.5 max-h-[84vh] overflow-y-auto text-xs sm:text-sm">
+            {!currentUser?.id ? (
+              <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-amber-950 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span className="font-semibold">
+                  Sign in or register your permanent account to publish advertisements and track payments.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsPostingAd(false);
+                    openLoginModal();
+                  }}
+                  className="shrink-0 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer"
+                >
+                  Sign In / Register
+                </button>
+              </div>
+            ) : needsOnboarding || (!currentUser.onboardingCompleted && currentUser.role !== 'admin') ? (
+              <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-amber-950 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span className="font-semibold">
+                  Complete your one-time registration details &amp; National ID submission before posting ads.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsPostingAd(false);
+                    setAuthModalMode('complete_onboarding');
+                    setIsAuthModalOpen(true);
+                  }}
+                  className="shrink-0 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer"
+                >
+                  Complete Activation
+                </button>
+              </div>
+            ) : currentUser.accountStatus === 'suspended' ? (
+              <div className="p-3 bg-rose-50 border border-rose-300 rounded-xl text-rose-900 text-xs font-semibold">
+                Your account is currently suspended{currentUser.suspensionReason ? `: ${currentUser.suspensionReason}` : '.'}
+              </div>
+            ) : currentUser.permissions?.canPostAds === false ? (
+              <div className="p-3 bg-rose-50 border border-rose-300 rounded-xl text-rose-900 text-xs font-semibold">
+                Ad posting permission is currently disabled for your account.
+              </div>
+            ) : null}
+
             {isFreePosting && (
               <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-xl text-emerald-950 text-xs font-bold flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -1216,7 +1226,7 @@ export const PostAdWizardModal: React.FC = () => {
                         {isProcessingImage ? (
                           <>
                             <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                            <span className="text-xs font-bold">Processing...</span>
+                            <span className="text-xs font-bold">Scanning &amp; Standardizing...</span>
                           </>
                         ) : (
                           <>
@@ -1226,7 +1236,7 @@ export const PostAdWizardModal: React.FC = () => {
                         )}
                         <input
                           type="file"
-                          accept="image/*"
+                          accept="image/jpeg,image/png,image/webp,image/gif"
                           multiple
                           disabled={uploadedImages.length >= 4 || isProcessingImage}
                           onChange={handleFileUpload}
@@ -1274,26 +1284,29 @@ export const PostAdWizardModal: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Clipboard instructions / Drag helper */}
-                  <div className="mt-2 text-center text-[10.5px] text-slate-500 flex items-center justify-center gap-1 flex-wrap">
-                    <span>💡 Drag &amp; drop photos, or copy any image from WhatsApp / screenshot &amp; press</span>
+                  {/* Security Scan & Standard Format helper */}
+                  <div className="mt-2 text-center text-[10.5px] text-slate-600 flex items-center justify-center gap-1.5 flex-wrap">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>
+                      All files are scanned for safety and standardized to {STANDARD_IMAGE_WIDTH}×{STANDARD_IMAGE_HEIGHT} JPEG. Press
+                    </span>
                     <kbd className="px-1.5 py-0.5 text-[9px] font-mono bg-white border border-slate-300 rounded text-slate-700 font-bold">Ctrl</kbd>
                     <span>+</span>
                     <kbd className="px-1.5 py-0.5 text-[9px] font-mono bg-white border border-slate-300 rounded text-slate-700 font-bold">V</kbd>
-                    <span>to paste instantly!</span>
+                    <span>to paste!</span>
                   </div>
                 </div>
 
-                {/* Uploaded Photos Grid Preview */}
+                {/* Uploaded Photos Grid Preview (4:3 Uncropped Standard) */}
                 {uploadedImages.length > 0 && (
                   <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg">
                     <div className="grid grid-cols-4 gap-1.5">
                       {uploadedImages.map((img, idx) => (
                         <div
                           key={idx}
-                          className="relative aspect-square rounded-md overflow-hidden border border-slate-300 bg-white group shadow-2xs"
+                          className="relative aspect-[4/3] rounded-md overflow-hidden border border-slate-300 bg-slate-100 group shadow-2xs"
                         >
-                          <img src={img} alt={`Uploaded ${idx + 1}`} className="w-full h-full object-cover" />
+                          <img src={img} alt={`Uploaded ${idx + 1}`} className="w-full h-full object-contain" />
                           {idx === 0 && (
                             <span className="absolute top-0.5 left-0.5 bg-emerald-700 text-white text-[7px] font-black px-1 py-0.2 rounded shadow-2xs uppercase">
                               Main
@@ -1747,11 +1760,6 @@ export const PostAdWizardModal: React.FC = () => {
 
               <button
                 onClick={() => {
-                  try {
-                    if (sellerPhone) {
-                      localStorage.setItem('findit_dashboard_phone', sellerPhone.trim());
-                    }
-                  } catch {}
                   handleClose();
                   setCurrentView('my_dashboard');
                 }}

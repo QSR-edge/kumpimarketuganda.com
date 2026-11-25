@@ -1,8 +1,8 @@
 import React from 'react';
 import { Advertisement } from '../types';
 import { useApp } from '../context/AppContext';
-import { Phone, MessageCircle, Heart, CheckCircle2, MapPin, Share2, Trash2 } from 'lucide-react';
-import { api } from '../lib/api';
+import { Phone, MessageCircle, Heart, CheckCircle2, MapPin, Share2, Trash2, ImageOff } from 'lucide-react';
+import { api, normalizeImageUrl } from '../lib/api';
 import { isSameDistrict } from '../lib/location';
 
 export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }> = ({ listing, compact: _compact }) => {
@@ -11,7 +11,15 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
   const isNearUser = userLocation ? isSameDistrict(listing.district, userLocation) : false;
   const [isDeleting, setIsDeleting] = React.useState(false);
   const [isConfirmingDelete, setIsConfirmingDelete] = React.useState(false);
+  const [imgFailed, setImgFailed] = React.useState(false);
   const confirmTimeoutRef = React.useRef<any>(null);
+
+  const primaryImageSrc =
+    listing.images && listing.images.length > 0 ? normalizeImageUrl(listing.images[0]) : '';
+
+  React.useEffect(() => {
+    setImgFailed(false);
+  }, [listing.id, primaryImageSrc]);
 
   // Strictly visible only to Admin and the verified author/seller who posted this ad
   const isAdmin = Boolean(currentUser && (currentUser.role === 'admin' || currentUser.email?.toLowerCase().trim() === 'saviorquest3@gmail.com'));
@@ -101,27 +109,24 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
       onClick={() => setSelectedListingId(listing.id)}
       className="group relative bg-white border border-slate-300/90 overflow-hidden hover:border-emerald-600 hover:shadow-md transition-all flex flex-col justify-between cursor-pointer w-full min-w-0 max-w-full h-full select-none rounded-lg sm:rounded-xl shadow-xs"
     >
-      {/* Listing Image Container */}
-      <div className="relative w-full min-w-0 bg-slate-100 overflow-hidden shrink-0 aspect-[4/3] max-h-32 sm:max-h-40">
-        {listing.images && listing.images.length > 0 ? (
+      {/* Listing Image Container (4:3 uncropped standard) */}
+      <div className="relative w-full min-w-0 bg-slate-50 overflow-hidden shrink-0 aspect-[4/3]">
+        {primaryImageSrc && !imgFailed ? (
           <img
-            src={listing.images[0]}
+            src={primaryImageSrc}
             alt={listing.title}
             loading="lazy"
             decoding="async"
             referrerPolicy="no-referrer"
-            className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
-            onError={(e) => {
-              const target = e.target as HTMLImageElement;
-              if (!target.dataset.triedFallback) {
-                target.dataset.triedFallback = 'true';
-                target.src = '/assets/images/hero_marketplace_uganda_1792597314940.jpg';
-              }
+            className="w-full h-full object-contain group-hover:scale-[1.02] transition-transform duration-300"
+            onError={() => {
+              setImgFailed(true);
             }}
           />
         ) : (
-          <div className="w-full h-full flex items-center justify-center bg-slate-100 text-slate-600 text-xs font-bold">
-            No image
+          <div className="w-full h-full flex flex-col items-center justify-center bg-slate-100 text-slate-500 text-[11px] font-semibold gap-1">
+            <ImageOff className="w-5 h-5 text-slate-400" />
+            <span>{imgFailed ? 'Photo unavailable' : 'No image'}</span>
           </div>
         )}
 

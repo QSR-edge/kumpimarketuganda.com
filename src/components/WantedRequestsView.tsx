@@ -16,7 +16,16 @@ import {
 } from 'lucide-react';
 
 export const WantedRequestsView: React.FC = () => {
-  const { categories, currentUser, addToast, refreshDataCounter, openLoginModal } = useApp();
+  const {
+    categories,
+    currentUser,
+    needsOnboarding,
+    addToast,
+    refreshDataCounter,
+    openLoginModal,
+    setAuthModalMode,
+    setIsAuthModalOpen
+  } = useApp();
   const [wantedList, setWantedList] = useState<WantedRequest[]>([]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedDistrict, setSelectedDistrict] = useState('all');
@@ -56,6 +65,29 @@ export const WantedRequestsView: React.FC = () => {
     loadRequests();
   }, [selectedDistrict, selectedCategory, refreshDataCounter]);
 
+  const handleOpenWantedModal = () => {
+    if (!currentUser) {
+      addToast('Please sign in or create an account to post a Wanted Request', 'info');
+      openLoginModal();
+      return;
+    }
+    if (needsOnboarding && currentUser.role !== 'admin') {
+      addToast('Please complete your one-time registration and National ID submission first.', 'info');
+      setAuthModalMode('complete_onboarding');
+      setIsAuthModalOpen(true);
+      return;
+    }
+    if (currentUser.accountStatus === 'suspended') {
+      addToast('Your account is currently suspended. Contact support for assistance.', 'error');
+      return;
+    }
+    if (currentUser.permissions?.canPostWanted === false) {
+      addToast('Posting Wanted Requests is restricted on your account.', 'error');
+      return;
+    }
+    setIsModalOpen(true);
+  };
+
   const handleCreateWanted = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || !formCategory || !formDistrict) {
@@ -65,6 +97,21 @@ export const WantedRequestsView: React.FC = () => {
 
     if (!currentUser) {
       addToast('Please sign in to post a wanted request', 'info');
+      openLoginModal();
+      return;
+    }
+    if (needsOnboarding && currentUser.role !== 'admin') {
+      addToast('Please complete your one-time registration first.', 'info');
+      setAuthModalMode('complete_onboarding');
+      setIsAuthModalOpen(true);
+      return;
+    }
+    if (currentUser.accountStatus === 'suspended') {
+      addToast('Your account is suspended and cannot submit requests.', 'error');
+      return;
+    }
+    if (currentUser.permissions?.canPostWanted === false) {
+      addToast('Posting Wanted Requests is restricted on your account.', 'error');
       return;
     }
 
@@ -121,14 +168,7 @@ export const WantedRequestsView: React.FC = () => {
         </div>
 
         <button
-          onClick={() => {
-            if (!currentUser) {
-              addToast('Please sign in or create an account to post a Wanted Request', 'info');
-              openLoginModal();
-            } else {
-              setIsModalOpen(true);
-            }
-          }}
+          onClick={handleOpenWantedModal}
           className="min-h-[44px] px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold transition-all shadow-md flex items-center gap-2 shrink-0 cursor-pointer"
         >
           <PlusCircle className="w-4 h-4" />
@@ -188,8 +228,8 @@ export const WantedRequestsView: React.FC = () => {
             Be the first to post what you need, and local sellers will reach out.
           </p>
           <button
-            onClick={() => setIsModalOpen(true)}
-            className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-semibold"
+            onClick={handleOpenWantedModal}
+            className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-xs font-semibold cursor-pointer"
           >
             Create Wanted Request
           </button>

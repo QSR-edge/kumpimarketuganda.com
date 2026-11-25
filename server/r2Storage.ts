@@ -197,9 +197,10 @@ export function createR2PresignedPutUrl(
   return { uploadUrl, publicUrl, key: cleanKey };
 }
 
-export function resolveR2ObjectUrl(objectKey: string, cfg = getR2Config()): string {
+export function resolveR2ObjectUrl(objectKey: string, cfg = getR2Config(), options?: { forceProtectedProxy?: boolean }): string {
   const cleanKey = objectKey.replace(/^\/+/, '');
-  if (cfg.publicUrl) {
+  const isPrivateKyc = cleanKey.startsWith('kyc/') || Boolean(options?.forceProtectedProxy);
+  if (cfg.publicUrl && !isPrivateKyc) {
     return `${cfg.publicUrl}/${cleanKey}`;
   }
   return `/api/uploads?key=${encodeURIComponent(cleanKey)}`;
@@ -213,6 +214,7 @@ export async function uploadBufferToR2(
   const cfg = getR2Config();
   if (!cfg.configured) return null;
 
+  const isPrivateKyc = objectKey.replace(/^\/+/, '').startsWith('kyc/');
   const payloadHash = sha256Hex(buffer);
   const { url, headers } = buildSigV4Headers(cfg, 'PUT', objectKey, payloadHash);
   const res = await fetch(url, {
@@ -221,7 +223,7 @@ export async function uploadBufferToR2(
       ...headers,
       'Content-Type': contentType,
       'Content-Length': String(buffer.length),
-      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Cache-Control': isPrivateKyc ? 'private, no-store, max-age=0' : 'public, max-age=31536000, immutable',
     },
     body: new Uint8Array(buffer),
   });
@@ -231,7 +233,7 @@ export async function uploadBufferToR2(
     throw new Error(`Cloudflare R2 PUT failed (${res.status}): ${errText.slice(0, 200)}`);
   }
 
-  return resolveR2ObjectUrl(objectKey, cfg);
+  return resolveR2ObjectUrl(objectKey, cfg, { forceProtectedProxy: isPrivateKyc });
 }
 
 export async function getObjectFromR2(
@@ -281,10 +283,12 @@ export function extractR2KeyFromUrl(url: string): string | null {
 
 const LOCAL_UPLOADS_DIR = path.resolve(process.cwd(), 'data', 'uploads');
 
+const LOCAL_KYC_DIR = path.resolve(process.cwd(), 'data', 'private_kyc');
+
 export async function storeImagesCloudflareOrFallback(
   images: string[] | undefined,
   prefix = 'ad',
-  options: { allowLocalDiskFallback?: boolean; publicOrigin?: string } = {}
+  options: { allowLocalDiskFallback?: boolean; publicOrigin?: string; ownerUid?: string } = {}
 ): Promise<{ urls: string[]; provider: 'cloudflare_r2' | 'local_disk' | 'inline' }> {
   if (!Array.isArray(images) || images.length === 0) {
     return { urls: [], provider: getR2Config().configured ? 'cloudflare_r2' : 'inline' };
@@ -294,6 +298,10 @@ export async function storeImagesCloudflareOrFallback(
   const allowLocal = options.allowLocalDiskFallback === true;
   let usedProvider: 'cloudflare_r2' | 'local_disk' | 'inline' = cfg.configured ? 'cloudflare_r2' : 'inline';
   const dateFolder = new Date().toISOString().slice(0, 7); // YYYY-MM
+  const cleanPrefix = String(prefix || 'ad').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20) || 'ad';
+  const cleanOwnerUid = String(options.ownerUid || 'anonymous').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'anonymous';
+  const isKyc = cleanPrefix === 'kyc' || cleanPrefix.startsWith('kyc_');
+  const isAvatar = cleanPrefix === 'avatar' || cleanPrefix.startsWith('avatar_');
 
   const urls = await Promise.all(
     images.map(async (img) => {
@@ -320,9 +328,12 @@ export async function storeImagesCloudflareOrFallback(
           return img;
         }
         const hash = sha256Hex(buffer).slice(0, 20);
-        const safePrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20) || 'ad';
-        const filename = `${safePrefix}_${hash}.${ext}`;
-        const objectKey = `listings/${dateFolder}/${filename}`;
+        const filename = `${cleanPrefix}_${hash}.${ext}`;
+        const objectKey = isKyc
+          ? `kyc/${cleanOwnerUid}/${filename}`
+          : isAvatar
+          ? `avatars/${cleanOwnerUid}/${filename}`
+          : `listings/${dateFolder}/${filename}`;
 
         // 1. Primary: Cloudflare R2 Object Storage
         if (cfg.configured) {
@@ -340,8 +351,20 @@ export async function storeImagesCloudflareOrFallback(
           }
         }
 
-        // 2. Secondary (Express server only): local disk cache /uploads
+        // 2. Secondary (Express server only): local disk cache
         if (allowLocal) {
+          if (isKyc) {
+            const userKycDir = path.join(LOCAL_KYC_DIR, cleanOwnerUid);
+            if (!fs.existsSync(userKycDir)) {
+              fs.mkdirSync(userKycDir, { recursive: true });
+            }
+            const filepath = path.join(userKycDir, filename);
+            if (!fs.existsSync(filepath)) {
+              fs.writeFileSync(filepath, buffer);
+            }
+            usedProvider = 'local_disk';
+            return `/api/uploads?key=${encodeURIComponent(objectKey)}`;
+          }
           if (!fs.existsSync(LOCAL_UPLOADS_DIR)) {
             fs.mkdirSync(LOCAL_UPLOADS_DIR, { recursive: true });
           }

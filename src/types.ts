@@ -1,10 +1,18 @@
 export type UserRole = 'guest' | 'buyer' | 'seller' | 'admin';
 
+export interface UserPermissions {
+  canPostAds?: boolean;
+  canMessage?: boolean;
+  canPostWanted?: boolean;
+}
+
 export interface User {
   id: string;
   email: string;
   name: string;
   role: UserRole;
+  accountType?: 'regular' | 'business';
+  ownerFullName?: string;
   phone: string;
   whatsapp?: string;
   district: string;
@@ -12,6 +20,14 @@ export interface User {
   isVerified: boolean;
   joinedDate: string;
   avatarUrl?: string;
+  nationalIdUrl?: string;
+  onboardingCompleted?: boolean;
+  documentsSubmittedAt?: string;
+  accountStatus?: 'pending_onboarding' | 'active' | 'suspended';
+  suspensionReason?: string;
+  verificationStatus?: 'unsubmitted' | 'pending' | 'approved' | 'rejected';
+  verificationNote?: string;
+  permissions?: UserPermissions;
   password?: string;
 }
 

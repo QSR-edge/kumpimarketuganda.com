@@ -1,15 +1,12 @@
 import React, { Component, ErrorInfo, ReactNode, useEffect, useRef, useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
-import { api, getActiveCheckoutContext } from './lib/api';
+import { api, getActiveCheckoutContext, saveUserToD1 } from './lib/api';
 import {
   auth,
   googleProvider,
   signInWithPopup,
-  signInWithRedirect,
   getRedirectResult,
   firebaseSignOut,
-  strictGetUserProfile,
-  saveUserProfile,
   ensureAuthPersistence,
   FirebaseUser
 } from './lib/firebase';
@@ -116,8 +113,19 @@ const AppContent: React.FC = () => {
     addToast,
     resetSearch,
     isInstallModalOpen,
-    setIsInstallModalOpen
+    setIsInstallModalOpen,
+    needsOnboarding,
+    isAuthModalOpen,
+    setAuthModalMode,
+    setIsAuthModalOpen
   } = useApp();
+
+  useEffect(() => {
+    if (needsOnboarding) {
+      setAuthModalMode('complete_onboarding');
+      setIsAuthModalOpen(true);
+    }
+  }, [needsOnboarding]);
 
   const isPostingAdRef = useRef(isPostingAd);
   useEffect(() => {
@@ -449,22 +457,25 @@ const ApkGoogleAuthBridge: React.FC = () => {
       const idToken = await fbUser.getIdToken();
       const refreshToken = fbUser.refreshToken || (fbUser.toJSON() as any)?.stsTokenManager?.refreshToken || '';
 
-      let profile = await Promise.race([
-        strictGetUserProfile(fbUser.uid),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 2800))
-      ]);
-
-      if (!profile && emailLower) {
-        try {
-          const chk = await Promise.race([
-            api.checkRegistered({ uid: fbUser.uid, email: emailLower }),
-            new Promise<null>((resolve) => setTimeout(() => resolve(null), 2600))
-          ]);
-          if (chk?.registered && chk.user) {
-            profile = chk.user;
+      let profile: any = null;
+      try {
+        const res = await Promise.race([
+          fetch('/api/d1?action=user', {
+            headers: {
+              Authorization: `Bearer ${idToken}`,
+              Accept: 'application/json'
+            },
+            cache: 'no-store'
+          }),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 3200))
+        ]);
+        if (res && res.ok) {
+          const data = await res.json();
+          if (data?.success && data.user?.id) {
+            profile = data.user;
           }
-        } catch {}
-      }
+        }
+      } catch {}
 
       if (chosenMode === 'login' && !profile && !isAdminEmail) {
         setNotRegisteredUser({
@@ -472,7 +483,7 @@ const ApkGoogleAuthBridge: React.FC = () => {
           name: fbUser.displayName || '',
           email: fbUser.email || ''
         });
-        setStatusMsg('This Google account is not registered on Kumpi Market yet.');
+        setStatusMsg('This Google account has not completed registration on Kumpi Market yet.');
         setLoading(false);
         return;
       }
@@ -485,8 +496,9 @@ const ApkGoogleAuthBridge: React.FC = () => {
       const finalProfile = profile
         ? {
             ...profile,
-            district,
-            role: isAdminEmail ? ('admin' as const) : profile.role
+            district: profile.district || district,
+            role: isAdminEmail ? ('admin' as const) : profile.role,
+            onboardingCompleted: isAdminEmail ? true : Boolean(profile.onboardingCompleted)
           }
         : {
             id: fbUser.uid,
@@ -496,19 +508,18 @@ const ApkGoogleAuthBridge: React.FC = () => {
             phone: fbUser.phoneNumber || '',
             whatsapp: '',
             district,
-            businessName: '',
-            isVerified: Boolean(fbUser.emailVerified),
+            businessName: isAdminEmail ? 'Kumpi Market Uganda Administration' : '',
+            isVerified: isAdminEmail,
+            onboardingCompleted: isAdminEmail,
+            accountStatus: isAdminEmail ? ('active' as const) : ('pending_onboarding' as const),
+            verificationStatus: isAdminEmail ? ('approved' as const) : ('unsubmitted' as const),
             joinedDate: new Date().toISOString().split('T')[0],
-            avatarUrl:
-              fbUser.photoURL ||
-              `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(fallbackName)}&backgroundColor=059669`
+            avatarUrl: fbUser.photoURL || ''
           };
 
-      await Promise.race([
-        saveUserProfile(finalProfile).catch(() => {}),
-        new Promise<void>((resolve) => setTimeout(resolve, 1800))
-      ]);
-      void api.loginOrRegister(finalProfile).catch(() => {});
+      if (!profile && isAdminEmail) {
+        void saveUserToD1(finalProfile).catch(() => {});
+      }
 
       const q = new URLSearchParams({
         uid: finalProfile.id,
@@ -520,6 +531,7 @@ const ApkGoogleAuthBridge: React.FC = () => {
         whatsapp: finalProfile.whatsapp || '',
         businessName: finalProfile.businessName || '',
         verified: finalProfile.isVerified ? '1' : '0',
+        onboardingCompleted: finalProfile.onboardingCompleted ? '1' : '0',
         avatar: finalProfile.avatarUrl || '',
         idToken,
         refreshToken,
@@ -555,12 +567,14 @@ const ApkGoogleAuthBridge: React.FC = () => {
       const cred = await signInWithPopup(auth, googleProvider);
       await buildAndLaunchCallback(cred.user, mode);
     } catch (err: any) {
-      if (err?.code === 'auth/popup-blocked' || err?.code === 'auth/operation-not-supported-in-this-environment') {
-        await signInWithRedirect(auth, googleProvider);
-        return;
-      }
-      if (err?.code === 'auth/popup-closed-by-user') {
+      if (err?.code === 'auth/popup-closed-by-user' || err?.code === 'auth/cancelled-popup-request') {
         setErrorMsg('Google sign-in window was closed. Tap the button to try again.');
+      } else if (err?.code === 'auth/popup-blocked') {
+        setErrorMsg('Your browser blocked the sign-in popup. Allow popups for this site and tap again.');
+      } else if (err?.code === 'auth/unauthorized-domain') {
+        setErrorMsg(`Domain ${window.location.hostname} must be added to Firebase Authorized Domains.`);
+      } else if (err?.code === 'auth/operation-not-supported-in-this-environment') {
+        setErrorMsg('Please open this page in Chrome or Safari to complete Google sign-in.');
       } else {
         setErrorMsg(err?.message || 'Google sign-in failed. Please try again.');
       }

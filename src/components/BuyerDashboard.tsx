@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Advertisement, Conversation, WantedRequest } from '../types';
-import { api } from '../lib/api';
+import { api, normalizeImageUrl } from '../lib/api';
 import { ListingCard } from './ListingCard';
 import {
   Heart,
@@ -56,6 +56,10 @@ export const BuyerDashboard: React.FC = () => {
       api.getWantedRequests()
         .then((w) => setMyWanted(w.filter(r => r.buyerId === currentUser.id)))
         .catch(() => {});
+    } else {
+      setConversations([]);
+      setSelectedConv(null);
+      setMyWanted([]);
     }
   }, [currentUser, favorites]);
 
@@ -72,6 +76,14 @@ export const BuyerDashboard: React.FC = () => {
   const handleSendReply = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedConv || !replyText.trim() || !currentUser) return;
+    if (currentUser.accountStatus === 'suspended') {
+      addToast('Your account is currently suspended and cannot send messages.', 'error');
+      return;
+    }
+    if (currentUser.permissions?.canMessage === false) {
+      addToast('Messaging permission has been restricted on your account.', 'error');
+      return;
+    }
     setIsSending(true);
     try {
       const updated = await api.sendMessage(selectedConv.id, replyText.trim(), currentUser);
@@ -90,11 +102,15 @@ export const BuyerDashboard: React.FC = () => {
       {/* Buyer Header */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
         <div className="flex items-center gap-3 sm:gap-4 min-w-0">
-          <div className="w-12 h-12 rounded-xl bg-blue-600 text-white font-bold text-xl flex items-center justify-center shrink-0">
-            {currentUser ? currentUser.name.charAt(0) : 'G'}
+          <div className="w-12 h-12 rounded-xl bg-blue-600 text-white font-bold text-xl flex items-center justify-center shrink-0 overflow-hidden">
+            {currentUser?.avatarUrl ? (
+              <img src={normalizeImageUrl(currentUser.avatarUrl)} alt={currentUser.name} className="w-full h-full object-cover" />
+            ) : (
+              currentUser ? currentUser.name.charAt(0) : 'G'
+            )}
           </div>
           <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-bold text-slate-900 truncate">{currentUser ? currentUser.name : 'Buyer Portal'}</h1>
+            <h1 className="text-lg sm:text-xl font-bold text-slate-900 truncate">{currentUser ? (currentUser.businessName || currentUser.name) : 'Buyer Portal'}</h1>
             <p className="text-xs text-slate-500 mt-0.5">
               Manage saved listings, search alert notifications, and direct seller inquiries
             </p>

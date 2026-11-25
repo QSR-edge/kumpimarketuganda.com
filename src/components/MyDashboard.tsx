@@ -1,7 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Advertisement, PaymentTransaction, Conversation } from '../types';
-import { api, setActiveCheckoutContext } from '../lib/api';
+import { api, normalizeImageUrl, setActiveCheckoutContext } from '../lib/api';
+import { ProtectedKycImage } from './ProtectedKycImage';
+import { ALL_DISTRICTS } from '../data/districts';
+import {
+  scanAndStandardizeImageFile,
+  STANDARD_IMAGE_WIDTH,
+  STANDARD_IMAGE_HEIGHT
+} from '../lib/imageStandard';
 import {
   Eye,
   Phone,
@@ -13,29 +20,32 @@ import {
   CheckCircle,
   Sparkles,
   Receipt,
-  FileText,
   Clock,
   Send,
-  UserCheck,
   CreditCard,
   X,
   AlertTriangle,
-  Search,
   LogIn,
   RotateCw,
   Trash2,
   ExternalLink,
   ShieldCheck,
   ShoppingBag,
-  HelpCircle,
-  ChevronRight,
-  ArrowRight,
-  Lock
+  Lock,
+  User as UserIcon,
+  IdCard,
+  Camera,
+  Save,
+  BadgeCheck,
+  Ban,
+  Upload
 } from 'lucide-react';
 
 export const MyDashboard: React.FC = () => {
   const {
     currentUser,
+    needsOnboarding,
+    updateOwnProfile,
     setSelectedListingId,
     setIsPostingAd,
     addToast,
@@ -43,6 +53,8 @@ export const MyDashboard: React.FC = () => {
     triggerDataRefresh,
     openLoginModal,
     openRegisterModal,
+    setAuthModalMode,
+    setIsAuthModalOpen,
     settings
   } = useApp();
 
@@ -53,7 +65,7 @@ export const MyDashboard: React.FC = () => {
   const [listings, setListings] = useState<Advertisement[]>([]);
   const [payments, setPayments] = useState<PaymentTransaction[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [activeTab, setActiveTab] = useState<'listings' | 'analytics' | 'inquiries' | 'receipts'>('listings');
+  const [activeTab, setActiveTab] = useState<'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile'>('listings');
   const [listingFilter, setListingFilter] = useState<'all' | 'active' | 'pending' | 'expired'>('all');
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
   const [replyText, setReplyText] = useState('');
@@ -67,21 +79,26 @@ export const MyDashboard: React.FC = () => {
   const [listingToDelete, setListingToDelete] = useState<Advertisement | null>(null);
   const [isDeletingListing, setIsDeletingListing] = useState(false);
 
-  // Phone lookup for unauthenticated guests or multi-phone sellers
-  const [lookupPhone, setLookupPhone] = useState<string>(() => {
-    try {
-      return localStorage.getItem('findit_dashboard_phone') || '';
-    } catch {
-      return '';
+  // Profile Editor State (changeable fields only, without creating a new account)
+  const [editName, setEditName] = useState<string>(currentUser?.name || '');
+  const [editBusinessName, setEditBusinessName] = useState<string>(currentUser?.businessName || '');
+  const [editPhone, setEditPhone] = useState<string>(currentUser?.phone || '');
+  const [editWhatsapp, setEditWhatsapp] = useState<string>(currentUser?.whatsapp || '');
+  const [editDistrict, setEditDistrict] = useState<string>(currentUser?.district || 'Kampala Capital City');
+  const [editAvatarPreview, setEditAvatarPreview] = useState<string>(currentUser?.avatarUrl || '');
+  const [isProcessingProfilePhoto, setIsProcessingProfilePhoto] = useState(false);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+
+  useEffect(() => {
+    if (currentUser) {
+      setEditName(currentUser.name || '');
+      setEditBusinessName(currentUser.businessName || '');
+      setEditPhone(currentUser.phone || '');
+      setEditWhatsapp(currentUser.whatsapp || '');
+      setEditDistrict(currentUser.district || 'Kampala Capital City');
+      setEditAvatarPreview(currentUser.avatarUrl || '');
     }
-  });
-  const [activePhoneSearch, setActivePhoneSearch] = useState<string>(() => {
-    try {
-      return localStorage.getItem('findit_dashboard_phone') || '';
-    } catch {
-      return '';
-    }
-  });
+  }, [currentUser]);
 
   // Re-subscription / Renewal State (UGX 2,000 for 30 days)
   const [renewingAd, setRenewingAd] = useState<Advertisement | null>(null);
@@ -130,53 +147,29 @@ export const MyDashboard: React.FC = () => {
     return pkgFee && Number(pkgFee) > 0 ? Number(pkgFee) : publishingFeeUgx;
   };
 
-  const effectivePhone = activePhoneSearch || currentUser?.phone || '';
+  const effectivePhone = currentUser?.phone || '';
 
   const loadDashboardData = async () => {
+    if (!currentUser?.id) {
+      setListings([]);
+      setPayments([]);
+      setConversations([]);
+      setIsLoading(false);
+      return;
+    }
+
     setIsLoading(true);
     try {
-      const storedPhone = (() => {
-        try {
-          return localStorage.getItem('findit_dashboard_phone') || '';
-        } catch {
-          return '';
-        }
-      })();
-      const resolvedPhone = activePhoneSearch || currentUser?.phone || storedPhone;
-
-      const queryParams: Record<string, any> = {};
-      if (currentUser?.id) {
-        queryParams.sellerId = currentUser.id;
-      }
-      if (resolvedPhone) {
-        queryParams.phone = resolvedPhone;
-      }
-
-      // If user is neither logged in nor has a phone, show prompt
-      if (!currentUser?.id && !resolvedPhone) {
-        // Still check if there are pending drafts in this browser
-        let localDrafts: Advertisement[] = [];
-        try {
-          const storedDraftsStr = localStorage.getItem('findit_pending_drafts');
-          if (storedDraftsStr) {
-            const parsed = JSON.parse(storedDraftsStr);
-            if (Array.isArray(parsed)) localDrafts = parsed;
-          }
-        } catch {}
-
-        setListings(localDrafts);
-        setPayments([]);
-        setConversations([]);
-        setIsLoading(false);
-        return;
-      }
-
-      const [allListings, allPayments, allConvs, freeElig] = await Promise.all([
-        api.getListings(queryParams, currentUser),
-        currentUser ? api.getPayments({}, currentUser).catch(() => []) : Promise.resolve([]),
-        currentUser ? api.getConversations(currentUser).catch(() => []) : Promise.resolve([]),
-        api.getFreeRenewalEligibility({ sellerId: currentUser?.id, phone: resolvedPhone }, currentUser).catch(() => null)
+      const [allListingsRaw, allPaymentsRaw, allConvs, freeElig] = await Promise.all([
+        api.getListings({ sellerId: currentUser.id }, currentUser),
+        api.getPayments({}, currentUser).catch(() => []),
+        api.getConversations(currentUser).catch(() => []),
+        api.getFreeRenewalEligibility({ sellerId: currentUser.id, phone: currentUser.phone }, currentUser).catch(() => null)
       ]);
+
+      const allListings = (allListingsRaw || []).filter(l => l.sellerId === currentUser.id);
+      const allPayments = (allPaymentsRaw || []).filter(p => p.sellerId === currentUser.id);
+
       if (freeElig) {
         setFreeRenewalEligibility(freeElig);
       } else {
@@ -190,7 +183,7 @@ export const MyDashboard: React.FC = () => {
         });
       }
 
-      // Load all pending drafts from localStorage that require payment & PIN entry
+      // Strictly filter pending drafts by the authenticated user ID so accounts never mix
       let pendingDrafts: Advertisement[] = [];
       try {
         const storedDraftsStr = localStorage.getItem('findit_pending_drafts');
@@ -198,15 +191,7 @@ export const MyDashboard: React.FC = () => {
           const parsed = JSON.parse(storedDraftsStr);
           if (Array.isArray(parsed)) {
             pendingDrafts = parsed
-              .filter((d: any) => {
-                if (currentUser?.id && d.sellerId && d.sellerId === currentUser.id) return true;
-                if (resolvedPhone) {
-                  const targetClean = resolvedPhone.replace(/[^0-9]/g, '');
-                  const dPhoneClean = (d.sellerPhone || d.paymentPhone || '').replace(/[^0-9]/g, '');
-                  if (dPhoneClean && (dPhoneClean.includes(targetClean) || targetClean.includes(dPhoneClean))) return true;
-                }
-                return !currentUser?.id && !resolvedPhone;
-              })
+              .filter((d: any) => d && d.sellerId === currentUser.id)
               .map((d: any) => ({
                 ...d,
                 status: 'awaiting_payment' as const
@@ -215,21 +200,17 @@ export const MyDashboard: React.FC = () => {
         }
       } catch {}
 
-      // Exclude drafts that have already been activated into live listings
       const activeIds = new Set(allListings.map(l => l.id));
       const activeTitles = new Set(allListings.map(l => l.title));
       const filteredPendingDrafts = pendingDrafts.filter(d => !activeIds.has(d.id) && !activeTitles.has(d.title));
 
-      // Merge: pending drafts appear first with clear 'Pending Payment' status indicator
-      const mergedListings = [...filteredPendingDrafts, ...allListings];
-
-      setListings(mergedListings);
+      setListings([...filteredPendingDrafts, ...allListings]);
       setPayments(allPayments);
       setConversations(allConvs);
       if (allConvs.length > 0 && !selectedConversation) {
         setSelectedConversation(allConvs[0]);
       }
-    } catch (e) {
+    } catch {
       // Silent error handling
     } finally {
       setIsLoading(false);
@@ -237,8 +218,8 @@ export const MyDashboard: React.FC = () => {
   };
 
   useEffect(() => {
-    loadDashboardData();
-  }, [currentUser, effectivePhone, refreshDataCounter, settings?.freeRenewalEnabled, settings?.freeRenewalLimitPerUser, settings?.freeRenewalPromoId]);
+    void loadDashboardData();
+  }, [currentUser?.id, refreshDataCounter, settings?.freeRenewalEnabled, settings?.freeRenewalLimitPerUser, settings?.freeRenewalPromoId]);
 
   // Auto-detect payment completion for pending payment draft using its real Jjuma TXN/reference
   useEffect(() => {
@@ -318,26 +299,45 @@ export const MyDashboard: React.FC = () => {
   const activeCount = listings.filter(l => l.status === 'active').length;
   const expiredCount = listings.filter(l => l.status === 'expired').length;
 
-  const handlePhoneSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!lookupPhone.trim()) {
-      addToast('Please enter your phone number to find your ads.', 'error');
-      return;
-    }
-    const clean = lookupPhone.trim();
-    setActivePhoneSearch(clean);
+  const handleProfilePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setIsProcessingProfilePhoto(true);
     try {
-      localStorage.setItem('findit_dashboard_phone', clean);
-    } catch {}
-    addToast(`Looking up ads for phone: ${clean}`, 'info');
+      const standardized = await scanAndStandardizeImageFile(file);
+      setEditAvatarPreview(standardized.dataUrl);
+      addToast(`Profile photo scanned & standardized (${STANDARD_IMAGE_WIDTH}×${STANDARD_IMAGE_HEIGHT} JPEG). Click Save Changes to apply.`, 'info');
+    } catch (err: any) {
+      addToast(err?.message || 'Blocked invalid photo. Please choose a genuine JPG, PNG, or WebP photo.', 'error');
+    } finally {
+      setIsProcessingProfilePhoto(false);
+    }
   };
 
-  const handleClearPhoneSearch = () => {
-    setActivePhoneSearch('');
-    setLookupPhone('');
+  const handleSaveProfileChanges = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUser) return;
+    if (!editPhone.trim() || editPhone.replace(/[^0-9]/g, '').length < 9) {
+      addToast('Please enter a valid Uganda phone number.', 'error');
+      return;
+    }
+    setIsSavingProfile(true);
     try {
-      localStorage.removeItem('findit_dashboard_phone');
-    } catch {}
+      await updateOwnProfile({
+        phone: editPhone.trim(),
+        whatsapp: editWhatsapp.trim(),
+        district: editDistrict,
+        businessName: currentUser.accountType === 'business' ? editBusinessName.trim() : undefined,
+        name: currentUser.accountType !== 'business' ? editName.trim() : undefined,
+        avatarUrl: editAvatarPreview && editAvatarPreview !== currentUser.avatarUrl ? editAvatarPreview : undefined
+      });
+      addToast('Profile updated permanently without creating a new account.', 'success');
+    } catch (err: any) {
+      addToast(err?.message || 'Could not update profile.', 'error');
+    } finally {
+      setIsSavingProfile(false);
+    }
   };
 
   const handleAction = async (listingId: string, action: string) => {
@@ -460,7 +460,7 @@ export const MyDashboard: React.FC = () => {
   const openRenewModal = (ad: Advertisement) => {
     setRenewingAd(ad);
     setRenewProvider('jjuma_pay');
-    const phone = ad.sellerPhone || currentUser?.phone || activePhoneSearch || '';
+    const phone = ad.sellerPhone || currentUser?.phone || '';
     const payerName = (currentUser?.name || ad.sellerName || '').trim() || 'Kumpi Market Seller';
     const payerEmail =
       currentUser?.email && !currentUser.email.includes('guest@') ? currentUser.email.trim() : '';
@@ -707,58 +707,122 @@ export const MyDashboard: React.FC = () => {
     return days;
   };
 
+  if (!currentUser?.id) {
+    return (
+      <div className="max-w-xl mx-auto px-4 py-14">
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 text-center space-y-4 shadow-sm">
+          <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center mx-auto border border-emerald-200">
+            <Lock className="w-7 h-7" />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="text-xl font-black text-slate-900">Sign In to Access Your Private Dashboard</h1>
+            <p className="text-xs text-slate-600 leading-relaxed max-w-md mx-auto">
+              Every Kumpi Market Uganda account is private and protected. Sign in with your registered Google account or Email &amp; Password to restore your listings, payment receipts, messages, and verification status across any device.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <button
+              type="button"
+              onClick={openLoginModal}
+              className="px-5 py-2.5 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm flex items-center gap-1.5 cursor-pointer"
+            >
+              <LogIn className="w-4 h-4" />
+              <span>Sign In to My Account</span>
+            </button>
+            <button
+              type="button"
+              onClick={openRegisterModal}
+              className="px-5 py-2.5 min-h-[42px] bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <UserIcon className="w-4 h-4 text-slate-600" />
+              <span>Create Permanent Account</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-6">
+      {/* Suspension Notice */}
+      {currentUser.accountStatus === 'suspended' && (
+        <div className="bg-rose-50 border-2 border-rose-300 rounded-2xl p-4 flex items-start gap-3 text-rose-950">
+          <Ban className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+          <div className="text-xs space-y-1">
+            <p className="font-black text-sm">Account Suspended</p>
+            <p>
+              Your account is currently suspended{currentUser.suspensionReason ? `: ${currentUser.suspensionReason}` : '.'} Please contact support@kumpimarketuganda.com for review.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* One-time Onboarding Banner if user skipped modal */}
+      {needsOnboarding && (
+        <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-950">
+          <div className="flex items-start gap-3">
+            <IdCard className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <div className="text-xs space-y-0.5">
+              <p className="font-black text-sm">Complete Your One-Time Account Activation</p>
+              <p>
+                Submit your registered profile information, profile photo, and National ID photo once to unlock full selling and verification features.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setAuthModalMode('complete_onboarding');
+              setIsAuthModalOpen(true);
+            }}
+            className="shrink-0 px-4 py-2.5 min-h-[40px] bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold cursor-pointer"
+          >
+            Complete Activation
+          </button>
+        </div>
+      )}
+
       {/* 1. Header Banner */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs">
         <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
-          <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-emerald-600 text-white font-black text-xl sm:text-2xl flex items-center justify-center shadow-md shrink-0">
-            {currentUser?.name ? currentUser.name.charAt(0).toUpperCase() : 'M'}
-          </div>
+          {currentUser.avatarUrl ? (
+            <img
+              src={normalizeImageUrl(currentUser.avatarUrl)}
+              alt={currentUser.name}
+              className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border border-emerald-200 shadow-sm shrink-0 bg-slate-100"
+            />
+          ) : (
+            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-emerald-600 text-white font-black text-xl sm:text-2xl flex items-center justify-center shadow-md shrink-0">
+              {currentUser.name ? currentUser.name.charAt(0).toUpperCase() : 'M'}
+            </div>
+          )}
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-lg sm:text-2xl font-black text-slate-900 tracking-tight">
-                My Dashboard
+                {currentUser.accountType === 'business' && currentUser.businessName
+                  ? currentUser.businessName
+                  : currentUser.name}
               </h1>
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                <CheckCircle className="w-3.5 h-3.5 text-emerald-700" />
-                Ad Management Center
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                {currentUser.accountType === 'business' ? 'Business Account' : 'Regular Account'}
               </span>
+              {currentUser.isVerified && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                  <BadgeCheck className="w-3.5 h-3.5 text-emerald-700" />
+                  Verified Badge
+                </span>
+              )}
             </div>
             <p className="text-xs text-slate-500 mt-1">
-              {currentUser ? (
-                <>
-                  Logged in as <strong className="text-slate-800">{currentUser.name}</strong> ({currentUser.email})
-                  {currentUser.district && ` • District: ${currentUser.district}`}
-                </>
-              ) : activePhoneSearch ? (
-                <>
-                  Managing ads posted under phone: <strong className="text-emerald-700">{activePhoneSearch}</strong>
-                  <button
-                    onClick={handleClearPhoneSearch}
-                    className="ml-2 text-xs text-rose-600 hover:underline font-semibold cursor-pointer"
-                  >
-                    Switch Phone
-                  </button>
-                </>
-              ) : (
-                'Manage all your posted advertisements across Uganda in one place.'
-              )}
+              Signed in as <strong className="text-slate-800">{currentUser.email}</strong>
+              {currentUser.phone && ` • ${currentUser.phone}`}
+              {currentUser.district && ` • ${currentUser.district}`}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {!currentUser && (
-            <button
-              onClick={openLoginModal}
-              className="px-4 py-2.5 min-h-[42px] bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
-            >
-              <LogIn className="w-4 h-4 text-slate-600" />
-              <span>Log In / Register</span>
-            </button>
-          )}
-
           <button
             onClick={() => setIsPostingAd(true)}
             className="px-5 py-2.5 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer"
@@ -768,42 +832,6 @@ export const MyDashboard: React.FC = () => {
           </button>
         </div>
       </div>
-
-      {/* Guest or Non-logged-in Phone Lookup Strip */}
-      {!currentUser && (
-        <div className="bg-gradient-to-r from-emerald-50 via-teal-50 to-slate-50 border border-emerald-200 rounded-2xl p-4 sm:p-5 shadow-xs">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <Phone className="w-4 h-4 text-emerald-700" />
-                <h2 className="text-sm font-bold text-slate-900">
-                  Quick Phone Number Lookup
-                </h2>
-              </div>
-              <p className="text-xs text-slate-600 max-w-xl">
-                Did you post an ad using MTN or Airtel Mobile Money? Enter your contact phone number below to instantly view, manage, and renew your ads for UGX {renewalFeeUgx.toLocaleString()} without requiring a password.
-              </p>
-            </div>
-
-            <form onSubmit={handlePhoneSearchSubmit} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full md:w-auto shrink-0">
-              <input
-                type="text"
-                value={lookupPhone}
-                onChange={(e) => setLookupPhone(e.target.value)}
-                placeholder="e.g. 0772 123 456"
-                className="w-full sm:w-56 min-h-[42px] px-3.5 py-2 text-xs border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
-              <button
-                type="submit"
-                className="px-4 py-2 min-h-[42px] justify-center bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-xl transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
-              >
-                <Search className="w-3.5 h-3.5" />
-                <span>Find My Ads</span>
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
 
       {/* 2. KPI Performance Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
@@ -929,7 +957,17 @@ export const MyDashboard: React.FC = () => {
           }`}
         >
           <TrendingUp className="w-3.5 h-3.5" />
-          <span>Analytics & Leads</span>
+          <span>Analytics &amp; Leads</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('profile')}
+          className={`px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
+            activeTab === 'profile' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <IdCard className="w-3.5 h-3.5" />
+          <span>Profile &amp; Verification</span>
         </button>
 
         <button
@@ -1067,7 +1105,7 @@ export const MyDashboard: React.FC = () => {
                 <Clock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                 <div className="leading-relaxed">
                   <span className="font-bold">Automated Database Cleanup Rule: </span>
-                  Ads remain active for 30 days. When an ad expires, it is immediately hidden from buyers, and the seller has a <strong>3-day renewal grace period</strong> to reactivate it for only UGX {renewalFeeUgx.toLocaleString()} without having to re-create it. Exactly 3 days after expiration, the system <strong>automatically and permanently deletes</strong> the ad and its uploaded photos from Google Cloud Firestore and the marketplace database.
+                  Ads remain active for 30 days. When an ad expires, it is immediately hidden from buyers, and the seller has a <strong>3-day renewal grace period</strong> to reactivate it for only UGX {renewalFeeUgx.toLocaleString()} without having to re-create it. Exactly 3 days after expiration, the system <strong>automatically and permanently deletes</strong> the expired ad and its uploaded photos from the marketplace database and storage.
                 </div>
               </div>
 
@@ -1105,18 +1143,15 @@ export const MyDashboard: React.FC = () => {
                   >
                     {/* Item info */}
                     <div className="flex items-start gap-4 flex-1 min-w-0">
-                      <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl bg-slate-100 overflow-hidden shrink-0 border border-slate-200 relative">
+                      <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl bg-slate-50 overflow-hidden shrink-0 border border-slate-200 relative flex items-center justify-center">
                         {ad.images && ad.images.length > 0 ? (
                           <img
-                            src={ad.images[0].replace('/src/assets/', '/assets/')}
+                            src={normalizeImageUrl(ad.images[0])}
                             alt={ad.title}
-                            className="w-full h-full object-cover"
+                            className="w-full h-full object-contain"
                             onError={(e) => {
                               const target = e.target as HTMLImageElement;
-                              if (!target.dataset.triedFallback) {
-                                target.dataset.triedFallback = 'true';
-                                target.src = '/assets/images/hero_marketplace_uganda_1792597314940.jpg';
-                              }
+                              target.style.display = 'none';
                             }}
                           />
                         ) : (
@@ -1556,6 +1591,223 @@ export const MyDashboard: React.FC = () => {
         </div>
       )}
 
+      {/* 7B. Tab Content: Profile & One-Time Identity Verification */}
+      {activeTab === 'profile' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Changeable Account Details */}
+          <form onSubmit={handleSaveProfileChanges} className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
+            <div>
+              <h3 className="text-sm font-black text-slate-900">Update Account Information</h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Update your phone number, WhatsApp, district, or profile photo anytime without creating another account.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-4 p-3 rounded-xl bg-slate-50 border border-slate-200">
+              {editAvatarPreview ? (
+                <img
+                  src={normalizeImageUrl(editAvatarPreview)}
+                  alt="Profile photo"
+                  className="w-16 h-16 rounded-xl object-cover border border-slate-300 shrink-0 bg-white"
+                />
+              ) : (
+                <div className="w-16 h-16 rounded-xl bg-emerald-600 text-white font-black text-xl flex items-center justify-center shrink-0">
+                  {currentUser.name?.charAt(0).toUpperCase() || 'U'}
+                </div>
+              )}
+              <div className="space-y-1.5">
+                <label className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold text-slate-800 transition-colors ${isProcessingProfilePhoto ? 'opacity-60' : 'cursor-pointer'}`}>
+                  {isProcessingProfilePhoto ? (
+                    <>
+                      <div className="w-3.5 h-3.5 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin" />
+                      <span>Scanning Photo...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Camera className="w-3.5 h-3.5 text-emerald-700" />
+                      <span>Change Profile Photo</span>
+                    </>
+                  )}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    disabled={isProcessingProfilePhoto}
+                    onChange={handleProfilePhotoChange}
+                    className="hidden"
+                  />
+                </label>
+                <p className="text-[10px] text-slate-500">
+                  Scanned and standardized automatically to {STANDARD_IMAGE_WIDTH}×{STANDARD_IMAGE_HEIGHT} JPEG.
+                </p>
+              </div>
+            </div>
+
+            {currentUser.accountType === 'business' ? (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Business Name</label>
+                <input
+                  type="text"
+                  value={editBusinessName}
+                  onChange={e => setEditBusinessName(e.target.value)}
+                  className="w-full min-h-[42px] px-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+            ) : (
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Display Name</label>
+                <input
+                  type="text"
+                  value={editName}
+                  onChange={e => setEditName(e.target.value)}
+                  className="w-full min-h-[42px] px-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Phone Number</label>
+                <input
+                  type="tel"
+                  required
+                  value={editPhone}
+                  onChange={e => setEditPhone(e.target.value)}
+                  className="w-full min-h-[42px] px-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">WhatsApp Number</label>
+                <input
+                  type="tel"
+                  value={editWhatsapp}
+                  onChange={e => setEditWhatsapp(e.target.value)}
+                  placeholder="Optional"
+                  className="w-full min-h-[42px] px-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">District</label>
+              <select
+                value={editDistrict}
+                onChange={e => setEditDistrict(e.target.value)}
+                className="w-full min-h-[42px] px-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+              >
+                {ALL_DISTRICTS.map(d => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isSavingProfile || isProcessingProfilePhoto}
+              className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+            >
+              <Save className={`w-4 h-4 ${isSavingProfile ? 'animate-spin' : ''}`} />
+              <span>{isSavingProfile ? 'Saving Changes...' : 'Save Profile Changes'}</span>
+            </button>
+          </form>
+
+          {/* Read-Only Permanent Identity & Verification Record */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-black text-slate-900">One-Time Identity Verification</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Your verified email and National ID are permanently linked to this account and protected from unauthorized access.
+                </p>
+              </div>
+              <span
+                className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase shrink-0 ${
+                  currentUser.verificationStatus === 'approved' || currentUser.isVerified
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : currentUser.verificationStatus === 'rejected'
+                      ? 'bg-rose-100 text-rose-800'
+                      : currentUser.verificationStatus === 'pending'
+                        ? 'bg-amber-100 text-amber-800'
+                        : 'bg-slate-100 text-slate-700'
+                }`}
+              >
+                {currentUser.isVerified
+                  ? 'Verified'
+                  : (currentUser.verificationStatus || 'pending').replace('_', ' ')}
+              </span>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+              <div className="flex justify-between gap-2 py-1 border-b border-slate-200/70">
+                <span className="text-slate-500">Registered Email:</span>
+                <span className="font-bold text-slate-900">{currentUser.email}</span>
+              </div>
+              <div className="flex justify-between gap-2 py-1 border-b border-slate-200/70">
+                <span className="text-slate-500">Account Type:</span>
+                <span className="font-bold text-slate-900 capitalize">
+                  {currentUser.accountType || 'regular'} Account
+                </span>
+              </div>
+              <div className="flex justify-between gap-2 py-1 border-b border-slate-200/70">
+                <span className="text-slate-500">
+                  {currentUser.accountType === 'business' ? 'Owner Full Name (National ID):' : 'Registered Name (National ID):'}
+                </span>
+                <span className="font-bold text-slate-900">{currentUser.ownerFullName || currentUser.name}</span>
+              </div>
+              {currentUser.documentsSubmittedAt && (
+                <div className="flex justify-between gap-2 py-1">
+                  <span className="text-slate-500">Submitted On:</span>
+                  <span className="font-semibold text-slate-700">
+                    {new Date(currentUser.documentsSubmittedAt).toLocaleDateString()}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {currentUser.verificationNote && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950">
+                <strong>Admin Review Note:</strong> {currentUser.verificationNote}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
+                  <span>Submitted National ID Document (Private)</span>
+                </span>
+                <span className="text-[10px] text-slate-400">Encrypted Access Only</span>
+              </div>
+              {currentUser.nationalIdUrl ? (
+                <div className="aspect-[4/3] max-h-56 w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-50">
+                  <ProtectedKycImage
+                    src={currentUser.nationalIdUrl}
+                    alt="Submitted National ID"
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+              ) : (
+                <div className="p-4 rounded-xl border border-dashed border-slate-300 text-center text-xs text-slate-500 space-y-2">
+                  <p>No National ID document submitted yet.</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthModalMode('complete_onboarding');
+                      setIsAuthModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold text-xs cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Submit One-Time Verification</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Renewal / Re-subscription Modal (UGX 2,000 for 30 days) */}
       {renewingAd && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-fade-in">
@@ -1964,7 +2216,7 @@ export const MyDashboard: React.FC = () => {
               <span>Delete Advertisement</span>
             </div>
             <p className="text-xs text-slate-700 leading-relaxed">
-              Are you sure you want to permanently delete <strong>"{listingToDelete.title}"</strong>? This will remove it from all buyer feeds, searches, and Firebase Cloud Firestore.
+              Are you sure you want to permanently delete <strong>"{listingToDelete.title}"</strong>? This will remove it from all buyer feeds, searches, and the marketplace database.
             </p>
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
               <button

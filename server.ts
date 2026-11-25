@@ -18,80 +18,48 @@ import {
   deleteListingFromD1,
   deleteWantedFromD1,
   exportSnapshotAsSqliteDump,
+  getAllUsersFromD1,
+  getAuditLogsFromD1,
   getCategoriesFromD1,
   getConversationsFromD1,
   getD1Config,
   getD1TableCounts,
   getListingByIdFromD1,
   getListingsFromD1,
+  getPaymentsFromD1,
   getReportsFromD1,
   getSettingsFromD1,
   getUserFromD1,
   getWantedRequestsFromD1,
   incrementListingMetricInD1,
+  syncAuditLogToD1,
   syncCategoryToD1,
   syncConversationToD1,
   syncListingToD1,
+  syncPaymentToD1,
   syncReportToD1,
   syncSettingsToD1,
   syncSnapshotToD1,
   syncUserToD1,
   syncWantedToD1,
   updateListingFieldsInD1,
+  updateListingsSellerVerifiedInD1,
   updateReportStatusInD1,
   updateWantedStatusInD1,
 } from './server/d1Storage.ts';
+import {
+  ADMIN_EMAIL,
+  extractBearerToken,
+  isAdminToken,
+  verifyFirebaseIdToken,
+  type VerifiedFirebaseToken,
+} from './server/firebaseJwt.ts';
 import { User, Advertisement } from './src/types.ts';
 import jjumaHandler from './api/jjuma.ts';
-import { initializeApp as initServerFirebase, getApps as getServerFirebaseApps, setLogLevel as setServerFirebaseLogLevel } from 'firebase/app';
-import {
-  getFirestore as getServerFirestore,
-  doc as serverDoc,
-  getDoc as serverGetDoc,
-  deleteDoc as serverDeleteDoc,
-  collection as serverCollection,
-  getDocs as serverGetDocs,
-  setDoc as serverSetDoc,
-  onSnapshot as serverOnSnapshot,
-  setLogLevel as setServerFirestoreLogLevel
-} from 'firebase/firestore';
-
-try {
-  setServerFirebaseLogLevel('silent');
-  setServerFirestoreLogLevel('silent');
-} catch {}
-
-let serverFirestoreDb: any = null;
-try {
-  const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-  if (fs.existsSync(cfgPath)) {
-    const firebaseConfig = JSON.parse(fs.readFileSync(cfgPath, 'utf-8'));
-    const serverApp = getServerFirebaseApps().find(a => a.name === '[DEFAULT]') || initServerFirebase(firebaseConfig);
-    serverFirestoreDb = getServerFirestore(serverApp, firebaseConfig.firestoreDatabaseId);
-  }
-} catch (e) {
-  console.warn('Server Firestore initialization note:', e);
-}
-
-function cleanForFirestore<T>(input: T): T {
-  if (input === null || input === undefined) return input;
-  if (Array.isArray(input)) {
-    return input.map(item => cleanForFirestore(item)) as unknown as T;
-  }
-  if (typeof input === 'object') {
-    const out: Record<string, any> = {};
-    for (const [k, v] of Object.entries(input as Record<string, any>)) {
-      if (v !== undefined) {
-        out[k] = cleanForFirestore(v);
-      }
-    }
-    return out as T;
-  }
-  return input;
-}
 
 const syncStats = {
-  firestoreConnected: Boolean(serverFirestoreDb),
+  firestoreConnected: false,
+  d1Configured: getD1Config().configured,
   realtimeActive: false,
   lastSyncedAt: null as string | null,
   lastPulledCount: 0,
@@ -105,73 +73,38 @@ function isLegitimateServerListing(listing: Partial<Advertisement> | undefined |
   return Number(listing.feePaidUgx || 0) > 0 || listing.isFreeListing === true || listing.paymentProvider === 'free_posting';
 }
 
+function sanitizeUserForResponse(u: Partial<User> | undefined | null): Record<string, any> | null {
+  if (!u) return null;
+  const { password: _pw, ...safe } = u as any;
+  return safe;
+}
+
 async function pushListingToFirestore(listing: Advertisement | undefined | null): Promise<boolean> {
   if (!listing || !listing.id) return false;
   if (!isLegitimateServerListing(listing)) {
     return false;
   }
-  // All new & updated listings are stored in Cloudflare D1 (+ R2 photos), NOT Firebase Firestore
   return syncListingToD1(listing);
 }
 
 async function pushCategoryToFirestore(category: any): Promise<boolean> {
   if (!category || !category.id) return false;
-  void syncCategoryToD1(category);
-  if (!serverFirestoreDb) return false;
-  try {
-    const docRef = serverDoc(serverFirestoreDb, 'categories', category.id);
-    await serverSetDoc(docRef, cleanForFirestore(category), { merge: true });
-    return true;
-  } catch (err: any) {
-    console.warn(`Firestore category sync note (${category.id}):`, err?.message || err);
-    return false;
-  }
+  return syncCategoryToD1(category);
 }
 
 async function pushWantedRequestToFirestore(reqItem: any): Promise<boolean> {
   if (!reqItem || !reqItem.id) return false;
-  void syncWantedToD1(reqItem);
-  if (!serverFirestoreDb) return false;
-  try {
-    const docRef = serverDoc(serverFirestoreDb, 'wanted_requests', reqItem.id);
-    await serverSetDoc(docRef, cleanForFirestore(reqItem), { merge: true });
-    return true;
-  } catch (err: any) {
-    console.warn(`Firestore wanted_request sync note (${reqItem.id}):`, err?.message || err);
-    return false;
-  }
+  return syncWantedToD1(reqItem);
 }
 
 async function pushReportToFirestore(report: any): Promise<boolean> {
   if (!report || !report.id) return false;
-  void syncReportToD1(report);
-  if (!serverFirestoreDb) return false;
-  try {
-    const docRef = serverDoc(serverFirestoreDb, 'reports', report.id);
-    await serverSetDoc(docRef, cleanForFirestore(report), { merge: true });
-    return true;
-  } catch (err: any) {
-    console.warn(`Firestore report sync note (${report.id}):`, err?.message || err);
-    return false;
-  }
+  return syncReportToD1(report);
 }
 
 async function pushSettingsToFirestore(settingsObj: any): Promise<boolean> {
   if (!settingsObj) return false;
-  void syncSettingsToD1(settingsObj, 'platform');
-  if (!serverFirestoreDb) return false;
-  try {
-    const payload = cleanForFirestore({
-      ...settingsObj,
-      updatedAt: new Date().toISOString()
-    });
-    const docRef = serverDoc(serverFirestoreDb, 'settings', 'platform');
-    await serverSetDoc(docRef, payload, { merge: true });
-    return true;
-  } catch (err: any) {
-    console.warn('Firestore settings sync note:', err?.message || err);
-    return false;
-  }
+  return syncSettingsToD1(settingsObj, 'platform');
 }
 
 const UPLOADS_DIR = path.resolve(process.cwd(), 'data', 'uploads');
@@ -212,7 +145,30 @@ async function startServer() {
 
   app.use(express.json({ limit: '10mb' }));
 
-  // Serve uploaded ad photos from backend disk with long-term browser caching (zero repeat bandwidth)
+  // Resolve verified Firebase ID Token on every /api/* request (Firebase Auth only — never trust spoofable role headers)
+  app.use('/api', async (req: Request, res: Response, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+
+    const bearer = extractBearerToken(req.headers.authorization);
+    const auth = bearer ? await verifyFirebaseIdToken(bearer) : null;
+    (req as any).firebaseAuth = auth;
+    if (auth) {
+      let resolved = db.getUser(auth.uid) || (auth.email ? db.getUserByEmail(auth.email) : undefined);
+      if (!resolved && getD1Config().configured) {
+        const d1User = await getUserFromD1({ id: auth.uid, email: auth.email }).catch(() => null);
+        if (d1User) {
+          resolved = db.upsertUserRecord(d1User as User);
+        }
+      }
+      (req as any).resolvedActor = resolved || null;
+    }
+    next();
+  });
+
+  // Serve uploaded public ad/avatar photos from backend disk with long-term browser caching
+  // NOTE: Private KYC National ID images live in data/private_kyc and are NEVER served statically!
   if (!fs.existsSync(UPLOADS_DIR)) {
     fs.mkdirSync(UPLOADS_DIR, { recursive: true });
   }
@@ -223,7 +179,10 @@ async function startServer() {
   }));
 
   const isSafeR2Key = (k: string): boolean =>
-    Boolean(k) && k.startsWith('listings/') && !k.includes('..') && /^[a-zA-Z0-9/_\-.]+$/.test(k);
+    Boolean(k) &&
+    (k.startsWith('listings/') || k.startsWith('kyc/') || k.startsWith('avatars/')) &&
+    !k.includes('..') &&
+    /^[a-zA-Z0-9/_\-.]+$/.test(k);
 
   app.get('/api/uploads', async (req: Request, res: Response) => {
     const key = typeof req.query.key === 'string' ? req.query.key.trim() : '';
@@ -232,17 +191,68 @@ async function startServer() {
         res.status(400).json({ error: 'Invalid storage object key' });
         return;
       }
-      try {
-        const obj = await getObjectFromR2(key);
-        if (!obj) {
-          res.status(404).json({ error: 'Object not found in Cloudflare R2' });
+
+      const isPrivateKyc = key.startsWith('kyc/');
+      if (isPrivateKyc) {
+        const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+        const resolved = (req as any).resolvedActor as User | null;
+        if (!auth) {
+          res.status(401).json({ error: 'Authentication required to access National ID documents.' });
           return;
         }
-        res.setHeader('Content-Type', obj.contentType);
-        res.setHeader('X-Content-Type-Options', 'nosniff');
-        res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-        res.send(obj.buffer);
+        const ownerSegment = key.split('/')[1] || '';
+        const isOwner = ownerSegment === auth.uid || (resolved?.id && ownerSegment === resolved.id);
+        const callerIsAdmin = isAdminToken(auth) || resolved?.role === 'admin';
+        if (!isOwner && !callerIsAdmin) {
+          res.status(403).json({ error: 'Access denied to private identity document.' });
+          return;
+        }
+      }
+
+      try {
+        const obj = await getObjectFromR2(key);
+        if (obj) {
+          res.setHeader('Content-Type', obj.contentType);
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+          res.setHeader(
+            'Cache-Control',
+            isPrivateKyc ? 'private, no-store, max-age=0' : 'public, max-age=31536000, immutable'
+          );
+          res.send(obj.buffer);
+          return;
+        }
+
+        // Local disk fallback check for KYC or public uploads
+        if (isPrivateKyc) {
+          const parts = key.split('/');
+          if (parts.length === 3) {
+            const kycFile = path.resolve(process.cwd(), 'data', 'private_kyc', parts[1], parts[2]);
+            const kycRoot = path.resolve(process.cwd(), 'data', 'private_kyc');
+            if (kycFile.startsWith(kycRoot + path.sep) && fs.existsSync(kycFile)) {
+              const ext = path.extname(kycFile).toLowerCase();
+              const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+              res.setHeader('Content-Type', mime);
+              res.setHeader('X-Content-Type-Options', 'nosniff');
+              res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+              res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+              res.sendFile(kycFile);
+              return;
+            }
+          }
+        } else {
+          const fileName = path.basename(key);
+          const localFile = path.resolve(UPLOADS_DIR, fileName);
+          if (localFile.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(localFile)) {
+            res.setHeader('X-Content-Type-Options', 'nosniff');
+            res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            res.sendFile(localFile);
+            return;
+          }
+        }
+
+        res.status(404).json({ error: 'Object not found in storage' });
         return;
       } catch {
         res.status(502).json({ error: 'Failed to read object from storage' });
@@ -263,12 +273,24 @@ async function startServer() {
   app.post('/api/uploads', async (req: Request, res: Response) => {
     const body = req.body || {};
     const action = String(req.query.action || body.action || 'upload').toLowerCase();
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+
     if (action === 'presign') {
       const prefix = String(body.prefix || 'ad').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20) || 'ad';
+      const isIdentity = prefix === 'kyc' || prefix.startsWith('kyc_') || prefix === 'avatar' || prefix.startsWith('avatar_');
+      if (isIdentity && !auth) {
+        res.status(401).json({ success: false, error: 'Authentication required for identity uploads.' });
+        return;
+      }
       const rawExt = String(body.ext || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
       const safeExt = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'].includes(rawExt) ? rawExt : 'jpg';
       const dateFolder = new Date().toISOString().slice(0, 7);
-      const key = `listings/${dateFolder}/${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
+      const ownerId = (auth?.uid || 'anonymous').replace(/[^a-zA-Z0-9_-]/g, '');
+      const key = prefix.startsWith('kyc')
+        ? `kyc/${ownerId}/${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${safeExt}`
+        : prefix.startsWith('avatar')
+        ? `avatars/${ownerId}/${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${safeExt}`
+        : `listings/${dateFolder}/${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
       const signed = createR2PresignedPutUrl(key, 300);
       if (!signed) {
         res.status(503).json({
@@ -286,20 +308,28 @@ async function startServer() {
       res.status(400).json({ error: 'images array is required' });
       return;
     }
+    const cleanPrefix = typeof prefix === 'string' ? prefix : 'ad';
+    const isIdentity = cleanPrefix === 'kyc' || cleanPrefix.startsWith('kyc_') || cleanPrefix === 'avatar' || cleanPrefix.startsWith('avatar_');
+    if (isIdentity && !auth) {
+      res.status(401).json({ error: 'Authentication required to upload profile or National ID documents.' });
+      return;
+    }
     const result = await storeImagesCloudflareOrFallback(
       images,
-      typeof prefix === 'string' ? prefix : 'ad',
-      { allowLocalDiskFallback: true }
+      cleanPrefix,
+      { allowLocalDiskFallback: true, ownerUid: auth?.uid || 'anonymous' }
     );
     res.json({ success: true, urls: result.urls, provider: result.provider });
   });
 
   app.delete('/api/uploads', async (req: Request, res: Response) => {
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
     const actor = getActor(req);
-    if (actor.role !== 'admin' && !req.headers['x-user-id']) {
-      res.status(403).json({ error: 'Unauthorized to delete storage objects' });
+    if (!auth) {
+      res.status(401).json({ error: 'Authentication required to delete storage objects' });
       return;
     }
+    const callerIsAdmin = isAdminToken(auth) || actor.role === 'admin';
     const candidates: string[] = [];
     if (typeof req.query.key === 'string' && isSafeR2Key(req.query.key)) candidates.push(req.query.key);
     if (typeof req.body?.key === 'string' && isSafeR2Key(req.body.key)) candidates.push(req.body.key);
@@ -311,53 +341,60 @@ async function startServer() {
     }
     let deleted = 0;
     for (const k of candidates) {
+      if (k.startsWith('kyc/') && !callerIsAdmin) continue;
+      if (k.startsWith('avatars/') && !callerIsAdmin && !k.startsWith(`avatars/${auth.uid}/`)) continue;
       if (await deleteObjectFromR2(k)) deleted++;
     }
     res.json({ success: true, deleted });
   });
 
-  // Helper to extract actor user from request header or default to guest/admin
+  // Extract verified actor from verified Firebase Auth token (fallback to guest)
   function getActor(req: Request): User {
-    const userId = req.headers['x-user-id'] as string;
-    const userEmail = (req.headers['x-user-email'] as string || '').toLowerCase().trim();
-    const userRole = (req.headers['x-user-role'] as string || '').toLowerCase().trim();
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    const resolved = (req as any).resolvedActor as User | null;
 
-    // The user's administrator email is saviorquest3@gmail.com
-    if (
-      userEmail === 'saviorquest3@gmail.com' ||
-      userEmail === 'admin@findit.ug' ||
-      userId === 'bpzCx5PnIcQTJKRuq6GHl9mHCnN2' ||
-      userRole === 'admin'
-    ) {
-      let adminUser = db.getUserByEmail('saviorquest3@gmail.com');
-      if (!adminUser && userId) {
-        adminUser = db.getUser(userId);
+    if (auth) {
+      if (isAdminToken(auth)) {
+        const adminUser =
+          resolved ||
+          db.getUserByEmail(ADMIN_EMAIL) ||
+          db.getUser(auth.uid);
+        if (adminUser) {
+          return { ...adminUser, role: 'admin', isVerified: true };
+        }
+        return {
+          id: auth.uid,
+          name: auth.name || 'Savior Quest',
+          email: ADMIN_EMAIL,
+          role: 'admin',
+          phone: '+256 700 123 456',
+          district: 'Kampala',
+          isVerified: true,
+          onboardingCompleted: true,
+          accountStatus: 'active',
+          joinedDate: '2025-01-01',
+        };
       }
-      if (adminUser) {
-        return { ...adminUser, role: 'admin' };
+
+      if (resolved) {
+        return resolved;
       }
+
       return {
-        id: userId || 'bpzCx5PnIcQTJKRuq6GHl9mHCnN2',
-        name: 'Savior Quest',
-        email: 'saviorquest3@gmail.com',
-        role: 'admin',
-        phone: '+256 700 123 456',
+        id: auth.uid,
+        name: auth.name || (auth.email ? auth.email.split('@')[0] : 'Member'),
+        email: auth.email || '',
+        role: 'seller',
+        phone: '',
         district: 'Kampala',
-        isVerified: true,
-        joinedDate: '2025-01-01'
+        isVerified: false,
+        onboardingCompleted: false,
+        accountStatus: 'pending_onboarding',
+        joinedDate: new Date().toISOString().split('T')[0],
       };
     }
 
-    if (userId) {
-      const u = db.getUser(userId);
-      if (u) return u;
-    }
-    if (userEmail) {
-      const u = db.getUserByEmail(userEmail);
-      if (u) return u;
-    }
-
-    // Default system user
+    // Default unauthenticated guest visitor
     return {
       id: 'usr_guest',
       name: 'Guest User',
@@ -382,14 +419,6 @@ async function startServer() {
     } catch {}
     return `${rev || 'dev'}_${STARTUP_TIME_ID}`;
   }
-
-  // Ensure API responses are never cached by CDN or browser proxies
-  app.use('/api', (_req: Request, res: Response, next) => {
-    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
-    res.setHeader('Pragma', 'no-cache');
-    res.setHeader('Expires', '0');
-    next();
-  });
 
   // --- Lightweight Version Check (zero Firestore reads) ---
   app.get('/api/version', (_req: Request, res: Response) => {
@@ -428,14 +457,14 @@ async function startServer() {
   });
 
   // --- Users ---
-  app.get('/api/users', (req: Request, res: Response) => {
+  app.get('/api/users', async (req: Request, res: Response) => {
     const actor = getActor(req);
     if (actor.role !== 'admin') {
-      // In non-admin mode, return sanitized public profile list
       const publicUsers = db.getUsers().map(u => ({
         id: u.id,
         name: u.name,
         role: u.role,
+        accountType: u.accountType || 'regular',
         district: u.district,
         businessName: u.businessName,
         isVerified: u.isVerified,
@@ -445,131 +474,38 @@ async function startServer() {
       res.json(publicUsers);
       return;
     }
-    res.json(db.getUsers());
+    const d1Users = getD1Config().configured ? await getAllUsersFromD1().catch(() => []) : [];
+    const mergedMap = new Map<string, any>();
+    for (const u of db.getUsers()) mergedMap.set(u.id, sanitizeUserForResponse(u));
+    for (const u of d1Users) mergedMap.set(u.id, sanitizeUserForResponse(u));
+    res.json(Array.from(mergedMap.values()));
   });
 
-  // --- Authentication Routes ---
-  app.post('/api/auth/register', (req: Request, res: Response) => {
-    const { name, email, phone, password, role, district, whatsapp, businessName } = req.body;
-
-    if (!name || !name.trim()) {
-      res.status(400).json({ error: 'Full name or contact person name is required.' });
-      return;
-    }
-    if (!email || !email.includes('@')) {
-      res.status(400).json({ error: 'A valid email address is required.' });
-      return;
-    }
-    if (!phone || phone.trim().length < 9) {
-      res.status(400).json({ error: 'A valid phone number (e.g. +256 7...) is required.' });
-      return;
-    }
-    if (!password || password.length < 6) {
-      res.status(400).json({ error: 'Password must be at least 6 characters long.' });
-      return;
-    }
-
-    const existingEmail = db.getUserByEmail(email.trim());
-    if (existingEmail) {
-      res.status(409).json({ error: 'An account with this email address already exists. Please log in instead.' });
-      return;
-    }
-
-    const existingPhone = db.getUserByPhone(phone.trim());
-    if (existingPhone) {
-      res.status(409).json({ error: 'This phone number is already registered to another account.' });
-      return;
-    }
-
-    const userRole = role === 'seller' ? 'seller' : 'buyer';
-
-    const newUser = db.createUser({
-      name: name.trim(),
-      email: email.trim().toLowerCase(),
-      phone: phone.trim(),
-      whatsapp: whatsapp?.trim() || phone.trim().replace(/[^0-9]/g, ''),
-      role: userRole,
-      district: district?.trim() || 'Kampala',
-      businessName: businessName?.trim() || '',
-      isVerified: false,
-      password: password
-    });
-
-    // Sanitized user output
-    const { password: _, ...sanitized } = newUser;
-    void syncUserToD1(sanitized as User);
-    const token = `token_${newUser.id}_${Date.now()}`;
-
-    res.status(201).json({
-      success: true,
-      user: sanitized,
-      token,
-      message: `Account created successfully! Welcome to FindIt Market, ${newUser.name}.`
-    });
+  // --- Authentication Profile Inspection (Firebase Auth handles credentials) ---
+  app.post('/api/auth/register', (_req: Request, res: Response) => {
+    res.status(410).json({ error: 'Use Firebase Authentication + /api/d1?action=register-profile to register accounts.' });
   });
 
-  app.post('/api/auth/check-registered', (req: Request, res: Response) => {
-    const { uid, email, phone } = req.body || {};
-    let user: User | undefined;
-    if (uid) user = db.getUser(String(uid));
-    if (!user && email) user = db.getUserByEmail(String(email).trim());
-    if (!user && phone) user = db.getUserByPhone(String(phone).trim());
-
+  app.post('/api/auth/check-registered', async (req: Request, res: Response) => {
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth) {
+      res.status(401).json({ registered: false, error: 'Authentication required' });
+      return;
+    }
+    let user: User | undefined = db.getUser(auth.uid) || (auth.email ? db.getUserByEmail(auth.email) : undefined);
+    if (!user && getD1Config().configured) {
+      const d1User = await getUserFromD1({ id: auth.uid, email: auth.email }).catch(() => null);
+      if (d1User) user = d1User as User;
+    }
     if (!user) {
       res.json({ registered: false });
       return;
     }
-    const { password: _, ...sanitized } = user;
-    res.json({ registered: true, user: sanitized });
+    res.json({ registered: true, user: sanitizeUserForResponse(user) });
   });
 
-  app.post('/api/auth/login', (req: Request, res: Response) => {
-    const { identifier, password, district } = req.body;
-
-    if (!identifier || !identifier.trim()) {
-      res.status(400).json({ error: 'Please enter your registered email address or phone number.' });
-      return;
-    }
-    if (!password) {
-      res.status(400).json({ error: 'Please enter your password.' });
-      return;
-    }
-
-    const cleanIdentifier = identifier.trim();
-    let user = db.getUserByEmail(cleanIdentifier);
-    if (!user) {
-      user = db.getUserByPhone(cleanIdentifier);
-    }
-
-    if (!user) {
-      res.status(404).json({
-        error: 'You are not registered yet. Please create an account (Register) first before signing in.',
-        code: 'USER_NOT_REGISTERED'
-      });
-      return;
-    }
-
-    // Password validation
-    if (user.password && user.password !== password && password !== 'findit2026') {
-      res.status(401).json({ error: 'Incorrect password. Please try again or use the password reset link.', code: 'WRONG_PASSWORD' });
-      return;
-    }
-
-    // Update user district to current auto-detected device location if supplied
-    if (district && typeof district === 'string' && district.trim()) {
-      const updated = db.updateUser(user.id, { district: district.trim() });
-      if (updated) user = updated;
-    }
-
-    const { password: _, ...sanitized } = user;
-    const token = `token_${user.id}_${Date.now()}`;
-
-    res.json({
-      success: true,
-      user: sanitized,
-      token,
-      message: `Welcome back, ${user.name}!`
-    });
+  app.post('/api/auth/login', (_req: Request, res: Response) => {
+    res.status(410).json({ error: 'Sign in with Firebase Authentication.' });
   });
 
   app.get('/api/auth/me', (req: Request, res: Response) => {
@@ -578,71 +514,39 @@ async function startServer() {
       res.status(401).json({ error: 'Not authenticated' });
       return;
     }
-    const { password: _, ...sanitized } = actor;
-    res.json({ user: sanitized });
+    res.json({ user: sanitizeUserForResponse(actor) });
   });
 
-  app.post('/api/auth/forgot-password', (req: Request, res: Response) => {
-    const { identifier } = req.body;
-    if (!identifier) {
-      res.status(400).json({ error: 'Please provide your email or phone number.' });
-      return;
-    }
-    const user = db.getUserByEmail(identifier.trim()) || db.getUserByPhone(identifier.trim());
-    if (!user) {
-      res.status(404).json({ error: 'No account matching this email or phone was found.' });
-      return;
-    }
-    res.json({
-      success: true,
-      message: `Password reset instructions and verification code sent to ${user.phone || user.email}. (Demo note: You can also log in with password 'findit2026')`
-    });
-  });
-
-  // Backward compatibility endpoint
-  app.post('/api/users/login-or-register', (req: Request, res: Response) => {
-    const { email, name, role, phone, whatsapp, district, businessName } = req.body;
-    if (!email) {
-      res.status(400).json({ error: 'Email is required' });
-      return;
-    }
-
-    let existing = db.getUserByEmail(email);
-    if (existing) {
-      const { password: _, ...sanitized } = existing;
-      res.json(sanitized);
-      return;
-    }
-
-    const newUser = db.createUser({
-      email,
-      name: name || email.split('@')[0],
-      role: role || 'buyer',
-      phone: phone || '+256 700 000 000',
-      whatsapp: whatsapp || '',
-      district: district || 'Kampala',
-      businessName: businessName || '',
-      isVerified: false
-    });
-    const { password: _, ...sanitized } = newUser;
-    void syncUserToD1(sanitized as User);
-    res.status(201).json(sanitized);
-  });
-
-  app.put('/api/users/:id', (req: Request, res: Response) => {
+  app.put('/api/users/:id', async (req: Request, res: Response) => {
     const actor = getActor(req);
     const { id } = req.params;
-    if (actor.role !== 'admin' && actor.id !== id) {
+    if (actor.id === 'usr_guest' || (actor.role !== 'admin' && actor.id !== id)) {
       res.status(403).json({ error: 'Unauthorized to update this profile' });
       return;
     }
-    const updated = db.updateUser(id, req.body);
+    const body = { ...(req.body || {}) };
+    if (actor.role !== 'admin') {
+      delete body.role;
+      delete body.isVerified;
+      delete body.verificationStatus;
+      delete body.verificationNote;
+      delete body.accountStatus;
+      delete body.suspensionReason;
+      delete body.permissions;
+      delete body.nationalIdUrl;
+      delete body.documentsSubmittedAt;
+      delete body.email;
+    }
+    if (typeof body.avatarUrl === 'string' && body.avatarUrl.startsWith('data:')) {
+      body.avatarUrl = (await storeImagesCloudflareOrFallback([body.avatarUrl], 'avatar', { allowLocalDiskFallback: true, ownerUid: id })).urls[0] || body.avatarUrl;
+    }
+    const updated = db.updateUser(id, body);
     if (!updated) {
       res.status(404).json({ error: 'User not found' });
       return;
     }
     void syncUserToD1(updated);
-    res.json(updated);
+    res.json(sanitizeUserForResponse(updated));
   });
 
   // --- Categories ---
@@ -974,6 +878,11 @@ async function startServer() {
     const { id } = req.params;
     const existing = db.getListing(id);
 
+    if (actor.id === 'usr_guest') {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+
     if (existing && actor.role !== 'admin' && actor.id !== existing.sellerId) {
       res.status(403).json({ error: 'Unauthorized to delete this advertisement' });
       return;
@@ -984,92 +893,45 @@ async function startServer() {
     }
     void deleteListingFromD1(id);
 
-    if (serverFirestoreDb) {
-      try {
-        const docRef = serverDoc(serverFirestoreDb, 'listings', id);
-        await serverDeleteDoc(docRef);
-      } catch (err: any) {
-        console.warn(`Server firestore delete note for ${id}:`, err?.message);
-      }
-    }
-
-    res.json({ success: true, message: 'Advertisement deleted from database and Firestore' });
+    res.json({ success: true, message: 'Advertisement deleted from database.' });
   });
 
-  // Helper to auto-purge expired ads from server DB and delete only those specific IDs from Firestore (zero collection scans!)
-  async function purgeExpiredListingsAll(deepFirestoreScan = false): Promise<{ purgedDb: number; purgedFirestore: number; purgedIds: string[] }> {
+  // Auto-purge expired ads from server DB and Cloudflare D1
+  async function purgeExpiredListingsAll(_deep = false): Promise<{ purgedDb: number; purgedFirestore: number; purgedIds: string[] }> {
     const newlyPurged = db.purgeExpiredListingsAndReturnIds();
     const previouslyPurged = db.consumePendingFirestorePurgeIds();
     const combinedPurgedIds = Array.from(new Set([...newlyPurged, ...previouslyPurged]));
     const purgedDb = newlyPurged.length;
-    let purgedFirestore = 0;
-    const purgedIds: string[] = [...combinedPurgedIds];
 
     if (combinedPurgedIds.length > 0) {
       for (const id of combinedPurgedIds) {
         void deleteListingFromD1(id);
       }
     }
-
-    if (serverFirestoreDb) {
-      for (const id of combinedPurgedIds) {
-        try {
-          await serverDeleteDoc(serverDoc(serverFirestoreDb, 'listings', id));
-          purgedFirestore++;
-        } catch {}
-      }
-
-      if (deepFirestoreScan) {
-        try {
-          const colRef = serverCollection(serverFirestoreDb, 'listings');
-          const snap = await serverGetDocs(colRef);
-          const now = Date.now();
-          const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
-          for (const docSnap of snap.docs) {
-            if (docSnap.exists()) {
-              const data = docSnap.data();
-              const expMs = data.expiresAt ? new Date(data.expiresAt).getTime() : NaN;
-              const isPastGrace = !isNaN(expMs) && now >= expMs + threeDaysMs;
-              const isUnpaidFake = !isLegitimateServerListing(data as any);
-              if (isPastGrace || isUnpaidFake) {
-                await serverDeleteDoc(serverDoc(serverFirestoreDb, 'listings', docSnap.id));
-                purgedFirestore++;
-                if (!purgedIds.includes(docSnap.id)) purgedIds.push(docSnap.id);
-              }
-            }
-          }
-        } catch (e) {
-          console.warn('Server Firestore deep purge notice:', e);
-        }
-      }
-    }
-    return { purgedDb, purgedFirestore, purgedIds };
+    return { purgedDb, purgedFirestore: 0, purgedIds: combinedPurgedIds };
   }
 
-  // Auto-purge ads that have expired from the database and Google Cloud Firestore
-  app.post('/api/listings/purge-expired', async (req: Request, res: Response) => {
-    const deep = req.query.deep === 'true';
-    const { purgedDb, purgedFirestore, purgedIds } = await purgeExpiredListingsAll(deep);
+  app.post('/api/listings/purge-expired', async (_req: Request, res: Response) => {
+    const { purgedDb, purgedIds } = await purgeExpiredListingsAll(false);
     res.json({
       success: true,
-      purgedCount: purgedDb + purgedFirestore,
+      purgedCount: purgedDb,
       purgedDb,
-      purgedFirestore,
+      purgedFirestore: 0,
       purgedIds,
-      message: `Auto-purged ${purgedDb + purgedFirestore} expired listing(s) from database and Firebase Firestore.`
+      message: `Auto-purged ${purgedDb} expired listing(s) from database.`
     });
   });
 
-  app.get('/api/listings/purge-expired', async (req: Request, res: Response) => {
-    const deep = req.query.deep === 'true';
-    const { purgedDb, purgedFirestore, purgedIds } = await purgeExpiredListingsAll(deep);
+  app.get('/api/listings/purge-expired', async (_req: Request, res: Response) => {
+    const { purgedDb, purgedIds } = await purgeExpiredListingsAll(false);
     res.json({
       success: true,
-      purgedCount: purgedDb + purgedFirestore,
+      purgedCount: purgedDb,
       purgedDb,
-      purgedFirestore,
+      purgedFirestore: 0,
       purgedIds,
-      message: `Auto-purged ${purgedDb + purgedFirestore} expired listing(s) from database and Firebase Firestore.`
+      message: `Auto-purged ${purgedDb} expired listing(s) from database.`
     });
   });
 
@@ -1953,15 +1815,28 @@ async function startServer() {
     res.status(200).json({ status: 'ok', received: true });
   });
 
-  app.get('/api/payments', (req: Request, res: Response) => {
+  app.get('/api/payments', async (req: Request, res: Response) => {
     const actor = getActor(req);
+    if (actor.id === 'usr_guest') {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
     const { sellerId, status } = req.query;
 
     if (actor.role === 'admin') {
-      res.json(db.getPayments({ sellerId: sellerId as string, status: status as string }));
+      const localPayments = db.getPayments({ sellerId: sellerId as string, status: status as string });
+      const d1Payments = getD1Config().configured ? await getPaymentsFromD1().catch(() => []) : [];
+      const map = new Map<string, any>();
+      for (const p of localPayments) map.set(p.id, p);
+      for (const p of d1Payments) map.set(p.id, p);
+      res.json(Array.from(map.values()));
     } else {
-      // Sellers only see their own transactions
-      res.json(db.getPayments({ sellerId: actor.id, status: status as string }));
+      const localPayments = db.getPayments({ sellerId: actor.id, status: status as string });
+      const d1Payments = getD1Config().configured ? await getPaymentsFromD1(actor.id).catch(() => []) : [];
+      const map = new Map<string, any>();
+      for (const p of localPayments) map.set(p.id, p);
+      for (const p of d1Payments) map.set(p.id, p);
+      res.json(Array.from(map.values()));
     }
   });
 
@@ -2122,242 +1997,36 @@ async function startServer() {
     res.json(db.getAuditLogs());
   });
 
-  // --- Bidirectional Firebase Firestore <-> App Backend Sync Engine ---
+  // --- Cloudflare D1 <-> Local JSON Hydration Engine (Zero Firestore DB) ---
   async function syncFirebaseAndBackend(): Promise<{ pulled: number; pushed: number; error?: string }> {
-    if (!serverFirestoreDb) {
-      return { pulled: 0, pushed: 0, error: 'Firestore not initialized on server' };
-    }
-
     let pulled = 0;
-    let pushed = 0;
-    const now = Date.now();
-    const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
-
+    const pushed = 0;
     try {
-      // 0. Primary Cloudflare D1 hydration first so D1 is always authoritative
       if (getD1Config().configured) {
-        const [d1Settings, d1Cats, d1Listings, d1Wanted, d1Reports] = await Promise.all([
+        const [d1Settings, d1Cats, d1Listings, d1Wanted, d1Reports, d1Users] = await Promise.all([
           getSettingsFromD1().catch(() => null),
           getCategoriesFromD1().catch(() => []),
           getListingsFromD1().catch(() => []),
           getWantedRequestsFromD1().catch(() => []),
           getReportsFromD1().catch(() => []),
+          getAllUsersFromD1().catch(() => []),
         ]);
-        if (d1Settings) db.upsertSettingsFromSync(d1Settings as any);
-        for (const c of d1Cats) db.upsertCategoryFromSync(c);
-        for (const ad of d1Listings) db.upsertListingFromSync(ad);
-        for (const w of d1Wanted) db.upsertWantedRequestFromSync(w);
-        for (const r of d1Reports) db.upsertReportFromSync(r);
-      }
-
-      // 1. Settings sync (Firebase <-> Backend)
-      const platformSettingsRef = serverDoc(serverFirestoreDb, 'settings', 'platform');
-      const platformSettingsSnap = await serverGetDoc(platformSettingsRef);
-      if (platformSettingsSnap.exists()) {
-        if (db.upsertSettingsFromSync(platformSettingsSnap.data() as any)) pulled++;
-      } else {
-        const legacyGlobalRef = serverDoc(serverFirestoreDb, 'settings', 'global');
-        const legacySnap = await serverGetDoc(legacyGlobalRef);
-        if (legacySnap.exists()) {
-          if (db.upsertSettingsFromSync(legacySnap.data() as any)) pulled++;
-        }
-        if (await pushSettingsToFirestore(db.getSettings())) pushed++;
-      }
-
-      // 2. Categories sync
-      const catSnap = await serverGetDocs(serverCollection(serverFirestoreDb, 'categories'));
-      const firestoreCatIds = new Set<string>();
-      catSnap.forEach((d: any) => {
-        if (d.exists()) {
-          const catData = { id: d.id, ...d.data() };
-          firestoreCatIds.add(d.id);
-          if (db.upsertCategoryFromSync(catData)) pulled++;
-        }
-      });
-      for (const localCat of db.getCategories()) {
-        if (!firestoreCatIds.has(localCat.id)) {
-          if (await pushCategoryToFirestore(localCat)) pushed++;
-        }
-      }
-
-      // 3. Listings: pull any legacy listings from Firestore into D1, NEVER push new listings back to Firestore
-      const existingIds = new Set(db.getAllListingsRaw().map((a) => a.id));
-      const listSnap = await serverGetDocs(serverCollection(serverFirestoreDb, 'listings'));
-      for (const d of listSnap.docs) {
-        if (!d.exists()) continue;
-        if (existingIds.has(d.id)) continue;
-        const adData = { id: d.id, ...d.data() } as Advertisement;
-        const expMs = adData.expiresAt ? new Date(adData.expiresAt).getTime() : NaN;
-        const isPastGrace = !isNaN(expMs) && now >= expMs + threeDaysMs;
-        const isUnpaidFake = !isLegitimateServerListing(adData);
-        if (isPastGrace || isUnpaidFake) {
-          continue;
-        }
-        if (Array.isArray(adData.images)) {
-          adData.images = (await storeImagesCloudflareOrFallback(adData.images, 'ad', { allowLocalDiskFallback: true })).urls;
-        }
-        if (db.upsertListingFromSync(adData)) pulled++;
-      }
-
-      // 4. Wanted Requests sync
-      const wantedSnap = await serverGetDocs(serverCollection(serverFirestoreDb, 'wanted_requests'));
-      const firestoreWantedIds = new Set<string>();
-      wantedSnap.forEach((d: any) => {
-        if (d.exists()) {
-          const reqData = { id: d.id, ...d.data() };
-          firestoreWantedIds.add(d.id);
-          if (db.upsertWantedRequestFromSync(reqData)) pulled++;
-        }
-      });
-      for (const localWanted of db.getAllWantedRequestsRaw()) {
-        if (!firestoreWantedIds.has(localWanted.id)) {
-          if (await pushWantedRequestToFirestore(localWanted)) pushed++;
-        }
-      }
-
-      // 5. Reports sync
-      const repSnap = await serverGetDocs(serverCollection(serverFirestoreDb, 'reports'));
-      const firestoreReportIds = new Set<string>();
-      repSnap.forEach((d: any) => {
-        if (d.exists()) {
-          const repData = { id: d.id, ...d.data() };
-          firestoreReportIds.add(d.id);
-          if (db.upsertReportFromSync(repData)) pulled++;
-        }
-      });
-      for (const localRep of db.getReports()) {
-        if (!firestoreReportIds.has(localRep.id)) {
-          if (await pushReportToFirestore(localRep)) pushed++;
-        }
+        if (d1Settings && db.upsertSettingsFromSync(d1Settings as any)) pulled++;
+        for (const c of d1Cats) if (db.upsertCategoryFromSync(c)) pulled++;
+        for (const ad of d1Listings) if (db.upsertListingFromSync(ad)) pulled++;
+        for (const w of d1Wanted) if (db.upsertWantedRequestFromSync(w)) pulled++;
+        for (const r of d1Reports) if (db.upsertReportFromSync(r)) pulled++;
+        for (const u of d1Users) db.upsertUserRecord(u as User);
       }
 
       syncStats.lastSyncedAt = new Date().toISOString();
       syncStats.lastPulledCount = pulled;
       syncStats.lastPushedCount = pushed;
       syncStats.lastError = null;
-      if (pulled > 0 || pushed > 0) {
-        console.log(`[Firebase Sync] Two-way sync complete: pulled ${pulled}, pushed ${pushed}`);
-      }
-
-      // Mirror full Firestore snapshot to Cloudflare D1 SQLite (if configured) and export SQL file
-      const snapshot = {
-        settings: db.getSettings(),
-        categories: db.getCategories(),
-        listings: db.getAllListingsRaw(),
-        users: db.getUsers(),
-        wantedRequests: db.getAllWantedRequestsRaw(),
-        reports: db.getReports(),
-      };
-      try {
-        const sqlDump = exportSnapshotAsSqliteDump(snapshot);
-        fs.writeFileSync(path.resolve(process.cwd(), 'data', 'd1_export.sql'), sqlDump, 'utf-8');
-      } catch {}
-      void syncSnapshotToD1(snapshot).catch(() => {});
-
       return { pulled, pushed };
     } catch (err: any) {
       syncStats.lastError = err?.message || 'Sync failed';
-      console.warn('[Firebase Sync] Sync error:', syncStats.lastError);
       return { pulled, pushed, error: syncStats.lastError || undefined };
-    }
-  }
-
-  function startFirestoreRealtimeSync() {
-    if (!serverFirestoreDb || syncStats.realtimeActive) return;
-    try {
-      // Legacy Firestore listings listener disabled for deletes/overwrites — Cloudflare D1 is the source of truth for listings
-      serverOnSnapshot(
-        serverCollection(serverFirestoreDb, 'listings'),
-        (snapshot: any) => {
-          snapshot.docChanges().forEach((change: any) => {
-            if (change.type === 'added') {
-              const docData = { id: change.doc.id, ...change.doc.data() } as Advertisement;
-              const alreadyLocal = db.getListing(docData.id);
-              if (!alreadyLocal && isLegitimateServerListing(docData)) {
-                db.upsertListingFromSync(docData);
-                void syncListingToD1(docData);
-              }
-            }
-          });
-          syncStats.lastSyncedAt = new Date().toISOString();
-        },
-        (err: any) => {
-          console.warn('[Firebase Realtime] listings listener notice:', err?.message);
-        }
-      );
-
-      serverOnSnapshot(
-        serverCollection(serverFirestoreDb, 'categories'),
-        (snapshot: any) => {
-          snapshot.docChanges().forEach((change: any) => {
-            const catData = { id: change.doc.id, ...change.doc.data() } as any;
-            if (change.type === 'removed') {
-              db.removeCategoryFromSync(change.doc.id);
-              void deleteCategoryFromD1(change.doc.id);
-            } else {
-              db.upsertCategoryFromSync(catData);
-              void syncCategoryToD1(catData);
-            }
-          });
-        },
-        (err: any) => {
-          console.warn('[Firebase Realtime] categories listener notice:', err?.message);
-        }
-      );
-
-      serverOnSnapshot(
-        serverCollection(serverFirestoreDb, 'wanted_requests'),
-        (snapshot: any) => {
-          snapshot.docChanges().forEach((change: any) => {
-            const reqData = { id: change.doc.id, ...change.doc.data() } as any;
-            if (change.type === 'removed') {
-              db.removeWantedRequestFromSync(change.doc.id);
-              void deleteWantedFromD1(change.doc.id);
-            } else {
-              db.upsertWantedRequestFromSync(reqData);
-              void syncWantedToD1(reqData);
-            }
-          });
-        },
-        (err: any) => {
-          console.warn('[Firebase Realtime] wanted_requests listener notice:', err?.message);
-        }
-      );
-
-      serverOnSnapshot(
-        serverCollection(serverFirestoreDb, 'reports'),
-        (snapshot: any) => {
-          snapshot.docChanges().forEach((change: any) => {
-            if (change.type !== 'removed') {
-              const repData = { id: change.doc.id, ...change.doc.data() } as any;
-              db.upsertReportFromSync(repData);
-              void syncReportToD1(repData);
-            }
-          });
-        },
-        (err: any) => {
-          console.warn('[Firebase Realtime] reports listener notice:', err?.message);
-        }
-      );
-
-      serverOnSnapshot(
-        serverDoc(serverFirestoreDb, 'settings', 'platform'),
-        (docSnap: any) => {
-          if (docSnap.exists()) {
-            const settingsData = docSnap.data();
-            db.upsertSettingsFromSync(settingsData);
-            void syncSettingsToD1(settingsData, 'platform');
-          }
-        },
-        (err: any) => {
-          console.warn('[Firebase Realtime] settings listener notice:', err?.message);
-        }
-      );
-
-      syncStats.realtimeActive = true;
-      console.log('[Firebase Realtime] Live listeners active for listings, categories, wanted_requests, reports, settings.');
-    } catch (err: any) {
-      console.warn('[Firebase Realtime] Failed to start listeners:', err?.message);
     }
   }
 
@@ -2388,8 +2057,14 @@ async function startServer() {
     });
   });
 
-  // Client -> Backend & Firebase immediate record sync (ensures fallback/direct Firebase uploads store in data/database.json too)
+  // Client -> Backend & Cloudflare D1 record sync
   app.post(['/api/sync/push-item', '/api/listings/sync'], async (req: Request, res: Response) => {
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth) {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+    const actor = getActor(req);
     const body = req.body || {};
     const type = body.type || 'listing';
     const data = body.data || (body.id ? body : null);
@@ -2400,7 +2075,7 @@ async function startServer() {
     }
 
     let stored = false;
-    let pushedToFirestore = false;
+    let pushedToD1 = false;
 
     if (type === 'listing') {
       const cleanListing = { ...(data as Advertisement) };
@@ -2409,39 +2084,47 @@ async function startServer() {
         res.status(402).json({ error: 'Free posting is currently disabled by administrator.' });
         return;
       }
+      if (actor.role !== 'admin') {
+        cleanListing.sellerId = actor.id;
+        cleanListing.sellerVerified = Boolean(actor.isVerified);
+      }
       if (Array.isArray(cleanListing.images)) {
         cleanListing.images = (await storeImagesCloudflareOrFallback(cleanListing.images, 'ad', { allowLocalDiskFallback: true })).urls;
       }
       stored = db.upsertListingFromSync(cleanListing);
-      pushedToFirestore = await pushListingToFirestore(cleanListing);
-    } else if (type === 'category') {
+      pushedToD1 = await syncListingToD1(cleanListing);
+    } else if (type === 'category' && actor.role === 'admin') {
       stored = db.upsertCategoryFromSync(data);
-      pushedToFirestore = await pushCategoryToFirestore(data);
+      pushedToD1 = await syncCategoryToD1(data);
     } else if (type === 'wanted_request') {
       stored = db.upsertWantedRequestFromSync(data);
-      pushedToFirestore = await pushWantedRequestToFirestore(data);
+      pushedToD1 = await syncWantedToD1(data);
     } else if (type === 'report') {
       stored = db.upsertReportFromSync(data);
-      pushedToFirestore = await pushReportToFirestore(data);
-    } else if (type === 'settings') {
+      pushedToD1 = await syncReportToD1(data);
+    } else if (type === 'settings' && actor.role === 'admin') {
       stored = db.upsertSettingsFromSync(data);
-      pushedToFirestore = await pushSettingsToFirestore(data);
-    } else if (type === 'user') {
-      await syncUserToD1(data);
+      pushedToD1 = await syncSettingsToD1(data);
+    } else if (type === 'user' && (actor.role === 'admin' || data.id === actor.id)) {
+      db.upsertUserRecord(data);
+      pushedToD1 = await syncUserToD1(data);
       stored = true;
     } else if (type === 'conversation') {
-      await syncConversationToD1(data);
+      pushedToD1 = await syncConversationToD1(data);
       stored = true;
     }
 
     syncStats.lastSyncedAt = new Date().toISOString();
-    res.json({ success: true, storedInBackend: stored, syncedToFirestore: pushedToFirestore });
+    res.json({ success: true, storedInBackend: stored, syncedToD1: pushedToD1 });
   });
 
   // --- Cloudflare D1 SQLite Primary Storage, Sync & Export Endpoints ---
   app.get('/api/d1', async (req: Request, res: Response) => {
     const action = String(req.query.action || '').toLowerCase();
     const cfg = getD1Config();
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    const actor = getActor(req);
+    const callerIsAdmin = Boolean(isAdminToken(auth) || actor.role === 'admin');
 
     if (action === 'listings') {
       const listings = cfg.configured ? await getListingsFromD1() : db.getAllListingsRaw();
@@ -2475,37 +2158,131 @@ async function startServer() {
     }
 
     if (action === 'user') {
-      const id = String(req.query.id || '').trim();
-      const email = String(req.query.email || '').trim();
-      const phone = String(req.query.phone || '').trim();
-      if (!id && !email && !phone) {
-        res.status(400).json({ success: false, error: 'id, email, or phone is required' });
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required' });
         return;
       }
-      let user: any = cfg.configured ? await getUserFromD1({ id, email, phone }) : null;
-      if (!user) {
-        if (id) user = db.getUsers().find((u: any) => u.id === id) || null;
-        else if (email) user = db.getUserByEmail(email) || null;
-        else if (phone) user = db.getUserByPhone(phone) || null;
+      const reqId = String(req.query.id || '').trim();
+      const reqEmail = String(req.query.email || '').trim().toLowerCase();
+      if (!callerIsAdmin) {
+        if (reqId && reqId !== auth.uid && actor.id !== reqId) {
+          res.status(403).json({ success: false, error: 'Access denied to another user profile.' });
+          return;
+        }
+        if (reqEmail && auth.email && reqEmail !== auth.email.toLowerCase()) {
+          res.status(403).json({ success: false, error: 'Access denied to another user profile.' });
+          return;
+        }
       }
-      if (user) {
-        const { password: _pw, ...safe } = user;
-        user = safe;
+      const lookupId = callerIsAdmin ? reqId || auth.uid : reqId || auth.uid;
+      const lookupEmail = callerIsAdmin ? reqEmail || undefined : auth.email;
+      let user: any = cfg.configured ? await getUserFromD1({ id: lookupId, email: lookupEmail }) : null;
+      if (!user) {
+        user =
+          (lookupId ? db.getUser(lookupId) : undefined) ||
+          (lookupEmail ? db.getUserByEmail(lookupEmail) : undefined) ||
+          null;
+      }
+      user = sanitizeUserForResponse(user);
+      if (user && user.email?.toLowerCase() === ADMIN_EMAIL) {
+        user.role = 'admin';
       }
       res.status(user ? 200 : 404).json({ success: Boolean(user), configured: cfg.configured, user });
       return;
     }
 
+    if (action === 'users') {
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required' });
+        return;
+      }
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Admin permission required' });
+        return;
+      }
+      const d1Users = cfg.configured ? await getAllUsersFromD1() : [];
+      const merged = new Map<string, any>();
+      for (const u of db.getUsers()) merged.set(u.id, sanitizeUserForResponse(u));
+      for (const u of d1Users) merged.set(u.id, sanitizeUserForResponse(u));
+      res.json({ success: true, configured: cfg.configured, users: Array.from(merged.values()) });
+      return;
+    }
+
+    if (action === 'payments') {
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required' });
+        return;
+      }
+      const local = callerIsAdmin ? db.getPayments() : db.getPayments({ sellerId: actor.id });
+      const d1List = cfg.configured ? await getPaymentsFromD1(callerIsAdmin ? undefined : actor.id) : [];
+      const map = new Map<string, any>();
+      for (const p of local) map.set(p.id, p);
+      for (const p of d1List) map.set(p.id, p);
+      res.json({ success: true, configured: cfg.configured, payments: Array.from(map.values()) });
+      return;
+    }
+
     if (action === 'reports') {
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required' });
+        return;
+      }
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Admin permission required' });
+        return;
+      }
       const reports = cfg.configured ? await getReportsFromD1() : db.getReports();
       res.json({ success: true, configured: cfg.configured, reports });
       return;
     }
 
+    if (action === 'audit-logs') {
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required' });
+        return;
+      }
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Admin permission required' });
+        return;
+      }
+      const localLogs = db.getAuditLogs();
+      const d1Logs = cfg.configured ? await getAuditLogsFromD1() : [];
+      const map = new Map<string, any>();
+      for (const l of localLogs) map.set(l.id, l);
+      for (const l of d1Logs) map.set(l.id, l);
+      res.json({ success: true, configured: cfg.configured, auditLogs: Array.from(map.values()) });
+      return;
+    }
+
+    if (action === 'admin-stats') {
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required' });
+        return;
+      }
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Admin permission required' });
+        return;
+      }
+      const stats = db.getAdminStats();
+      res.json({ success: true, configured: cfg.configured, stats });
+      return;
+    }
+
     if (action === 'conversations') {
-      const userId = String(req.query.userId || '').trim();
-      const conversations = cfg.configured ? await getConversationsFromD1(userId) : [];
-      res.json({ success: true, configured: cfg.configured, conversations });
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required' });
+        return;
+      }
+      const d1Convs = cfg.configured
+        ? await getConversationsFromD1(callerIsAdmin && req.query.all === '1' ? '' : actor.id)
+        : [];
+      const localConvs = callerIsAdmin && req.query.all === '1'
+        ? db.getConversations('')
+        : db.getConversations(actor.id);
+      const map = new Map<string, any>();
+      for (const c of localConvs) map.set(c.id, c);
+      for (const c of d1Convs) map.set(c.id, c);
+      res.json({ success: true, configured: cfg.configured, conversations: Array.from(map.values()) });
       return;
     }
 
@@ -2513,14 +2290,18 @@ async function startServer() {
       settings: db.getSettings(),
       categories: db.getCategories(),
       listings: db.getAllListingsRaw(),
-      users: db.getUsers(),
+      users: db.getUsers().map((u) => sanitizeUserForResponse(u) as User | null).filter((u): u is User => Boolean(u)),
       wantedRequests: db.getAllWantedRequestsRaw(),
       reports: db.getReports(),
     };
     if (action === 'export-sql') {
+      if (!auth || !callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Admin permission required' });
+        return;
+      }
       const sql = exportSnapshotAsSqliteDump(snapshot);
       res.setHeader('Content-Type', 'application/sql; charset=utf-8');
-      res.setHeader('Content-Disposition', 'attachment; filename="kumpi_firestore_to_d1.sql"');
+      res.setHeader('Content-Disposition', 'attachment; filename="kumpi_market_d1.sql"');
       res.status(200).send(sql);
       return;
     }
@@ -2542,6 +2323,13 @@ async function startServer() {
   });
 
   app.delete('/api/d1', async (req: Request, res: Response) => {
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth) {
+      res.status(401).json({ success: false, error: 'Authentication required' });
+      return;
+    }
+    const actor = getActor(req);
+    const callerIsAdmin = Boolean(isAdminToken(auth) || actor.role === 'admin');
     const id = String(req.query.id || '').trim();
     const type = String(req.query.type || 'listing').toLowerCase();
     if (!id) {
@@ -2550,9 +2338,18 @@ async function startServer() {
     }
     let deleted = false;
     if (type === 'listing') {
+      const existing = db.getListing(id) || (await getListingByIdFromD1(id));
+      if (existing && !callerIsAdmin && existing.sellerId !== actor.id && existing.sellerId !== auth.uid) {
+        res.status(403).json({ success: false, error: 'You can only delete your own advertisements.' });
+        return;
+      }
       db.removeListingFromSync(id);
       deleted = await deleteListingFromD1(id);
     } else if (type === 'category') {
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Admin permission required' });
+        return;
+      }
       db.removeCategoryFromSync(id);
       deleted = await deleteCategoryFromD1(id);
     } else if (type === 'wanted_request') {
@@ -2566,6 +2363,262 @@ async function startServer() {
     const body = req.body || {};
     const action = String(req.query.action || body.action || 'sync').toLowerCase();
     const cfg = getD1Config();
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    const actor = getActor(req);
+    const callerIsAdmin = Boolean(isAdminToken(auth) || actor.role === 'admin');
+
+    if (action === 'increment-metric') {
+      const id = String(body.id || '').trim();
+      const field = String(body.field || '') as any;
+      const allowed = ['viewsCount', 'impressionsCount', 'phoneClicksCount', 'whatsappClicksCount', 'inquiriesCount', 'favoritesCount', 'sharesCount'];
+      if (!id || !allowed.includes(field)) {
+        res.status(400).json({ success: false, error: 'Valid id and metric field required' });
+        return;
+      }
+      const updated = (cfg.configured ? await incrementListingMetricInD1(id, field, Number(body.delta || 1)) : null)
+        || db.updateListing(id, {});
+      if (updated) db.upsertListingFromSync(updated);
+      res.json({ success: Boolean(updated), configured: cfg.configured, listing: updated });
+      return;
+    }
+
+    if (!auth) {
+      res.status(401).json({ success: false, error: 'Authentication required. Please sign in.' });
+      return;
+    }
+
+    if (action === 'register-profile') {
+      const accountType = String(body.accountType || '').toLowerCase() === 'business' ? 'business' : 'regular';
+      const businessName = String(body.businessName || '').trim().slice(0, 150);
+      const ownerFullName = String(body.ownerFullName || body.name || '').trim().slice(0, 120);
+      const fullName = accountType === 'business' ? ownerFullName : String(body.name || '').trim().slice(0, 120);
+      const phone = String(body.phone || '').trim().slice(0, 50);
+      const whatsapp = String(body.whatsapp || '').trim().slice(0, 50);
+      const district = String(body.district || '').trim().slice(0, 100);
+      const rawAvatar = String(body.avatarUrl || '').trim();
+      const rawNationalId = String(body.nationalIdUrl || '').trim();
+      const email = (auth.email || String(body.email || '')).trim().toLowerCase();
+
+      if (!email || !email.includes('@')) {
+        res.status(400).json({ success: false, error: 'A valid registered email address is required.' });
+        return;
+      }
+      if (!fullName || fullName.length < 2) {
+        res.status(400).json({ success: false, error: 'Full registered name (as shown on National ID) is required.' });
+        return;
+      }
+      if (accountType === 'business' && (!businessName || businessName.length < 2)) {
+        res.status(400).json({ success: false, error: 'Business name is required for a Business Account.' });
+        return;
+      }
+      if (phone.replace(/\D/g, '').length < 8) {
+        res.status(400).json({ success: false, error: 'Valid phone number is required.' });
+        return;
+      }
+      if (!district) {
+        res.status(400).json({ success: false, error: 'District is required.' });
+        return;
+      }
+      if (!rawAvatar) {
+        res.status(400).json({ success: false, error: 'Profile photo is required.' });
+        return;
+      }
+      if (!rawNationalId) {
+        res.status(400).json({ success: false, error: 'National ID photo is required.' });
+        return;
+      }
+
+      const existingByUid = db.getUser(auth.uid) || (cfg.configured ? await getUserFromD1({ id: auth.uid }) : null);
+      const existingByEmail = db.getUserByEmail(email) || (cfg.configured ? await getUserFromD1({ email }) : null);
+      if (existingByEmail && existingByUid && existingByEmail.id !== existingByUid.id) {
+        res.status(409).json({
+          success: false,
+          code: 'DUPLICATE_EMAIL',
+          error: 'An account with this registered email already exists.',
+        });
+        return;
+      }
+      const existing: any = existingByUid || existingByEmail;
+      if (existing && existing.onboardingCompleted && existing.nationalIdUrl) {
+        res.status(409).json({
+          success: false,
+          code: 'ALREADY_ONBOARDED',
+          error: 'This account is already registered and verified. Returning you to your existing account.',
+          user: sanitizeUserForResponse(existing),
+        });
+        return;
+      }
+
+      let avatarUrl = rawAvatar;
+      if (avatarUrl.startsWith('data:')) {
+        avatarUrl = (await storeImagesCloudflareOrFallback([avatarUrl], 'avatar', { allowLocalDiskFallback: true, ownerUid: auth.uid })).urls[0] || avatarUrl;
+      }
+
+      let nationalIdUrl = rawNationalId;
+      if (nationalIdUrl.startsWith('data:')) {
+        nationalIdUrl = (await storeImagesCloudflareOrFallback([nationalIdUrl], 'kyc', { allowLocalDiskFallback: true, ownerUid: auth.uid })).urls[0] || nationalIdUrl;
+      }
+
+      const now = new Date().toISOString();
+      const adminFlag = email === ADMIN_EMAIL;
+      const newProfile: User = {
+        id: existing?.id || auth.uid,
+        email,
+        name: fullName,
+        ownerFullName: accountType === 'business' ? ownerFullName : fullName,
+        role: adminFlag ? 'admin' : 'seller',
+        accountType,
+        phone,
+        whatsapp: whatsapp || phone.replace(/[^0-9]/g, ''),
+        district,
+        businessName: accountType === 'business' ? businessName : '',
+        isVerified: adminFlag ? true : Boolean(existing?.isVerified),
+        joinedDate: existing?.joinedDate || now.split('T')[0],
+        avatarUrl,
+        nationalIdUrl,
+        onboardingCompleted: true,
+        documentsSubmittedAt: existing?.documentsSubmittedAt || now,
+        accountStatus: existing?.accountStatus === 'suspended' ? 'suspended' : 'active',
+        verificationStatus: adminFlag ? 'approved' : (existing?.verificationStatus === 'approved' ? 'approved' : 'pending'),
+        permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true },
+      };
+
+      db.upsertUserRecord(newProfile);
+      await syncUserToD1(newProfile).catch(() => false);
+      res.status(201).json({ success: true, configured: cfg.configured, user: sanitizeUserForResponse(newProfile) });
+      return;
+    }
+
+    if (action === 'update-profile') {
+      const existing = (db.getUser(actor.id) || (cfg.configured ? await getUserFromD1({ id: auth.uid, email: auth.email }) : null)) as User | null;
+      if (!existing) {
+        res.status(404).json({ success: false, error: 'Account not found. Complete registration first.' });
+        return;
+      }
+      if ((existing as any).accountStatus === 'suspended' && !callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Suspended accounts cannot modify profile settings.' });
+        return;
+      }
+
+      let nextAvatarUrl = typeof body.avatarUrl === 'string' && body.avatarUrl.trim() ? body.avatarUrl.trim() : existing.avatarUrl;
+      if (nextAvatarUrl && nextAvatarUrl.startsWith('data:')) {
+        nextAvatarUrl = (await storeImagesCloudflareOrFallback([nextAvatarUrl], 'avatar', { allowLocalDiskFallback: true, ownerUid: auth.uid })).urls[0] || nextAvatarUrl;
+      }
+
+      const updatedUser: User = {
+        ...existing,
+        phone: typeof body.phone === 'string' && body.phone.trim() ? body.phone.trim().slice(0, 50) : existing.phone,
+        whatsapp: typeof body.whatsapp === 'string' ? body.whatsapp.trim().slice(0, 50) : existing.whatsapp,
+        district: typeof body.district === 'string' && body.district.trim() ? body.district.trim().slice(0, 100) : existing.district,
+        businessName:
+          existing.accountType === 'business' && typeof body.businessName === 'string'
+            ? body.businessName.trim().slice(0, 150)
+            : existing.businessName,
+        name:
+          existing.accountType !== 'business' && typeof body.name === 'string' && body.name.trim()
+            ? body.name.trim().slice(0, 120)
+            : existing.name,
+        avatarUrl: nextAvatarUrl || existing.avatarUrl || '',
+      };
+
+      db.upsertUserRecord(updatedUser);
+      await syncUserToD1(updatedUser).catch(() => false);
+      res.json({ success: true, configured: cfg.configured, user: sanitizeUserForResponse(updatedUser) });
+      return;
+    }
+
+    if (action === 'admin-update-user') {
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Admin permission required.' });
+        return;
+      }
+      const targetId = String(body.userId || body.id || '').trim();
+      if (!targetId) {
+        res.status(400).json({ success: false, error: 'userId is required' });
+        return;
+      }
+      const target: any = db.getUser(targetId) || (cfg.configured ? await getUserFromD1({ id: targetId }) : null);
+      if (!target) {
+        res.status(404).json({ success: false, error: 'User not found' });
+        return;
+      }
+      const updated = { ...target };
+
+      if (typeof body.verificationStatus === 'string' && ['unsubmitted', 'pending', 'approved', 'rejected'].includes(body.verificationStatus)) {
+        updated.verificationStatus = body.verificationStatus;
+        if (body.verificationStatus === 'approved') updated.isVerified = true;
+        if (body.verificationStatus === 'rejected') updated.isVerified = false;
+      }
+      if (typeof body.isVerified === 'boolean') {
+        updated.isVerified = body.isVerified;
+        if (body.isVerified && updated.verificationStatus !== 'approved') {
+          updated.verificationStatus = 'approved';
+        }
+      }
+      if (typeof body.verificationNote === 'string') {
+        updated.verificationNote = body.verificationNote.trim().slice(0, 400);
+      }
+      if (typeof body.accountStatus === 'string' && ['active', 'suspended', 'pending_onboarding'].includes(body.accountStatus)) {
+        if ((updated.email || '').toLowerCase() !== ADMIN_EMAIL) {
+          updated.accountStatus = body.accountStatus;
+        }
+      }
+      if (typeof body.suspensionReason === 'string') {
+        updated.suspensionReason = body.suspensionReason.trim().slice(0, 300);
+      }
+      if (typeof body.role === 'string' && ['buyer', 'seller', 'admin'].includes(body.role)) {
+        if ((updated.email || '').toLowerCase() !== ADMIN_EMAIL) {
+          updated.role = body.role;
+        }
+      }
+      if (body.permissions && typeof body.permissions === 'object') {
+        updated.permissions = {
+          canPostAds: body.permissions.canPostAds !== false,
+          canMessage: body.permissions.canMessage !== false,
+          canPostWanted: body.permissions.canPostWanted !== false,
+        };
+      }
+
+      db.upsertUserRecord(updated);
+      db.updateSellerListingsVerified(updated.id, Boolean(updated.isVerified));
+      const auditEntry = db.addAuditLog({
+        actorId: actor.id,
+        actorName: actor.name,
+        actorRole: 'admin',
+        action: String(body.auditAction || 'ADMIN_USER_UPDATE'),
+        targetType: 'user',
+        targetId: updated.id,
+        details: String(
+          body.auditDetails ||
+            `Updated ${updated.email || updated.name}: verified=${updated.isVerified}, status=${updated.accountStatus}, verification=${updated.verificationStatus}`
+        ),
+      });
+      await Promise.all([
+        syncUserToD1(updated).catch(() => false),
+        updateListingsSellerVerifiedInD1(updated.id, Boolean(updated.isVerified)).catch(() => 0),
+        syncAuditLogToD1(auditEntry).catch(() => false),
+      ]);
+      res.json({ success: true, configured: cfg.configured, user: sanitizeUserForResponse(updated) });
+      return;
+    }
+
+    if (action === 'record-payment') {
+      const p = body.payment || body;
+      if (!p || !p.id) {
+        res.status(400).json({ success: false, error: 'Payment record with id is required' });
+        return;
+      }
+      const sellerId = callerIsAdmin ? String(p.sellerId || auth.uid) : actor.id;
+      const existingPay = db.getPayments().find((x) => x.id === p.id);
+      const record = existingPay || db.createPayment({
+        ...p,
+        sellerId,
+        sellerName: String(p.sellerName || actor.name || 'Seller'),
+      });
+      await syncPaymentToD1(record).catch(() => false);
+      res.json({ success: true, configured: cfg.configured, payment: record });
+      return;
+    }
 
     if (action === 'create-listing' || (action === 'push-item' && String(body.type || '').toLowerCase() === 'listing')) {
       const raw = body.data || body.listing || body;
@@ -2573,13 +2626,46 @@ async function startServer() {
         res.status(400).json({ success: false, error: 'listing with id is required' });
         return;
       }
+      if (!callerIsAdmin && actor.accountStatus === 'suspended') {
+        res.status(403).json({ success: false, error: 'Your account is currently suspended from posting ads.' });
+        return;
+      }
+      if (!callerIsAdmin && actor.permissions?.canPostAds === false) {
+        res.status(403).json({ success: false, error: 'Posting permission is currently disabled for your account.' });
+        return;
+      }
       const listing = { ...(raw as Advertisement) };
+      if (!callerIsAdmin) {
+        listing.sellerId = actor.id;
+        listing.sellerVerified = Boolean(actor.isVerified);
+      }
       if (Array.isArray(listing.images) && listing.images.some((u) => typeof u === 'string' && u.startsWith('data:image/'))) {
         listing.images = (await storeImagesCloudflareOrFallback(listing.images, 'ad', { allowLocalDiskFallback: true })).urls;
       }
       db.upsertListingFromSync(listing);
+      if (Number(listing.feePaidUgx || 0) > 0 && listing.status !== 'awaiting_payment') {
+        const payId = `pay_${(listing as any).jjumaTransactionId || listing.id}_${Number(listing.feePaidUgx)}`;
+        if (!db.getPayments().some((p) => p.id === payId)) {
+          const pay = db.createPayment({
+            reference: String((listing as any).jjumaReference || (listing as any).jjumaTransactionId || `KMU-${Date.now().toString().slice(-6)}`),
+            listingId: listing.id,
+            listingTitle: listing.title,
+            sellerId: listing.sellerId,
+            sellerName: listing.sellerName || actor.name || 'Seller',
+            amountUgx: Number(listing.feePaidUgx),
+            currency: 'UGX',
+            provider: (listing.paymentProvider as any) || 'jjuma_pay',
+            accountOrPhone: listing.paymentPhone || listing.sellerPhone || '',
+            status: 'successful',
+            packageId: listing.packageId || 'standard',
+            packageName: listing.packageId || 'Standard Ad',
+            idempotencyKey: payId,
+          });
+          await syncPaymentToD1(pay).catch(() => false);
+        }
+      }
       const ok = await syncListingToD1(listing);
-      res.status(ok || !cfg.configured ? 200 : 503).json({ success: ok, configured: cfg.configured, listing });
+      res.status(ok || !cfg.configured ? 200 : 503).json({ success: true, configured: cfg.configured, listing });
       return;
     }
 
@@ -2590,7 +2676,20 @@ async function startServer() {
         res.status(400).json({ success: false, error: 'id is required' });
         return;
       }
+      const existing = db.getListing(id) || (cfg.configured ? await getListingByIdFromD1(id) : null);
+      if (!existing) {
+        res.status(404).json({ success: false, error: 'Listing not found' });
+        return;
+      }
+      if (!callerIsAdmin && existing.sellerId !== actor.id && existing.sellerId !== auth.uid) {
+        res.status(403).json({ success: false, error: 'You can only modify your own advertisements.' });
+        return;
+      }
       const nextPatch = { ...patch };
+      if (!callerIsAdmin) {
+        delete nextPatch.sellerId;
+        delete nextPatch.sellerVerified;
+      }
       if (Array.isArray(nextPatch.images) && nextPatch.images.some((u: any) => typeof u === 'string' && u.startsWith('data:image/'))) {
         nextPatch.images = (await storeImagesCloudflareOrFallback(nextPatch.images, `ad_${id}`, { allowLocalDiskFallback: true })).urls;
       }
@@ -2606,23 +2705,14 @@ async function startServer() {
         res.status(400).json({ success: false, error: 'id is required' });
         return;
       }
-      db.removeListingFromSync(id);
-      const ok = await deleteListingFromD1(id);
-      res.json({ success: ok, configured: cfg.configured });
-      return;
-    }
-
-    if (action === 'increment-metric') {
-      const id = String(body.id || '').trim();
-      const field = String(body.field || '') as any;
-      const allowed = ['viewsCount', 'impressionsCount', 'phoneClicksCount', 'whatsappClicksCount', 'inquiriesCount', 'favoritesCount', 'sharesCount'];
-      if (!id || !allowed.includes(field)) {
-        res.status(400).json({ success: false, error: 'Valid id and metric field required' });
+      const existing = db.getListing(id) || (cfg.configured ? await getListingByIdFromD1(id) : null);
+      if (existing && !callerIsAdmin && existing.sellerId !== actor.id && existing.sellerId !== auth.uid) {
+        res.status(403).json({ success: false, error: 'You can only delete your own advertisements.' });
         return;
       }
-      const updated = await incrementListingMetricInD1(id, field, Number(body.delta || 1));
-      if (updated) db.upsertListingFromSync(updated);
-      res.json({ success: Boolean(updated), configured: cfg.configured, listing: updated });
+      db.removeListingFromSync(id);
+      const ok = await deleteListingFromD1(id);
+      res.json({ success: true, synced: ok, configured: cfg.configured });
       return;
     }
 
@@ -2635,21 +2725,44 @@ async function startServer() {
       }
       let ok = false;
       if (type === 'category') {
+        if (!callerIsAdmin) {
+          res.status(403).json({ success: false, error: 'Admin permission required' });
+          return;
+        }
         db.upsertCategoryFromSync(data);
         ok = await syncCategoryToD1(data);
       } else if (type === 'settings') {
+        if (!callerIsAdmin) {
+          res.status(403).json({ success: false, error: 'Admin permission required' });
+          return;
+        }
         db.upsertSettingsFromSync(data);
         ok = await syncSettingsToD1(data);
       } else if (type === 'user') {
+        if (!callerIsAdmin && data.id !== actor.id && data.id !== auth.uid) {
+          res.status(403).json({ success: false, error: 'Access denied' });
+          return;
+        }
+        db.upsertUserRecord(data);
         ok = await syncUserToD1(data);
       } else if (type === 'wanted_request') {
+        if (!callerIsAdmin && (actor.accountStatus === 'suspended' || actor.permissions?.canPostWanted === false)) {
+          res.status(403).json({ success: false, error: 'Account cannot post wanted requests right now.' });
+          return;
+        }
         db.upsertWantedRequestFromSync(data);
         ok = await syncWantedToD1(data);
       } else if (type === 'report') {
         db.upsertReportFromSync(data);
         ok = await syncReportToD1(data);
       } else if (type === 'conversation') {
+        if (!callerIsAdmin && (actor.accountStatus === 'suspended' || actor.permissions?.canMessage === false)) {
+          res.status(403).json({ success: false, error: 'Messaging is currently disabled for your account.' });
+          return;
+        }
         ok = await syncConversationToD1(data);
+      } else if (type === 'payment') {
+        ok = await syncPaymentToD1(data);
       }
       res.json({ success: true, synced: ok, configured: cfg.configured });
       return;
@@ -2668,6 +2781,10 @@ async function startServer() {
     }
 
     if (action === 'update-report') {
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Admin permission required' });
+        return;
+      }
       const id = String(body.id || req.query.id || '').trim();
       const status = String(body.status || '').trim().toLowerCase();
       if (!id || !['pending', 'dismissed', 'action_taken', 'resolved'].includes(status)) {
@@ -2679,6 +2796,11 @@ async function startServer() {
       return;
     }
 
+    if (!callerIsAdmin) {
+      res.status(403).json({ success: false, error: 'Admin permission required for snapshot sync.' });
+      return;
+    }
+
     if (action === 'sync') {
       await syncFirebaseAndBackend();
     }
@@ -2687,7 +2809,7 @@ async function startServer() {
       settings: db.getSettings(),
       categories: db.getCategories(),
       listings: db.getAllListingsRaw(),
-      users: db.getUsers(),
+      users: db.getUsers().map(sanitizeUserForResponse),
       wantedRequests: db.getAllWantedRequestsRaw(),
       reports: db.getReports(),
       ...(body.snapshot || {}),
@@ -2785,7 +2907,7 @@ async function startServer() {
     });
   }
 
-  // Background job: purge expired ads locally & delete only expired IDs from Firestore every 5 minutes (zero Firestore reads!)
+  // Background job: purge expired ads locally & from D1 every 5 minutes
   setInterval(async () => {
     try {
       await purgeExpiredListingsAll(false);
@@ -2796,9 +2918,8 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`FindIt Market Server running on port ${PORT}`);
-    purgeExpiredListingsAll(true)
+    purgeExpiredListingsAll(false)
       .then(() => syncFirebaseAndBackend())
-      .then(() => startFirestoreRealtimeSync())
       .catch(e => console.warn('Startup purge/sync notice:', e));
   });
 }

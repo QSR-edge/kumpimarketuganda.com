@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Advertisement } from '../types';
-import { api, isMockListingId } from '../lib/api';
+import { api, isMockListingId, normalizeImageUrl } from '../lib/api';
 import { ListingCard } from './ListingCard';
 import { UGANDA_DISTRICTS, UGANDA_REGIONS } from './HeroSearch';
 import { sortListingsByRecommendation } from '../lib/recommendations';
@@ -46,9 +46,9 @@ export const SearchResultsView: React.FC = () => {
             .filter((item: Advertisement) => item && !isMockListingId(item.id))
             .map((item: Advertisement) => ({
               ...item,
-              images: Array.isArray(item.images)
-                ? item.images.map(img => (typeof img === 'string' ? img.replace('/src/assets/', '/assets/') : '/assets/images/hero_marketplace_uganda_1792597314940.jpg'))
-                : ['/assets/images/hero_marketplace_uganda_1792597314940.jpg']
+              images: Array.isArray(item.images) && item.images.length > 0
+                ? item.images.map(normalizeImageUrl)
+                : [normalizeImageUrl(undefined)]
             }));
           return sortListingsByRecommendation(normalized, userLocation, searchState.sort);
         }

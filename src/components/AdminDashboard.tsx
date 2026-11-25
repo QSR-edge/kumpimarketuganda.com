@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
-import { AdminStats, Advertisement, ListingReport, PaymentTransaction, AuditLog, Category } from '../types';
-import { api } from '../lib/api';
+import { AdminStats, Advertisement, ListingReport, PaymentTransaction, AuditLog, Category, User } from '../types';
+import { api, normalizeImageUrl } from '../lib/api';
 import { INITIAL_SETTINGS } from '../data/initialData';
+import { ProtectedKycImage } from './ProtectedKycImage';
 import {
   ShieldCheck,
   DollarSign,
@@ -29,7 +30,13 @@ import {
   Sliders,
   Percent,
   CheckSquare,
-  Square
+  Square,
+  BadgeCheck,
+  Ban,
+  UserCheck,
+  ShieldAlert,
+  Building2,
+  User as UserIcon
 } from 'lucide-react';
 
 export const AdminDashboard: React.FC = () => {
@@ -46,12 +53,27 @@ export const AdminDashboard: React.FC = () => {
   } = useApp();
 
   const [stats, setStats] = useState<AdminStats | null>(null);
+  const [users, setUsers] = useState<User[]>([]);
   const [listings, setListings] = useState<Advertisement[]>([]);
   const [reports, setReports] = useState<ListingReport[]>([]);
   const [payments, setPayments] = useState<PaymentTransaction[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'moderation' | 'pricing' | 'categories' | 'payments' | 'audit'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'moderation' | 'pricing' | 'categories' | 'payments' | 'audit'>('overview');
+
+  // Accounts & KYC Management State
+  const [userFilter, setUserFilter] = useState<'all' | 'pending' | 'approved' | 'rejected' | 'suspended' | 'business' | 'regular'>('all');
+  const [userSearch, setUserSearch] = useState('');
+  const [reviewingUser, setReviewingUser] = useState<User | null>(null);
+  const [reviewNote, setReviewNote] = useState('');
+  const [suspensionReasonInput, setSuspensionReasonInput] = useState('');
+  const [editRole, setEditRole] = useState<'buyer' | 'seller' | 'admin'>('seller');
+  const [editPermissions, setEditPermissions] = useState({
+    canPostAds: true,
+    canMessage: true,
+    canPostWanted: true
+  });
+  const [isUpdatingUserId, setIsUpdatingUserId] = useState<string | null>(null);
 
   // Pricing & Settings Edit Form
   const [standardListingFeeUgx, setStandardListingFeeUgx] = useState(settings?.standardListingFeeUgx ?? 5000);
@@ -91,7 +113,7 @@ export const AdminDashboard: React.FC = () => {
         setManualFoundListing({ ...manualFoundListing, price: Number(editingAdPriceVal) });
       }
       setEditingAdPriceId(null);
-      addToast(`Listing price successfully updated to UGX ${Number(editingAdPriceVal).toLocaleString()} and saved to database & Firebase!`, 'success');
+      addToast(`Listing price successfully updated to UGX ${Number(editingAdPriceVal).toLocaleString()} and saved to database!`, 'success');
       triggerDataRefresh();
     } catch (err: any) {
       addToast(err?.message || 'Failed to update listing price', 'error');
@@ -188,7 +210,7 @@ export const AdminDashboard: React.FC = () => {
       }
 
       addToast(
-        `Successfully updated prices for ${res.updatedCount} listing(s) simultaneously and synced to Firebase!`,
+        `Successfully updated prices for ${res.updatedCount} listing(s) simultaneously and synced to database!`,
         'success'
       );
       setSelectedListingIds([]);
@@ -229,8 +251,9 @@ export const AdminDashboard: React.FC = () => {
   const loadAdminData = async () => {
     if (!currentUser || currentUser.role !== 'admin') return;
     try {
-      const [s, allListings, reps, pays, logs, freeElig] = await Promise.all([
+      const [s, fetchedUsers, allListings, reps, pays, logs, freeElig] = await Promise.all([
         api.getAdminStats(currentUser),
+        api.getUsers(currentUser).catch(() => []),
         api.getListings({ status: '' }, currentUser), // all statuses
         api.getReports(currentUser),
         api.getPayments({}, currentUser),
@@ -238,6 +261,7 @@ export const AdminDashboard: React.FC = () => {
         api.getFreeRenewalEligibility({}, currentUser).catch(() => null)
       ]);
       setStats(s);
+      setUsers(fetchedUsers);
       setListings(allListings);
       setReports(reps);
       setPayments(pays);
@@ -253,6 +277,64 @@ export const AdminDashboard: React.FC = () => {
   useEffect(() => {
     loadAdminData();
   }, [currentUser, refreshDataCounter]);
+
+  const openUserReview = (u: User) => {
+    setReviewingUser(u);
+    setReviewNote(u.verificationNote || '');
+    setSuspensionReasonInput(u.suspensionReason || '');
+    setEditRole(u.role === 'guest' ? 'buyer' : u.role);
+    setEditPermissions({
+      canPostAds: u.permissions?.canPostAds !== false,
+      canMessage: u.permissions?.canMessage !== false,
+      canPostWanted: u.permissions?.canPostWanted !== false
+    });
+  };
+
+  const handleAdminUserUpdate = async (
+    targetUser: User,
+    patch: {
+      verificationStatus?: 'unsubmitted' | 'pending' | 'approved' | 'rejected';
+      isVerified?: boolean;
+      verificationNote?: string;
+      accountStatus?: 'active' | 'suspended' | 'pending_onboarding';
+      suspensionReason?: string;
+      role?: 'buyer' | 'seller' | 'admin';
+      permissions?: { canPostAds?: boolean; canMessage?: boolean; canPostWanted?: boolean };
+    },
+    auditAction: string,
+    auditDetails: string,
+    successMessage: string
+  ) => {
+    if (!currentUser) return;
+    setIsUpdatingUserId(targetUser.id);
+    try {
+      const updated = await api.adminUpdateUser({
+        userId: targetUser.id,
+        ...patch,
+        auditAction,
+        auditDetails
+      });
+      setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+      if (reviewingUser?.id === updated.id) {
+        setReviewingUser(updated);
+        setReviewNote(updated.verificationNote || '');
+        setSuspensionReasonInput(updated.suspensionReason || '');
+        setEditRole(updated.role === 'guest' ? 'buyer' : updated.role);
+        setEditPermissions({
+          canPostAds: updated.permissions?.canPostAds !== false,
+          canMessage: updated.permissions?.canMessage !== false,
+          canPostWanted: updated.permissions?.canPostWanted !== false
+        });
+      }
+      addToast(successMessage, 'success');
+      loadAdminData();
+      triggerDataRefresh();
+    } catch (err: any) {
+      addToast(err?.message || 'Failed to update user account', 'error');
+    } finally {
+      setIsUpdatingUserId(null);
+    }
+  };
 
   const handleModerate = async (listingId: string, action: 'approve' | 'reject', reason?: string) => {
     if (!currentUser) return;
@@ -276,7 +358,7 @@ export const AdminDashboard: React.FC = () => {
     setIsDeletingId(listingId);
     try {
       await api.deleteListing(listingId, currentUser);
-      addToast(`Listing "${title}" permanently deleted from Firebase!`, 'success');
+      addToast(`Listing "${title}" permanently deleted from marketplace storage!`, 'success');
       setDeleteTarget(null);
       if (manualFoundListing?.id === listingId) {
         setManualFoundListing(null);
@@ -285,7 +367,7 @@ export const AdminDashboard: React.FC = () => {
       await loadAdminData();
       triggerDataRefresh();
     } catch (err: any) {
-      addToast(err?.message || 'Failed to delete listing from Firebase', 'error');
+      addToast(err?.message || 'Failed to delete listing from database', 'error');
     } finally {
       setIsDeletingId(null);
     }
@@ -299,8 +381,8 @@ export const AdminDashboard: React.FC = () => {
       const res = await api.purgeExpiredListings();
       addToast(
         res.purgedCount > 0
-          ? `Auto-purge complete! Permanently deleted ${res.purgedCount} expired listing(s) from Firebase.`
-          : 'Auto-purge complete: No expired listings found. Database and Firebase are clean!',
+          ? `Auto-purge complete! Permanently deleted ${res.purgedCount} expired listing(s) from database.`
+          : 'Auto-purge complete: No expired listings found. Database storage is clean!',
         'success'
       );
       await loadAdminData();
@@ -635,6 +717,25 @@ export const AdminDashboard: React.FC = () => {
           Analytics &amp; Logs
         </button>
         <button
+          onClick={() => setActiveTab('users')}
+          className={`px-3.5 py-2 min-h-[40px] text-xs font-bold rounded-lg whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 cursor-pointer ${
+            activeTab === 'users' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Users className="w-3.5 h-3.5" />
+          <span>Accounts &amp; KYC</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-bold ${
+            activeTab === 'users' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-800'
+          }`}>
+            {users.length}
+          </span>
+          {users.filter((u) => u.verificationStatus === 'pending').length > 0 && (
+            <span className="px-1.5 py-0.2 bg-amber-400 text-slate-950 rounded-full text-[9px] font-black">
+              {users.filter((u) => u.verificationStatus === 'pending').length} pending
+            </span>
+          )}
+        </button>
+        <button
           onClick={() => setActiveTab('moderation')}
           className={`px-3.5 py-2 min-h-[40px] text-xs font-bold rounded-lg whitespace-nowrap shrink-0 transition-colors flex items-center gap-1 cursor-pointer ${
             activeTab === 'moderation' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
@@ -682,6 +783,227 @@ export const AdminDashboard: React.FC = () => {
           <span>Audit Logs</span>
         </button>
       </div>
+
+      {/* TAB 1B: REGISTERED ACCOUNTS, KYC VERIFICATION, BADGES & PERMISSIONS */}
+      {activeTab === 'users' && (() => {
+        const q = userSearch.trim().toLowerCase();
+        const filteredUsers = users.filter((u) => {
+          if (userFilter === 'pending' && u.verificationStatus !== 'pending') return false;
+          if (userFilter === 'approved' && u.verificationStatus !== 'approved') return false;
+          if (userFilter === 'rejected' && u.verificationStatus !== 'rejected') return false;
+          if (userFilter === 'suspended' && u.accountStatus !== 'suspended') return false;
+          if (userFilter === 'business' && u.accountType !== 'business') return false;
+          if (userFilter === 'regular' && u.accountType === 'business') return false;
+          if (!q) return true;
+          return (
+            (u.name || '').toLowerCase().includes(q) ||
+            (u.businessName || '').toLowerCase().includes(q) ||
+            (u.ownerFullName || '').toLowerCase().includes(q) ||
+            (u.email || '').toLowerCase().includes(q) ||
+            (u.phone || '').toLowerCase().includes(q) ||
+            (u.district || '').toLowerCase().includes(q)
+          );
+        });
+
+        const pendingCount = users.filter((u) => u.verificationStatus === 'pending').length;
+        const verifiedBusinessesCount = users.filter((u) => u.accountType === 'business' && u.isVerified).length;
+        const suspendedCount = users.filter((u) => u.accountStatus === 'suspended').length;
+
+        return (
+          <div className="space-y-4">
+            {/* Summary Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Registered Accounts</span>
+                <span className="text-lg font-black text-slate-900 tabular-nums">{users.length}</span>
+              </div>
+              <div className="bg-amber-50/70 p-3.5 rounded-xl border border-amber-200 shadow-2xs">
+                <span className="text-[10px] font-bold text-amber-700 uppercase tracking-wider block">Pending KYC Review</span>
+                <span className="text-lg font-black text-amber-900 tabular-nums">{pendingCount}</span>
+              </div>
+              <div className="bg-emerald-50/70 p-3.5 rounded-xl border border-emerald-200 shadow-2xs">
+                <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider block">Verified Businesses</span>
+                <span className="text-lg font-black text-emerald-900 tabular-nums">{verifiedBusinessesCount}</span>
+              </div>
+              <div className="bg-rose-50/70 p-3.5 rounded-xl border border-rose-200 shadow-2xs">
+                <span className="text-[10px] font-bold text-rose-700 uppercase tracking-wider block">Suspended Accounts</span>
+                <span className="text-lg font-black text-rose-900 tabular-nums">{suspendedCount}</span>
+              </div>
+            </div>
+
+            {/* Search & Filter Controls */}
+            <div className="bg-white p-4 rounded-2xl border border-slate-200 shadow-xs space-y-3">
+              <div className="flex flex-col sm:flex-row gap-3 sm:items-center justify-between">
+                <div className="relative flex-1 max-w-md">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                  <input
+                    type="text"
+                    value={userSearch}
+                    onChange={(e) => setUserSearch(e.target.value)}
+                    placeholder="Search by name, business, email, phone, or district..."
+                    className="w-full min-h-[40px] bg-slate-50 border border-slate-300 rounded-xl pl-9 pr-3 py-2 text-xs font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <span className="text-xs font-semibold text-slate-500">
+                  Showing {filteredUsers.length} of {users.length} accounts
+                </span>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {([
+                  { id: 'all', label: 'All Accounts' },
+                  { id: 'pending', label: `Pending Review (${pendingCount})` },
+                  { id: 'approved', label: 'Verified / Approved' },
+                  { id: 'rejected', label: 'Rejected KYC' },
+                  { id: 'business', label: 'Business Accounts' },
+                  { id: 'regular', label: 'Regular Accounts' },
+                  { id: 'suspended', label: `Suspended (${suspendedCount})` }
+                ] as const).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setUserFilter(f.id)}
+                    className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                      userFilter === f.id
+                        ? 'bg-slate-900 text-white'
+                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Registered Accounts Table */}
+            <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs min-w-[820px]">
+                  <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider font-semibold border-b border-slate-200">
+                    <tr>
+                      <th className="p-3">Account &amp; Owner</th>
+                      <th className="p-3">Type</th>
+                      <th className="p-3">Contact &amp; District</th>
+                      <th className="p-3">Verification &amp; Badge</th>
+                      <th className="p-3">Status &amp; Permissions</th>
+                      <th className="p-3 text-right">Manage</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredUsers.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="p-8 text-center text-slate-500">
+                          No registered accounts match your current filter.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredUsers.map((u) => {
+                        const avatarSrc = u.avatarUrl ? normalizeImageUrl(u.avatarUrl) : '';
+                        const isTargetAdmin = u.role === 'admin' || u.email?.toLowerCase().trim() === ADMIN_EMAIL;
+                        return (
+                          <tr key={u.id} className="hover:bg-slate-50 transition-colors">
+                            <td className="p-3">
+                              <div className="flex items-center gap-2.5">
+                                <div className="w-9 h-9 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center font-bold overflow-hidden shrink-0">
+                                  {avatarSrc ? (
+                                    <img src={avatarSrc} alt={u.name} className="w-full h-full object-cover" />
+                                  ) : (
+                                    (u.businessName || u.name || 'U').charAt(0).toUpperCase()
+                                  )}
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className="font-bold text-slate-900 truncate max-w-[180px]">
+                                      {u.businessName || u.name}
+                                    </span>
+                                    {u.isVerified && (
+                                      <span title="Verified Badge Active" className="inline-flex shrink-0">
+                                        <BadgeCheck className="w-3.5 h-3.5 text-emerald-600" />
+                                      </span>
+                                    )}
+                                    {isTargetAdmin && (
+                                      <span className="text-[9px] font-black uppercase bg-indigo-100 text-indigo-800 px-1.5 py-0.5 rounded">
+                                        Admin
+                                      </span>
+                                    )}
+                                  </div>
+                                  {u.accountType === 'business' && u.ownerFullName && (
+                                    <p className="text-[10px] text-slate-600 truncate">Owner: {u.ownerFullName}</p>
+                                  )}
+                                  <p className="text-[10px] text-slate-500 truncate">{u.email}</p>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="p-3 whitespace-nowrap">
+                              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                                u.accountType === 'business'
+                                  ? 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                                  : 'bg-slate-100 text-slate-700 border border-slate-200'
+                              }`}>
+                                {u.accountType === 'business' ? <Building2 className="w-3 h-3" /> : <UserIcon className="w-3 h-3" />}
+                                {u.accountType === 'business' ? 'Business' : 'Regular'}
+                              </span>
+                            </td>
+                            <td className="p-3 whitespace-nowrap">
+                              <p className="font-semibold text-slate-800">{u.phone || '—'}</p>
+                              <p className="text-[10px] text-slate-500">{u.district || 'Not set'}</p>
+                            </td>
+                            <td className="p-3 whitespace-nowrap">
+                              <div className="flex flex-col items-start gap-1">
+                                <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${
+                                  u.verificationStatus === 'approved' ? 'bg-emerald-100 text-emerald-800' :
+                                  u.verificationStatus === 'pending' ? 'bg-amber-100 text-amber-800' :
+                                  u.verificationStatus === 'rejected' ? 'bg-rose-100 text-rose-800' :
+                                  'bg-slate-100 text-slate-600'
+                                }`}>
+                                  KYC: {u.verificationStatus || (u.onboardingCompleted ? 'pending' : 'unsubmitted')}
+                                </span>
+                                <span className="text-[10px] text-slate-500">
+                                  {u.nationalIdUrl ? 'ID Submitted' : 'No ID yet'} · {u.isVerified ? 'Badge Awarded' : 'No Badge'}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="p-3 whitespace-nowrap">
+                              <div className="flex flex-col items-start gap-1">
+                                <span className={`px-2 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider ${
+                                  u.accountStatus === 'suspended' ? 'bg-rose-600 text-white' :
+                                  u.accountStatus === 'pending_onboarding' ? 'bg-amber-100 text-amber-800' :
+                                  'bg-emerald-100 text-emerald-800'
+                                }`}>
+                                  {u.accountStatus === 'suspended'
+                                    ? 'Suspended'
+                                    : u.onboardingCompleted
+                                      ? 'Active'
+                                      : 'Pending Activation'}
+                                </span>
+                                <span className="text-[10px] text-slate-500">
+                                  Role: <strong className="capitalize text-slate-700">{u.role}</strong>
+                                  {u.permissions?.canPostAds === false ? ' · No Ads' : ''}
+                                  {u.permissions?.canMessage === false ? ' · No Chat' : ''}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="p-3 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => openUserReview(u)}
+                                className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-emerald-400" />
+                                <span>Review KYC &amp; Access</span>
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* TAB 1: OVERVIEW & SEARCH ANALYTICS */}
       {activeTab === 'overview' && (
@@ -746,10 +1068,10 @@ export const AdminDashboard: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="text-xs sm:text-sm font-black text-white">
-                    Admin Deletion &amp; Auto-Cleanup Tools (Cloud Firestore &amp; System)
+                    Admin Deletion &amp; Auto-Cleanup Tools (Marketplace Database)
                   </h3>
                   <p className="text-[10px] text-rose-200">
-                    Purge specific posts or sweep all expired ads across the platform and Firebase
+                    Purge specific posts or sweep all expired ads across the platform database
                   </p>
                 </div>
               </div>
@@ -759,7 +1081,7 @@ export const AdminDashboard: React.FC = () => {
                 onClick={handleRunAutoPurge}
                 disabled={isPurgingExpired}
                 className="px-3.5 py-2 min-h-[40px] bg-rose-600/80 hover:bg-rose-600 text-white rounded-xl text-xs font-bold border border-rose-500/50 cursor-pointer shrink-0 transition-colors flex items-center gap-1.5 shadow-xs disabled:opacity-50"
-                title="Automatically purge all expired ads from Firebase Firestore and Database"
+                title="Automatically purge all expired ads from marketplace database and storage"
               >
                 {isPurgingExpired ? (
                   <>
@@ -822,7 +1144,7 @@ export const AdminDashboard: React.FC = () => {
                     className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>Delete from Firebase</span>
+                    <span>Delete Permanently</span>
                   </button>
                 </div>
               </div>
@@ -839,7 +1161,7 @@ export const AdminDashboard: React.FC = () => {
                     Bulk Price Editor by Category
                   </h3>
                   <p className="text-[10.5px] text-emerald-200/90">
-                    Filter by category, select multiple listings, and update prices simultaneously across database &amp; Firebase.
+                    Filter by category, select multiple listings, and update prices simultaneously in the database.
                   </p>
                 </div>
               </div>
@@ -1139,7 +1461,7 @@ export const AdminDashboard: React.FC = () => {
                             <button
                               onClick={() => setDeleteTarget({ id: ad.id, title: ad.title })}
                               className="px-2 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded font-bold text-[10px] cursor-pointer"
-                              title="Permanently delete from Firebase"
+                              title="Permanently delete listing"
                             >
                               Delete
                             </button>
@@ -1744,6 +2066,363 @@ export const AdminDashboard: React.FC = () => {
         </div>
       )}
 
+      {/* User KYC Review, Verification Badge, Suspension & Permissions Modal */}
+      {reviewingUser && (() => {
+        const isTargetAdmin = reviewingUser.role === 'admin' || reviewingUser.email?.toLowerCase().trim() === ADMIN_EMAIL;
+        const busy = isUpdatingUserId === reviewingUser.id;
+        const avatarSrc = reviewingUser.avatarUrl ? normalizeImageUrl(reviewingUser.avatarUrl) : '';
+
+        return (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+            <div className="bg-white rounded-2xl max-w-3xl w-full shadow-2xl border border-slate-200 my-6 overflow-hidden">
+              {/* Header */}
+              <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-11 h-11 rounded-full bg-slate-700 flex items-center justify-center font-bold text-white overflow-hidden shrink-0 border border-white/20">
+                    {avatarSrc ? (
+                      <img src={avatarSrc} alt={reviewingUser.name} className="w-full h-full object-cover" />
+                    ) : (
+                      (reviewingUser.businessName || reviewingUser.name || 'U').charAt(0).toUpperCase()
+                    )}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="text-sm sm:text-base font-bold truncate">
+                        {reviewingUser.businessName || reviewingUser.name}
+                      </h3>
+                      {reviewingUser.isVerified && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
+                          <BadgeCheck className="w-3 h-3" /> Verified Badge
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-300 truncate">{reviewingUser.email}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReviewingUser(null)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-5 max-h-[80vh] overflow-y-auto">
+                {/* Account Details & National ID Side-by-Side */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+                    <h4 className="font-black text-slate-900 uppercase tracking-wider text-[11px]">
+                      Registered Profile Details
+                    </h4>
+                    <div className="grid grid-cols-2 gap-y-1.5 gap-x-2">
+                      <span className="text-slate-500">Account Type:</span>
+                      <span className="font-bold text-slate-900 capitalize">{reviewingUser.accountType || 'regular'}</span>
+
+                      {reviewingUser.accountType === 'business' && (
+                        <>
+                          <span className="text-slate-500">Business Name:</span>
+                          <span className="font-bold text-slate-900">{reviewingUser.businessName || reviewingUser.name}</span>
+                        </>
+                      )}
+
+                      <span className="text-slate-500">Owner / Legal Name:</span>
+                      <span className="font-bold text-slate-900">{reviewingUser.ownerFullName || reviewingUser.name}</span>
+
+                      <span className="text-slate-500">Phone:</span>
+                      <span className="font-bold text-slate-900">{reviewingUser.phone || '—'}</span>
+
+                      <span className="text-slate-500">WhatsApp:</span>
+                      <span className="font-bold text-slate-900">{reviewingUser.whatsapp || '—'}</span>
+
+                      <span className="text-slate-500">District:</span>
+                      <span className="font-bold text-slate-900">{reviewingUser.district || '—'}</span>
+
+                      <span className="text-slate-500">KYC Status:</span>
+                      <span className="font-bold uppercase text-slate-900">{reviewingUser.verificationStatus || 'unsubmitted'}</span>
+
+                      <span className="text-slate-500">Account Status:</span>
+                      <span className={`font-bold uppercase ${reviewingUser.accountStatus === 'suspended' ? 'text-rose-700' : 'text-emerald-700'}`}>
+                        {reviewingUser.accountStatus || (reviewingUser.onboardingCompleted ? 'active' : 'pending_onboarding')}
+                      </span>
+
+                      <span className="text-slate-500">Submitted At:</span>
+                      <span className="font-medium text-slate-700">
+                        {reviewingUser.documentsSubmittedAt
+                          ? new Date(reviewingUser.documentsSubmittedAt).toLocaleString()
+                          : 'Not yet submitted'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Protected National ID Viewer */}
+                  <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <h4 className="font-black text-slate-900 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
+                        <FileCheck className="w-3.5 h-3.5 text-emerald-700" />
+                        <span>Submitted National ID</span>
+                      </h4>
+                      <span className="text-[10px] font-semibold text-slate-500">Admin-Protected</span>
+                    </div>
+                    {reviewingUser.nationalIdUrl ? (
+                      <div className="aspect-[4/3] w-full rounded-xl overflow-hidden border border-slate-300 bg-white">
+                        <ProtectedKycImage
+                          src={reviewingUser.nationalIdUrl}
+                          alt={`National ID for ${reviewingUser.ownerFullName || reviewingUser.name}`}
+                          className="w-full h-full object-contain"
+                        />
+                      </div>
+                    ) : (
+                      <div className="aspect-[4/3] w-full rounded-xl border border-dashed border-slate-300 bg-white flex flex-col items-center justify-center p-4 text-center">
+                        <ShieldAlert className="w-7 h-7 text-amber-500 mb-1.5" />
+                        <p className="text-xs font-bold text-slate-700">No National ID Uploaded Yet</p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          This user has not completed one-time document onboarding.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Section 1: Business & KYC Verification + Badge Controls */}
+                <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-3">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider">
+                      1. Identity Verification &amp; Verification Badge
+                    </h4>
+                    <span className="text-[11px] font-bold text-slate-700">
+                      Current Badge: {reviewingUser.isVerified ? 'Awarded' : 'Not Awarded'}
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      Verification Decision Note (visible to user if rejected or updated)
+                    </label>
+                    <input
+                      type="text"
+                      value={reviewNote}
+                      onChange={(e) => setReviewNote(e.target.value)}
+                      placeholder="e.g. National ID matches registered business owner name."
+                      className="w-full min-h-[38px] bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        handleAdminUserUpdate(
+                          reviewingUser,
+                          {
+                            verificationStatus: 'approved',
+                            isVerified: true,
+                            verificationNote: reviewNote.trim() || 'Documents verified by Kumpi Market Admin.'
+                          },
+                          'ADMIN_APPROVE_VERIFICATION',
+                          `Approved verification & awarded badge to ${reviewingUser.email}`,
+                          'Verification approved and badge awarded!'
+                        )
+                      }
+                      className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>Approve Verification &amp; Award Badge</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        handleAdminUserUpdate(
+                          reviewingUser,
+                          {
+                            verificationStatus: 'rejected',
+                            isVerified: false,
+                            verificationNote: reviewNote.trim() || 'Submitted National ID document could not be verified.'
+                          },
+                          'ADMIN_REJECT_VERIFICATION',
+                          `Rejected verification for ${reviewingUser.email}`,
+                          'Verification marked as rejected.'
+                        )
+                      }
+                      className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <XCircle className="w-3.5 h-3.5" />
+                      <span>Reject Verification</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        handleAdminUserUpdate(
+                          reviewingUser,
+                          {
+                            isVerified: !reviewingUser.isVerified,
+                            verificationNote: reviewNote.trim() || reviewingUser.verificationNote
+                          },
+                          reviewingUser.isVerified ? 'ADMIN_REVOKE_BADGE' : 'ADMIN_AWARD_BADGE',
+                          `${reviewingUser.isVerified ? 'Revoked' : 'Awarded'} verification badge for ${reviewingUser.email}`,
+                          reviewingUser.isVerified ? 'Verification badge revoked.' : 'Verification badge awarded!'
+                        )
+                      }
+                      className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 disabled:opacity-50 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <BadgeCheck className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>{reviewingUser.isVerified ? 'Revoke Badge Only' : 'Award Badge Only'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Section 2: Account Suspension & Reactivation */}
+                {!isTargetAdmin && (
+                  <div className="p-4 rounded-xl border border-rose-200 bg-rose-50/40 space-y-3">
+                    <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider">
+                      2. Account Suspension &amp; Security Controls
+                    </h4>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        Suspension Reason
+                      </label>
+                      <input
+                        type="text"
+                        value={suspensionReasonInput}
+                        onChange={(e) => setSuspensionReasonInput(e.target.value)}
+                        placeholder="Reason for suspending account (e.g. Suspected fraudulent listings)..."
+                        className="w-full min-h-[38px] bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {reviewingUser.accountStatus === 'suspended' ? (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            handleAdminUserUpdate(
+                              reviewingUser,
+                              {
+                                accountStatus: reviewingUser.onboardingCompleted ? 'active' : 'pending_onboarding',
+                                suspensionReason: ''
+                              },
+                              'ADMIN_REACTIVATE_USER',
+                              `Reactivated account ${reviewingUser.email}`,
+                              'Account reactivated!'
+                            )
+                          }
+                          className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <UserCheck className="w-3.5 h-3.5" />
+                          <span>Reactivate Account</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            handleAdminUserUpdate(
+                              reviewingUser,
+                              {
+                                accountStatus: 'suspended',
+                                suspensionReason: suspensionReasonInput.trim() || 'Suspended by platform administrator.'
+                              },
+                              'ADMIN_SUSPEND_USER',
+                              `Suspended account ${reviewingUser.email}`,
+                              'Account suspended.'
+                            )
+                          }
+                          className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Ban className="w-3.5 h-3.5" />
+                          <span>Suspend Account</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Section 3: Role & Marketplace Permissions */}
+                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
+                  <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider">
+                    3. Account Role &amp; Feature Permissions
+                  </h4>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">Account Role</label>
+                      <select
+                        value={editRole}
+                        disabled={isTargetAdmin}
+                        onChange={(e) => setEditRole(e.target.value as 'buyer' | 'seller' | 'admin')}
+                        className="w-full min-h-[38px] bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-bold text-slate-900 disabled:opacity-60"
+                      >
+                        <option value="seller">Seller</option>
+                        <option value="buyer">Buyer</option>
+                        {isTargetAdmin && <option value="admin">Admin</option>}
+                      </select>
+                    </div>
+
+                    <div className="flex flex-col justify-center gap-2 pt-1">
+                      <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={editPermissions.canPostAds}
+                          onChange={(e) => setEditPermissions((p) => ({ ...p, canPostAds: e.target.checked }))}
+                          className="w-4 h-4 rounded text-emerald-600"
+                        />
+                        <span>Allow Posting &amp; Managing Ads</span>
+                      </label>
+                      <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={editPermissions.canMessage}
+                          onChange={(e) => setEditPermissions((p) => ({ ...p, canMessage: e.target.checked }))}
+                          className="w-4 h-4 rounded text-emerald-600"
+                        />
+                        <span>Allow Direct Marketplace Messaging</span>
+                      </label>
+                      <label className="flex items-center gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={editPermissions.canPostWanted}
+                          onChange={(e) => setEditPermissions((p) => ({ ...p, canPostWanted: e.target.checked }))}
+                          className="w-4 h-4 rounded text-emerald-600"
+                        />
+                        <span>Allow Posting Buyer Wanted Requests</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        handleAdminUserUpdate(
+                          reviewingUser,
+                          {
+                            ...(isTargetAdmin ? {} : { role: editRole }),
+                            permissions: editPermissions
+                          },
+                          'ADMIN_UPDATE_PERMISSIONS',
+                          `Updated role & permissions for ${reviewingUser.email}`,
+                          'Account permissions saved!'
+                        )
+                      }
+                      className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Save className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>{busy ? 'Saving...' : 'Save Permissions'}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* In-App Confirmation Modal (Does not use window.confirm which is blocked in iframes) */}
       {deleteTarget && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
@@ -1754,13 +2433,13 @@ export const AdminDashboard: React.FC = () => {
               </div>
               <div>
                 <h3 className="text-sm font-black text-slate-900">Confirm Permanent Deletion</h3>
-                <p className="text-[11px] text-slate-500 font-medium">Google Cloud Firestore &amp; System</p>
+                <p className="text-[11px] text-slate-500 font-medium">Marketplace Database &amp; Media Storage</p>
               </div>
             </div>
             <p className="text-xs text-slate-700 leading-relaxed mb-4">
               Are you sure you want to permanently delete <strong className="text-slate-900">"{deleteTarget.title}"</strong> (ID: <code className="text-[10px] bg-slate-100 px-1 py-0.5 rounded text-rose-700 font-mono">{deleteTarget.id}</code>)?
               <br /><br />
-              This will immediately purge the record and its images from Cloud Firestore and cannot be undone.
+              This will immediately purge the record and its images from the marketplace database and cannot be undone.
             </p>
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
               <button
@@ -1780,7 +2459,7 @@ export const AdminDashboard: React.FC = () => {
                 {isDeletingId === deleteTarget.id ? (
                   <>
                     <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    <span>Deleting from Firebase...</span>
+                    <span>Deleting...</span>
                   </>
                 ) : (
                   <>

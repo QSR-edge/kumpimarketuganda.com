@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Advertisement } from '../types';
 import { useApp } from '../context/AppContext';
-import { api } from '../lib/api';
+import { api, normalizeImageUrl } from '../lib/api';
 import {
   X,
   Phone,
@@ -19,7 +19,8 @@ import {
   Copy,
   Check,
   Trash2,
-  Pencil
+  Pencil,
+  ImageOff
 } from 'lucide-react';
 import { ListingCard } from './ListingCard';
 
@@ -79,11 +80,16 @@ export const ListingDetailModal: React.FC = () => {
     }
   };
   const [activeImageIndex, setActiveImageIndex] = useState(0);
+  const [mainImgFailed, setMainImgFailed] = useState(false);
   const [inquiryText, setInquiryText] = useState('');
   const [isSendingMessage, setIsSendingMessage] = useState(false);
   const [isPhoneRevealed, setIsPhoneRevealed] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+
+  useEffect(() => {
+    setMainImgFailed(false);
+  }, [listing?.id, activeImageIndex]);
 
   // Admin price editing state
   const [isAdminEditingPrice, setIsAdminEditingPrice] = useState(false);
@@ -320,20 +326,23 @@ export const ListingDetailModal: React.FC = () => {
             <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
               {/* Left Column: Image Gallery */}
               <div className="md:col-span-6 space-y-2.5">
-                <div className="aspect-[16/10] max-h-56 sm:max-h-64 rounded-xl bg-slate-100 overflow-hidden border border-slate-200 relative flex items-center justify-center">
-                  <img
-                    src={listing.images[activeImageIndex] || listing.images[0]}
-                    alt={listing.title}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
-                    onError={(e) => {
-                      const target = e.target as HTMLImageElement;
-                      if (!target.dataset.triedFallback) {
-                        target.dataset.triedFallback = 'true';
-                        target.src = '/assets/images/hero_marketplace_uganda_1792597314940.jpg';
-                      }
-                    }}
-                  />
+                <div className="aspect-[4/3] rounded-xl bg-slate-50 overflow-hidden border border-slate-200 relative flex items-center justify-center">
+                  {listing.images && listing.images.length > 0 && !mainImgFailed ? (
+                    <img
+                      src={normalizeImageUrl(listing.images[activeImageIndex] || listing.images[0])}
+                      alt={listing.title}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-contain"
+                      onError={() => {
+                        setMainImgFailed(true);
+                      }}
+                    />
+                  ) : (
+                    <div className="w-full h-full flex flex-col items-center justify-center text-slate-500 text-xs font-semibold gap-1.5">
+                      <ImageOff className="w-6 h-6 text-slate-400" />
+                      <span>{mainImgFailed ? 'Photo unavailable' : 'No image'}</span>
+                    </div>
+                  )}
                   {listing.packageId === 'featured' && (
                     <span className="absolute top-2.5 left-2.5 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-950 bg-amber-400 rounded shadow-xs">
                       Featured Ad
@@ -347,20 +356,17 @@ export const ListingDetailModal: React.FC = () => {
                       <button
                         key={idx}
                         onClick={() => setActiveImageIndex(idx)}
-                        className={`w-12 h-12 rounded-lg overflow-hidden border shrink-0 transition-all cursor-pointer ${
+                        className={`w-14 aspect-[4/3] rounded-lg overflow-hidden border bg-slate-50 shrink-0 transition-all cursor-pointer ${
                           activeImageIndex === idx ? 'border-emerald-600 ring-2 ring-emerald-200' : 'border-slate-200 opacity-75 hover:opacity-100'
                         }`}
                       >
                         <img
-                          src={img}
+                          src={normalizeImageUrl(img)}
                           alt=""
-                          className="w-full h-full object-cover"
+                          className="w-full h-full object-contain"
                           onError={(e) => {
                             const target = e.target as HTMLImageElement;
-                            if (!target.dataset.triedFallback) {
-                              target.dataset.triedFallback = 'true';
-                              target.src = '/assets/images/hero_marketplace_uganda_1792597314940.jpg';
-                            }
+                            target.style.display = 'none';
                           }}
                         />
                       </button>
@@ -687,7 +693,7 @@ export const ListingDetailModal: React.FC = () => {
                     {isAdmin ? 'Administrator Controls' : 'Author Controls'}
                   </span>
                   <span className="text-[11px] text-rose-700 font-medium block">
-                    Permanently delete this advertisement from Google Cloud Firestore database
+                    Permanently delete this advertisement from the marketplace database
                   </span>
                 </div>
                 <button
@@ -697,7 +703,7 @@ export const ListingDetailModal: React.FC = () => {
                   className="min-h-[38px] px-3.5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete from Firebase</span>
+                  <span>Delete Listing</span>
                 </button>
               </div>
             )}
@@ -711,7 +717,7 @@ export const ListingDetailModal: React.FC = () => {
                     <span>Confirm Permanent Deletion</span>
                   </div>
                   <p className="text-xs text-slate-700 leading-relaxed">
-                    Are you sure you want to permanently delete <strong>"{listing.title}"</strong> from Firebase Cloud Firestore? This action is irreversible.
+                    Are you sure you want to permanently delete <strong>"{listing.title}"</strong> from the marketplace database? This action is irreversible.
                   </p>
                   <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
                     <button

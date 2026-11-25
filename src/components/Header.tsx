@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
+import { normalizeImageUrl } from '../lib/api';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import {
   PlusCircle,
@@ -25,6 +26,7 @@ import {
 export const Header: React.FC = () => {
   const {
     currentUser,
+    needsOnboarding,
     currentView,
     setCurrentView,
     setIsPostingAd,
@@ -35,6 +37,8 @@ export const Header: React.FC = () => {
     resetSearch,
     openLoginModal,
     openRegisterModal,
+    setAuthModalMode,
+    setIsAuthModalOpen,
     logout
   } = useApp();
 
@@ -218,13 +222,13 @@ export const Header: React.FC = () => {
                       <div className="flex items-center gap-2.5">
                         <div className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold text-sm shadow-xs overflow-hidden shrink-0">
                           {currentUser.avatarUrl ? (
-                            <img src={currentUser.avatarUrl} alt={currentUser.name} className="w-full h-full object-cover" />
+                            <img src={normalizeImageUrl(currentUser.avatarUrl)} alt={currentUser.name} className="w-full h-full object-cover" />
                           ) : (
                             currentUser.name.charAt(0)
                           )}
                         </div>
                         <div className="flex-1 min-w-0">
-                          <p className="text-sm font-bold text-slate-900 truncate">{currentUser.name}</p>
+                          <p className="text-sm font-bold text-slate-900 truncate">{currentUser.businessName || currentUser.name}</p>
                           <p className="text-xs text-slate-700 font-medium truncate">{currentUser.email}</p>
                           <div className="flex items-center gap-1.5 mt-0.5">
                             <span className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded ${
@@ -236,6 +240,19 @@ export const Header: React.FC = () => {
                           </div>
                         </div>
                       </div>
+                      {needsOnboarding && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsUserMenuOpen(false);
+                            setAuthModalMode('complete_onboarding');
+                            setIsAuthModalOpen(true);
+                          }}
+                          className="mt-2.5 w-full py-1.5 px-2.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-bold text-center cursor-pointer transition-colors"
+                        >
+                          Complete One-Time Activation &rarr;
+                        </button>
+                      )}
                     </div>
 
                     {/* Navigation links */}
@@ -405,11 +422,15 @@ export const Header: React.FC = () => {
           {currentUser ? (
             <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold text-sm uppercase shrink-0">
-                  {currentUser.name.charAt(0)}
+                <div className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold text-sm uppercase shrink-0 overflow-hidden">
+                  {currentUser.avatarUrl ? (
+                    <img src={normalizeImageUrl(currentUser.avatarUrl)} alt={currentUser.name} className="w-full h-full object-cover" />
+                  ) : (
+                    currentUser.name.charAt(0)
+                  )}
                 </div>
                 <div className="min-w-0">
-                  <p className="text-xs font-bold text-slate-900 truncate">{currentUser.name}</p>
+                  <p className="text-xs font-bold text-slate-900 truncate">{currentUser.businessName || currentUser.name}</p>
                   <p className="text-[11px] text-slate-700 font-semibold capitalize truncate">{currentUser.role} • {currentUser.district}</p>
                 </div>
               </div>

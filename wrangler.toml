@@ -1,0 +1,16 @@
+name = "kumpi-market-uganda"
+compatibility_date = "2026-01-01"
+pages_build_output_dir = "./dist"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "kumpi_market_uganda"
+database_id = "fac8c3eb-b26e-448b-a288-850ba3df904b"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "kumpimarketuganda"
+
+[vars]
+APP_URL = "https://www.kumpimarketuganda.com"
+R2_PUBLIC_URL = ""

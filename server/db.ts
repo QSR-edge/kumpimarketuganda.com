@@ -562,6 +562,34 @@ class Database {
     return this.data.users[index];
   }
 
+  upsertUserRecord(user: User): User {
+    const cleanEmail = (user.email || '').trim().toLowerCase();
+    const index = this.data.users.findIndex(
+      u => u.id === user.id || (cleanEmail && (u.email || '').trim().toLowerCase() === cleanEmail)
+    );
+    if (index === -1) {
+      this.data.users.unshift(user);
+      this.persist();
+      return user;
+    }
+    const merged: User = { ...this.data.users[index], ...user };
+    this.data.users[index] = merged;
+    this.persist();
+    return merged;
+  }
+
+  updateSellerListingsVerified(sellerId: string, verified: boolean): number {
+    let changed = 0;
+    for (const ad of this.data.listings) {
+      if (ad.sellerId === sellerId && Boolean(ad.sellerVerified) !== verified) {
+        ad.sellerVerified = verified;
+        changed++;
+      }
+    }
+    if (changed > 0) this.persist();
+    return changed;
+  }
+
   // --- Categories ---
   getCategories(): Category[] {
     return this.data.categories;
@@ -1278,7 +1306,7 @@ class Database {
     return this.data.auditLogs.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   }
 
-  addAuditLog(log: Omit<AuditLog, 'id' | 'timestamp'>) {
+  addAuditLog(log: Omit<AuditLog, 'id' | 'timestamp'>): AuditLog {
     const entry: AuditLog = {
       ...log,
       id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -1288,6 +1316,8 @@ class Database {
     if (this.data.auditLogs.length > 300) {
       this.data.auditLogs = this.data.auditLogs.slice(0, 300);
     }
+    this.persist();
+    return entry;
   }
 
   // --- Admin Analytics ---

@@ -171,6 +171,36 @@ export const D1_SCHEMA_STATEMENTS: string[] = [
     raw_json TEXT NOT NULL,
     updated_at TEXT DEFAULT ''
   )`,
+  `CREATE TABLE IF NOT EXISTS payments (
+    id TEXT PRIMARY KEY,
+    reference TEXT DEFAULT '',
+    listing_id TEXT DEFAULT '',
+    listing_title TEXT DEFAULT '',
+    seller_id TEXT DEFAULT '',
+    seller_name TEXT DEFAULT '',
+    amount_ugx REAL DEFAULT 0,
+    currency TEXT DEFAULT 'UGX',
+    provider TEXT DEFAULT 'jjuma_pay',
+    account_or_phone TEXT DEFAULT '',
+    status TEXT DEFAULT 'successful',
+    package_id TEXT DEFAULT 'standard',
+    package_name TEXT DEFAULT '',
+    receipt_number TEXT DEFAULT '',
+    created_at TEXT DEFAULT '',
+    raw_json TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS audit_logs (
+    id TEXT PRIMARY KEY,
+    actor_id TEXT DEFAULT '',
+    actor_name TEXT DEFAULT '',
+    actor_role TEXT DEFAULT '',
+    action TEXT DEFAULT '',
+    target_type TEXT DEFAULT '',
+    target_id TEXT DEFAULT '',
+    details TEXT DEFAULT '',
+    timestamp TEXT DEFAULT '',
+    raw_json TEXT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS firestore_documents (
     collection_name TEXT NOT NULL,
     doc_id TEXT NOT NULL,
@@ -182,6 +212,18 @@ export const D1_SCHEMA_STATEMENTS: string[] = [
   `CREATE INDEX IF NOT EXISTS idx_listings_category ON listings(category_id)`,
   `CREATE INDEX IF NOT EXISTS idx_wanted_status ON wanted_requests(status)`,
   `CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)`,
+  `CREATE INDEX IF NOT EXISTS idx_payments_seller ON payments(seller_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON audit_logs(timestamp)`,
+];
+
+const USER_COLUMN_MIGRATIONS: string[] = [
+  `ALTER TABLE users ADD COLUMN account_type TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN owner_full_name TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN national_id_url TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN onboarding_completed INTEGER DEFAULT 0`,
+  `ALTER TABLE users ADD COLUMN documents_submitted_at TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN account_status TEXT DEFAULT 'active'`,
+  `ALTER TABLE users ADD COLUMN verification_status TEXT DEFAULT 'unsubmitted'`,
 ];
 
 let schemaInitializedForDb = '';
@@ -235,6 +277,9 @@ export async function ensureD1Schema(force = false): Promise<{ ok: boolean; erro
   const res = await d1Query(combined);
   if (!res.success) {
     return { ok: false, error: res.error };
+  }
+  for (const alterSql of USER_COLUMN_MIGRATIONS) {
+    await d1Query(alterSql).catch(() => {});
   }
   schemaInitializedForDb = cfg.databaseId;
   return { ok: true };
@@ -442,8 +487,13 @@ function buildUserMutation(user: User | Record<string, any>): { sql: string; par
   const ts = nowIso();
   return [
     {
-      sql: `INSERT INTO users (id, email, name, role, phone, whatsapp, district, business_name, is_verified, joined_date, avatar_url, raw_json, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      sql: `INSERT INTO users (
+              id, email, name, role, phone, whatsapp, district, business_name, is_verified,
+              joined_date, avatar_url, account_type, owner_full_name, national_id_url,
+              onboarding_completed, documents_submitted_at, account_status, verification_status,
+              raw_json, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
               email = excluded.email,
               name = excluded.name,
@@ -455,6 +505,13 @@ function buildUserMutation(user: User | Record<string, any>): { sql: string; par
               is_verified = excluded.is_verified,
               joined_date = excluded.joined_date,
               avatar_url = excluded.avatar_url,
+              account_type = excluded.account_type,
+              owner_full_name = excluded.owner_full_name,
+              national_id_url = excluded.national_id_url,
+              onboarding_completed = excluded.onboarding_completed,
+              documents_submitted_at = excluded.documents_submitted_at,
+              account_status = excluded.account_status,
+              verification_status = excluded.verification_status,
               raw_json = excluded.raw_json,
               updated_at = excluded.updated_at`,
       params: [
@@ -469,17 +526,76 @@ function buildUserMutation(user: User | Record<string, any>): { sql: string; par
         safe.isVerified ? 1 : 0,
         String(safe.joinedDate || ''),
         String(safe.avatarUrl || ''),
+        String(safe.accountType || ''),
+        String(safe.ownerFullName || ''),
+        String(safe.nationalIdUrl || ''),
+        safe.onboardingCompleted ? 1 : 0,
+        String(safe.documentsSubmittedAt || ''),
+        String(safe.accountStatus || 'active'),
+        String(safe.verificationStatus || 'unsubmitted'),
         raw,
         ts,
       ],
     },
+  ];
+}
+
+function buildPaymentMutation(p: Record<string, any>): { sql: string; params: unknown[] }[] {
+  const raw = JSON.stringify(p);
+  return [
     {
-      sql: `INSERT INTO firestore_documents (collection_name, doc_id, data_json, synced_at)
-            VALUES ('users', ?, ?, ?)
-            ON CONFLICT(collection_name, doc_id) DO UPDATE SET
-              data_json = excluded.data_json,
-              synced_at = excluded.synced_at`,
-      params: [String(safe.id), raw, ts],
+      sql: `INSERT INTO payments (
+              id, reference, listing_id, listing_title, seller_id, seller_name, amount_ugx,
+              currency, provider, account_or_phone, status, package_id, package_name,
+              receipt_number, created_at, raw_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              status = excluded.status,
+              listing_id = excluded.listing_id,
+              listing_title = excluded.listing_title,
+              raw_json = excluded.raw_json`,
+      params: [
+        String(p.id),
+        String(p.reference || ''),
+        String(p.listingId || ''),
+        String(p.listingTitle || ''),
+        String(p.sellerId || ''),
+        String(p.sellerName || ''),
+        Number(p.amountUgx || 0),
+        String(p.currency || 'UGX'),
+        String(p.provider || 'jjuma_pay'),
+        String(p.accountOrPhone || ''),
+        String(p.status || 'successful'),
+        String(p.packageId || 'standard'),
+        String(p.packageName || ''),
+        String(p.receiptNumber || ''),
+        String(p.createdAt || nowIso()),
+        raw,
+      ],
+    },
+  ];
+}
+
+function buildAuditLogMutation(log: Record<string, any>): { sql: string; params: unknown[] }[] {
+  const raw = JSON.stringify(log);
+  return [
+    {
+      sql: `INSERT INTO audit_logs (
+              id, actor_id, actor_name, actor_role, action, target_type, target_id, details, timestamp, raw_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO NOTHING`,
+      params: [
+        String(log.id),
+        String(log.actorId || ''),
+        String(log.actorName || ''),
+        String(log.actorRole || ''),
+        String(log.action || ''),
+        String(log.targetType || 'user'),
+        String(log.targetId || ''),
+        String(log.details || ''),
+        String(log.timestamp || nowIso()),
+        raw,
+      ],
     },
   ];
 }
@@ -684,6 +800,90 @@ export async function syncReportToD1(r: ListingReport | Record<string, any>): Pr
 export async function syncConversationToD1(c: Conversation | Record<string, any>): Promise<boolean> {
   if (!c?.id) return false;
   return runMutations(buildConversationMutation(c)).catch(() => false);
+}
+
+export async function syncPaymentToD1(p: Record<string, any>): Promise<boolean> {
+  if (!p?.id) return false;
+  return runMutations(buildPaymentMutation(p)).catch(() => false);
+}
+
+export async function syncAuditLogToD1(log: Record<string, any>): Promise<boolean> {
+  if (!log?.id) return false;
+  return runMutations(buildAuditLogMutation(log)).catch(() => false);
+}
+
+export async function getAllUsersFromD1(): Promise<Record<string, any>[]> {
+  const cfg = getD1Config();
+  if (!cfg.configured) return [];
+  await ensureD1Schema().catch(() => {});
+  const res = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM users ORDER BY updated_at DESC`);
+  if (!res.success) return [];
+  const out: Record<string, any>[] = [];
+  for (const row of res.results) {
+    try {
+      const u = JSON.parse(row.raw_json);
+      if (u?.id) out.push(sanitizeUserRecord(u));
+    } catch {}
+  }
+  return out;
+}
+
+export async function getPaymentsFromD1(sellerId?: string): Promise<Record<string, any>[]> {
+  const cfg = getD1Config();
+  if (!cfg.configured) return [];
+  await ensureD1Schema().catch(() => {});
+  const cleanSeller = String(sellerId || '').trim();
+  const res = cleanSeller
+    ? await d1Query<{ raw_json: string }>(
+        `SELECT raw_json FROM payments WHERE seller_id = ? ORDER BY created_at DESC`,
+        [cleanSeller]
+      )
+    : await d1Query<{ raw_json: string }>(`SELECT raw_json FROM payments ORDER BY created_at DESC`);
+  if (!res.success) return [];
+  const out: Record<string, any>[] = [];
+  for (const row of res.results) {
+    try {
+      const p = JSON.parse(row.raw_json);
+      if (p?.id) out.push(p);
+    } catch {}
+  }
+  return out;
+}
+
+export async function getAuditLogsFromD1(): Promise<Record<string, any>[]> {
+  const cfg = getD1Config();
+  if (!cfg.configured) return [];
+  await ensureD1Schema().catch(() => {});
+  const res = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM audit_logs ORDER BY timestamp DESC LIMIT 200`);
+  if (!res.success) return [];
+  const out: Record<string, any>[] = [];
+  for (const row of res.results) {
+    try {
+      const log = JSON.parse(row.raw_json);
+      if (log?.id) out.push(log);
+    } catch {}
+  }
+  return out;
+}
+
+export async function updateListingsSellerVerifiedInD1(sellerId: string, verified: boolean): Promise<void> {
+  const cfg = getD1Config();
+  if (!cfg.configured || !sellerId) return;
+  await ensureD1Schema().catch(() => {});
+  const res = await d1Query<{ raw_json: string }>(
+    `SELECT raw_json FROM listings WHERE seller_id = ?`,
+    [sellerId]
+  );
+  if (!res.success) return;
+  for (const row of res.results) {
+    try {
+      const ad = JSON.parse(row.raw_json);
+      if (ad?.id) {
+        ad.sellerVerified = verified;
+        await syncListingToD1(ad);
+      }
+    } catch {}
+  }
 }
 
 export async function syncSnapshotToD1(snapshot: D1SyncSnapshot): Promise<{

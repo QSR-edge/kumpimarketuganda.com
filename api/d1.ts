@@ -1,4 +1,11 @@
 import crypto from 'crypto';
+import {
+  ADMIN_EMAIL,
+  extractBearerToken,
+  isAdminToken,
+  verifyFirebaseIdToken,
+  type VerifiedFirebaseToken,
+} from '../server/firebaseJwt.js';
 
 interface D1Config {
   accountId: string;
@@ -103,6 +110,8 @@ const D1_SCHEMA_STATEMENTS: string[] = [
     email TEXT DEFAULT '',
     name TEXT DEFAULT '',
     role TEXT DEFAULT 'buyer',
+    account_type TEXT DEFAULT 'regular',
+    owner_full_name TEXT DEFAULT '',
     phone TEXT DEFAULT '',
     whatsapp TEXT DEFAULT '',
     district TEXT DEFAULT '',
@@ -110,6 +119,14 @@ const D1_SCHEMA_STATEMENTS: string[] = [
     is_verified INTEGER DEFAULT 0,
     joined_date TEXT DEFAULT '',
     avatar_url TEXT DEFAULT '',
+    national_id_url TEXT DEFAULT '',
+    onboarding_completed INTEGER DEFAULT 0,
+    documents_submitted_at TEXT DEFAULT '',
+    account_status TEXT DEFAULT 'active',
+    suspension_reason TEXT DEFAULT '',
+    verification_status TEXT DEFAULT 'unsubmitted',
+    verification_note TEXT DEFAULT '',
+    permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true}',
     raw_json TEXT NOT NULL,
     updated_at TEXT DEFAULT ''
   )`,
@@ -153,6 +170,34 @@ const D1_SCHEMA_STATEMENTS: string[] = [
     raw_json TEXT NOT NULL,
     updated_at TEXT DEFAULT ''
   )`,
+  `CREATE TABLE IF NOT EXISTS payments (
+    id TEXT PRIMARY KEY,
+    reference TEXT DEFAULT '',
+    listing_id TEXT DEFAULT '',
+    listing_title TEXT DEFAULT '',
+    seller_id TEXT DEFAULT '',
+    seller_name TEXT DEFAULT '',
+    amount_ugx REAL DEFAULT 0,
+    currency TEXT DEFAULT 'UGX',
+    provider TEXT DEFAULT '',
+    account_or_phone TEXT DEFAULT '',
+    status TEXT DEFAULT 'pending',
+    package_id TEXT DEFAULT '',
+    created_at TEXT DEFAULT '',
+    raw_json TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS audit_logs (
+    id TEXT PRIMARY KEY,
+    actor_id TEXT DEFAULT '',
+    actor_name TEXT DEFAULT '',
+    actor_role TEXT DEFAULT '',
+    action TEXT DEFAULT '',
+    target_type TEXT DEFAULT '',
+    target_id TEXT DEFAULT '',
+    details TEXT DEFAULT '',
+    timestamp TEXT DEFAULT '',
+    raw_json TEXT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS firestore_documents (
     collection_name TEXT NOT NULL,
     doc_id TEXT NOT NULL,
@@ -164,6 +209,21 @@ const D1_SCHEMA_STATEMENTS: string[] = [
   `CREATE INDEX IF NOT EXISTS idx_listings_category ON listings(category_id)`,
   `CREATE INDEX IF NOT EXISTS idx_wanted_status ON wanted_requests(status)`,
   `CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)`,
+  `CREATE INDEX IF NOT EXISTS idx_payments_seller ON payments(seller_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON audit_logs(timestamp)`,
+];
+
+const USER_COLUMN_MIGRATIONS: string[] = [
+  `ALTER TABLE users ADD COLUMN account_type TEXT DEFAULT 'regular'`,
+  `ALTER TABLE users ADD COLUMN owner_full_name TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN national_id_url TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN onboarding_completed INTEGER DEFAULT 0`,
+  `ALTER TABLE users ADD COLUMN documents_submitted_at TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN account_status TEXT DEFAULT 'active'`,
+  `ALTER TABLE users ADD COLUMN suspension_reason TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN verification_status TEXT DEFAULT 'unsubmitted'`,
+  `ALTER TABLE users ADD COLUMN verification_note TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true}'`,
 ];
 
 let schemaInitializedForDb = '';
@@ -218,6 +278,9 @@ async function ensureD1Schema(force = false): Promise<{ ok: boolean; error?: str
   if (!res.success) {
     return { ok: false, error: res.error };
   }
+  for (const stmt of USER_COLUMN_MIGRATIONS) {
+    await d1Query(stmt).catch(() => {});
+  }
   schemaInitializedForDb = cfg.databaseId;
   return { ok: true };
 }
@@ -226,9 +289,24 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
+function isAdminEmail(email?: string): boolean {
+  return Boolean(email && email.trim().toLowerCase() === ADMIN_EMAIL);
+}
+
 function sanitizeUserRecord(u: Record<string, any>): Record<string, any> {
   const { password: _pw, ...safe } = u || {};
   return safe;
+}
+
+function isOwnerOfRecord(
+  auth: VerifiedFirebaseToken,
+  callerUser: Record<string, any> | null,
+  recordOwnerId: string
+): boolean {
+  if (!recordOwnerId) return false;
+  if (recordOwnerId === auth.uid) return true;
+  if (callerUser?.id && recordOwnerId === callerUser.id) return true;
+  return false;
 }
 
 function buildCategoryMutation(cat: Record<string, any>): { sql: string; params: unknown[] }[] {
@@ -260,14 +338,6 @@ function buildCategoryMutation(cat: Record<string, any>): { sql: string; params:
         raw,
         ts,
       ],
-    },
-    {
-      sql: `INSERT INTO firestore_documents (collection_name, doc_id, data_json, synced_at)
-            VALUES ('categories', ?, ?, ?)
-            ON CONFLICT(collection_name, doc_id) DO UPDATE SET
-              data_json = excluded.data_json,
-              synced_at = excluded.synced_at`,
-      params: [String(cat.id), raw, ts],
     },
   ];
 }
@@ -360,14 +430,6 @@ function buildListingMutation(ad: Record<string, any>): { sql: string; params: u
         raw,
       ],
     },
-    {
-      sql: `INSERT INTO firestore_documents (collection_name, doc_id, data_json, synced_at)
-            VALUES ('listings', ?, ?, ?)
-            ON CONFLICT(collection_name, doc_id) DO UPDATE SET
-              data_json = excluded.data_json,
-              synced_at = excluded.synced_at`,
-      params: [String(ad.id), raw, ts],
-    },
   ];
 }
 
@@ -407,14 +469,6 @@ function buildSettingsMutation(s: Record<string, any>, docId = 'platform'): { sq
         ts,
       ],
     },
-    {
-      sql: `INSERT INTO firestore_documents (collection_name, doc_id, data_json, synced_at)
-            VALUES ('settings', ?, ?, ?)
-            ON CONFLICT(collection_name, doc_id) DO UPDATE SET
-              data_json = excluded.data_json,
-              synced_at = excluded.synced_at`,
-      params: [docId, raw, ts],
-    },
   ];
 }
 
@@ -422,14 +476,27 @@ function buildUserMutation(user: Record<string, any>): { sql: string; params: un
   const safe = sanitizeUserRecord(user);
   const raw = JSON.stringify(safe);
   const ts = nowIso();
+  const permsJson = JSON.stringify(
+    safe.permissions && typeof safe.permissions === 'object'
+      ? safe.permissions
+      : { canPostAds: true, canMessage: true, canPostWanted: true }
+  );
   return [
     {
-      sql: `INSERT INTO users (id, email, name, role, phone, whatsapp, district, business_name, is_verified, joined_date, avatar_url, raw_json, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      sql: `INSERT INTO users (
+              id, email, name, role, account_type, owner_full_name,
+              phone, whatsapp, district, business_name, is_verified,
+              joined_date, avatar_url, national_id_url, onboarding_completed,
+              documents_submitted_at, account_status, suspension_reason,
+              verification_status, verification_note, permissions_json,
+              raw_json, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
               email = excluded.email,
               name = excluded.name,
               role = excluded.role,
+              account_type = excluded.account_type,
+              owner_full_name = excluded.owner_full_name,
               phone = excluded.phone,
               whatsapp = excluded.whatsapp,
               district = excluded.district,
@@ -437,13 +504,23 @@ function buildUserMutation(user: Record<string, any>): { sql: string; params: un
               is_verified = excluded.is_verified,
               joined_date = excluded.joined_date,
               avatar_url = excluded.avatar_url,
+              national_id_url = excluded.national_id_url,
+              onboarding_completed = excluded.onboarding_completed,
+              documents_submitted_at = excluded.documents_submitted_at,
+              account_status = excluded.account_status,
+              suspension_reason = excluded.suspension_reason,
+              verification_status = excluded.verification_status,
+              verification_note = excluded.verification_note,
+              permissions_json = excluded.permissions_json,
               raw_json = excluded.raw_json,
               updated_at = excluded.updated_at`,
       params: [
         String(safe.id),
-        String(safe.email || ''),
+        String(safe.email || '').toLowerCase(),
         String(safe.name || ''),
         String(safe.role || 'buyer'),
+        String(safe.accountType || 'regular'),
+        String(safe.ownerFullName || ''),
         String(safe.phone || ''),
         String(safe.whatsapp || ''),
         String(safe.district || ''),
@@ -451,17 +528,17 @@ function buildUserMutation(user: Record<string, any>): { sql: string; params: un
         safe.isVerified ? 1 : 0,
         String(safe.joinedDate || ''),
         String(safe.avatarUrl || ''),
+        String(safe.nationalIdUrl || ''),
+        safe.onboardingCompleted ? 1 : 0,
+        String(safe.documentsSubmittedAt || ''),
+        String(safe.accountStatus || 'active'),
+        String(safe.suspensionReason || ''),
+        String(safe.verificationStatus || (safe.isVerified ? 'approved' : 'unsubmitted')),
+        String(safe.verificationNote || ''),
+        permsJson,
         raw,
         ts,
       ],
-    },
-    {
-      sql: `INSERT INTO firestore_documents (collection_name, doc_id, data_json, synced_at)
-            VALUES ('users', ?, ?, ?)
-            ON CONFLICT(collection_name, doc_id) DO UPDATE SET
-              data_json = excluded.data_json,
-              synced_at = excluded.synced_at`,
-      params: [String(safe.id), raw, ts],
     },
   ];
 }
@@ -508,20 +585,11 @@ function buildWantedMutation(w: Record<string, any>): { sql: string; params: unk
         ts,
       ],
     },
-    {
-      sql: `INSERT INTO firestore_documents (collection_name, doc_id, data_json, synced_at)
-            VALUES ('wanted_requests', ?, ?, ?)
-            ON CONFLICT(collection_name, doc_id) DO UPDATE SET
-              data_json = excluded.data_json,
-              synced_at = excluded.synced_at`,
-      params: [String(w.id), raw, ts],
-    },
   ];
 }
 
 function buildReportMutation(r: Record<string, any>): { sql: string; params: unknown[] }[] {
   const raw = JSON.stringify(r);
-  const ts = nowIso();
   return [
     {
       sql: `INSERT INTO reports (id, listing_id, listing_title, reporter_id, reporter_name, reason, details, status, created_at, raw_json)
@@ -548,14 +616,6 @@ function buildReportMutation(r: Record<string, any>): { sql: string; params: unk
         String(r.createdAt || ''),
         raw,
       ],
-    },
-    {
-      sql: `INSERT INTO firestore_documents (collection_name, doc_id, data_json, synced_at)
-            VALUES ('reports', ?, ?, ?)
-            ON CONFLICT(collection_name, doc_id) DO UPDATE SET
-              data_json = excluded.data_json,
-              synced_at = excluded.synced_at`,
-      params: [String(r.id), raw, ts],
     },
   ];
 }
@@ -586,13 +646,75 @@ function buildConversationMutation(c: Record<string, any>): { sql: string; param
         ts,
       ],
     },
+  ];
+}
+
+function buildPaymentMutation(p: Record<string, any>): { sql: string; params: unknown[] }[] {
+  const raw = JSON.stringify(p);
+  return [
     {
-      sql: `INSERT INTO firestore_documents (collection_name, doc_id, data_json, synced_at)
-            VALUES ('conversations', ?, ?, ?)
-            ON CONFLICT(collection_name, doc_id) DO UPDATE SET
-              data_json = excluded.data_json,
-              synced_at = excluded.synced_at`,
-      params: [String(c.id), raw, ts],
+      sql: `INSERT INTO payments (
+              id, reference, listing_id, listing_title, seller_id, seller_name,
+              amount_ugx, currency, provider, account_or_phone, status, package_id,
+              created_at, raw_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              reference = excluded.reference,
+              listing_id = excluded.listing_id,
+              listing_title = excluded.listing_title,
+              seller_id = excluded.seller_id,
+              seller_name = excluded.seller_name,
+              amount_ugx = excluded.amount_ugx,
+              currency = excluded.currency,
+              provider = excluded.provider,
+              account_or_phone = excluded.account_or_phone,
+              status = excluded.status,
+              package_id = excluded.package_id,
+              created_at = excluded.created_at,
+              raw_json = excluded.raw_json`,
+      params: [
+        String(p.id),
+        String(p.reference || ''),
+        String(p.listingId || ''),
+        String(p.listingTitle || ''),
+        String(p.sellerId || ''),
+        String(p.sellerName || ''),
+        Number(p.amountUgx || 0),
+        String(p.currency || 'UGX'),
+        String(p.provider || ''),
+        String(p.accountOrPhone || ''),
+        String(p.status || 'pending'),
+        String(p.packageId || ''),
+        String(p.createdAt || nowIso()),
+        raw,
+      ],
+    },
+  ];
+}
+
+function buildAuditLogMutation(log: Record<string, any>): { sql: string; params: unknown[] }[] {
+  const raw = JSON.stringify(log);
+  return [
+    {
+      sql: `INSERT INTO audit_logs (
+              id, actor_id, actor_name, actor_role, action, target_type, target_id, details, timestamp, raw_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              details = excluded.details,
+              timestamp = excluded.timestamp,
+              raw_json = excluded.raw_json`,
+      params: [
+        String(log.id),
+        String(log.actorId || ''),
+        String(log.actorName || ''),
+        String(log.actorRole || ''),
+        String(log.action || ''),
+        String(log.targetType || ''),
+        String(log.targetId || ''),
+        String(log.details || ''),
+        String(log.timestamp || nowIso()),
+        raw,
+      ],
     },
   ];
 }
@@ -712,25 +834,18 @@ async function getWantedByIdFromD1(id: string): Promise<Record<string, any> | nu
 async function getUserFromD1(params: {
   id?: string;
   email?: string;
-  phone?: string;
 }): Promise<Record<string, any> | null> {
   const cfg = getD1Config();
   if (!cfg.configured) return null;
   await ensureD1Schema().catch(() => {});
   const id = String(params.id || '').trim();
   const email = String(params.email || '').trim().toLowerCase();
-  const phoneDigits = String(params.phone || '').replace(/\D/g, '');
   let res: { success: boolean; results: { raw_json: string }[] } = { success: false, results: [] };
   if (id) {
     res = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM users WHERE id = ? LIMIT 1`, [id]);
-  } else if (email) {
+  }
+  if ((!res.success || !res.results[0]?.raw_json) && email) {
     res = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1`, [email]);
-  } else if (phoneDigits.length >= 9) {
-    const tail = phoneDigits.slice(-9);
-    res = await d1Query<{ raw_json: string }>(
-      `SELECT raw_json FROM users WHERE phone LIKE ? OR whatsapp LIKE ? LIMIT 1`,
-      [`%${tail}`, `%${tail}`]
-    );
   }
   if (!res.success || !res.results[0]?.raw_json) return null;
   try {
@@ -738,6 +853,76 @@ async function getUserFromD1(params: {
   } catch {
     return null;
   }
+}
+
+async function findUserForAuth(
+  auth: VerifiedFirebaseToken,
+  explicitId?: string,
+  explicitEmail?: string
+): Promise<Record<string, any> | null> {
+  const byId = await getUserFromD1({ id: explicitId || auth.uid });
+  if (byId) return byId;
+  const email = (explicitEmail || auth.email || '').trim().toLowerCase();
+  if (email) {
+    const byEmail = await getUserFromD1({ email });
+    if (byEmail) return byEmail;
+  }
+  return null;
+}
+
+async function getAllUsersFromD1(): Promise<Record<string, any>[]> {
+  const cfg = getD1Config();
+  if (!cfg.configured) return [];
+  await ensureD1Schema().catch(() => {});
+  const res = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM users ORDER BY updated_at DESC`);
+  if (!res.success) return [];
+  const out: Record<string, any>[] = [];
+  for (const row of res.results) {
+    try {
+      const u = JSON.parse(row.raw_json);
+      if (u?.id) out.push(sanitizeUserRecord(u));
+    } catch {}
+  }
+  return out;
+}
+
+async function getPaymentsFromD1(sellerId?: string, authUid?: string): Promise<Record<string, any>[]> {
+  const cfg = getD1Config();
+  if (!cfg.configured) return [];
+  await ensureD1Schema().catch(() => {});
+  const cleanSeller = String(sellerId || '').trim();
+  const cleanAuthUid = String(authUid || '').trim();
+  const res = cleanSeller
+    ? await d1Query<{ raw_json: string }>(
+        `SELECT raw_json FROM payments WHERE seller_id = ? OR seller_id = ? ORDER BY created_at DESC`,
+        [cleanSeller, cleanAuthUid || cleanSeller]
+      )
+    : await d1Query<{ raw_json: string }>(`SELECT raw_json FROM payments ORDER BY created_at DESC`);
+  if (!res.success) return [];
+  const out: Record<string, any>[] = [];
+  for (const row of res.results) {
+    try {
+      const p = JSON.parse(row.raw_json);
+      if (p?.id) out.push(p);
+    } catch {}
+  }
+  return out;
+}
+
+async function getAuditLogsFromD1(): Promise<Record<string, any>[]> {
+  const cfg = getD1Config();
+  if (!cfg.configured) return [];
+  await ensureD1Schema().catch(() => {});
+  const res = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM audit_logs ORDER BY timestamp DESC LIMIT 200`);
+  if (!res.success) return [];
+  const out: Record<string, any>[] = [];
+  for (const row of res.results) {
+    try {
+      const log = JSON.parse(row.raw_json);
+      if (log?.id) out.push(log);
+    } catch {}
+  }
+  return out;
 }
 
 async function getReportsFromD1(): Promise<Record<string, any>[]> {
@@ -769,15 +954,16 @@ async function getReportByIdFromD1(id: string): Promise<Record<string, any> | nu
   }
 }
 
-async function getConversationsFromD1(userId?: string): Promise<Record<string, any>[]> {
+async function getConversationsFromD1(userId?: string, authUid?: string): Promise<Record<string, any>[]> {
   const cfg = getD1Config();
   if (!cfg.configured) return [];
   await ensureD1Schema().catch(() => {});
   const cleanUid = String(userId || '').trim();
+  const cleanAuthUid = String(authUid || cleanUid).trim();
   const res = cleanUid
     ? await d1Query<{ raw_json: string }>(
-        `SELECT raw_json FROM conversations WHERE buyer_id = ? OR seller_id = ? ORDER BY updated_at DESC`,
-        [cleanUid, cleanUid]
+        `SELECT raw_json FROM conversations WHERE buyer_id = ? OR seller_id = ? OR buyer_id = ? OR seller_id = ? ORDER BY updated_at DESC`,
+        [cleanUid, cleanUid, cleanAuthUid, cleanAuthUid]
       )
     : await d1Query<{ raw_json: string }>(`SELECT raw_json FROM conversations ORDER BY updated_at DESC`);
   if (!res.success) return [];
@@ -804,7 +990,8 @@ async function getD1TableCounts(): Promise<Record<string, number> | null> {
        (SELECT COUNT(*) FROM wanted_requests) AS wanted_requests,
        (SELECT COUNT(*) FROM reports) AS reports,
        (SELECT COUNT(*) FROM conversations) AS conversations,
-       (SELECT COUNT(*) FROM firestore_documents) AS firestore_documents`
+       (SELECT COUNT(*) FROM payments) AS payments,
+       (SELECT COUNT(*) FROM audit_logs) AS audit_logs`
   );
   if (!res.success || !res.results[0]) return null;
   const row = res.results[0];
@@ -816,12 +1003,68 @@ async function getD1TableCounts(): Promise<Record<string, number> | null> {
     wanted_requests: Number(row.wanted_requests || 0),
     reports: Number(row.reports || 0),
     conversations: Number(row.conversations || 0),
-    firestore_documents: Number(row.firestore_documents || 0),
+    payments: Number(row.payments || 0),
+    audit_logs: Number(row.audit_logs || 0),
   };
 }
 
-// Inline R2 upload for base64 images attached to listing payloads
-async function uploadDataImagesToR2(images: string[], prefix = 'ad', publicOrigin = ''): Promise<string[]> {
+function scanD1UploadedImageBuffer(
+  buffer: Buffer
+): { ok: true; ext: 'jpg' | 'png' | 'webp' | 'gif'; contentType: string } | { ok: false; reason: string } {
+  if (!buffer || buffer.length < 24 || buffer.length > 4 * 1024 * 1024) {
+    return { ok: false, reason: 'Invalid or oversized image file.' };
+  }
+  if (
+    (buffer[0] === 0x4d && buffer[1] === 0x5a) ||
+    (buffer[0] === 0x7f && buffer[1] === 0x45 && buffer[2] === 0x4c && buffer[3] === 0x46) ||
+    (buffer[0] === 0x25 && buffer[1] === 0x50 && buffer[2] === 0x44 && buffer[3] === 0x46) ||
+    (buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04)
+  ) {
+    return { ok: false, reason: 'Blocked non-image binary payload.' };
+  }
+
+  let detected: { ext: 'jpg' | 'png' | 'webp' | 'gif'; contentType: string } | null = null;
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    detected = { ext: 'jpg', contentType: 'image/jpeg' };
+  } else if (
+    buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47 &&
+    buffer[4] === 0x0d && buffer[5] === 0x0a && buffer[6] === 0x1a && buffer[7] === 0x0a
+  ) {
+    detected = { ext: 'png', contentType: 'image/png' };
+  } else if (
+    buffer.length >= 12 &&
+    buffer[0] === 0x52 && buffer[1] === 0x49 && buffer[2] === 0x46 && buffer[3] === 0x46 &&
+    buffer[8] === 0x57 && buffer[9] === 0x45 && buffer[10] === 0x42 && buffer[11] === 0x50
+  ) {
+    detected = { ext: 'webp', contentType: 'image/webp' };
+  } else if (
+    buffer[0] === 0x47 && buffer[1] === 0x49 && buffer[2] === 0x46 && buffer[3] === 0x38 &&
+    (buffer[4] === 0x37 || buffer[4] === 0x39) && buffer[5] === 0x61
+  ) {
+    detected = { ext: 'gif', contentType: 'image/gif' };
+  }
+
+  if (!detected) {
+    return { ok: false, reason: 'Invalid image file signature.' };
+  }
+
+  const head = buffer.subarray(0, Math.min(buffer.length, 4096)).toString('latin1');
+  const tail = buffer.subarray(Math.max(0, buffer.length - 2048)).toString('latin1');
+  const probe = `${head}\n${tail}`.toLowerCase();
+  for (const sig of ['<script', '</script', '<!doctype', '<html', '<svg', '<?xml', '<?php', 'javascript:', 'onerror=', 'onload=']) {
+    if (probe.includes(sig)) {
+      return { ok: false, reason: 'Blocked embedded markup or script inside image.' };
+    }
+  }
+  return { ok: true, ...detected };
+}
+
+async function uploadDataImagesToR2(
+  images: string[],
+  prefix = 'ad',
+  publicOrigin = '',
+  ownerUid = ''
+): Promise<string[]> {
   if (!Array.isArray(images) || images.length === 0) return [];
   const accountId = (process.env.R2_ACCOUNT_ID || process.env.CLOUDFLARE_R2_ACCOUNT_ID || process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
   const accessKeyId = (process.env.R2_ACCESS_KEY_ID || process.env.CLOUDFLARE_R2_ACCESS_KEY_ID || '').trim();
@@ -830,62 +1073,74 @@ async function uploadDataImagesToR2(images: string[], prefix = 'ad', publicOrigi
   const publicUrl = (process.env.R2_PUBLIC_URL || process.env.CLOUDFLARE_R2_PUBLIC_URL || '').trim().replace(/\/+$/, '');
   const endpointHost = accountId ? `${accountId}.r2.cloudflarestorage.com` : '';
 
-  if (!endpointHost || !accessKeyId || !secretAccessKey || !bucketName) {
-    return images;
-  }
-
   const encodeRfc3986 = (s: string) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
   const sha256 = (d: Buffer | string) => crypto.createHash('sha256').update(d).digest('hex');
   const hmac = (k: Buffer | string, d: string) => crypto.createHmac('sha256', k).update(d, 'utf8').digest();
   const safePrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20) || 'ad';
+  const cleanOwner = String(ownerUid || 'anonymous').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'anonymous';
+  const isKyc = safePrefix === 'kyc' || safePrefix.startsWith('kyc_');
+  const isAvatar = safePrefix === 'avatar' || safePrefix.startsWith('avatar_');
   const dateFolder = new Date().toISOString().slice(0, 7);
 
   return Promise.all(
     images.map(async (img) => {
       if (!img || typeof img !== 'string') return img;
-      const match = img.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/);
-      if (!match) return img;
-      try {
-        const rawExt = match[1].toLowerCase();
-        const ext = rawExt === 'jpeg' ? 'jpg' : rawExt === 'svg+xml' ? 'svg' : rawExt.replace(/[^a-z0-9]/g, '') || 'jpg';
-        const contentType = rawExt === 'svg+xml' ? 'image/svg+xml' : `image/${rawExt === 'jpg' ? 'jpeg' : rawExt}`;
-        const buffer = Buffer.from(match[2], 'base64');
-        const hash = sha256(buffer).slice(0, 20);
-        const key = `listings/${dateFolder}/${safePrefix}_${hash}.${ext}`;
+      if (img.startsWith('data:')) {
+        const match = img.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,([A-Za-z0-9+/=\s]+)$/);
+        if (!match || match[1].toLowerCase().includes('svg')) {
+          throw new Error('Blocked unsupported or SVG image data.');
+        }
+        const buffer = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+        const scan = scanD1UploadedImageBuffer(buffer);
+        if (!scan.ok) {
+          throw new Error(scan.reason);
+        }
+        if (!endpointHost || !accessKeyId || !secretAccessKey || !bucketName) {
+          return img;
+        }
+        try {
+          const hash = sha256(buffer).slice(0, 20);
+          const key = isKyc
+            ? `kyc/${cleanOwner}/${safePrefix}_${hash}.${scan.ext}`
+            : isAvatar
+            ? `avatars/${cleanOwner}/${safePrefix}_${hash}.${scan.ext}`
+            : `listings/${dateFolder}/${safePrefix}_${hash}.${scan.ext}`;
 
-        const iso = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '');
-        const amzDate = iso;
-        const dateStamp = iso.slice(0, 8);
-        const canonicalUri = `/${encodeRfc3986(bucketName)}/${key.split('/').map(encodeRfc3986).join('/')}`;
-        const payloadHash = sha256(buffer);
-        const canonicalHeaders = `host:${endpointHost}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
-        const signedHeaders = 'host;x-amz-content-sha256;x-amz-date';
-        const canonicalRequest = ['PUT', canonicalUri, '', canonicalHeaders, signedHeaders, payloadHash].join('\n');
-        const scope = `${dateStamp}/auto/s3/aws4_request`;
-        const stringToSign = ['AWS4-HMAC-SHA256', amzDate, scope, sha256(canonicalRequest)].join('\n');
-        const signingKey = hmac(hmac(hmac(hmac(`AWS4${secretAccessKey}`, dateStamp), 'auto'), 's3'), 'aws4_request');
-        const sig = hmac(signingKey, stringToSign).toString('hex');
+          const iso = new Date().toISOString().replace(/[:-]|\.\d{3}/g, '');
+          const amzDate = iso;
+          const dateStamp = iso.slice(0, 8);
+          const canonicalUri = `/${encodeRfc3986(bucketName)}/${key.split('/').map(encodeRfc3986).join('/')}`;
+          const payloadHash = sha256(buffer);
+          const canonicalHeaders = `host:${endpointHost}\nx-amz-content-sha256:${payloadHash}\nx-amz-date:${amzDate}\n`;
+          const signedHeaders = 'host;x-amz-content-sha256;x-amz-date';
+          const canonicalRequest = ['PUT', canonicalUri, '', canonicalHeaders, signedHeaders, payloadHash].join('\n');
+          const scope = `${dateStamp}/auto/s3/aws4_request`;
+          const stringToSign = ['AWS4-HMAC-SHA256', amzDate, scope, sha256(canonicalRequest)].join('\n');
+          const signingKey = hmac(hmac(hmac(hmac(`AWS4${secretAccessKey}`, dateStamp), 'auto'), 's3'), 'aws4_request');
+          const sig = hmac(signingKey, stringToSign).toString('hex');
 
-        const putRes = await fetch(`https://${endpointHost}${canonicalUri}`, {
-          method: 'PUT',
-          headers: {
-            Host: endpointHost,
-            'x-amz-date': amzDate,
-            'x-amz-content-sha256': payloadHash,
-            Authorization: `AWS4-HMAC-SHA256 Credential=${accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${sig}`,
-            'Content-Type': contentType,
-            'Content-Length': String(buffer.length),
-            'Cache-Control': 'public, max-age=31536000, immutable',
-          },
-          body: new Uint8Array(buffer),
-        });
-        if (!putRes.ok) return img;
-        if (publicUrl) return `${publicUrl}/${key}`;
-        const rel = `/api/uploads?key=${encodeURIComponent(key)}`;
-        return publicOrigin ? `${publicOrigin.replace(/\/+$/, '')}${rel}` : rel;
-      } catch {
-        return img;
+          const putRes = await fetch(`https://${endpointHost}${canonicalUri}`, {
+            method: 'PUT',
+            headers: {
+              Host: endpointHost,
+              'x-amz-date': amzDate,
+              'x-amz-content-sha256': payloadHash,
+              Authorization: `AWS4-HMAC-SHA256 Credential=${accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${sig}`,
+              'Content-Type': scan.contentType,
+              'Content-Length': String(buffer.length),
+              'Cache-Control': isKyc ? 'private, no-store, max-age=0' : 'public, max-age=31536000, immutable',
+            },
+            body: new Uint8Array(buffer),
+          });
+          if (!putRes.ok) return img;
+          if (!isKyc && publicUrl) return `${publicUrl}/${key}`;
+          const rel = `/api/uploads?key=${encodeURIComponent(key)}`;
+          return !isKyc && publicOrigin ? `${publicOrigin.replace(/\/+$/, '')}${rel}` : rel;
+        } catch {
+          return img;
+        }
       }
+      return img;
     })
   );
 }
@@ -914,6 +1169,8 @@ function exportSnapshotAsSqliteDump(snapshot: Record<string, any>): string {
   for (const w of snapshot.wantedRequests || []) if (w?.id) allMutations.push(...buildWantedMutation(w));
   for (const rep of snapshot.reports || []) if (rep?.id) allMutations.push(...buildReportMutation(rep));
   for (const conv of snapshot.conversations || []) if (conv?.id) allMutations.push(...buildConversationMutation(conv));
+  for (const pay of snapshot.payments || []) if (pay?.id) allMutations.push(...buildPaymentMutation(pay));
+  for (const log of snapshot.auditLogs || []) if (log?.id) allMutations.push(...buildAuditLogMutation(log));
 
   for (const m of allMutations) {
     let idx = 0;
@@ -953,6 +1210,11 @@ export default async function handler(req: any, res: any) {
   const cfg = getD1Config();
   const query = req.query || {};
   const action = String(query.action || '').toLowerCase();
+
+  const bearerToken = extractBearerToken(req.headers?.authorization);
+  const auth = bearerToken ? await verifyFirebaseIdToken(bearerToken) : null;
+  const callerUser = auth ? await findUserForAuth(auth) : null;
+  const callerIsAdmin = Boolean(isAdminToken(auth) || callerUser?.role === 'admin');
 
   if (req.method === 'GET') {
     if (action === 'listings') {
@@ -1003,15 +1265,65 @@ export default async function handler(req: any, res: any) {
         res.status(503).json({ success: false, configured: false, error: 'D1 not configured' });
         return;
       }
-      const id = String(query.id || '').trim();
-      const email = String(query.email || '').trim();
-      const phone = String(query.phone || '').trim();
-      if (!id && !email && !phone) {
-        res.status(400).json({ success: false, error: 'id, email, or phone is required' });
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required' });
         return;
       }
-      const user = await getUserFromD1({ id, email, phone });
+      const reqId = String(query.id || '').trim();
+      const reqEmail = String(query.email || '').trim().toLowerCase();
+      if (!callerIsAdmin) {
+        if (reqId && reqId !== auth.uid && (!callerUser || callerUser.id !== reqId)) {
+          res.status(403).json({ success: false, error: 'Access denied to another user profile.' });
+          return;
+        }
+        if (reqEmail && auth.email && reqEmail !== auth.email.toLowerCase()) {
+          res.status(403).json({ success: false, error: 'Access denied to another user profile.' });
+          return;
+        }
+      }
+      const user = await findUserForAuth(
+        auth,
+        callerIsAdmin ? reqId || auth.uid : reqId || auth.uid,
+        callerIsAdmin ? reqEmail || undefined : auth.email
+      );
+      if (user && isAdminEmail(user.email)) {
+        user.role = 'admin';
+      }
       res.status(user ? 200 : 404).json({ success: Boolean(user), configured: true, user });
+      return;
+    }
+
+    if (action === 'users') {
+      if (!cfg.configured) {
+        res.status(503).json({ success: false, configured: false, error: 'D1 not configured' });
+        return;
+      }
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required' });
+        return;
+      }
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Admin permission required' });
+        return;
+      }
+      const users = await getAllUsersFromD1();
+      res.status(200).json({ success: true, configured: true, users });
+      return;
+    }
+
+    if (action === 'payments') {
+      if (!cfg.configured) {
+        res.status(503).json({ success: false, configured: false, error: 'D1 not configured' });
+        return;
+      }
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required' });
+        return;
+      }
+      const payments = callerIsAdmin
+        ? await getPaymentsFromD1()
+        : await getPaymentsFromD1(callerUser?.id || auth.uid, auth.uid);
+      res.status(200).json({ success: true, configured: true, payments });
       return;
     }
 
@@ -1020,8 +1332,96 @@ export default async function handler(req: any, res: any) {
         res.status(503).json({ success: false, configured: false, error: 'D1 not configured' });
         return;
       }
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required' });
+        return;
+      }
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Admin permission required' });
+        return;
+      }
       const reports = await getReportsFromD1();
       res.status(200).json({ success: true, configured: true, reports });
+      return;
+    }
+
+    if (action === 'audit-logs') {
+      if (!cfg.configured) {
+        res.status(503).json({ success: false, configured: false, error: 'D1 not configured' });
+        return;
+      }
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required' });
+        return;
+      }
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Admin permission required' });
+        return;
+      }
+      const auditLogs = await getAuditLogsFromD1();
+      res.status(200).json({ success: true, configured: true, auditLogs });
+      return;
+    }
+
+    if (action === 'admin-stats') {
+      if (!cfg.configured) {
+        res.status(503).json({ success: false, configured: false, error: 'D1 not configured' });
+        return;
+      }
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required' });
+        return;
+      }
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Admin permission required' });
+        return;
+      }
+      const [users, listingsRes, payments, reports, wantedRequests] = await Promise.all([
+        getAllUsersFromD1(),
+        getListingsFromD1(),
+        getPaymentsFromD1(),
+        getReportsFromD1(),
+        getWantedRequestsFromD1(),
+      ]);
+      const listings = listingsRes.listings;
+      const activeListingsCount = listings.filter((l: any) => l.status === 'active').length;
+      const paidListingsCount = listings.filter((l: any) => Number(l.feePaidUgx || 0) > 0).length;
+      const pendingReviewCount = listings.filter((l: any) => l.status === 'pending_moderation').length;
+      const reportedListingsCount = reports.filter((r: any) => r.status === 'pending').length;
+      const totalRevenueUgx = payments.reduce(
+        (acc: number, p: any) => (p.status === 'successful' ? acc + Number(p.amountUgx || 0) : acc),
+        0
+      );
+      const catMap = new Map<string, number>();
+      for (const l of listings) {
+        const cn = String(l.categoryName || 'General');
+        catMap.set(cn, (catMap.get(cn) || 0) + 1);
+      }
+      const pkgMap = new Map<string, { packageName: string; amountUgx: number; count: number }>();
+      for (const p of payments) {
+        if (p.status !== 'successful') continue;
+        const pn = String(p.packageName || p.packageId || 'Standard Ad');
+        const cur = pkgMap.get(pn) || { packageName: pn, amountUgx: 0, count: 0 };
+        cur.amountUgx += Number(p.amountUgx || 0);
+        cur.count += 1;
+        pkgMap.set(pn, cur);
+      }
+      res.status(200).json({
+        success: true,
+        configured: true,
+        stats: {
+          totalUsers: users.length,
+          activeListingsCount,
+          paidListingsCount,
+          totalRevenueUgx,
+          pendingReviewCount,
+          reportedListingsCount,
+          totalWantedCount: wantedRequests.length,
+          categoryDistribution: Array.from(catMap.entries()).map(([categoryName, count]) => ({ categoryName, count })),
+          revenueByPackage: Array.from(pkgMap.values()),
+          recentZeroResultSearches: [],
+        },
+      });
       return;
     }
 
@@ -1030,8 +1430,13 @@ export default async function handler(req: any, res: any) {
         res.status(503).json({ success: false, configured: false, error: 'D1 not configured' });
         return;
       }
-      const userId = String(query.userId || '').trim();
-      const conversations = await getConversationsFromD1(userId);
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required' });
+        return;
+      }
+      const conversations = callerIsAdmin && String(query.all || '') === '1'
+        ? await getConversationsFromD1()
+        : await getConversationsFromD1(callerUser?.id || auth.uid, auth.uid);
       res.status(200).json({ success: true, configured: true, conversations });
       return;
     }
@@ -1053,18 +1458,40 @@ export default async function handler(req: any, res: any) {
       res.status(400).json({ success: false, error: 'id is required' });
       return;
     }
+    if (!auth) {
+      res.status(401).json({ success: false, error: 'Authentication required' });
+      return;
+    }
     let deleted = false;
     if (type === 'listing') {
+      const existing = await getListingByIdFromD1(id);
+      if (!existing && !callerIsAdmin) {
+        res.status(404).json({ success: false, error: 'Listing not found' });
+        return;
+      }
+      if (existing && !callerIsAdmin && !isOwnerOfRecord(auth, callerUser, String(existing.sellerId || ''))) {
+        res.status(403).json({ success: false, error: 'You can only delete your own listings.' });
+        return;
+      }
       deleted = await runMutations([
         { sql: 'DELETE FROM listings WHERE id = ?', params: [id] },
         { sql: "DELETE FROM firestore_documents WHERE collection_name = 'listings' AND doc_id = ?", params: [id] },
       ]).catch(() => false);
     } else if (type === 'category') {
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Admin permission required' });
+        return;
+      }
       deleted = await runMutations([
         { sql: 'DELETE FROM categories WHERE id = ?', params: [id] },
         { sql: "DELETE FROM firestore_documents WHERE collection_name = 'categories' AND doc_id = ?", params: [id] },
       ]).catch(() => false);
     } else if (type === 'wanted_request') {
+      const existing = await getWantedByIdFromD1(id);
+      if (existing && !callerIsAdmin && !isOwnerOfRecord(auth, callerUser, String(existing.buyerId || ''))) {
+        res.status(403).json({ success: false, error: 'You can only delete your own wanted request.' });
+        return;
+      }
       deleted = await runMutations([
         { sql: 'DELETE FROM wanted_requests WHERE id = ?', params: [id] },
         { sql: "DELETE FROM firestore_documents WHERE collection_name = 'wanted_requests' AND doc_id = ?", params: [id] },
@@ -1082,60 +1509,13 @@ export default async function handler(req: any, res: any) {
     const origin = reqHost ? `${reqProto}://${reqHost}` : '';
 
     if (postAction === 'export-sql') {
+      if (!auth || !callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Admin permission required' });
+        return;
+      }
       const sql = exportSnapshotAsSqliteDump(body.snapshot || body || {});
       res.setHeader('Content-Type', 'application/sql; charset=utf-8');
       res.status(200).send(sql);
-      return;
-    }
-
-    if (postAction === 'create-listing' || (postAction === 'push-item' && String(body.type || '').toLowerCase() === 'listing')) {
-      const raw = body.data || body.listing || body;
-      if (!raw || !raw.id) {
-        res.status(400).json({ success: false, error: 'listing with id is required' });
-        return;
-      }
-      const listing = { ...raw };
-      if (Array.isArray(listing.images) && listing.images.some((u: any) => typeof u === 'string' && u.startsWith('data:image/'))) {
-        listing.images = await uploadDataImagesToR2(listing.images, 'ad', origin);
-      }
-      const ok = await runMutations(buildListingMutation(listing)).catch(() => false);
-      res.status(ok ? 200 : 503).json({ success: ok, configured: cfg.configured, listing });
-      return;
-    }
-
-    if (postAction === 'update-listing') {
-      const id = String(body.id || query.id || '').trim();
-      const patch = body.patch || body.data || body;
-      if (!id) {
-        res.status(400).json({ success: false, error: 'id is required' });
-        return;
-      }
-      const existing = await getListingByIdFromD1(id);
-      if (!existing) {
-        res.status(404).json({ success: false, configured: cfg.configured, error: 'Listing not found in D1' });
-        return;
-      }
-      const nextPatch = { ...patch };
-      if (Array.isArray(nextPatch.images) && nextPatch.images.some((u: any) => typeof u === 'string' && u.startsWith('data:image/'))) {
-        nextPatch.images = await uploadDataImagesToR2(nextPatch.images, `ad_${id}`, origin);
-      }
-      const merged = { ...existing, ...nextPatch, id: existing.id };
-      const ok = await runMutations(buildListingMutation(merged)).catch(() => false);
-      res.status(ok ? 200 : 503).json({ success: ok, configured: cfg.configured, listing: merged });
-      return;
-    }
-
-    if (postAction === 'delete-listing') {
-      const id = String(body.id || query.id || '').trim();
-      if (!id) {
-        res.status(400).json({ success: false, error: 'id is required' });
-        return;
-      }
-      const ok = await runMutations([
-        { sql: 'DELETE FROM listings WHERE id = ?', params: [id] },
-        { sql: "DELETE FROM firestore_documents WHERE collection_name = 'listings' AND doc_id = ?", params: [id] },
-      ]).catch(() => false);
-      res.status(200).json({ success: ok, configured: cfg.configured });
       return;
     }
 
@@ -1152,13 +1532,396 @@ export default async function handler(req: any, res: any) {
         res.status(200).json({ success: false, configured: cfg.configured, listing: null });
         return;
       }
-      const delta = Number(body.delta || 1);
+      const delta = Math.max(0, Math.min(5, Number(body.delta || 1)));
       const updated = {
         ...existing,
         [field]: Math.max(0, Number(existing[field] || 0) + delta),
       };
       const ok = await runMutations(buildListingMutation(updated)).catch(() => false);
       res.status(200).json({ success: ok, configured: cfg.configured, listing: updated });
+      return;
+    }
+
+    if (!auth) {
+      res.status(401).json({ success: false, error: 'Authentication required. Please sign in.' });
+      return;
+    }
+
+    if (postAction === 'register-profile') {
+      const accountType = String(body.accountType || '').toLowerCase() === 'business' ? 'business' : 'regular';
+      const businessName = String(body.businessName || '').trim().slice(0, 150);
+      const ownerFullName = String(body.ownerFullName || body.name || '').trim().slice(0, 120);
+      const fullName = accountType === 'business' ? ownerFullName : String(body.name || '').trim().slice(0, 120);
+      const phone = String(body.phone || '').trim().slice(0, 50);
+      const whatsapp = String(body.whatsapp || '').trim().slice(0, 50);
+      const district = String(body.district || '').trim().slice(0, 100);
+      const rawAvatar = String(body.avatarUrl || '').trim();
+      const rawNationalId = String(body.nationalIdUrl || '').trim();
+      const email = (auth.email || String(body.email || '')).trim().toLowerCase();
+
+      if (!email || !email.includes('@')) {
+        res.status(400).json({ success: false, error: 'A valid registered email address is required.' });
+        return;
+      }
+      if (!fullName || fullName.length < 2) {
+        res.status(400).json({ success: false, error: 'Full registered name (as shown on National ID) is required.' });
+        return;
+      }
+      if (accountType === 'business' && (!businessName || businessName.length < 2)) {
+        res.status(400).json({ success: false, error: 'Business name is required for a Business Account.' });
+        return;
+      }
+      if (phone.replace(/\D/g, '').length < 8) {
+        res.status(400).json({ success: false, error: 'Valid phone number is required.' });
+        return;
+      }
+      if (!district) {
+        res.status(400).json({ success: false, error: 'District is required.' });
+        return;
+      }
+      if (!rawAvatar) {
+        res.status(400).json({ success: false, error: 'Profile photo is required.' });
+        return;
+      }
+      if (!rawNationalId) {
+        res.status(400).json({ success: false, error: 'National ID photo is required.' });
+        return;
+      }
+
+      const existingByUid = await getUserFromD1({ id: auth.uid });
+      const existingByEmail = await getUserFromD1({ email });
+      if (existingByEmail && existingByUid && existingByEmail.id !== existingByUid.id) {
+        res.status(409).json({
+          success: false,
+          code: 'DUPLICATE_EMAIL',
+          error: 'An account with this registered email already exists.',
+        });
+        return;
+      }
+      const existing = existingByUid || existingByEmail;
+      if (existing && existing.onboardingCompleted && existing.nationalIdUrl) {
+        res.status(409).json({
+          success: false,
+          code: 'ALREADY_ONBOARDED',
+          error: 'This account is already registered and verified. Returning you to your existing account.',
+          user: existing,
+        });
+        return;
+      }
+
+      let avatarUrl = rawAvatar;
+      if (avatarUrl.startsWith('data:')) {
+        try {
+          avatarUrl = (await uploadDataImagesToR2([avatarUrl], 'avatar', origin, auth.uid))[0] || avatarUrl;
+        } catch (err: any) {
+          res.status(400).json({ success: false, error: err?.message || 'Invalid profile photo.' });
+          return;
+        }
+      }
+
+      let nationalIdUrl = rawNationalId;
+      if (nationalIdUrl.startsWith('data:')) {
+        try {
+          nationalIdUrl = (await uploadDataImagesToR2([nationalIdUrl], 'kyc', origin, auth.uid))[0] || nationalIdUrl;
+        } catch (err: any) {
+          res.status(400).json({ success: false, error: err?.message || 'Invalid National ID photo.' });
+          return;
+        }
+      }
+
+      const now = nowIso();
+      const adminFlag = isAdminEmail(email);
+      const newProfile: Record<string, any> = {
+        id: existing?.id || auth.uid,
+        email,
+        name: fullName,
+        ownerFullName: accountType === 'business' ? ownerFullName : fullName,
+        role: adminFlag ? 'admin' : 'seller',
+        accountType,
+        phone,
+        whatsapp: whatsapp || phone.replace(/[^0-9]/g, ''),
+        district,
+        businessName: accountType === 'business' ? businessName : '',
+        isVerified: adminFlag ? true : Boolean(existing?.isVerified),
+        joinedDate: existing?.joinedDate || now.split('T')[0],
+        avatarUrl,
+        nationalIdUrl,
+        onboardingCompleted: true,
+        documentsSubmittedAt: existing?.documentsSubmittedAt || now,
+        accountStatus: existing?.accountStatus === 'suspended' ? 'suspended' : 'active',
+        verificationStatus: adminFlag ? 'approved' : (existing?.verificationStatus === 'approved' ? 'approved' : 'pending'),
+        permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true },
+      };
+
+      const ok = await runMutations(buildUserMutation(newProfile)).catch(() => false);
+      res.status(ok ? 201 : 502).json({ success: ok, configured: cfg.configured, user: sanitizeUserRecord(newProfile) });
+      return;
+    }
+
+    if (postAction === 'update-profile') {
+      const existing = callerUser || (await findUserForAuth(auth));
+      if (!existing) {
+        res.status(404).json({ success: false, error: 'Account not found. Complete registration first.' });
+        return;
+      }
+      if (existing.accountStatus === 'suspended' && !callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Suspended accounts cannot modify profile settings.' });
+        return;
+      }
+
+      let nextAvatarUrl = typeof body.avatarUrl === 'string' && body.avatarUrl.trim() ? body.avatarUrl.trim() : existing.avatarUrl;
+      if (nextAvatarUrl && nextAvatarUrl.startsWith('data:')) {
+        try {
+          nextAvatarUrl = (await uploadDataImagesToR2([nextAvatarUrl], 'avatar', origin, auth.uid))[0] || nextAvatarUrl;
+        } catch (err: any) {
+          res.status(400).json({ success: false, error: err?.message || 'Invalid profile photo.' });
+          return;
+        }
+      }
+
+      const updatedUser: Record<string, any> = {
+        ...existing,
+        phone: typeof body.phone === 'string' && body.phone.trim() ? body.phone.trim().slice(0, 50) : existing.phone,
+        whatsapp: typeof body.whatsapp === 'string' ? body.whatsapp.trim().slice(0, 50) : existing.whatsapp,
+        district: typeof body.district === 'string' && body.district.trim() ? body.district.trim().slice(0, 100) : existing.district,
+        businessName:
+          existing.accountType === 'business' && typeof body.businessName === 'string'
+            ? body.businessName.trim().slice(0, 150)
+            : existing.businessName,
+        name:
+          existing.accountType !== 'business' && typeof body.name === 'string' && body.name.trim()
+            ? body.name.trim().slice(0, 120)
+            : existing.name,
+        avatarUrl: nextAvatarUrl || existing.avatarUrl || '',
+      };
+
+      const ok = await runMutations(buildUserMutation(updatedUser)).catch(() => false);
+      res.status(ok ? 200 : 502).json({ success: ok, configured: cfg.configured, user: sanitizeUserRecord(updatedUser) });
+      return;
+    }
+
+    if (postAction === 'admin-update-user') {
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Admin permission required.' });
+        return;
+      }
+      const targetId = String(body.userId || body.id || '').trim();
+      if (!targetId) {
+        res.status(400).json({ success: false, error: 'userId is required' });
+        return;
+      }
+      const target = await getUserFromD1({ id: targetId });
+      if (!target) {
+        res.status(404).json({ success: false, error: 'User not found' });
+        return;
+      }
+      const updated = { ...target };
+
+      if (typeof body.verificationStatus === 'string' && ['unsubmitted', 'pending', 'approved', 'rejected'].includes(body.verificationStatus)) {
+        updated.verificationStatus = body.verificationStatus;
+        if (body.verificationStatus === 'approved') updated.isVerified = true;
+        if (body.verificationStatus === 'rejected') updated.isVerified = false;
+      }
+      if (typeof body.isVerified === 'boolean') {
+        updated.isVerified = body.isVerified;
+        if (body.isVerified && updated.verificationStatus !== 'approved') {
+          updated.verificationStatus = 'approved';
+        }
+      }
+      if (typeof body.verificationNote === 'string') {
+        updated.verificationNote = body.verificationNote.trim().slice(0, 400);
+      }
+      if (typeof body.accountStatus === 'string' && ['active', 'suspended', 'pending_onboarding'].includes(body.accountStatus)) {
+        if (!isAdminEmail(updated.email)) {
+          updated.accountStatus = body.accountStatus;
+        }
+      }
+      if (typeof body.suspensionReason === 'string') {
+        updated.suspensionReason = body.suspensionReason.trim().slice(0, 300);
+      }
+      if (typeof body.role === 'string' && ['buyer', 'seller', 'admin'].includes(body.role)) {
+        if (!isAdminEmail(updated.email)) {
+          updated.role = body.role;
+        }
+      }
+      if (body.permissions && typeof body.permissions === 'object') {
+        updated.permissions = {
+          canPostAds: body.permissions.canPostAds !== false,
+          canMessage: body.permissions.canMessage !== false,
+          canPostWanted: body.permissions.canPostWanted !== false,
+        };
+      }
+
+      const mutations: { sql: string; params: unknown[] }[] = [...buildUserMutation(updated)];
+      const sellerListingsRes = await d1Query<{ raw_json: string }>(
+        `SELECT raw_json FROM listings WHERE seller_id = ?`,
+        [updated.id]
+      );
+      for (const lr of sellerListingsRes.results || []) {
+        try {
+          const ad = JSON.parse(lr.raw_json);
+          if (ad?.id && Boolean(ad.sellerVerified) !== Boolean(updated.isVerified)) {
+            ad.sellerVerified = Boolean(updated.isVerified);
+            mutations.push(...buildListingMutation(ad));
+          }
+        } catch {}
+      }
+
+      mutations.push(
+        ...buildAuditLogMutation({
+          id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          actorId: callerUser?.id || auth.uid,
+          actorName: callerUser?.name || auth.email || 'Admin',
+          actorRole: 'admin',
+          action: String(body.auditAction || 'ADMIN_USER_UPDATE'),
+          targetType: 'user',
+          targetId: updated.id,
+          details: String(
+            body.auditDetails ||
+              `Updated ${updated.email || updated.name}: verified=${updated.isVerified}, status=${updated.accountStatus}, verification=${updated.verificationStatus}`
+          ),
+          timestamp: nowIso(),
+        })
+      );
+
+      const ok = await runMutations(mutations).catch(() => false);
+      res.status(ok ? 200 : 502).json({ success: ok, configured: cfg.configured, user: updated });
+      return;
+    }
+
+    if (postAction === 'record-payment') {
+      const p = body.payment || body;
+      if (!p || !p.id) {
+        res.status(400).json({ success: false, error: 'Payment record with id is required' });
+        return;
+      }
+      const sellerId = callerIsAdmin ? String(p.sellerId || auth.uid) : (callerUser?.id || auth.uid);
+      const record = {
+        ...p,
+        sellerId,
+        sellerName: String(p.sellerName || callerUser?.name || auth.name || 'Seller'),
+        createdAt: String(p.createdAt || nowIso()),
+      };
+      const ok = await runMutations(buildPaymentMutation(record)).catch(() => false);
+      res.status(ok ? 200 : 502).json({ success: ok, configured: cfg.configured, payment: record });
+      return;
+    }
+
+    if (postAction === 'create-listing' || (postAction === 'push-item' && String(body.type || '').toLowerCase() === 'listing')) {
+      const raw = body.data || body.listing || body;
+      if (!raw || !raw.id) {
+        res.status(400).json({ success: false, error: 'listing with id is required' });
+        return;
+      }
+      if (!callerIsAdmin && callerUser?.accountStatus === 'suspended') {
+        res.status(403).json({ success: false, error: 'Your account is currently suspended from posting ads.' });
+        return;
+      }
+      if (!callerIsAdmin && callerUser?.permissions?.canPostAds === false) {
+        res.status(403).json({ success: false, error: 'Posting permission is currently disabled for your account.' });
+        return;
+      }
+
+      const listing = { ...raw };
+      if (!callerIsAdmin) {
+        listing.sellerId = callerUser?.id || auth.uid;
+        listing.sellerVerified = Boolean(callerUser?.isVerified);
+      }
+      if (Array.isArray(listing.images) && listing.images.some((u: any) => typeof u === 'string' && u.startsWith('data:'))) {
+        try {
+          listing.images = await uploadDataImagesToR2(listing.images, 'ad', origin);
+        } catch (imgErr: any) {
+          res.status(400).json({ success: false, configured: cfg.configured, error: imgErr?.message || 'Invalid image payload' });
+          return;
+        }
+      }
+
+      const mutations: { sql: string; params: unknown[] }[] = [...buildListingMutation(listing)];
+      if (Number(listing.feePaidUgx || 0) > 0 && listing.status !== 'awaiting_payment') {
+        const payId = `pay_${listing.jjumaTransactionId || listing.id}_${Number(listing.feePaidUgx)}`;
+        mutations.push(
+          ...buildPaymentMutation({
+            id: payId,
+            reference: String(listing.jjumaReference || listing.jjumaTransactionId || `KMU-${Date.now().toString().slice(-6)}`),
+            listingId: listing.id,
+            listingTitle: listing.title,
+            sellerId: listing.sellerId,
+            sellerName: listing.sellerName || callerUser?.name || 'Seller',
+            amountUgx: Number(listing.feePaidUgx),
+            currency: 'UGX',
+            provider: listing.paymentProvider || 'jjuma_pay',
+            accountOrPhone: listing.paymentPhone || listing.sellerPhone || '',
+            status: 'successful',
+            packageId: listing.packageId || 'standard',
+            packageName: listing.packageId || 'Standard Ad',
+            idempotencyKey: payId,
+            createdAt: listing.createdAt || nowIso(),
+            completedAt: nowIso(),
+            receiptNumber: `REC-${Date.now().toString().slice(-6)}`,
+          })
+        );
+      }
+
+      const ok = await runMutations(mutations).catch(() => false);
+      res.status(ok ? 200 : 503).json({ success: ok, configured: cfg.configured, listing });
+      return;
+    }
+
+    if (postAction === 'update-listing') {
+      const id = String(body.id || query.id || '').trim();
+      const patch = body.patch || body.data || body;
+      if (!id) {
+        res.status(400).json({ success: false, error: 'id is required' });
+        return;
+      }
+      const existing = await getListingByIdFromD1(id);
+      if (!existing) {
+        res.status(404).json({ success: false, configured: cfg.configured, error: 'Listing not found in D1' });
+        return;
+      }
+      if (!callerIsAdmin && !isOwnerOfRecord(auth, callerUser, String(existing.sellerId || ''))) {
+        res.status(403).json({ success: false, error: 'You can only modify your own advertisements.' });
+        return;
+      }
+      const nextPatch = { ...patch };
+      if (!callerIsAdmin) {
+        delete nextPatch.sellerId;
+        delete nextPatch.sellerVerified;
+        if (callerUser?.accountStatus === 'suspended') {
+          res.status(403).json({ success: false, error: 'Suspended accounts cannot modify advertisements.' });
+          return;
+        }
+      }
+      if (Array.isArray(nextPatch.images) && nextPatch.images.some((u: any) => typeof u === 'string' && u.startsWith('data:'))) {
+        try {
+          nextPatch.images = await uploadDataImagesToR2(nextPatch.images, `ad_${id}`, origin);
+        } catch (imgErr: any) {
+          res.status(400).json({ success: false, configured: cfg.configured, error: imgErr?.message || 'Invalid image payload' });
+          return;
+        }
+      }
+      const merged = { ...existing, ...nextPatch, id: existing.id };
+      const ok = await runMutations(buildListingMutation(merged)).catch(() => false);
+      res.status(ok ? 200 : 503).json({ success: ok, configured: cfg.configured, listing: merged });
+      return;
+    }
+
+    if (postAction === 'delete-listing') {
+      const id = String(body.id || query.id || '').trim();
+      if (!id) {
+        res.status(400).json({ success: false, error: 'id is required' });
+        return;
+      }
+      const existing = await getListingByIdFromD1(id);
+      if (existing && !callerIsAdmin && !isOwnerOfRecord(auth, callerUser, String(existing.sellerId || ''))) {
+        res.status(403).json({ success: false, error: 'You can only delete your own advertisements.' });
+        return;
+      }
+      const ok = await runMutations([
+        { sql: 'DELETE FROM listings WHERE id = ?', params: [id] },
+        { sql: "DELETE FROM firestore_documents WHERE collection_name = 'listings' AND doc_id = ?", params: [id] },
+      ]).catch(() => false);
+      res.status(200).json({ success: ok, configured: cfg.configured });
       return;
     }
 
@@ -1170,12 +1933,68 @@ export default async function handler(req: any, res: any) {
         return;
       }
       let ok = false;
-      if (type === 'category' && data.id) ok = await runMutations(buildCategoryMutation(data)).catch(() => false);
-      else if (type === 'settings') ok = await runMutations(buildSettingsMutation(data, 'platform')).catch(() => false);
-      else if (type === 'user' && data.id) ok = await runMutations(buildUserMutation(data)).catch(() => false);
-      else if (type === 'wanted_request' && data.id) ok = await runMutations(buildWantedMutation(data)).catch(() => false);
-      else if (type === 'report' && data.id) ok = await runMutations(buildReportMutation(data)).catch(() => false);
-      else if (type === 'conversation' && data.id) ok = await runMutations(buildConversationMutation(data)).catch(() => false);
+      if (type === 'category' && data.id) {
+        if (!callerIsAdmin) {
+          res.status(403).json({ success: false, error: 'Admin permission required' });
+          return;
+        }
+        ok = await runMutations(buildCategoryMutation(data)).catch(() => false);
+      } else if (type === 'settings') {
+        if (!callerIsAdmin) {
+          res.status(403).json({ success: false, error: 'Admin permission required' });
+          return;
+        }
+        ok = await runMutations(buildSettingsMutation(data, 'platform')).catch(() => false);
+      } else if (type === 'user' && data.id) {
+        const targetId = String(data.id);
+        if (!callerIsAdmin && !isOwnerOfRecord(auth, callerUser, targetId)) {
+          res.status(403).json({ success: false, error: 'Access denied to modify another user account.' });
+          return;
+        }
+        const existing = await findUserForAuth(auth, targetId, data.email);
+        const merged = callerIsAdmin
+          ? data
+          : {
+              ...(existing || {}),
+              ...data,
+              id: existing?.id || auth.uid,
+              email: existing?.email || auth.email || String(data.email || '').toLowerCase(),
+              role: isAdminEmail(auth.email) ? 'admin' : (existing?.role || 'seller'),
+              isVerified: existing ? Boolean(existing.isVerified) : false,
+              verificationStatus: existing?.verificationStatus || 'unsubmitted',
+              accountStatus: existing?.accountStatus || 'active',
+              permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true },
+              nationalIdUrl: existing?.nationalIdUrl || data.nationalIdUrl || '',
+              documentsSubmittedAt: existing?.documentsSubmittedAt || data.documentsSubmittedAt || '',
+            };
+        ok = await runMutations(buildUserMutation(merged)).catch(() => false);
+      } else if (type === 'wanted_request' && data.id) {
+        if (!callerIsAdmin && (callerUser?.accountStatus === 'suspended' || callerUser?.permissions?.canPostWanted === false)) {
+          res.status(403).json({ success: false, error: 'Account cannot post wanted requests right now.' });
+          return;
+        }
+        const w = callerIsAdmin ? data : { ...data, buyerId: callerUser?.id || auth.uid };
+        ok = await runMutations(buildWantedMutation(w)).catch(() => false);
+      } else if (type === 'report' && data.id) {
+        ok = await runMutations(buildReportMutation({ ...data, reporterId: callerUser?.id || auth.uid })).catch(() => false);
+      } else if (type === 'conversation' && data.id) {
+        if (!callerIsAdmin && (callerUser?.accountStatus === 'suspended' || callerUser?.permissions?.canMessage === false)) {
+          res.status(403).json({ success: false, error: 'Messaging is currently disabled for your account.' });
+          return;
+        }
+        const isParticipant =
+          callerIsAdmin ||
+          isOwnerOfRecord(auth, callerUser, String(data.buyerId || '')) ||
+          isOwnerOfRecord(auth, callerUser, String(data.sellerId || ''));
+        if (!isParticipant) {
+          res.status(403).json({ success: false, error: 'Access denied to this conversation.' });
+          return;
+        }
+        ok = await runMutations(buildConversationMutation(data)).catch(() => false);
+      } else if (type === 'payment' && data.id) {
+        const p = callerIsAdmin ? data : { ...data, sellerId: callerUser?.id || auth.uid };
+        ok = await runMutations(buildPaymentMutation(p)).catch(() => false);
+      }
 
       res.status(200).json({ success: true, synced: ok, configured: cfg.configured });
       return;
@@ -1193,6 +2012,10 @@ export default async function handler(req: any, res: any) {
         res.status(404).json({ success: false, configured: cfg.configured, error: 'Wanted request not found' });
         return;
       }
+      if (!callerIsAdmin && !isOwnerOfRecord(auth, callerUser, String(existing.buyerId || ''))) {
+        res.status(403).json({ success: false, error: 'Access denied' });
+        return;
+      }
       const updated = { ...existing, status, updatedAt: nowIso() };
       const ok = await runMutations(buildWantedMutation(updated)).catch(() => false);
       res.status(ok ? 200 : 503).json({ success: ok, configured: cfg.configured, wantedRequest: updated });
@@ -1200,6 +2023,10 @@ export default async function handler(req: any, res: any) {
     }
 
     if (postAction === 'update-report') {
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Admin permission required' });
+        return;
+      }
       const id = String(body.id || query.id || '').trim();
       const status = String(body.status || '').trim().toLowerCase();
       if (!id || !['pending', 'dismissed', 'action_taken', 'resolved'].includes(status)) {
@@ -1217,7 +2044,11 @@ export default async function handler(req: any, res: any) {
       return;
     }
 
-    // Full snapshot sync
+    if (!callerIsAdmin) {
+      res.status(403).json({ success: false, error: 'Admin permission required for snapshot sync.' });
+      return;
+    }
+
     const snapshot = body.snapshot || body || {};
     if (!cfg.configured) {
       res.status(200).json({
@@ -1241,6 +2072,8 @@ export default async function handler(req: any, res: any) {
     for (const w of snapshot.wantedRequests || []) if (w?.id) mutations.push(...buildWantedMutation(w));
     for (const rep of snapshot.reports || []) if (rep?.id) mutations.push(...buildReportMutation(rep));
     for (const conv of snapshot.conversations || []) if (conv?.id) mutations.push(...buildConversationMutation(conv));
+    for (const pay of snapshot.payments || []) if (pay?.id) mutations.push(...buildPaymentMutation(pay));
+    for (const log of snapshot.auditLogs || []) if (log?.id) mutations.push(...buildAuditLogMutation(log));
 
     for (const m of mutations) {
       const r = await d1Query(m.sql, m.params);

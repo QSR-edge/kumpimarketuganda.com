@@ -12,25 +12,42 @@ import {
   User
 } from '../types';
 import { INITIAL_LISTINGS, INITIAL_SETTINGS, INITIAL_CATEGORIES, INITIAL_WANTED_REQUESTS } from '../data/initialData';
-import {
-  saveUserProfile,
-  saveSettingsToFirestore,
-  getSettingsFromFirestore,
-  saveCategoryToFirestore,
-  getCategoriesFromFirestore,
-  deleteCategoryFromFirestore,
-  saveWantedRequestToFirestore,
-  getWantedRequestsFromFirestore,
-  deleteWantedRequestFromFirestore,
-  saveReportToFirestore
-} from './firebase';
+import { getFirebaseIdToken } from './firebase';
 
 export function normalizeImageUrl(url: string | undefined): string {
-  if (!url) return '/assets/images/hero_marketplace_uganda_1792597314940.jpg';
-  if (url.startsWith('/src/assets/')) {
-    return url.replace('/src/assets/', '/assets/');
+  const clean = typeof url === 'string' ? url.trim() : '';
+  if (!clean || clean === 'null' || clean === 'undefined') {
+    return '/assets/images/hero_marketplace_uganda_1792597314940.jpg';
   }
-  return url;
+  if (clean.startsWith('data:image/')) {
+    return clean;
+  }
+  if (clean.startsWith('/src/assets/')) {
+    return clean.replace('/src/assets/', '/assets/');
+  }
+  if (clean.startsWith('api/uploads')) {
+    return `/${clean}`;
+  }
+  if (clean.startsWith('/api/uploads')) {
+    return clean;
+  }
+  const uploadsQueryIdx = clean.indexOf('/api/uploads?key=');
+  if (uploadsQueryIdx !== -1) {
+    return clean.slice(uploadsQueryIdx);
+  }
+  if (clean.startsWith('listings/') || clean.startsWith('avatars/') || clean.startsWith('kyc/')) {
+    return `/api/uploads?key=${encodeURIComponent(clean)}`;
+  }
+  if (clean.startsWith('http://www.kumpimarketuganda.com')) {
+    return `https://www.kumpimarketuganda.com${clean.slice('http://www.kumpimarketuganda.com'.length)}`;
+  }
+  if (clean.startsWith('http://kumpimarketuganda.com')) {
+    return `https://www.kumpimarketuganda.com${clean.slice('http://kumpimarketuganda.com'.length)}`;
+  }
+  if (clean.startsWith('http://')) {
+    return `https://${clean.slice('http://'.length)}`;
+  }
+  return clean;
 }
 
 export interface ActiveCheckoutContext {
@@ -160,14 +177,17 @@ export const isStaticHosting = (): boolean => {
 let isServerBackendAvailable = !isStaticHosting();
 
 export async function fetchApi<T>(path: string, options: RequestInit = {}, user?: User | null): Promise<T> {
-  // In static hosting mode (Vercel, PWA, or APK), bypass Express backend completely
-  // to talk directly with Google Cloud Firestore and consume 0 Vercel bandwidth
   if (!isServerBackendAvailable || isStaticHosting()) {
-    throw new Error(`Direct Firestore mode: ${path} handled via Google Cloud`);
+    throw new Error(`Cloudflare D1 mode: ${path} handled via Cloudflare D1 & R2`);
   }
 
   const headers = new Headers(options.headers || {});
   headers.set('Content-Type', 'application/json');
+
+  const idToken = await getFirebaseIdToken();
+  if (idToken) {
+    headers.set('Authorization', `Bearer ${idToken}`);
+  }
 
   let activeUser = user;
   if (!activeUser && typeof window !== 'undefined') {
@@ -272,17 +292,28 @@ export function invalidateAllCaches() {
 }
 
 async function syncRecordToBackend(
-  type: 'listing' | 'category' | 'wanted_request' | 'report' | 'settings',
+  type: 'listing' | 'category' | 'wanted_request' | 'report' | 'settings' | 'conversation' | 'payment' | 'user',
   data: any,
   user?: User | null
 ): Promise<boolean> {
-  if (isStaticHosting() || !isServerBackendAvailable || !data) return false;
+  if (!data) return false;
+  if (!isStaticHosting() && isServerBackendAvailable) {
+    try {
+      await fetchApi('/sync/push-item', {
+        method: 'POST',
+        body: JSON.stringify({ type, data })
+      }, user);
+      return true;
+    } catch {
+      // Fall through to D1 push-item
+    }
+  }
   try {
-    await fetchApi('/sync/push-item', {
+    const res = await fetchD1Json<{ success?: boolean }>('?action=push-item', {
       method: 'POST',
       body: JSON.stringify({ type, data })
-    }, user);
-    return true;
+    });
+    return Boolean(res?.success);
   } catch {
     return false;
   }
@@ -290,23 +321,33 @@ async function syncRecordToBackend(
 
 async function fetchD1Json<T = any>(pathAndQuery: string, options: RequestInit = {}): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 8000);
+  const timer = setTimeout(() => controller.abort(), 9000);
   try {
+    const headers = new Headers(options.headers || {});
+    headers.set('Content-Type', 'application/json');
+    headers.set('Accept', 'application/json');
+    if (!headers.has('Authorization')) {
+      const token = await getFirebaseIdToken();
+      if (token) {
+        headers.set('Authorization', `Bearer ${token}`);
+      }
+    }
+
     const res = await fetch(`${API_BASE}/d1${pathAndQuery}`, {
       ...options,
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        ...(options.headers || {})
-      },
+      headers,
       cache: 'no-store',
       signal: options.signal || controller.signal
     });
     const ct = res.headers.get('content-type') || '';
-    if (!res.ok || !ct.includes('application/json')) {
-      throw new Error(`D1 HTTP ${res.status}`);
+    const json = ct.includes('application/json') ? await res.json().catch(() => null) : null;
+    if (!res.ok || !json) {
+      const err = new Error(json?.error || `D1 HTTP ${res.status}`) as Error & { code?: string; status?: number; user?: User };
+      err.status = res.status;
+      if (json?.code) err.code = json.code;
+      if (json?.user) err.user = json.user;
+      throw err;
     }
-    const json = await res.json();
     if (json && json.configured === false) {
       throw new Error('Cloudflare D1 not configured');
     }
@@ -376,6 +417,55 @@ async function getListingFromD1(id: string): Promise<Advertisement | null> {
   }
 }
 
+export async function lookupUserInD1(params: {
+  id?: string;
+  email?: string;
+}): Promise<User | null> {
+  const token = await getFirebaseIdToken();
+  if (!token) return null;
+  const id = params.id?.trim() || '';
+  const email = params.email?.trim().toLowerCase() || '';
+
+  const tryQuery = async (query: string): Promise<User | null> => {
+    try {
+      const res = await fetchD1Json<{ success?: boolean; user?: User | null }>(
+        query ? `?action=user&${query}` : '?action=user'
+      );
+      if (res?.success && res.user && res.user.id) {
+        return res.user;
+      }
+    } catch {
+      // 401/404 or network failure returns null cleanly
+    }
+    return null;
+  };
+
+  if (id) {
+    const byId = await tryQuery(`id=${encodeURIComponent(id)}`);
+    if (byId) return byId;
+  }
+  if (email) {
+    const byEmail = await tryQuery(`email=${encodeURIComponent(email)}`);
+    if (byEmail) return byEmail;
+  }
+  return await tryQuery('');
+}
+
+export async function saveUserToD1(user: User): Promise<boolean> {
+  if (!user || !user.id) return false;
+  const token = await getFirebaseIdToken();
+  if (!token) return false;
+  try {
+    const res = await fetchD1Json<{ success?: boolean; synced?: boolean }>('?action=push-item', {
+      method: 'POST',
+      body: JSON.stringify({ type: 'user', data: user })
+    });
+    return Boolean(res?.success);
+  } catch {
+    return false;
+  }
+}
+
 export const api = {
   invalidateAllCaches,
 
@@ -419,7 +509,7 @@ export const api = {
     }
     return fetchApi<any>('/sync/status');
   },
-  // Settings: cached in memory & localStorage, served from app backend without hitting Firestore when backend is up
+  // Settings: served from Express backend or Cloudflare D1
   getSettings: async (forceRefresh = false): Promise<PlatformSettings> => {
     const now = Date.now();
     if (cachedSettings && !forceRefresh && now - cachedSettingsAt < SETTINGS_CACHE_TTL) {
@@ -431,10 +521,11 @@ export const api = {
       serverSettings = await fetchApi<PlatformSettings>('/settings');
     } catch {}
 
-    let firestoreSettings: PlatformSettings | null = null;
+    let d1Settings: PlatformSettings | null = null;
     if (!serverSettings) {
       try {
-        firestoreSettings = await getSettingsFromFirestore();
+        const res = await fetchD1Json<{ success?: boolean; settings?: PlatformSettings | null }>('?action=settings');
+        if (res?.settings) d1Settings = res.settings;
       } catch {}
     }
 
@@ -447,14 +538,14 @@ export const api = {
     const mergedPackages: Record<string, any> = {
       ...INITIAL_SETTINGS.packages,
       ...(localSettings?.packages || {}),
-      ...(firestoreSettings?.packages || {}),
+      ...(d1Settings?.packages || {}),
       ...(serverSettings?.packages || {})
     };
 
     const merged: PlatformSettings = {
       ...INITIAL_SETTINGS,
       ...(localSettings || {}),
-      ...(firestoreSettings || {}),
+      ...(d1Settings || {}),
       ...(serverSettings || {}),
       packages: mergedPackages
     };
@@ -472,7 +563,7 @@ export const api = {
     try {
       res = await fetchApi<PlatformSettings>('/settings', { method: 'PUT', body: JSON.stringify(settings) }, user);
       savedOnBackend = true;
-    } catch (err) {
+    } catch {
       const current = cachedSettings || INITIAL_SETTINGS;
       const mergedPackages = {
         ...(current.packages || INITIAL_SETTINGS.packages),
@@ -485,7 +576,6 @@ export const api = {
       } as PlatformSettings;
     }
 
-    // Ensure all 6 packages exist in res.packages
     res.packages = {
       ...INITIAL_SETTINGS.packages,
       ...(res.packages || {})
@@ -498,38 +588,196 @@ export const api = {
       window.dispatchEvent(new CustomEvent('findit_settings_updated', { detail: res }));
     } catch {}
     if (!savedOnBackend) {
-      saveSettingsToFirestore(res).catch(() => {});
+      await fetchD1Json('?action=push-item', {
+        method: 'POST',
+        body: JSON.stringify({ type: 'settings', data: res })
+      }).catch(() => {});
     }
     return res;
   },
 
-  // Authentication & Users
-  register: (data: {
-    name: string;
-    email: string;
-    phone: string;
-    password: string;
-    role: 'buyer' | 'seller';
-    district?: string;
-    whatsapp?: string;
+  // Secure Account Recovery, Registration Onboarding & Admin User Management (Cloudflare D1 + R2)
+  uploadIdentityImage: async (dataUrl: string, kind: 'avatar' | 'kyc'): Promise<string> => {
+    if (!dataUrl || !dataUrl.startsWith('data:')) {
+      return normalizeImageUrl(dataUrl);
+    }
+    const token = await getFirebaseIdToken();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Accept: 'application/json'
+    };
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    const res = await fetch(`${API_BASE}/uploads`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ images: [dataUrl], prefix: kind === 'kyc' ? 'kyc' : 'avatar' })
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) {
+      throw new Error(json?.error || `Upload failed (${res.status})`);
+    }
+    if (Array.isArray(json?.urls) && typeof json.urls[0] === 'string') {
+      return normalizeImageUrl(json.urls[0]);
+    }
+    throw new Error('Could not upload image to storage.');
+  },
+
+  fetchProtectedImageUrl: async (src: string): Promise<string> => {
+    const clean = (src || '').trim();
+    if (!clean) return '';
+    if (clean.startsWith('data:image/') || clean.startsWith('blob:')) return clean;
+
+    const normalized = normalizeImageUrl(clean);
+    const isProtectedKyc =
+      normalized.includes('key=kyc') || clean.startsWith('kyc/') || normalized.includes('/api/uploads');
+
+    if (!isProtectedKyc) return normalized;
+
+    const token = await getFirebaseIdToken();
+    if (!token) {
+      if (normalized.includes('key=kyc') || clean.startsWith('kyc/')) {
+        throw new Error('Sign in required to view protected identity document.');
+      }
+      return normalized;
+    }
+
+    const res = await fetch(normalized, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store'
+    });
+    if (!res.ok) {
+      throw new Error(`Protected image unavailable (${res.status})`);
+    }
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  },
+
+  getMyProfile: async (): Promise<User | null> => {
+    const token = await getFirebaseIdToken();
+    if (!token) return null;
+    try {
+      const res = await fetchD1Json<{ success?: boolean; user?: User | null }>('?action=user');
+      if (res?.success && res.user && res.user.id) {
+        return res.user;
+      }
+    } catch {}
+    if (!isStaticHosting() && isServerBackendAvailable) {
+      try {
+        const res = await fetchApi<{ user?: User }>('/auth/me');
+        if (res?.user?.id) return res.user;
+      } catch {}
+    }
+    return null;
+  },
+
+  registerCompleteProfile: async (payload: {
+    accountType: 'regular' | 'business';
     businessName?: string;
-  }) =>
-    fetchApi<{ success: boolean; user: User; token: string; message: string }>('/auth/register', {
+    ownerFullName?: string;
+    name: string;
+    phone: string;
+    whatsapp?: string;
+    district: string;
+    avatarUrl: string;
+    nationalIdUrl: string;
+    email?: string;
+  }): Promise<User> => {
+    const token = await getFirebaseIdToken(true);
+    if (!token) {
+      throw new Error('Please verify your Google or Email login first before submitting registration details.');
+    }
+    const res = await fetchD1Json<{ success: boolean; user: User }>('?action=register-profile', {
       method: 'POST',
-      body: JSON.stringify(data)
-    }),
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload)
+    });
+    if (!res?.user) {
+      throw new Error('Failed to save registration profile.');
+    }
+    try {
+      localStorage.setItem('findit_auth_user', JSON.stringify(res.user));
+    } catch {}
+    return res.user;
+  },
 
-  login: (identifier: string, password: string, district?: string) =>
-    fetchApi<{ success: boolean; user: User; token: string; message: string }>('/auth/login', {
+  updateOwnProfile: async (payload: {
+    phone?: string;
+    whatsapp?: string;
+    district?: string;
+    businessName?: string;
+    name?: string;
+    avatarUrl?: string;
+  }): Promise<User> => {
+    const res = await fetchD1Json<{ success: boolean; user: User }>('?action=update-profile', {
       method: 'POST',
-      body: JSON.stringify({ identifier, password, district })
-    }),
+      body: JSON.stringify(payload)
+    });
+    if (!res?.user) {
+      throw new Error('Failed to update profile.');
+    }
+    try {
+      localStorage.setItem('findit_auth_user', JSON.stringify(res.user));
+    } catch {}
+    return res.user;
+  },
 
-  checkRegistered: (params: { uid?: string; email?: string; phone?: string }) =>
-    fetchApi<{ registered: boolean; user?: User }>('/auth/check-registered', {
+  adminUpdateUser: async (payload: {
+    userId: string;
+    verificationStatus?: 'unsubmitted' | 'pending' | 'approved' | 'rejected';
+    isVerified?: boolean;
+    verificationNote?: string;
+    accountStatus?: 'active' | 'suspended' | 'pending_onboarding';
+    suspensionReason?: string;
+    role?: 'buyer' | 'seller' | 'admin' | 'guest';
+    permissions?: { canPostAds?: boolean; canMessage?: boolean; canPostWanted?: boolean };
+    auditAction?: string;
+    auditDetails?: string;
+  }): Promise<User> => {
+    const res = await fetchD1Json<{ success: boolean; user: User }>('?action=admin-update-user', {
       method: 'POST',
-      body: JSON.stringify(params)
-    }),
+      body: JSON.stringify(payload)
+    });
+    if (!res?.user) {
+      throw new Error('Failed to update account.');
+    }
+    invalidateListingsCache();
+    return res.user;
+  },
+
+  recordPayment: async (payment: Partial<PaymentTransaction>): Promise<PaymentTransaction | null> => {
+    const token = await getFirebaseIdToken();
+    if (!token || !payment?.id) return null;
+    try {
+      const res = await fetchD1Json<{ success?: boolean; payment?: PaymentTransaction }>('?action=record-payment', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ payment })
+      });
+      return res?.payment || null;
+    } catch {
+      return null;
+    }
+  },
+
+  checkRegistered: async (params: { uid?: string; email?: string }): Promise<{ registered: boolean; user?: User }> => {
+    const token = await getFirebaseIdToken();
+    if (!token) return { registered: false };
+    if (!isStaticHosting() && isServerBackendAvailable) {
+      try {
+        const res = await fetchApi<{ registered: boolean; user?: User }>('/auth/check-registered', {
+          method: 'POST',
+          body: JSON.stringify(params)
+        });
+        if (res?.registered && res.user) return res;
+      } catch {}
+    }
+    const d1User = await lookupUserInD1({ id: params.uid, email: params.email });
+    if (d1User) {
+      return { registered: true, user: d1User };
+    }
+    return { registered: false };
+  },
 
   getMe: (user?: User) => fetchApi<{ user: User }>('/auth/me', {}, user),
 
@@ -539,36 +787,33 @@ export const api = {
       body: JSON.stringify({ identifier })
     }),
 
-  getUsers: (user?: User) => fetchApi<User[]>('/users', {}, user),
-  loginOrRegister: async (data: Partial<User>): Promise<User> => {
-    try {
-      return await fetchApi<User>('/users/login-or-register', { method: 'POST', body: JSON.stringify(data) });
-    } catch {
-      const cleanPhone = (data.phone || '').trim();
-      const cleanEmail = (data.email || '').trim().toLowerCase() || `seller_${cleanPhone.replace(/[^0-9]/g, '') || Date.now()}@kumpimarketuganda.com`;
-      const fallbackUser: User = {
-        id: data.id || `usr_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-        name: data.name || (cleanPhone ? `Seller (${cleanPhone})` : 'Seller'),
-        email: cleanEmail,
-        phone: cleanPhone,
-        whatsapp: data.whatsapp || cleanPhone,
-        role: data.role || 'seller',
-        district: data.district || 'Kampala Capital City',
-        businessName: data.businessName || '',
-        isVerified: false,
-        joinedDate: new Date().toISOString().split('T')[0]
-      };
+  getUsers: async (user?: User): Promise<User[]> => {
+    if (!isStaticHosting() && isServerBackendAvailable) {
       try {
-        localStorage.setItem('findit_auth_user', JSON.stringify(fallbackUser));
+        const list = await fetchApi<User[]>('/users', {}, user);
+        if (Array.isArray(list)) return list;
       } catch {}
-      saveUserProfile(fallbackUser).catch(() => {});
-      return fallbackUser;
     }
+    try {
+      const res = await fetchD1Json<{ success?: boolean; users?: User[] }>('?action=users');
+      if (Array.isArray(res?.users)) return res.users;
+    } catch {}
+    return [];
   },
-  updateUser: (id: string, data: Partial<User>, user: User) =>
-    fetchApi<User>(`/users/${id}`, { method: 'PUT', body: JSON.stringify(data) }, user),
 
-  // Categories: served from app backend + memory cache (zero Firestore calls when backend is available)
+  updateUser: async (id: string, data: Partial<User>, user: User): Promise<User> => {
+    if (!isStaticHosting() && isServerBackendAvailable) {
+      try {
+        return await fetchApi<User>(`/users/${id}`, { method: 'PUT', body: JSON.stringify(data) }, user);
+      } catch {}
+    }
+    if (user.role === 'admin' && id !== user.id) {
+      return api.adminUpdateUser({ userId: id, ...data });
+    }
+    return api.updateOwnProfile(data);
+  },
+
+  // Categories: served from Express backend or Cloudflare D1 + memory cache
   getCategories: async (forceRefresh = false): Promise<Category[]> => {
     const now = Date.now();
     if (cachedCategories && !forceRefresh && now - cachedCategoriesAt < CATEGORIES_CACHE_TTL) {
@@ -582,10 +827,11 @@ export const api = {
       apiSuccess = Array.isArray(apiCategories) && apiCategories.length > 0;
     } catch {}
 
-    let firestoreCategories: Category[] = [];
+    let d1Categories: Category[] = [];
     if (!apiSuccess) {
       try {
-        firestoreCategories = await getCategoriesFromFirestore();
+        const res = await fetchD1Json<{ success?: boolean; categories?: Category[] }>('?action=categories');
+        if (Array.isArray(res?.categories)) d1Categories = res.categories;
       } catch {}
     }
 
@@ -598,7 +844,7 @@ export const api = {
     const catMap = new Map<string, Category>();
     INITIAL_CATEGORIES.forEach(c => catMap.set(c.id, c));
     localCategories.forEach(c => catMap.set(c.id, c));
-    firestoreCategories.forEach(c => catMap.set(c.id, c));
+    d1Categories.forEach(c => catMap.set(c.id, c));
     apiCategories.forEach(c => catMap.set(c.id, c));
 
     const combined = Array.from(catMap.values());
@@ -615,14 +861,17 @@ export const api = {
     try {
       created = await fetchApi<Category>('/categories', { method: 'POST', body: JSON.stringify(cat) }, user);
       savedOnBackend = true;
-    } catch (err) {
+    } catch {
       created = {
         id: `cat_${Date.now()}`,
         ...cat
       };
     }
     if (!savedOnBackend) {
-      saveCategoryToFirestore(created).catch(() => {});
+      await fetchD1Json('?action=push-item', {
+        method: 'POST',
+        body: JSON.stringify({ type: 'category', data: created })
+      }).catch(() => {});
     }
     try {
       const stored = localStorage.getItem('findit_categories');
@@ -640,11 +889,15 @@ export const api = {
     try {
       updated = await fetchApi<Category>(`/categories/${id}`, { method: 'PUT', body: JSON.stringify(cat) }, user);
       savedOnBackend = true;
-    } catch (err) {
-      updated = { id, ...cat } as Category;
+    } catch {
+      const storedCat = cachedCategories?.find(c => c.id === id);
+      updated = { ...(storedCat || {}), id, ...cat } as Category;
     }
     if (!savedOnBackend) {
-      saveCategoryToFirestore(updated).catch(() => {});
+      await fetchD1Json('?action=push-item', {
+        method: 'POST',
+        body: JSON.stringify({ type: 'category', data: updated })
+      }).catch(() => {});
     }
     try {
       const stored = localStorage.getItem('findit_categories');
@@ -856,30 +1109,37 @@ export const api = {
 
   uploadImagesToStorage: async (images: string[], prefix = 'ad'): Promise<string[]> => {
     if (!Array.isArray(images) || images.length === 0) return [];
-    const hasDataUri = images.some((img) => typeof img === 'string' && img.startsWith('data:image/'));
-    if (!hasDataUri) return images;
+    const hasDataUri = images.some((img) => typeof img === 'string' && img.startsWith('data:'));
+    if (!hasDataUri) return images.map((img) => normalizeImageUrl(img));
 
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 7000);
+      const timer = setTimeout(() => controller.abort(), 12000);
       try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
+        const token = await getFirebaseIdToken();
+        if (token) headers.Authorization = `Bearer ${token}`;
+
         const res = await fetch(`${API_BASE}/uploads`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          headers,
           body: JSON.stringify({ images, prefix }),
           signal: controller.signal,
         });
-        if (res.ok) {
-          const json = await res.json();
-          if (Array.isArray(json?.urls) && json.urls.length === images.length) {
-            return json.urls;
-          }
+        const json = await res.json().catch(() => null);
+        if (!res.ok && json?.error) {
+          throw new Error(String(json.error));
+        }
+        if (res.ok && Array.isArray(json?.urls) && json.urls.length === images.length) {
+          return json.urls.map((u: string) => (typeof u === 'string' && u.startsWith('data:') ? u : normalizeImageUrl(u)));
         }
       } finally {
         clearTimeout(timer);
       }
-    } catch {
-      // Safe fallback to compressed data URIs if offline
+    } catch (err: any) {
+      if (err?.message && !err.message.includes('fetch') && err.name !== 'AbortError') {
+        throw err;
+      }
     }
     return images;
   },
@@ -1358,13 +1618,17 @@ export const api = {
     };
   },
 
-  getPayments: async (params: Record<string, string> = {}, user: User): Promise<PaymentTransaction[]> => {
+  getPayments: async (params: Record<string, string> = {}, user?: User): Promise<PaymentTransaction[]> => {
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
         const qs = new URLSearchParams(params).toString();
         return await fetchApi<PaymentTransaction[]>(`/payments${qs ? `?${qs}` : ''}`, {}, user);
       } catch {}
     }
+    try {
+      const res = await fetchD1Json<{ success?: boolean; payments?: PaymentTransaction[] }>('?action=payments');
+      if (Array.isArray(res?.payments)) return res.payments;
+    } catch {}
     return [];
   },
 
@@ -1456,6 +1720,8 @@ export const api = {
 
     // 2. Backend fallback API path: /api/payments/jjuma/create
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    const idToken = await getFirebaseIdToken();
+    if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
     if (user?.id) headers['x-user-id'] = user.id;
     if (user?.email) headers['x-user-email'] = user.email;
     if (user?.role) headers['x-user-role'] = user.role;
@@ -1561,6 +1827,8 @@ export const api = {
     if (isHttpOrigin) {
       try {
         const headers: Record<string, string> = {};
+        const idToken = await getFirebaseIdToken();
+        if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
         if (user?.id) headers['x-user-id'] = user.id;
         if (user?.email) headers['x-user-email'] = user.email;
         if (user?.role) headers['x-user-role'] = user.role;
@@ -1948,6 +2216,25 @@ export const api = {
 
     if (!savedOnBackend) {
       await saveListingToD1(updated).catch(() => {});
+      await api.recordPayment({
+        id: `pay_ren_${listing.id}_${Date.now()}`,
+        reference: `RENEW-${Date.now().toString().slice(-6)}`,
+        listingId: listing.id,
+        listingTitle: listing.title,
+        sellerId: listing.sellerId,
+        sellerName: listing.sellerName || 'Seller',
+        amountUgx: addedFee,
+        currency: 'UGX',
+        provider: 'jjuma_pay',
+        accountOrPhone: listing.sellerPhone || '',
+        status: 'successful',
+        packageId: 'renew',
+        packageName: 'Ad Re-subscription',
+        idempotencyKey: `idem_ren_${listing.id}_${Date.now()}`,
+        createdAt: new Date().toISOString(),
+        completedAt: new Date().toISOString(),
+        receiptNumber: `REC-${Date.now().toString().slice(-6)}`
+      }).catch(() => {});
     }
 
     try {
@@ -2162,15 +2449,41 @@ export const api = {
       rejectionReason: undefined
     };
 
-    const sellerActor = {
-      id: liveListing.sellerId || 'usr_seller',
+    let storedActor: User | null = null;
+    try {
+      const raw = localStorage.getItem('findit_auth_user');
+      if (raw) storedActor = JSON.parse(raw);
+    } catch {}
+    const sellerActor = (storedActor?.id ? storedActor : {
+      id: liveListing.sellerId,
       name: liveListing.sellerName || 'Seller',
       role: 'seller' as const
-    } as User;
+    }) as User;
 
-    const syncedOnBackend = await syncRecordToBackend('listing', liveListing, sellerActor);
+    const syncedOnBackend = !isStaticHosting() && isServerBackendAvailable
+      ? await syncRecordToBackend('listing', liveListing, sellerActor)
+      : false;
     if (!syncedOnBackend) {
       await saveListingToD1(liveListing).catch(() => {});
+      await api.recordPayment({
+        id: `pay_post_${liveListing.id}_${Date.now()}`,
+        reference: (draftAd?.jjumaReference as string) || `POST-${Date.now().toString().slice(-6)}`,
+        listingId: liveListing.id,
+        listingTitle: liveListing.title,
+        sellerId: liveListing.sellerId,
+        sellerName: liveListing.sellerName || 'Seller',
+        amountUgx: paidFee,
+        currency: 'UGX',
+        provider: 'jjuma_pay',
+        accountOrPhone: liveListing.sellerPhone || '',
+        status: 'successful',
+        packageId: liveListing.packageId || 'standard',
+        packageName: liveListing.packageId || 'Standard Ad',
+        idempotencyKey: `idem_post_${liveListing.id}`,
+        createdAt: publishedAtIso,
+        completedAt: publishedAtIso,
+        receiptNumber: `REC-${Date.now().toString().slice(-6)}`
+      }).catch(() => {});
     }
 
     try {
@@ -2196,7 +2509,7 @@ export const api = {
     return liveListing;
   },
 
-  // Wanted Requests: served from app backend + memory cache (zero Firestore calls when backend is available)
+  // Wanted Requests: served from Express backend or Cloudflare D1
   getWantedRequests: async (params: Record<string, string> = {}, forceRefresh = false): Promise<WantedRequest[]> => {
     const qs = new URLSearchParams(params).toString();
     const cacheKey = qs || 'all';
@@ -2233,7 +2546,6 @@ export const api = {
       return cleaned;
     }
 
-    // Fallback when backend unavailable
     let localList: WantedRequest[] = [];
     try {
       const stored = localStorage.getItem('findit_wanted_requests');
@@ -2243,16 +2555,17 @@ export const api = {
       }
     } catch {}
 
-    let firestoreList: WantedRequest[] = [];
+    let d1List: WantedRequest[] = [];
     if (forceRefresh || localList.length === 0) {
       try {
-        firestoreList = await getWantedRequestsFromFirestore();
+        const res = await fetchD1Json<{ success?: boolean; wanted?: WantedRequest[] }>('?action=wanted');
+        if (Array.isArray(res?.wanted)) d1List = res.wanted;
       } catch {}
     }
 
     const map = new Map<string, WantedRequest>();
     localList.filter((req) => req && !isMockWantedId(req.id)).forEach((req) => map.set(req.id, req));
-    firestoreList.filter((req) => req && !isMockWantedId(req.id)).forEach((req) => map.set(req.id, req));
+    d1List.filter((req) => req && !isMockWantedId(req.id)).forEach((req) => map.set(req.id, req));
 
     let list = Array.from(map.values());
     try {
@@ -2291,7 +2604,7 @@ export const api = {
       id: `wnt_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       buyerId: user?.id || `usr_${Date.now()}`,
       buyerName: user?.name || 'Buyer',
-      buyerPhone: data.buyerPhone || user?.phone || user?.whatsapp || '+256 700 000 000',
+      buyerPhone: data.buyerPhone || user?.phone || user?.whatsapp || '',
       buyerWhatsapp: data.buyerWhatsapp || user?.whatsapp || user?.phone || '',
       title: (data.title || '').trim(),
       description: (data.description || '').trim(),
@@ -2304,10 +2617,12 @@ export const api = {
       responsesCount: 0
     };
 
-    // Save to backend first (which also syncs once to Firestore); fall back to direct Firestore only if backend offline
-    const syncedOnBackend = await syncRecordToBackend('wanted_request', newReq, user);
-    if (!syncedOnBackend) {
-      saveWantedRequestToFirestore(newReq).catch(() => {});
+    const synced = await syncRecordToBackend('wanted_request', newReq, user);
+    if (!synced) {
+      await fetchD1Json('?action=push-item', {
+        method: 'POST',
+        body: JSON.stringify({ type: 'wanted_request', data: newReq })
+      }).catch(() => {});
     }
 
     try {
@@ -2320,13 +2635,50 @@ export const api = {
     return newReq;
   },
 
-  // Messaging (Firestore + LocalStorage failover)
+  updateWantedRequestStatus: async (id: string, status: 'active' | 'fulfilled' | 'closed'): Promise<void> => {
+    invalidateWantedCache();
+    await fetchD1Json('?action=update-wanted', {
+      method: 'POST',
+      body: JSON.stringify({ id, status })
+    });
+    try {
+      const stored = localStorage.getItem('findit_wanted_requests');
+      if (stored) {
+        const list: WantedRequest[] = JSON.parse(stored);
+        localStorage.setItem('findit_wanted_requests', JSON.stringify(list.map(w => w.id === id ? { ...w, status } : w)));
+      }
+    } catch {}
+  },
+
+  deleteWantedRequest: async (id: string): Promise<void> => {
+    invalidateWantedCache();
+    await fetchD1Json(`?type=wanted_request&id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+    try {
+      const stored = localStorage.getItem('findit_wanted_requests');
+      if (stored) {
+        const list: WantedRequest[] = JSON.parse(stored);
+        localStorage.setItem('findit_wanted_requests', JSON.stringify(list.filter(w => w.id !== id)));
+      }
+    } catch {}
+  },
+
+  // Messaging (Express + Cloudflare D1 scoped strictly per user)
   getConversations: async (user: User): Promise<Conversation[]> => {
+    if (!user?.id) return [];
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
         return await fetchApi<Conversation[]>('/conversations', {}, user);
       } catch {}
     }
+    try {
+      const res = await fetchD1Json<{ success?: boolean; conversations?: Conversation[] }>('?action=conversations');
+      if (Array.isArray(res?.conversations)) {
+        try {
+          localStorage.setItem(`findit_conversations_${user.id}`, JSON.stringify(res.conversations));
+        } catch {}
+        return res.conversations;
+      }
+    } catch {}
     try {
       const stored = localStorage.getItem(`findit_conversations_${user.id}`);
       if (stored) return JSON.parse(stored);
@@ -2340,13 +2692,17 @@ export const api = {
         return await fetchApi<Conversation>('/conversations', { method: 'POST', body: JSON.stringify({ listingId, message }) }, user);
       } catch {}
     }
+    let listingInfo: Advertisement | null = null;
+    try {
+      listingInfo = await api.getListing(listingId, user);
+    } catch {}
     const newConv: Conversation = {
       id: `conv_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       listingId,
-      listingTitle: 'Ad Conversation',
-      listingPrice: 0,
-      sellerId: 'seller',
-      sellerName: 'Seller',
+      listingTitle: listingInfo?.title || 'Ad Conversation',
+      listingPrice: listingInfo?.price || 0,
+      sellerId: listingInfo?.sellerId || 'seller',
+      sellerName: listingInfo?.sellerName || 'Seller',
       buyerId: user.id,
       buyerName: user.name,
       updatedAt: new Date().toISOString(),
@@ -2360,6 +2716,10 @@ export const api = {
         }
       ]
     };
+    await fetchD1Json('?action=push-item', {
+      method: 'POST',
+      body: JSON.stringify({ type: 'conversation', data: newConv })
+    }).catch(() => {});
     try {
       const stored = localStorage.getItem(`findit_conversations_${user.id}`);
       const list: Conversation[] = stored ? JSON.parse(stored) : [];
@@ -2382,34 +2742,46 @@ export const api = {
       text,
       timestamp: new Date().toISOString()
     };
+    let targetConv: Conversation | null = null;
     try {
-      const stored = localStorage.getItem(`findit_conversations_${user.id}`);
-      if (stored) {
-        const list: Conversation[] = JSON.parse(stored);
-        const conv = list.find((c) => c.id === conversationId);
-        if (conv) {
-          conv.messages.push(msg);
-          conv.updatedAt = new Date().toISOString();
-          localStorage.setItem(`findit_conversations_${user.id}`, JSON.stringify(list));
-          return conv;
-        }
+      const list = await api.getConversations(user);
+      const existing = list.find(c => c.id === conversationId);
+      if (existing) {
+        targetConv = {
+          ...existing,
+          updatedAt: new Date().toISOString(),
+          messages: [...(existing.messages || []), msg]
+        };
       }
     } catch {}
-    return {
-      id: conversationId,
-      listingId: '',
-      listingTitle: '',
-      listingPrice: 0,
-      sellerId: 'seller',
-      sellerName: 'Seller',
-      buyerId: user.id,
-      buyerName: user.name,
-      updatedAt: new Date().toISOString(),
-      messages: [msg]
-    };
+    if (!targetConv) {
+      targetConv = {
+        id: conversationId,
+        listingId: '',
+        listingTitle: '',
+        listingPrice: 0,
+        sellerId: 'seller',
+        sellerName: 'Seller',
+        buyerId: user.id,
+        buyerName: user.name,
+        updatedAt: new Date().toISOString(),
+        messages: [msg]
+      };
+    }
+    await fetchD1Json('?action=push-item', {
+      method: 'POST',
+      body: JSON.stringify({ type: 'conversation', data: targetConv })
+    }).catch(() => {});
+    try {
+      const stored = localStorage.getItem(`findit_conversations_${user.id}`);
+      const list: Conversation[] = stored ? JSON.parse(stored) : [];
+      const next = [targetConv, ...list.filter(c => c.id !== conversationId)];
+      localStorage.setItem(`findit_conversations_${user.id}`, JSON.stringify(next));
+    } catch {}
+    return targetConv;
   },
 
-  // Reports (with LocalStorage fallback)
+  // Reports (Express + Cloudflare D1)
   getReports: async (user: User): Promise<ListingReport[]> => {
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
@@ -2417,8 +2789,8 @@ export const api = {
       } catch {}
     }
     try {
-      const stored = localStorage.getItem('findit_reports');
-      if (stored) return JSON.parse(stored);
+      const res = await fetchD1Json<{ success?: boolean; reports?: ListingReport[] }>('?action=reports');
+      if (Array.isArray(res?.reports)) return res.reports;
     } catch {}
     return [];
   },
@@ -2445,13 +2817,10 @@ export const api = {
       status: 'pending',
       createdAt: new Date().toISOString()
     };
-    saveReportToFirestore(newReport).catch(() => {});
-    try {
-      const stored = localStorage.getItem('findit_reports');
-      const list: ListingReport[] = stored ? JSON.parse(stored) : [];
-      list.unshift(newReport);
-      localStorage.setItem('findit_reports', JSON.stringify(list));
-    } catch {}
+    await fetchD1Json('?action=push-item', {
+      method: 'POST',
+      body: JSON.stringify({ type: 'report', data: newReport })
+    }).catch(() => {});
     return newReport;
   },
 
@@ -2462,19 +2831,13 @@ export const api = {
       } catch {}
     }
     try {
-      const stored = localStorage.getItem('findit_reports');
-      if (stored) {
-        const list: ListingReport[] = JSON.parse(stored);
-        const idx = list.findIndex((r) => r.id === id);
-        if (idx !== -1) {
-          list[idx] = { ...list[idx], ...patch };
-          localStorage.setItem('findit_reports', JSON.stringify(list));
-          saveReportToFirestore(list[idx]).catch(() => {});
-          return list[idx];
-        }
-      }
+      const res = await fetchD1Json<{ success?: boolean; report?: ListingReport }>('?action=update-report', {
+        method: 'POST',
+        body: JSON.stringify({ id, status: patch.status || 'reviewed' })
+      });
+      if (res?.report) return res.report;
     } catch {}
-    const fallbackRep: ListingReport = {
+    return {
       id,
       listingId: '',
       listingTitle: '',
@@ -2482,12 +2845,10 @@ export const api = {
       reporterName: user.name,
       reason: 'other',
       details: '',
-      status: 'reviewed',
+      status: patch.status || 'reviewed',
       createdAt: new Date().toISOString(),
       ...patch
     };
-    saveReportToFirestore(fallbackRep).catch(() => {});
-    return fallbackRep;
   },
 
   // Admin
@@ -2497,25 +2858,20 @@ export const api = {
         return await fetchApi<AdminStats>('/admin/stats', {}, user);
       } catch {}
     }
+    try {
+      const res = await fetchD1Json<{ success?: boolean; stats?: AdminStats }>('?action=admin-stats');
+      if (res?.stats) return res.stats;
+    } catch {}
     return {
-      totalUsers: 450,
-      activeListingsCount: 98,
-      paidListingsCount: 85,
-      totalRevenueUgx: 1850000,
+      totalUsers: 0,
+      activeListingsCount: 0,
+      paidListingsCount: 0,
+      totalRevenueUgx: 0,
       pendingReviewCount: 0,
       reportedListingsCount: 0,
-      totalWantedCount: 12,
-      categoryDistribution: [
-        { categoryName: 'Vehicles', count: 35 },
-        { categoryName: 'Phones', count: 28 },
-        { categoryName: 'Property', count: 20 },
-        { categoryName: 'Agriculture', count: 15 }
-      ],
-      revenueByPackage: [
-        { packageName: 'Standard', amountUgx: 425000, count: 85 },
-        { packageName: 'Featured', amountUgx: 600000, count: 40 },
-        { packageName: 'Boosted', amountUgx: 350000, count: 35 }
-      ],
+      totalWantedCount: 0,
+      categoryDistribution: [],
+      revenueByPackage: [],
       recentZeroResultSearches: []
     };
   },
@@ -2526,6 +2882,10 @@ export const api = {
         return await fetchApi<AuditLog[]>('/admin/audit-logs', {}, user);
       } catch {}
     }
+    try {
+      const res = await fetchD1Json<{ success?: boolean; auditLogs?: AuditLog[] }>('?action=audit-logs');
+      if (Array.isArray(res?.auditLogs)) return res.auditLogs;
+    } catch {}
     return [];
   }
 };
