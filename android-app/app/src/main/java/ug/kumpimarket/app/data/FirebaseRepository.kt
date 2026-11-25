@@ -5,11 +5,16 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.UserProfileChangeRequest
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.FirebaseFirestoreSettings
-import com.google.firebase.firestore.SetOptions
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.UUID
 
 object FirebaseRepository {
@@ -18,10 +23,9 @@ object FirebaseRepository {
     private const val API_KEY = "AIzaSyBJa7XKRfE7MwleW2KTFCdzSbWuQn11rFc"
     private const val STORAGE_BUCKET = "deductive-falcon-m3kqt.firebasestorage.app"
     private const val SENDER_ID = "467310946718"
-    private const val FIRESTORE_DB_ID = "ai-studio-finditmarketugan-69b2daea-a9a7-4ceb-a3c4-e112e4add806"
+    private const val D1_API_BASE = "https://www.kumpimarketuganda.com/api/d1"
 
     private var appInstance: FirebaseApp? = null
-    private var dbInstance: FirebaseFirestore? = null
     private var authInstance: FirebaseAuth? = null
 
     fun init(context: Context) {
@@ -38,16 +42,9 @@ object FirebaseRepository {
                 .build()
         )
         appInstance = app
+        // Firebase is strictly used for Authentication only.
         authInstance = FirebaseAuth.getInstance(app)
-        val firestore = FirebaseFirestore.getInstance(app, FIRESTORE_DB_ID)
-        firestore.firestoreSettings = FirebaseFirestoreSettings.Builder()
-            .setPersistenceEnabled(true)
-            .build()
-        dbInstance = firestore
     }
-
-    private fun db(): FirebaseFirestore =
-        dbInstance ?: error("FirebaseRepository.init() must be called before database access")
 
     fun auth(): FirebaseAuth =
         authInstance ?: error("FirebaseRepository.init() must be called before auth access")
@@ -58,22 +55,33 @@ object FirebaseRepository {
         auth().signOut()
     }
 
+    private suspend fun getBearerToken(): String? {
+        val user = auth().currentUser ?: return null
+        return runCatching { user.getIdToken(false).await()?.token }.getOrNull()
+    }
+
     suspend fun signIn(email: String, password: String): UserProfile {
         val result = auth().signInWithEmailAndPassword(email.trim(), password).await()
         val fbUser = result.user ?: error("Sign-in succeeded without user session")
         val existing = fetchUserProfile(fbUser.uid)
         if (existing != null) return existing
-        val fallback = UserProfile(
+
+        val cleanEmail = (fbUser.email ?: email).trim().lowercase()
+        val isAdmin = cleanEmail == "saviorquest3@gmail.com"
+        return UserProfile(
             id = fbUser.uid,
-            email = (fbUser.email ?: email).trim().lowercase(),
-            name = (fbUser.displayName ?: email.substringBefore('@')).ifBlank { "Kumpi User" },
-            role = if (email.trim().equals("saviorquest3@gmail.com", ignoreCase = true)) "admin" else "buyer",
+            email = cleanEmail,
+            name = (fbUser.displayName ?: cleanEmail.substringBefore('@')).ifBlank { "Kumpi User" },
+            ownerFullName = (fbUser.displayName ?: "").trim(),
+            role = if (isAdmin) "admin" else "buyer",
+            accountType = "regular",
             district = "Kampala Capital City",
-            isVerified = fbUser.isEmailVerified,
-            joinedDate = formatTodayDate()
+            isVerified = isAdmin,
+            joinedDate = formatTodayDate(),
+            onboardingCompleted = isAdmin,
+            accountStatus = if (isAdmin) "active" else "pending_onboarding",
+            verificationStatus = if (isAdmin) "approved" else "unsubmitted"
         )
-        saveUserProfile(fallback)
-        return fallback
     }
 
     suspend fun register(
@@ -91,116 +99,109 @@ object FirebaseRepository {
                 UserProfileChangeRequest.Builder().setDisplayName(name.trim()).build()
             ).await()
         }
-        val cleanRole = if (email.trim().equals("saviorquest3@gmail.com", ignoreCase = true)) {
-            "admin"
-        } else if (role == "seller") {
-            "seller"
-        } else {
-            "buyer"
+        val cleanEmail = email.trim().lowercase()
+        val cleanRole = when {
+            cleanEmail == "saviorquest3@gmail.com" -> "admin"
+            role == "seller" -> "seller"
+            else -> "buyer"
         }
-        val profile = UserProfile(
+        val cleanPhone = JjumaPayClient.normalizeUgandaPhone(phone)
+        return UserProfile(
             id = fbUser.uid,
-            email = email.trim().lowercase(),
+            email = cleanEmail,
             name = name.trim().ifBlank { "Kumpi User" },
+            ownerFullName = name.trim().ifBlank { "Kumpi User" },
             role = cleanRole,
-            phone = JjumaPayClient.normalizeUgandaPhone(phone),
-            whatsapp = JjumaPayClient.normalizeUgandaPhone(phone),
+            accountType = "regular",
+            phone = cleanPhone,
+            whatsapp = cleanPhone,
             district = district.ifBlank { "Kampala Capital City" },
             isVerified = false,
             joinedDate = formatTodayDate(),
-            avatarUrl = ""
+            avatarUrl = "",
+            onboardingCompleted = false,
+            accountStatus = "pending_onboarding",
+            verificationStatus = "unsubmitted"
         )
-        saveUserProfile(profile)
-        return profile
     }
 
-    suspend fun fetchUserProfile(uid: String): UserProfile? {
-        return try {
-            val snap = db().collection("users").document(uid).get().await()
-            if (!snap.exists()) return null
-            val email = snap.getString("email").orEmpty()
-            val isAdmin = email.equals("saviorquest3@gmail.com", ignoreCase = true)
+    suspend fun fetchUserProfile(uid: String): UserProfile? = withContext(Dispatchers.IO) {
+        try {
+            val token = getBearerToken() ?: return@withContext null
+            val (code, body) = d1Request("GET", "$D1_API_BASE?action=user&id=$uid", null, token)
+            if (code !in 200..299) return@withContext null
+            val json = JSONObject(body)
+            val u = json.optJSONObject("user") ?: return@withContext null
+            val email = u.optString("email", "").lowercase()
+            val isAdmin = email == "saviorquest3@gmail.com"
             UserProfile(
-                id = uid,
+                id = u.optString("id", uid).ifBlank { uid },
                 email = email,
-                name = snap.getString("name").orEmpty(),
-                role = if (isAdmin) "admin" else snap.getString("role").orEmpty().ifBlank { "buyer" },
-                phone = snap.getString("phone").orEmpty(),
-                whatsapp = snap.getString("whatsapp").orEmpty(),
-                district = snap.getString("district").orEmpty().ifBlank { "Kampala Capital City" },
-                businessName = snap.getString("businessName").orEmpty(),
-                isVerified = snap.getBoolean("isVerified") ?: false,
-                joinedDate = snap.getString("joinedDate").orEmpty(),
-                avatarUrl = snap.getString("avatarUrl").orEmpty()
+                name = u.optString("name", ""),
+                ownerFullName = u.optString("ownerFullName", ""),
+                role = if (isAdmin) "admin" else u.optString("role", "buyer").ifBlank { "buyer" },
+                accountType = u.optString("accountType", "regular").ifBlank { "regular" },
+                phone = u.optString("phone", ""),
+                whatsapp = u.optString("whatsapp", ""),
+                district = u.optString("district", "Kampala Capital City").ifBlank { "Kampala Capital City" },
+                businessName = u.optString("businessName", ""),
+                isVerified = u.optBoolean("isVerified", false) || isAdmin,
+                joinedDate = u.optString("joinedDate", ""),
+                avatarUrl = u.optString("avatarUrl", ""),
+                nationalIdUrl = u.optString("nationalIdUrl", ""),
+                onboardingCompleted = u.optBoolean("onboardingCompleted", false) || isAdmin,
+                accountStatus = u.optString("accountStatus", "active"),
+                verificationStatus = u.optString("verificationStatus", "unsubmitted")
             )
         } catch (_: Exception) {
             null
         }
     }
 
-    private suspend fun saveUserProfile(user: UserProfile) {
-        // Strictly matches firestore.rules key whitelist for users/{userId}
-        val payload = hashMapOf<String, Any>(
-            "id" to user.id,
-            "email" to user.email.trim().lowercase().take(256),
-            "name" to user.name.trim().ifBlank { "User" }.take(120),
-            "role" to user.role,
-            "phone" to user.phone.take(50),
-            "whatsapp" to user.whatsapp.take(50),
-            "district" to user.district.ifBlank { "Kampala Capital City" }.take(100),
-            "businessName" to user.businessName.take(150),
-            "isVerified" to user.isVerified,
-            "joinedDate" to user.joinedDate.ifBlank { formatTodayDate() }.take(50),
-            "avatarUrl" to user.avatarUrl.take(2048)
-        )
-        db().collection("users").document(user.id).set(payload).await()
-    }
-
-    suspend fun fetchPlatformSettings(): PlatformSettings {
-        return try {
-            val snap = db().collection("settings").document("platform").get().await()
-            if (!snap.exists()) return PlatformSettings()
-            val packagesMap = snap.get("packages") as? Map<*, *>
-            val featuredMap = packagesMap?.get("featured") as? Map<*, *>
-            val featuredFee = (featuredMap?.get("feeUgx") as? Number)?.toLong() ?: 5000L
-            val standardFee = (snap.get("standardListingFeeUgx") as? Number)?.toLong() ?: 2000L
-            val renewalFee = (snap.get("renewalFeeUgx") as? Number)?.toLong() ?: standardFee
+    suspend fun fetchPlatformSettings(): PlatformSettings = withContext(Dispatchers.IO) {
+        try {
+            val (code, body) = d1Request("GET", "$D1_API_BASE?action=settings", null, null)
+            if (code !in 200..299) return@withContext PlatformSettings()
+            val root = JSONObject(body)
+            val s = root.optJSONObject("settings") ?: return@withContext PlatformSettings()
+            val packages = s.optJSONObject("packages")
+            val featured = packages?.optJSONObject("featured")
+            val standardFee = s.optLong("standardListingFeeUgx", 2000L)
+            val renewalFee = s.optLong("renewalFeeUgx", standardFee)
+            val featuredFee = featured?.optLong("feeUgx", 5000L) ?: 5000L
             PlatformSettings(
-                siteName = snap.getString("siteName") ?: "Kumpi Market Uganda",
+                siteName = s.optString("siteName", "Kumpi Market Uganda"),
                 standardListingFeeUgx = standardFee,
                 renewalFeeUgx = renewalFee,
                 featuredListingFeeUgx = featuredFee,
-                standardDurationDays = (snap.get("standardDurationDays") as? Number)?.toInt() ?: 30,
-                freePostingEnabled = snap.getBoolean("freePostingEnabled") ?: false,
-                freeRenewalEnabled = snap.getBoolean("freeRenewalEnabled") ?: false,
-                heroNotice = snap.getString("heroNotice")
-                    ?: "Buy & sell safely across all 135+ districts of Uganda."
+                standardDurationDays = s.optInt("standardDurationDays", 30),
+                freePostingEnabled = s.optBoolean("freePostingEnabled", false),
+                freeRenewalEnabled = s.optBoolean("freeRenewalEnabled", false),
+                heroNotice = s.optString(
+                    "heroNotice",
+                    "Buy & sell safely across all 135+ districts of Uganda."
+                )
             )
         } catch (_: Exception) {
             PlatformSettings()
         }
     }
 
-    suspend fun fetchListings(): List<Advertisement> {
-        val snap = db().collection("listings").get().await()
+    suspend fun fetchListings(): List<Advertisement> = withContext(Dispatchers.IO) {
+        val (code, body) = d1Request("GET", "$D1_API_BASE?action=listings", null, null)
+        if (code !in 200..299) {
+            throw RuntimeException("Unable to load listings from server (HTTP $code)")
+        }
+        val root = JSONObject(body)
+        val arr = root.optJSONArray("listings") ?: JSONArray()
         val valid = mutableListOf<Advertisement>()
-        val expiredIdsToPurge = mutableListOf<String>()
-
-        for (doc in snap.documents) {
-            val ad = docToAdvertisement(doc) ?: continue
-            if (!isLegitimateListing(ad) || isPastGracePeriod(ad)) {
-                expiredIdsToPurge.add(ad.id)
-                continue
-            }
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val ad = jsonToAdvertisement(obj)
+            if (!isLegitimateListing(ad) || isPastGracePeriod(ad)) continue
             valid.add(ad)
         }
-
-        // Permanently delete ads past the 3-day post-expiry grace period or unpaid fakes
-        for (purgeId in expiredIdsToPurge) {
-            runCatching { db().collection("listings").document(purgeId).delete() }
-        }
-
-        return valid.sortedWith(
+        valid.sortedWith(
             compareByDescending<Advertisement> { it.isPromoted }
                 .thenByDescending { parseIsoMillis(it.createdAt) ?: 0L }
         )
@@ -219,7 +220,7 @@ object FirebaseRepository {
         durationDays: Int,
         paymentPhone: String,
         isFree: Boolean
-    ): Advertisement {
+    ): Advertisement = withContext(Dispatchers.IO) {
         val adId = "ad-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(6)}"
         val nowIso = formatIsoNow()
         val expiresIso = formatIsoNowPlusDays(durationDays)
@@ -257,46 +258,48 @@ object FirebaseRepository {
             isFreeListing = isFree
         )
 
-        val payload = hashMapOf<String, Any>(
-            "id" to ad.id,
-            "sellerId" to ad.sellerId,
-            "sellerName" to ad.sellerName,
-            "sellerPhone" to ad.sellerPhone,
-            "sellerWhatsapp" to ad.sellerWhatsapp,
-            "sellerVerified" to ad.sellerVerified,
-            "categoryId" to ad.categoryId,
-            "categoryName" to ad.categoryName,
-            "subcategory" to ad.subcategory,
-            "title" to ad.title,
-            "description" to ad.description,
-            "price" to ad.price,
-            "priceType" to ad.priceType,
-            "condition" to ad.condition,
-            "district" to ad.district,
-            "town" to ad.town,
-            "images" to ad.images,
-            "attributes" to emptyMap<String, Any>(),
-            "status" to ad.status,
-            "packageId" to ad.packageId,
-            "feePaidUgx" to ad.feePaidUgx,
-            "viewsCount" to 0L,
-            "impressionsCount" to 0L,
-            "phoneClicksCount" to 0L,
-            "whatsappClicksCount" to 0L,
-            "inquiriesCount" to 0L,
-            "favoritesCount" to 0L,
-            "sharesCount" to 0L,
-            "createdAt" to ad.createdAt,
-            "expiresAt" to ad.expiresAt,
-            "updatedAt" to nowIso,
-            "isPromoted" to ad.isPromoted,
-            "paymentPhone" to ad.paymentPhone,
-            "paymentProvider" to ad.paymentProvider,
-            "isFreeListing" to ad.isFreeListing
-        )
-
-        db().collection("listings").document(ad.id).set(payload, SetOptions.merge()).await()
-        return ad
+        val listingObj = JSONObject().apply {
+            put("id", ad.id)
+            put("sellerId", ad.sellerId)
+            put("sellerName", ad.sellerName)
+            put("sellerPhone", ad.sellerPhone)
+            put("sellerWhatsapp", ad.sellerWhatsapp)
+            put("sellerVerified", ad.sellerVerified)
+            put("categoryId", ad.categoryId)
+            put("categoryName", ad.categoryName)
+            put("subcategory", ad.subcategory)
+            put("title", ad.title)
+            put("description", ad.description)
+            put("price", ad.price)
+            put("priceType", ad.priceType)
+            put("condition", ad.condition)
+            put("district", ad.district)
+            put("town", ad.town)
+            put("images", JSONArray(ad.images))
+            put("attributes", JSONObject())
+            put("status", ad.status)
+            put("packageId", ad.packageId)
+            put("feePaidUgx", ad.feePaidUgx)
+            put("viewsCount", 0L)
+            put("createdAt", ad.createdAt)
+            put("expiresAt", ad.expiresAt)
+            put("updatedAt", nowIso)
+            put("isPromoted", ad.isPromoted)
+            put("paymentPhone", ad.paymentPhone)
+            put("paymentProvider", ad.paymentProvider)
+            put("isFreeListing", ad.isFreeListing)
+        }
+        val bodyPayload = JSONObject().apply {
+            put("listing", listingObj)
+        }
+        val token = getBearerToken()
+            ?: throw IllegalStateException("Please sign in to publish a listing.")
+        val (code, respBody) = d1Request("POST", "$D1_API_BASE?action=create-listing", bodyPayload.toString(), token)
+        if (code !in 200..299) {
+            val err = runCatching { JSONObject(respBody).optString("error") }.getOrNull()
+            throw RuntimeException(err?.takeIf { it.isNotBlank() } ?: "Failed to publish listing (HTTP $code)")
+        }
+        ad
     }
 
     suspend fun renewExpiredListing(
@@ -305,62 +308,123 @@ object FirebaseRepository {
         durationDays: Int,
         paymentPhone: String,
         isFree: Boolean
-    ): Advertisement {
+    ): Advertisement = withContext(Dispatchers.IO) {
         val newExpires = formatIsoNowPlusDays(durationDays)
         val nowIso = formatIsoNow()
-        val updates = hashMapOf<String, Any>(
-            "status" to "active",
-            "expiresAt" to newExpires,
-            "updatedAt" to nowIso,
-            "feePaidUgx" to if (isFree) ad.feePaidUgx else maxOf(ad.feePaidUgx, renewalFeeUgx),
-            "paymentPhone" to JjumaPayClient.normalizeUgandaPhone(paymentPhone),
-            "paymentProvider" to if (isFree) "free_posting" else "jjuma_pay",
-            "isFreeListing" to isFree
-        )
-        db().collection("listings").document(ad.id).update(updates).await()
-        return ad.copy(
+        val nextFee = if (isFree) ad.feePaidUgx else maxOf(ad.feePaidUgx, renewalFeeUgx)
+        val patch = JSONObject().apply {
+            put("status", "active")
+            put("expiresAt", newExpires)
+            put("updatedAt", nowIso)
+            put("feePaidUgx", nextFee)
+            put("paymentPhone", JjumaPayClient.normalizeUgandaPhone(paymentPhone))
+            put("paymentProvider", if (isFree) "free_posting" else "jjuma_pay")
+            put("isFreeListing", isFree)
+        }
+        val payload = JSONObject().apply {
+            put("id", ad.id)
+            put("patch", patch)
+        }
+        val token = getBearerToken()
+            ?: throw IllegalStateException("Please sign in to renew your advertisement.")
+        val (code, respBody) = d1Request("POST", "$D1_API_BASE?action=update-listing", payload.toString(), token)
+        if (code !in 200..299) {
+            val err = runCatching { JSONObject(respBody).optString("error") }.getOrNull()
+            throw RuntimeException(err?.takeIf { it.isNotBlank() } ?: "Renewal failed (HTTP $code)")
+        }
+        ad.copy(
             status = "active",
             expiresAt = newExpires,
-            feePaidUgx = if (isFree) ad.feePaidUgx else maxOf(ad.feePaidUgx, renewalFeeUgx)
+            feePaidUgx = nextFee
         )
     }
 
-    suspend fun deleteListing(listingId: String) {
-        db().collection("listings").document(listingId).delete().await()
+    suspend fun deleteListing(listingId: String) = withContext(Dispatchers.IO) {
+        val token = getBearerToken()
+            ?: throw IllegalStateException("Please sign in to delete your listing.")
+        val (code, respBody) = d1Request("DELETE", "$D1_API_BASE?type=listing&id=$listingId", null, token)
+        if (code !in 200..299) {
+            val err = runCatching { JSONObject(respBody).optString("error") }.getOrNull()
+            throw RuntimeException(err?.takeIf { it.isNotBlank() } ?: "Delete failed (HTTP $code)")
+        }
     }
 
-    private fun docToAdvertisement(doc: DocumentSnapshot): Advertisement? {
-        if (!doc.exists()) return null
-        val rawImages = doc.get("images") as? List<*>
-        val imageList = rawImages?.mapNotNull { it as? String }?.filter { it.isNotBlank() } ?: emptyList()
+    private fun jsonToAdvertisement(obj: JSONObject): Advertisement {
+        val imgArr = obj.optJSONArray("images")
+        val imageList = mutableListOf<String>()
+        if (imgArr != null) {
+            for (i in 0 until imgArr.length()) {
+                val u = imgArr.optString(i, "").trim()
+                if (u.isNotBlank()) imageList.add(u)
+            }
+        }
         return Advertisement(
-            id = doc.getString("id").orEmpty().ifBlank { doc.id },
-            sellerId = doc.getString("sellerId").orEmpty(),
-            sellerName = doc.getString("sellerName").orEmpty(),
-            sellerPhone = doc.getString("sellerPhone").orEmpty(),
-            sellerWhatsapp = doc.getString("sellerWhatsapp").orEmpty(),
-            sellerVerified = doc.getBoolean("sellerVerified") ?: false,
-            categoryId = doc.getString("categoryId").orEmpty(),
-            categoryName = doc.getString("categoryName").orEmpty(),
-            subcategory = doc.getString("subcategory").orEmpty(),
-            title = doc.getString("title").orEmpty(),
-            description = doc.getString("description").orEmpty(),
-            price = (doc.get("price") as? Number)?.toLong() ?: 0L,
-            priceType = doc.getString("priceType").orEmpty().ifBlank { "negotiable" },
-            condition = doc.getString("condition").orEmpty().ifBlank { "used_good" },
-            district = doc.getString("district").orEmpty().ifBlank { "Kampala Capital City" },
-            town = doc.getString("town").orEmpty(),
+            id = obj.optString("id", ""),
+            sellerId = obj.optString("sellerId", ""),
+            sellerName = obj.optString("sellerName", ""),
+            sellerPhone = obj.optString("sellerPhone", ""),
+            sellerWhatsapp = obj.optString("sellerWhatsapp", ""),
+            sellerVerified = obj.optBoolean("sellerVerified", false),
+            categoryId = obj.optString("categoryId", ""),
+            categoryName = obj.optString("categoryName", ""),
+            subcategory = obj.optString("subcategory", ""),
+            title = obj.optString("title", ""),
+            description = obj.optString("description", ""),
+            price = obj.optLong("price", 0L),
+            priceType = obj.optString("priceType", "negotiable").ifBlank { "negotiable" },
+            condition = obj.optString("condition", "used_good").ifBlank { "used_good" },
+            district = obj.optString("district", "Kampala Capital City").ifBlank { "Kampala Capital City" },
+            town = obj.optString("town", ""),
             images = imageList,
-            status = doc.getString("status").orEmpty().ifBlank { "active" },
-            packageId = doc.getString("packageId").orEmpty().ifBlank { "standard" },
-            feePaidUgx = (doc.get("feePaidUgx") as? Number)?.toLong() ?: 0L,
-            viewsCount = (doc.get("viewsCount") as? Number)?.toLong() ?: 0L,
-            createdAt = doc.getString("createdAt").orEmpty(),
-            expiresAt = doc.getString("expiresAt").orEmpty(),
-            isPromoted = doc.getBoolean("isPromoted") ?: false,
-            paymentPhone = doc.getString("paymentPhone").orEmpty(),
-            paymentProvider = doc.getString("paymentProvider").orEmpty(),
-            isFreeListing = doc.getBoolean("isFreeListing") ?: false
+            status = obj.optString("status", "active").ifBlank { "active" },
+            packageId = obj.optString("packageId", "standard").ifBlank { "standard" },
+            feePaidUgx = obj.optLong("feePaidUgx", 0L),
+            viewsCount = obj.optLong("viewsCount", 0L),
+            createdAt = obj.optString("createdAt", ""),
+            expiresAt = obj.optString("expiresAt", ""),
+            isPromoted = obj.optBoolean("isPromoted", false),
+            paymentPhone = obj.optString("paymentPhone", ""),
+            paymentProvider = obj.optString("paymentProvider", ""),
+            isFreeListing = obj.optBoolean("isFreeListing", false)
         )
+    }
+
+    private fun d1Request(
+        method: String,
+        urlString: String,
+        jsonBody: String?,
+        bearerToken: String?
+    ): Pair<Int, String> {
+        val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = 20000
+            readTimeout = 25000
+            setRequestProperty("Accept", "application/json")
+            if (!bearerToken.isNullOrBlank()) {
+                setRequestProperty("Authorization", "Bearer $bearerToken")
+            }
+            if (jsonBody != null) {
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+            }
+        }
+        return try {
+            if (jsonBody != null) {
+                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { writer ->
+                    writer.write(jsonBody)
+                    writer.flush()
+                }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream)
+            val text = if (stream != null) {
+                BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
+            } else {
+                "{}"
+            }
+            code to text
+        } finally {
+            conn.disconnect()
+        }
     }
 }

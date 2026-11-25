@@ -7,7 +7,7 @@ interface InstallAppModalProps {
   onClose: () => void;
 }
 
-const LATEST_APK_VERSION = '3.3.6';
+const LATEST_APK_VERSION = '3.3.7';
 const LATEST_APK_URL = `/KumpiMarketUganda.apk?v=${LATEST_APK_VERSION}`;
 
 export const InstallAppModal: React.FC<InstallAppModalProps> = ({ isOpen, onClose }) => {

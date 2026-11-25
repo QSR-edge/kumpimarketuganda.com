@@ -225,6 +225,20 @@ public class MarketplaceDialogs {
                 act.openAuthFromPrompt(false);
                 return;
             }
+            if (act.currentUser.needsOnboarding()) {
+                dlg.dismiss();
+                Toast.makeText(act, "Complete your one-time registration & National ID upload first.", Toast.LENGTH_LONG).show();
+                act.switchTab(4);
+                return;
+            }
+            if (act.currentUser.isSuspended()) {
+                Toast.makeText(act, "Messaging is disabled while your account is suspended.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (!act.currentUser.canMessage) {
+                Toast.makeText(act, "Messaging permission is disabled for your account.", Toast.LENGTH_LONG).show();
+                return;
+            }
             chatBtn.setEnabled(false);
             chatBtn.setText("Opening...");
             new Thread(() -> {
@@ -238,7 +252,7 @@ public class MarketplaceDialogs {
                     MAIN.post(() -> {
                         chatBtn.setEnabled(true);
                         chatBtn.setText("Chat In-App");
-                        Toast.makeText(act, e.getMessage(), Toast.LENGTH_SHORT).show();
+                        Toast.makeText(act, FirebaseRestClient.formatNetworkError(e, null), Toast.LENGTH_LONG).show();
                     });
                 }
             }).start();
@@ -321,7 +335,7 @@ public class MarketplaceDialogs {
                 } catch (Exception e) {
                     MAIN.post(() -> {
                         submitBtn.setEnabled(true);
-                        UiHelper.showFeedback(act, fb, e.getMessage(), true);
+                        UiHelper.showFeedback(act, fb, FirebaseRestClient.formatNetworkError(e, null), true);
                     });
                 }
             }).start();
@@ -411,6 +425,14 @@ public class MarketplaceDialogs {
 
         sendBtn.setOnClickListener(v -> {
             if (act.currentUser == null) return;
+            if (act.currentUser.needsOnboarding()) {
+                Toast.makeText(act, "Complete your one-time registration first.", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (act.currentUser.isSuspended() || !act.currentUser.canMessage) {
+                Toast.makeText(act, "Messaging is currently disabled for your account.", Toast.LENGTH_SHORT).show();
+                return;
+            }
             String txt = msgInput.getText().toString().trim();
             if (txt.isEmpty()) return;
             sendBtn.setEnabled(false);
@@ -429,7 +451,7 @@ public class MarketplaceDialogs {
                 } catch (Exception e) {
                     MAIN.post(() -> {
                         sendBtn.setEnabled(true);
-                        Toast.makeText(act, e.getMessage(), Toast.LENGTH_SHORT).show();
+                        Toast.makeText(act, FirebaseRestClient.formatNetworkError(e, null), Toast.LENGTH_LONG).show();
                     });
                 }
             }).start();
@@ -442,6 +464,10 @@ public class MarketplaceDialogs {
     }
 
     public static void showEditListingDialog(final MainActivity act, final Models.Advertisement ad) {
+        if (act.currentUser != null && act.currentUser.isSuspended()) {
+            Toast.makeText(act, "Your account is suspended and cannot edit listings.", Toast.LENGTH_LONG).show();
+            return;
+        }
         ScrollView sv = new ScrollView(act);
         sv.setFillViewport(true);
         LinearLayout box = new LinearLayout(act);
@@ -510,7 +536,7 @@ public class MarketplaceDialogs {
                 } catch (Exception e) {
                     MAIN.post(() -> {
                         saveBtn.setEnabled(true);
-                        UiHelper.showFeedback(act, fb, e.getMessage(), true);
+                        UiHelper.showFeedback(act, fb, FirebaseRestClient.formatNetworkError(e, null), true);
                     });
                 }
             }).start();
@@ -519,6 +545,10 @@ public class MarketplaceDialogs {
     }
 
     public static void showRenewalDialog(final MainActivity act, final Models.Advertisement ad) {
+        if (act.currentUser != null && act.currentUser.isSuspended()) {
+            Toast.makeText(act, "Your account is suspended and cannot renew listings.", Toast.LENGTH_LONG).show();
+            return;
+        }
         if (!Models.isExpiredAd(ad)) {
             int rem = Models.computeDaysRemaining(ad.expiresAt);
             new AlertDialog.Builder(act)
@@ -617,7 +647,7 @@ public class MarketplaceDialogs {
                 } catch (Exception e) {
                     MAIN.post(() -> {
                         payBtn.setEnabled(true);
-                        UiHelper.showFeedback(act, fb, e.getMessage() != null ? e.getMessage() : "Renewal error.", true);
+                        UiHelper.showFeedback(act, fb, FirebaseRestClient.formatNetworkError(e, null), true);
                     });
                 }
             }).start();
@@ -627,6 +657,24 @@ public class MarketplaceDialogs {
     }
 
     public static void showPostWantedDialog(final MainActivity act) {
+        if (act.currentUser == null) {
+            Toast.makeText(act, "Please sign in first to post a Buyer Wanted Request.", Toast.LENGTH_LONG).show();
+            act.openAuthFromPrompt(false);
+            return;
+        }
+        if (act.currentUser.needsOnboarding()) {
+            Toast.makeText(act, "Complete your one-time registration & National ID upload first.", Toast.LENGTH_LONG).show();
+            act.switchTab(4);
+            return;
+        }
+        if (act.currentUser.isSuspended()) {
+            Toast.makeText(act, "Your account is suspended and cannot post Wanted Requests.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!act.currentUser.canPostWanted) {
+            Toast.makeText(act, "Posting Wanted Requests is disabled for your account.", Toast.LENGTH_LONG).show();
+            return;
+        }
         ScrollView sv = new ScrollView(act);
         sv.setFillViewport(true);
         LinearLayout box = new LinearLayout(act);
@@ -720,7 +768,7 @@ public class MarketplaceDialogs {
                 } catch (Exception e) {
                     MAIN.post(() -> {
                         postBtn.setEnabled(true);
-                        UiHelper.showFeedback(act, fb, e.getMessage(), true);
+                        UiHelper.showFeedback(act, fb, FirebaseRestClient.formatNetworkError(e, null), true);
                     });
                 }
             }).start();

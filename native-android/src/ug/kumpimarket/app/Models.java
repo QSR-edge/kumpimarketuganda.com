@@ -18,7 +18,9 @@ public class Models {
         public String id = "";
         public String email = "";
         public String name = "";
+        public String ownerFullName = "";
         public String role = "buyer";
+        public String accountType = "regular"; // regular | business
         public String phone = "";
         public String whatsapp = "";
         public String district = "Kampala Capital City";
@@ -26,10 +28,56 @@ public class Models {
         public boolean isVerified = false;
         public String joinedDate = "";
         public String avatarUrl = "";
+        public String nationalIdUrl = "";
+        public boolean onboardingCompleted = false;
+        public String documentsSubmittedAt = "";
+        public String accountStatus = "active"; // active | suspended | pending_onboarding
+        public String suspensionReason = "";
+        public String verificationStatus = "unsubmitted"; // unsubmitted | pending | approved | rejected
+        public String verificationNote = "";
+        public boolean canPostAds = true;
+        public boolean canMessage = true;
+        public boolean canPostWanted = true;
 
         public boolean isAdmin() {
             return ADMIN_EMAIL.equalsIgnoreCase(email) || "admin".equalsIgnoreCase(role);
         }
+
+        public boolean isBusinessAccount() {
+            return "business".equalsIgnoreCase(accountType);
+        }
+
+        public boolean isSuspended() {
+            return !isAdmin() && "suspended".equalsIgnoreCase(accountStatus);
+        }
+
+        public boolean needsOnboarding() {
+            if (isAdmin()) return false;
+            return !onboardingCompleted || "pending_onboarding".equalsIgnoreCase(accountStatus);
+        }
+
+        public String displayLabel() {
+            if (isBusinessAccount() && !nonEmpty(businessName, "").isEmpty()) {
+                return businessName.trim();
+            }
+            return nonEmpty(name, "Kumpi User");
+        }
+    }
+
+    public static class PaymentRecord {
+        public String id = "";
+        public String reference = "";
+        public String listingId = "";
+        public String listingTitle = "";
+        public long amountUgx = 0L;
+        public String currency = "UGX";
+        public String provider = "jjuma_pay";
+        public String accountOrPhone = "";
+        public String status = "successful";
+        public String packageId = "standard";
+        public String packageName = "Standard Ad";
+        public String createdAt = "";
+        public String receiptNumber = "";
     }
 
     public static class Advertisement {

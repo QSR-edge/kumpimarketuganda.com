@@ -424,6 +424,10 @@ public class UiHelper {
     }
 
     public static View errorBox(Context ctx, String msg, Runnable onRetry) {
+        return errorBox(ctx, msg, onRetry, null);
+    }
+
+    public static View errorBox(Context ctx, String msg, Runnable onRetry, Runnable onServerSettings) {
         LinearLayout box = new LinearLayout(ctx);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setLayoutParams(fullWidthParams());
@@ -434,10 +438,27 @@ public class UiHelper {
         tv.setTextColor(RED);
         tv.setTextSize(13);
         box.addView(tv, marginBottom(ctx, 8));
-        if (onRetry != null) {
-            Button retry = secondaryButton(ctx, "Retry Connection");
-            retry.setOnClickListener(v -> onRetry.run());
-            box.addView(retry);
+        if (onRetry != null || onServerSettings != null) {
+            LinearLayout row = new LinearLayout(ctx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            if (onRetry != null) {
+                Button retry = secondaryButton(ctx, "Retry Connection");
+                retry.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                retry.setOnClickListener(v -> onRetry.run());
+                row.addView(retry);
+            }
+            if (onServerSettings != null) {
+                if (onRetry != null) {
+                    View sp = new View(ctx);
+                    sp.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 8), 1));
+                    row.addView(sp);
+                }
+                Button srv = secondaryButton(ctx, "Server Settings");
+                srv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                srv.setOnClickListener(v -> onServerSettings.run());
+                row.addView(srv);
+            }
+            box.addView(row, fullWidthParams());
         }
         return box;
     }

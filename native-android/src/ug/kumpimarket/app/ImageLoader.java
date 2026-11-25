@@ -3,6 +3,10 @@ package ug.kumpimarket.app;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Rect;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -19,21 +23,42 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class ImageLoader {
-    private static final String PRIMARY_WEB_BASE = "https://www.kumpimarketuganda.com";
+    public static final int STANDARD_WIDTH = 1080;
+    public static final int STANDARD_HEIGHT = 810;
+
     private static final LruCache<String, Bitmap> CACHE = new LruCache<>(80);
     private static final ExecutorService POOL = Executors.newFixedThreadPool(4);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
 
+    public static class StandardizeResult {
+        public String dataUri = null;
+        public String error = "";
+        public int width = 0;
+        public int height = 0;
+        public int bytesCount = 0;
+    }
+
     public static String resolveImageUrl(String rawUrl) {
+        return resolveImageUrl(null, rawUrl);
+    }
+
+    public static String resolveImageUrl(Context ctx, String rawUrl) {
+        String webBase = FirebaseRestClient.getPrimaryWebBase(ctx);
         String clean = Models.nonEmpty(rawUrl, "");
         if (clean.isEmpty()) return "";
         if (clean.startsWith("data:image/")) return clean;
         if (clean.startsWith("//")) return "https:" + clean;
         if (clean.startsWith("http://kumpimarketuganda.com")) {
-            return PRIMARY_WEB_BASE + clean.substring("http://kumpimarketuganda.com".length());
+            return webBase + clean.substring("http://kumpimarketuganda.com".length());
         }
         if (clean.startsWith("https://kumpimarketuganda.com")) {
-            return PRIMARY_WEB_BASE + clean.substring("https://kumpimarketuganda.com".length());
+            return webBase + clean.substring("https://kumpimarketuganda.com".length());
+        }
+        if (clean.startsWith("http://www.kumpimarketuganda.com")) {
+            return webBase + clean.substring("http://www.kumpimarketuganda.com".length());
+        }
+        if (clean.startsWith("https://www.kumpimarketuganda.com")) {
+            return webBase + clean.substring("https://www.kumpimarketuganda.com".length());
         }
         if (clean.startsWith("http://")) {
             return "https://" + clean.substring("http://".length());
@@ -45,16 +70,16 @@ public class ImageLoader {
             clean = clean.substring(1);
         }
         if (clean.startsWith("/")) {
-            return PRIMARY_WEB_BASE + clean;
+            return webBase + clean;
         }
         if (clean.startsWith("api/uploads")) {
-            return PRIMARY_WEB_BASE + "/" + clean;
+            return webBase + "/" + clean;
         }
-        // Raw R2 object key such as "listings/2026-11/ad_xxxx.jpg"
+        // Raw R2 object key such as "listings/2026-11/ad_xxxx.jpg" or "kyc/<uid>/..."
         try {
-            return PRIMARY_WEB_BASE + "/api/uploads?key=" + URLEncoder.encode(clean, "UTF-8");
+            return webBase + "/api/uploads?key=" + URLEncoder.encode(clean, "UTF-8");
         } catch (Exception e) {
-            return PRIMARY_WEB_BASE + "/api/uploads?key=" + clean;
+            return webBase + "/api/uploads?key=" + clean;
         }
     }
 
@@ -71,17 +96,26 @@ public class ImageLoader {
     }
 
     public static void load(final String rawUrl, final ImageView target) {
+        loadInternal(target != null ? target.getContext() : null, rawUrl, target, null);
+    }
+
+    public static void loadProtected(final Context ctx, final String rawUrl, final ImageView target, final String bearerToken) {
+        loadInternal(ctx, rawUrl, target, bearerToken);
+    }
+
+    private static void loadInternal(final Context ctx, final String rawUrl, final ImageView target, final String bearerToken) {
         if (target == null) return;
-        final String url = resolveImageUrl(rawUrl);
+        final String url = resolveImageUrl(ctx, rawUrl);
         if (url.isEmpty()) {
             target.setTag(null);
             setNeutralPlaceholder(target);
             return;
         }
 
-        target.setTag(url);
+        final String cacheKey = (bearerToken != null && !bearerToken.isEmpty()) ? ("auth:" + url) : url;
+        target.setTag(cacheKey);
 
-        Bitmap cached = CACHE.get(url);
+        Bitmap cached = CACHE.get(cacheKey);
         if (cached != null && !cached.isRecycled()) {
             setLoadedBitmap(target, cached);
             return;
@@ -95,16 +129,20 @@ public class ImageLoader {
                 if (url.startsWith("data:image") && url.contains("base64,")) {
                     bmp = decodeDataUriBitmap(url);
                 } else if (url.startsWith("http")) {
-                    bmp = fetchBitmapUrl(url);
+                    String tokenToUse = bearerToken;
+                    if ((tokenToUse == null || tokenToUse.isEmpty()) && url.contains("kyc")) {
+                        tokenToUse = FirebaseRestClient.ensureFreshIdToken(ctx);
+                    }
+                    bmp = fetchBitmapUrl(url, tokenToUse);
                 }
             } catch (Exception ignored) {
             }
 
             if (bmp != null) {
-                CACHE.put(url, bmp);
+                CACHE.put(cacheKey, bmp);
                 final Bitmap finalBmp = bmp;
                 MAIN.post(() -> {
-                    if (url.equals(target.getTag())) {
+                    if (cacheKey.equals(target.getTag())) {
                         setLoadedBitmap(target, finalBmp);
                     }
                 });
@@ -112,7 +150,7 @@ public class ImageLoader {
         });
     }
 
-    private static Bitmap fetchBitmapUrl(String targetUrl) {
+    private static Bitmap fetchBitmapUrl(String targetUrl, String bearerToken) {
         String currentUrl = targetUrl;
         for (int redirectCount = 0; redirectCount < 5; redirectCount++) {
             HttpURLConnection conn = null;
@@ -123,6 +161,9 @@ public class ImageLoader {
                 conn.setReadTimeout(14000);
                 conn.setRequestProperty("Accept", "image/webp,image/png,image/jpeg,image/*;q=0.8");
                 conn.setRequestProperty("User-Agent", "KumpiMarketApp/Android");
+                if (bearerToken != null && !bearerToken.trim().isEmpty()) {
+                    conn.setRequestProperty("Authorization", "Bearer " + bearerToken.trim());
+                }
 
                 int code = conn.getResponseCode();
                 if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
@@ -148,13 +189,12 @@ public class ImageLoader {
                         }
                         byte[] bytes = bos.toByteArray();
                         if (bytes.length < 16) return null;
-                        // Guard against HTML/JSON payloads returned with generic content-type
                         int probeLen = Math.min(bytes.length, 32);
                         String head = new String(bytes, 0, probeLen).trim().toLowerCase(Locale.US);
                         if (head.startsWith("<") || head.startsWith("{") || head.startsWith("[")) {
                             return null;
                         }
-                        return decodeSampled(bytes, 700, 700);
+                        return decodeSampled(bytes, 900, 900);
                     }
                 }
                 return null;
@@ -177,56 +217,135 @@ public class ImageLoader {
             if (dataUri == null || !dataUri.contains("base64,")) return null;
             String b64 = dataUri.substring(dataUri.indexOf("base64,") + 7);
             byte[] bytes = Base64.decode(b64, Base64.DEFAULT);
-            return decodeSampled(bytes, 700, 700);
+            return decodeSampled(bytes, 900, 900);
         } catch (Exception e) {
             return null;
         }
     }
 
-    public static String compressGalleryUriToDataUri(Context ctx, Uri uri) {
+    /**
+     * Scans image bytes for suspicious HTML/SVG/script content, verifies genuine bitmap pixels,
+     * center-crops to standard 4:3, and outputs an exact 1080x810 JPEG Data URI.
+     */
+    public static StandardizeResult scanAndStandardizeUri(Context ctx, Uri uri) {
+        StandardizeResult res = new StandardizeResult();
+        if (ctx == null || uri == null) {
+            res.error = "No image file selected.";
+            return res;
+        }
         try {
             byte[] rawBytes;
             try (InputStream is = ctx.getContentResolver().openInputStream(uri);
                  ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
-                if (is == null) return null;
+                if (is == null) {
+                    res.error = "Could not open selected file.";
+                    return res;
+                }
                 byte[] buf = new byte[8192];
                 int n;
+                int total = 0;
                 while ((n = is.read(buf)) != -1) {
+                    total += n;
+                    if (total > 12 * 1024 * 1024) {
+                        res.error = "Image file is larger than 12 MB.";
+                        return res;
+                    }
                     bos.write(buf, 0, n);
                 }
                 rawBytes = bos.toByteArray();
             }
-            if (rawBytes.length == 0) return null;
-
-            Bitmap sampled = decodeSampled(rawBytes, 800, 800);
-            if (sampled == null) return null;
-
-            int w = sampled.getWidth();
-            int h = sampled.getHeight();
-            int maxDim = 760;
-            Bitmap scaled = sampled;
-            if (w > maxDim || h > maxDim) {
-                float ratio = Math.min((float) maxDim / w, (float) maxDim / h);
-                int nw = Math.max(1, Math.round(w * ratio));
-                int nh = Math.max(1, Math.round(h * ratio));
-                scaled = Bitmap.createScaledBitmap(sampled, nw, nh, true);
-                if (scaled != sampled) sampled.recycle();
+            if (rawBytes.length < 32) {
+                res.error = "Selected file is empty or corrupted.";
+                return res;
             }
 
-            int quality = 74;
+            // Scan header/trailing bytes for disguised HTML/SVG/script content
+            int headLen = Math.min(rawBytes.length, 512);
+            String headText = new String(rawBytes, 0, headLen).toLowerCase(Locale.US);
+            if (headText.contains("<script") || headText.contains("<svg") || headText.contains("<html") || headText.contains("<?php")) {
+                res.error = "Security scan blocked invalid script/SVG content.";
+                return res;
+            }
+
+            if (!hasSupportedImageSignature(rawBytes)) {
+                res.error = "Unsupported file format. Please choose a real JPEG, PNG, or WebP photo.";
+                return res;
+            }
+
+            Bitmap sampled = decodeSampled(rawBytes, STANDARD_WIDTH, STANDARD_HEIGHT);
+            if (sampled == null || sampled.getWidth() < 40 || sampled.getHeight() < 40) {
+                res.error = "Image could not be decoded or is too small.";
+                return res;
+            }
+
+            // Center-crop to 4:3 (1080x810) and draw onto a clean white-backed JPEG canvas
+            int srcW = sampled.getWidth();
+            int srcH = sampled.getHeight();
+            float targetRatio = (float) STANDARD_WIDTH / (float) STANDARD_HEIGHT; // 1.3333
+            float srcRatio = (float) srcW / (float) srcH;
+
+            int cropX = 0;
+            int cropY = 0;
+            int cropW = srcW;
+            int cropH = srcH;
+            if (srcRatio > targetRatio) {
+                cropW = Math.max(1, Math.round(srcH * targetRatio));
+                cropX = Math.max(0, (srcW - cropW) / 2);
+            } else if (srcRatio < targetRatio) {
+                cropH = Math.max(1, Math.round(srcW / targetRatio));
+                cropY = Math.max(0, (srcH - cropH) / 2);
+            }
+
+            Bitmap standardBmp = Bitmap.createBitmap(STANDARD_WIDTH, STANDARD_HEIGHT, Bitmap.Config.ARGB_8888);
+            Canvas canvas = new Canvas(standardBmp);
+            canvas.drawColor(Color.WHITE);
+            Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            Rect srcRect = new Rect(cropX, cropY, cropX + cropW, cropY + cropH);
+            Rect dstRect = new Rect(0, 0, STANDARD_WIDTH, STANDARD_HEIGHT);
+            canvas.drawBitmap(sampled, srcRect, dstRect, paint);
+            sampled.recycle();
+
+            int quality = 88;
             byte[] jpegBytes;
             do {
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
-                scaled.compress(Bitmap.CompressFormat.JPEG, quality, out);
+                standardBmp.compress(Bitmap.CompressFormat.JPEG, quality, out);
                 jpegBytes = out.toByteArray();
-                quality -= 14;
-            } while (jpegBytes.length > 155000 && quality >= 36);
+                quality -= 8;
+            } while (jpegBytes.length > 380000 && quality >= 56);
 
-            scaled.recycle();
-            return "data:image/jpeg;base64," + Base64.encodeToString(jpegBytes, Base64.NO_WRAP);
-        } catch (Exception e) {
-            return null;
+            standardBmp.recycle();
+
+            res.width = STANDARD_WIDTH;
+            res.height = STANDARD_HEIGHT;
+            res.bytesCount = jpegBytes.length;
+            res.dataUri = "data:image/jpeg;base64," + Base64.encodeToString(jpegBytes, Base64.NO_WRAP);
+            return res;
+        } catch (Throwable e) {
+            res.error = "Unable to process image: " + (e.getMessage() != null ? e.getMessage() : "unknown error");
+            return res;
         }
+    }
+
+    private static boolean hasSupportedImageSignature(byte[] b) {
+        if (b == null || b.length < 12) return false;
+        // JPEG: FF D8 FF
+        if ((b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8 && (b[2] & 0xFF) == 0xFF) return true;
+        // PNG: 89 50 4E 47
+        if ((b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') return true;
+        // RIFF....WEBP
+        if (b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F'
+                && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P') return true;
+        // GIF87a / GIF89a
+        if (b[0] == 'G' && b[1] == 'I' && b[2] == 'F' && b[3] == '8') return true;
+        // HEIC/AVIF ftyp box
+        if (b[4] == 'f' && b[5] == 't' && b[6] == 'y' && b[7] == 'p') return true;
+        return false;
+    }
+
+    public static String compressGalleryUriToDataUri(Context ctx, Uri uri) {
+        StandardizeResult res = scanAndStandardizeUri(ctx, uri);
+        return res.dataUri;
     }
 
     private static Bitmap decodeSampled(byte[] bytes, int reqW, int reqH) {
@@ -243,3 +362,4 @@ public class ImageLoader {
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
     }
 }
+

@@ -12,14 +12,20 @@ data class UserProfile(
     val id: String = "",
     val email: String = "",
     val name: String = "",
+    val ownerFullName: String = "",
     val role: String = "buyer",
+    val accountType: String = "regular",
     val phone: String = "",
     val whatsapp: String = "",
     val district: String = "Kampala Capital City",
     val businessName: String = "",
     val isVerified: Boolean = false,
     val joinedDate: String = "",
-    val avatarUrl: String = ""
+    val avatarUrl: String = "",
+    val nationalIdUrl: String = "",
+    val onboardingCompleted: Boolean = false,
+    val accountStatus: String = "active",
+    val verificationStatus: String = "unsubmitted"
 )
 
 data class Advertisement(

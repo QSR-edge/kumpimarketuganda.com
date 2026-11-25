@@ -12,8 +12,8 @@ android {
         applicationId = "com.kumpimarketuganda.app"
         minSdk = 23
         targetSdk = 34
-        versionCode = 10
-        versionName = "3.3.4"
+        versionCode = 13
+        versionName = "3.3.7"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -65,8 +65,6 @@ dependencies {
 
     implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
     implementation("com.google.firebase:firebase-auth")
-    implementation("com.google.firebase:firebase-firestore")
-    implementation("com.google.firebase:firebase-analytics")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")

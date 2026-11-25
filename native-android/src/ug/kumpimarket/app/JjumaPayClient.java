@@ -12,10 +12,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
 public class JjumaPayClient {
-    private static final String[] API_BASES = new String[]{
-        "https://www.kumpimarketuganda.com/api/jjuma",
-        "https://kumpimarketuganda.com/api/jjuma"
-    };
 
     public static class CreateResult {
         public boolean success;
@@ -132,7 +128,7 @@ public class JjumaPayClient {
             payload.put("amount", amountUgx);
             payload.put("displayAmount", displayAmount);
             payload.put("clientRequestId", cid);
-            payload.put("redirectUrl", "https://www.kumpimarketuganda.com/");
+            payload.put("redirectUrl", FirebaseRestClient.getPrimaryWebBase(null) + "/");
 
             HttpResp hr = callApi("POST", "?action=pay", payload.toString());
             JSONObject json = parseJson(hr.body);
@@ -177,7 +173,9 @@ public class JjumaPayClient {
 
     private static HttpResp callApi(String method, String query, String jsonBody) throws Exception {
         Exception lastErr = null;
-        for (String base : API_BASES) {
+        String[] webBases = FirebaseRestClient.getWebBases(null);
+        for (String webBase : webBases) {
+            String base = webBase + "/api/jjuma";
             try {
                 HttpResp hr = request(method, base + query, jsonBody);
                 if (hr.isHtml || hr.code >= 500) {
@@ -186,7 +184,7 @@ public class JjumaPayClient {
                 }
                 return hr;
             } catch (Exception e) {
-                lastErr = e;
+                lastErr = new Exception(FirebaseRestClient.formatNetworkError(e, webBase));
             }
         }
         throw lastErr != null ? lastErr : new Exception("Unable to reach payment gateway.");

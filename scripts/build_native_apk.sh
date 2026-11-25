@@ -4,9 +4,15 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_DIR="$ROOT_DIR/native-android"
 BUILD_DIR="/tmp/kumpi-native-apk-build"
-SDK_DIR="/opt/android-sdk"
+SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/opt/android-sdk}}"
 BUILD_TOOLS="$SDK_DIR/build-tools/34.0.0"
+if [ ! -d "$BUILD_TOOLS" ] && [ -d "$SDK_DIR/build-tools" ]; then
+  BUILD_TOOLS="$(find "$SDK_DIR/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+fi
 ANDROID_JAR="$SDK_DIR/platforms/android-34/android.jar"
+if [ ! -f "$ANDROID_JAR" ] && [ -d "$SDK_DIR/platforms" ]; then
+  ANDROID_JAR="$(find "$SDK_DIR/platforms" -name "android.jar" | sort -V | tail -n 1)"
+fi
 
 KEY_PEM="$ROOT_DIR/scripts/keystore/kumpi_release.key.pem"
 CERT_PEM="$ROOT_DIR/scripts/keystore/kumpi_release.cert.pem"
