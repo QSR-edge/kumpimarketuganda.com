@@ -1,12 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import { detectDeviceLocationAuto } from '../lib/location';
-import { ALL_DISTRICTS } from '../data/districts';
-import {
-  scanAndStandardizeImageFile,
-  STANDARD_IMAGE_WIDTH,
-  STANDARD_IMAGE_HEIGHT
-} from '../lib/imageStandard';
+import { UGANDA_REGIONS, ALL_DISTRICTS } from '../data/districts';
+import { inferRegionFromDistrict } from '../lib/packages';
 import {
   X,
   Lock,
@@ -25,9 +21,6 @@ import {
   Crosshair,
   AlertCircle,
   RefreshCw,
-  Upload,
-  IdCard,
-  Camera,
   LogOut
 } from 'lucide-react';
 
@@ -46,13 +39,12 @@ export const AuthModal: React.FC = () => {
     logout,
     addToast,
     userLocation,
-    setUserLocation
+    setUserLocation,
+    openPrivacySafety
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'login' | 'register' | 'complete_onboarding'>(authModalMode);
-  const [authStep, setAuthStep] = useState<'location' | 'form'>(
-    authModalMode === 'complete_onboarding' ? 'form' : 'location'
-  );
+  const [authStep, setAuthStep] = useState<'location' | 'form'>('form');
   const [googleLoading, setGoogleLoading] = useState(false);
 
   // Auto-detected Device Location state
@@ -62,9 +54,7 @@ export const AuthModal: React.FC = () => {
 
   useEffect(() => {
     setActiveTab(authModalMode);
-    if (authModalMode === 'complete_onboarding') {
-      setAuthStep('form');
-    }
+    setAuthStep('form');
   }, [authModalMode, isAuthModalOpen]);
 
   const runAutoDeviceLocation = useCallback(
@@ -106,7 +96,7 @@ export const AuthModal: React.FC = () => {
   const [forgotInput, setForgotInput] = useState('');
   const [forgotMsg, setForgotMsg] = useState<string | null>(null);
 
-  // Registration & One-Time Document Submission State
+  // Simple Registration State (Google Sign-In first -> Name, Email, Phone, Region/District, Account Type)
   const [accountType, setAccountType] = useState<'regular' | 'business'>('regular');
   const [regName, setRegName] = useState('');
   const [regBusinessName, setRegBusinessName] = useState('');
@@ -115,11 +105,10 @@ export const AuthModal: React.FC = () => {
   const [regPhone, setRegPhone] = useState('+256 ');
   const [sameAsPhone, setSameAsPhone] = useState(true);
   const [regWhatsapp, setRegWhatsapp] = useState('');
+  const [regRegion, setRegRegion] = useState<string>(() =>
+    inferRegionFromDistrict(userLocation || 'Kampala Capital City')
+  );
   const [regDistrict, setRegDistrict] = useState<string>(userLocation || 'Kampala Capital City');
-  const [regAvatarDataUrl, setRegAvatarDataUrl] = useState<string>('');
-  const [regNationalIdDataUrl, setRegNationalIdDataUrl] = useState<string>('');
-  const [isProcessingAvatar, setIsProcessingAvatar] = useState(false);
-  const [isProcessingIdDoc, setIsProcessingIdDoc] = useState(false);
 
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
@@ -132,7 +121,7 @@ export const AuthModal: React.FC = () => {
 
   useEffect(() => {
     if (isAuthModalOpen) {
-      setAuthStep(authModalMode === 'complete_onboarding' ? 'form' : 'location');
+      setAuthStep('form');
       setIsForgotPassword(false);
       setLoginError(null);
       setRegError(null);
@@ -142,8 +131,13 @@ export const AuthModal: React.FC = () => {
         if (currentUser.email) setRegEmail(currentUser.email);
         if (currentUser.name && !regName) setRegName(currentUser.name);
         if (currentUser.name && !regOwnerFullName) setRegOwnerFullName(currentUser.name);
-        if (currentUser.phone && regPhone === '+256 ') setRegPhone(currentUser.phone);
-        if (currentUser.district) setRegDistrict(currentUser.district);
+        if (currentUser.businessName && !regBusinessName) setRegBusinessName(currentUser.businessName);
+        if (currentUser.accountType === 'business') setAccountType('business');
+        if (currentUser.phone && (regPhone === '+256 ' || !regPhone)) setRegPhone(currentUser.phone);
+        if (currentUser.district) {
+          setRegDistrict(currentUser.district);
+          setRegRegion(currentUser.region || inferRegionFromDistrict(currentUser.district));
+        }
       }
       void runAutoDeviceLocation(false);
     }
@@ -152,44 +146,21 @@ export const AuthModal: React.FC = () => {
   useEffect(() => {
     if (detectedDistrict && !currentUser?.district) {
       setRegDistrict(detectedDistrict);
+      setRegRegion(inferRegionFromDistrict(detectedDistrict));
     }
   }, [detectedDistrict, currentUser?.district]);
 
   if (!isAuthModalOpen) return null;
 
   const activeDistrict = regDistrict || detectedDistrict || userLocation || 'Kampala Capital City';
+  const regionGroup = UGANDA_REGIONS.find((g) => g.region === regRegion) || UGANDA_REGIONS[0];
+  const districtsForRegion = regionGroup?.districts || ALL_DISTRICTS;
 
-  const handlePhotoUpload = async (
-    e: React.ChangeEvent<HTMLInputElement>,
-    kind: 'avatar' | 'kyc'
-  ) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-
-    if (kind === 'avatar') setIsProcessingAvatar(true);
-    else setIsProcessingIdDoc(true);
-
-    try {
-      const standardized = await scanAndStandardizeImageFile(file);
-      if (kind === 'avatar') {
-        setRegAvatarDataUrl(standardized.dataUrl);
-        addToast(
-          `Profile photo scanned & standardized (${STANDARD_IMAGE_WIDTH}×${STANDARD_IMAGE_HEIGHT} JPEG).`,
-          'success'
-        );
-      } else {
-        setRegNationalIdDataUrl(standardized.dataUrl);
-        addToast(
-          `National ID scanned & standardized (${STANDARD_IMAGE_WIDTH}×${STANDARD_IMAGE_HEIGHT} JPEG).`,
-          'success'
-        );
-      }
-    } catch (err: any) {
-      addToast(err?.message || 'File blocked or unreadable. Please choose a genuine JPG, PNG, or WebP photo.', 'error');
-    } finally {
-      if (kind === 'avatar') setIsProcessingAvatar(false);
-      else setIsProcessingIdDoc(false);
+  const handleRegionChange = (nextRegion: string) => {
+    setRegRegion(nextRegion);
+    const grp = UGANDA_REGIONS.find((g) => g.region === nextRegion);
+    if (grp && grp.districts.length > 0 && !grp.districts.includes(regDistrict)) {
+      setRegDistrict(grp.districts[0]);
     }
   };
 
@@ -267,36 +238,27 @@ export const AuthModal: React.FC = () => {
   };
 
   const validateOnboardingFields = (): string | null => {
-    if (accountType === 'regular') {
-      if (!regName.trim() || regName.trim().length < 2) {
-        return 'Please enter your full registered name as shown on your National ID.';
-      }
-    } else {
-      if (!regBusinessName.trim() || regBusinessName.trim().length < 2) {
-        return 'Please enter your registered Business Name.';
-      }
-      if (!regOwnerFullName.trim() || regOwnerFullName.trim().length < 2) {
-        return "Please enter the Business Owner's full registered name as shown on National ID.";
-      }
+    const chosenName = accountType === 'business'
+      ? (regOwnerFullName.trim() || regName.trim())
+      : regName.trim();
+    if (!chosenName || chosenName.length < 2) {
+      return 'Please enter your full name.';
+    }
+    if (accountType === 'business' && regBusinessName.trim() && regBusinessName.trim().length < 2) {
+      return 'Please enter a valid Business Name.';
     }
     const digits = regPhone.replace(/[^0-9]/g, '');
     if (digits.length < 9) {
       return 'Please enter a valid Uganda phone number (e.g. +256 772 123 456).';
     }
+    if (!regRegion) {
+      return 'Please select your region in Uganda.';
+    }
     if (!regDistrict) {
       return 'Please select your district.';
     }
-    if (!regAvatarDataUrl) {
-      return 'Please upload a Profile Photo before activating your account.';
-    }
-    if (!regNationalIdDataUrl) {
-      return 'Please upload a clear National ID photo before activating your account (one-time submission).';
-    }
-    if (isProcessingAvatar || isProcessingIdDoc) {
-      return 'Please wait while your photos finish scanning and standardizing.';
-    }
     if (!agreeTerms) {
-      return 'Please accept the Terms of Service to continue.';
+      return 'Please accept the Terms & Conditions and Privacy Policy to continue.';
     }
     return null;
   };
@@ -335,16 +297,22 @@ export const AuthModal: React.FC = () => {
         ? regPhone.replace(/[^0-9]/g, '')
         : regWhatsapp.trim().replace(/[^0-9]/g, '');
 
+      const resolvedName = accountType === 'business'
+        ? (regOwnerFullName.trim() || regName.trim())
+        : regName.trim();
+      const resolvedDistrict = regDistrict || activeDistrict;
+      const resolvedRegion = regRegion || inferRegionFromDistrict(resolvedDistrict);
+
       const onboardingPayload = {
         accountType,
-        name: accountType === 'business' ? regOwnerFullName.trim() : regName.trim(),
-        ownerFullName: accountType === 'business' ? regOwnerFullName.trim() : regName.trim(),
-        businessName: accountType === 'business' ? regBusinessName.trim() : '',
+        name: resolvedName,
+        ownerFullName: resolvedName,
+        businessName: accountType === 'business' ? (regBusinessName.trim() || resolvedName) : '',
         phone: regPhone.trim(),
         whatsapp: whatsappVal,
-        district: regDistrict || activeDistrict,
-        avatarUrl: regAvatarDataUrl,
-        nationalIdUrl: regNationalIdDataUrl,
+        region: resolvedRegion,
+        district: resolvedDistrict,
+        avatarUrl: currentUser?.avatarUrl || '',
         email: (isCompletingExistingAuth ? currentUser?.email : regEmail)?.trim().toLowerCase() || ''
       };
 
@@ -357,7 +325,7 @@ export const AuthModal: React.FC = () => {
           });
 
       if (result.success) {
-        setUserLocation(regDistrict || activeDistrict, 'manual');
+        setUserLocation(resolvedDistrict, 'manual');
       } else {
         if (result.alreadyExists) {
           setRegAlreadyExistsEmail(result.prefillEmail || regEmail.trim());
@@ -373,18 +341,18 @@ export const AuthModal: React.FC = () => {
 
   const renderOnboardingFields = (isCompleting: boolean) => (
     <div className="space-y-4">
-      {/* One-time notice */}
+      {/* Simple registration info */}
       <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] text-emerald-950 flex items-start gap-2 leading-relaxed">
         <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
         <span>
-          <strong>One-Time Document Submission:</strong> Submit your details and National ID once to activate your permanent account. You will never be asked for your National ID again during normal logins on any device.
+          <strong>Quick Setup:</strong> Complete these essential details once. No National ID photo is required to register or buy — sellers can optionally verify later in their Dashboard for a Verified Badge.
         </span>
       </div>
 
       {/* Account Type Selector: Regular Account vs Business Account */}
       <div>
         <label className="block text-xs font-bold text-slate-800 mb-1.5">
-          Select Account Type <span className="text-rose-500">*</span>
+          5. Select Account Type <span className="text-rose-500">*</span>
         </label>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <button
@@ -403,7 +371,7 @@ export const AuthModal: React.FC = () => {
               </span>
             </div>
             <span className="text-[11px] text-slate-500 leading-snug">
-              Personal buying &amp; selling across Uganda.
+              Packages: Standard, Featured, Boosted &amp; Agent.
             </span>
           </button>
 
@@ -423,74 +391,72 @@ export const AuthModal: React.FC = () => {
               </span>
             </div>
             <span className="text-[11px] text-slate-500 leading-snug">
-              Shop, dealer or company with badge verification.
+              All Regular + Business Pro, Business Golden &amp; Diamond.
             </span>
           </button>
         </div>
       </div>
 
-      {/* Dynamic Name / Business Fields */}
-      {accountType === 'regular' ? (
+      {/* 1. Full Name (+ optional Business Name if Business Account) */}
+      <div>
+        <label className="block text-xs font-semibold text-slate-700 mb-1">
+          1. Full Name <span className="text-rose-500">*</span>
+        </label>
+        <div className="relative">
+          <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            required
+            value={accountType === 'business' ? (regOwnerFullName || regName) : regName}
+            onChange={(e) => {
+              setRegName(e.target.value);
+              setRegOwnerFullName(e.target.value);
+            }}
+            placeholder="e.g. John Baptist Mugisha"
+            className="w-full min-h-[44px] pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+          />
+        </div>
+      </div>
+
+      {accountType === 'business' && (
         <div>
           <label className="block text-xs font-semibold text-slate-700 mb-1">
-            Full Registered Name (as shown on National ID) <span className="text-rose-500">*</span>
+            Business / Shop Name (Optional)
           </label>
           <div className="relative">
-            <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Building className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              required
-              value={regName}
-              onChange={e => setRegName(e.target.value)}
-              placeholder="e.g. John Baptist Mugisha"
+              value={regBusinessName}
+              onChange={(e) => setRegBusinessName(e.target.value)}
+              placeholder="e.g. Kampala Gadget Masters Ltd"
               className="w-full min-h-[44px] pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
             />
           </div>
         </div>
-      ) : (
-        <div className="space-y-3">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Business Name <span className="text-rose-500">*</span>
-            </label>
-            <div className="relative">
-              <Building className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                required
-                value={regBusinessName}
-                onChange={e => setRegBusinessName(e.target.value)}
-                placeholder="e.g. Kampala Gadget Masters Ltd"
-                className="w-full min-h-[44px] pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Owner&apos;s Full Registered Name (as shown on National ID) <span className="text-rose-500">*</span>
-            </label>
-            <div className="relative">
-              <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                required
-                value={regOwnerFullName}
-                onChange={e => setRegOwnerFullName(e.target.value)}
-                placeholder="e.g. Sarah Namukasa"
-                className="w-full min-h-[44px] pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
-              />
-            </div>
-          </div>
-        </div>
       )}
 
-      {/* Email + Password (only when creating email/password account directly) */}
-      {!isCompleting && (
+      {/* 2. Email Address */}
+      {isCompleting ? (
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1">
+            2. Email Address (From Google / Account)
+          </label>
+          <div className="relative">
+            <Mail className="w-4 h-4 text-emerald-600 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="email"
+              readOnly
+              value={currentUser?.email || regEmail}
+              className="w-full min-h-[44px] pl-9 pr-3 py-2.5 text-sm bg-slate-100 text-slate-700 font-semibold border border-slate-200 rounded-xl cursor-not-allowed"
+            />
+          </div>
+        </div>
+      ) : (
         <>
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Email Address <span className="text-rose-500">*</span>
+              2. Email Address <span className="text-rose-500">*</span>
             </label>
             <div className="relative">
               <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -550,42 +516,67 @@ export const AuthModal: React.FC = () => {
         </>
       )}
 
-      {/* Phone & District */}
+      {/* 3. Phone Number */}
+      <div>
+        <label className="block text-xs font-semibold text-slate-700 mb-1">
+          3. Phone Number <span className="text-rose-500">*</span>
+        </label>
+        <div className="relative">
+          <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="tel"
+            required
+            value={regPhone}
+            onChange={e => setRegPhone(e.target.value)}
+            placeholder="+256 772 123 456"
+            className="w-full min-h-[44px] pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+          />
+        </div>
+      </div>
+
+      {/* 4. Region & District */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label className="block text-xs font-semibold text-slate-700 mb-1">
-            Uganda Phone Number <span className="text-rose-500">*</span>
+            4a. Region <span className="text-rose-500">*</span>
           </label>
           <div className="relative">
-            <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="tel"
+            <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <select
+              value={regRegion}
+              onChange={(e) => handleRegionChange(e.target.value)}
               required
-              value={regPhone}
-              onChange={e => setRegPhone(e.target.value)}
-              placeholder="+256 772 123 456"
-              className="w-full min-h-[44px] pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
-            />
+              className="w-full min-h-[44px] pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 cursor-pointer"
+            >
+              {UGANDA_REGIONS.map((grp) => (
+                <option key={grp.region} value={grp.region}>
+                  {grp.region}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 
         <div>
           <label className="block text-xs font-semibold text-slate-700 mb-1">
-            District <span className="text-rose-500">*</span>
+            4b. District <span className="text-rose-500">*</span>
           </label>
           <div className="relative">
             <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <select
               value={regDistrict}
-              onChange={e => setRegDistrict(e.target.value)}
+              onChange={(e) => setRegDistrict(e.target.value)}
               required
               className="w-full min-h-[44px] pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 cursor-pointer"
             >
-              {ALL_DISTRICTS.map(d => (
+              {districtsForRegion.map((d) => (
                 <option key={d} value={d}>
                   {d}
                 </option>
               ))}
+              {!districtsForRegion.includes(regDistrict) && regDistrict && (
+                <option value={regDistrict}>{regDistrict}</option>
+              )}
             </select>
           </div>
         </div>
@@ -617,102 +608,7 @@ export const AuthModal: React.FC = () => {
         </div>
       )}
 
-      {/* Required Profile Photo & National ID Photo (Scanned & Standardized) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-        {/* Profile Photo */}
-        <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-              <Camera className="w-3.5 h-3.5 text-emerald-700" />
-              <span>Profile Photo *</span>
-            </span>
-            {regAvatarDataUrl && (
-              <span className="text-[10px] font-bold text-emerald-700">✓ Ready</span>
-            )}
-          </div>
-
-          {regAvatarDataUrl ? (
-            <div className="relative aspect-[4/3] rounded-lg overflow-hidden border border-emerald-300 bg-white">
-              <img src={regAvatarDataUrl} alt="Profile preview" className="w-full h-full object-contain" />
-              <button
-                type="button"
-                onClick={() => setRegAvatarDataUrl('')}
-                className="absolute top-1 right-1 p-1 rounded-full bg-rose-600 text-white hover:bg-rose-700 cursor-pointer shadow"
-                title="Remove photo"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </div>
-          ) : (
-            <label className={`flex flex-col items-center justify-center aspect-[4/3] rounded-lg border-2 border-dashed border-slate-300 hover:border-emerald-500 bg-white text-center p-2 transition-colors ${isProcessingAvatar ? 'opacity-60' : 'cursor-pointer'}`}>
-              {isProcessingAvatar ? (
-                <div className="w-5 h-5 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin mb-1" />
-              ) : (
-                <Upload className="w-5 h-5 text-emerald-600 mb-1" />
-              )}
-              <span className="text-[11px] font-bold text-slate-700">
-                {isProcessingAvatar ? 'Scanning...' : 'Upload Profile Photo'}
-              </span>
-              <span className="text-[10px] text-slate-400">JPG / PNG / WebP</span>
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                disabled={isProcessingAvatar}
-                onChange={e => void handlePhotoUpload(e, 'avatar')}
-                className="hidden"
-              />
-            </label>
-          )}
-        </div>
-
-        {/* National ID Photo */}
-        <div className="p-3 rounded-xl border border-slate-200 bg-slate-50/70 space-y-2">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-              <IdCard className="w-3.5 h-3.5 text-emerald-700" />
-              <span>National ID Photo *</span>
-            </span>
-            {regNationalIdDataUrl && (
-              <span className="text-[10px] font-bold text-emerald-700">✓ Ready</span>
-            )}
-          </div>
-
-          {regNationalIdDataUrl ? (
-            <div className="relative aspect-[4/3] rounded-lg overflow-hidden border border-emerald-300 bg-white">
-              <img src={regNationalIdDataUrl} alt="National ID preview" className="w-full h-full object-contain" />
-              <button
-                type="button"
-                onClick={() => setRegNationalIdDataUrl('')}
-                className="absolute top-1 right-1 p-1 rounded-full bg-rose-600 text-white hover:bg-rose-700 cursor-pointer shadow"
-                title="Remove National ID photo"
-              >
-                <X className="w-3 h-3" />
-              </button>
-            </div>
-          ) : (
-            <label className={`flex flex-col items-center justify-center aspect-[4/3] rounded-lg border-2 border-dashed border-slate-300 hover:border-emerald-500 bg-white text-center p-2 transition-colors ${isProcessingIdDoc ? 'opacity-60' : 'cursor-pointer'}`}>
-              {isProcessingIdDoc ? (
-                <div className="w-5 h-5 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin mb-1" />
-              ) : (
-                <IdCard className="w-5 h-5 text-emerald-600 mb-1" />
-              )}
-              <span className="text-[11px] font-bold text-slate-700">
-                {isProcessingIdDoc ? 'Scanning ID...' : 'Upload National ID'}
-              </span>
-              <span className="text-[10px] text-slate-400">Private • Admin Review Only</span>
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                disabled={isProcessingIdDoc}
-                onChange={e => void handlePhotoUpload(e, 'kyc')}
-                className="hidden"
-              />
-            </label>
-          )}
-        </div>
-      </div>
-
-      {/* Terms agreement */}
+      {/* Terms & Privacy agreement */}
       <div className="flex items-start gap-2.5 pt-1">
         <input
           type="checkbox"
@@ -723,8 +619,22 @@ export const AuthModal: React.FC = () => {
           className="mt-0.5 w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500"
         />
         <label htmlFor="agreeTerms" className="text-xs text-slate-600 leading-snug cursor-pointer">
-          I confirm my registration details and National ID belong to me, and I agree to the Kumpi Market Uganda{' '}
-          <span className="font-semibold text-slate-800">Terms of Service</span> &amp; Anti-Fraud policy.
+          I agree to the Kumpi Market Uganda{' '}
+          <button
+            type="button"
+            onClick={() => openPrivacySafety('terms')}
+            className="font-semibold text-emerald-700 hover:underline cursor-pointer"
+          >
+            Terms &amp; Conditions
+          </button>{' '}
+          and{' '}
+          <button
+            type="button"
+            onClick={() => openPrivacySafety('privacy')}
+            className="font-semibold text-emerald-700 hover:underline cursor-pointer"
+          >
+            Privacy Policy
+          </button>.
         </label>
       </div>
     </div>
@@ -756,10 +666,10 @@ export const AuthModal: React.FC = () => {
               </h2>
               <p className="text-[11px] text-slate-300">
                 {activeTab === 'complete_onboarding'
-                  ? 'One-Time Account Activation & Identity Verification'
-                  : authStep === 'location'
-                    ? 'Step 1 of 2: Device Location Verification'
-                    : `Step 2 of 2: ${activeTab === 'login' ? 'Sign In' : 'Create Permanent Account'}`}
+                  ? 'Complete Your Profile Details'
+                  : activeTab === 'login'
+                    ? 'Sign In with Google or Email'
+                    : 'Register with Google First or Email'}
               </p>
             </div>
           </div>
@@ -1166,7 +1076,7 @@ export const AuthModal: React.FC = () => {
 
                   <button
                     type="submit"
-                    disabled={regLoading || isProcessingAvatar || isProcessingIdDoc}
+                    disabled={regLoading}
                     className="w-full min-h-[46px] py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                   >
                     {regLoading ? (
@@ -1174,7 +1084,7 @@ export const AuthModal: React.FC = () => {
                     ) : (
                       <>
                         <CheckCircle2 className="w-4 h-4" />
-                        <span>Submit Registration &amp; Activate Account</span>
+                        <span>Create Account</span>
                       </>
                     )}
                   </button>
@@ -1204,7 +1114,7 @@ export const AuthModal: React.FC = () => {
                   <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-slate-100 border border-slate-200">
                     <div className="min-w-0">
                       <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block">
-                        Authenticated Account
+                        Signed In With Google / Email
                       </span>
                       <span className="text-xs font-bold text-slate-900 truncate block">
                         {currentUser?.email || regEmail}
@@ -1235,7 +1145,7 @@ export const AuthModal: React.FC = () => {
 
                   <button
                     type="submit"
-                    disabled={regLoading || isProcessingAvatar || isProcessingIdDoc}
+                    disabled={regLoading}
                     className="w-full min-h-[46px] py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
                   >
                     {regLoading ? (
@@ -1243,7 +1153,7 @@ export const AuthModal: React.FC = () => {
                     ) : (
                       <>
                         <CheckCircle2 className="w-4 h-4" />
-                        <span>Complete One-Time Activation</span>
+                        <span>Save &amp; Access My Account</span>
                       </>
                     )}
                   </button>

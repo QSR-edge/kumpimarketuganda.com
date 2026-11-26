@@ -23,10 +23,12 @@ import {
   getCategoriesFromD1,
   getConversationsFromD1,
   getD1Config,
+  getUsersD1Config,
   getD1TableCounts,
   getListingByIdFromD1,
   getListingsFromD1,
   getPaymentsFromD1,
+  getPrivacyRequestsFromD1,
   getReportsFromD1,
   getSettingsFromD1,
   getUserFromD1,
@@ -37,6 +39,7 @@ import {
   syncConversationToD1,
   syncListingToD1,
   syncPaymentToD1,
+  syncPrivacyRequestToD1,
   syncReportToD1,
   syncSettingsToD1,
   syncSnapshotToD1,
@@ -47,6 +50,7 @@ import {
   updateReportStatusInD1,
   updateWantedStatusInD1,
 } from './server/d1Storage.ts';
+import { normalizePackagesMap } from './src/lib/packages.ts';
 import {
   ADMIN_EMAIL,
   extractBearerToken,
@@ -2147,7 +2151,23 @@ async function startServer() {
 
     if (action === 'settings') {
       const settings = (cfg.configured ? await getSettingsFromD1() : null) || db.getSettings();
-      res.json({ success: true, configured: cfg.configured, settings });
+      const normalizedSettings = settings
+        ? { ...settings, packages: normalizePackagesMap(settings.packages, settings) }
+        : settings;
+      res.json({ success: true, configured: cfg.configured, settings: normalizedSettings });
+      return;
+    }
+
+    if (action === 'packages') {
+      const settings = (cfg.configured ? await getSettingsFromD1() : null) || db.getSettings();
+      const packages = normalizePackagesMap(settings?.packages, settings);
+      const isBusiness = actor.accountType === 'business' || callerIsAdmin;
+      const eligiblePackages = Object.values(packages).filter((p: any) => {
+        if (p.isActive === false) return false;
+        if (p.allowedAccountTypes === 'business' && !isBusiness) return false;
+        return true;
+      });
+      res.json({ success: true, configured: cfg.configured, packages, eligiblePackages });
       return;
     }
 
@@ -2268,6 +2288,49 @@ async function startServer() {
       return;
     }
 
+    if (action === 'privacy-requests') {
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required' });
+        return;
+      }
+      const targetUid = callerIsAdmin && req.query.all === '1' ? undefined : actor.id;
+      const localList = db.getPrivacyRequests(targetUid);
+      const d1List = cfg.configured ? await getPrivacyRequestsFromD1(targetUid).catch(() => []) : [];
+      const map = new Map<string, any>();
+      for (const r of localList) map.set(r.id, r);
+      for (const r of d1List) map.set(r.id, r);
+      res.json({ success: true, configured: cfg.configured, privacyRequests: Array.from(map.values()) });
+      return;
+    }
+
+    if (action === 'export-my-data') {
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required' });
+        return;
+      }
+      const targetUid = actor.id;
+      const userRec = sanitizeUserForResponse(
+        db.getUser(targetUid) || (cfg.configured ? await getUserFromD1({ id: auth.uid, email: auth.email }) : null) || actor
+      );
+      const myListings = db.getAllListingsRaw().filter((l) => l.sellerId === targetUid || l.sellerId === auth.uid);
+      const myWanted = db.getAllWantedRequestsRaw().filter((w) => w.buyerId === targetUid || w.buyerId === auth.uid);
+      const myPayments = db.getPayments({ sellerId: targetUid });
+      const myConvs = db.getConversations(targetUid);
+      const myPrivacy = db.getPrivacyRequests(targetUid);
+      res.json({
+        success: true,
+        configured: cfg.configured,
+        exportedAt: new Date().toISOString(),
+        account: userRec,
+        listings: myListings,
+        wantedRequests: myWanted,
+        payments: myPayments,
+        conversations: myConvs,
+        privacyRequests: myPrivacy,
+      });
+      return;
+    }
+
     if (action === 'conversations') {
       if (!auth) {
         res.status(401).json({ success: false, error: 'Authentication required' });
@@ -2306,10 +2369,13 @@ async function startServer() {
       return;
     }
     const tables = cfg.configured ? await getD1TableCounts().catch(() => null) : null;
+    const ucfg = getUsersD1Config();
     res.json({
       success: true,
       configured: cfg.configured,
       databaseId: cfg.databaseId,
+      usersDbConfigured: Boolean(ucfg.usersDbDedicated && ucfg.configured),
+      usersDatabaseId: ucfg.usersDatabaseId || null,
       tables,
       localSnapshotCounts: {
         settings: 1,
@@ -2387,16 +2453,46 @@ async function startServer() {
       return;
     }
 
+    if (action === 'privacy-complaint') {
+      const reqType = ['account_deletion', 'data_request', 'complaint', 'contact'].includes(String(body.type || ''))
+        ? (String(body.type) as any)
+        : 'complaint';
+      const subject = String(body.subject || '').trim().slice(0, 160);
+      const message = String(body.message || '').trim().slice(0, 2000);
+      const contactEmail = (auth?.email || String(body.email || actor.email || '')).trim().toLowerCase().slice(0, 150);
+      const contactName = String(body.name || actor.name || auth?.name || 'Member').trim().slice(0, 120);
+      if (!subject || !message) {
+        res.status(400).json({ success: false, error: 'Subject and message are required.' });
+        return;
+      }
+      const rec = db.createPrivacyRequest({
+        userId: auth ? actor.id : '',
+        name: contactName,
+        email: contactEmail,
+        type: reqType,
+        subject,
+        message,
+      });
+      await syncPrivacyRequestToD1(rec).catch(() => false);
+      res.status(201).json({ success: true, persisted: true, configured: cfg.configured, privacyRequest: rec });
+      return;
+    }
+
+    if (!auth) {
+      res.status(401).json({ success: false, error: 'Authentication required. Please sign in.' });
+      return;
+    }
+
     if (action === 'register-profile') {
       const accountType = String(body.accountType || '').toLowerCase() === 'business' ? 'business' : 'regular';
       const businessName = String(body.businessName || '').trim().slice(0, 150);
-      const ownerFullName = String(body.ownerFullName || body.name || '').trim().slice(0, 120);
-      const fullName = accountType === 'business' ? ownerFullName : String(body.name || '').trim().slice(0, 120);
+      const fullName = String(body.name || body.ownerFullName || auth.name || '').trim().slice(0, 120);
       const phone = String(body.phone || '').trim().slice(0, 50);
       const whatsapp = String(body.whatsapp || '').trim().slice(0, 50);
+      const region = String(body.region || '').trim().slice(0, 80);
       const district = String(body.district || '').trim().slice(0, 100);
-      const rawAvatar = String(body.avatarUrl || '').trim();
-      const rawNationalId = String(body.nationalIdUrl || '').trim();
+      const locationDetails = String(body.locationDetails || '').trim().slice(0, 200);
+      const rawAvatar = String(body.avatarUrl || auth.picture || '').trim();
       const email = (auth.email || String(body.email || '')).trim().toLowerCase();
 
       if (!email || !email.includes('@')) {
@@ -2404,27 +2500,19 @@ async function startServer() {
         return;
       }
       if (!fullName || fullName.length < 2) {
-        res.status(400).json({ success: false, error: 'Full registered name (as shown on National ID) is required.' });
-        return;
-      }
-      if (accountType === 'business' && (!businessName || businessName.length < 2)) {
-        res.status(400).json({ success: false, error: 'Business name is required for a Business Account.' });
+        res.status(400).json({ success: false, error: 'Full name is required.' });
         return;
       }
       if (phone.replace(/\D/g, '').length < 8) {
         res.status(400).json({ success: false, error: 'Valid phone number is required.' });
         return;
       }
+      if (!region) {
+        res.status(400).json({ success: false, error: 'Region is required.' });
+        return;
+      }
       if (!district) {
         res.status(400).json({ success: false, error: 'District is required.' });
-        return;
-      }
-      if (!rawAvatar) {
-        res.status(400).json({ success: false, error: 'Profile photo is required.' });
-        return;
-      }
-      if (!rawNationalId) {
-        res.status(400).json({ success: false, error: 'National ID photo is required.' });
         return;
       }
 
@@ -2439,11 +2527,11 @@ async function startServer() {
         return;
       }
       const existing: any = existingByUid || existingByEmail;
-      if (existing && existing.onboardingCompleted && existing.nationalIdUrl) {
+      if (existing && existing.onboardingCompleted && existing.phone && existing.district) {
         res.status(409).json({
           success: false,
           code: 'ALREADY_ONBOARDED',
-          error: 'This account is already registered and verified. Returning you to your existing account.',
+          error: 'This account is already registered. Returning you to your existing account.',
           user: sanitizeUserForResponse(existing),
         });
         return;
@@ -2454,38 +2542,91 @@ async function startServer() {
         avatarUrl = (await storeImagesCloudflareOrFallback([avatarUrl], 'avatar', { allowLocalDiskFallback: true, ownerUid: auth.uid })).urls[0] || avatarUrl;
       }
 
-      let nationalIdUrl = rawNationalId;
-      if (nationalIdUrl.startsWith('data:')) {
-        nationalIdUrl = (await storeImagesCloudflareOrFallback([nationalIdUrl], 'kyc', { allowLocalDiskFallback: true, ownerUid: auth.uid })).urls[0] || nationalIdUrl;
-      }
-
       const now = new Date().toISOString();
       const adminFlag = email === ADMIN_EMAIL;
       const newProfile: User = {
         id: existing?.id || auth.uid,
         email,
         name: fullName,
-        ownerFullName: accountType === 'business' ? ownerFullName : fullName,
+        ownerFullName: String(body.ownerFullName || fullName).trim().slice(0, 120),
         role: adminFlag ? 'admin' : 'seller',
         accountType,
         phone,
         whatsapp: whatsapp || phone.replace(/[^0-9]/g, ''),
+        region,
         district,
+        locationDetails,
         businessName: accountType === 'business' ? businessName : '',
         isVerified: adminFlag ? true : Boolean(existing?.isVerified),
         joinedDate: existing?.joinedDate || now.split('T')[0],
         avatarUrl,
-        nationalIdUrl,
+        avatarR2Key: extractR2KeyFromUrl(avatarUrl) || existing?.avatarR2Key || '',
+        nationalIdUrl: existing?.nationalIdUrl || '',
+        nationalIdR2Key: existing?.nationalIdR2Key || '',
+        nationalIdNumber: existing?.nationalIdNumber || '',
         onboardingCompleted: true,
-        documentsSubmittedAt: existing?.documentsSubmittedAt || now,
+        documentsSubmittedAt: existing?.documentsSubmittedAt || '',
+        allowDocumentUpdate: Boolean(existing?.allowDocumentUpdate),
         accountStatus: existing?.accountStatus === 'suspended' ? 'suspended' : 'active',
-        verificationStatus: adminFlag ? 'approved' : (existing?.verificationStatus === 'approved' ? 'approved' : 'pending'),
+        verificationStatus: adminFlag ? 'approved' : (existing?.verificationStatus || 'unsubmitted'),
         permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true },
       };
 
       db.upsertUserRecord(newProfile);
       await syncUserToD1(newProfile).catch(() => false);
       res.status(201).json({ success: true, configured: cfg.configured, user: sanitizeUserForResponse(newProfile) });
+      return;
+    }
+
+    if (action === 'submit-verification') {
+      const existing = (db.getUser(actor.id) || (cfg.configured ? await getUserFromD1({ id: auth.uid, email: auth.email }) : null)) as User | null;
+      if (!existing) {
+        res.status(404).json({ success: false, error: 'Account not found. Complete registration first.' });
+        return;
+      }
+      if (existing.accountStatus === 'suspended' && !callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Suspended accounts cannot submit verification documents.' });
+        return;
+      }
+      const canResubmit =
+        !existing.nationalIdUrl ||
+        existing.verificationStatus === 'rejected' ||
+        existing.verificationStatus === 'unsubmitted' ||
+        existing.allowDocumentUpdate === true;
+      if (!canResubmit && !callerIsAdmin) {
+        res.status(409).json({
+          success: false,
+          error: 'Your National ID verification was already submitted. Contact an administrator if you need to update it.',
+        });
+        return;
+      }
+
+      const rawNationalId = String(body.nationalIdUrl || '').trim();
+      const nationalIdNumber = String(body.nationalIdNumber || existing.nationalIdNumber || '').trim().slice(0, 40);
+      if (!rawNationalId) {
+        res.status(400).json({ success: false, error: 'Please select a National ID photo to upload for seller verification.' });
+        return;
+      }
+
+      let nationalIdUrl = rawNationalId;
+      if (nationalIdUrl.startsWith('data:')) {
+        nationalIdUrl = (await storeImagesCloudflareOrFallback([nationalIdUrl], 'kyc', { allowLocalDiskFallback: true, ownerUid: existing.id || auth.uid })).urls[0] || nationalIdUrl;
+      }
+
+      const now = new Date().toISOString();
+      const updatedUser: User = {
+        ...existing,
+        nationalIdUrl,
+        nationalIdR2Key: extractR2KeyFromUrl(nationalIdUrl) || existing.nationalIdR2Key || '',
+        nationalIdNumber,
+        documentsSubmittedAt: now,
+        verificationStatus: existing.email?.toLowerCase() === ADMIN_EMAIL ? 'approved' : 'pending',
+        verificationNote: '',
+        allowDocumentUpdate: false,
+      };
+      db.upsertUserRecord(updatedUser);
+      await syncUserToD1(updatedUser).catch(() => false);
+      res.json({ success: true, configured: cfg.configured, user: sanitizeUserForResponse(updatedUser) });
       return;
     }
 
@@ -2505,25 +2646,97 @@ async function startServer() {
         nextAvatarUrl = (await storeImagesCloudflareOrFallback([nextAvatarUrl], 'avatar', { allowLocalDiskFallback: true, ownerUid: auth.uid })).urls[0] || nextAvatarUrl;
       }
 
+      const nextAccountType =
+        body.accountType === 'business' || body.accountType === 'regular'
+          ? body.accountType
+          : existing.accountType || 'regular';
+
       const updatedUser: User = {
         ...existing,
+        accountType: nextAccountType,
         phone: typeof body.phone === 'string' && body.phone.trim() ? body.phone.trim().slice(0, 50) : existing.phone,
         whatsapp: typeof body.whatsapp === 'string' ? body.whatsapp.trim().slice(0, 50) : existing.whatsapp,
+        region: typeof body.region === 'string' && body.region.trim() ? body.region.trim().slice(0, 80) : (existing.region || ''),
         district: typeof body.district === 'string' && body.district.trim() ? body.district.trim().slice(0, 100) : existing.district,
+        locationDetails: typeof body.locationDetails === 'string' ? body.locationDetails.trim().slice(0, 200) : (existing.locationDetails || ''),
         businessName:
-          existing.accountType === 'business' && typeof body.businessName === 'string'
+          nextAccountType === 'business' && typeof body.businessName === 'string'
             ? body.businessName.trim().slice(0, 150)
-            : existing.businessName,
+            : (nextAccountType === 'regular' ? '' : existing.businessName),
         name:
-          existing.accountType !== 'business' && typeof body.name === 'string' && body.name.trim()
+          typeof body.name === 'string' && body.name.trim()
             ? body.name.trim().slice(0, 120)
             : existing.name,
+        ownerFullName:
+          typeof body.ownerFullName === 'string' && body.ownerFullName.trim()
+            ? body.ownerFullName.trim().slice(0, 120)
+            : (existing.ownerFullName || existing.name),
         avatarUrl: nextAvatarUrl || existing.avatarUrl || '',
+        avatarR2Key: extractR2KeyFromUrl(nextAvatarUrl || '') || existing.avatarR2Key || '',
       };
 
       db.upsertUserRecord(updatedUser);
       await syncUserToD1(updatedUser).catch(() => false);
       res.json({ success: true, configured: cfg.configured, user: sanitizeUserForResponse(updatedUser) });
+      return;
+    }
+
+    if (action === 'request-account-deletion') {
+      const existing = (db.getUser(actor.id) || (cfg.configured ? await getUserFromD1({ id: auth.uid, email: auth.email }) : null)) as User | null;
+      if (!existing) {
+        res.status(404).json({ success: false, error: 'Account not found.' });
+        return;
+      }
+      const reason = String(body.reason || 'User requested account & personal data deletion').trim().slice(0, 600);
+      const now = new Date().toISOString();
+      const updatedUser: User = {
+        ...existing,
+        deletionRequestedAt: now,
+        deletionReason: reason,
+      };
+      db.upsertUserRecord(updatedUser);
+      const reqRec = db.createPrivacyRequest({
+        userId: existing.id,
+        name: existing.name || '',
+        email: existing.email || auth.email || '',
+        type: 'account_deletion',
+        subject: 'Account Deletion Request',
+        message: reason,
+      });
+      await Promise.all([
+        syncUserToD1(updatedUser).catch(() => false),
+        syncPrivacyRequestToD1(reqRec).catch(() => false),
+      ]);
+      res.json({
+        success: true,
+        configured: cfg.configured,
+        user: sanitizeUserForResponse(updatedUser),
+        privacyRequest: reqRec,
+      });
+      return;
+    }
+
+    if (action === 'admin-update-privacy-request') {
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Admin permission required.' });
+        return;
+      }
+      const id = String(body.id || '').trim();
+      const status = String(body.status || '').trim() as any;
+      if (!id || !['pending', 'in_review', 'completed', 'dismissed'].includes(status)) {
+        res.status(400).json({ success: false, error: 'Valid id and status required.' });
+        return;
+      }
+      const updated = db.updatePrivacyRequest(id, {
+        status,
+        adminNote: typeof body.adminNote === 'string' ? body.adminNote.trim().slice(0, 400) : undefined,
+      });
+      if (!updated) {
+        res.status(404).json({ success: false, error: 'Privacy request not found.' });
+        return;
+      }
+      await syncPrivacyRequestToD1(updated).catch(() => false);
+      res.json({ success: true, configured: cfg.configured, privacyRequest: updated });
       return;
     }
 
@@ -2555,6 +2768,9 @@ async function startServer() {
           updated.verificationStatus = 'approved';
         }
       }
+      if (typeof body.allowDocumentUpdate === 'boolean') {
+        updated.allowDocumentUpdate = body.allowDocumentUpdate;
+      }
       if (typeof body.verificationNote === 'string') {
         updated.verificationNote = body.verificationNote.trim().slice(0, 400);
       }
@@ -2570,6 +2786,9 @@ async function startServer() {
         if ((updated.email || '').toLowerCase() !== ADMIN_EMAIL) {
           updated.role = body.role;
         }
+      }
+      if (body.accountType === 'regular' || body.accountType === 'business') {
+        updated.accountType = body.accountType;
       }
       if (body.permissions && typeof body.permissions === 'object') {
         updated.permissions = {
@@ -2634,7 +2853,26 @@ async function startServer() {
         res.status(403).json({ success: false, error: 'Posting permission is currently disabled for your account.' });
         return;
       }
-      const listing = { ...(raw as Advertisement) };
+
+      const requestedPkgId = String(raw.packageId || 'standard') === 'business' ? 'business_pro' : String(raw.packageId || 'standard');
+      const liveSettings = (cfg.configured ? await getSettingsFromD1().catch(() => null) : null) || db.getSettings();
+      const pkgMap = normalizePackagesMap(liveSettings?.packages, liveSettings);
+      const chosenPkg = pkgMap[requestedPkgId];
+      if (chosenPkg && !callerIsAdmin) {
+        if (chosenPkg.isActive === false) {
+          res.status(400).json({ success: false, error: `The package "${chosenPkg.name}" is currently inactive.` });
+          return;
+        }
+        if (chosenPkg.allowedAccountTypes === 'business' && actor.accountType !== 'business') {
+          res.status(403).json({
+            success: false,
+            error: `Package "${chosenPkg.name}" is available for Business Accounts only. Please switch to a Business Account in your profile or select Standard, Featured, Boosted, or Agent.`,
+          });
+          return;
+        }
+      }
+
+      const listing = { ...(raw as Advertisement), packageId: requestedPkgId as any };
       if (!callerIsAdmin) {
         listing.sellerId = actor.id;
         listing.sellerVerified = Boolean(actor.isVerified);

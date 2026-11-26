@@ -7,12 +7,16 @@ import type {
   User,
   WantedRequest,
 } from '../src/types';
+import { normalizePackagesMap } from '../src/lib/packages';
 
 export interface D1Config {
   accountId: string;
   databaseId: string;
   apiToken: string;
   configured: boolean;
+  usersDatabaseId?: string;
+  usersDatabaseName?: string;
+  usersDbDedicated?: boolean;
 }
 
 export interface D1SyncSnapshot {
@@ -48,6 +52,28 @@ export function getD1Config(): D1Config {
     databaseId,
     apiToken,
     configured: Boolean(accountId && databaseId && apiToken),
+    usersDatabaseId: (process.env.CLOUDFLARE_USERS_D1_DATABASE_ID || process.env.USERS_D1_DATABASE_ID || '').trim() || undefined,
+    usersDatabaseName: (process.env.CLOUDFLARE_USERS_D1_NAME || '').trim() || undefined,
+    usersDbDedicated: Boolean((process.env.CLOUDFLARE_USERS_D1_DATABASE_ID || process.env.USERS_D1_DATABASE_ID || '').trim()),
+  };
+}
+
+export function getUsersD1Config(): D1Config {
+  const main = getD1Config();
+  const usersDatabaseId = (
+    process.env.CLOUDFLARE_USERS_D1_DATABASE_ID ||
+    process.env.USERS_D1_DATABASE_ID ||
+    ''
+  ).trim();
+  const usersDatabaseName = (process.env.CLOUDFLARE_USERS_D1_NAME || '').trim() || undefined;
+  const databaseId = usersDatabaseId || main.databaseId;
+  return {
+    ...main,
+    databaseId,
+    usersDatabaseId: usersDatabaseId || undefined,
+    usersDatabaseName,
+    usersDbDedicated: Boolean(usersDatabaseId),
+    configured: Boolean(main.accountId && databaseId && main.apiToken),
   };
 }
 
@@ -121,15 +147,45 @@ export const D1_SCHEMA_STATEMENTS: string[] = [
     email TEXT DEFAULT '',
     name TEXT DEFAULT '',
     role TEXT DEFAULT 'buyer',
+    account_type TEXT DEFAULT 'regular',
+    owner_full_name TEXT DEFAULT '',
     phone TEXT DEFAULT '',
     whatsapp TEXT DEFAULT '',
+    region TEXT DEFAULT '',
     district TEXT DEFAULT '',
+    location_details TEXT DEFAULT '',
     business_name TEXT DEFAULT '',
     is_verified INTEGER DEFAULT 0,
     joined_date TEXT DEFAULT '',
     avatar_url TEXT DEFAULT '',
+    avatar_r2_key TEXT DEFAULT '',
+    national_id_number TEXT DEFAULT '',
+    national_id_url TEXT DEFAULT '',
+    national_id_r2_key TEXT DEFAULT '',
+    onboarding_completed INTEGER DEFAULT 0,
+    documents_submitted_at TEXT DEFAULT '',
+    allow_document_update INTEGER DEFAULT 0,
+    account_status TEXT DEFAULT 'active',
+    suspension_reason TEXT DEFAULT '',
+    verification_status TEXT DEFAULT 'unsubmitted',
+    verification_note TEXT DEFAULT '',
+    deletion_requested_at TEXT DEFAULT '',
+    deletion_reason TEXT DEFAULT '',
+    permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true}',
     raw_json TEXT NOT NULL,
     updated_at TEXT DEFAULT ''
+  )`,
+  `CREATE TABLE IF NOT EXISTS privacy_requests (
+    id TEXT PRIMARY KEY,
+    user_id TEXT DEFAULT '',
+    email TEXT DEFAULT '',
+    type TEXT DEFAULT 'complaint',
+    subject TEXT DEFAULT '',
+    message TEXT DEFAULT '',
+    status TEXT DEFAULT 'pending',
+    created_at TEXT DEFAULT '',
+    updated_at TEXT DEFAULT '',
+    raw_json TEXT NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS wanted_requests (
     id TEXT PRIMARY KEY,
@@ -217,22 +273,41 @@ export const D1_SCHEMA_STATEMENTS: string[] = [
 ];
 
 const USER_COLUMN_MIGRATIONS: string[] = [
-  `ALTER TABLE users ADD COLUMN account_type TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN account_type TEXT DEFAULT 'regular'`,
   `ALTER TABLE users ADD COLUMN owner_full_name TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN region TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN location_details TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN avatar_r2_key TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN national_id_number TEXT DEFAULT ''`,
   `ALTER TABLE users ADD COLUMN national_id_url TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN national_id_r2_key TEXT DEFAULT ''`,
   `ALTER TABLE users ADD COLUMN onboarding_completed INTEGER DEFAULT 0`,
   `ALTER TABLE users ADD COLUMN documents_submitted_at TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN allow_document_update INTEGER DEFAULT 0`,
   `ALTER TABLE users ADD COLUMN account_status TEXT DEFAULT 'active'`,
+  `ALTER TABLE users ADD COLUMN suspension_reason TEXT DEFAULT ''`,
   `ALTER TABLE users ADD COLUMN verification_status TEXT DEFAULT 'unsubmitted'`,
+  `ALTER TABLE users ADD COLUMN verification_note TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN deletion_requested_at TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN deletion_reason TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true}'`,
+];
+
+const USERS_ONLY_SCHEMA_STATEMENTS: string[] = [
+  D1_SCHEMA_STATEMENTS[3],
+  D1_SCHEMA_STATEMENTS[4],
+  `CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)`,
+  `CREATE INDEX IF NOT EXISTS idx_privacy_user ON privacy_requests(user_id, created_at)`,
 ];
 
 let schemaInitializedForDb = '';
+let usersSchemaInitializedForDb = '';
 
-export async function d1Query<T = any>(
+async function d1QueryOnDatabase<T = any>(
+  cfg: D1Config,
   sql: string,
   params: unknown[] = []
 ): Promise<{ success: boolean; results: T[]; meta?: any; error?: string }> {
-  const cfg = getD1Config();
   if (!cfg.configured) {
     return { success: false, results: [], error: 'Cloudflare D1 API token not configured' };
   }
@@ -264,6 +339,20 @@ export async function d1Query<T = any>(
   };
 }
 
+export async function d1Query<T = any>(
+  sql: string,
+  params: unknown[] = []
+): Promise<{ success: boolean; results: T[]; meta?: any; error?: string }> {
+  return d1QueryOnDatabase<T>(getD1Config(), sql, params);
+}
+
+export async function usersD1Query<T = any>(
+  sql: string,
+  params: unknown[] = []
+): Promise<{ success: boolean; results: T[]; meta?: any; error?: string }> {
+  return d1QueryOnDatabase<T>(getUsersD1Config(), sql, params);
+}
+
 export async function ensureD1Schema(force = false): Promise<{ ok: boolean; error?: string }> {
   const cfg = getD1Config();
   if (!cfg.configured) {
@@ -282,6 +371,29 @@ export async function ensureD1Schema(force = false): Promise<{ ok: boolean; erro
     await d1Query(alterSql).catch(() => {});
   }
   schemaInitializedForDb = cfg.databaseId;
+  return { ok: true };
+}
+
+export async function ensureUsersD1Schema(force = false): Promise<{ ok: boolean; error?: string }> {
+  const ucfg = getUsersD1Config();
+  if (!ucfg.configured) {
+    return { ok: false, error: 'Cloudflare Users D1 API token not configured' };
+  }
+  if (!ucfg.usersDbDedicated) {
+    return ensureD1Schema(force);
+  }
+  if (!force && usersSchemaInitializedForDb === ucfg.databaseId) {
+    return { ok: true };
+  }
+  const combined = `${USERS_ONLY_SCHEMA_STATEMENTS.join(';\n')};`;
+  const res = await usersD1Query(combined);
+  if (!res.success) {
+    return { ok: false, error: res.error };
+  }
+  for (const alterSql of USER_COLUMN_MIGRATIONS) {
+    await usersD1Query(alterSql).catch(() => {});
+  }
+  usersSchemaInitializedForDb = ucfg.databaseId;
   return { ok: true };
 }
 
@@ -485,56 +597,110 @@ function buildUserMutation(user: User | Record<string, any>): { sql: string; par
   const safe = sanitizeUserRecord(user);
   const raw = JSON.stringify(safe);
   const ts = nowIso();
+  const permsJson = JSON.stringify(
+    safe.permissions && typeof safe.permissions === 'object'
+      ? safe.permissions
+      : { canPostAds: true, canMessage: true, canPostWanted: true }
+  );
   return [
     {
       sql: `INSERT INTO users (
-              id, email, name, role, phone, whatsapp, district, business_name, is_verified,
-              joined_date, avatar_url, account_type, owner_full_name, national_id_url,
-              onboarding_completed, documents_submitted_at, account_status, verification_status,
-              raw_json, updated_at
+              id, email, name, role, phone, whatsapp, region, district, location_details, business_name, is_verified,
+              joined_date, avatar_url, avatar_r2_key, account_type, owner_full_name, national_id_number, national_id_url, national_id_r2_key,
+              onboarding_completed, documents_submitted_at, allow_document_update, account_status, suspension_reason, verification_status,
+              verification_note, deletion_requested_at, deletion_reason, permissions_json, raw_json, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
               email = excluded.email,
               name = excluded.name,
               role = excluded.role,
               phone = excluded.phone,
               whatsapp = excluded.whatsapp,
+              region = excluded.region,
               district = excluded.district,
+              location_details = excluded.location_details,
               business_name = excluded.business_name,
               is_verified = excluded.is_verified,
               joined_date = excluded.joined_date,
               avatar_url = excluded.avatar_url,
+              avatar_r2_key = excluded.avatar_r2_key,
               account_type = excluded.account_type,
               owner_full_name = excluded.owner_full_name,
+              national_id_number = excluded.national_id_number,
               national_id_url = excluded.national_id_url,
+              national_id_r2_key = excluded.national_id_r2_key,
               onboarding_completed = excluded.onboarding_completed,
               documents_submitted_at = excluded.documents_submitted_at,
+              allow_document_update = excluded.allow_document_update,
               account_status = excluded.account_status,
+              suspension_reason = excluded.suspension_reason,
               verification_status = excluded.verification_status,
+              verification_note = excluded.verification_note,
+              deletion_requested_at = excluded.deletion_requested_at,
+              deletion_reason = excluded.deletion_reason,
+              permissions_json = excluded.permissions_json,
               raw_json = excluded.raw_json,
               updated_at = excluded.updated_at`,
       params: [
         String(safe.id),
-        String(safe.email || ''),
+        String(safe.email || '').toLowerCase(),
         String(safe.name || ''),
-        String(safe.role || 'buyer'),
+        String(safe.role || 'seller'),
         String(safe.phone || ''),
         String(safe.whatsapp || ''),
+        String(safe.region || ''),
         String(safe.district || ''),
+        String(safe.locationDetails || ''),
         String(safe.businessName || ''),
         safe.isVerified ? 1 : 0,
         String(safe.joinedDate || ''),
         String(safe.avatarUrl || ''),
-        String(safe.accountType || ''),
+        String(safe.avatarR2Key || ''),
+        String(safe.accountType || 'regular'),
         String(safe.ownerFullName || ''),
+        String(safe.nationalIdNumber || ''),
         String(safe.nationalIdUrl || ''),
+        String(safe.nationalIdR2Key || ''),
         safe.onboardingCompleted ? 1 : 0,
         String(safe.documentsSubmittedAt || ''),
+        safe.allowDocumentUpdate ? 1 : 0,
         String(safe.accountStatus || 'active'),
+        String(safe.suspensionReason || ''),
         String(safe.verificationStatus || 'unsubmitted'),
+        String(safe.verificationNote || ''),
+        String(safe.deletionRequestedAt || ''),
+        String(safe.deletionReason || ''),
+        permsJson,
         raw,
         ts,
+      ],
+    },
+  ];
+}
+
+function buildPrivacyRequestMutation(reqRec: Record<string, any>): { sql: string; params: unknown[] }[] {
+  const raw = JSON.stringify(reqRec);
+  const ts = String(reqRec.updatedAt || nowIso());
+  return [
+    {
+      sql: `INSERT INTO privacy_requests (id, user_id, email, type, subject, message, status, created_at, updated_at, raw_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              status = excluded.status,
+              updated_at = excluded.updated_at,
+              raw_json = excluded.raw_json`,
+      params: [
+        String(reqRec.id),
+        String(reqRec.userId || ''),
+        String(reqRec.email || ''),
+        String(reqRec.type || 'complaint'),
+        String(reqRec.subject || ''),
+        String(reqRec.message || ''),
+        String(reqRec.status || 'pending'),
+        String(reqRec.createdAt || nowIso()),
+        ts,
+        raw,
       ],
     },
   ];
@@ -776,7 +942,49 @@ export async function syncSettingsToD1(s: PlatformSettings | Record<string, any>
 
 export async function syncUserToD1(u: User | Record<string, any>): Promise<boolean> {
   if (!u?.id) return false;
-  return runMutations(buildUserMutation(u)).catch(() => false);
+  const ucfg = getUsersD1Config();
+  if (!ucfg.configured) return false;
+  const schema = await ensureUsersD1Schema();
+  if (!schema.ok) return false;
+  for (const m of buildUserMutation(u)) {
+    const r = await usersD1Query(m.sql, m.params);
+    if (!r.success) return false;
+  }
+  return true;
+}
+
+export async function syncPrivacyRequestToD1(reqRec: Record<string, any>): Promise<boolean> {
+  if (!reqRec?.id) return false;
+  const ucfg = getUsersD1Config();
+  if (!ucfg.configured) return false;
+  const schema = await ensureUsersD1Schema();
+  if (!schema.ok) return false;
+  for (const m of buildPrivacyRequestMutation(reqRec)) {
+    const r = await usersD1Query(m.sql, m.params);
+    if (!r.success) return false;
+  }
+  return true;
+}
+
+export async function getPrivacyRequestsFromD1(userId?: string): Promise<Record<string, any>[]> {
+  const ucfg = getUsersD1Config();
+  if (!ucfg.configured) return [];
+  await ensureUsersD1Schema().catch(() => {});
+  const res = userId
+    ? await usersD1Query<{ raw_json: string }>(
+        `SELECT raw_json FROM privacy_requests WHERE user_id = ? ORDER BY created_at DESC`,
+        [userId]
+      )
+    : await usersD1Query<{ raw_json: string }>(`SELECT raw_json FROM privacy_requests ORDER BY created_at DESC`);
+  if (!res.success) return [];
+  const out: Record<string, any>[] = [];
+  for (const row of res.results) {
+    try {
+      const rec = JSON.parse(row.raw_json);
+      if (rec?.id) out.push(rec);
+    } catch {}
+  }
+  return out;
 }
 
 export async function syncWantedToD1(w: WantedRequest | Record<string, any>): Promise<boolean> {
@@ -813,10 +1021,10 @@ export async function syncAuditLogToD1(log: Record<string, any>): Promise<boolea
 }
 
 export async function getAllUsersFromD1(): Promise<Record<string, any>[]> {
-  const cfg = getD1Config();
+  const cfg = getUsersD1Config();
   if (!cfg.configured) return [];
-  await ensureD1Schema().catch(() => {});
-  const res = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM users ORDER BY updated_at DESC`);
+  await ensureUsersD1Schema().catch(() => {});
+  const res = await usersD1Query<{ raw_json: string }>(`SELECT raw_json FROM users ORDER BY updated_at DESC`);
   if (!res.success) return [];
   const out: Record<string, any>[] = [];
   for (const row of res.results) {
@@ -1069,7 +1277,11 @@ export async function getSettingsFromD1(): Promise<PlatformSettings | null> {
   const res = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM settings WHERE id = 'platform' LIMIT 1`);
   if (!res.success || !res.results[0]?.raw_json) return null;
   try {
-    return JSON.parse(res.results[0].raw_json) as PlatformSettings;
+    const parsed = JSON.parse(res.results[0].raw_json) as PlatformSettings;
+    return {
+      ...parsed,
+      packages: normalizePackagesMap(parsed.packages, parsed),
+    };
   } catch {
     return null;
   }
@@ -1112,20 +1324,20 @@ export async function getUserFromD1(params: {
   email?: string;
   phone?: string;
 }): Promise<Record<string, any> | null> {
-  const cfg = getD1Config();
+  const cfg = getUsersD1Config();
   if (!cfg.configured) return null;
-  await ensureD1Schema().catch(() => {});
+  await ensureUsersD1Schema().catch(() => {});
   const id = String(params.id || '').trim();
   const email = String(params.email || '').trim().toLowerCase();
   const phoneDigits = String(params.phone || '').replace(/\D/g, '');
   let res: { success: boolean; results: { raw_json: string }[] } = { success: false, results: [] };
   if (id) {
-    res = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM users WHERE id = ? LIMIT 1`, [id]);
+    res = await usersD1Query<{ raw_json: string }>(`SELECT raw_json FROM users WHERE id = ? LIMIT 1`, [id]);
   } else if (email) {
-    res = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1`, [email]);
+    res = await usersD1Query<{ raw_json: string }>(`SELECT raw_json FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1`, [email]);
   } else if (phoneDigits.length >= 9) {
     const tail = phoneDigits.slice(-9);
-    res = await d1Query<{ raw_json: string }>(
+    res = await usersD1Query<{ raw_json: string }>(
       `SELECT raw_json FROM users WHERE phone LIKE ? OR whatsapp LIKE ? LIMIT 1`,
       [`%${tail}`, `%${tail}`]
     );

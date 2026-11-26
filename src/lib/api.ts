@@ -9,21 +9,48 @@ import {
   ListingReport,
   AuditLog,
   AdminStats,
-  User
+  User,
+  PromotionPackage,
+  PrivacyRequest
 } from '../types';
 import { INITIAL_LISTINGS, INITIAL_SETTINGS, INITIAL_CATEGORIES, INITIAL_WANTED_REQUESTS } from '../data/initialData';
 import { getFirebaseIdToken } from './firebase';
+import { normalizePackagesMap } from './packages';
+
+export const ACCOUNT_WORKER_BASE = (
+  import.meta.env.VITE_ACCOUNT_WORKER_URL || 'https://kumpimarketaccountworker.saviorquest3.workers.dev'
+)
+  .trim()
+  .replace(/\/+$/, '');
 
 export function normalizeImageUrl(url: string | undefined): string {
   const clean = typeof url === 'string' ? url.trim() : '';
   if (!clean || clean === 'null' || clean === 'undefined') {
     return '/assets/images/hero_marketplace_uganda_1792597314940.jpg';
   }
-  if (clean.startsWith('data:image/')) {
+  if (clean.startsWith('data:image/') || clean.startsWith('blob:')) {
     return clean;
   }
   if (clean.startsWith('/src/assets/')) {
     return clean.replace('/src/assets/', '/assets/');
+  }
+  if (
+    clean.startsWith(ACCOUNT_WORKER_BASE) ||
+    clean.includes('kumpimarketaccountworker.saviorquest3.workers.dev/')
+  ) {
+    return clean.startsWith('http://') ? `https://${clean.slice('http://'.length)}` : clean;
+  }
+  const uploadsQueryIdx = clean.indexOf('/api/uploads?key=');
+  if (uploadsQueryIdx !== -1) {
+    const suffix = clean.slice(uploadsQueryIdx);
+    const rawKey = decodeURIComponent(suffix.slice('/api/uploads?key='.length).split('&')[0] || '');
+    if (rawKey.startsWith('kyc/') || rawKey.startsWith('avatars/')) {
+      return `${ACCOUNT_WORKER_BASE}${suffix}`;
+    }
+    return suffix;
+  }
+  if (clean.startsWith('kyc/') || clean.startsWith('avatars/')) {
+    return `${ACCOUNT_WORKER_BASE}/api/uploads?key=${encodeURIComponent(clean)}`;
   }
   if (clean.startsWith('api/uploads')) {
     return `/${clean}`;
@@ -31,11 +58,7 @@ export function normalizeImageUrl(url: string | undefined): string {
   if (clean.startsWith('/api/uploads')) {
     return clean;
   }
-  const uploadsQueryIdx = clean.indexOf('/api/uploads?key=');
-  if (uploadsQueryIdx !== -1) {
-    return clean.slice(uploadsQueryIdx);
-  }
-  if (clean.startsWith('listings/') || clean.startsWith('avatars/') || clean.startsWith('kyc/')) {
+  if (clean.startsWith('listings/')) {
     return `/api/uploads?key=${encodeURIComponent(clean)}`;
   }
   if (clean.startsWith('http://www.kumpimarketuganda.com')) {
@@ -297,6 +320,17 @@ async function syncRecordToBackend(
   user?: User | null
 ): Promise<boolean> {
   if (!data) return false;
+  if (type === 'user') {
+    try {
+      const res = await fetchAccountWorkerJson<{ success?: boolean }>('?action=push-item', {
+        method: 'POST',
+        body: JSON.stringify({ type: 'user', data })
+      });
+      return Boolean(res?.success);
+    } catch {
+      return false;
+    }
+  }
   if (!isStaticHosting() && isServerBackendAvailable) {
     try {
       await fetchApi('/sync/push-item', {
@@ -316,6 +350,48 @@ async function syncRecordToBackend(
     return Boolean(res?.success);
   } catch {
     return false;
+  }
+}
+
+async function fetchAccountWorkerJson<T = any>(pathAndQuery: string, options: RequestInit = {}): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 11000);
+  try {
+    const headers = new Headers(options.headers || {});
+    headers.set('Content-Type', 'application/json');
+    headers.set('Accept', 'application/json');
+    if (!headers.has('Authorization')) {
+      const token = await getFirebaseIdToken();
+      if (token) {
+        headers.set('Authorization', `Bearer ${token}`);
+      }
+    }
+
+    const res = await fetch(`${ACCOUNT_WORKER_BASE}/api/d1${pathAndQuery}`, {
+      ...options,
+      headers,
+      cache: 'no-store',
+      signal: options.signal || controller.signal
+    });
+    const ct = res.headers.get('content-type') || '';
+    const json = ct.includes('application/json') ? await res.json().catch(() => null) : null;
+    if (!res.ok || !json) {
+      const err = new Error(json?.error || `Account service HTTP ${res.status}`) as Error & {
+        code?: string;
+        status?: number;
+        user?: User;
+      };
+      err.status = res.status;
+      if (json?.code) err.code = json.code;
+      if (json?.user) err.user = json.user;
+      throw err;
+    }
+    if (json && json.configured === false) {
+      throw new Error('Private user account database is not configured.');
+    }
+    return json as T;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -428,14 +504,14 @@ export async function lookupUserInD1(params: {
 
   const tryQuery = async (query: string): Promise<User | null> => {
     try {
-      const res = await fetchD1Json<{ success?: boolean; user?: User | null }>(
+      const res = await fetchAccountWorkerJson<{ success?: boolean; user?: User | null }>(
         query ? `?action=user&${query}` : '?action=user'
       );
       if (res?.success && res.user && res.user.id) {
         return res.user;
       }
     } catch {
-      // 401/404 or network failure returns null cleanly
+      // 401/403/404 or network failure returns null cleanly
     }
     return null;
   };
@@ -456,7 +532,7 @@ export async function saveUserToD1(user: User): Promise<boolean> {
   const token = await getFirebaseIdToken();
   if (!token) return false;
   try {
-    const res = await fetchD1Json<{ success?: boolean; synced?: boolean }>('?action=push-item', {
+    const res = await fetchAccountWorkerJson<{ success?: boolean; synced?: boolean }>('?action=push-item', {
       method: 'POST',
       body: JSON.stringify({ type: 'user', data: user })
     });
@@ -535,12 +611,14 @@ export const api = {
       if (stored) localSettings = JSON.parse(stored);
     } catch {}
 
-    const mergedPackages: Record<string, any> = {
-      ...INITIAL_SETTINGS.packages,
-      ...(localSettings?.packages || {}),
-      ...(d1Settings?.packages || {}),
-      ...(serverSettings?.packages || {})
-    };
+    const mergedPackages = normalizePackagesMap(
+      {
+        ...(localSettings?.packages || {}),
+        ...(d1Settings?.packages || {}),
+        ...(serverSettings?.packages || {})
+      },
+      serverSettings || d1Settings || localSettings || INITIAL_SETTINGS
+    );
 
     const merged: PlatformSettings = {
       ...INITIAL_SETTINGS,
@@ -557,6 +635,16 @@ export const api = {
     } catch {}
     return merged;
   },
+  getPackages: async (forceRefresh = false): Promise<Record<string, PromotionPackage>> => {
+    try {
+      const res = await fetchD1Json<{ success?: boolean; packages?: Record<string, PromotionPackage> }>('?action=packages');
+      if (res?.packages && typeof res.packages === 'object') {
+        return normalizePackagesMap(res.packages, cachedSettings || INITIAL_SETTINGS);
+      }
+    } catch {}
+    const s = await api.getSettings(forceRefresh);
+    return normalizePackagesMap(s?.packages, s);
+  },
   updateSettings: async (settings: Partial<PlatformSettings>, user: User) => {
     let res: PlatformSettings;
     let savedOnBackend = false;
@@ -565,10 +653,13 @@ export const api = {
       savedOnBackend = true;
     } catch {
       const current = cachedSettings || INITIAL_SETTINGS;
-      const mergedPackages = {
-        ...(current.packages || INITIAL_SETTINGS.packages),
-        ...(settings.packages || {})
-      };
+      const mergedPackages = normalizePackagesMap(
+        {
+          ...(current.packages || INITIAL_SETTINGS.packages),
+          ...(settings.packages || {})
+        },
+        { ...current, ...settings }
+      );
       res = {
         ...current,
         ...settings,
@@ -576,10 +667,7 @@ export const api = {
       } as PlatformSettings;
     }
 
-    res.packages = {
-      ...INITIAL_SETTINGS.packages,
-      ...(res.packages || {})
-    };
+    res.packages = normalizePackagesMap(res.packages, res);
 
     cachedSettings = res;
     cachedSettingsAt = Date.now();
@@ -596,31 +684,35 @@ export const api = {
     return res;
   },
 
-  // Secure Account Recovery, Registration Onboarding & Admin User Management (Cloudflare D1 + R2)
+  // Secure Account Recovery, Registration Onboarding & Admin User Management
+  // Strictly isolated on Private Account Worker + Private D1 ("user private data") + Private R2 ("Users private files ")
   uploadIdentityImage: async (dataUrl: string, kind: 'avatar' | 'kyc'): Promise<string> => {
     if (!dataUrl || !dataUrl.startsWith('data:')) {
       return normalizeImageUrl(dataUrl);
     }
-    const token = await getFirebaseIdToken();
+    const token = await getFirebaseIdToken(true);
+    if (!token) {
+      throw new Error('Please sign in first before uploading private profile or verification files.');
+    }
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
-      Accept: 'application/json'
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`
     };
-    if (token) headers.Authorization = `Bearer ${token}`;
 
-    const res = await fetch(`${API_BASE}/uploads`, {
+    const res = await fetch(`${ACCOUNT_WORKER_BASE}/api/uploads`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ images: [dataUrl], prefix: kind === 'kyc' ? 'kyc' : 'avatar' })
     });
     const json = await res.json().catch(() => null);
     if (!res.ok) {
-      throw new Error(json?.error || `Upload failed (${res.status})`);
+      throw new Error(json?.error || `Private upload failed (${res.status})`);
     }
     if (Array.isArray(json?.urls) && typeof json.urls[0] === 'string') {
       return normalizeImageUrl(json.urls[0]);
     }
-    throw new Error('Could not upload image to storage.');
+    throw new Error('Could not upload image to private storage.');
   },
 
   fetchProtectedImageUrl: async (src: string): Promise<string> => {
@@ -629,15 +721,27 @@ export const api = {
     if (clean.startsWith('data:image/') || clean.startsWith('blob:')) return clean;
 
     const normalized = normalizeImageUrl(clean);
-    const isProtectedKyc =
-      normalized.includes('key=kyc') || clean.startsWith('kyc/') || normalized.includes('/api/uploads');
+    const isProtectedPrivateFile =
+      normalized.startsWith(ACCOUNT_WORKER_BASE) ||
+      normalized.includes('kumpimarketaccountworker.saviorquest3.workers.dev') ||
+      normalized.includes('key=kyc') ||
+      normalized.includes('key=avatars') ||
+      clean.startsWith('kyc/') ||
+      clean.startsWith('avatars/') ||
+      normalized.includes('/api/uploads');
 
-    if (!isProtectedKyc) return normalized;
+    if (!isProtectedPrivateFile) return normalized;
 
     const token = await getFirebaseIdToken();
     if (!token) {
-      if (normalized.includes('key=kyc') || clean.startsWith('kyc/')) {
-        throw new Error('Sign in required to view protected identity document.');
+      if (
+        normalized.startsWith(ACCOUNT_WORKER_BASE) ||
+        normalized.includes('key=kyc') ||
+        normalized.includes('key=avatars') ||
+        clean.startsWith('kyc/') ||
+        clean.startsWith('avatars/')
+      ) {
+        throw new Error('Sign in required to view protected account file.');
       }
       return normalized;
     }
@@ -647,7 +751,7 @@ export const api = {
       cache: 'no-store'
     });
     if (!res.ok) {
-      throw new Error(`Protected image unavailable (${res.status})`);
+      throw new Error(`Protected file unavailable (${res.status})`);
     }
     const blob = await res.blob();
     return URL.createObjectURL(blob);
@@ -657,17 +761,11 @@ export const api = {
     const token = await getFirebaseIdToken();
     if (!token) return null;
     try {
-      const res = await fetchD1Json<{ success?: boolean; user?: User | null }>('?action=user');
+      const res = await fetchAccountWorkerJson<{ success?: boolean; user?: User | null }>('?action=user');
       if (res?.success && res.user && res.user.id) {
         return res.user;
       }
     } catch {}
-    if (!isStaticHosting() && isServerBackendAvailable) {
-      try {
-        const res = await fetchApi<{ user?: User }>('/auth/me');
-        if (res?.user?.id) return res.user;
-      } catch {}
-    }
     return null;
   },
 
@@ -678,16 +776,17 @@ export const api = {
     name: string;
     phone: string;
     whatsapp?: string;
+    region: string;
     district: string;
-    avatarUrl: string;
-    nationalIdUrl: string;
+    locationDetails?: string;
+    avatarUrl?: string;
     email?: string;
   }): Promise<User> => {
     const token = await getFirebaseIdToken(true);
     if (!token) {
       throw new Error('Please verify your Google or Email login first before submitting registration details.');
     }
-    const res = await fetchD1Json<{ success: boolean; user: User }>('?action=register-profile', {
+    const res = await fetchAccountWorkerJson<{ success: boolean; user: User }>('?action=register-profile', {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
       body: JSON.stringify(payload)
@@ -701,15 +800,41 @@ export const api = {
     return res.user;
   },
 
+  submitSellerVerification: async (payload: {
+    nationalIdUrl: string;
+    nationalIdNumber?: string;
+  }): Promise<User> => {
+    const token = await getFirebaseIdToken(true);
+    if (!token) {
+      throw new Error('Please sign in first to submit verification documents.');
+    }
+    const res = await fetchAccountWorkerJson<{ success: boolean; user: User }>('?action=submit-verification', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(payload)
+    });
+    if (!res?.user) {
+      throw new Error('Failed to submit National ID verification.');
+    }
+    try {
+      localStorage.setItem('findit_auth_user', JSON.stringify(res.user));
+    } catch {}
+    return res.user;
+  },
+
   updateOwnProfile: async (payload: {
     phone?: string;
     whatsapp?: string;
+    region?: string;
     district?: string;
+    locationDetails?: string;
     businessName?: string;
+    ownerFullName?: string;
+    accountType?: 'regular' | 'business';
     name?: string;
     avatarUrl?: string;
   }): Promise<User> => {
-    const res = await fetchD1Json<{ success: boolean; user: User }>('?action=update-profile', {
+    const res = await fetchAccountWorkerJson<{ success: boolean; user: User }>('?action=update-profile', {
       method: 'POST',
       body: JSON.stringify(payload)
     });
@@ -722,11 +847,155 @@ export const api = {
     return res.user;
   },
 
+  exportMyData: async (): Promise<{
+    exportedAt: string;
+    user: User;
+    listings: Advertisement[];
+    wantedRequests: WantedRequest[];
+    payments: PaymentTransaction[];
+    privacyRequests: PrivacyRequest[];
+  }> => {
+    const token = await getFirebaseIdToken(true);
+    if (!token) {
+      throw new Error('Please sign in to export your account data.');
+    }
+    const res = await fetchAccountWorkerJson<{
+      success: boolean;
+      exportedAt?: string;
+      user?: User;
+      privacyRequests?: PrivacyRequest[];
+      data?: {
+        exportedAt: string;
+        user: User;
+        listings: Advertisement[];
+        wantedRequests: WantedRequest[];
+        payments: PaymentTransaction[];
+        privacyRequests: PrivacyRequest[];
+      };
+    }>('?action=export-my-data', {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    const privateUser = res?.data?.user || res?.user;
+    if (!privateUser) {
+      throw new Error('Could not export account data.');
+    }
+    const privacyRequests = Array.isArray(res?.data?.privacyRequests)
+      ? res.data.privacyRequests
+      : Array.isArray(res?.privacyRequests)
+        ? res.privacyRequests
+        : [];
+    const exportedAt = res?.data?.exportedAt || res?.exportedAt || new Date().toISOString();
+
+    const [myListings, allWanted, myPayments] = await Promise.all([
+      api.getListings({ sellerId: privateUser.id }, privateUser, true).catch(() => [] as Advertisement[]),
+      api.getWantedRequests({}, true).catch(() => [] as WantedRequest[]),
+      api.getPayments({}, privateUser).catch(() => [] as PaymentTransaction[])
+    ]);
+
+    return {
+      exportedAt,
+      user: privateUser,
+      listings: myListings,
+      wantedRequests: allWanted.filter((w) => w.buyerId === privateUser.id),
+      payments: myPayments,
+      privacyRequests
+    };
+  },
+
+  requestAccountDeletion: async (
+    reason: string
+  ): Promise<{ success: boolean; user?: User; request?: PrivacyRequest }> => {
+    const token = await getFirebaseIdToken(true);
+    if (!token) {
+      throw new Error('Please sign in to request account deletion.');
+    }
+    const res = await fetchAccountWorkerJson<{
+      success: boolean;
+      user?: User;
+      request?: PrivacyRequest;
+      privacyRequest?: PrivacyRequest;
+    }>('?action=request-account-deletion', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ reason })
+    });
+    if (res?.user) {
+      try {
+        localStorage.setItem('findit_auth_user', JSON.stringify(res.user));
+      } catch {}
+    }
+    return {
+      success: Boolean(res?.success),
+      user: res?.user,
+      request: res?.request || res?.privacyRequest
+    };
+  },
+
+  submitPrivacyComplaint: async (payload: {
+    type?: 'deletion' | 'data_request' | 'privacy' | 'complaint' | 'contact';
+    subject: string;
+    message: string;
+    name?: string;
+    email?: string;
+    phone?: string;
+  }): Promise<{ success: boolean; request: PrivacyRequest }> => {
+    const res = await fetchAccountWorkerJson<{
+      success: boolean;
+      request?: PrivacyRequest;
+      privacyRequest?: PrivacyRequest;
+    }>('?action=privacy-complaint', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    const reqObj = res?.request || res?.privacyRequest;
+    if (!reqObj) {
+      throw new Error('Failed to submit privacy or support request.');
+    }
+    return { success: true, request: reqObj };
+  },
+
+  getPrivacyRequests: async (all = false): Promise<PrivacyRequest[]> => {
+    try {
+      const res = await fetchAccountWorkerJson<{
+        success?: boolean;
+        requests?: PrivacyRequest[];
+        privacyRequests?: PrivacyRequest[];
+      }>(`?action=privacy-requests${all ? '&all=1' : ''}`);
+      if (Array.isArray(res?.requests)) return res.requests;
+      if (Array.isArray(res?.privacyRequests)) return res.privacyRequests;
+      return [];
+    } catch {
+      return [];
+    }
+  },
+
+  adminUpdatePrivacyRequest: async (payload: {
+    id: string;
+    status: 'pending' | 'in_review' | 'resolved' | 'rejected';
+    adminNotes?: string;
+  }): Promise<PrivacyRequest> => {
+    const res = await fetchAccountWorkerJson<{
+      success: boolean;
+      request?: PrivacyRequest;
+      privacyRequest?: PrivacyRequest;
+    }>('?action=admin-update-privacy-request', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+    const reqObj = res?.request || res?.privacyRequest;
+    if (!reqObj) {
+      throw new Error('Failed to update request.');
+    }
+    return reqObj;
+  },
+
   adminUpdateUser: async (payload: {
     userId: string;
     verificationStatus?: 'unsubmitted' | 'pending' | 'approved' | 'rejected';
     isVerified?: boolean;
     verificationNote?: string;
+    allowDocumentUpdate?: boolean;
+    accountType?: 'regular' | 'business';
     accountStatus?: 'active' | 'suspended' | 'pending_onboarding';
     suspensionReason?: string;
     role?: 'buyer' | 'seller' | 'admin' | 'guest';
@@ -734,12 +1003,26 @@ export const api = {
     auditAction?: string;
     auditDetails?: string;
   }): Promise<User> => {
-    const res = await fetchD1Json<{ success: boolean; user: User }>('?action=admin-update-user', {
+    const res = await fetchAccountWorkerJson<{ success: boolean; user: User }>('?action=admin-update-user', {
       method: 'POST',
       body: JSON.stringify(payload)
     });
     if (!res?.user) {
       throw new Error('Failed to update account.');
+    }
+    if (
+      payload.isVerified !== undefined ||
+      payload.verificationStatus !== undefined ||
+      payload.accountStatus !== undefined
+    ) {
+      await fetchD1Json('?action=sync-seller-badge', {
+        method: 'POST',
+        body: JSON.stringify({
+          sellerId: payload.userId,
+          isVerified: Boolean(res.user.isVerified),
+          accountStatus: res.user.accountStatus
+        })
+      }).catch(() => {});
     }
     invalidateListingsCache();
     return res.user;
@@ -763,15 +1046,6 @@ export const api = {
   checkRegistered: async (params: { uid?: string; email?: string }): Promise<{ registered: boolean; user?: User }> => {
     const token = await getFirebaseIdToken();
     if (!token) return { registered: false };
-    if (!isStaticHosting() && isServerBackendAvailable) {
-      try {
-        const res = await fetchApi<{ registered: boolean; user?: User }>('/auth/check-registered', {
-          method: 'POST',
-          body: JSON.stringify(params)
-        });
-        if (res?.registered && res.user) return res;
-      } catch {}
-    }
     const d1User = await lookupUserInD1({ id: params.uid, email: params.email });
     if (d1User) {
       return { registered: true, user: d1User };
@@ -779,7 +1053,13 @@ export const api = {
     return { registered: false };
   },
 
-  getMe: (user?: User) => fetchApi<{ user: User }>('/auth/me', {}, user),
+  getMe: async (): Promise<{ user: User }> => {
+    const profile = await api.getMyProfile();
+    if (!profile) {
+      throw new Error('Not authenticated or account profile not found.');
+    }
+    return { user: profile };
+  },
 
   forgotPassword: (identifier: string) =>
     fetchApi<{ success: boolean; message: string }>('/auth/forgot-password', {
@@ -787,26 +1067,15 @@ export const api = {
       body: JSON.stringify({ identifier })
     }),
 
-  getUsers: async (user?: User): Promise<User[]> => {
-    if (!isStaticHosting() && isServerBackendAvailable) {
-      try {
-        const list = await fetchApi<User[]>('/users', {}, user);
-        if (Array.isArray(list)) return list;
-      } catch {}
-    }
+  getUsers: async (_user?: User): Promise<User[]> => {
     try {
-      const res = await fetchD1Json<{ success?: boolean; users?: User[] }>('?action=users');
+      const res = await fetchAccountWorkerJson<{ success?: boolean; users?: User[] }>('?action=users');
       if (Array.isArray(res?.users)) return res.users;
     } catch {}
     return [];
   },
 
   updateUser: async (id: string, data: Partial<User>, user: User): Promise<User> => {
-    if (!isStaticHosting() && isServerBackendAvailable) {
-      try {
-        return await fetchApi<User>(`/users/${id}`, { method: 'PUT', body: JSON.stringify(data) }, user);
-      } catch {}
-    }
     if (user.role === 'admin' && id !== user.id) {
       return api.adminUpdateUser({ userId: id, ...data });
     }

@@ -4,7 +4,7 @@ import { usePWAInstall } from '../hooks/usePWAInstall';
 import { Shield, HelpCircle, FileText, Mail, MapPin, Smartphone, Clock } from 'lucide-react';
 
 export const Footer: React.FC = () => {
-  const { setCurrentView, setIsHowItWorksOpen, setIsPricingOpen, setIsInstallModalOpen, setSearchState, openSupportContact } = useApp();
+  const { setCurrentView, setIsHowItWorksOpen, setIsPricingOpen, setIsInstallModalOpen, setSearchState, openSupportContact, openPrivacySafety } = useApp();
   const { install: triggerInstall } = usePWAInstall();
 
   const handleInstallApp = async () => {
@@ -166,10 +166,45 @@ export const Footer: React.FC = () => {
 
           {/* Support & Safety */}
           <div className="col-span-2 md:col-span-1 space-y-2 min-w-0">
-            <h4 className="text-xs font-bold text-white uppercase tracking-wider">Safety &amp; Support</h4>
-            <p className="text-xs text-slate-200 leading-relaxed">
-              Inspect goods in person before paying. MTN (*165#) · Airtel (*185#) · UGX.
-            </p>
+            <h4 className="text-xs font-bold text-white uppercase tracking-wider">Safety &amp; Legal</h4>
+            <ul className="space-y-1 text-xs">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => openPrivacySafety('privacy')}
+                  className="text-slate-200 hover:text-white transition-colors cursor-pointer text-left py-0.5"
+                >
+                  Privacy Policy
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => openPrivacySafety('terms')}
+                  className="text-slate-200 hover:text-white transition-colors cursor-pointer text-left py-0.5"
+                >
+                  Terms &amp; Conditions
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => openPrivacySafety('security')}
+                  className="text-slate-200 hover:text-white transition-colors cursor-pointer text-left py-0.5"
+                >
+                  Privacy, Data Export &amp; Deletion
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => openPrivacySafety('contact')}
+                  className="text-slate-200 hover:text-white transition-colors cursor-pointer text-left py-0.5"
+                >
+                  Contact &amp; Privacy Complaints
+                </button>
+              </li>
+            </ul>
             <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-1.5 md:block md:space-y-1">
               <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">Official Email:</span>
               <button
@@ -188,7 +223,7 @@ export const Footer: React.FC = () => {
         {/* Bottom copyright line */}
         <div className="pt-3 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-300 gap-1.5 text-center sm:text-left">
           <p>© {new Date().getFullYear()} Kumpi Market Uganda. All rights reserved.</p>
-          <p>Connecting verified sellers with active buyers nationwide.</p>
+          <p>MTN (*165#) · Airtel (*185#) · Connecting verified sellers nationwide.</p>
         </div>
       </div>
     </footer>

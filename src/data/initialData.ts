@@ -1,4 +1,5 @@
 import { Category, PlatformSettings, Advertisement, WantedRequest } from '../types';
+import { DEFAULT_LISTING_PACKAGES } from '../lib/packages';
 
 export const INITIAL_SETTINGS: PlatformSettings = {
   siteName: 'Kumpi Market Uganda',
@@ -17,60 +18,7 @@ export const INITIAL_SETTINGS: PlatformSettings = {
   freeRenewalLimitPerUser: 1,
   freeRenewalPromoId: 'promo_1',
   heroNotice: 'Notice: Platform requires small publication fee (UGX 5,000) to stop spam & fraud. Ads stay visible for 30 days. Buyers contact sellers directly with zero middleman fees.',
-  packages: {
-    standard: {
-      id: 'standard',
-      name: 'Standard Ad',
-      tagline: 'Standard public search visibility and direct customer contact',
-      feeUgx: 5000,
-      durationDays: 30,
-      features: ['30 days active listing', 'Direct phone & WhatsApp contact', 'Search & category placement', 'Option to renew for UGX 2,000 after 30 days']
-    },
-    renew: {
-      id: 'renew',
-      name: 'Ad Re-subscription',
-      tagline: 'Make your expired ad visible again for another 30 days',
-      feeUgx: 2000,
-      durationDays: 30,
-      features: ['30 days renewed public visibility', 'Keep all previous views and inquiries', 'Instant reactivation']
-    },
-    featured: {
-      id: 'featured',
-      name: 'Featured Ad',
-      tagline: 'High-visibility placement on homepage and top of category search',
-      feeUgx: 15000,
-      durationDays: 30,
-      badge: 'Featured',
-      features: ['Priority homepage carousel placement', 'Top of category search results', 'Featured highlight badge', '3x more buyer inquiries on average']
-    },
-    boosted: {
-      id: 'boosted',
-      name: 'Boosted Ad',
-      tagline: 'Accelerate lead discovery in location and related search matching',
-      feeUgx: 10000,
-      durationDays: 14,
-      badge: 'Boosted',
-      features: ['Boosted organic discovery rank', 'Recommended on similar listing pages', '14 days accelerated exposure']
-    },
-    urgent: {
-      id: 'urgent',
-      name: 'Urgent Ad',
-      tagline: 'Need a fast deal? Highlight your urgency to serious buyers',
-      feeUgx: 8000,
-      durationDays: 14,
-      badge: 'Urgent',
-      features: ['Prominent red Urgent badge', 'Listed in Urgent Deals section', 'Special notification to buyers with saved searches']
-    },
-    business: {
-      id: 'business',
-      name: 'Business Pro Pack',
-      tagline: 'Ideal for established businesses and multi-item suppliers',
-      feeUgx: 35000,
-      durationDays: 45,
-      badge: 'Business Pro',
-      features: ['45 days prolonged duration', 'Verified Business badge highlight', 'Dedicated seller showcase on ad page', 'Priority buyer inquiry alerts']
-    }
-  }
+  packages: DEFAULT_LISTING_PACKAGES
 };
 
 export const INITIAL_CATEGORIES: Category[] = [

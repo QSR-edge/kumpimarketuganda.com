@@ -64,9 +64,11 @@ public class MainActivity extends Activity {
     public List<Models.Conversation> userConversations = new ArrayList<>();
     public List<Models.PaymentRecord> userPayments = new ArrayList<>();
     public List<Models.UserProfile> adminUsers = new ArrayList<>();
+    public List<Models.PrivacyRequest> privacyRequests = new ArrayList<>();
     public String adminUserFilter = "all";
     public String adminUserSearch = "";
     public String profileDraftAvatarDataUri = "";
+    public String verifyNationalIdDataUri = "";
     public Set<String> favoriteIds = new HashSet<>();
     public List<Models.SavedSearch> savedSearches = new ArrayList<>();
     public Models.PlatformSettings settings = new Models.PlatformSettings();
@@ -103,7 +105,7 @@ public class MainActivity extends Activity {
 
     // Registration, Onboarding & Photo Picker Persistent State
     private boolean isAuthRegisterMode = false;
-    private int authStep = 0; // 0=location, 1=form
+    private int authStep = 1; // 1=Google/Email form with inline location chip
     private int loginStage = 0; // 0=identify, 1=password
     private String matchedLoginName = "";
     private String authNoticeMsg = "";
@@ -111,8 +113,8 @@ public class MainActivity extends Activity {
     private String prefillRegName = "";
     private String prefillRegEmail = "";
 
-    private String avatarPickTarget = "register"; // register | onboarding | profile
-    private String nidPickTarget = "register"; // register | onboarding
+    private String avatarPickTarget = "profile"; // profile | register | onboarding
+    private String nidPickTarget = "verify"; // verify
 
     private String regAccountType = "regular"; // regular | business
     private String regBizName = "";
@@ -121,9 +123,10 @@ public class MainActivity extends Activity {
     private String regPhone = "";
     private String regWa = "";
     private boolean regSameWa = true;
+    private String regRegion = "Cities";
     private String regDistrict = "";
+    private String regLocationDetails = "";
     private String regAvatarDataUri = "";
-    private String regNationalIdDataUri = "";
 
     private String onboardingAccountType = "regular";
     private String onboardingBizName = "";
@@ -132,9 +135,10 @@ public class MainActivity extends Activity {
     private String onboardingPhone = "";
     private String onboardingWa = "";
     private boolean onboardingSameWa = true;
+    private String onboardingRegion = "Cities";
     private String onboardingDistrict = "";
+    private String onboardingLocationDetails = "";
     private String onboardingAvatarDataUri = "";
-    private String onboardingNationalIdDataUri = "";
 
     private FrameLayout contentContainer;
     private LinearLayout headerWrapper;
@@ -224,10 +228,12 @@ public class MainActivity extends Activity {
                     onboardingAccountType = g.user.isBusinessAccount() ? "business" : "regular";
                     onboardingFullName = Models.nonEmpty(g.user.name, "");
                     onboardingOwnerName = Models.nonEmpty(g.user.ownerFullName, g.user.name);
+                    onboardingPhone = Models.nonEmpty(g.user.phone, "");
                     onboardingDistrict = Models.nonEmpty(g.user.district, userLocation);
-                    Toast.makeText(this, "Google signed in! Submit your details and National ID once to activate.", Toast.LENGTH_LONG).show();
+                    onboardingRegion = Models.nonEmpty(g.user.region, Models.inferRegionFromDistrict(onboardingDistrict));
+                    Toast.makeText(this, "Signed in with Google! Complete your quick profile details to activate.", Toast.LENGTH_LONG).show();
                 }
-                authStep = 0;
+                authStep = 1;
                 loginStage = 0;
                 authNoticeMsg = "";
                 activeTab = 4;
@@ -305,10 +311,34 @@ public class MainActivity extends Activity {
 
     public void openAuthFromPrompt(boolean registerMode) {
         isAuthRegisterMode = registerMode;
-        authStep = 0;
+        authStep = 1;
         loginStage = 0;
         authNoticeMsg = "";
         switchTab(4);
+    }
+
+    public boolean isAuthError(Throwable e) {
+        if (e == null) return false;
+        if (e instanceof FirebaseRestClient.AuthRequiredException) return true;
+        String m = e.getMessage();
+        if (m == null) return false;
+        String low = m.toLowerCase(java.util.Locale.US);
+        return low.contains("authentication required")
+                || low.contains("session expired")
+                || low.contains("missing a security token")
+                || low.contains("sign in with google again");
+    }
+
+    public void showAuthExpiredDialog(String customMessage) {
+        String msg = (customMessage != null && !customMessage.trim().isEmpty())
+                ? customMessage
+                : "Your Google sign-in session needs to be refreshed before posting. Your ad details and photos will remain saved.";
+        new AlertDialog.Builder(this)
+                .setTitle("Refresh Google Sign-In")
+                .setMessage(msg)
+                .setPositiveButton("Sign In with Google", (d, w) -> openAuthFromPrompt(false))
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     private void loadUserBackgroundData() {
@@ -328,12 +358,17 @@ public class MainActivity extends Activity {
                 } catch (Exception ignored) {
                 }
             }
+            List<Models.PrivacyRequest> privReqs = admin
+                    ? FirebaseRestClient.fetchPrivacyRequests(MainActivity.this, true)
+                    : new ArrayList<>();
             final List<Models.UserProfile> finalUsers = users;
+            final List<Models.PrivacyRequest> finalPrivReqs = privReqs;
             mainHandler.post(() -> {
                 userConversations = convs;
                 userPayments = pays;
                 allReports = reps;
                 adminUsers = finalUsers;
+                privacyRequests = finalPrivReqs;
                 if (activeTab == 4) {
                     renderCurrentTab();
                 }
@@ -348,14 +383,14 @@ public class MainActivity extends Activity {
         userPayments.clear();
         allReports.clear();
         adminUsers.clear();
+        privacyRequests.clear();
         profileDraftAvatarDataUri = "";
+        verifyNationalIdDataUri = "";
         onboardingAvatarDataUri = "";
-        onboardingNationalIdDataUri = "";
         regAvatarDataUri = "";
-        regNationalIdDataUri = "";
         favoriteIds = FirebaseRestClient.getFavoriteIds(this);
         savedSearches = FirebaseRestClient.getSavedSearches(this);
-        authStep = 0;
+        authStep = 1;
         loginStage = 0;
         authNoticeMsg = "";
         renderCurrentTab();
@@ -364,6 +399,11 @@ public class MainActivity extends Activity {
     public void pickProfileAvatarForEdit() {
         avatarPickTarget = "profile";
         launchSingleImagePicker("Select Profile Photo (1080×810)", REQ_PICK_AVATAR);
+    }
+
+    public void pickVerificationDocument() {
+        nidPickTarget = "verify";
+        launchSingleImagePicker("Select National ID Photo for Seller Verification (1080×810)", REQ_PICK_NATIONAL_ID);
     }
 
     private void launchSingleImagePicker(String chooserTitle, int reqCode) {
@@ -475,12 +515,8 @@ public class MainActivity extends Activity {
                         }
                         Toast.makeText(MainActivity.this, "Profile photo scanned & standardized (1080×810).", Toast.LENGTH_SHORT).show();
                     } else {
-                        if ("onboarding".equals(nidPickTarget)) {
-                            onboardingNationalIdDataUri = sr.dataUri;
-                        } else {
-                            regNationalIdDataUri = sr.dataUri;
-                        }
-                        Toast.makeText(MainActivity.this, "National ID scanned & standardized (1080×810).", Toast.LENGTH_SHORT).show();
+                        verifyNationalIdDataUri = sr.dataUri;
+                        Toast.makeText(MainActivity.this, "National ID scanned & ready for optional seller verification.", Toast.LENGTH_SHORT).show();
                     }
                     renderCurrentTab();
                 });
@@ -616,6 +652,7 @@ public class MainActivity extends Activity {
         }
         items.add("How It Works");
         items.add("Listing Packages & Fees");
+        items.add("Privacy, Terms & Data");
         items.add("Contact Official Support");
         items.add("Server Connection Settings");
         items.add("Refresh Location (" + userLocation + ")");
@@ -646,6 +683,8 @@ public class MainActivity extends Activity {
                         MarketplaceDialogs.showHowItWorksDialog(this);
                     } else if (choice.startsWith("Listing Packages")) {
                         MarketplaceDialogs.showPricingPackagesDialog(this);
+                    } else if (choice.startsWith("Privacy, Terms")) {
+                        MarketplaceDialogs.showPrivacySafetyDialog(this, 0);
                     } else if (choice.startsWith("Contact Official")) {
                         MarketplaceDialogs.showSupportDialog(this);
                     } else if (choice.startsWith("Server Connection")) {
@@ -827,7 +866,11 @@ public class MainActivity extends Activity {
                     } catch (Exception ignored) {
                     }
                 }
+                List<Models.PrivacyRequest> loadedPrivacyReqs = (currentUser != null && currentUser.isAdmin())
+                        ? FirebaseRestClient.fetchPrivacyRequests(MainActivity.this, true)
+                        : new ArrayList<>();
                 final List<Models.UserProfile> finalAdminUsers = loadedAdminUsers;
+                final List<Models.PrivacyRequest> finalPrivacyReqs = loadedPrivacyReqs;
 
                 mainHandler.post(() -> {
                     wantedRequests = loadedWanted;
@@ -835,6 +878,7 @@ public class MainActivity extends Activity {
                     userPayments = loadedPays;
                     allReports = loadedReports;
                     adminUsers = finalAdminUsers;
+                    privacyRequests = finalPrivacyReqs;
                     if (didRestoreUser || activeTab == 3 || activeTab == 4) {
                         renderCurrentTab();
                     } else {
@@ -2229,7 +2273,7 @@ public class MainActivity extends Activity {
         if (currentUser == null) {
             col.addView(UiHelper.emptyCard(this,
                     "Sign In Required to Post an Ad",
-                    "Every seller must register once (Regular or Business) with a profile photo and National ID before posting ads.",
+                    "Sign in with Google or register a Regular or Business account in seconds to post ads across Uganda.",
                     "Sign In / Register",
                     () -> openAuthFromPrompt(false)), UiHelper.marginBottom(this, 14));
             return makeScrollablePage(col);
@@ -2246,6 +2290,31 @@ public class MainActivity extends Activity {
                     "Posting advertisements is currently disabled for your account.",
                     null), UiHelper.marginBottom(this, 14));
             return makeScrollablePage(col);
+        }
+
+        if (!FirebaseRestClient.hasValidOrRefreshableAuth(this)) {
+            LinearLayout authWarn = new LinearLayout(this);
+            authWarn.setOrientation(LinearLayout.VERTICAL);
+            authWarn.setBackground(UiHelper.outlinedBg(this, UiHelper.AMBER_BG, UiHelper.AMBER, 12));
+            authWarn.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 12), UiHelper.dp(this, 14), UiHelper.dp(this, 12));
+
+            TextView wt = new TextView(this);
+            wt.setText("Refresh Google Sign-In Before Publishing");
+            wt.setTextColor(UiHelper.SLATE_900);
+            wt.setTextSize(14);
+            wt.setTypeface(null, Typeface.BOLD);
+            authWarn.addView(wt, UiHelper.marginBottom(this, 4));
+
+            TextView ws = new TextView(this);
+            ws.setText("Your Google security token expired or wasn't saved yet. Tap below to re-verify your Google account — any details you type stay saved.");
+            ws.setTextColor(UiHelper.SLATE_600);
+            ws.setTextSize(12.5f);
+            authWarn.addView(ws, UiHelper.marginBottom(this, 10));
+
+            Button refreshAuthBtn = UiHelper.primaryButton(this, "Refresh Google Sign-In");
+            refreshAuthBtn.setOnClickListener(v -> openAuthFromPrompt(false));
+            authWarn.addView(refreshAuthBtn, UiHelper.fullWidthParams());
+            col.addView(authWarn, UiHelper.marginBottom(this, 12));
         }
 
         // Photo Picker Strip
@@ -2358,31 +2427,44 @@ public class MainActivity extends Activity {
         descInput.setGravity(Gravity.TOP | Gravity.START);
         descInput.setText(draftDesc);
 
-        // Packages Radio Group (All 5 Packages)
-        final String[] pkgIds = new String[]{"standard", "urgent", "boosted", "featured", "business"};
-        final int[] pkgDays = new int[]{settings.standardDurationDays, 14, 14, 30, 45};
-        final long[] pkgFees = new long[]{
-                settings.freePostingEnabled ? 0L : settings.standardListingFeeUgx,
-                settings.freePostingEnabled ? 0L : settings.urgentListingFeeUgx,
-                settings.freePostingEnabled ? 0L : settings.boostedListingFeeUgx,
-                settings.freePostingEnabled ? 0L : settings.featuredListingFeeUgx,
-                settings.freePostingEnabled ? 0L : settings.businessListingFeeUgx
-        };
-        String[] pkgNames = new String[]{"Standard Ad (30 Days)", "Urgent Deal Badge (14 Days)",
-                "Boosted Rank (14 Days)", "Featured Top Placement (30 Days)", "Business Pro Pack (45 Days)"};
+        // Dynamic Packages Filtered by Account Type (Regular vs Business)
+        List<Models.ListingPackage> resolvedPkgs = Models.getPackagesForAccount(settings, currentUser, false, false);
+        if (resolvedPkgs.isEmpty()) {
+            for (Models.ListingPackage dp : Models.buildDefaultPackages().values()) {
+                if (!dp.isRenewal && !"renew".equals(dp.id)) resolvedPkgs.add(dp);
+            }
+        }
+        final List<Models.ListingPackage> eligiblePkgs = resolvedPkgs;
+
+        TextView pkgNoteTv = new TextView(this);
+        boolean isBizAccount = currentUser != null && (currentUser.isBusinessAccount() || currentUser.isAdmin());
+        pkgNoteTv.setText(isBizAccount
+                ? "Business Account: All Regular packages + Business Pro, Business Golden & Diamond unlocked (single-product listings supported on every package)."
+                : "Regular Account: Showing Standard, Featured, Boosted & Agent single-product packages.");
+        pkgNoteTv.setTextColor(UiHelper.SLATE_600);
+        pkgNoteTv.setTextSize(11.5f);
 
         RadioGroup pkgGroup = new RadioGroup(this);
         pkgGroup.setOrientation(LinearLayout.VERTICAL);
-        final RadioButton[] pkgRbs = new RadioButton[5];
+        final RadioButton[] pkgRbs = new RadioButton[eligiblePkgs.size()];
         int preIdx = 0;
-        for (int i = 0; i < 5; i++) {
-            if (pkgIds[i].equals(selectedPackageForPost)) preIdx = i;
+        for (int i = 0; i < eligiblePkgs.size(); i++) {
+            if (eligiblePkgs.get(i).id.equals(selectedPackageForPost)) preIdx = i;
         }
-        for (int i = 0; i < 5; i++) {
+        selectedPackageForPost = eligiblePkgs.get(preIdx).id;
+
+        for (int i = 0; i < eligiblePkgs.size(); i++) {
+            Models.ListingPackage pkg = eligiblePkgs.get(i);
+            long effFee = settings.freePostingEnabled ? 0L : pkg.feeUgx;
+            String qtyLabel = pkg.listingQuantity > 1
+                    ? (" • Up to " + pkg.listingQuantity + " listings (1-item OK)")
+                    : "";
             pkgRbs[i] = new RadioButton(this);
             pkgRbs[i].setId(View.generateViewId());
-            pkgRbs[i].setText(pkgNames[i] + " — " + (pkgFees[i] == 0 ? "FREE" : Models.formatUgx(pkgFees[i])));
-            pkgRbs[i].setTextSize(13.5f);
+            pkgRbs[i].setText(Models.nonEmpty(pkg.name, pkg.id)
+                    + " (" + pkg.durationDays + "d" + qtyLabel + ") — "
+                    + (effFee == 0L ? "FREE" : Models.formatUgx(effFee)));
+            pkgRbs[i].setTextSize(13f);
             pkgRbs[i].setMinHeight(UiHelper.dp(this, 42));
             pkgRbs[i].setPadding(UiHelper.dp(this, 4), UiHelper.dp(this, 6), UiHelper.dp(this, 4), UiHelper.dp(this, 6));
             if (i == preIdx) pkgRbs[i].setChecked(true);
@@ -2433,7 +2515,8 @@ public class MainActivity extends Activity {
         col.addView(distSpinner, UiHelper.marginBottom(this, 10));
         col.addView(phoneInput, UiHelper.marginBottom(this, 10));
         col.addView(descInput, UiHelper.marginBottom(this, 12));
-        col.addView(UiHelper.sectionHeader(this, "Listing Package"), UiHelper.marginBottom(this, 6));
+        col.addView(UiHelper.sectionHeader(this, "Listing Package"), UiHelper.marginBottom(this, 4));
+        col.addView(pkgNoteTv, UiHelper.marginBottom(this, 6));
         col.addView(pkgGroup, UiHelper.marginBottom(this, 10));
         col.addView(momoInput, UiHelper.marginBottom(this, 10));
         col.addView(feedbackTv, UiHelper.marginBottom(this, 10));
@@ -2445,10 +2528,11 @@ public class MainActivity extends Activity {
             verifyManualBtn.setEnabled(false);
             UiHelper.showFeedback(this, feedbackTv, "Checking Mobile Money confirmation...", false);
             int pkgIdx = 0;
-            for (int i = 0; i < 5; i++) if (pkgRbs[i].isChecked()) pkgIdx = i;
-            final String pId = pkgIds[pkgIdx];
-            final long fee = pkgFees[pkgIdx];
-            final int dur = pkgDays[pkgIdx];
+            for (int i = 0; i < pkgRbs.length; i++) if (pkgRbs[i].isChecked()) pkgIdx = i;
+            final Models.ListingPackage selPkg = eligiblePkgs.get(pkgIdx);
+            final String pId = selPkg.id;
+            final long fee = settings.freePostingEnabled ? 0L : selPkg.feeUgx;
+            final int dur = selPkg.durationDays;
             final Models.CategoryOption cat = (Models.CategoryOption) catSpinner.getSelectedItem();
             final String subCat = subCatSpinner.getSelectedItem() != null ? subCatSpinner.getSelectedItem().toString() : "General";
             final String dist = (String) distSpinner.getSelectedItem();
@@ -2478,7 +2562,11 @@ public class MainActivity extends Activity {
                     } catch (Exception e) {
                         mainHandler.post(() -> {
                             verifyManualBtn.setEnabled(true);
-                            UiHelper.showFeedback(MainActivity.this, feedbackTv, e.getMessage(), true);
+                            String msg = FirebaseRestClient.formatNetworkError(e, FirebaseRestClient.getPrimaryWebBase(MainActivity.this));
+                            UiHelper.showFeedback(MainActivity.this, feedbackTv, msg, true);
+                            if (isAuthError(e)) {
+                                showAuthExpiredDialog(msg);
+                            }
                         });
                     }
                 } else {
@@ -2503,10 +2591,11 @@ public class MainActivity extends Activity {
             final String pType = priceTypes[Math.max(0, priceTypeSp.getSelectedItemPosition())];
             final String cond = condKeys[Math.max(0, condSp.getSelectedItemPosition())];
             int pkgIdx = 0;
-            for (int i = 0; i < 5; i++) if (pkgRbs[i].isChecked()) pkgIdx = i;
-            final String pId = pkgIds[pkgIdx];
-            final long fee = pkgFees[pkgIdx];
-            final int dur = pkgDays[pkgIdx];
+            for (int i = 0; i < pkgRbs.length; i++) if (pkgRbs[i].isChecked()) pkgIdx = i;
+            final Models.ListingPackage selPkg = eligiblePkgs.get(pkgIdx);
+            final String pId = selPkg.id;
+            final long fee = settings.freePostingEnabled ? 0L : selPkg.feeUgx;
+            final int dur = selPkg.durationDays;
             final List<String> imgsSnapshot = new ArrayList<>(postPickedImages);
 
             if (titleTxt.isEmpty() || priceVal <= 0 || sPhone.isEmpty() || descTxt.isEmpty()) {
@@ -2523,6 +2612,11 @@ public class MainActivity extends Activity {
 
             new Thread(() -> {
                 try {
+                    String liveToken = FirebaseRestClient.ensureFreshIdToken(MainActivity.this);
+                    if (liveToken == null || liveToken.trim().isEmpty()) {
+                        throw new FirebaseRestClient.AuthRequiredException(
+                                "Your Google sign-in session expired or is missing a security token. Tap 'Sign In with Google' to refresh it — your ad details and photos will remain saved.");
+                    }
                     if (fee == 0) {
                         Models.Advertisement newAd = FirebaseRestClient.publishVerifiedListing(
                                 currentUser, titleTxt, descTxt, priceVal, pType, cond,
@@ -2615,8 +2709,11 @@ public class MainActivity extends Activity {
                 } catch (Exception e) {
                     mainHandler.post(() -> {
                         submitBtn.setEnabled(true);
-                        UiHelper.showFeedback(MainActivity.this, feedbackTv,
-                                FirebaseRestClient.formatNetworkError(e, FirebaseRestClient.getPrimaryWebBase(MainActivity.this)), true);
+                        String msg = FirebaseRestClient.formatNetworkError(e, FirebaseRestClient.getPrimaryWebBase(MainActivity.this));
+                        UiHelper.showFeedback(MainActivity.this, feedbackTv, msg, true);
+                        if (isAuthError(e)) {
+                            showAuthExpiredDialog(msg);
+                        }
                     });
                 }
             }).start();
@@ -2814,7 +2911,7 @@ public class MainActivity extends Activity {
         return card;
     }
 
-    // ==================== AUTH VIEW (GOOGLE + EMAIL + REGULAR/BUSINESS + ONE-TIME KYC) ====================
+    // ==================== AUTH VIEW (GOOGLE-FIRST + SIMPLE REGISTRATION) ====================
 
     private View buildAuthView() {
         LinearLayout col = new LinearLayout(this);
@@ -2850,9 +2947,9 @@ public class MainActivity extends Activity {
         ht.setTypeface(null, Typeface.BOLD);
         hdrTxt.addView(ht);
         TextView hs = new TextView(this);
-        hs.setText(authStep == 0
-                ? "Step 1 of 2: Device Location"
-                : ("Step 2 of 2: " + (isAuthRegisterMode ? "One-Time Registration" : "Account Recovery & Sign In")));
+        hs.setText(isAuthRegisterMode
+                ? "Simple Registration • Google or Email"
+                : "Sign In • Automatic Account Recognition");
         hs.setTextColor(Color.parseColor("#CBD5E1"));
         hs.setTextSize(11.5f);
         hdrTxt.addView(hs);
@@ -2905,113 +3002,41 @@ public class MainActivity extends Activity {
             col.addView(noticeTv, UiHelper.marginBottom(this, 12));
         }
 
-        // STEP 1: DEVICE LOCATION
-        if (authStep == 0) {
-            LinearLayout locPage = new LinearLayout(this);
-            locPage.setOrientation(LinearLayout.VERTICAL);
-            locPage.setGravity(Gravity.CENTER_HORIZONTAL);
-            locPage.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_200, 14));
-            locPage.setPadding(UiHelper.dp(this, 18), UiHelper.dp(this, 20), UiHelper.dp(this, 18), UiHelper.dp(this, 20));
-
-            FrameLayout iconBox = new FrameLayout(this);
-            iconBox.setBackground(UiHelper.outlinedBg(this, UiHelper.EMERALD_LIGHT, Color.parseColor("#6EE7B7"), 16));
-            LinearLayout.LayoutParams ibLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 58), UiHelper.dp(this, 58));
-            ibLp.bottomMargin = UiHelper.dp(this, 12);
-            iconBox.setLayoutParams(ibLp);
-            ImageView pinIv = new ImageView(this);
-            pinIv.setImageBitmap(UiHelper.drawVectorIcon(this, isDetectingLocation ? "crosshair" : "pin", UiHelper.EMERALD_DARK, 30));
-            pinIv.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 30), UiHelper.dp(this, 30), Gravity.CENTER));
-            iconBox.addView(pinIv);
-            locPage.addView(iconBox);
-
-            TextView badge = UiHelper.badgeTv(this, "STEP 1 \u2022 DEVICE LOCATION", UiHelper.EMERALD_LIGHT, UiHelper.EMERALD_DARK);
-            locPage.addView(badge, UiHelper.marginBottom(this, 8));
-
-            TextView locHeading = UiHelper.sectionHeader(this, "Your Device Location");
-            locHeading.setTextSize(18);
-            locHeading.setGravity(Gravity.CENTER);
-            locPage.addView(locHeading);
-
-            TextView locSub = new TextView(this);
-            locSub.setText("Returning users are recognized automatically and taken straight to their saved account without resubmitting ID documents.");
-            locSub.setTextColor(UiHelper.SLATE_600);
-            locSub.setTextSize(12.5f);
-            locSub.setGravity(Gravity.CENTER);
-            locSub.setPadding(0, UiHelper.dp(this, 6), 0, UiHelper.dp(this, 14));
-            locPage.addView(locSub);
-
-            LinearLayout distBox = new LinearLayout(this);
-            distBox.setOrientation(LinearLayout.VERTICAL);
-            distBox.setGravity(Gravity.CENTER_HORIZONTAL);
-            distBox.setBackground(UiHelper.outlinedBg(this, UiHelper.EMERALD_LIGHT, UiHelper.EMERALD, 12));
-            distBox.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 14), UiHelper.dp(this, 14), UiHelper.dp(this, 14));
-            distBox.setLayoutParams(UiHelper.fullWidthParams());
-
-            TextView srcTv = new TextView(this);
-            srcTv.setText(isDetectingLocation
-                    ? "UPDATING DEVICE GPS / NETWORK..."
-                    : ("gps".equals(locationSource) ? "AUTO-SELECTED VIA DEVICE GPS" : "AUTO-DETECTED VIA NETWORK"));
-            srcTv.setTextColor(UiHelper.EMERALD_DARK);
-            srcTv.setTextSize(11f);
-            srcTv.setTypeface(null, Typeface.BOLD);
-            srcTv.setGravity(Gravity.CENTER);
-            distBox.addView(srcTv);
-
-            TextView valTv = new TextView(this);
-            valTv.setText(userLocation);
-            valTv.setTextColor(UiHelper.SLATE_900);
-            valTv.setTextSize(18.5f);
-            valTv.setTypeface(null, Typeface.BOLD);
-            valTv.setGravity(Gravity.CENTER);
-            valTv.setPadding(0, UiHelper.dp(this, 4), 0, UiHelper.dp(this, 2));
-            distBox.addView(valTv);
-
-            locPage.addView(distBox, UiHelper.marginBottom(this, 12));
-
-            Button refreshLocBtn = UiHelper.secondaryButton(this, "Refresh Device Location");
-            refreshLocBtn.setOnClickListener(v -> {
-                requestLocationPermissionIfNeeded();
-                runAutoDeviceLocation(true, true);
-            });
-            locPage.addView(refreshLocBtn, UiHelper.marginBottom(this, 10));
-
-            Button continueBtn = UiHelper.primaryButton(this,
-                    isAuthRegisterMode ? "Continue to Registration   \u2192" : "Continue to Sign In   \u2192");
-            continueBtn.setOnClickListener(v -> {
-                authStep = 1;
-                renderCurrentTab();
-            });
-            locPage.addView(continueBtn, UiHelper.fullWidthParams());
-
-            col.addView(locPage, UiHelper.fullWidthParams());
-            return makeScrollablePage(col);
-        }
-
-        // STEP 2: GOOGLE AUTH + EMAIL/PASSWORD SIGN-IN OR ONE-TIME KYC REGISTRATION
+        // Inline Device Location & Server Settings strip
         LinearLayout locBar = new LinearLayout(this);
         locBar.setOrientation(LinearLayout.HORIZONTAL);
         locBar.setGravity(Gravity.CENTER_VERTICAL);
         locBar.setBackground(UiHelper.outlinedBg(this, UiHelper.EMERALD_LIGHT, Color.parseColor("#A7F3D0"), 10));
-        locBar.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 10), UiHelper.dp(this, 12), UiHelper.dp(this, 10));
+        locBar.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 8), UiHelper.dp(this, 12), UiHelper.dp(this, 8));
 
         TextView autoLocTxt = new TextView(this);
-        autoLocTxt.setText("Location: " + userLocation);
+        autoLocTxt.setText(isDetectingLocation ? "Detecting location..." : ("Location: " + userLocation));
         autoLocTxt.setTextColor(UiHelper.EMERALD_DEEP);
-        autoLocTxt.setTextSize(12.5f);
+        autoLocTxt.setTextSize(12f);
         autoLocTxt.setTypeface(null, Typeface.BOLD);
         autoLocTxt.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         locBar.addView(autoLocTxt);
 
-        Button changeLocBtn = UiHelper.smallPillButton(this, "Server Settings", Color.WHITE, UiHelper.EMERALD_DARK);
+        Button gpsBtn = UiHelper.smallPillButton(this, "GPS", Color.WHITE, UiHelper.EMERALD_DARK);
+        gpsBtn.setOnClickListener(v -> {
+            requestLocationPermissionIfNeeded();
+            runAutoDeviceLocation(true, true);
+        });
+        locBar.addView(gpsBtn);
+
+        Button changeLocBtn = UiHelper.smallPillButton(this, "Server", Color.WHITE, UiHelper.SLATE_900);
+        LinearLayout.LayoutParams srvLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        srvLp.leftMargin = UiHelper.dp(this, 6);
+        changeLocBtn.setLayoutParams(srvLp);
         changeLocBtn.setOnClickListener(v -> showServerSettingsDialog());
         locBar.addView(changeLocBtn);
         col.addView(locBar, UiHelper.marginBottom(this, 12));
 
-        // Google Sign-In / Register Button
+        // Google Sign-In / Register Button (Primary Path)
         LinearLayout googleBtn = new LinearLayout(this);
         googleBtn.setOrientation(LinearLayout.HORIZONTAL);
         googleBtn.setGravity(Gravity.CENTER);
-        googleBtn.setMinimumHeight(UiHelper.dp(this, 46));
+        googleBtn.setMinimumHeight(UiHelper.dp(this, 48));
         googleBtn.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 10));
         googleBtn.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 12), UiHelper.dp(this, 14), UiHelper.dp(this, 12));
 
@@ -3083,7 +3108,7 @@ public class MainActivity extends Activity {
             col.addView(passInput, UiHelper.marginBottom(this, 12));
             col.addView(errTv, UiHelper.marginBottom(this, 10));
             col.addView(signInBtn, UiHelper.marginBottom(this, 10));
-            col.addView(forgotBtn, UiHelper.fullWidthParams());
+            col.addView(forgotBtn, UiHelper.marginBottom(this, 10));
 
             signInBtn.setOnClickListener(v -> {
                 final String ident = emailInput.getText().toString().trim();
@@ -3101,14 +3126,16 @@ public class MainActivity extends Activity {
                         mainHandler.post(() -> {
                             currentUser = prof;
                             dashboardSubTab = 0;
-                            authStep = 0;
+                            authStep = 1;
                             loginStage = 0;
                             authNoticeMsg = "";
                             if (prof.needsOnboarding()) {
                                 onboardingAccountType = prof.isBusinessAccount() ? "business" : "regular";
                                 onboardingFullName = Models.nonEmpty(prof.name, "");
                                 onboardingOwnerName = Models.nonEmpty(prof.ownerFullName, prof.name);
+                                onboardingPhone = Models.nonEmpty(prof.phone, "");
                                 onboardingDistrict = Models.nonEmpty(prof.district, userLocation);
+                                onboardingRegion = Models.nonEmpty(prof.region, Models.inferRegionFromDistrict(onboardingDistrict));
                             } else if (!Models.nonEmpty(prof.district, "").isEmpty()) {
                                 userLocation = prof.district;
                                 districtFilterSelection = userLocation;
@@ -3126,8 +3153,8 @@ public class MainActivity extends Activity {
                 }).start();
             });
         } else {
-            // CREATE ACCOUNT FORM (REGULAR OR BUSINESS + ONE-TIME 1080x810 PROFILE & NATIONAL ID SCAN)
-            col.addView(UiHelper.labelText(this, "1. Select Account Type *"), UiHelper.marginBottom(this, 6));
+            // SIMPLE REGISTRATION FORM (NAME, EMAIL, PHONE, REGION + DISTRICT, ACCOUNT TYPE)
+            col.addView(UiHelper.labelText(this, "Account Type *"), UiHelper.marginBottom(this, 6));
             LinearLayout typeRow = new LinearLayout(this);
             typeRow.setOrientation(LinearLayout.HORIZONTAL);
             boolean isBiz = "business".equalsIgnoreCase(regAccountType);
@@ -3154,14 +3181,21 @@ public class MainActivity extends Activity {
 
             typeRow.addView(regCardBtn);
             typeRow.addView(bizCardBtn);
-            col.addView(typeRow, UiHelper.marginBottom(this, 12));
+            col.addView(typeRow, UiHelper.marginBottom(this, 6));
 
-            EditText bizInput = UiHelper.makeInput(this, "Business Name *");
-            bizInput.setText(regBizName);
-            EditText ownerInput = UiHelper.makeInput(this, "Owner's Full Registered Name (as on National ID) *");
-            ownerInput.setText(regOwnerName.isEmpty() ? prefillRegName : regOwnerName);
-            EditText fullNameInput = UiHelper.makeInput(this, "Full Registered Name (as on National ID) *");
+            TextView typeNote = new TextView(this);
+            typeNote.setText(isBiz
+                    ? "Business Account unlocks Standard, Featured, Boosted, Agent + Business Pro, Business Golden & Diamond (usable for single items too)."
+                    : "Regular Account includes Standard, Featured, Boosted & Agent single-product packages.");
+            typeNote.setTextColor(UiHelper.SLATE_600);
+            typeNote.setTextSize(11.5f);
+            col.addView(typeNote, UiHelper.marginBottom(this, 10));
+
+            EditText fullNameInput = UiHelper.makeInput(this, "Full Name *");
             fullNameInput.setText(regFullName.isEmpty() ? prefillRegName : regFullName);
+
+            EditText bizInput = UiHelper.makeInput(this, "Business / Shop Name (Optional for Business)");
+            bizInput.setText(regBizName);
 
             EditText emailInput = UiHelper.makeInput(this, "Email Address *");
             emailInput.setInputType(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
@@ -3187,23 +3221,52 @@ public class MainActivity extends Activity {
                 waInput.setVisibility(checked ? View.GONE : View.VISIBLE);
             });
 
-            Spinner distSp = new Spinner(this);
-            distSp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, Models.UGANDA_DISTRICTS));
-            UiHelper.styleSpinner(this, distSp);
-            String defaultDist = regDistrict.isEmpty() ? userLocation : regDistrict;
-            for (int i = 0; i < Models.UGANDA_DISTRICTS.length; i++) {
-                if (Models.UGANDA_DISTRICTS[i].equalsIgnoreCase(defaultDist)) {
-                    distSp.setSelection(i);
+            // Cascading Region -> District Spinners
+            final String[] regionNames = Models.getRegionNames();
+            final String initialDist = regDistrict.isEmpty() ? userLocation : regDistrict;
+            final String initialReg = Models.nonEmpty(regRegion, Models.inferRegionFromDistrict(initialDist));
+            Spinner regionSp = new Spinner(this);
+            regionSp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, regionNames));
+            UiHelper.styleSpinner(this, regionSp);
+            int regIdx = 0;
+            for (int i = 0; i < regionNames.length; i++) {
+                if (regionNames[i].equalsIgnoreCase(initialReg)) {
+                    regIdx = i;
                     break;
                 }
             }
+            regionSp.setSelection(regIdx);
 
-            bindDraftSync(bizInput, s -> regBizName = s);
-            bindDraftSync(ownerInput, s -> regOwnerName = s);
+            Spinner distSp = new Spinner(this);
+            UiHelper.styleSpinner(this, distSp);
+            final boolean[] firstRegBind = new boolean[]{true};
+            regionSp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+                @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                    regRegion = regionNames[pos];
+                    String[] dists = Models.getDistrictsForRegion(regRegion);
+                    distSp.setAdapter(new ArrayAdapter<>(MainActivity.this, android.R.layout.simple_spinner_dropdown_item, dists));
+                    if (firstRegBind[0]) {
+                        firstRegBind[0] = false;
+                        for (int i = 0; i < dists.length; i++) {
+                            if (dists[i].equalsIgnoreCase(initialDist)) {
+                                distSp.setSelection(i);
+                                break;
+                            }
+                        }
+                    }
+                }
+                @Override public void onNothingSelected(AdapterView<?> parent) {}
+            });
+
+            EditText locDetailInput = UiHelper.makeInput(this, "Town / Trading Center (Optional)");
+            locDetailInput.setText(regLocationDetails);
+
             bindDraftSync(fullNameInput, s -> regFullName = s);
+            bindDraftSync(bizInput, s -> regBizName = s);
             bindDraftSync(emailInput, s -> prefillRegEmail = s);
             bindDraftSync(phoneInput, s -> regPhone = s);
             bindDraftSync(waInput, s -> regWa = s);
+            bindDraftSync(locDetailInput, s -> regLocationDetails = s);
 
             regCardBtn.setOnClickListener(v -> {
                 regAccountType = "regular";
@@ -3214,42 +3277,19 @@ public class MainActivity extends Activity {
                 renderCurrentTab();
             });
 
+            col.addView(fullNameInput, UiHelper.marginBottom(this, 10));
             if (isBiz) {
                 col.addView(bizInput, UiHelper.marginBottom(this, 10));
-                col.addView(ownerInput, UiHelper.marginBottom(this, 10));
-            } else {
-                col.addView(fullNameInput, UiHelper.marginBottom(this, 10));
             }
             col.addView(emailInput, UiHelper.marginBottom(this, 10));
             col.addView(phoneInput, UiHelper.marginBottom(this, 6));
             col.addView(sameWaCb, UiHelper.marginBottom(this, 6));
             col.addView(waInput, UiHelper.marginBottom(this, 10));
+            col.addView(UiHelper.labelText(this, "Region *"), UiHelper.marginBottom(this, 4));
+            col.addView(regionSp, UiHelper.marginBottom(this, 8));
             col.addView(UiHelper.labelText(this, "District *"), UiHelper.marginBottom(this, 4));
-            col.addView(distSp, UiHelper.marginBottom(this, 12));
-
-            // One-Time Scanned 1080x810 Photo Pickers (Profile + National ID)
-            col.addView(UiHelper.labelText(this, "2. One-Time Photos (Scanned & converted to 1080×810 JPEG) *"), UiHelper.marginBottom(this, 6));
-            col.addView(buildPhotoUploadBox(
-                    "Profile Photo *",
-                    regAvatarDataUri,
-                    "Pick Profile Photo",
-                    () -> {
-                        regDistrict = (String) distSp.getSelectedItem();
-                        avatarPickTarget = "register";
-                        launchSingleImagePicker("Select Profile Photo (1080×810)", REQ_PICK_AVATAR);
-                    }
-            ), UiHelper.marginBottom(this, 10));
-
-            col.addView(buildPhotoUploadBox(
-                    "National ID Photo * (Submitted once — kept private)",
-                    regNationalIdDataUri,
-                    "Pick National ID Photo",
-                    () -> {
-                        regDistrict = (String) distSp.getSelectedItem();
-                        nidPickTarget = "register";
-                        launchSingleImagePicker("Select National ID Photo (1080×810)", REQ_PICK_NATIONAL_ID);
-                    }
-            ), UiHelper.marginBottom(this, 12));
+            col.addView(distSp, UiHelper.marginBottom(this, 8));
+            col.addView(locDetailInput, UiHelper.marginBottom(this, 10));
 
             EditText passInput = UiHelper.makeInput(this, "Password (min 6 characters) *");
             passInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -3257,7 +3297,7 @@ public class MainActivity extends Activity {
             confirmPassInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
 
             CheckBox termsCb = new CheckBox(this);
-            termsCb.setText("I confirm my National ID details are genuine and accept Kumpi Market Uganda Terms");
+            termsCb.setText("I accept Kumpi Market Uganda Terms & Privacy Policy");
             termsCb.setChecked(true);
             termsCb.setTextSize(12f);
             termsCb.setMinHeight(UiHelper.dp(this, 42));
@@ -3269,29 +3309,22 @@ public class MainActivity extends Activity {
             col.addView(confirmPassInput, UiHelper.marginBottom(this, 8));
             col.addView(termsCb, UiHelper.marginBottom(this, 10));
             col.addView(errTv, UiHelper.marginBottom(this, 10));
-            col.addView(regBtn, UiHelper.marginBottom(this, 16));
+            col.addView(regBtn, UiHelper.marginBottom(this, 10));
 
             regBtn.setOnClickListener(v -> {
-                String bz = bizInput.getText().toString().trim();
-                String onm = ownerInput.getText().toString().trim();
                 String fnm = fullNameInput.getText().toString().trim();
+                String bz = isBiz ? bizInput.getText().toString().trim() : "";
                 String em = emailInput.getText().toString().trim();
                 String ph = phoneInput.getText().toString().trim();
                 String wa = sameWaCb.isChecked() ? ph : waInput.getText().toString().trim();
-                String dist = (String) distSp.getSelectedItem();
+                String reg = regionSp.getSelectedItem() != null ? regionSp.getSelectedItem().toString() : "Cities";
+                String dist = distSp.getSelectedItem() != null ? distSp.getSelectedItem().toString() : userLocation;
+                String locDet = locDetailInput.getText().toString().trim();
                 String pw = passInput.getText().toString();
                 String cpw = confirmPassInput.getText().toString();
 
-                if (isBiz && bz.isEmpty()) {
-                    UiHelper.showFeedback(this, errTv, "Please enter your Business Name.", true);
-                    return;
-                }
-                if (isBiz && onm.isEmpty()) {
-                    UiHelper.showFeedback(this, errTv, "Please enter Owner's Full Registered Name (as on National ID).", true);
-                    return;
-                }
-                if (!isBiz && fnm.isEmpty()) {
-                    UiHelper.showFeedback(this, errTv, "Please enter your Full Registered Name (as on National ID).", true);
+                if (fnm.isEmpty()) {
+                    UiHelper.showFeedback(this, errTv, "Please enter your Full Name.", true);
                     return;
                 }
                 if (!em.contains("@")) {
@@ -3300,14 +3333,6 @@ public class MainActivity extends Activity {
                 }
                 if (ph.replaceAll("\\D", "").length() < 9) {
                     UiHelper.showFeedback(this, errTv, "Please provide a valid Uganda phone number.", true);
-                    return;
-                }
-                if (regAvatarDataUri.isEmpty()) {
-                    UiHelper.showFeedback(this, errTv, "Please upload your Profile Photo.", true);
-                    return;
-                }
-                if (regNationalIdDataUri.isEmpty()) {
-                    UiHelper.showFeedback(this, errTv, "Please upload your National ID Photo.", true);
                     return;
                 }
                 if (pw.length() < 6) {
@@ -3319,41 +3344,42 @@ public class MainActivity extends Activity {
                     return;
                 }
                 if (!termsCb.isChecked()) {
-                    UiHelper.showFeedback(this, errTv, "Please accept the Terms of Service.", true);
+                    UiHelper.showFeedback(this, errTv, "Please accept the Terms & Privacy Policy.", true);
                     return;
                 }
 
                 regBtn.setEnabled(false);
-                UiHelper.showFeedback(this, errTv, "Scanning documents, creating account & activating...", false);
+                UiHelper.showFeedback(this, errTv, "Creating your account in User Accounts D1...", false);
                 new Thread(() -> {
                     try {
-                        Models.UserProfile prof = FirebaseRestClient.registerWithEmailAndDocuments(
+                        Models.UserProfile prof = FirebaseRestClient.registerWithEmailAndProfile(
                                 MainActivity.this,
                                 regAccountType,
                                 bz,
-                                onm,
+                                fnm,
                                 fnm,
                                 em,
                                 pw,
                                 ph,
                                 wa,
+                                reg,
                                 dist,
-                                regAvatarDataUri,
-                                regNationalIdDataUri
+                                locDet,
+                                regAvatarDataUri
                         );
                         mainHandler.post(() -> {
                             currentUser = prof;
                             regAvatarDataUri = "";
-                            regNationalIdDataUri = "";
                             regBizName = "";
                             regOwnerName = "";
                             regFullName = "";
                             regPhone = "";
                             regWa = "";
+                            regLocationDetails = "";
                             dashboardSubTab = 0;
-                            authStep = 0;
+                            authStep = 1;
                             authNoticeMsg = "";
-                            Toast.makeText(MainActivity.this, "Account activated! Documents saved permanently.", Toast.LENGTH_LONG).show();
+                            Toast.makeText(MainActivity.this, "Account activated! Welcome to Kumpi Market Uganda.", Toast.LENGTH_LONG).show();
                             renderCurrentTab();
                             loadUserBackgroundData();
                         });
@@ -3367,6 +3393,10 @@ public class MainActivity extends Activity {
                 }).start();
             });
         }
+
+        Button privLinkBtn = UiHelper.secondaryButton(this, "Privacy Policy, Terms & Data Controls");
+        privLinkBtn.setOnClickListener(v -> MarketplaceDialogs.showPrivacySafetyDialog(this, 0));
+        col.addView(privLinkBtn, UiHelper.marginBottom(this, 16));
 
         return makeScrollablePage(col);
     }
@@ -3385,13 +3415,13 @@ public class MainActivity extends Activity {
         hCol.setOrientation(LinearLayout.VERTICAL);
         hCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView ht = new TextView(this);
-        ht.setText("Complete Registration Once");
+        ht.setText("Complete Your Profile");
         ht.setTextColor(Color.WHITE);
         ht.setTextSize(16.5f);
         ht.setTypeface(null, Typeface.BOLD);
         hCol.addView(ht);
         TextView hs = new TextView(this);
-        hs.setText(Models.nonEmpty(currentUser.email, "") + "\nOne-time identity submission — never asked again on future logins.");
+        hs.setText(Models.nonEmpty(currentUser.email, "") + "\nConfirm your quick details to activate your account. No National ID required.");
         hs.setTextColor(Color.parseColor("#A7F3D0"));
         hs.setTextSize(11.5f);
         hCol.addView(hs);
@@ -3404,7 +3434,7 @@ public class MainActivity extends Activity {
         col.addView(hdr, UiHelper.marginBottom(this, 14));
 
         boolean isBiz = "business".equalsIgnoreCase(onboardingAccountType);
-        col.addView(UiHelper.labelText(this, "1. Select Account Type *"), UiHelper.marginBottom(this, 6));
+        col.addView(UiHelper.labelText(this, "1. Account Type *"), UiHelper.marginBottom(this, 6));
         LinearLayout typeRow = new LinearLayout(this);
         typeRow.setOrientation(LinearLayout.HORIZONTAL);
 
@@ -3436,14 +3466,26 @@ public class MainActivity extends Activity {
         });
         typeRow.addView(regCardBtn);
         typeRow.addView(bizCardBtn);
-        col.addView(typeRow, UiHelper.marginBottom(this, 12));
+        col.addView(typeRow, UiHelper.marginBottom(this, 6));
 
-        EditText bizInput = UiHelper.makeInput(this, "Business Name *");
-        bizInput.setText(onboardingBizName);
-        EditText ownerInput = UiHelper.makeInput(this, "Owner's Full Registered Name (as on National ID) *");
-        ownerInput.setText(!onboardingOwnerName.isEmpty() ? onboardingOwnerName : Models.nonEmpty(currentUser.ownerFullName, currentUser.name));
-        EditText fullNameInput = UiHelper.makeInput(this, "Full Registered Name (as on National ID) *");
+        TextView typeNote = new TextView(this);
+        typeNote.setText(isBiz
+                ? "Business Account: All Regular packages + Business Pro, Business Golden & Diamond."
+                : "Regular Account: Standard, Featured, Boosted & Agent packages.");
+        typeNote.setTextColor(UiHelper.SLATE_600);
+        typeNote.setTextSize(11.5f);
+        col.addView(typeNote, UiHelper.marginBottom(this, 10));
+
+        EditText fullNameInput = UiHelper.makeInput(this, "Full Name *");
         fullNameInput.setText(!onboardingFullName.isEmpty() ? onboardingFullName : Models.nonEmpty(currentUser.name, ""));
+
+        EditText bizInput = UiHelper.makeInput(this, "Business / Shop Name (Optional)");
+        bizInput.setText(onboardingBizName);
+
+        EditText emailReadOnly = UiHelper.makeInput(this, "Email Address");
+        emailReadOnly.setText(Models.nonEmpty(currentUser.email, ""));
+        emailReadOnly.setEnabled(false);
+
         EditText phoneInput = UiHelper.makeInput(this, "Phone Number (e.g. +256 772 123456) *");
         phoneInput.setInputType(InputType.TYPE_CLASS_PHONE);
         phoneInput.setText(!onboardingPhone.isEmpty() ? onboardingPhone : Models.nonEmpty(currentUser.phone, ""));
@@ -3463,102 +3505,98 @@ public class MainActivity extends Activity {
             waInput.setVisibility(checked ? View.GONE : View.VISIBLE);
         });
 
-        Spinner distSp = new Spinner(this);
-        distSp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, Models.UGANDA_DISTRICTS));
-        UiHelper.styleSpinner(this, distSp);
-        String defDist = !onboardingDistrict.isEmpty() ? onboardingDistrict : Models.nonEmpty(currentUser.district, userLocation);
-        for (int i = 0; i < Models.UGANDA_DISTRICTS.length; i++) {
-            if (Models.UGANDA_DISTRICTS[i].equalsIgnoreCase(defDist)) {
-                distSp.setSelection(i);
+        // Cascading Region -> District Spinners
+        final String[] regionNames = Models.getRegionNames();
+        final String defDist = !onboardingDistrict.isEmpty() ? onboardingDistrict : Models.nonEmpty(currentUser.district, userLocation);
+        final String defReg = Models.nonEmpty(onboardingRegion, Models.inferRegionFromDistrict(defDist));
+        Spinner regionSp = new Spinner(this);
+        regionSp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, regionNames));
+        UiHelper.styleSpinner(this, regionSp);
+        int regIdx = 0;
+        for (int i = 0; i < regionNames.length; i++) {
+            if (regionNames[i].equalsIgnoreCase(defReg)) {
+                regIdx = i;
                 break;
             }
         }
+        regionSp.setSelection(regIdx);
 
-        bindDraftSync(bizInput, s -> onboardingBizName = s);
-        bindDraftSync(ownerInput, s -> onboardingOwnerName = s);
+        Spinner distSp = new Spinner(this);
+        UiHelper.styleSpinner(this, distSp);
+        final boolean[] firstOnbBind = new boolean[]{true};
+        regionSp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                onboardingRegion = regionNames[pos];
+                String[] dists = Models.getDistrictsForRegion(onboardingRegion);
+                distSp.setAdapter(new ArrayAdapter<>(MainActivity.this, android.R.layout.simple_spinner_dropdown_item, dists));
+                if (firstOnbBind[0]) {
+                    firstOnbBind[0] = false;
+                    for (int i = 0; i < dists.length; i++) {
+                        if (dists[i].equalsIgnoreCase(defDist)) {
+                            distSp.setSelection(i);
+                            break;
+                        }
+                    }
+                }
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+
+        EditText locDetailInput = UiHelper.makeInput(this, "Town / Trading Center (Optional)");
+        locDetailInput.setText(onboardingLocationDetails);
+
         bindDraftSync(fullNameInput, s -> onboardingFullName = s);
+        bindDraftSync(bizInput, s -> onboardingBizName = s);
         bindDraftSync(phoneInput, s -> onboardingPhone = s);
         bindDraftSync(waInput, s -> onboardingWa = s);
+        bindDraftSync(locDetailInput, s -> onboardingLocationDetails = s);
 
+        col.addView(UiHelper.labelText(this, "Full Name *"), UiHelper.marginBottom(this, 4));
+        col.addView(fullNameInput, UiHelper.marginBottom(this, 10));
         if (isBiz) {
             col.addView(bizInput, UiHelper.marginBottom(this, 10));
-            col.addView(ownerInput, UiHelper.marginBottom(this, 10));
-        } else {
-            col.addView(fullNameInput, UiHelper.marginBottom(this, 10));
         }
+        col.addView(UiHelper.labelText(this, "Email Address (from Google)"), UiHelper.marginBottom(this, 4));
+        col.addView(emailReadOnly, UiHelper.marginBottom(this, 10));
+        col.addView(UiHelper.labelText(this, "Phone Number *"), UiHelper.marginBottom(this, 4));
         col.addView(phoneInput, UiHelper.marginBottom(this, 6));
         col.addView(sameWaCb, UiHelper.marginBottom(this, 6));
         col.addView(waInput, UiHelper.marginBottom(this, 10));
+        col.addView(UiHelper.labelText(this, "Region *"), UiHelper.marginBottom(this, 4));
+        col.addView(regionSp, UiHelper.marginBottom(this, 8));
         col.addView(UiHelper.labelText(this, "District *"), UiHelper.marginBottom(this, 4));
-        col.addView(distSp, UiHelper.marginBottom(this, 12));
-
-        String existingOrDraftAvatar = !onboardingAvatarDataUri.isEmpty() ? onboardingAvatarDataUri : Models.nonEmpty(currentUser.avatarUrl, "");
-        col.addView(buildPhotoUploadBox(
-                "Profile Photo * (1080×810 JPEG Scan)",
-                existingOrDraftAvatar,
-                "Choose Profile Photo",
-                () -> {
-                    onboardingDistrict = (String) distSp.getSelectedItem();
-                    avatarPickTarget = "onboarding";
-                    launchSingleImagePicker("Select Profile Photo (1080×810)", REQ_PICK_AVATAR);
-                }
-        ), UiHelper.marginBottom(this, 10));
-
-        col.addView(buildPhotoUploadBox(
-                "National ID Photo * (Submitted once — private KYC)",
-                onboardingNationalIdDataUri,
-                "Choose National ID Photo",
-                () -> {
-                    onboardingDistrict = (String) distSp.getSelectedItem();
-                    nidPickTarget = "onboarding";
-                    launchSingleImagePicker("Select National ID Photo (1080×810)", REQ_PICK_NATIONAL_ID);
-                }
-        ), UiHelper.marginBottom(this, 12));
+        col.addView(distSp, UiHelper.marginBottom(this, 8));
+        col.addView(locDetailInput, UiHelper.marginBottom(this, 12));
 
         TextView errTv = new TextView(this);
         errTv.setVisibility(View.GONE);
         errTv.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 10), UiHelper.dp(this, 12), UiHelper.dp(this, 10));
         col.addView(errTv, UiHelper.marginBottom(this, 10));
 
-        Button submitBtn = UiHelper.primaryButton(this, "Submit & Activate Account");
+        Button submitBtn = UiHelper.primaryButton(this, "Save & Activate Account");
         col.addView(submitBtn, UiHelper.marginBottom(this, 18));
 
         submitBtn.setOnClickListener(v -> {
-            String bz = bizInput.getText().toString().trim();
-            String onm = ownerInput.getText().toString().trim();
             String fnm = fullNameInput.getText().toString().trim();
+            String bz = isBiz ? bizInput.getText().toString().trim() : "";
             String ph = phoneInput.getText().toString().trim();
             String wa = sameWaCb.isChecked() ? ph : waInput.getText().toString().trim();
-            String dist = (String) distSp.getSelectedItem();
+            String reg = regionSp.getSelectedItem() != null ? regionSp.getSelectedItem().toString() : "Cities";
+            String dist = distSp.getSelectedItem() != null ? distSp.getSelectedItem().toString() : userLocation;
+            String locDet = locDetailInput.getText().toString().trim();
             String av = !onboardingAvatarDataUri.isEmpty() ? onboardingAvatarDataUri : Models.nonEmpty(currentUser.avatarUrl, "");
 
-            if (isBiz && bz.isEmpty()) {
-                UiHelper.showFeedback(this, errTv, "Please enter your Business Name.", true);
-                return;
-            }
-            if (isBiz && onm.isEmpty()) {
-                UiHelper.showFeedback(this, errTv, "Please enter Owner's Full Registered Name.", true);
-                return;
-            }
-            if (!isBiz && fnm.isEmpty()) {
-                UiHelper.showFeedback(this, errTv, "Please enter your Full Registered Name.", true);
+            if (fnm.isEmpty()) {
+                UiHelper.showFeedback(this, errTv, "Please enter your Full Name.", true);
                 return;
             }
             if (ph.replaceAll("\\D", "").length() < 9) {
                 UiHelper.showFeedback(this, errTv, "Please enter a valid Uganda phone number.", true);
                 return;
             }
-            if (av.isEmpty()) {
-                UiHelper.showFeedback(this, errTv, "Please provide a Profile Photo.", true);
-                return;
-            }
-            if (onboardingNationalIdDataUri.isEmpty()) {
-                UiHelper.showFeedback(this, errTv, "Please upload your National ID Photo.", true);
-                return;
-            }
 
             submitBtn.setEnabled(false);
-            UiHelper.showFeedback(this, errTv, "Uploading documents securely to Cloudflare R2 & D1...", false);
+            UiHelper.showFeedback(this, errTv, "Activating your account in Cloudflare D1...", false);
             new Thread(() -> {
                 try {
                     Models.UserProfile saved = FirebaseRestClient.submitOnboardingProfile(
@@ -3566,21 +3604,22 @@ public class MainActivity extends Activity {
                             null,
                             onboardingAccountType,
                             bz,
-                            onm,
+                            fnm,
                             fnm,
                             currentUser.email,
                             ph,
                             wa,
+                            reg,
                             dist,
-                            av,
-                            onboardingNationalIdDataUri
+                            locDet,
+                            av
                     );
                     mainHandler.post(() -> {
                         currentUser = saved;
                         onboardingAvatarDataUri = "";
-                        onboardingNationalIdDataUri = "";
+                        onboardingLocationDetails = "";
                         dashboardSubTab = 0;
-                        Toast.makeText(MainActivity.this, "Account activated! Returning directly to your Dashboard.", Toast.LENGTH_LONG).show();
+                        Toast.makeText(MainActivity.this, "Account activated! Welcome to Kumpi Market Uganda.", Toast.LENGTH_LONG).show();
                         renderCurrentTab();
                         loadUserBackgroundData();
                     });

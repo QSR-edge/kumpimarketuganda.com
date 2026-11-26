@@ -3,7 +3,8 @@ import { useApp } from '../context/AppContext';
 import { Advertisement, PaymentTransaction, Conversation } from '../types';
 import { api, normalizeImageUrl, setActiveCheckoutContext } from '../lib/api';
 import { ProtectedKycImage } from './ProtectedKycImage';
-import { ALL_DISTRICTS } from '../data/districts';
+import { UGANDA_REGIONS, ALL_DISTRICTS } from '../data/districts';
+import { inferRegionFromDistrict } from '../lib/packages';
 import {
   scanAndStandardizeImageFile,
   STANDARD_IMAGE_WIDTH,
@@ -38,7 +39,11 @@ import {
   Save,
   BadgeCheck,
   Ban,
-  Upload
+  Upload,
+  Download,
+  Shield,
+  FileText,
+  Mail
 } from 'lucide-react';
 
 export const MyDashboard: React.FC = () => {
@@ -46,6 +51,9 @@ export const MyDashboard: React.FC = () => {
     currentUser,
     needsOnboarding,
     updateOwnProfile,
+    submitSellerVerification,
+    refreshCurrentUser,
+    openPrivacySafety,
     setSelectedListingId,
     setIsPostingAd,
     addToast,
@@ -80,23 +88,47 @@ export const MyDashboard: React.FC = () => {
   const [isDeletingListing, setIsDeletingListing] = useState(false);
 
   // Profile Editor State (changeable fields only, without creating a new account)
+  const [editAccountType, setEditAccountType] = useState<'regular' | 'business'>(currentUser?.accountType || 'regular');
   const [editName, setEditName] = useState<string>(currentUser?.name || '');
   const [editBusinessName, setEditBusinessName] = useState<string>(currentUser?.businessName || '');
+  const [editOwnerFullName, setEditOwnerFullName] = useState<string>(currentUser?.ownerFullName || currentUser?.name || '');
   const [editPhone, setEditPhone] = useState<string>(currentUser?.phone || '');
   const [editWhatsapp, setEditWhatsapp] = useState<string>(currentUser?.whatsapp || '');
+  const [editRegion, setEditRegion] = useState<string>(
+    currentUser?.region || inferRegionFromDistrict(currentUser?.district || 'Kampala Capital City')
+  );
   const [editDistrict, setEditDistrict] = useState<string>(currentUser?.district || 'Kampala Capital City');
+  const [editLocationDetails, setEditLocationDetails] = useState<string>(currentUser?.locationDetails || '');
   const [editAvatarPreview, setEditAvatarPreview] = useState<string>(currentUser?.avatarUrl || '');
   const [isProcessingProfilePhoto, setIsProcessingProfilePhoto] = useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
 
+  // Optional Seller Identity Verification state
+  const [kycIdNumber, setKycIdNumber] = useState<string>(currentUser?.nationalIdNumber || '');
+  const [kycPhotoDataUrl, setKycPhotoDataUrl] = useState<string>('');
+  const [isProcessingKycPhoto, setIsProcessingKycPhoto] = useState(false);
+  const [isSubmittingKyc, setIsSubmittingKyc] = useState(false);
+
+  // Privacy & Data Controls state
+  const [isExportingData, setIsExportingData] = useState(false);
+  const [showDeleteAccountBox, setShowDeleteAccountBox] = useState(false);
+  const [deleteAccountReason, setDeleteAccountReason] = useState('');
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+
   useEffect(() => {
     if (currentUser) {
+      setEditAccountType(currentUser.accountType || 'regular');
       setEditName(currentUser.name || '');
       setEditBusinessName(currentUser.businessName || '');
+      setEditOwnerFullName(currentUser.ownerFullName || currentUser.name || '');
       setEditPhone(currentUser.phone || '');
       setEditWhatsapp(currentUser.whatsapp || '');
-      setEditDistrict(currentUser.district || 'Kampala Capital City');
+      const dist = currentUser.district || 'Kampala Capital City';
+      setEditDistrict(dist);
+      setEditRegion(currentUser.region || inferRegionFromDistrict(dist));
+      setEditLocationDetails(currentUser.locationDetails || '');
       setEditAvatarPreview(currentUser.avatarUrl || '');
+      setKycIdNumber(currentUser.nationalIdNumber || '');
     }
   }, [currentUser]);
 
@@ -324,12 +356,17 @@ export const MyDashboard: React.FC = () => {
     }
     setIsSavingProfile(true);
     try {
+      const resolvedRegion = editRegion || inferRegionFromDistrict(editDistrict);
       await updateOwnProfile({
+        accountType: editAccountType,
         phone: editPhone.trim(),
         whatsapp: editWhatsapp.trim(),
+        region: resolvedRegion,
         district: editDistrict,
-        businessName: currentUser.accountType === 'business' ? editBusinessName.trim() : undefined,
-        name: currentUser.accountType !== 'business' ? editName.trim() : undefined,
+        locationDetails: editLocationDetails.trim(),
+        businessName: editAccountType === 'business' ? editBusinessName.trim() : undefined,
+        ownerFullName: editOwnerFullName.trim() || editName.trim(),
+        name: editName.trim(),
         avatarUrl: editAvatarPreview && editAvatarPreview !== currentUser.avatarUrl ? editAvatarPreview : undefined
       });
       addToast('Profile updated permanently without creating a new account.', 'success');
@@ -337,6 +374,78 @@ export const MyDashboard: React.FC = () => {
       addToast(err?.message || 'Could not update profile.', 'error');
     } finally {
       setIsSavingProfile(false);
+    }
+  };
+
+  const handleKycPhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setIsProcessingKycPhoto(true);
+    try {
+      const standardized = await scanAndStandardizeImageFile(file);
+      setKycPhotoDataUrl(standardized.dataUrl);
+      addToast('National ID scanned & ready for private upload.', 'success');
+    } catch (err: any) {
+      addToast(err?.message || 'Could not process National ID image. Choose a genuine JPG, PNG, or WebP photo.', 'error');
+    } finally {
+      setIsProcessingKycPhoto(false);
+    }
+  };
+
+  const handleSubmitOptionalVerification = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!kycPhotoDataUrl) {
+      addToast('Please select your National ID photo first.', 'error');
+      return;
+    }
+    setIsSubmittingKyc(true);
+    try {
+      await submitSellerVerification(kycPhotoDataUrl, kycIdNumber.trim() || undefined);
+      setKycPhotoDataUrl('');
+      addToast('National ID submitted privately for admin verification.', 'success');
+    } catch (err: any) {
+      addToast(err?.message || 'Failed to submit National ID.', 'error');
+    } finally {
+      setIsSubmittingKyc(false);
+    }
+  };
+
+  const handleDownloadMyData = async () => {
+    if (!currentUser?.id) return;
+    setIsExportingData(true);
+    try {
+      const data = await api.exportMyData();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `kumpi-market-data-${currentUser.id.slice(0, 8)}-${new Date().toISOString().split('T')[0]}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      addToast('Your account data JSON file has been downloaded.', 'success');
+    } catch (err: any) {
+      addToast(err?.message || 'Could not export account data.', 'error');
+    } finally {
+      setIsExportingData(false);
+    }
+  };
+
+  const handleRequestAccountDeletion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsDeletingAccount(true);
+    try {
+      await api.requestAccountDeletion(deleteAccountReason.trim() || 'User requested account deletion from Dashboard');
+      await refreshCurrentUser();
+      setShowDeleteAccountBox(false);
+      setDeleteAccountReason('');
+      addToast('Account deletion request logged. Our team will process it shortly.', 'success');
+    } catch (err: any) {
+      addToast(err?.message || 'Could not submit deletion request.', 'error');
+    } finally {
+      setIsDeletingAccount(false);
     }
   };
 
@@ -758,15 +867,15 @@ export const MyDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* One-time Onboarding Banner if user skipped modal */}
+      {/* Onboarding Banner if user skipped modal */}
       {needsOnboarding && (
         <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-950">
           <div className="flex items-start gap-3">
-            <IdCard className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <UserIcon className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
             <div className="text-xs space-y-0.5">
-              <p className="font-black text-sm">Complete Your One-Time Account Activation</p>
+              <p className="font-black text-sm">Complete Your Profile Details</p>
               <p>
-                Submit your registered profile information, profile photo, and National ID photo once to unlock full selling and verification features.
+                Add your full name, phone number, region, district, and account type to unlock full posting features. No National ID photo is required.
               </p>
             </div>
           </div>
@@ -778,7 +887,7 @@ export const MyDashboard: React.FC = () => {
             }}
             className="shrink-0 px-4 py-2.5 min-h-[40px] bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold cursor-pointer"
           >
-            Complete Activation
+            Complete Profile
           </button>
         </div>
       )}
@@ -786,17 +895,16 @@ export const MyDashboard: React.FC = () => {
       {/* 1. Header Banner */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs">
         <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
-          {currentUser.avatarUrl ? (
-            <img
-              src={normalizeImageUrl(currentUser.avatarUrl)}
-              alt={currentUser.name}
-              className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border border-emerald-200 shadow-sm shrink-0 bg-slate-100"
-            />
-          ) : (
-            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-emerald-600 text-white font-black text-xl sm:text-2xl flex items-center justify-center shadow-md shrink-0">
-              {currentUser.name ? currentUser.name.charAt(0).toUpperCase() : 'M'}
-            </div>
-          )}
+          <ProtectedKycImage
+            src={currentUser.avatarUrl}
+            alt={currentUser.name}
+            className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border border-emerald-200 shadow-sm shrink-0 bg-slate-100"
+            fallback={
+              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-emerald-600 text-white font-black text-xl sm:text-2xl flex items-center justify-center shadow-md shrink-0">
+                {currentUser.name ? currentUser.name.charAt(0).toUpperCase() : 'M'}
+              </div>
+            }
+          />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-lg sm:text-2xl font-black text-slate-900 tracking-tight">
@@ -1591,222 +1699,454 @@ export const MyDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* 7B. Tab Content: Profile & One-Time Identity Verification */}
-      {activeTab === 'profile' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Changeable Account Details */}
-          <form onSubmit={handleSaveProfileChanges} className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
-            <div>
-              <h3 className="text-sm font-black text-slate-900">Update Account Information</h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Update your phone number, WhatsApp, district, or profile photo anytime without creating another account.
-              </p>
-            </div>
+      {/* 7B. Tab Content: Profile, Optional Seller Verification & Privacy Controls */}
+      {activeTab === 'profile' && (() => {
+        const regionGroup = UGANDA_REGIONS.find((g) => g.region === editRegion) || UGANDA_REGIONS[0];
+        const regionDistricts = regionGroup?.districts || ALL_DISTRICTS;
+        const canUploadNationalId = Boolean(
+          !currentUser.nationalIdUrl ||
+          currentUser.verificationStatus === 'rejected' ||
+          currentUser.allowDocumentUpdate === true
+        );
 
-            <div className="flex items-center gap-4 p-3 rounded-xl bg-slate-50 border border-slate-200">
-              {editAvatarPreview ? (
-                <img
-                  src={normalizeImageUrl(editAvatarPreview)}
-                  alt="Profile photo"
-                  className="w-16 h-16 rounded-xl object-cover border border-slate-300 shrink-0 bg-white"
-                />
-              ) : (
-                <div className="w-16 h-16 rounded-xl bg-emerald-600 text-white font-black text-xl flex items-center justify-center shrink-0">
-                  {currentUser.name?.charAt(0).toUpperCase() || 'U'}
+        return (
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* Changeable Account Details */}
+              <form onSubmit={handleSaveProfileChanges} className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
+                <div>
+                  <h3 className="text-sm font-black text-slate-900">Update My Information</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Update your account type, phone, WhatsApp, region, district, or profile photo anytime without creating another account.
+                  </p>
                 </div>
-              )}
-              <div className="space-y-1.5">
-                <label className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold text-slate-800 transition-colors ${isProcessingProfilePhoto ? 'opacity-60' : 'cursor-pointer'}`}>
-                  {isProcessingProfilePhoto ? (
-                    <>
-                      <div className="w-3.5 h-3.5 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin" />
-                      <span>Scanning Photo...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Camera className="w-3.5 h-3.5 text-emerald-700" />
-                      <span>Change Profile Photo</span>
-                    </>
-                  )}
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    disabled={isProcessingProfilePhoto}
-                    onChange={handleProfilePhotoChange}
-                    className="hidden"
+
+                <div className="flex items-center gap-4 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                  <ProtectedKycImage
+                    src={editAvatarPreview}
+                    alt="Profile photo"
+                    className="w-16 h-16 rounded-xl object-cover border border-slate-300 shrink-0 bg-white"
+                    fallback={
+                      <div className="w-16 h-16 rounded-xl bg-emerald-600 text-white font-black text-xl flex items-center justify-center shrink-0">
+                        {currentUser.name?.charAt(0).toUpperCase() || 'U'}
+                      </div>
+                    }
                   />
-                </label>
-                <p className="text-[10px] text-slate-500">
-                  Scanned and standardized automatically to {STANDARD_IMAGE_WIDTH}×{STANDARD_IMAGE_HEIGHT} JPEG.
-                </p>
-              </div>
-            </div>
+                  <div className="space-y-1.5">
+                    <label className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold text-slate-800 transition-colors ${isProcessingProfilePhoto ? 'opacity-60' : 'cursor-pointer'}`}>
+                      {isProcessingProfilePhoto ? (
+                        <>
+                          <div className="w-3.5 h-3.5 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin" />
+                          <span>Scanning Photo...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Camera className="w-3.5 h-3.5 text-emerald-700" />
+                          <span>Change Profile Photo (Optional)</span>
+                        </>
+                      )}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        disabled={isProcessingProfilePhoto}
+                        onChange={handleProfilePhotoChange}
+                        className="hidden"
+                      />
+                    </label>
+                    <p className="text-[10px] text-slate-500">
+                      Optional • Standardized automatically to {STANDARD_IMAGE_WIDTH}×{STANDARD_IMAGE_HEIGHT} JPEG.
+                    </p>
+                  </div>
+                </div>
 
-            {currentUser.accountType === 'business' ? (
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Business Name</label>
-                <input
-                  type="text"
-                  value={editBusinessName}
-                  onChange={e => setEditBusinessName(e.target.value)}
-                  className="w-full min-h-[42px] px-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-            ) : (
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Display Name</label>
-                <input
-                  type="text"
-                  value={editName}
-                  onChange={e => setEditName(e.target.value)}
-                  className="w-full min-h-[42px] px-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-            )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Account Type</label>
+                    <select
+                      value={editAccountType}
+                      onChange={(e) => setEditAccountType(e.target.value as 'regular' | 'business')}
+                      className="w-full min-h-[42px] px-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer font-semibold"
+                    >
+                      <option value="regular">Regular Account</option>
+                      <option value="business">Business Account (Unlocks Pro/Golden/Diamond)</option>
+                    </select>
+                  </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Phone Number</label>
-                <input
-                  type="tel"
-                  required
-                  value={editPhone}
-                  onChange={e => setEditPhone(e.target.value)}
-                  className="w-full min-h-[42px] px-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">WhatsApp Number</label>
-                <input
-                  type="tel"
-                  value={editWhatsapp}
-                  onChange={e => setEditWhatsapp(e.target.value)}
-                  placeholder="Optional"
-                  className="w-full min-h-[42px] px-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-            </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Full Name</label>
+                    <input
+                      type="text"
+                      value={editName}
+                      onChange={e => {
+                        setEditName(e.target.value);
+                        setEditOwnerFullName(e.target.value);
+                      }}
+                      className="w-full min-h-[42px] px-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">District</label>
-              <select
-                value={editDistrict}
-                onChange={e => setEditDistrict(e.target.value)}
-                className="w-full min-h-[42px] px-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
-              >
-                {ALL_DISTRICTS.map(d => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
-                ))}
-              </select>
-            </div>
+                {editAccountType === 'business' && (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Business / Shop Name</label>
+                    <input
+                      type="text"
+                      value={editBusinessName}
+                      onChange={e => setEditBusinessName(e.target.value)}
+                      placeholder="e.g. Kampala Gadget Masters Ltd"
+                      className="w-full min-h-[42px] px-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                )}
 
-            <button
-              type="submit"
-              disabled={isSavingProfile || isProcessingProfilePhoto}
-              className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
-            >
-              <Save className={`w-4 h-4 ${isSavingProfile ? 'animate-spin' : ''}`} />
-              <span>{isSavingProfile ? 'Saving Changes...' : 'Save Profile Changes'}</span>
-            </button>
-          </form>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Phone Number</label>
+                    <input
+                      type="tel"
+                      required
+                      value={editPhone}
+                      onChange={e => setEditPhone(e.target.value)}
+                      className="w-full min-h-[42px] px-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">WhatsApp Number</label>
+                    <input
+                      type="tel"
+                      value={editWhatsapp}
+                      onChange={e => setEditWhatsapp(e.target.value)}
+                      placeholder="Optional"
+                      className="w-full min-h-[42px] px-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                  </div>
+                </div>
 
-          {/* Read-Only Permanent Identity & Verification Record */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-black text-slate-900">One-Time Identity Verification</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Your verified email and National ID are permanently linked to this account and protected from unauthorized access.
-                </p>
-              </div>
-              <span
-                className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase shrink-0 ${
-                  currentUser.verificationStatus === 'approved' || currentUser.isVerified
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : currentUser.verificationStatus === 'rejected'
-                      ? 'bg-rose-100 text-rose-800'
-                      : currentUser.verificationStatus === 'pending'
-                        ? 'bg-amber-100 text-amber-800'
-                        : 'bg-slate-100 text-slate-700'
-                }`}
-              >
-                {currentUser.isVerified
-                  ? 'Verified'
-                  : (currentUser.verificationStatus || 'pending').replace('_', ' ')}
-              </span>
-            </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Region</label>
+                    <select
+                      value={editRegion}
+                      onChange={(e) => {
+                        const nextReg = e.target.value;
+                        setEditRegion(nextReg);
+                        const grp = UGANDA_REGIONS.find((g) => g.region === nextReg);
+                        if (grp && grp.districts.length > 0 && !grp.districts.includes(editDistrict)) {
+                          setEditDistrict(grp.districts[0]);
+                        }
+                      }}
+                      className="w-full min-h-[42px] px-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                    >
+                      {UGANDA_REGIONS.map((grp) => (
+                        <option key={grp.region} value={grp.region}>
+                          {grp.region}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">District</label>
+                    <select
+                      value={editDistrict}
+                      onChange={e => setEditDistrict(e.target.value)}
+                      className="w-full min-h-[42px] px-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer"
+                    >
+                      {regionDistricts.map(d => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                      {!regionDistricts.includes(editDistrict) && editDistrict && (
+                        <option value={editDistrict}>{editDistrict}</option>
+                      )}
+                    </select>
+                  </div>
+                </div>
 
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
-              <div className="flex justify-between gap-2 py-1 border-b border-slate-200/70">
-                <span className="text-slate-500">Registered Email:</span>
-                <span className="font-bold text-slate-900">{currentUser.email}</span>
-              </div>
-              <div className="flex justify-between gap-2 py-1 border-b border-slate-200/70">
-                <span className="text-slate-500">Account Type:</span>
-                <span className="font-bold text-slate-900 capitalize">
-                  {currentUser.accountType || 'regular'} Account
-                </span>
-              </div>
-              <div className="flex justify-between gap-2 py-1 border-b border-slate-200/70">
-                <span className="text-slate-500">
-                  {currentUser.accountType === 'business' ? 'Owner Full Name (National ID):' : 'Registered Name (National ID):'}
-                </span>
-                <span className="font-bold text-slate-900">{currentUser.ownerFullName || currentUser.name}</span>
-              </div>
-              {currentUser.documentsSubmittedAt && (
-                <div className="flex justify-between gap-2 py-1">
-                  <span className="text-slate-500">Submitted On:</span>
-                  <span className="font-semibold text-slate-700">
-                    {new Date(currentUser.documentsSubmittedAt).toLocaleDateString()}
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Town / Area Details (Optional)</label>
+                  <input
+                    type="text"
+                    value={editLocationDetails}
+                    onChange={(e) => setEditLocationDetails(e.target.value)}
+                    placeholder="e.g. Ntinda Complex, Ground Floor"
+                    className="w-full min-h-[42px] px-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isSavingProfile || isProcessingProfilePhoto}
+                  className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                >
+                  <Save className={`w-4 h-4 ${isSavingProfile ? 'animate-spin' : ''}`} />
+                  <span>{isSavingProfile ? 'Saving Changes...' : 'Save Profile Changes'}</span>
+                </button>
+              </form>
+
+              {/* Optional Seller Identity Verification */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-black text-slate-900">Optional Seller Identity Verification</h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      National ID is NOT required for ordinary registration or buying. Sellers who want a Verified Seller Badge may optionally submit their National ID for private administrator review.
+                    </p>
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase shrink-0 ${
+                      currentUser.verificationStatus === 'approved' || currentUser.isVerified
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : currentUser.verificationStatus === 'rejected'
+                          ? 'bg-rose-100 text-rose-800'
+                          : currentUser.verificationStatus === 'pending'
+                            ? 'bg-amber-100 text-amber-800'
+                            : 'bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    {currentUser.isVerified
+                      ? 'Verified Badge'
+                      : (currentUser.verificationStatus || 'unsubmitted').replace('_', ' ')}
                   </span>
                 </div>
-              )}
+
+                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2 text-xs">
+                  <div className="flex justify-between gap-2 py-1 border-b border-slate-200/70">
+                    <span className="text-slate-500">Registered Email:</span>
+                    <span className="font-bold text-slate-900">{currentUser.email}</span>
+                  </div>
+                  <div className="flex justify-between gap-2 py-1 border-b border-slate-200/70">
+                    <span className="text-slate-500">Account Type:</span>
+                    <span className="font-bold text-slate-900 capitalize">
+                      {currentUser.accountType || 'regular'} Account
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2 py-1 border-b border-slate-200/70">
+                    <span className="text-slate-500">Region &amp; District:</span>
+                    <span className="font-bold text-slate-900">
+                      {currentUser.region || inferRegionFromDistrict(currentUser.district)} • {currentUser.district}
+                    </span>
+                  </div>
+                  {currentUser.nationalIdNumber && (
+                    <div className="flex justify-between gap-2 py-1 border-b border-slate-200/70">
+                      <span className="text-slate-500">National ID / NIN:</span>
+                      <span className="font-mono font-bold text-slate-800">{currentUser.nationalIdNumber}</span>
+                    </div>
+                  )}
+                  {currentUser.documentsSubmittedAt && (
+                    <div className="flex justify-between gap-2 py-1">
+                      <span className="text-slate-500">Verification Submitted On:</span>
+                      <span className="font-semibold text-slate-700">
+                        {new Date(currentUser.documentsSubmittedAt).toLocaleDateString()}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {currentUser.verificationNote && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950">
+                    <strong>Admin Review Note:</strong> {currentUser.verificationNote}
+                  </div>
+                )}
+
+                {currentUser.nationalIdUrl && (
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
+                        <span>Private National ID Record</span>
+                      </span>
+                      <span className="text-[10px] text-slate-400">Encrypted R2 Storage • Admin Only</span>
+                    </div>
+                    <div className="aspect-[4/3] max-h-48 w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-50">
+                      <ProtectedKycImage
+                        src={currentUser.nationalIdUrl}
+                        alt="Submitted National ID"
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {canUploadNationalId ? (
+                  <form onSubmit={handleSubmitOptionalVerification} className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                        <IdCard className="w-4 h-4 text-emerald-700" />
+                        <span>
+                          {currentUser.nationalIdUrl ? 'Re-upload Seller National ID' : 'Apply for Verified Seller Badge (Optional)'}
+                        </span>
+                      </span>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        National ID Number / NIN (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={kycIdNumber}
+                        onChange={(e) => setKycIdNumber(e.target.value)}
+                        placeholder="e.g. CM90012345678X"
+                        className="w-full min-h-[38px] px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      />
+                    </div>
+
+                    {kycPhotoDataUrl ? (
+                      <div className="relative aspect-[4/3] max-h-44 rounded-lg overflow-hidden border border-emerald-300 bg-white">
+                        <img src={kycPhotoDataUrl} alt="National ID preview" className="w-full h-full object-contain" />
+                        <button
+                          type="button"
+                          onClick={() => setKycPhotoDataUrl('')}
+                          className="absolute top-1.5 right-1.5 p-1 rounded-full bg-rose-600 text-white hover:bg-rose-700 cursor-pointer shadow"
+                          title="Remove selected file"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ) : (
+                      <label className={`flex flex-col items-center justify-center py-4 px-3 rounded-lg border-2 border-dashed border-slate-300 hover:border-emerald-500 bg-white text-center transition-colors ${isProcessingKycPhoto ? 'opacity-60' : 'cursor-pointer'}`}>
+                        {isProcessingKycPhoto ? (
+                          <div className="w-5 h-5 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin mb-1" />
+                        ) : (
+                          <Upload className="w-5 h-5 text-emerald-600 mb-1" />
+                        )}
+                        <span className="text-xs font-bold text-slate-700">
+                          {isProcessingKycPhoto ? 'Scanning National ID...' : 'Select National ID Photo'}
+                        </span>
+                        <span className="text-[10px] text-slate-500">
+                          Stored privately for manual admin approval • Never shown publicly
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp"
+                          disabled={isProcessingKycPhoto}
+                          onChange={handleKycPhotoChange}
+                          className="hidden"
+                        />
+                      </label>
+                    )}
+
+                    <button
+                      type="submit"
+                      disabled={!kycPhotoDataUrl || isSubmittingKyc || isProcessingKycPhoto}
+                      className="w-full min-h-[40px] py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <ShieldCheck className="w-4 h-4" />
+                      <span>{isSubmittingKyc ? 'Uploading Privately...' : 'Submit for Verified Seller Badge'}</span>
+                    </button>
+                  </form>
+                ) : (
+                  <div className="p-3 rounded-xl bg-slate-100 border border-slate-200 text-[11px] text-slate-600">
+                    Your submitted verification document is locked for security. Contact an administrator if you need to re-upload your National ID.
+                  </div>
+                )}
+              </div>
             </div>
 
-            {currentUser.verificationNote && (
-              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950">
-                <strong>Admin Review Note:</strong> {currentUser.verificationNote}
-              </div>
-            )}
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
-                  <span>Submitted National ID Document (Private)</span>
-                </span>
-                <span className="text-[10px] text-slate-400">Encrypted Access Only</span>
-              </div>
-              {currentUser.nationalIdUrl ? (
-                <div className="aspect-[4/3] max-h-56 w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-50">
-                  <ProtectedKycImage
-                    src={currentUser.nationalIdUrl}
-                    alt="Submitted National ID"
-                    className="w-full h-full object-contain"
-                  />
+            {/* Privacy, Data Export & Safety Controls Card */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                    <Shield className="w-4 h-4 text-emerald-600" />
+                    <span>Privacy, Data &amp; Account Safety Controls</span>
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Review Kumpi Market policies, download a copy of your account data, submit privacy inquiries, or request account deletion.
+                  </p>
                 </div>
-              ) : (
-                <div className="p-4 rounded-xl border border-dashed border-slate-300 text-center text-xs text-slate-500 space-y-2">
-                  <p>No National ID document submitted yet.</p>
+                {currentUser.deletionRequestedAt && (
+                  <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">
+                    Account Deletion Pending
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => openPrivacySafety('privacy')}
+                  className="p-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-left text-xs font-bold text-slate-800 flex items-center gap-2 cursor-pointer"
+                >
+                  <Shield className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>Privacy Policy</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openPrivacySafety('terms')}
+                  className="p-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-left text-xs font-bold text-slate-800 flex items-center gap-2 cursor-pointer"
+                >
+                  <FileText className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>Terms &amp; Conditions</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isExportingData}
+                  onClick={handleDownloadMyData}
+                  className="p-3 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-left text-xs font-bold text-emerald-900 flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  <Download className="w-4 h-4 text-emerald-700 shrink-0" />
+                  <span>{isExportingData ? 'Exporting...' : 'Request My Data'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openPrivacySafety('contact')}
+                  className="p-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-left text-xs font-bold text-slate-800 flex items-center gap-2 cursor-pointer"
+                >
+                  <Mail className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>Privacy Complaints</span>
+                </button>
+              </div>
+
+              {/* Request Account Deletion */}
+              <div className="pt-2 border-t border-slate-100">
+                {currentUser.deletionRequestedAt ? (
+                  <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3">
+                    Account deletion requested on <strong>{new Date(currentUser.deletionRequestedAt).toLocaleDateString()}</strong>. Our team is reviewing your request.
+                  </p>
+                ) : showDeleteAccountBox ? (
+                  <form onSubmit={handleRequestAccountDeletion} className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 space-y-2.5">
+                    <p className="text-xs font-bold text-rose-900">Request Permanent Account Deletion</p>
+                    <textarea
+                      value={deleteAccountReason}
+                      onChange={(e) => setDeleteAccountReason(e.target.value)}
+                      rows={2}
+                      placeholder="Optional reason for leaving..."
+                      className="w-full px-3 py-2 text-xs bg-white border border-rose-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-rose-500 resize-none"
+                    />
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowDeleteAccountBox(false)}
+                        className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-semibold cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={isDeletingAccount}
+                        className="px-4 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                      >
+                        {isDeletingAccount ? 'Submitting...' : 'Confirm Deletion Request'}
+                      </button>
+                    </div>
+                  </form>
+                ) : (
                   <button
                     type="button"
-                    onClick={() => {
-                      setAuthModalMode('complete_onboarding');
-                      setIsAuthModalOpen(true);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold text-xs cursor-pointer"
+                    onClick={() => setShowDeleteAccountBox(true)}
+                    className="text-xs font-bold text-rose-600 hover:text-rose-700 hover:underline flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Upload className="w-3.5 h-3.5" />
-                    <span>Submit One-Time Verification</span>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Request Account Deletion</span>
                   </button>
-                </div>
-              )}
+                )}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Renewal / Re-subscription Modal (UGX 2,000 for 30 days) */}
       {renewingAd && (

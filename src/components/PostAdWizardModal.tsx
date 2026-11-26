@@ -9,7 +9,7 @@ import {
   STANDARD_IMAGE_HEIGHT,
 } from '../lib/imageStandard';
 import { ALL_DISTRICTS } from '../data/districts';
-import { INITIAL_SETTINGS } from '../data/initialData';
+import { getPackagesForAccount } from '../lib/packages';
 import {
   X,
   CheckCircle2,
@@ -31,10 +31,11 @@ import {
   ArrowLeft,
   RotateCw,
   Zap,
-  Flame,
+  Award,
   Briefcase,
   Layers,
-  Clipboard
+  Clipboard,
+  Gem
 } from 'lucide-react';
 
 export const PostAdWizardModal: React.FC = () => {
@@ -132,70 +133,62 @@ export const PostAdWizardModal: React.FC = () => {
   const [isVerifyingJjuma, setIsVerifyingJjuma] = useState<boolean>(false);
   const [manualRefInput, setManualRefInput] = useState<string>('');
 
-  // All 5 active publishable visibility packages
-  const allPackages = {
-    ...INITIAL_SETTINGS.packages,
-    ...(settings?.packages || {})
+  const packageVisualForId = (pkgId: string) => {
+    switch (pkgId) {
+      case 'featured':
+        return { icon: Sparkles, badgeColor: 'bg-amber-500 text-slate-950 font-bold' };
+      case 'boosted':
+        return { icon: Zap, badgeColor: 'bg-indigo-600 text-white font-bold' };
+      case 'agent':
+        return { icon: Award, badgeColor: 'bg-sky-700 text-white font-bold' };
+      case 'business_pro':
+      case 'business':
+        return { icon: Briefcase, badgeColor: 'bg-emerald-700 text-white font-bold' };
+      case 'business_golden':
+        return { icon: Sparkles, badgeColor: 'bg-yellow-500 text-slate-950 font-black' };
+      case 'diamond':
+        return { icon: Gem, badgeColor: 'bg-violet-700 text-white font-black' };
+      default:
+        return { icon: Layers, badgeColor: 'bg-slate-800 text-white' };
+    }
   };
 
-  const publishablePackageList = [
-    {
-      id: 'standard',
-      name: allPackages.standard?.name || 'Standard Ad',
-      feeUgx: settings?.standardListingFeeUgx || allPackages.standard?.feeUgx || 5000,
-      durationDays: settings?.standardDurationDays || 30,
-      badge: 'Standard',
-      badgeColor: 'bg-slate-800 text-white',
-      icon: Layers,
-      highlight: 'Standard 30 days public visibility across Uganda'
-    },
-    {
-      id: 'featured',
-      name: allPackages.featured?.name || 'Featured Ad',
-      feeUgx: allPackages.featured?.feeUgx || 15000,
-      durationDays: settings?.standardDurationDays || 30,
-      badge: 'Featured 🔥',
-      badgeColor: 'bg-amber-500 text-slate-950 font-bold',
-      icon: Sparkles,
-      highlight: 'Homepage carousel & top of category rank'
-    },
-    {
-      id: 'boosted',
-      name: allPackages.boosted?.name || 'Boosted Ad',
-      feeUgx: allPackages.boosted?.feeUgx || 10000,
-      durationDays: settings?.standardDurationDays || 30,
-      badge: 'Boosted ⚡',
-      badgeColor: 'bg-indigo-600 text-white font-bold',
-      icon: Zap,
-      highlight: 'Accelerated discovery in district & search'
-    },
-    {
-      id: 'urgent',
-      name: allPackages.urgent?.name || 'Urgent Ad',
-      feeUgx: allPackages.urgent?.feeUgx || 8000,
-      durationDays: settings?.standardDurationDays || 30,
-      badge: 'Urgent Deal 🚨',
-      badgeColor: 'bg-rose-600 text-white font-bold',
-      icon: Flame,
-      highlight: 'Red Urgent badge & urgent deals section'
-    },
-    {
-      id: 'business',
-      name: allPackages.business?.name || 'Business Pro',
-      feeUgx: allPackages.business?.feeUgx || 35000,
-      durationDays: settings?.standardDurationDays || 30,
-      badge: 'Business Pro 💼',
-      badgeColor: 'bg-emerald-700 text-white font-bold',
-      icon: Briefcase,
-      highlight: '30 days duration, verified business badge'
-    }
-  ];
+  const publishablePackageList = getPackagesForAccount(settings, currentUser, {
+    includeRenewal: false,
+    includeInactive: false
+  }).map((pkg) => {
+    const visual = packageVisualForId(pkg.id);
+    const qty = Math.max(1, Number(pkg.listingQuantity || 1));
+    return {
+      id: pkg.id,
+      name: pkg.name,
+      feeUgx:
+        pkg.id === 'standard' && settings?.standardListingFeeUgx !== undefined
+          ? Number(pkg.feeUgx ?? settings.standardListingFeeUgx)
+          : Number(pkg.feeUgx || 0),
+      durationDays: Number(pkg.durationDays || settings?.standardDurationDays || 30),
+      listingQuantity: qty,
+      badge: pkg.badge || pkg.name,
+      badgeColor: visual.badgeColor,
+      icon: visual.icon,
+      highlight:
+        qty > 1
+          ? `${pkg.tagline} (Single-product or up to ${qty} items)`
+          : pkg.tagline
+    };
+  });
 
   const isFreePosting = Boolean(settings?.freePostingEnabled);
   const currentPkg = publishablePackageList.find(p => p.id === selectedPackageId) || publishablePackageList[0];
-  const PUBLISHING_FEE_UGX = isFreePosting ? 0 : currentPkg.feeUgx;
-  const VISIBILITY_DAYS = settings?.standardDurationDays || 30;
+  const PUBLISHING_FEE_UGX = isFreePosting ? 0 : (currentPkg?.feeUgx ?? 5000);
+  const VISIBILITY_DAYS = currentPkg?.durationDays || settings?.standardDurationDays || 30;
   const RENEWAL_FEE_UGX = settings?.renewalFeeUgx || settings?.packages?.renew?.feeUgx || 2000;
+
+  useEffect(() => {
+    if (isPostingAd && publishablePackageList.length > 0 && !publishablePackageList.some((p) => p.id === selectedPackageId)) {
+      setSelectedPackageId(publishablePackageList[0].id);
+    }
+  }, [isPostingAd, publishablePackageList.length, selectedPackageId]);
 
   // Auto-polling for payment confirmation: once payment/PIN completes, auto-detects and activates listing
   useEffect(() => {
@@ -517,7 +510,7 @@ export const PostAdWizardModal: React.FC = () => {
       return;
     }
     if (needsOnboarding || (!currentUser.onboardingCompleted && currentUser.role !== 'admin')) {
-      addToast('Please complete your one-time registration and National ID submission first.', 'error');
+      addToast('Please complete your required profile details (name, phone, region, district, and account type) before posting ads.', 'error');
       setIsPostingAd(false);
       setAuthModalMode('complete_onboarding');
       setIsAuthModalOpen(true);
@@ -986,7 +979,7 @@ export const PostAdWizardModal: React.FC = () => {
             ) : needsOnboarding || (!currentUser.onboardingCompleted && currentUser.role !== 'admin') ? (
               <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-amber-950 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <span className="font-semibold">
-                  Complete your one-time registration details &amp; National ID submission before posting ads.
+                  Complete your required profile details (name, phone, region, district, and account type) before posting ads.
                 </span>
                 <button
                   type="button"
@@ -997,7 +990,7 @@ export const PostAdWizardModal: React.FC = () => {
                   }}
                   className="shrink-0 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer"
                 >
-                  Complete Activation
+                  Complete Profile
                 </button>
               </div>
             ) : currentUser.accountStatus === 'suspended' ? (

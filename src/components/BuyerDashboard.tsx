@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Advertisement, Conversation, WantedRequest } from '../types';
-import { api, normalizeImageUrl } from '../lib/api';
+import { api } from '../lib/api';
 import { ListingCard } from './ListingCard';
+import { ProtectedKycImage } from './ProtectedKycImage';
 import {
   Heart,
   Bookmark,
@@ -103,11 +104,12 @@ export const BuyerDashboard: React.FC = () => {
       <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
         <div className="flex items-center gap-3 sm:gap-4 min-w-0">
           <div className="w-12 h-12 rounded-xl bg-blue-600 text-white font-bold text-xl flex items-center justify-center shrink-0 overflow-hidden">
-            {currentUser?.avatarUrl ? (
-              <img src={normalizeImageUrl(currentUser.avatarUrl)} alt={currentUser.name} className="w-full h-full object-cover" />
-            ) : (
-              currentUser ? currentUser.name.charAt(0) : 'G'
-            )}
+            <ProtectedKycImage
+              src={currentUser?.avatarUrl}
+              alt={currentUser?.name || 'Guest'}
+              className="w-full h-full object-cover"
+              fallback={<span>{currentUser ? currentUser.name.charAt(0) : 'G'}</span>}
+            />
           </div>
           <div className="min-w-0">
             <h1 className="text-lg sm:text-xl font-bold text-slate-900 truncate">{currentUser ? (currentUser.businessName || currentUser.name) : 'Buyer Portal'}</h1>

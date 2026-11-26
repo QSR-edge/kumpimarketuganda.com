@@ -15,18 +15,26 @@ export interface User {
   ownerFullName?: string;
   phone: string;
   whatsapp?: string;
+  region?: string;
   district: string;
+  locationDetails?: string;
   businessName?: string;
   isVerified: boolean;
   joinedDate: string;
   avatarUrl?: string;
+  avatarR2Key?: string;
+  nationalIdNumber?: string;
   nationalIdUrl?: string;
+  nationalIdR2Key?: string;
+  allowDocumentUpdate?: boolean;
   onboardingCompleted?: boolean;
   documentsSubmittedAt?: string;
   accountStatus?: 'pending_onboarding' | 'active' | 'suspended';
   suspensionReason?: string;
   verificationStatus?: 'unsubmitted' | 'pending' | 'approved' | 'rejected';
   verificationNote?: string;
+  deletionRequestedAt?: string;
+  deletionReason?: string;
   permissions?: UserPermissions;
   password?: string;
 }
@@ -72,6 +80,10 @@ export interface PromotionPackage {
   tagline: string;
   feeUgx: number;
   durationDays: number;
+  listingQuantity?: number;
+  allowedAccountTypes?: 'all' | 'regular' | 'business';
+  isActive?: boolean;
+  isRenewal?: boolean;
   badge?: string;
   features: string[];
 }
@@ -242,3 +254,19 @@ export interface AdminStats {
   revenueByPackage: { packageName: string; amountUgx: number; count: number }[];
   recentZeroResultSearches: { query: string; count: number; date: string }[];
 }
+
+export interface PrivacyRequest {
+  id: string;
+  userId?: string;
+  email: string;
+  name: string;
+  phone?: string;
+  type: 'deletion' | 'data_request' | 'privacy' | 'complaint' | 'contact';
+  subject: string;
+  message: string;
+  status: 'pending' | 'in_review' | 'resolved' | 'rejected';
+  adminNotes?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+

@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
-import { AdminStats, Advertisement, ListingReport, PaymentTransaction, AuditLog, Category, User } from '../types';
-import { api, normalizeImageUrl } from '../lib/api';
-import { INITIAL_SETTINGS } from '../data/initialData';
+import { AdminStats, Advertisement, ListingReport, PaymentTransaction, AuditLog, Category, User, PrivacyRequest } from '../types';
+import { api } from '../lib/api';
+import { normalizePackagesMap } from '../lib/packages';
 import { ProtectedKycImage } from './ProtectedKycImage';
 import {
   ShieldCheck,
@@ -58,8 +58,11 @@ export const AdminDashboard: React.FC = () => {
   const [reports, setReports] = useState<ListingReport[]>([]);
   const [payments, setPayments] = useState<PaymentTransaction[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [privacyRequests, setPrivacyRequests] = useState<PrivacyRequest[]>([]);
+  const [privacyNotesMap, setPrivacyNotesMap] = useState<Record<string, string>>({});
+  const [isUpdatingPrivacyId, setIsUpdatingPrivacyId] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'moderation' | 'pricing' | 'categories' | 'payments' | 'audit'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'moderation' | 'pricing' | 'categories' | 'payments' | 'privacy' | 'audit'>('overview');
 
   // Accounts & KYC Management State
   const [userFilter, setUserFilter] = useState<'all' | 'pending' | 'approved' | 'rejected' | 'suspended' | 'business' | 'regular'>('all');
@@ -68,6 +71,7 @@ export const AdminDashboard: React.FC = () => {
   const [reviewNote, setReviewNote] = useState('');
   const [suspensionReasonInput, setSuspensionReasonInput] = useState('');
   const [editRole, setEditRole] = useState<'buyer' | 'seller' | 'admin'>('seller');
+  const [editAccountType, setEditAccountType] = useState<'regular' | 'business'>('regular');
   const [editPermissions, setEditPermissions] = useState({
     canPostAds: true,
     canMessage: true,
@@ -78,7 +82,18 @@ export const AdminDashboard: React.FC = () => {
   // Pricing & Settings Edit Form
   const [standardListingFeeUgx, setStandardListingFeeUgx] = useState(settings?.standardListingFeeUgx ?? 5000);
   const [renewalFeeUgx, setRenewalFeeUgx] = useState(settings?.renewalFeeUgx ?? 2000);
-  const [editedPackages, setEditedPackages] = useState<any>(settings?.packages || INITIAL_SETTINGS.packages);
+  const [editedPackages, setEditedPackages] = useState<Record<string, any>>(() =>
+    normalizePackagesMap(settings?.packages, settings)
+  );
+  const [showAddPkgForm, setShowAddPkgForm] = useState(false);
+  const [newPkgName, setNewPkgName] = useState('');
+  const [newPkgTagline, setNewPkgTagline] = useState('');
+  const [newPkgFee, setNewPkgFee] = useState('10000');
+  const [newPkgDays, setNewPkgDays] = useState('30');
+  const [newPkgQty, setNewPkgQty] = useState('1');
+  const [newPkgScope, setNewPkgScope] = useState<'all' | 'regular' | 'business'>('all');
+  const [newPkgBadge, setNewPkgBadge] = useState('');
+  const [newPkgFeatures, setNewPkgFeatures] = useState('');
   const [autoApprove, setAutoApprove] = useState(settings?.autoApprovePaidListings ?? true);
   const [sandboxMode, setSandboxMode] = useState(settings?.sandboxMode ?? true);
   const [freePostingEnabled, setFreePostingEnabled] = useState(Boolean(settings?.freePostingEnabled));
@@ -227,10 +242,7 @@ export const AdminDashboard: React.FC = () => {
   useEffect(() => {
     if (settings && !settingsInitializedRef.current) {
       settingsInitializedRef.current = true;
-      setEditedPackages({
-        ...INITIAL_SETTINGS.packages,
-        ...(settings.packages || {})
-      });
+      setEditedPackages(normalizePackagesMap(settings.packages, settings));
       setStandardListingFeeUgx(settings.standardListingFeeUgx ?? 5000);
       setRenewalFeeUgx(settings.renewalFeeUgx ?? 2000);
       setAutoApprove(settings.autoApprovePaidListings ?? true);
@@ -251,14 +263,15 @@ export const AdminDashboard: React.FC = () => {
   const loadAdminData = async () => {
     if (!currentUser || currentUser.role !== 'admin') return;
     try {
-      const [s, fetchedUsers, allListings, reps, pays, logs, freeElig] = await Promise.all([
+      const [s, fetchedUsers, allListings, reps, pays, logs, freeElig, privReqs] = await Promise.all([
         api.getAdminStats(currentUser),
         api.getUsers(currentUser).catch(() => []),
         api.getListings({ status: '' }, currentUser), // all statuses
         api.getReports(currentUser),
         api.getPayments({}, currentUser),
         api.getAuditLogs(currentUser),
-        api.getFreeRenewalEligibility({}, currentUser).catch(() => null)
+        api.getFreeRenewalEligibility({}, currentUser).catch(() => null),
+        api.getPrivacyRequests(true).catch(() => [])
       ]);
       setStats(s);
       setUsers(fetchedUsers);
@@ -266,6 +279,7 @@ export const AdminDashboard: React.FC = () => {
       setReports(reps);
       setPayments(pays);
       setAuditLogs(logs);
+      setPrivacyRequests(Array.isArray(privReqs) ? privReqs : []);
       if (freeElig && typeof freeElig.totalCampaignClaims === 'number') {
         setFreeRenewalCampaignClaims(freeElig.totalCampaignClaims);
       }
@@ -283,6 +297,7 @@ export const AdminDashboard: React.FC = () => {
     setReviewNote(u.verificationNote || '');
     setSuspensionReasonInput(u.suspensionReason || '');
     setEditRole(u.role === 'guest' ? 'buyer' : u.role);
+    setEditAccountType(u.accountType === 'business' ? 'business' : 'regular');
     setEditPermissions({
       canPostAds: u.permissions?.canPostAds !== false,
       canMessage: u.permissions?.canMessage !== false,
@@ -296,6 +311,8 @@ export const AdminDashboard: React.FC = () => {
       verificationStatus?: 'unsubmitted' | 'pending' | 'approved' | 'rejected';
       isVerified?: boolean;
       verificationNote?: string;
+      allowDocumentUpdate?: boolean;
+      accountType?: 'regular' | 'business';
       accountStatus?: 'active' | 'suspended' | 'pending_onboarding';
       suspensionReason?: string;
       role?: 'buyer' | 'seller' | 'admin';
@@ -320,6 +337,7 @@ export const AdminDashboard: React.FC = () => {
         setReviewNote(updated.verificationNote || '');
         setSuspensionReasonInput(updated.suspensionReason || '');
         setEditRole(updated.role === 'guest' ? 'buyer' : updated.role);
+        setEditAccountType(updated.accountType === 'business' ? 'business' : 'regular');
         setEditPermissions({
           canPostAds: updated.permissions?.canPostAds !== false,
           canMessage: updated.permissions?.canMessage !== false,
@@ -333,6 +351,27 @@ export const AdminDashboard: React.FC = () => {
       addToast(err?.message || 'Failed to update user account', 'error');
     } finally {
       setIsUpdatingUserId(null);
+    }
+  };
+
+  const handleUpdatePrivacyRequest = async (
+    reqItem: PrivacyRequest,
+    status: 'pending' | 'in_review' | 'resolved' | 'rejected'
+  ) => {
+    setIsUpdatingPrivacyId(reqItem.id);
+    try {
+      const notes = privacyNotesMap[reqItem.id] !== undefined ? privacyNotesMap[reqItem.id] : (reqItem.adminNotes || '');
+      const updated = await api.adminUpdatePrivacyRequest({
+        id: reqItem.id,
+        status,
+        adminNotes: notes.trim()
+      });
+      setPrivacyRequests((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      addToast(`Request marked as ${status.replace('_', ' ')}.`, 'success');
+    } catch (err: any) {
+      addToast(err?.message || 'Could not update privacy request.', 'error');
+    } finally {
+      setIsUpdatingPrivacyId(null);
     }
   };
 
@@ -414,21 +453,65 @@ export const AdminDashboard: React.FC = () => {
     }
   };
 
+  const handleCreateCustomPackage = () => {
+    const cleanName = newPkgName.trim();
+    if (!cleanName) {
+      addToast('Enter a package name first.', 'error');
+      return;
+    }
+    const slug = cleanName
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '') || `pkg_${Date.now()}`;
+    if (editedPackages[slug]) {
+      addToast(`Package ID "${slug}" already exists.`, 'error');
+      return;
+    }
+    const featuresArr = newPkgFeatures
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    setEditedPackages((prev: Record<string, any>) => ({
+      ...prev,
+      [slug]: {
+        id: slug,
+        name: cleanName,
+        tagline: newPkgTagline.trim() || `${cleanName} promotion package`,
+        feeUgx: Math.max(0, Number(newPkgFee) || 0),
+        durationDays: Math.max(1, Number(newPkgDays) || 30),
+        listingQuantity: Math.max(1, Number(newPkgQty) || 1),
+        allowedAccountTypes: newPkgScope,
+        isActive: true,
+        badge: newPkgBadge.trim() || cleanName,
+        features: featuresArr.length > 0 ? featuresArr : [`${Math.max(1, Number(newPkgDays) || 30)} days visibility`]
+      }
+    }));
+    setNewPkgName('');
+    setNewPkgTagline('');
+    setNewPkgBadge('');
+    setNewPkgFeatures('');
+    setShowAddPkgForm(false);
+    addToast(`Added "${cleanName}". Click Save Pricing & Settings to publish to D1.`, 'info');
+  };
+
   const handleSaveSettings = async () => {
     if (!currentUser) return;
     setIsSaving(true);
     try {
-      const updatedPackages = {
-        ...editedPackages,
-        standard: {
-          ...(editedPackages?.standard || {}),
-          feeUgx: Number(standardListingFeeUgx)
+      const updatedPackages = normalizePackagesMap(
+        {
+          ...editedPackages,
+          standard: {
+            ...(editedPackages?.standard || {}),
+            feeUgx: Number(standardListingFeeUgx)
+          },
+          renew: {
+            ...(editedPackages?.renew || {}),
+            feeUgx: Number(renewalFeeUgx)
+          }
         },
-        renew: {
-          ...(editedPackages?.renew || {}),
-          feeUgx: Number(renewalFeeUgx)
-        }
-      };
+        settings
+      );
 
       const saved = await api.updateSettings(
         {
@@ -447,10 +530,7 @@ export const AdminDashboard: React.FC = () => {
       );
 
       if (saved) {
-        setEditedPackages({
-          ...INITIAL_SETTINGS.packages,
-          ...(saved.packages || {})
-        });
+        setEditedPackages(normalizePackagesMap(saved.packages, saved));
         setStandardListingFeeUgx(saved.standardListingFeeUgx ?? Number(standardListingFeeUgx));
         setRenewalFeeUgx(saved.renewalFeeUgx ?? Number(renewalFeeUgx));
         setAutoApprove(saved.autoApprovePaidListings ?? autoApprove);
@@ -462,7 +542,7 @@ export const AdminDashboard: React.FC = () => {
         setHeroNotice(saved.heroNotice ?? heroNotice);
       }
 
-      addToast('Publishing fee and marketplace settings saved permanently!', 'success');
+      addToast('Packages, fees, and marketplace settings saved permanently!', 'success');
       refreshSettings();
       triggerDataRefresh();
     } catch (err: any) {
@@ -774,6 +854,20 @@ export const AdminDashboard: React.FC = () => {
           <span>Ledger ({payments.length})</span>
         </button>
         <button
+          onClick={() => setActiveTab('privacy')}
+          className={`px-3.5 py-2 min-h-[40px] text-xs font-bold rounded-lg whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 cursor-pointer ${
+            activeTab === 'privacy' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <ShieldAlert className="w-3.5 h-3.5" />
+          <span>Privacy &amp; Deletion</span>
+          {privacyRequests.filter((r) => r.status === 'pending').length > 0 && (
+            <span className="px-1.5 py-0.2 bg-rose-500 text-white rounded-full text-[9px] font-black">
+              {privacyRequests.filter((r) => r.status === 'pending').length}
+            </span>
+          )}
+        </button>
+        <button
           onClick={() => setActiveTab('audit')}
           className={`px-3.5 py-2 min-h-[40px] text-xs font-bold rounded-lg whitespace-nowrap shrink-0 transition-colors flex items-center gap-1 cursor-pointer ${
             activeTab === 'audit' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
@@ -898,18 +992,18 @@ export const AdminDashboard: React.FC = () => {
                       </tr>
                     ) : (
                       filteredUsers.map((u) => {
-                        const avatarSrc = u.avatarUrl ? normalizeImageUrl(u.avatarUrl) : '';
                         const isTargetAdmin = u.role === 'admin' || u.email?.toLowerCase().trim() === ADMIN_EMAIL;
                         return (
                           <tr key={u.id} className="hover:bg-slate-50 transition-colors">
                             <td className="p-3">
                               <div className="flex items-center gap-2.5">
                                 <div className="w-9 h-9 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center font-bold overflow-hidden shrink-0">
-                                  {avatarSrc ? (
-                                    <img src={avatarSrc} alt={u.name} className="w-full h-full object-cover" />
-                                  ) : (
-                                    (u.businessName || u.name || 'U').charAt(0).toUpperCase()
-                                  )}
+                                  <ProtectedKycImage
+                                    src={u.avatarUrl}
+                                    alt={u.name}
+                                    className="w-full h-full object-cover"
+                                    fallback={<span>{(u.businessName || u.name || 'U').charAt(0).toUpperCase()}</span>}
+                                  />
                                 </div>
                                 <div className="min-w-0">
                                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -946,7 +1040,9 @@ export const AdminDashboard: React.FC = () => {
                             </td>
                             <td className="p-3 whitespace-nowrap">
                               <p className="font-semibold text-slate-800">{u.phone || '—'}</p>
-                              <p className="text-[10px] text-slate-500">{u.district || 'Not set'}</p>
+                              <p className="text-[10px] text-slate-500">
+                                {u.region ? `${u.region} • ` : ''}{u.district || 'Not set'}
+                              </p>
                             </td>
                             <td className="p-3 whitespace-nowrap">
                               <div className="flex flex-col items-start gap-1">
@@ -956,10 +1052,10 @@ export const AdminDashboard: React.FC = () => {
                                   u.verificationStatus === 'rejected' ? 'bg-rose-100 text-rose-800' :
                                   'bg-slate-100 text-slate-600'
                                 }`}>
-                                  KYC: {u.verificationStatus || (u.onboardingCompleted ? 'pending' : 'unsubmitted')}
+                                  KYC: {u.verificationStatus || 'unsubmitted'}
                                 </span>
                                 <span className="text-[10px] text-slate-500">
-                                  {u.nationalIdUrl ? 'ID Submitted' : 'No ID yet'} · {u.isVerified ? 'Badge Awarded' : 'No Badge'}
+                                  {u.nationalIdUrl ? 'ID Submitted' : 'Optional (Not sent)'} · {u.isVerified ? 'Badge Awarded' : 'No Badge'}
                                 </span>
                               </div>
                             </td>
@@ -974,8 +1070,13 @@ export const AdminDashboard: React.FC = () => {
                                     ? 'Suspended'
                                     : u.onboardingCompleted
                                       ? 'Active'
-                                      : 'Pending Activation'}
+                                      : 'Pending Profile'}
                                 </span>
+                                {u.deletionRequestedAt && (
+                                  <span className="px-1.5 py-0.2 rounded bg-rose-100 text-rose-800 text-[9px] font-bold">
+                                    Deletion Requested
+                                  </span>
+                                )}
                                 <span className="text-[10px] text-slate-500">
                                   Role: <strong className="capitalize text-slate-700">{u.role}</strong>
                                   {u.permissions?.canPostAds === false ? ' · No Ads' : ''}
@@ -1731,41 +1832,208 @@ export const AdminDashboard: React.FC = () => {
             </div>
           </div>
 
-          {/* Visibility Packages Configuration */}
+          {/* Dynamic Packages Configuration */}
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
                 <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                  All Promotional Visibility Package Tiers (UGX)
+                  Dynamic Listing Packages (Regular &amp; Business Tiers)
                 </h4>
                 <p className="text-[11px] text-slate-500 mt-0.5">
-                  Update fees and durations for all 6 packages. Changes take effect across the entire marketplace immediately.
+                  Create new packages or edit names, prices, item quantities, durations, and account access (Regular vs Business). Changes sync to Website and Android APK.
                 </p>
               </div>
-              <span className="text-[11px] font-bold text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-full">
-                6 Packages Configured
-              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-[11px] font-bold text-emerald-800 bg-emerald-100 px-2.5 py-1 rounded-full">
+                  {Object.keys(editedPackages || {}).length} Packages
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowAddPkgForm((v) => !v)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>{showAddPkgForm ? 'Close' : 'Add Package'}</span>
+                </button>
+              </div>
             </div>
+
+            {showAddPkgForm && (
+              <div className="p-4 rounded-xl border-2 border-emerald-300 bg-emerald-50/40 space-y-3">
+                <h5 className="text-xs font-black text-slate-900">Create New Listing Package</h5>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-600 uppercase block mb-1">Package Name *</label>
+                    <input
+                      type="text"
+                      value={newPkgName}
+                      onChange={(e) => setNewPkgName(e.target.value)}
+                      placeholder="e.g. Platinum"
+                      className="w-full min-h-[38px] bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-600 uppercase block mb-1">Badge Label</label>
+                    <input
+                      type="text"
+                      value={newPkgBadge}
+                      onChange={(e) => setNewPkgBadge(e.target.value)}
+                      placeholder="e.g. Platinum"
+                      className="w-full min-h-[38px] bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-600 uppercase block mb-1">Account Access</label>
+                    <select
+                      value={newPkgScope}
+                      onChange={(e) => setNewPkgScope(e.target.value as 'all' | 'regular' | 'business')}
+                      className="w-full min-h-[38px] bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold"
+                    >
+                      <option value="all">All Accounts (Regular + Business)</option>
+                      <option value="business">Business Accounts Only</option>
+                      <option value="regular">Regular Accounts Only</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-600 uppercase block mb-1">Fee (UGX)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="500"
+                      value={newPkgFee}
+                      onChange={(e) => setNewPkgFee(e.target.value)}
+                      className="w-full min-h-[38px] bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-black tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-600 uppercase block mb-1">Duration (Days)</label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={newPkgDays}
+                      onChange={(e) => setNewPkgDays(e.target.value)}
+                      className="w-full min-h-[38px] bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-black tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-600 uppercase block mb-1">Listing Quantity</label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={newPkgQty}
+                      onChange={(e) => setNewPkgQty(e.target.value)}
+                      className="w-full min-h-[38px] bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-black tabular-nums"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-600 uppercase block mb-1">Tagline / Description</label>
+                  <input
+                    type="text"
+                    value={newPkgTagline}
+                    onChange={(e) => setNewPkgTagline(e.target.value)}
+                    placeholder="Short description shown on pricing card"
+                    className="w-full min-h-[38px] bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold text-slate-600 uppercase block mb-1">Features (one per line)</label>
+                  <textarea
+                    rows={2}
+                    value={newPkgFeatures}
+                    onChange={(e) => setNewPkgFeatures(e.target.value)}
+                    placeholder="Homepage highlight&#10;Priority buyer inquiries"
+                    className="w-full bg-white border border-slate-300 rounded-lg p-2 text-xs resize-none"
+                  />
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={handleCreateCustomPackage}
+                    className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Add to Packages List
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {editedPackages &&
                 Object.entries(editedPackages).map(([key, pkg]: [string, any]) => (
-                  <div key={key} className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3 shadow-2xs flex flex-col justify-between">
-                    <div>
-                      <div className="flex items-center justify-between gap-1 mb-1">
-                        <span className="font-extrabold text-sm text-slate-900 block truncate">{pkg.name}</span>
-                        {pkg.badge && (
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-900 text-white font-bold uppercase shrink-0">
-                            {pkg.badge}
-                          </span>
-                        )}
+                  <div key={key} className={`p-4 rounded-xl border space-y-3 shadow-2xs flex flex-col justify-between ${pkg.isActive === false ? 'border-slate-200 bg-slate-100/80 opacity-75' : 'border-slate-200 bg-slate-50'}`}>
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-mono font-bold text-slate-500 uppercase">{key}</span>
+                        <label className="flex items-center gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={pkg.isActive !== false}
+                            onChange={(e) =>
+                              setEditedPackages((prev: any) => ({
+                                ...prev,
+                                [key]: { ...prev[key], isActive: e.target.checked }
+                              }))
+                            }
+                            className="w-3.5 h-3.5 rounded text-emerald-600"
+                          />
+                          <span>Active</span>
+                        </label>
                       </div>
-                      <p className="text-[11px] text-slate-500 line-clamp-2 min-h-[32px] leading-tight">
-                        {pkg.tagline || 'Visibility package tier'}
-                      </p>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="text-[10px] font-bold text-slate-500 uppercase block mb-0.5">Name</label>
+                          <input
+                            type="text"
+                            value={pkg.name || ''}
+                            onChange={(e) =>
+                              setEditedPackages((prev: any) => ({
+                                ...prev,
+                                [key]: { ...prev[key], name: e.target.value }
+                              }))
+                            }
+                            className="w-full min-h-[34px] bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-bold text-slate-900"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] font-bold text-slate-500 uppercase block mb-0.5">Account Scope</label>
+                          <select
+                            value={pkg.allowedAccountTypes || 'all'}
+                            onChange={(e) =>
+                              setEditedPackages((prev: any) => ({
+                                ...prev,
+                                [key]: { ...prev[key], allowedAccountTypes: e.target.value }
+                              }))
+                            }
+                            className="w-full min-h-[34px] bg-white border border-slate-300 rounded-lg px-2 py-1 text-[11px] font-bold text-slate-800"
+                          >
+                            <option value="all">All Accounts</option>
+                            <option value="regular">Regular Only</option>
+                            <option value="business">Business Only</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-500 uppercase block mb-0.5">Tagline</label>
+                        <input
+                          type="text"
+                          value={pkg.tagline || ''}
+                          onChange={(e) =>
+                            setEditedPackages((prev: any) => ({
+                              ...prev,
+                              [key]: { ...prev[key], tagline: e.target.value }
+                            }))
+                          }
+                          className="w-full min-h-[32px] bg-white border border-slate-300 rounded-lg px-2 py-1 text-[11px] text-slate-700"
+                        />
+                      </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200/70">
+                    <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200/70">
                       <div>
                         <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Fee (UGX)</label>
                         <input
@@ -1782,11 +2050,11 @@ export const AdminDashboard: React.FC = () => {
                             if (key === 'standard') setStandardListingFeeUgx(val);
                             if (key === 'renew') setRenewalFeeUgx(val);
                           }}
-                          className="w-full min-h-[40px] bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-xs font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-emerald-500"
+                          className="w-full min-h-[36px] bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-emerald-500"
                         />
                       </div>
                       <div>
-                        <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Duration (Days)</label>
+                        <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Days</label>
                         <input
                           type="number"
                           min="1"
@@ -1794,10 +2062,25 @@ export const AdminDashboard: React.FC = () => {
                           onChange={(e) =>
                             setEditedPackages((prev: any) => ({
                               ...prev,
-                              [key]: { ...prev[key], durationDays: Number(e.target.value) }
+                              [key]: { ...prev[key], durationDays: Math.max(1, Number(e.target.value) || 1) }
                             }))
                           }
-                          className="w-full min-h-[40px] bg-white border border-slate-300 rounded-lg px-2.5 py-2 text-xs font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-emerald-500"
+                          className="w-full min-h-[36px] bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-emerald-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Qty</label>
+                        <input
+                          type="number"
+                          min="1"
+                          value={pkg.listingQuantity || 1}
+                          onChange={(e) =>
+                            setEditedPackages((prev: any) => ({
+                              ...prev,
+                              [key]: { ...prev[key], listingQuantity: Math.max(1, Number(e.target.value) || 1) }
+                            }))
+                          }
+                          className="w-full min-h-[36px] bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-emerald-500"
                         />
                       </div>
                     </div>
@@ -2036,6 +2319,105 @@ export const AdminDashboard: React.FC = () => {
         </div>
       )}
 
+      {/* TAB 5B: PRIVACY, DATA & ACCOUNT DELETION REQUESTS */}
+      {activeTab === 'privacy' && (
+        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+          <div className="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Privacy Complaints &amp; Account Deletion Requests ({privacyRequests.length})
+              </h3>
+              <p className="text-xs text-slate-500">
+                Review and resolve user deletion requests, data requests, and privacy complaints.
+              </p>
+            </div>
+          </div>
+
+          {privacyRequests.length === 0 ? (
+            <div className="p-8 text-center text-xs text-slate-500">
+              No privacy or account deletion requests submitted yet.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {privacyRequests.map((reqItem) => {
+                const isBusy = isUpdatingPrivacyId === reqItem.id;
+                return (
+                  <div key={reqItem.id} className="p-4 space-y-2.5 text-xs">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
+                            reqItem.type === 'deletion'
+                              ? 'bg-rose-100 text-rose-800'
+                              : reqItem.type === 'complaint'
+                                ? 'bg-amber-100 text-amber-800'
+                                : 'bg-blue-100 text-blue-800'
+                          }`}>
+                            {reqItem.type.replace('_', ' ')}
+                          </span>
+                          <span className="font-bold text-slate-900">{reqItem.subject}</span>
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                            reqItem.status === 'resolved' ? 'bg-emerald-100 text-emerald-800' :
+                            reqItem.status === 'rejected' ? 'bg-slate-200 text-slate-700' :
+                            reqItem.status === 'in_review' ? 'bg-indigo-100 text-indigo-800' :
+                            'bg-amber-100 text-amber-800'
+                          }`}>
+                            {reqItem.status.replace('_', ' ')}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          From: <strong>{reqItem.name || 'User'}</strong> ({reqItem.email}{reqItem.phone ? ` • ${reqItem.phone}` : ''}) • {new Date(reqItem.createdAt).toLocaleString()}
+                        </p>
+                      </div>
+                    </div>
+
+                    <p className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-800 whitespace-pre-wrap">
+                      {reqItem.message}
+                    </p>
+
+                    <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
+                      <input
+                        type="text"
+                        value={privacyNotesMap[reqItem.id] !== undefined ? privacyNotesMap[reqItem.id] : (reqItem.adminNotes || '')}
+                        onChange={(e) => setPrivacyNotesMap((m) => ({ ...m, [reqItem.id]: e.target.value }))}
+                        placeholder="Optional admin resolution note..."
+                        className="flex-1 min-h-[36px] px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs"
+                      />
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleUpdatePrivacyRequest(reqItem, 'in_review')}
+                          className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white font-bold text-[11px] cursor-pointer"
+                        >
+                          In Review
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleUpdatePrivacyRequest(reqItem, 'resolved')}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-[11px] cursor-pointer"
+                        >
+                          Resolve
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleUpdatePrivacyRequest(reqItem, 'rejected')}
+                          className="px-3 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 disabled:opacity-50 text-slate-800 font-bold text-[11px] cursor-pointer"
+                        >
+                          Reject
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* TAB 6: AUDIT LOGS */}
       {activeTab === 'audit' && (
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
@@ -2070,7 +2452,6 @@ export const AdminDashboard: React.FC = () => {
       {reviewingUser && (() => {
         const isTargetAdmin = reviewingUser.role === 'admin' || reviewingUser.email?.toLowerCase().trim() === ADMIN_EMAIL;
         const busy = isUpdatingUserId === reviewingUser.id;
-        const avatarSrc = reviewingUser.avatarUrl ? normalizeImageUrl(reviewingUser.avatarUrl) : '';
 
         return (
           <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
@@ -2079,11 +2460,12 @@ export const AdminDashboard: React.FC = () => {
               <div className="bg-slate-900 text-white px-5 py-4 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-11 h-11 rounded-full bg-slate-700 flex items-center justify-center font-bold text-white overflow-hidden shrink-0 border border-white/20">
-                    {avatarSrc ? (
-                      <img src={avatarSrc} alt={reviewingUser.name} className="w-full h-full object-cover" />
-                    ) : (
-                      (reviewingUser.businessName || reviewingUser.name || 'U').charAt(0).toUpperCase()
-                    )}
+                    <ProtectedKycImage
+                      src={reviewingUser.avatarUrl}
+                      alt={reviewingUser.name}
+                      className="w-full h-full object-cover"
+                      fallback={<span>{(reviewingUser.businessName || reviewingUser.name || 'U').charAt(0).toUpperCase()}</span>}
+                    />
                   </div>
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -2135,8 +2517,17 @@ export const AdminDashboard: React.FC = () => {
                       <span className="text-slate-500">WhatsApp:</span>
                       <span className="font-bold text-slate-900">{reviewingUser.whatsapp || '—'}</span>
 
-                      <span className="text-slate-500">District:</span>
-                      <span className="font-bold text-slate-900">{reviewingUser.district || '—'}</span>
+                      <span className="text-slate-500">Region &amp; District:</span>
+                      <span className="font-bold text-slate-900">
+                        {reviewingUser.region ? `${reviewingUser.region} • ` : ''}{reviewingUser.district || '—'}
+                      </span>
+
+                      {reviewingUser.nationalIdNumber && (
+                        <>
+                          <span className="text-slate-500">National ID / NIN:</span>
+                          <span className="font-mono font-bold text-slate-900">{reviewingUser.nationalIdNumber}</span>
+                        </>
+                      )}
 
                       <span className="text-slate-500">KYC Status:</span>
                       <span className="font-bold uppercase text-slate-900">{reviewingUser.verificationStatus || 'unsubmitted'}</span>
@@ -2146,11 +2537,16 @@ export const AdminDashboard: React.FC = () => {
                         {reviewingUser.accountStatus || (reviewingUser.onboardingCompleted ? 'active' : 'pending_onboarding')}
                       </span>
 
+                      <span className="text-slate-500">ID Re-upload:</span>
+                      <span className="font-bold text-slate-800">
+                        {reviewingUser.allowDocumentUpdate ? 'Allowed by Admin' : 'Locked'}
+                      </span>
+
                       <span className="text-slate-500">Submitted At:</span>
                       <span className="font-medium text-slate-700">
                         {reviewingUser.documentsSubmittedAt
                           ? new Date(reviewingUser.documentsSubmittedAt).toLocaleString()
-                          : 'Not yet submitted'}
+                          : 'Optional — not submitted'}
                       </span>
                     </div>
                   </div>
@@ -2160,9 +2556,9 @@ export const AdminDashboard: React.FC = () => {
                     <div className="flex items-center justify-between">
                       <h4 className="font-black text-slate-900 uppercase tracking-wider text-[11px] flex items-center gap-1.5">
                         <FileCheck className="w-3.5 h-3.5 text-emerald-700" />
-                        <span>Submitted National ID</span>
+                        <span>Optional Seller National ID</span>
                       </h4>
-                      <span className="text-[10px] font-semibold text-slate-500">Admin-Protected</span>
+                      <span className="text-[10px] font-semibold text-slate-500">Private R2 • Admin Only</span>
                     </div>
                     {reviewingUser.nationalIdUrl ? (
                       <div className="aspect-[4/3] w-full rounded-xl overflow-hidden border border-slate-300 bg-white">
@@ -2174,21 +2570,21 @@ export const AdminDashboard: React.FC = () => {
                       </div>
                     ) : (
                       <div className="aspect-[4/3] w-full rounded-xl border border-dashed border-slate-300 bg-white flex flex-col items-center justify-center p-4 text-center">
-                        <ShieldAlert className="w-7 h-7 text-amber-500 mb-1.5" />
-                        <p className="text-xs font-bold text-slate-700">No National ID Uploaded Yet</p>
+                        <ShieldAlert className="w-7 h-7 text-slate-400 mb-1.5" />
+                        <p className="text-xs font-bold text-slate-700">No Seller Verification Submitted</p>
                         <p className="text-[11px] text-slate-500 mt-0.5">
-                          This user has not completed one-time document onboarding.
+                          National ID is optional and only submitted by sellers requesting a Verified Badge.
                         </p>
                       </div>
                     )}
                   </div>
                 </div>
 
-                {/* Section 1: Business & KYC Verification + Badge Controls */}
+                {/* Section 1: Seller Verification, Badge & ID Re-upload Control */}
                 <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-3">
                   <div className="flex items-center justify-between flex-wrap gap-2">
                     <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider">
-                      1. Identity Verification &amp; Verification Badge
+                      1. Seller Verification, Badge &amp; Document Re-upload
                     </h4>
                     <span className="text-[11px] font-bold text-slate-700">
                       Current Badge: {reviewingUser.isVerified ? 'Awarded' : 'Not Awarded'}
@@ -2197,13 +2593,13 @@ export const AdminDashboard: React.FC = () => {
 
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      Verification Decision Note (visible to user if rejected or updated)
+                      Verification Decision Note (visible to user)
                     </label>
                     <input
                       type="text"
                       value={reviewNote}
                       onChange={(e) => setReviewNote(e.target.value)}
-                      placeholder="e.g. National ID matches registered business owner name."
+                      placeholder="e.g. National ID verified for seller badge."
                       className="w-full min-h-[38px] bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     />
                   </div>
@@ -2218,6 +2614,7 @@ export const AdminDashboard: React.FC = () => {
                           {
                             verificationStatus: 'approved',
                             isVerified: true,
+                            allowDocumentUpdate: false,
                             verificationNote: reviewNote.trim() || 'Documents verified by Kumpi Market Admin.'
                           },
                           'ADMIN_APPROVE_VERIFICATION',
@@ -2240,11 +2637,12 @@ export const AdminDashboard: React.FC = () => {
                           {
                             verificationStatus: 'rejected',
                             isVerified: false,
+                            allowDocumentUpdate: true,
                             verificationNote: reviewNote.trim() || 'Submitted National ID document could not be verified.'
                           },
                           'ADMIN_REJECT_VERIFICATION',
                           `Rejected verification for ${reviewingUser.email}`,
-                          'Verification marked as rejected.'
+                          'Verification marked as rejected (re-upload enabled).'
                         )
                       }
                       className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
@@ -2272,6 +2670,28 @@ export const AdminDashboard: React.FC = () => {
                     >
                       <BadgeCheck className="w-3.5 h-3.5 text-emerald-600" />
                       <span>{reviewingUser.isVerified ? 'Revoke Badge Only' : 'Award Badge Only'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() =>
+                        handleAdminUserUpdate(
+                          reviewingUser,
+                          {
+                            allowDocumentUpdate: !reviewingUser.allowDocumentUpdate
+                          },
+                          'ADMIN_TOGGLE_DOC_UPDATE',
+                          `${!reviewingUser.allowDocumentUpdate ? 'Enabled' : 'Locked'} ID re-upload for ${reviewingUser.email}`,
+                          !reviewingUser.allowDocumentUpdate
+                            ? 'Seller allowed to update/re-upload National ID.'
+                            : 'Seller ID upload locked.'
+                        )
+                      }
+                      className="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 disabled:opacity-50 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RotateCw className="w-3.5 h-3.5 text-indigo-600" />
+                      <span>{reviewingUser.allowDocumentUpdate ? 'Lock ID Re-upload' : 'Allow Seller ID Re-upload'}</span>
                     </button>
                   </div>
                 </div>
@@ -2342,13 +2762,25 @@ export const AdminDashboard: React.FC = () => {
                   </div>
                 )}
 
-                {/* Section 3: Role & Marketplace Permissions */}
+                {/* Section 3: Account Type, Role & Marketplace Permissions */}
                 <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-3">
                   <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider">
-                    3. Account Role &amp; Feature Permissions
+                    3. Account Type, Role &amp; Feature Permissions
                   </h4>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">Account Type</label>
+                      <select
+                        value={editAccountType}
+                        onChange={(e) => setEditAccountType(e.target.value as 'regular' | 'business')}
+                        className="w-full min-h-[38px] bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-bold text-slate-900"
+                      >
+                        <option value="regular">Regular Account</option>
+                        <option value="business">Business Account</option>
+                      </select>
+                    </div>
+
                     <div>
                       <label className="block text-[11px] font-bold text-slate-700 mb-1">Account Role</label>
                       <select
@@ -2402,18 +2834,19 @@ export const AdminDashboard: React.FC = () => {
                         handleAdminUserUpdate(
                           reviewingUser,
                           {
+                            accountType: editAccountType,
                             ...(isTargetAdmin ? {} : { role: editRole }),
                             permissions: editPermissions
                           },
                           'ADMIN_UPDATE_PERMISSIONS',
-                          `Updated role & permissions for ${reviewingUser.email}`,
-                          'Account permissions saved!'
+                          `Updated accountType (${editAccountType}), role & permissions for ${reviewingUser.email}`,
+                          'Account settings & permissions saved!'
                         )
                       }
                       className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       <Save className="w-3.5 h-3.5 text-emerald-400" />
-                      <span>{busy ? 'Saving...' : 'Save Permissions'}</span>
+                      <span>{busy ? 'Saving...' : 'Save Account Settings'}</span>
                     </button>
                   </div>
                 </div>

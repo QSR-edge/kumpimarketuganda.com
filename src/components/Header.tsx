@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { normalizeImageUrl } from '../lib/api';
+import { ProtectedKycImage } from './ProtectedKycImage';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import {
   PlusCircle,
@@ -20,7 +20,8 @@ import {
   LayoutDashboard,
   Smartphone,
   Download,
-  Clock
+  Clock,
+  Shield
 } from 'lucide-react';
 
 export const Header: React.FC = () => {
@@ -33,6 +34,7 @@ export const Header: React.FC = () => {
     setIsHowItWorksOpen,
     setIsPricingOpen,
     setIsInstallModalOpen,
+    openPrivacySafety,
     favorites,
     resetSearch,
     openLoginModal,
@@ -221,11 +223,12 @@ export const Header: React.FC = () => {
                     <div className="px-4 py-3 border-b border-slate-100 bg-slate-50/70">
                       <div className="flex items-center gap-2.5">
                         <div className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold text-sm shadow-xs overflow-hidden shrink-0">
-                          {currentUser.avatarUrl ? (
-                            <img src={normalizeImageUrl(currentUser.avatarUrl)} alt={currentUser.name} className="w-full h-full object-cover" />
-                          ) : (
-                            currentUser.name.charAt(0)
-                          )}
+                          <ProtectedKycImage
+                            src={currentUser.avatarUrl}
+                            alt={currentUser.name}
+                            className="w-full h-full object-cover"
+                            fallback={<span>{currentUser.name.charAt(0)}</span>}
+                          />
                         </div>
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-bold text-slate-900 truncate">{currentUser.businessName || currentUser.name}</p>
@@ -250,7 +253,7 @@ export const Header: React.FC = () => {
                           }}
                           className="mt-2.5 w-full py-1.5 px-2.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-bold text-center cursor-pointer transition-colors"
                         >
-                          Complete One-Time Activation &rarr;
+                          Complete Account Profile &rarr;
                         </button>
                       )}
                     </div>
@@ -305,8 +308,18 @@ export const Header: React.FC = () => {
                       )}
                     </div>
 
-                    {/* Install App button in user menu */}
-                    <div className="pt-1.5 border-t border-slate-100 px-2">
+                    {/* Privacy & Safety + Install App buttons in user menu */}
+                    <div className="pt-1.5 border-t border-slate-100 px-2 space-y-1">
+                      <button
+                        onClick={() => {
+                          setIsUserMenuOpen(false);
+                          openPrivacySafety('security');
+                        }}
+                        className="w-full text-left px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-lg flex items-center gap-2 transition-colors cursor-pointer"
+                      >
+                        <Shield className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <span>Privacy, Data &amp; Safety</span>
+                      </button>
                       <button
                         onClick={async () => {
                           setIsUserMenuOpen(false);
@@ -423,11 +436,12 @@ export const Header: React.FC = () => {
             <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold text-sm uppercase shrink-0 overflow-hidden">
-                  {currentUser.avatarUrl ? (
-                    <img src={normalizeImageUrl(currentUser.avatarUrl)} alt={currentUser.name} className="w-full h-full object-cover" />
-                  ) : (
-                    currentUser.name.charAt(0)
-                  )}
+                  <ProtectedKycImage
+                    src={currentUser.avatarUrl}
+                    alt={currentUser.name}
+                    className="w-full h-full object-cover"
+                    fallback={<span>{currentUser.name.charAt(0)}</span>}
+                  />
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs font-bold text-slate-900 truncate">{currentUser.businessName || currentUser.name}</p>
@@ -523,6 +537,16 @@ export const Header: React.FC = () => {
             >
               <LayoutDashboard className="w-4 h-4 text-emerald-600" />
               <span>My Dashboard</span>
+            </button>
+            <button
+              onClick={() => {
+                openPrivacySafety('privacy');
+                setIsMobileMenuOpen(false);
+              }}
+              className="w-full text-left px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:text-emerald-700 transition-colors cursor-pointer flex items-center gap-2"
+            >
+              <Shield className="w-4 h-4 text-emerald-600" />
+              <span>Privacy &amp; Safety</span>
             </button>
             {isAdminUser && (
               <button

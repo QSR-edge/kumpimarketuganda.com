@@ -42,23 +42,45 @@ public class ImageLoader {
         return resolveImageUrl(null, rawUrl);
     }
 
+    private static boolean isPrivateUploadKeyOrQuery(String pathOrUrl) {
+        if (pathOrUrl == null) return false;
+        String low = pathOrUrl.toLowerCase(Locale.US);
+        return low.startsWith("kyc/")
+                || low.startsWith("avatars/")
+                || low.contains("key=kyc")
+                || low.contains("key=avatars")
+                || low.contains("key=kyc%2f")
+                || low.contains("key=avatars%2f");
+    }
+
     public static String resolveImageUrl(Context ctx, String rawUrl) {
         String webBase = FirebaseRestClient.getPrimaryWebBase(ctx);
+        String accountBase = FirebaseRestClient.getAccountWorkerBase(ctx);
         String clean = Models.nonEmpty(rawUrl, "");
         if (clean.isEmpty()) return "";
         if (clean.startsWith("data:image/")) return clean;
         if (clean.startsWith("//")) return "https:" + clean;
+        if (clean.startsWith("http://kumpimarketaccountworker.saviorquest3.workers.dev")) {
+            return accountBase + clean.substring("http://kumpimarketaccountworker.saviorquest3.workers.dev".length());
+        }
+        if (clean.startsWith("https://kumpimarketaccountworker.saviorquest3.workers.dev")) {
+            return accountBase + clean.substring("https://kumpimarketaccountworker.saviorquest3.workers.dev".length());
+        }
         if (clean.startsWith("http://kumpimarketuganda.com")) {
-            return webBase + clean.substring("http://kumpimarketuganda.com".length());
+            String rest = clean.substring("http://kumpimarketuganda.com".length());
+            return (isPrivateUploadKeyOrQuery(rest) ? accountBase : webBase) + rest;
         }
         if (clean.startsWith("https://kumpimarketuganda.com")) {
-            return webBase + clean.substring("https://kumpimarketuganda.com".length());
+            String rest = clean.substring("https://kumpimarketuganda.com".length());
+            return (isPrivateUploadKeyOrQuery(rest) ? accountBase : webBase) + rest;
         }
         if (clean.startsWith("http://www.kumpimarketuganda.com")) {
-            return webBase + clean.substring("http://www.kumpimarketuganda.com".length());
+            String rest = clean.substring("http://www.kumpimarketuganda.com".length());
+            return (isPrivateUploadKeyOrQuery(rest) ? accountBase : webBase) + rest;
         }
         if (clean.startsWith("https://www.kumpimarketuganda.com")) {
-            return webBase + clean.substring("https://www.kumpimarketuganda.com".length());
+            String rest = clean.substring("https://www.kumpimarketuganda.com".length());
+            return (isPrivateUploadKeyOrQuery(rest) ? accountBase : webBase) + rest;
         }
         if (clean.startsWith("http://")) {
             return "https://" + clean.substring("http://".length());
@@ -70,16 +92,18 @@ public class ImageLoader {
             clean = clean.substring(1);
         }
         if (clean.startsWith("/")) {
-            return webBase + clean;
+            return (isPrivateUploadKeyOrQuery(clean) ? accountBase : webBase) + clean;
         }
         if (clean.startsWith("api/uploads")) {
-            return webBase + "/" + clean;
+            String path = "/" + clean;
+            return (isPrivateUploadKeyOrQuery(path) ? accountBase : webBase) + path;
         }
-        // Raw R2 object key such as "listings/2026-11/ad_xxxx.jpg" or "kyc/<uid>/..."
+        // Raw R2 object key such as "listings/2026-11/ad_xxxx.jpg", "kyc/<uid>/...", or "avatars/<uid>/..."
+        String targetBase = isPrivateUploadKeyOrQuery(clean) ? accountBase : webBase;
         try {
-            return webBase + "/api/uploads?key=" + URLEncoder.encode(clean, "UTF-8");
+            return targetBase + "/api/uploads?key=" + URLEncoder.encode(clean, "UTF-8");
         } catch (Exception e) {
-            return webBase + "/api/uploads?key=" + clean;
+            return targetBase + "/api/uploads?key=" + clean;
         }
     }
 
@@ -103,6 +127,19 @@ public class ImageLoader {
         loadInternal(ctx, rawUrl, target, bearerToken);
     }
 
+    public static void clearCache() {
+        CACHE.evictAll();
+    }
+
+    private static boolean requiresAccountBearerToken(Context ctx, String resolvedUrl) {
+        if (resolvedUrl == null || resolvedUrl.isEmpty()) return false;
+        String low = resolvedUrl.toLowerCase(Locale.US);
+        String acctBase = FirebaseRestClient.getAccountWorkerBase(ctx).toLowerCase(Locale.US);
+        return low.startsWith(acctBase)
+                || low.contains("kumpimarketaccountworker.saviorquest3.workers.dev")
+                || isPrivateUploadKeyOrQuery(low);
+    }
+
     private static void loadInternal(final Context ctx, final String rawUrl, final ImageView target, final String bearerToken) {
         if (target == null) return;
         final String url = resolveImageUrl(ctx, rawUrl);
@@ -112,7 +149,9 @@ public class ImageLoader {
             return;
         }
 
-        final String cacheKey = (bearerToken != null && !bearerToken.isEmpty()) ? ("auth:" + url) : url;
+        final boolean needsAuth = (bearerToken != null && !bearerToken.isEmpty()) || requiresAccountBearerToken(ctx, url);
+        final String uidScope = needsAuth ? Models.nonEmpty(FirebaseRestClient.getSavedUid(ctx), "auth") : "pub";
+        final String cacheKey = needsAuth ? ("auth:" + uidScope + ":" + url) : url;
         target.setTag(cacheKey);
 
         Bitmap cached = CACHE.get(cacheKey);
@@ -130,8 +169,11 @@ public class ImageLoader {
                     bmp = decodeDataUriBitmap(url);
                 } else if (url.startsWith("http")) {
                     String tokenToUse = bearerToken;
-                    if ((tokenToUse == null || tokenToUse.isEmpty()) && url.contains("kyc")) {
-                        tokenToUse = FirebaseRestClient.ensureFreshIdToken(ctx);
+                    if (needsAuth) {
+                        String fresh = FirebaseRestClient.ensureFreshIdToken(ctx);
+                        if (fresh != null && !fresh.trim().isEmpty()) {
+                            tokenToUse = fresh;
+                        }
                     }
                     bmp = fetchBitmapUrl(url, tokenToUse);
                 }

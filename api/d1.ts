@@ -12,6 +12,9 @@ interface D1Config {
   databaseId: string;
   apiToken: string;
   configured: boolean;
+  usersDatabaseId?: string;
+  usersDatabaseName?: string;
+  usersDbDedicated?: boolean;
 }
 
 function getD1Config(): D1Config {
@@ -32,12 +35,226 @@ function getD1Config(): D1Config {
     ''
   ).trim();
 
+  const usersDatabaseId = (
+    process.env.CLOUDFLARE_USERS_D1_DATABASE_ID ||
+    process.env.USERS_D1_DATABASE_ID ||
+    ''
+  ).trim();
+  const usersDatabaseName = (process.env.CLOUDFLARE_USERS_D1_NAME || '').trim() || undefined;
+
   return {
     accountId,
     databaseId,
     apiToken,
     configured: Boolean(accountId && databaseId && apiToken),
+    usersDatabaseId: usersDatabaseId || undefined,
+    usersDatabaseName,
+    usersDbDedicated: Boolean(usersDatabaseId),
   };
+}
+
+function getUsersD1Config(): D1Config {
+  const main = getD1Config();
+  const databaseId = main.usersDatabaseId || main.databaseId;
+  return {
+    ...main,
+    databaseId,
+    configured: Boolean(main.accountId && databaseId && main.apiToken),
+  };
+}
+
+const DEFAULT_D1_PACKAGES: Record<string, Record<string, any>> = {
+  standard: {
+    id: 'standard',
+    name: 'Standard',
+    tagline: 'Single-product visibility in search & district listings',
+    feeUgx: 5000,
+    durationDays: 30,
+    listingQuantity: 1,
+    allowedAccountTypes: 'all',
+    isActive: true,
+    badge: 'Standard',
+    features: [
+      '1 active product listing',
+      '30 days public visibility',
+      'Direct phone & WhatsApp buyer contact',
+      'Search & district placement across Uganda',
+    ],
+  },
+  featured: {
+    id: 'featured',
+    name: 'Featured',
+    tagline: 'Priority homepage showcase and top of category search',
+    feeUgx: 15000,
+    durationDays: 30,
+    listingQuantity: 1,
+    allowedAccountTypes: 'all',
+    isActive: true,
+    badge: 'Featured',
+    features: [
+      '1 featured product listing',
+      'Homepage priority showcase',
+      'Top of category search results',
+      'Featured highlight badge for 30 days',
+    ],
+  },
+  boosted: {
+    id: 'boosted',
+    name: 'Boosted',
+    tagline: 'Accelerated discovery in location and related search matching',
+    feeUgx: 10000,
+    durationDays: 14,
+    listingQuantity: 1,
+    allowedAccountTypes: 'all',
+    isActive: true,
+    badge: 'Boosted',
+    features: [
+      '1 boosted product listing',
+      'Accelerated local search ranking',
+      'Recommended on similar product pages',
+      '14 days high-speed buyer exposure',
+    ],
+  },
+  agent: {
+    id: 'agent',
+    name: 'Agent',
+    tagline: 'Built for independent agents & brokers selling high-value items',
+    feeUgx: 20000,
+    durationDays: 30,
+    listingQuantity: 1,
+    allowedAccountTypes: 'all',
+    isActive: true,
+    badge: 'Agent',
+    features: [
+      '1 agent-priority product listing',
+      'Highlighted Agent contact card',
+      '30 days priority lead matching',
+      'Zero sales commission',
+    ],
+  },
+  business_pro: {
+    id: 'business_pro',
+    name: 'Business Pro',
+    tagline: 'Multi-item or single-product promotion for verified Uganda shops',
+    feeUgx: 35000,
+    durationDays: 45,
+    listingQuantity: 5,
+    allowedAccountTypes: 'business',
+    isActive: true,
+    badge: 'Business Pro',
+    features: [
+      'Up to 5 product listings (or single-product boost)',
+      '45 days extended marketplace duration',
+      'Business storefront highlight',
+      'Priority buyer inquiry routing',
+    ],
+  },
+  business_golden: {
+    id: 'business_golden',
+    name: 'Business Golden',
+    tagline: 'Premium high-volume business tier with homepage & district priority',
+    feeUgx: 65000,
+    durationDays: 60,
+    listingQuantity: 15,
+    allowedAccountTypes: 'business',
+    isActive: true,
+    badge: 'Business Golden',
+    features: [
+      'Up to 15 product listings (single-product eligible)',
+      '60 days extended visibility',
+      'Golden business placement across categories',
+      'Priority WhatsApp & call lead alerts',
+    ],
+  },
+  diamond: {
+    id: 'diamond',
+    name: 'Diamond',
+    tagline: 'Maximum nationwide spotlight for flagship listings & enterprise brands',
+    feeUgx: 100000,
+    durationDays: 90,
+    listingQuantity: 30,
+    allowedAccountTypes: 'business',
+    isActive: true,
+    badge: 'Diamond',
+    features: [
+      'Up to 30 listings or flagship single-product Diamond spotlight',
+      '90 days nationwide top-banner priority',
+      'Top placement in search & categories',
+      'Dedicated VIP marketplace visibility',
+    ],
+  },
+  renew: {
+    id: 'renew',
+    name: 'Ad Re-subscription',
+    tagline: 'Reactivate an expired advertisement for another 30 days',
+    feeUgx: 2000,
+    durationDays: 30,
+    listingQuantity: 1,
+    allowedAccountTypes: 'all',
+    isActive: true,
+    isRenewal: true,
+    badge: 'Renew',
+    features: [
+      '30 days renewed public visibility',
+      'Keep all previous views & buyer inquiries',
+      'Instant reactivation via Mobile Money',
+    ],
+  },
+};
+
+function normalizeD1PackagesMap(
+  rawPackages?: Record<string, any> | null,
+  settings?: Record<string, any> | null
+): Record<string, Record<string, any>> {
+  const merged: Record<string, Record<string, any>> = {};
+  for (const [k, v] of Object.entries(DEFAULT_D1_PACKAGES)) {
+    merged[k] = { ...v, features: [...(v.features || [])] };
+  }
+  if (rawPackages && typeof rawPackages === 'object') {
+    for (const [rawKey, rawVal] of Object.entries(rawPackages)) {
+      if (!rawVal || typeof rawVal !== 'object') continue;
+      if (rawKey === 'urgent') continue;
+      const key = rawKey === 'business' ? 'business_pro' : rawKey;
+      const base = merged[key] || {
+        id: key,
+        name: String(rawVal.name || key),
+        tagline: String(rawVal.tagline || ''),
+        feeUgx: Number(rawVal.feeUgx || 5000),
+        durationDays: Number(rawVal.durationDays || 30),
+        listingQuantity: Number(rawVal.listingQuantity || 1),
+        allowedAccountTypes: rawVal.allowedAccountTypes || 'all',
+        isActive: rawVal.isActive !== false,
+        isRenewal: Boolean(rawVal.isRenewal || key === 'renew'),
+        badge: rawVal.badge || key,
+        features: Array.isArray(rawVal.features) ? rawVal.features.map(String) : [],
+      };
+      const isBizDefault = key === 'business_pro' || key === 'business_golden' || key === 'diamond';
+      merged[key] = {
+        ...base,
+        ...rawVal,
+        id: key,
+        name: String(rawVal.name || base.name),
+        tagline: String(rawVal.tagline ?? base.tagline),
+        feeUgx: typeof rawVal.feeUgx === 'number' ? rawVal.feeUgx : base.feeUgx,
+        durationDays: typeof rawVal.durationDays === 'number' ? rawVal.durationDays : base.durationDays,
+        listingQuantity:
+          typeof rawVal.listingQuantity === 'number' && rawVal.listingQuantity > 0
+            ? rawVal.listingQuantity
+            : (base.listingQuantity || 1),
+        allowedAccountTypes: rawVal.allowedAccountTypes || (isBizDefault ? 'business' : base.allowedAccountTypes || 'all'),
+        isActive: rawVal.isActive !== undefined ? Boolean(rawVal.isActive) : base.isActive !== false,
+        isRenewal: Boolean(rawVal.isRenewal ?? base.isRenewal ?? key === 'renew'),
+        features: Array.isArray(rawVal.features) && rawVal.features.length > 0 ? rawVal.features.map(String) : base.features,
+      };
+    }
+  }
+  if (settings && typeof settings.standardListingFeeUgx === 'number' && merged.standard && !rawPackages?.standard?.feeUgx) {
+    merged.standard.feeUgx = settings.standardListingFeeUgx;
+  }
+  if (settings && typeof settings.renewalFeeUgx === 'number' && merged.renew && !rawPackages?.renew?.feeUgx) {
+    merged.renew.feeUgx = settings.renewalFeeUgx;
+  }
+  return merged;
 }
 
 const D1_SCHEMA_STATEMENTS: string[] = [
@@ -109,26 +326,46 @@ const D1_SCHEMA_STATEMENTS: string[] = [
     id TEXT PRIMARY KEY,
     email TEXT DEFAULT '',
     name TEXT DEFAULT '',
-    role TEXT DEFAULT 'buyer',
+    role TEXT DEFAULT 'seller',
     account_type TEXT DEFAULT 'regular',
     owner_full_name TEXT DEFAULT '',
     phone TEXT DEFAULT '',
     whatsapp TEXT DEFAULT '',
+    region TEXT DEFAULT '',
     district TEXT DEFAULT '',
+    location_details TEXT DEFAULT '',
     business_name TEXT DEFAULT '',
     is_verified INTEGER DEFAULT 0,
     joined_date TEXT DEFAULT '',
     avatar_url TEXT DEFAULT '',
+    avatar_r2_key TEXT DEFAULT '',
+    national_id_number TEXT DEFAULT '',
     national_id_url TEXT DEFAULT '',
+    national_id_r2_key TEXT DEFAULT '',
     onboarding_completed INTEGER DEFAULT 0,
     documents_submitted_at TEXT DEFAULT '',
+    allow_document_update INTEGER DEFAULT 0,
     account_status TEXT DEFAULT 'active',
     suspension_reason TEXT DEFAULT '',
     verification_status TEXT DEFAULT 'unsubmitted',
     verification_note TEXT DEFAULT '',
+    deletion_requested_at TEXT DEFAULT '',
+    deletion_reason TEXT DEFAULT '',
     permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true}',
     raw_json TEXT NOT NULL,
     updated_at TEXT DEFAULT ''
+  )`,
+  `CREATE TABLE IF NOT EXISTS privacy_requests (
+    id TEXT PRIMARY KEY,
+    user_id TEXT DEFAULT '',
+    email TEXT DEFAULT '',
+    type TEXT DEFAULT 'complaint',
+    subject TEXT DEFAULT '',
+    message TEXT DEFAULT '',
+    status TEXT DEFAULT 'pending',
+    created_at TEXT DEFAULT '',
+    updated_at TEXT DEFAULT '',
+    raw_json TEXT NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS wanted_requests (
     id TEXT PRIMARY KEY,
@@ -216,23 +453,39 @@ const D1_SCHEMA_STATEMENTS: string[] = [
 const USER_COLUMN_MIGRATIONS: string[] = [
   `ALTER TABLE users ADD COLUMN account_type TEXT DEFAULT 'regular'`,
   `ALTER TABLE users ADD COLUMN owner_full_name TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN region TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN location_details TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN avatar_r2_key TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN national_id_number TEXT DEFAULT ''`,
   `ALTER TABLE users ADD COLUMN national_id_url TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN national_id_r2_key TEXT DEFAULT ''`,
   `ALTER TABLE users ADD COLUMN onboarding_completed INTEGER DEFAULT 0`,
   `ALTER TABLE users ADD COLUMN documents_submitted_at TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN allow_document_update INTEGER DEFAULT 0`,
   `ALTER TABLE users ADD COLUMN account_status TEXT DEFAULT 'active'`,
   `ALTER TABLE users ADD COLUMN suspension_reason TEXT DEFAULT ''`,
   `ALTER TABLE users ADD COLUMN verification_status TEXT DEFAULT 'unsubmitted'`,
   `ALTER TABLE users ADD COLUMN verification_note TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN deletion_requested_at TEXT DEFAULT ''`,
+  `ALTER TABLE users ADD COLUMN deletion_reason TEXT DEFAULT ''`,
   `ALTER TABLE users ADD COLUMN permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true}'`,
 ];
 
-let schemaInitializedForDb = '';
+const USERS_ONLY_SCHEMA_STATEMENTS: string[] = [
+  D1_SCHEMA_STATEMENTS[3],
+  D1_SCHEMA_STATEMENTS[4],
+  `CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)`,
+  `CREATE INDEX IF NOT EXISTS idx_privacy_user ON privacy_requests(user_id, created_at)`,
+];
 
-async function d1Query<T = any>(
+let schemaInitializedForDb = '';
+let usersSchemaInitializedForDb = '';
+
+async function d1QueryOnDatabase<T = any>(
+  cfg: D1Config,
   sql: string,
   params: unknown[] = []
 ): Promise<{ success: boolean; results: T[]; meta?: any; error?: string }> {
-  const cfg = getD1Config();
   if (!cfg.configured) {
     return { success: false, results: [], error: 'Cloudflare D1 API token not configured' };
   }
@@ -264,6 +517,20 @@ async function d1Query<T = any>(
   };
 }
 
+async function d1Query<T = any>(
+  sql: string,
+  params: unknown[] = []
+): Promise<{ success: boolean; results: T[]; meta?: any; error?: string }> {
+  return d1QueryOnDatabase<T>(getD1Config(), sql, params);
+}
+
+async function usersD1Query<T = any>(
+  sql: string,
+  params: unknown[] = []
+): Promise<{ success: boolean; results: T[]; meta?: any; error?: string }> {
+  return d1QueryOnDatabase<T>(getUsersD1Config(), sql, params);
+}
+
 async function ensureD1Schema(force = false): Promise<{ ok: boolean; error?: string }> {
   const cfg = getD1Config();
   if (!cfg.configured) {
@@ -282,6 +549,29 @@ async function ensureD1Schema(force = false): Promise<{ ok: boolean; error?: str
     await d1Query(stmt).catch(() => {});
   }
   schemaInitializedForDb = cfg.databaseId;
+  return { ok: true };
+}
+
+async function ensureUsersD1Schema(force = false): Promise<{ ok: boolean; error?: string }> {
+  const ucfg = getUsersD1Config();
+  if (!ucfg.configured) {
+    return { ok: false, error: 'Cloudflare Users D1 API token not configured' };
+  }
+  if (!ucfg.usersDbDedicated) {
+    return ensureD1Schema(force);
+  }
+  if (!force && usersSchemaInitializedForDb === ucfg.databaseId) {
+    return { ok: true };
+  }
+  const combined = `${USERS_ONLY_SCHEMA_STATEMENTS.join(';\n')};`;
+  const res = await usersD1Query(combined);
+  if (!res.success) {
+    return { ok: false, error: res.error };
+  }
+  for (const stmt of USER_COLUMN_MIGRATIONS) {
+    await usersD1Query(stmt).catch(() => {});
+  }
+  usersSchemaInitializedForDb = ucfg.databaseId;
   return { ok: true };
 }
 
@@ -485,12 +775,12 @@ function buildUserMutation(user: Record<string, any>): { sql: string; params: un
     {
       sql: `INSERT INTO users (
               id, email, name, role, account_type, owner_full_name,
-              phone, whatsapp, district, business_name, is_verified,
-              joined_date, avatar_url, national_id_url, onboarding_completed,
-              documents_submitted_at, account_status, suspension_reason,
-              verification_status, verification_note, permissions_json,
+              phone, whatsapp, region, district, location_details, business_name, is_verified,
+              joined_date, avatar_url, avatar_r2_key, national_id_number, national_id_url, national_id_r2_key,
+              onboarding_completed, documents_submitted_at, allow_document_update, account_status, suspension_reason,
+              verification_status, verification_note, deletion_requested_at, deletion_reason, permissions_json,
               raw_json, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
               email = excluded.email,
               name = excluded.name,
@@ -499,18 +789,26 @@ function buildUserMutation(user: Record<string, any>): { sql: string; params: un
               owner_full_name = excluded.owner_full_name,
               phone = excluded.phone,
               whatsapp = excluded.whatsapp,
+              region = excluded.region,
               district = excluded.district,
+              location_details = excluded.location_details,
               business_name = excluded.business_name,
               is_verified = excluded.is_verified,
               joined_date = excluded.joined_date,
               avatar_url = excluded.avatar_url,
+              avatar_r2_key = excluded.avatar_r2_key,
+              national_id_number = excluded.national_id_number,
               national_id_url = excluded.national_id_url,
+              national_id_r2_key = excluded.national_id_r2_key,
               onboarding_completed = excluded.onboarding_completed,
               documents_submitted_at = excluded.documents_submitted_at,
+              allow_document_update = excluded.allow_document_update,
               account_status = excluded.account_status,
               suspension_reason = excluded.suspension_reason,
               verification_status = excluded.verification_status,
               verification_note = excluded.verification_note,
+              deletion_requested_at = excluded.deletion_requested_at,
+              deletion_reason = excluded.deletion_reason,
               permissions_json = excluded.permissions_json,
               raw_json = excluded.raw_json,
               updated_at = excluded.updated_at`,
@@ -518,26 +816,61 @@ function buildUserMutation(user: Record<string, any>): { sql: string; params: un
         String(safe.id),
         String(safe.email || '').toLowerCase(),
         String(safe.name || ''),
-        String(safe.role || 'buyer'),
+        String(safe.role || 'seller'),
         String(safe.accountType || 'regular'),
         String(safe.ownerFullName || ''),
         String(safe.phone || ''),
         String(safe.whatsapp || ''),
+        String(safe.region || ''),
         String(safe.district || ''),
+        String(safe.locationDetails || ''),
         String(safe.businessName || ''),
         safe.isVerified ? 1 : 0,
         String(safe.joinedDate || ''),
         String(safe.avatarUrl || ''),
+        String(safe.avatarR2Key || ''),
+        String(safe.nationalIdNumber || ''),
         String(safe.nationalIdUrl || ''),
+        String(safe.nationalIdR2Key || ''),
         safe.onboardingCompleted ? 1 : 0,
         String(safe.documentsSubmittedAt || ''),
+        safe.allowDocumentUpdate ? 1 : 0,
         String(safe.accountStatus || 'active'),
         String(safe.suspensionReason || ''),
         String(safe.verificationStatus || (safe.isVerified ? 'approved' : 'unsubmitted')),
         String(safe.verificationNote || ''),
+        String(safe.deletionRequestedAt || ''),
+        String(safe.deletionReason || ''),
         permsJson,
         raw,
         ts,
+      ],
+    },
+  ];
+}
+
+function buildPrivacyRequestMutation(reqRec: Record<string, any>): { sql: string; params: unknown[] }[] {
+  const raw = JSON.stringify(reqRec);
+  const ts = String(reqRec.updatedAt || nowIso());
+  return [
+    {
+      sql: `INSERT INTO privacy_requests (id, user_id, email, type, subject, message, status, created_at, updated_at, raw_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              status = excluded.status,
+              updated_at = excluded.updated_at,
+              raw_json = excluded.raw_json`,
+      params: [
+        String(reqRec.id),
+        String(reqRec.userId || ''),
+        String(reqRec.email || ''),
+        String(reqRec.type || 'complaint'),
+        String(reqRec.subject || ''),
+        String(reqRec.message || ''),
+        String(reqRec.status || 'pending'),
+        String(reqRec.createdAt || nowIso()),
+        ts,
+        raw,
       ],
     },
   ];
@@ -731,6 +1064,18 @@ async function runMutations(mutations: { sql: string; params: unknown[] }[]): Pr
   return true;
 }
 
+async function runUserMutations(mutations: { sql: string; params: unknown[] }[]): Promise<boolean> {
+  const ucfg = getUsersD1Config();
+  if (!ucfg.configured || mutations.length === 0) return false;
+  const schema = await ensureUsersD1Schema();
+  if (!schema.ok) return false;
+  for (const m of mutations) {
+    const r = await usersD1Query(m.sql, m.params);
+    if (!r.success) return false;
+  }
+  return true;
+}
+
 async function getListingsFromD1(): Promise<{ ok: boolean; listings: Record<string, any>[] }> {
   const cfg = getD1Config();
   if (!cfg.configured) return { ok: false, listings: [] };
@@ -793,7 +1138,11 @@ async function getSettingsFromD1(): Promise<Record<string, any> | null> {
   const res = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM settings WHERE id = 'platform' LIMIT 1`);
   if (!res.success || !res.results[0]?.raw_json) return null;
   try {
-    return JSON.parse(res.results[0].raw_json);
+    const parsed = JSON.parse(res.results[0].raw_json);
+    return {
+      ...parsed,
+      packages: normalizeD1PackagesMap(parsed?.packages, parsed),
+    };
   } catch {
     return null;
   }
@@ -835,17 +1184,17 @@ async function getUserFromD1(params: {
   id?: string;
   email?: string;
 }): Promise<Record<string, any> | null> {
-  const cfg = getD1Config();
+  const cfg = getUsersD1Config();
   if (!cfg.configured) return null;
-  await ensureD1Schema().catch(() => {});
+  await ensureUsersD1Schema().catch(() => {});
   const id = String(params.id || '').trim();
   const email = String(params.email || '').trim().toLowerCase();
   let res: { success: boolean; results: { raw_json: string }[] } = { success: false, results: [] };
   if (id) {
-    res = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM users WHERE id = ? LIMIT 1`, [id]);
+    res = await usersD1Query<{ raw_json: string }>(`SELECT raw_json FROM users WHERE id = ? LIMIT 1`, [id]);
   }
   if ((!res.success || !res.results[0]?.raw_json) && email) {
-    res = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1`, [email]);
+    res = await usersD1Query<{ raw_json: string }>(`SELECT raw_json FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1`, [email]);
   }
   if (!res.success || !res.results[0]?.raw_json) return null;
   try {
@@ -871,16 +1220,37 @@ async function findUserForAuth(
 }
 
 async function getAllUsersFromD1(): Promise<Record<string, any>[]> {
-  const cfg = getD1Config();
+  const cfg = getUsersD1Config();
   if (!cfg.configured) return [];
-  await ensureD1Schema().catch(() => {});
-  const res = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM users ORDER BY updated_at DESC`);
+  await ensureUsersD1Schema().catch(() => {});
+  const res = await usersD1Query<{ raw_json: string }>(`SELECT raw_json FROM users ORDER BY updated_at DESC`);
   if (!res.success) return [];
   const out: Record<string, any>[] = [];
   for (const row of res.results) {
     try {
       const u = JSON.parse(row.raw_json);
       if (u?.id) out.push(sanitizeUserRecord(u));
+    } catch {}
+  }
+  return out;
+}
+
+async function getPrivacyRequestsFromD1(userId?: string): Promise<Record<string, any>[]> {
+  const cfg = getUsersD1Config();
+  if (!cfg.configured) return [];
+  await ensureUsersD1Schema().catch(() => {});
+  const res = userId
+    ? await usersD1Query<{ raw_json: string }>(
+        `SELECT raw_json FROM privacy_requests WHERE user_id = ? ORDER BY created_at DESC`,
+        [userId]
+      )
+    : await usersD1Query<{ raw_json: string }>(`SELECT raw_json FROM privacy_requests ORDER BY created_at DESC`);
+  if (!res.success) return [];
+  const out: Record<string, any>[] = [];
+  for (const row of res.results) {
+    try {
+      const rec = JSON.parse(row.raw_json);
+      if (rec?.id) out.push(rec);
     } catch {}
   }
   return out;
@@ -1145,6 +1515,21 @@ async function uploadDataImagesToR2(
   );
 }
 
+function extractD1R2Key(rawUrl: string): string {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  try {
+    const idx = rawUrl.indexOf('/api/uploads?key=');
+    if (idx !== -1) {
+      return decodeURIComponent(rawUrl.slice(idx + '/api/uploads?key='.length).split('&')[0]);
+    }
+    const pubUrl = (process.env.R2_PUBLIC_URL || process.env.CLOUDFLARE_R2_PUBLIC_URL || '').trim().replace(/\/+$/, '');
+    if (pubUrl && rawUrl.startsWith(pubUrl)) {
+      return rawUrl.slice(pubUrl.length).replace(/^\/+/, '');
+    }
+  } catch {}
+  return '';
+}
+
 function sqlLit(val: unknown): string {
   if (val === null || val === undefined) return 'NULL';
   if (typeof val === 'number') return Number.isFinite(val) ? String(val) : '0';
@@ -1251,6 +1636,19 @@ export default async function handler(req: any, res: any) {
     if (action === 'settings') {
       const settings = await getSettingsFromD1();
       res.status(200).json({ success: true, configured: cfg.configured, settings });
+      return;
+    }
+
+    if (action === 'packages') {
+      const settings = await getSettingsFromD1();
+      const packages = normalizeD1PackagesMap(settings?.packages, settings);
+      const isBusiness = callerUser?.accountType === 'business' || callerIsAdmin;
+      const eligiblePackages = Object.values(packages).filter((p: any) => {
+        if (p.isActive === false) return false;
+        if (p.allowedAccountTypes === 'business' && !isBusiness) return false;
+        return true;
+      });
+      res.status(200).json({ success: true, configured: cfg.configured, packages, eligiblePackages });
       return;
     }
 
@@ -1425,6 +1823,46 @@ export default async function handler(req: any, res: any) {
       return;
     }
 
+    if (action === 'privacy-requests') {
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required' });
+        return;
+      }
+      const list = await getPrivacyRequestsFromD1(callerIsAdmin && String(query.all || '') === '1' ? undefined : (callerUser?.id || auth.uid));
+      res.status(200).json({ success: true, configured: cfg.configured, privacyRequests: list });
+      return;
+    }
+
+    if (action === 'export-my-data') {
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required' });
+        return;
+      }
+      const targetUid = callerUser?.id || auth.uid;
+      const [userRec, listingsRes, wantedList, paymentsList, convList, privList] = await Promise.all([
+        findUserForAuth(auth),
+        getListingsFromD1(),
+        getWantedRequestsFromD1(),
+        getPaymentsFromD1(targetUid, auth.uid),
+        getConversationsFromD1(targetUid, auth.uid),
+        getPrivacyRequestsFromD1(targetUid),
+      ]);
+      const myListings = listingsRes.listings.filter((l: any) => l.sellerId === targetUid || l.sellerId === auth.uid);
+      const myWanted = wantedList.filter((w: any) => w.buyerId === targetUid || w.buyerId === auth.uid);
+      res.status(200).json({
+        success: true,
+        configured: cfg.configured,
+        exportedAt: nowIso(),
+        account: userRec,
+        listings: myListings,
+        wantedRequests: myWanted,
+        payments: paymentsList,
+        conversations: convList,
+        privacyRequests: privList,
+      });
+      return;
+    }
+
     if (action === 'conversations') {
       if (!cfg.configured) {
         res.status(503).json({ success: false, configured: false, error: 'D1 not configured' });
@@ -1442,10 +1880,13 @@ export default async function handler(req: any, res: any) {
     }
 
     const counts = cfg.configured ? await getD1TableCounts().catch(() => null) : null;
+    const ucfg = getUsersD1Config();
     res.status(200).json({
       success: true,
       configured: cfg.configured,
       databaseId: cfg.databaseId,
+      usersDbConfigured: Boolean(ucfg.usersDbDedicated && ucfg.configured),
+      usersDatabaseId: ucfg.usersDatabaseId || null,
       tables: counts,
     });
     return;
@@ -1542,6 +1983,36 @@ export default async function handler(req: any, res: any) {
       return;
     }
 
+    if (postAction === 'privacy-complaint') {
+      const reqType = ['account_deletion', 'data_request', 'complaint', 'contact'].includes(String(body.type || ''))
+        ? String(body.type)
+        : 'complaint';
+      const subject = String(body.subject || '').trim().slice(0, 160);
+      const message = String(body.message || '').trim().slice(0, 2000);
+      const contactEmail = (auth?.email || String(body.email || callerUser?.email || '')).trim().toLowerCase().slice(0, 150);
+      const contactName = String(body.name || callerUser?.name || auth?.name || 'Member').trim().slice(0, 120);
+      if (!subject || !message) {
+        res.status(400).json({ success: false, error: 'Subject and message are required.' });
+        return;
+      }
+      const now = nowIso();
+      const rec = {
+        id: `priv_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        userId: callerUser?.id || auth?.uid || '',
+        name: contactName,
+        email: contactEmail,
+        type: reqType,
+        subject,
+        message,
+        status: 'pending',
+        createdAt: now,
+        updatedAt: now,
+      };
+      const ok = await runUserMutations(buildPrivacyRequestMutation(rec)).catch(() => false);
+      res.status(ok ? 201 : 200).json({ success: true, persisted: ok, configured: cfg.configured, privacyRequest: rec });
+      return;
+    }
+
     if (!auth) {
       res.status(401).json({ success: false, error: 'Authentication required. Please sign in.' });
       return;
@@ -1550,13 +2021,13 @@ export default async function handler(req: any, res: any) {
     if (postAction === 'register-profile') {
       const accountType = String(body.accountType || '').toLowerCase() === 'business' ? 'business' : 'regular';
       const businessName = String(body.businessName || '').trim().slice(0, 150);
-      const ownerFullName = String(body.ownerFullName || body.name || '').trim().slice(0, 120);
-      const fullName = accountType === 'business' ? ownerFullName : String(body.name || '').trim().slice(0, 120);
+      const fullName = String(body.name || body.ownerFullName || auth.name || '').trim().slice(0, 120);
       const phone = String(body.phone || '').trim().slice(0, 50);
       const whatsapp = String(body.whatsapp || '').trim().slice(0, 50);
+      const region = String(body.region || '').trim().slice(0, 80);
       const district = String(body.district || '').trim().slice(0, 100);
-      const rawAvatar = String(body.avatarUrl || '').trim();
-      const rawNationalId = String(body.nationalIdUrl || '').trim();
+      const locationDetails = String(body.locationDetails || '').trim().slice(0, 200);
+      const rawAvatar = String(body.avatarUrl || auth.picture || '').trim();
       const email = (auth.email || String(body.email || '')).trim().toLowerCase();
 
       if (!email || !email.includes('@')) {
@@ -1564,27 +2035,19 @@ export default async function handler(req: any, res: any) {
         return;
       }
       if (!fullName || fullName.length < 2) {
-        res.status(400).json({ success: false, error: 'Full registered name (as shown on National ID) is required.' });
-        return;
-      }
-      if (accountType === 'business' && (!businessName || businessName.length < 2)) {
-        res.status(400).json({ success: false, error: 'Business name is required for a Business Account.' });
+        res.status(400).json({ success: false, error: 'Full name is required.' });
         return;
       }
       if (phone.replace(/\D/g, '').length < 8) {
         res.status(400).json({ success: false, error: 'Valid phone number is required.' });
         return;
       }
+      if (!region) {
+        res.status(400).json({ success: false, error: 'Region is required.' });
+        return;
+      }
       if (!district) {
         res.status(400).json({ success: false, error: 'District is required.' });
-        return;
-      }
-      if (!rawAvatar) {
-        res.status(400).json({ success: false, error: 'Profile photo is required.' });
-        return;
-      }
-      if (!rawNationalId) {
-        res.status(400).json({ success: false, error: 'National ID photo is required.' });
         return;
       }
 
@@ -1599,11 +2062,11 @@ export default async function handler(req: any, res: any) {
         return;
       }
       const existing = existingByUid || existingByEmail;
-      if (existing && existing.onboardingCompleted && existing.nationalIdUrl) {
+      if (existing && existing.onboardingCompleted && existing.phone && existing.district) {
         res.status(409).json({
           success: false,
           code: 'ALREADY_ONBOARDED',
-          error: 'This account is already registered and verified. Returning you to your existing account.',
+          error: 'This account is already registered. Returning you to your existing account.',
           user: existing,
         });
         return;
@@ -1619,10 +2082,74 @@ export default async function handler(req: any, res: any) {
         }
       }
 
+      const now = nowIso();
+      const adminFlag = isAdminEmail(email);
+      const newProfile: Record<string, any> = {
+        id: existing?.id || auth.uid,
+        email,
+        name: fullName,
+        ownerFullName: String(body.ownerFullName || fullName).trim().slice(0, 120),
+        role: adminFlag ? 'admin' : 'seller',
+        accountType,
+        phone,
+        whatsapp: whatsapp || phone.replace(/[^0-9]/g, ''),
+        region,
+        district,
+        locationDetails,
+        businessName: accountType === 'business' ? businessName : '',
+        isVerified: adminFlag ? true : Boolean(existing?.isVerified),
+        joinedDate: existing?.joinedDate || now.split('T')[0],
+        avatarUrl,
+        avatarR2Key: extractD1R2Key(avatarUrl) || existing?.avatarR2Key || '',
+        nationalIdUrl: existing?.nationalIdUrl || '',
+        nationalIdR2Key: existing?.nationalIdR2Key || '',
+        nationalIdNumber: existing?.nationalIdNumber || '',
+        onboardingCompleted: true,
+        documentsSubmittedAt: existing?.documentsSubmittedAt || '',
+        allowDocumentUpdate: Boolean(existing?.allowDocumentUpdate),
+        accountStatus: existing?.accountStatus === 'suspended' ? 'suspended' : 'active',
+        verificationStatus: adminFlag ? 'approved' : (existing?.verificationStatus || 'unsubmitted'),
+        permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true },
+      };
+
+      const ok = await runUserMutations(buildUserMutation(newProfile)).catch(() => false);
+      res.status(ok ? 201 : 502).json({ success: ok, configured: cfg.configured, user: sanitizeUserRecord(newProfile) });
+      return;
+    }
+
+    if (postAction === 'submit-verification') {
+      const existing = callerUser || (await findUserForAuth(auth));
+      if (!existing) {
+        res.status(404).json({ success: false, error: 'Account not found. Complete registration first.' });
+        return;
+      }
+      if (existing.accountStatus === 'suspended' && !callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Suspended accounts cannot submit verification documents.' });
+        return;
+      }
+      const canResubmit =
+        !existing.nationalIdUrl ||
+        existing.verificationStatus === 'rejected' ||
+        existing.verificationStatus === 'unsubmitted' ||
+        existing.allowDocumentUpdate === true;
+      if (!canResubmit && !callerIsAdmin) {
+        res.status(409).json({
+          success: false,
+          error: 'Your National ID verification was already submitted. Contact an administrator if you need to update it.',
+        });
+        return;
+      }
+
+      const rawNationalId = String(body.nationalIdUrl || '').trim();
+      const nationalIdNumber = String(body.nationalIdNumber || existing.nationalIdNumber || '').trim().slice(0, 40);
+      if (!rawNationalId) {
+        res.status(400).json({ success: false, error: 'Please select a National ID photo to upload for seller verification.' });
+        return;
+      }
       let nationalIdUrl = rawNationalId;
       if (nationalIdUrl.startsWith('data:')) {
         try {
-          nationalIdUrl = (await uploadDataImagesToR2([nationalIdUrl], 'kyc', origin, auth.uid))[0] || nationalIdUrl;
+          nationalIdUrl = (await uploadDataImagesToR2([nationalIdUrl], 'kyc', origin, existing.id || auth.uid))[0] || nationalIdUrl;
         } catch (err: any) {
           res.status(400).json({ success: false, error: err?.message || 'Invalid National ID photo.' });
           return;
@@ -1630,31 +2157,18 @@ export default async function handler(req: any, res: any) {
       }
 
       const now = nowIso();
-      const adminFlag = isAdminEmail(email);
-      const newProfile: Record<string, any> = {
-        id: existing?.id || auth.uid,
-        email,
-        name: fullName,
-        ownerFullName: accountType === 'business' ? ownerFullName : fullName,
-        role: adminFlag ? 'admin' : 'seller',
-        accountType,
-        phone,
-        whatsapp: whatsapp || phone.replace(/[^0-9]/g, ''),
-        district,
-        businessName: accountType === 'business' ? businessName : '',
-        isVerified: adminFlag ? true : Boolean(existing?.isVerified),
-        joinedDate: existing?.joinedDate || now.split('T')[0],
-        avatarUrl,
+      const updatedUser: Record<string, any> = {
+        ...existing,
         nationalIdUrl,
-        onboardingCompleted: true,
-        documentsSubmittedAt: existing?.documentsSubmittedAt || now,
-        accountStatus: existing?.accountStatus === 'suspended' ? 'suspended' : 'active',
-        verificationStatus: adminFlag ? 'approved' : (existing?.verificationStatus === 'approved' ? 'approved' : 'pending'),
-        permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true },
+        nationalIdR2Key: extractD1R2Key(nationalIdUrl) || existing.nationalIdR2Key || '',
+        nationalIdNumber,
+        documentsSubmittedAt: now,
+        verificationStatus: isAdminEmail(existing.email) ? 'approved' : 'pending',
+        verificationNote: '',
+        allowDocumentUpdate: false,
       };
-
-      const ok = await runMutations(buildUserMutation(newProfile)).catch(() => false);
-      res.status(ok ? 201 : 502).json({ success: ok, configured: cfg.configured, user: sanitizeUserRecord(newProfile) });
+      const ok = await runUserMutations(buildUserMutation(updatedUser)).catch(() => false);
+      res.status(ok ? 200 : 502).json({ success: ok, configured: cfg.configured, user: sanitizeUserRecord(updatedUser) });
       return;
     }
 
@@ -1679,24 +2193,103 @@ export default async function handler(req: any, res: any) {
         }
       }
 
+      const nextAccountType =
+        body.accountType === 'business' || body.accountType === 'regular'
+          ? body.accountType
+          : existing.accountType || 'regular';
+
       const updatedUser: Record<string, any> = {
         ...existing,
+        accountType: nextAccountType,
         phone: typeof body.phone === 'string' && body.phone.trim() ? body.phone.trim().slice(0, 50) : existing.phone,
         whatsapp: typeof body.whatsapp === 'string' ? body.whatsapp.trim().slice(0, 50) : existing.whatsapp,
+        region: typeof body.region === 'string' && body.region.trim() ? body.region.trim().slice(0, 80) : (existing.region || ''),
         district: typeof body.district === 'string' && body.district.trim() ? body.district.trim().slice(0, 100) : existing.district,
+        locationDetails: typeof body.locationDetails === 'string' ? body.locationDetails.trim().slice(0, 200) : (existing.locationDetails || ''),
         businessName:
-          existing.accountType === 'business' && typeof body.businessName === 'string'
+          nextAccountType === 'business' && typeof body.businessName === 'string'
             ? body.businessName.trim().slice(0, 150)
-            : existing.businessName,
+            : (nextAccountType === 'regular' ? '' : existing.businessName),
         name:
-          existing.accountType !== 'business' && typeof body.name === 'string' && body.name.trim()
+          typeof body.name === 'string' && body.name.trim()
             ? body.name.trim().slice(0, 120)
             : existing.name,
+        ownerFullName:
+          typeof body.ownerFullName === 'string' && body.ownerFullName.trim()
+            ? body.ownerFullName.trim().slice(0, 120)
+            : (existing.ownerFullName || existing.name),
         avatarUrl: nextAvatarUrl || existing.avatarUrl || '',
+        avatarR2Key: extractD1R2Key(nextAvatarUrl || '') || existing.avatarR2Key || '',
       };
 
-      const ok = await runMutations(buildUserMutation(updatedUser)).catch(() => false);
+      const ok = await runUserMutations(buildUserMutation(updatedUser)).catch(() => false);
       res.status(ok ? 200 : 502).json({ success: ok, configured: cfg.configured, user: sanitizeUserRecord(updatedUser) });
+      return;
+    }
+
+    if (postAction === 'request-account-deletion') {
+      const existing = callerUser || (await findUserForAuth(auth));
+      if (!existing) {
+        res.status(404).json({ success: false, error: 'Account not found.' });
+        return;
+      }
+      const reason = String(body.reason || 'User requested account & personal data deletion').trim().slice(0, 600);
+      const now = nowIso();
+      const updatedUser: Record<string, any> = {
+        ...existing,
+        deletionRequestedAt: now,
+        deletionReason: reason,
+      };
+      const reqRec = {
+        id: `priv_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        userId: existing.id,
+        name: existing.name || '',
+        email: existing.email || auth.email || '',
+        type: 'account_deletion',
+        subject: 'Account Deletion Request',
+        message: reason,
+        status: 'pending',
+        createdAt: now,
+        updatedAt: now,
+      };
+      const ok = await runUserMutations([
+        ...buildUserMutation(updatedUser),
+        ...buildPrivacyRequestMutation(reqRec),
+      ]).catch(() => false);
+      res.status(ok ? 200 : 502).json({
+        success: ok,
+        configured: cfg.configured,
+        user: sanitizeUserRecord(updatedUser),
+        privacyRequest: reqRec,
+      });
+      return;
+    }
+
+    if (postAction === 'admin-update-privacy-request') {
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Admin permission required.' });
+        return;
+      }
+      const id = String(body.id || '').trim();
+      const status = String(body.status || '').trim();
+      if (!id || !['pending', 'in_review', 'completed', 'dismissed'].includes(status)) {
+        res.status(400).json({ success: false, error: 'Valid id and status required.' });
+        return;
+      }
+      const list = await getPrivacyRequestsFromD1();
+      const existing = list.find((r) => r.id === id);
+      if (!existing) {
+        res.status(404).json({ success: false, error: 'Privacy request not found.' });
+        return;
+      }
+      const updated = {
+        ...existing,
+        status,
+        adminNote: typeof body.adminNote === 'string' ? body.adminNote.trim().slice(0, 400) : existing.adminNote,
+        updatedAt: nowIso(),
+      };
+      const ok = await runUserMutations(buildPrivacyRequestMutation(updated)).catch(() => false);
+      res.status(ok ? 200 : 502).json({ success: ok, configured: cfg.configured, privacyRequest: updated });
       return;
     }
 
@@ -1728,6 +2321,9 @@ export default async function handler(req: any, res: any) {
           updated.verificationStatus = 'approved';
         }
       }
+      if (typeof body.allowDocumentUpdate === 'boolean') {
+        updated.allowDocumentUpdate = body.allowDocumentUpdate;
+      }
       if (typeof body.verificationNote === 'string') {
         updated.verificationNote = body.verificationNote.trim().slice(0, 400);
       }
@@ -1744,6 +2340,9 @@ export default async function handler(req: any, res: any) {
           updated.role = body.role;
         }
       }
+      if (body.accountType === 'regular' || body.accountType === 'business') {
+        updated.accountType = body.accountType;
+      }
       if (body.permissions && typeof body.permissions === 'object') {
         updated.permissions = {
           canPostAds: body.permissions.canPostAds !== false,
@@ -1752,7 +2351,8 @@ export default async function handler(req: any, res: any) {
         };
       }
 
-      const mutations: { sql: string; params: unknown[] }[] = [...buildUserMutation(updated)];
+      const userOk = await runUserMutations(buildUserMutation(updated)).catch(() => false);
+      const mainMutations: { sql: string; params: unknown[] }[] = [];
       const sellerListingsRes = await d1Query<{ raw_json: string }>(
         `SELECT raw_json FROM listings WHERE seller_id = ?`,
         [updated.id]
@@ -1762,12 +2362,12 @@ export default async function handler(req: any, res: any) {
           const ad = JSON.parse(lr.raw_json);
           if (ad?.id && Boolean(ad.sellerVerified) !== Boolean(updated.isVerified)) {
             ad.sellerVerified = Boolean(updated.isVerified);
-            mutations.push(...buildListingMutation(ad));
+            mainMutations.push(...buildListingMutation(ad));
           }
         } catch {}
       }
 
-      mutations.push(
+      mainMutations.push(
         ...buildAuditLogMutation({
           id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
           actorId: callerUser?.id || auth.uid,
@@ -1784,8 +2384,8 @@ export default async function handler(req: any, res: any) {
         })
       );
 
-      const ok = await runMutations(mutations).catch(() => false);
-      res.status(ok ? 200 : 502).json({ success: ok, configured: cfg.configured, user: updated });
+      await runMutations(mainMutations).catch(() => false);
+      res.status(userOk ? 200 : 502).json({ success: userOk, configured: cfg.configured, user: updated });
       return;
     }
 
@@ -1822,7 +2422,26 @@ export default async function handler(req: any, res: any) {
         return;
       }
 
-      const listing = { ...raw };
+      // Package account-type enforcement (Business accounts can use ALL active packages including Diamond; Regular accounts only Standard, Featured, Boosted, Agent)
+      const requestedPkgId = String(raw.packageId || 'standard') === 'business' ? 'business_pro' : String(raw.packageId || 'standard');
+      const liveSettings = await getSettingsFromD1().catch(() => null);
+      const pkgMap = normalizeD1PackagesMap(liveSettings?.packages, liveSettings);
+      const chosenPkg = pkgMap[requestedPkgId];
+      if (chosenPkg && !callerIsAdmin) {
+        if (chosenPkg.isActive === false) {
+          res.status(400).json({ success: false, error: `The package "${chosenPkg.name}" is currently inactive.` });
+          return;
+        }
+        if (chosenPkg.allowedAccountTypes === 'business' && callerUser?.accountType !== 'business') {
+          res.status(403).json({
+            success: false,
+            error: `Package "${chosenPkg.name}" is available for Business Accounts only. Please switch to a Business Account in your profile or select Standard, Featured, Boosted, or Agent.`,
+          });
+          return;
+        }
+      }
+
+      const listing = { ...raw, packageId: requestedPkgId };
       if (!callerIsAdmin) {
         listing.sellerId = callerUser?.id || auth.uid;
         listing.sellerVerified = Boolean(callerUser?.isVerified);
@@ -1853,7 +2472,7 @@ export default async function handler(req: any, res: any) {
             accountOrPhone: listing.paymentPhone || listing.sellerPhone || '',
             status: 'successful',
             packageId: listing.packageId || 'standard',
-            packageName: listing.packageId || 'Standard Ad',
+            packageName: chosenPkg?.name || listing.packageId || 'Standard',
             idempotencyKey: payId,
             createdAt: listing.createdAt || nowIso(),
             completedAt: nowIso(),
@@ -1967,7 +2586,7 @@ export default async function handler(req: any, res: any) {
               nationalIdUrl: existing?.nationalIdUrl || data.nationalIdUrl || '',
               documentsSubmittedAt: existing?.documentsSubmittedAt || data.documentsSubmittedAt || '',
             };
-        ok = await runMutations(buildUserMutation(merged)).catch(() => false);
+        ok = await runUserMutations(buildUserMutation(merged)).catch(() => false);
       } else if (type === 'wanted_request' && data.id) {
         if (!callerIsAdmin && (callerUser?.accountStatus === 'suspended' || callerUser?.permissions?.canPostWanted === false)) {
           res.status(403).json({ success: false, error: 'Account cannot post wanted requests right now.' });

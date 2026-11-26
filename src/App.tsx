@@ -1,6 +1,6 @@
 import React, { Component, ErrorInfo, ReactNode, useEffect, useRef, useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
-import { api, getActiveCheckoutContext, saveUserToD1 } from './lib/api';
+import { ACCOUNT_WORKER_BASE, api, getActiveCheckoutContext, saveUserToD1 } from './lib/api';
 import {
   auth,
   googleProvider,
@@ -27,7 +27,9 @@ import { AuthModal } from './components/AuthModal';
 import { ToastContainer } from './components/ToastContainer';
 import { InstallAppModal } from './components/InstallAppModal';
 import { ContactSupportModal } from './components/ContactSupportModal';
+import { PrivacySafetyModal } from './components/PrivacySafetyModal';
 import { Footer } from './components/Footer';
+import { inferRegionFromDistrict } from './lib/packages';
 import { Home, Compass, PlusCircle, Bell, LayoutDashboard } from 'lucide-react';
 
 interface ErrorBoundaryProps {
@@ -423,6 +425,7 @@ const AppContent: React.FC = () => {
       <AuthModal />
       <InstallAppModal isOpen={isInstallModalOpen} onClose={() => setIsInstallModalOpen(false)} />
       <ContactSupportModal />
+      <PrivacySafetyModal />
       <ToastContainer />
 
       {/* Footer */}
@@ -454,20 +457,24 @@ const ApkGoogleAuthBridge: React.FC = () => {
     try {
       const emailLower = (fbUser.email || '').trim().toLowerCase();
       const isAdminEmail = emailLower === 'saviorquest3@gmail.com';
-      const idToken = await fbUser.getIdToken();
-      const refreshToken = fbUser.refreshToken || (fbUser.toJSON() as any)?.stsTokenManager?.refreshToken || '';
+      const idToken = await fbUser.getIdToken(true);
+      const refreshToken =
+        fbUser.refreshToken ||
+        (fbUser.toJSON() as any)?.stsTokenManager?.refreshToken ||
+        (fbUser as any)?._delegate?.stsTokenManager?.refreshToken ||
+        '';
 
       let profile: any = null;
       try {
         const res = await Promise.race([
-          fetch('/api/d1?action=user', {
+          fetch(`${ACCOUNT_WORKER_BASE}/api/d1?action=user`, {
             headers: {
               Authorization: `Bearer ${idToken}`,
               Accept: 'application/json'
             },
             cache: 'no-store'
           }),
-          new Promise<null>((resolve) => setTimeout(() => resolve(null), 3200))
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000))
         ]);
         if (res && res.ok) {
           const data = await res.json();
@@ -477,28 +484,25 @@ const ApkGoogleAuthBridge: React.FC = () => {
         }
       } catch {}
 
-      if (chosenMode === 'login' && !profile && !isAdminEmail) {
-        setNotRegisteredUser({
-          fbUser,
-          name: fbUser.displayName || '',
-          email: fbUser.email || ''
-        });
-        setStatusMsg('This Google account has not completed registration on Kumpi Market yet.');
-        setLoading(false);
-        return;
-      }
-
       const fallbackName =
         fbUser.displayName && fbUser.displayName.trim().length > 0
           ? fbUser.displayName.trim()
           : emailLower.split('@')[0] || 'Google User';
 
+      const resolvedDistrict = profile?.district || district;
+      const resolvedRegion = profile?.region || inferRegionFromDistrict(resolvedDistrict);
+      const isProfileComplete = Boolean(
+        isAdminEmail ||
+        (profile && (profile.onboardingCompleted || (profile.phone && profile.district)))
+      );
+
       const finalProfile = profile
         ? {
             ...profile,
-            district: profile.district || district,
+            region: resolvedRegion,
+            district: resolvedDistrict,
             role: isAdminEmail ? ('admin' as const) : profile.role,
-            onboardingCompleted: isAdminEmail ? true : Boolean(profile.onboardingCompleted)
+            onboardingCompleted: isProfileComplete
           }
         : {
             id: fbUser.uid,
@@ -507,7 +511,8 @@ const ApkGoogleAuthBridge: React.FC = () => {
             role: isAdminEmail ? ('admin' as const) : ('buyer' as const),
             phone: fbUser.phoneNumber || '',
             whatsapp: '',
-            district,
+            region: resolvedRegion,
+            district: resolvedDistrict,
             businessName: isAdminEmail ? 'Kumpi Market Uganda Administration' : '',
             isVerified: isAdminEmail,
             onboardingCompleted: isAdminEmail,
@@ -528,6 +533,7 @@ const ApkGoogleAuthBridge: React.FC = () => {
         ownerFullName: (finalProfile as any).ownerFullName || '',
         accountType: (finalProfile as any).accountType || 'regular',
         role: finalProfile.role,
+        region: (finalProfile as any).region || resolvedRegion,
         district: finalProfile.district,
         phone: finalProfile.phone || '',
         whatsapp: finalProfile.whatsapp || '',

@@ -27,6 +27,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 public class MarketplaceDialogs {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -227,7 +228,7 @@ public class MarketplaceDialogs {
             }
             if (act.currentUser.needsOnboarding()) {
                 dlg.dismiss();
-                Toast.makeText(act, "Complete your one-time registration & National ID upload first.", Toast.LENGTH_LONG).show();
+                Toast.makeText(act, "Complete your quick profile registration first.", Toast.LENGTH_LONG).show();
                 act.switchTab(4);
                 return;
             }
@@ -663,7 +664,7 @@ public class MarketplaceDialogs {
             return;
         }
         if (act.currentUser.needsOnboarding()) {
-            Toast.makeText(act, "Complete your one-time registration & National ID upload first.", Toast.LENGTH_LONG).show();
+            Toast.makeText(act, "Complete your quick profile registration first.", Toast.LENGTH_LONG).show();
             act.switchTab(4);
             return;
         }
@@ -768,7 +769,11 @@ public class MarketplaceDialogs {
                 } catch (Exception e) {
                     MAIN.post(() -> {
                         postBtn.setEnabled(true);
-                        UiHelper.showFeedback(act, fb, FirebaseRestClient.formatNetworkError(e, null), true);
+                        String msg = FirebaseRestClient.formatNetworkError(e, null);
+                        UiHelper.showFeedback(act, fb, msg, true);
+                        if (act.isAuthError(e)) {
+                            act.showAuthExpiredDialog(msg);
+                        }
                     });
                 }
             }).start();
@@ -955,11 +960,17 @@ public class MarketplaceDialogs {
         TextView head = UiHelper.sectionHeader(act, "Advertisement Visibility & Packages");
         head.setTextSize(17);
         box.addView(head);
+
+        boolean isBiz = act.currentUser != null && (act.currentUser.isBusinessAccount() || act.currentUser.isAdmin());
         TextView sub = new TextView(act);
-        sub.setText("All 6 Dynamic Packages (UGX) • MTN MoMo & Airtel Money • 0% Commission");
+        sub.setText(isBiz
+                ? "Business Account • Regular + Business Pro, Business Golden & Diamond (usable for single-product listings too) • 0% Comm."
+                : (act.currentUser != null
+                ? "Regular Account Packages (Standard, Featured, Boosted, Agent & Renewal) • MTN MoMo & Airtel Money • 0% Comm."
+                : "Dynamic Packages (UGX) • Sign in as Regular or Business • MTN MoMo & Airtel Money • 0% Comm."));
         sub.setTextColor(UiHelper.SLATE_600);
         sub.setTextSize(12);
-        box.addView(sub, UiHelper.marginBottom(act, 12));
+        box.addView(sub, UiHelper.marginBottom(act, 10));
 
         boolean freePost = act.settings.freePostingEnabled;
         boolean freeRenew = act.settings.freeRenewalEnabled;
@@ -974,99 +985,105 @@ public class MarketplaceDialogs {
             box.addView(banner, UiHelper.marginBottom(act, 10));
         }
 
-        final String[] ids = new String[]{"standard", "featured", "boosted", "urgent", "business", "renew"};
-        final String[] names = new String[]{
-                "Standard Ad", "Featured Ad", "Boosted Ad", "Urgent Ad", "Business Pro Pack", "Ad Re-subscription"
-        };
-        final String[] badges = new String[]{
-                "Starter", "Most Popular", "Fast Discovery", "Urgent Deal", "Business Pro", "Reactivate"
-        };
-        final String[] taglines = new String[]{
-                "30 days public search visibility & direct buyer contact",
-                "Priority homepage spotlight & top category placement",
-                "Accelerated search discovery & similar listing boost",
-                "Prominent Urgent badge for fast cash deals",
-                "45 days prolonged visibility & verified business showcase",
-                "Make your expired ad visible again for 30 days"
-        };
-        final int[] days = new int[]{
-                act.settings.standardDurationDays, 30, 14, 14, 45, act.settings.standardDurationDays
-        };
-        final long[] fees = new long[]{
-                act.settings.standardListingFeeUgx,
-                act.settings.featuredListingFeeUgx,
-                act.settings.boostedListingFeeUgx,
-                act.settings.urgentListingFeeUgx,
-                act.settings.businessListingFeeUgx,
-                act.settings.renewalFeeUgx
-        };
-        final int[] bgColors = new int[]{
-                Color.WHITE,
-                Color.parseColor("#FFFBEB"),
-                Color.parseColor("#EEF2FF"),
-                Color.parseColor("#FFF1F2"),
-                Color.parseColor("#ECFDF5"),
-                Color.parseColor("#F0FDFA")
-        };
-        final int[] strokeColors = new int[]{
-                UiHelper.SLATE_300,
-                Color.parseColor("#FBBF24"),
-                Color.parseColor("#818CF8"),
-                Color.parseColor("#FB7185"),
-                UiHelper.EMERALD,
-                Color.parseColor("#14B8A6")
-        };
-        final int[] btnColors = new int[]{
-                UiHelper.SLATE_900,
-                Color.parseColor("#F59E0B"),
-                Color.parseColor("#4F46E5"),
-                Color.parseColor("#E11D48"),
-                UiHelper.EMERALD_DARK,
-                Color.parseColor("#0F766E")
-        };
-
+        List<Models.ListingPackage> pkgs = Models.getPackagesForAccount(act.settings, act.currentUser, true, false);
         final AlertDialog[] holder = new AlertDialog[1];
 
-        for (int i = 0; i < ids.length; i++) {
-            final int idx = i;
-            boolean isRenew = "renew".equals(ids[i]);
+        for (final Models.ListingPackage pkg : pkgs) {
+            boolean isRenew = pkg.isRenewal || "renew".equals(pkg.id);
             boolean isZero = (!isRenew && freePost) || (isRenew && freeRenew);
+
+            int bgColor = Color.WHITE;
+            int strokeColor = UiHelper.SLATE_300;
+            int btnColor = UiHelper.SLATE_900;
+            if ("featured".equals(pkg.id)) {
+                bgColor = Color.parseColor("#FFFBEB");
+                strokeColor = Color.parseColor("#FBBF24");
+                btnColor = Color.parseColor("#F59E0B");
+            } else if ("boosted".equals(pkg.id)) {
+                bgColor = Color.parseColor("#EEF2FF");
+                strokeColor = Color.parseColor("#818CF8");
+                btnColor = Color.parseColor("#4F46E5");
+            } else if ("agent".equals(pkg.id)) {
+                bgColor = Color.parseColor("#F5F3FF");
+                strokeColor = Color.parseColor("#A78BFA");
+                btnColor = Color.parseColor("#6D28D9");
+            } else if ("business_pro".equals(pkg.id)) {
+                bgColor = Color.parseColor("#ECFDF5");
+                strokeColor = UiHelper.EMERALD;
+                btnColor = UiHelper.EMERALD_DARK;
+            } else if ("business_golden".equals(pkg.id)) {
+                bgColor = Color.parseColor("#FEFCE8");
+                strokeColor = Color.parseColor("#EAB308");
+                btnColor = Color.parseColor("#B45309");
+            } else if ("diamond".equals(pkg.id)) {
+                bgColor = Color.parseColor("#ECFEFF");
+                strokeColor = Color.parseColor("#06B6D4");
+                btnColor = Color.parseColor("#0E7490");
+            } else if (isRenew) {
+                bgColor = Color.parseColor("#F0FDFA");
+                strokeColor = Color.parseColor("#14B8A6");
+                btnColor = Color.parseColor("#0F766E");
+            }
 
             LinearLayout card = new LinearLayout(act);
             card.setOrientation(LinearLayout.VERTICAL);
-            card.setBackground(UiHelper.outlinedBg(act, bgColors[i], strokeColors[i], 12));
+            card.setBackground(UiHelper.outlinedBg(act, bgColor, strokeColor, 12));
             card.setPadding(UiHelper.dp(act, 14), UiHelper.dp(act, 12), UiHelper.dp(act, 14), UiHelper.dp(act, 12));
 
             LinearLayout top = new LinearLayout(act);
             top.setOrientation(LinearLayout.HORIZONTAL);
             top.setGravity(Gravity.CENTER_VERTICAL);
             TextView nm = new TextView(act);
-            nm.setText(names[i]);
+            nm.setText(Models.nonEmpty(pkg.name, pkg.id));
             nm.setTextColor(UiHelper.SLATE_900);
             nm.setTextSize(14.5f);
             nm.setTypeface(null, Typeface.BOLD);
             nm.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             top.addView(nm);
-            top.addView(UiHelper.badgeTv(act, badges[i].toUpperCase(), btnColors[i], Color.WHITE));
+
+            String badgeLabel = "business".equalsIgnoreCase(pkg.allowedAccountTypes)
+                    ? (Models.nonEmpty(pkg.badge, pkg.name).toUpperCase(Locale.US) + " • BIZ")
+                    : Models.nonEmpty(pkg.badge, pkg.name).toUpperCase(Locale.US);
+            top.addView(UiHelper.badgeTv(act, badgeLabel, btnColor, Color.WHITE));
             card.addView(top);
 
-            TextView tl = new TextView(act);
-            tl.setText(taglines[i]);
-            tl.setTextColor(UiHelper.SLATE_600);
-            tl.setTextSize(12);
-            tl.setPadding(0, UiHelper.dp(act, 4), 0, UiHelper.dp(act, 6));
-            card.addView(tl);
+            if (!Models.nonEmpty(pkg.tagline, "").isEmpty()) {
+                TextView tl = new TextView(act);
+                tl.setText(pkg.tagline);
+                tl.setTextColor(UiHelper.SLATE_600);
+                tl.setTextSize(12);
+                tl.setPadding(0, UiHelper.dp(act, 4), 0, UiHelper.dp(act, 4));
+                card.addView(tl);
+            }
+
+            if (pkg.features != null && !pkg.features.isEmpty()) {
+                StringBuilder featSb = new StringBuilder();
+                for (int fIdx = 0; fIdx < Math.min(3, pkg.features.size()); fIdx++) {
+                    if (fIdx > 0) featSb.append("\n");
+                    featSb.append("• ").append(pkg.features.get(fIdx));
+                }
+                TextView featTv = new TextView(act);
+                featTv.setText(featSb.toString());
+                featTv.setTextColor(UiHelper.SLATE_600);
+                featTv.setTextSize(11.5f);
+                featTv.setPadding(0, UiHelper.dp(act, 2), 0, UiHelper.dp(act, 6));
+                card.addView(featTv);
+            }
 
             TextView priceTv = new TextView(act);
-            priceTv.setText((isZero ? "FREE (UGX 0)" : Models.formatUgx(fees[i])) + " • " + days[i] + " Days • 0% Comm.");
+            String qtyTxt = pkg.listingQuantity > 1
+                    ? ("Up to " + pkg.listingQuantity + " listings (single-item OK)")
+                    : "1 product listing";
+            priceTv.setText((isZero ? "FREE (UGX 0)" : Models.formatUgx(pkg.feeUgx))
+                    + " • " + pkg.durationDays + " Days • " + qtyTxt);
             priceTv.setTextColor(UiHelper.EMERALD_DARK);
-            priceTv.setTextSize(13);
+            priceTv.setTextSize(12.5f);
             priceTv.setTypeface(null, Typeface.BOLD);
             card.addView(priceTv, UiHelper.marginBottom(act, 8));
 
             Button chooseBtn = UiHelper.primaryButton(act,
-                    isRenew ? "Renew Expired Ad" : ("Choose " + names[i]));
-            chooseBtn.setBackground(UiHelper.roundedBg(act, btnColors[i], 10));
+                    isRenew ? "Renew Expired Ad" : ("Choose " + Models.nonEmpty(pkg.name, pkg.id)));
+            chooseBtn.setBackground(UiHelper.roundedBg(act, btnColor, 10));
             chooseBtn.setTextSize(13f);
             chooseBtn.setMinHeight(UiHelper.dp(act, 42));
             chooseBtn.setMinimumHeight(UiHelper.dp(act, 42));
@@ -1076,7 +1093,7 @@ public class MarketplaceDialogs {
                     act.dashboardSubTab = 0;
                     act.switchTab(4);
                 } else {
-                    act.selectedPackageForPost = ids[idx];
+                    act.selectedPackageForPost = pkg.id;
                     act.switchTab(2);
                 }
             });
@@ -1205,18 +1222,14 @@ public class MarketplaceDialogs {
             UiHelper.showFeedback(act, fb, "Sending message...", false);
             new Thread(() -> {
                 try {
-                    Models.Advertisement supportPseudoAd = new Models.Advertisement();
-                    supportPseudoAd.id = "support-inquiry";
-                    supportPseudoAd.title = subjEt.getText().toString().trim().isEmpty()
+                    String subj = subjEt.getText().toString().trim().isEmpty()
                             ? "Support Desk Inquiry"
                             : subjEt.getText().toString().trim();
-                    Models.UserProfile sender = act.currentUser != null ? act.currentUser : new Models.UserProfile();
-                    if (act.currentUser == null) {
-                        sender.id = "support-guest";
-                        sender.name = cnt;
-                    }
-                    FirebaseRestClient.createReport(supportPseudoAd, sender, "support_inquiry",
-                            "From: " + cnt + "\n" + msg);
+                    String sName = act.currentUser != null ? act.currentUser.name : cnt;
+                    String sEmail = (act.currentUser != null && !act.currentUser.email.isEmpty())
+                            ? act.currentUser.email : cnt;
+                    FirebaseRestClient.submitPrivacyComplaint(act, "contact", sName, sEmail, subj,
+                            "Contact: " + cnt + "\n" + msg);
                 } catch (Exception ignored) {}
                 MAIN.post(() -> {
                     dlg.dismiss();
@@ -1225,5 +1238,295 @@ public class MarketplaceDialogs {
             }).start();
         });
         dlg.show();
+    }
+
+    public static void showPrivacySafetyDialog(final MainActivity act, int initialTab) {
+        final String SUPPORT_EMAIL = "support@kumpimarketuganda.com";
+        ScrollView sv = new ScrollView(act);
+        sv.setFillViewport(true);
+        LinearLayout root = new LinearLayout(act);
+        root.setOrientation(LinearLayout.VERTICAL);
+        int p = UiHelper.dp(act, 16);
+        root.setPadding(p, p, p, p);
+
+        TextView head = UiHelper.sectionHeader(act, "Privacy, Safety & Data Controls");
+        head.setTextSize(17);
+        root.addView(head, UiHelper.marginBottom(act, 4));
+        TextView sub = new TextView(act);
+        sub.setText("Kumpi Market Uganda • Transparent User Accounts, Policies & Complaints");
+        sub.setTextColor(UiHelper.SLATE_600);
+        sub.setTextSize(11.5f);
+        root.addView(sub, UiHelper.marginBottom(act, 10));
+
+        final int[] curTab = new int[]{Math.max(0, Math.min(3, initialTab))};
+
+        HorizontalScrollView tabScroll = new HorizontalScrollView(act);
+        tabScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout tabRow = new LinearLayout(act);
+        tabRow.setOrientation(LinearLayout.HORIZONTAL);
+        final String[] tabLabels = new String[]{
+                "Privacy Policy", "Terms & Conditions", "Your Data & Deletion", "Contact & Complaints"
+        };
+        final Button[] tabBtns = new Button[4];
+        tabScroll.addView(tabRow);
+        root.addView(tabScroll, UiHelper.marginBottom(act, 12));
+
+        LinearLayout bodyContainer = new LinearLayout(act);
+        bodyContainer.setOrientation(LinearLayout.VERTICAL);
+        root.addView(bodyContainer);
+
+        final AlertDialog dlg = new AlertDialog.Builder(act)
+                .setView(sv)
+                .setNegativeButton("Close", null)
+                .create();
+
+        final Runnable[] renderTab = new Runnable[1];
+        renderTab[0] = () -> {
+            for (int i = 0; i < 4; i++) {
+                boolean sel = (i == curTab[0]);
+                tabBtns[i].setBackground(sel
+                        ? UiHelper.roundedBg(act, UiHelper.EMERALD, 10)
+                        : UiHelper.outlinedBg(act, Color.WHITE, UiHelper.SLATE_300, 10));
+                tabBtns[i].setTextColor(sel ? Color.WHITE : UiHelper.SLATE_900);
+            }
+            bodyContainer.removeAllViews();
+
+            if (curTab[0] == 0) {
+                addPolicySection(act, bodyContainer, "1. Minimal Account Information We Collect",
+                        "During registration we only collect your Full Name, Email Address (via Google Sign-In or email registration), Phone Number, Region & District in Uganda, and Account Type (Regular or Business). Buyers are never required to upload National ID photos or identity documents.");
+                addPolicySection(act, bodyContainer, "2. Dedicated User Account Storage & Zero Data Selling",
+                        "Your account profile is stored securely in our dedicated User Accounts Cloudflare D1 database, separated from product listings. We never sell, rent, or trade your phone number, email, or personal records to third-party data brokers.");
+                addPolicySection(act, bodyContainer, "3. Optional Seller Identity Verification",
+                        "Sellers who wish to receive a Verified Badge may optionally upload a National ID photo from their Dashboard Profile. Verification images are stored privately in encrypted Cloudflare R2 storage and reviewed strictly by authorized Marketplace Administrators.");
+                addPolicySection(act, bodyContainer, "4. Account Recognition & Recovery",
+                        "Because your account lives permanently in our user database linked to your Firebase UID and email, signing in on a new or replaced phone automatically restores your profile, ads, payment history, and verification status without re-registering.");
+            } else if (curTab[0] == 1) {
+                addPolicySection(act, bodyContainer, "1. Honest Marketplace Listings",
+                        "All sellers must advertise real, lawful items or services located in Uganda using accurate descriptions, fair UGX pricing, and genuine photographs.");
+                addPolicySection(act, bodyContainer, "2. Packages, Single-Product Eligibility & Mobile Money",
+                        "Regular accounts choose from Standard, Featured, Boosted, and Agent packages. Business accounts have full access to all Regular packages plus Business Pro, Business Golden, and Diamond — and can purchase single-product listings using any available package. All listing fees are paid transparently via MTN MoMo or Airtel Money with 0% buyer commission.");
+                addPolicySection(act, bodyContainer, "3. Safe Direct Transactions",
+                        "Kumpi Market connects buyers and sellers directly via call, WhatsApp, and in-app chat. Always inspect items in person in a safe public place before releasing cash or Mobile Money.");
+                addPolicySection(act, bodyContainer, "4. Moderation & Account Suspension",
+                        "Accounts involved in fraud, impersonation, prohibited items, or harassment may be suspended or permanently removed by Marketplace Administration.");
+            } else if (curTab[0] == 2) {
+                addPolicySection(act, bodyContainer, "Privacy & Security Controls",
+                        "Manage your stored profile, download a full JSON copy of your account data, or request permanent account deletion anytime.");
+
+                Button updateInfoBtn = UiHelper.secondaryButton(act, "Update My Information");
+                updateInfoBtn.setOnClickListener(v -> {
+                    dlg.dismiss();
+                    if (act.currentUser == null) {
+                        act.openAuthFromPrompt(false);
+                    } else {
+                        act.dashboardSubTab = 3;
+                        act.switchTab(4);
+                    }
+                });
+                bodyContainer.addView(updateInfoBtn, UiHelper.marginBottom(act, 10));
+
+                TextView dataFb = new TextView(act);
+                dataFb.setVisibility(View.GONE);
+
+                Button exportBtn = UiHelper.primaryButton(act, "Request My Data (Export JSON)");
+                exportBtn.setBackground(UiHelper.roundedBg(act, UiHelper.BLUE, 10));
+                bodyContainer.addView(exportBtn, UiHelper.marginBottom(act, 8));
+
+                exportBtn.setOnClickListener(v -> {
+                    if (act.currentUser == null) {
+                        UiHelper.showFeedback(act, dataFb, "Sign in first to export your account data.", true);
+                        return;
+                    }
+                    exportBtn.setEnabled(false);
+                    UiHelper.showFeedback(act, dataFb, "Preparing your personal data archive...", false);
+                    new Thread(() -> {
+                        try {
+                            final String jsonText = FirebaseRestClient.exportMyDataJson(act);
+                            MAIN.post(() -> {
+                                exportBtn.setEnabled(true);
+                                ClipboardManager cm = (ClipboardManager) act.getSystemService(Context.CLIPBOARD_SERVICE);
+                                if (cm != null) {
+                                    cm.setPrimaryClip(ClipData.newPlainText("Kumpi Market Data Export", jsonText));
+                                }
+                                UiHelper.showFeedback(act, dataFb, "Data exported & copied to clipboard!", false);
+                                try {
+                                    Intent share = new Intent(Intent.ACTION_SEND);
+                                    share.setType("text/plain");
+                                    share.putExtra(Intent.EXTRA_SUBJECT, "Kumpi Market Uganda - My Account Data");
+                                    share.putExtra(Intent.EXTRA_TEXT, jsonText);
+                                    act.startActivity(Intent.createChooser(share, "Save / Share My Account Data"));
+                                } catch (Exception ignored) {}
+                            });
+                        } catch (Exception e) {
+                            MAIN.post(() -> {
+                                exportBtn.setEnabled(true);
+                                UiHelper.showFeedback(act, dataFb, FirebaseRestClient.formatNetworkError(e, null), true);
+                            });
+                        }
+                    }).start();
+                });
+
+                bodyContainer.addView(UiHelper.labelText(act, "Request Account Deletion"), UiHelper.marginBottom(act, 4));
+                if (act.currentUser != null && !Models.nonEmpty(act.currentUser.deletionRequestedAt, "").isEmpty()) {
+                    TextView delNotice = new TextView(act);
+                    delNotice.setText("Account deletion requested on " + act.currentUser.deletionRequestedAt
+                            + ". An administrator will finalize deletion and contact " + act.currentUser.email + ".");
+                    delNotice.setTextColor(UiHelper.RED);
+                    delNotice.setTextSize(12);
+                    delNotice.setBackground(UiHelper.outlinedBg(act, UiHelper.RED_BG, UiHelper.RED, 10));
+                    delNotice.setPadding(UiHelper.dp(act, 10), UiHelper.dp(act, 10), UiHelper.dp(act, 10), UiHelper.dp(act, 10));
+                    bodyContainer.addView(delNotice, UiHelper.marginBottom(act, 8));
+                }
+
+                EditText reasonEt = UiHelper.makeInput(act, "Optional reason for leaving or deleting data");
+                bodyContainer.addView(reasonEt, UiHelper.marginBottom(act, 8));
+
+                Button deleteReqBtn = UiHelper.primaryButton(act, "Request Account Deletion");
+                deleteReqBtn.setBackground(UiHelper.roundedBg(act, UiHelper.RED, 10));
+                deleteReqBtn.setOnClickListener(v -> {
+                    if (act.currentUser == null) {
+                        UiHelper.showFeedback(act, dataFb, "Sign in to submit an authenticated deletion request.", true);
+                        return;
+                    }
+                    new AlertDialog.Builder(act)
+                            .setTitle("Confirm Account Deletion Request")
+                            .setMessage("This queues your account (" + act.currentUser.email + ") and personal details for permanent deletion. Continue?")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Submit Deletion Request", (d2, w2) -> {
+                                deleteReqBtn.setEnabled(false);
+                                UiHelper.showFeedback(act, dataFb, "Submitting deletion request...", false);
+                                final String rsn = reasonEt.getText().toString().trim();
+                                new Thread(() -> {
+                                    try {
+                                        Models.UserProfile updated = FirebaseRestClient.requestAccountDeletion(act, rsn);
+                                        MAIN.post(() -> {
+                                            if (updated != null) act.currentUser = updated;
+                                            deleteReqBtn.setEnabled(true);
+                                            UiHelper.showFeedback(act, dataFb, "Account deletion request submitted.", false);
+                                            renderTab[0].run();
+                                        });
+                                    } catch (Exception e) {
+                                        MAIN.post(() -> {
+                                            deleteReqBtn.setEnabled(true);
+                                            UiHelper.showFeedback(act, dataFb, FirebaseRestClient.formatNetworkError(e, null), true);
+                                        });
+                                    }
+                                }).start();
+                            })
+                            .show();
+                });
+                bodyContainer.addView(deleteReqBtn, UiHelper.marginBottom(act, 8));
+                bodyContainer.addView(dataFb);
+            } else {
+                addPolicySection(act, bodyContainer, "Privacy & Safety Contact Desk",
+                        "Email: " + SUPPORT_EMAIL + "\nSubmit a privacy question, data correction complaint, or general safety concern below.");
+
+                final String[] types = new String[]{"complaint", "contact", "data_request"};
+                final String[] typeLabels = new String[]{
+                        "Privacy / Listing Complaint", "General Inquiry", "Personal Data Correction / Inquiry"
+                };
+                Spinner typeSp = new Spinner(act);
+                typeSp.setAdapter(new ArrayAdapter<>(act, android.R.layout.simple_spinner_dropdown_item, typeLabels));
+                UiHelper.styleSpinner(act, typeSp);
+                bodyContainer.addView(typeSp, UiHelper.marginBottom(act, 8));
+
+                EditText nameEt = UiHelper.makeInput(act, "Your Name *");
+                EditText emailEt = UiHelper.makeInput(act, "Your Email or Phone *");
+                if (act.currentUser != null) {
+                    nameEt.setText(act.currentUser.displayLabel());
+                    emailEt.setText(!act.currentUser.email.isEmpty() ? act.currentUser.email : act.currentUser.phone);
+                }
+                EditText subjEt = UiHelper.makeInput(act, "Subject *");
+                EditText msgEt = UiHelper.makeInput(act, "Describe your concern or complaint *");
+                msgEt.setMinLines(3);
+
+                TextView fb = new TextView(act);
+                fb.setVisibility(View.GONE);
+                Button sendBtn = UiHelper.primaryButton(act, "Submit Complaint / Inquiry");
+
+                bodyContainer.addView(nameEt, UiHelper.marginBottom(act, 8));
+                bodyContainer.addView(emailEt, UiHelper.marginBottom(act, 8));
+                bodyContainer.addView(subjEt, UiHelper.marginBottom(act, 8));
+                bodyContainer.addView(msgEt, UiHelper.marginBottom(act, 8));
+                bodyContainer.addView(fb, UiHelper.marginBottom(act, 8));
+                bodyContainer.addView(sendBtn, UiHelper.fullWidthParams());
+
+                sendBtn.setOnClickListener(v -> {
+                    String nm = nameEt.getText().toString().trim();
+                    String em = emailEt.getText().toString().trim();
+                    String sj = subjEt.getText().toString().trim();
+                    String ms = msgEt.getText().toString().trim();
+                    if (em.isEmpty() || sj.isEmpty() || ms.isEmpty()) {
+                        UiHelper.showFeedback(act, fb, "Please enter your contact, subject, and message.", true);
+                        return;
+                    }
+                    String t = types[Math.max(0, typeSp.getSelectedItemPosition())];
+                    sendBtn.setEnabled(false);
+                    UiHelper.showFeedback(act, fb, "Submitting to Privacy & Support Desk...", false);
+                    new Thread(() -> {
+                        try {
+                            FirebaseRestClient.submitPrivacyComplaint(act, t, nm, em, sj, ms);
+                            MAIN.post(() -> {
+                                sendBtn.setEnabled(true);
+                                subjEt.setText("");
+                                msgEt.setText("");
+                                UiHelper.showFeedback(act, fb, "Submitted successfully. Our team will review and respond via " + em + ".", false);
+                            });
+                        } catch (Exception e) {
+                            MAIN.post(() -> {
+                                sendBtn.setEnabled(true);
+                                UiHelper.showFeedback(act, fb, FirebaseRestClient.formatNetworkError(e, null), true);
+                            });
+                        }
+                    }).start();
+                });
+            }
+        };
+
+        for (int i = 0; i < 4; i++) {
+            final int tabIdx = i;
+            Button b = UiHelper.smallPillButton(act, tabLabels[i], Color.WHITE, UiHelper.SLATE_900);
+            b.setTextSize(12f);
+            b.setMinHeight(UiHelper.dp(act, 38));
+            b.setMinimumHeight(UiHelper.dp(act, 38));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = UiHelper.dp(act, 6);
+            b.setLayoutParams(lp);
+            b.setOnClickListener(v -> {
+                curTab[0] = tabIdx;
+                renderTab[0].run();
+            });
+            tabBtns[i] = b;
+            tabRow.addView(b);
+        }
+
+        renderTab[0].run();
+        sv.addView(root, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        dlg.show();
+    }
+
+    private static void addPolicySection(Context ctx, LinearLayout parent, String title, String body) {
+        LinearLayout card = new LinearLayout(ctx);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(UiHelper.outlinedBg(ctx, Color.WHITE, UiHelper.SLATE_200, 10));
+        card.setPadding(UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 10), UiHelper.dp(ctx, 12), UiHelper.dp(ctx, 10));
+
+        TextView t = new TextView(ctx);
+        t.setText(title);
+        t.setTextColor(UiHelper.SLATE_900);
+        t.setTextSize(13f);
+        t.setTypeface(null, Typeface.BOLD);
+        card.addView(t);
+
+        TextView b = new TextView(ctx);
+        b.setText(body);
+        b.setTextColor(UiHelper.SLATE_600);
+        b.setTextSize(12f);
+        b.setPadding(0, UiHelper.dp(ctx, 4), 0, 0);
+        card.addView(b);
+
+        parent.addView(card, UiHelper.marginBottom(ctx, 8));
     }
 }

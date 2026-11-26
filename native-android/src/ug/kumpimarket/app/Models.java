@@ -19,22 +19,28 @@ public class Models {
         public String email = "";
         public String name = "";
         public String ownerFullName = "";
-        public String role = "buyer";
+        public String role = "seller";
         public String accountType = "regular"; // regular | business
         public String phone = "";
         public String whatsapp = "";
+        public String region = "Cities";
         public String district = "Kampala Capital City";
+        public String locationDetails = "";
         public String businessName = "";
         public boolean isVerified = false;
         public String joinedDate = "";
         public String avatarUrl = "";
+        public String nationalIdNumber = "";
         public String nationalIdUrl = "";
+        public boolean allowDocumentUpdate = false;
         public boolean onboardingCompleted = false;
         public String documentsSubmittedAt = "";
         public String accountStatus = "active"; // active | suspended | pending_onboarding
         public String suspensionReason = "";
         public String verificationStatus = "unsubmitted"; // unsubmitted | pending | approved | rejected
         public String verificationNote = "";
+        public String deletionRequestedAt = "";
+        public String deletionReason = "";
         public boolean canPostAds = true;
         public boolean canMessage = true;
         public boolean canPostWanted = true;
@@ -53,7 +59,17 @@ public class Models {
 
         public boolean needsOnboarding() {
             if (isAdmin()) return false;
-            return !onboardingCompleted || "pending_onboarding".equalsIgnoreCase(accountStatus);
+            return !onboardingCompleted
+                    || "pending_onboarding".equalsIgnoreCase(accountStatus)
+                    || nonEmpty(phone, "").isEmpty()
+                    || nonEmpty(district, "").isEmpty();
+        }
+
+        public boolean canUploadVerification() {
+            return nonEmpty(nationalIdUrl, "").isEmpty()
+                    || "rejected".equalsIgnoreCase(verificationStatus)
+                    || "unsubmitted".equalsIgnoreCase(verificationStatus)
+                    || allowDocumentUpdate;
         }
 
         public String displayLabel() {
@@ -62,6 +78,63 @@ public class Models {
             }
             return nonEmpty(name, "Kumpi User");
         }
+    }
+
+    public static class ListingPackage {
+        public String id = "standard";
+        public String name = "Standard";
+        public String tagline = "";
+        public long feeUgx = 5000L;
+        public int durationDays = 30;
+        public int listingQuantity = 1;
+        public String allowedAccountTypes = "all"; // all | regular | business
+        public boolean isActive = true;
+        public boolean isRenewal = false;
+        public String badge = "Standard";
+        public List<String> features = new ArrayList<>();
+
+        public ListingPackage() {}
+
+        public ListingPackage(
+                String id,
+                String name,
+                String tagline,
+                long feeUgx,
+                int durationDays,
+                int listingQuantity,
+                String allowedAccountTypes,
+                boolean isActive,
+                boolean isRenewal,
+                String badge,
+                List<String> features
+        ) {
+            this.id = id;
+            this.name = name;
+            this.tagline = tagline;
+            this.feeUgx = feeUgx;
+            this.durationDays = durationDays;
+            this.listingQuantity = listingQuantity;
+            this.allowedAccountTypes = allowedAccountTypes;
+            this.isActive = isActive;
+            this.isRenewal = isRenewal;
+            this.badge = badge;
+            this.features = features != null ? new ArrayList<>(features) : new ArrayList<>();
+        }
+    }
+
+    public static class PrivacyRequest {
+        public String id = "";
+        public String userId = "";
+        public String email = "";
+        public String name = "";
+        public String phone = "";
+        public String type = "complaint"; // account_deletion | data_request | complaint | contact
+        public String subject = "";
+        public String message = "";
+        public String status = "pending"; // pending | in_review | completed | dismissed
+        public String adminNote = "";
+        public String createdAt = "";
+        public String updatedAt = "";
     }
 
     public static class PaymentRecord {
@@ -75,7 +148,7 @@ public class Models {
         public String accountOrPhone = "";
         public String status = "successful";
         public String packageId = "standard";
-        public String packageName = "Standard Ad";
+        public String packageName = "Standard";
         public String createdAt = "";
         public String receiptNumber = "";
     }
@@ -119,12 +192,91 @@ public class Models {
         public long renewalFeeUgx = 2000L;
         public long featuredListingFeeUgx = 15000L;
         public long boostedListingFeeUgx = 10000L;
-        public long urgentListingFeeUgx = 8000L;
+        public long agentListingFeeUgx = 20000L;
         public long businessListingFeeUgx = 35000L;
+        public long businessGoldenFeeUgx = 65000L;
+        public long diamondListingFeeUgx = 100000L;
         public int standardDurationDays = 30;
         public boolean freePostingEnabled = false;
         public boolean freeRenewalEnabled = false;
         public String heroNotice = "Notice: Ads stay visible for 30 days. Buyers contact sellers directly with zero middleman fees.";
+        public java.util.Map<String, ListingPackage> packages = buildDefaultPackages();
+    }
+
+    public static java.util.Map<String, ListingPackage> buildDefaultPackages() {
+        java.util.Map<String, ListingPackage> map = new java.util.LinkedHashMap<>();
+        map.put("standard", new ListingPackage(
+                "standard", "Standard",
+                "Single-product visibility in search & district listings",
+                5000L, 30, 1, "all", true, false, "Standard",
+                Arrays.asList("1 active product listing", "30 days public visibility", "Direct phone & WhatsApp buyer contact")
+        ));
+        map.put("featured", new ListingPackage(
+                "featured", "Featured",
+                "Priority homepage showcase and top of category search",
+                15000L, 30, 1, "all", true, false, "Featured",
+                Arrays.asList("1 featured product listing", "Homepage priority showcase", "Top of category search results")
+        ));
+        map.put("boosted", new ListingPackage(
+                "boosted", "Boosted",
+                "Accelerated discovery in location and related search matching",
+                10000L, 14, 1, "all", true, false, "Boosted",
+                Arrays.asList("1 boosted product listing", "Accelerated local search ranking", "14 days high-speed buyer exposure")
+        ));
+        map.put("agent", new ListingPackage(
+                "agent", "Agent",
+                "Built for independent agents & brokers selling high-value items",
+                20000L, 30, 1, "all", true, false, "Agent",
+                Arrays.asList("1 agent-priority product listing", "Highlighted Agent contact card", "30 days priority lead matching")
+        ));
+        map.put("business_pro", new ListingPackage(
+                "business_pro", "Business Pro",
+                "Multi-item or single-product promotion for verified Uganda shops",
+                35000L, 45, 5, "business", true, false, "Business Pro",
+                Arrays.asList("Up to 5 product listings (or single-product boost)", "45 days extended marketplace duration", "Business storefront highlight")
+        ));
+        map.put("business_golden", new ListingPackage(
+                "business_golden", "Business Golden",
+                "Premium high-volume business tier with homepage & district priority",
+                65000L, 60, 15, "business", true, false, "Business Golden",
+                Arrays.asList("Up to 15 product listings (single-product eligible)", "60 days extended visibility", "Golden business placement")
+        ));
+        map.put("diamond", new ListingPackage(
+                "diamond", "Diamond",
+                "Maximum nationwide spotlight for flagship listings & enterprise brands",
+                100000L, 90, 30, "business", true, false, "Diamond",
+                Arrays.asList("Up to 30 listings or flagship single-product spotlight", "90 days nationwide top-banner priority", "Top placement in search & categories")
+        ));
+        map.put("renew", new ListingPackage(
+                "renew", "Ad Re-subscription",
+                "Reactivate an expired advertisement for another 30 days",
+                2000L, 30, 1, "all", true, true, "Renew",
+                Arrays.asList("30 days renewed public visibility", "Keep all previous views & inquiries", "Instant reactivation via Mobile Money")
+        ));
+        return map;
+    }
+
+    public static List<ListingPackage> getPackagesForAccount(
+            PlatformSettings settings,
+            UserProfile user,
+            boolean includeRenewal,
+            boolean includeInactive
+    ) {
+        java.util.Map<String, ListingPackage> source =
+                (settings != null && settings.packages != null && !settings.packages.isEmpty())
+                        ? settings.packages
+                        : buildDefaultPackages();
+        boolean isBusiness = user != null && (user.isBusinessAccount() || user.isAdmin());
+        List<ListingPackage> out = new ArrayList<>();
+        for (ListingPackage p : source.values()) {
+            if (p == null) continue;
+            if (!includeInactive && !p.isActive) continue;
+            if (!includeRenewal && (p.isRenewal || "renew".equals(p.id))) continue;
+            String scope = nonEmpty(p.allowedAccountTypes, "all").toLowerCase(Locale.US);
+            if ("business".equals(scope) && !isBusiness) continue;
+            out.add(p);
+        }
+        return out;
     }
 
     public static class CategoryOption {
@@ -233,6 +385,72 @@ public class Models {
                 Arrays.asList("Job Vacancies", "Transport & Trucking", "Carpentry & Electrical", "Plumbing & Construction")));
         DEFAULT_CATEGORIES.add(new CategoryOption("cat_fashion", "Fashion and personal beauty",
                 Arrays.asList("Men Shoes & Clothing", "Women Fashion", "Kitenge & Traditional", "Bags & Accessories")));
+    }
+
+    public static final java.util.Map<String, String[]> UGANDA_REGIONS = new java.util.LinkedHashMap<>();
+    static {
+        UGANDA_REGIONS.put("Cities", new String[]{
+            "Kampala Capital City", "Arua City", "Fort Portal City", "Gulu City", "Hoima City",
+            "Jinja City", "Lira City", "Masaka City", "Mbale City", "Mbarara City", "Soroti City"
+        });
+        UGANDA_REGIONS.put("Central Region", new String[]{
+            "Buikwe", "Bukomansimbi", "Butambala", "Buvuma", "Gomba", "Kalangala", "Kalungu",
+            "Kassanda", "Kayunga", "Kiboga", "Kyankwanzi", "Kyotera", "Luweero", "Lwengo",
+            "Lyantonde", "Masaka", "Mityana", "Mpigi", "Mubende", "Mukono", "Nakaseke",
+            "Nakasongola", "Rakai", "Sembabule", "Wakiso"
+        });
+        UGANDA_REGIONS.put("Eastern Region", new String[]{
+            "Amuria", "Budaka", "Bududa", "Bugiri", "Bugweri", "Bukedea", "Bukwo", "Bulambuli",
+            "Busia", "Butaleja", "Butebo", "Buyende", "Iganga", "Kaberamaido", "Kalaki", "Kaliro",
+            "Kamuli", "Kapchorwa", "Katakwi", "Kibuku", "Kumi", "Kween", "Luuka", "Manafwa",
+            "Mayuge", "Namisindwa", "Namayingo", "Namutumba", "Ngora", "Pallisa", "Serere",
+            "Sironko", "Soroti", "Tororo"
+        });
+        UGANDA_REGIONS.put("Northern Region", new String[]{
+            "Abim", "Adjumani", "Agago", "Alebtong", "Amolatar", "Amudat", "Amuru", "Apac",
+            "Dokolo", "Kaabong", "Karenga", "Kitgum", "Koboko", "Kole", "Kotido", "Kwania",
+            "Lamwo", "Lira", "Madi-Okollo", "Maracha", "Moroto", "Moyo", "Nabilatuk",
+            "Nakapiripirit", "Napak", "Nebbi", "Nwoya", "Obongi", "Omoro", "Otuke", "Oyam",
+            "Pader", "Pakwach", "Terego", "Yumbe", "Zombo"
+        });
+        UGANDA_REGIONS.put("Western Region", new String[]{
+            "Buhweju", "Buliisa", "Bundibugyo", "Bunyangabu", "Bushenyi", "Ibanda", "Isingiro",
+            "Kabale", "Kabarole", "Kagadi", "Kakumiro", "Kamwenge", "Kanungu", "Kasese",
+            "Kazo", "Kibaale", "Kikuube", "Kiruhura", "Kiryandongo", "Kisoro", "Kitagwenda",
+            "Kyegegwa", "Kyenjojo", "Masindi", "Mbarara", "Mitooma", "Ntoroko", "Ntungamo",
+            "Rubanda", "Rubirizi", "Rukiga", "Rukungiri", "Rwampara", "Sheema"
+        });
+    }
+
+    public static String[] getRegionNames() {
+        return UGANDA_REGIONS.keySet().toArray(new String[0]);
+    }
+
+    public static String[] getDistrictsForRegion(String region) {
+        if (region != null) {
+            String[] match = UGANDA_REGIONS.get(region);
+            if (match != null && match.length > 0) return match;
+            for (java.util.Map.Entry<String, String[]> e : UGANDA_REGIONS.entrySet()) {
+                if (e.getKey().equalsIgnoreCase(region.trim())) {
+                    return e.getValue();
+                }
+            }
+        }
+        return UGANDA_REGIONS.get("Cities");
+    }
+
+    public static String inferRegionFromDistrict(String district) {
+        String target = nonEmpty(district, "").toLowerCase(Locale.US);
+        if (target.isEmpty()) return "Cities";
+        for (java.util.Map.Entry<String, String[]> e : UGANDA_REGIONS.entrySet()) {
+            for (String d : e.getValue()) {
+                if (d.equalsIgnoreCase(target)) {
+                    return e.getKey();
+                }
+            }
+        }
+        if (target.contains("kampala")) return "Cities";
+        return "Central Region";
     }
 
     public static final String[] UGANDA_DISTRICTS = new String[]{

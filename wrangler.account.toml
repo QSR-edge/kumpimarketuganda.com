@@ -1,0 +1,17 @@
+name = "kumpimarketaccountworker"
+main = "cloudflare/account-worker.ts"
+compatibility_date = "2026-01-01"
+
+[[d1_databases]]
+binding = "user private data"
+database_name = "user_private_data"
+database_id = "666a90ef-117d-4458-a66e-f6f9ed49b2e7"
+
+[[r2_buckets]]
+binding = "Users private files "
+bucket_name = "usersprivatefileskumpimarketuganda"
+
+[vars]
+ADMIN_EMAIL = "saviorquest3@gmail.com"
+FIREBASE_PROJECT_ID = "deductive-falcon-m3kqt"
+CLOUDFLARE_USERS_D1_DATABASE_ID = "666a90ef-117d-4458-a66e-f6f9ed49b2e7"

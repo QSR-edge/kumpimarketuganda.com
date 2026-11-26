@@ -14,9 +14,24 @@ import {
   AdminStats,
   FreeRenewalClaim
 } from '../src/types';
+import { DEFAULT_LISTING_PACKAGES, normalizePackagesMap } from '../src/lib/packages';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'database.json');
+
+export interface PrivacyRequest {
+  id: string;
+  userId?: string;
+  name?: string;
+  email?: string;
+  type: 'account_deletion' | 'data_request' | 'complaint' | 'contact';
+  subject: string;
+  message: string;
+  status: 'pending' | 'in_review' | 'completed' | 'dismissed';
+  adminNote?: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface DatabaseSchema {
   settings: PlatformSettings;
@@ -30,6 +45,7 @@ export interface DatabaseSchema {
   auditLogs: AuditLog[];
   searchLogs: { query: string; resultsCount: number; timestamp: string }[];
   freeRenewalClaims?: FreeRenewalClaim[];
+  privacyRequests?: PrivacyRequest[];
 }
 
 const defaultSettings: PlatformSettings = {
@@ -49,60 +65,7 @@ const defaultSettings: PlatformSettings = {
   freeRenewalLimitPerUser: 1,
   freeRenewalPromoId: 'promo_1',
   heroNotice: 'Notice: Platform requires small publication fee to stop spam & fraud. Buyers contact sellers directly with zero middleman fees.',
-  packages: {
-    standard: {
-      id: 'standard',
-      name: 'Standard Ad',
-      tagline: 'Standard public search visibility and direct customer contact',
-      feeUgx: 5000,
-      durationDays: 30,
-      features: ['30 days active listing', 'Direct phone & WhatsApp contact', 'Search & category placement', 'Option to renew for UGX 2,000 after 30 days']
-    },
-    renew: {
-      id: 'renew',
-      name: 'Ad Re-subscription',
-      tagline: 'Make your expired ad visible again for another 30 days',
-      feeUgx: 2000,
-      durationDays: 30,
-      features: ['30 days renewed public visibility', 'Keep all previous views and inquiries', 'Instant reactivation']
-    },
-    featured: {
-      id: 'featured',
-      name: 'Featured Ad',
-      tagline: 'High-visibility placement on homepage and top of category search',
-      feeUgx: 15000,
-      durationDays: 30,
-      badge: 'Featured',
-      features: ['Priority homepage carousel placement', 'Top of category search results', 'Featured highlight badge', '3x more buyer inquiries on average']
-    },
-    boosted: {
-      id: 'boosted',
-      name: 'Boosted Ad',
-      tagline: 'Accelerate lead discovery in location and related search matching',
-      feeUgx: 10000,
-      durationDays: 14,
-      badge: 'Boosted',
-      features: ['Boosted organic discovery rank', 'Recommended on similar listing pages', '14 days accelerated exposure']
-    },
-    urgent: {
-      id: 'urgent',
-      name: 'Urgent Ad',
-      tagline: 'Need a fast deal? Highlight your urgency to serious buyers',
-      feeUgx: 8000,
-      durationDays: 14,
-      badge: 'Urgent',
-      features: ['Prominent red Urgent badge', 'Listed in Urgent Deals section', 'Special notification to buyers with saved searches']
-    },
-    business: {
-      id: 'business',
-      name: 'Business Pro Pack',
-      tagline: 'Ideal for established businesses and multi-item suppliers',
-      feeUgx: 35000,
-      durationDays: 45,
-      badge: 'Business Pro',
-      features: ['45 days prolonged duration', 'Verified Business badge highlight', 'Dedicated seller showcase on ad page', 'Priority buyer inquiry alerts']
-    }
-  }
+  packages: DEFAULT_LISTING_PACKAGES
 };
 
 const defaultUsers: User[] = [
@@ -415,13 +378,14 @@ class Database {
           raw.freeRenewalClaims = [];
           modified = true;
         }
+        if (!Array.isArray((raw as any).privacyRequests)) {
+          (raw as any).privacyRequests = [];
+          modified = true;
+        }
         raw.settings = {
           ...defaultSettings,
           ...(raw.settings || {}),
-          packages: {
-            ...defaultSettings.packages,
-            ...((raw.settings && raw.settings.packages) || {})
-          }
+          packages: normalizePackagesMap(raw.settings?.packages, raw.settings)
         };
         if (modified) {
           this.saveData(raw);
@@ -443,7 +407,8 @@ class Database {
       reports: defaultReports,
       auditLogs: defaultAuditLogs,
       searchLogs: [],
-      freeRenewalClaims: []
+      freeRenewalClaims: [],
+      privacyRequests: []
     };
     this.saveData(initialData);
     return initialData;
@@ -488,18 +453,22 @@ class Database {
 
   // --- Settings ---
   getSettings(): PlatformSettings {
-    return this.data.settings;
+    return {
+      ...this.data.settings,
+      packages: normalizePackagesMap(this.data.settings.packages, this.data.settings)
+    };
   }
 
   updateSettings(patch: Partial<PlatformSettings>, actor: User): PlatformSettings {
-    const existingPackages = this.data.settings.packages || {};
+    const existingPackages = normalizePackagesMap(this.data.settings.packages, this.data.settings);
     let mergedPackages = existingPackages;
     if (patch.packages) {
       mergedPackages = { ...existingPackages };
       for (const [key, pkgVal] of Object.entries(patch.packages)) {
         mergedPackages[key] = {
           ...(existingPackages[key] || {}),
-          ...(pkgVal as any)
+          ...(pkgVal as any),
+          id: key
         };
       }
     }
@@ -519,7 +488,7 @@ class Database {
       details: `Updated settings: ${Object.keys(patch).join(', ')}`
     });
     this.saveData(this.data);
-    return this.data.settings;
+    return this.getSettings();
   }
 
   // --- Users ---
@@ -1553,6 +1522,48 @@ class Database {
     this.data.settings = nextSettings;
     this.saveData(this.data);
     return true;
+  }
+
+  getPrivacyRequests(userId?: string): PrivacyRequest[] {
+    const list = Array.isArray(this.data.privacyRequests) ? this.data.privacyRequests : [];
+    if (!userId) return list;
+    return list.filter(r => r.userId === userId);
+  }
+
+  createPrivacyRequest(reqData: Omit<PrivacyRequest, 'id' | 'createdAt' | 'updatedAt' | 'status'> & { status?: PrivacyRequest['status'] }): PrivacyRequest {
+    if (!Array.isArray(this.data.privacyRequests)) {
+      this.data.privacyRequests = [];
+    }
+    const now = new Date().toISOString();
+    const record: PrivacyRequest = {
+      id: `priv_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      userId: reqData.userId || '',
+      name: reqData.name || '',
+      email: reqData.email || '',
+      type: reqData.type,
+      subject: reqData.subject,
+      message: reqData.message,
+      status: reqData.status || 'pending',
+      adminNote: reqData.adminNote || '',
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.data.privacyRequests.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  updatePrivacyRequest(id: string, patch: Partial<PrivacyRequest>): PrivacyRequest | undefined {
+    if (!Array.isArray(this.data.privacyRequests)) return undefined;
+    const idx = this.data.privacyRequests.findIndex(r => r.id === id);
+    if (idx === -1) return undefined;
+    this.data.privacyRequests[idx] = {
+      ...this.data.privacyRequests[idx],
+      ...patch,
+      updatedAt: new Date().toISOString(),
+    };
+    this.persist();
+    return this.data.privacyRequests[idx];
   }
 }
 

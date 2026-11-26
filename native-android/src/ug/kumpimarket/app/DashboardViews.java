@@ -12,6 +12,7 @@ import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -26,6 +27,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 import org.json.JSONObject;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
@@ -69,27 +71,29 @@ public class DashboardViews {
         pEmail.setTextSize(11.5f);
         infoCol.addView(pEmail);
 
+        String uReg = Models.nonEmpty(act.currentUser.region, "");
         String uDist = Models.nonEmpty(act.currentUser.district, "Kampala Capital City");
         String acctBadge = act.currentUser.isAdmin()
                 ? "ADMIN"
                 : (act.currentUser.isBusinessAccount() ? "BUSINESS ACCOUNT" : "REGULAR ACCOUNT");
         TextView pRole = new TextView(act);
-        pRole.setText(uDist + " • " + acctBadge);
+        pRole.setText((uReg.isEmpty() ? "" : (uReg + " • ")) + uDist + " • " + acctBadge);
         pRole.setTextColor(Color.parseColor("#34D399"));
         pRole.setTextSize(11);
         pRole.setTypeface(null, Typeface.BOLD);
         infoCol.addView(pRole);
 
         // Status & Verification Pill Row
+        boolean hasIdDoc = !Models.nonEmpty(act.currentUser.nationalIdUrl, "").isEmpty();
         LinearLayout badgeRow = new LinearLayout(act);
         badgeRow.setOrientation(LinearLayout.HORIZONTAL);
         badgeRow.setPadding(0, UiHelper.dp(act, 5), 0, 0);
         if (act.currentUser.isVerified || act.currentUser.isAdmin()) {
-            badgeRow.addView(UiHelper.badgeTv(act, "VERIFIED", UiHelper.EMERALD, Color.WHITE));
+            badgeRow.addView(UiHelper.badgeTv(act, "VERIFIED SELLER", UiHelper.EMERALD, Color.WHITE));
         } else if ("rejected".equalsIgnoreCase(act.currentUser.verificationStatus)) {
-            badgeRow.addView(UiHelper.badgeTv(act, "KYC REJECTED", UiHelper.RED, Color.WHITE));
-        } else if ("pending".equalsIgnoreCase(act.currentUser.verificationStatus)) {
-            badgeRow.addView(UiHelper.badgeTv(act, "KYC PENDING", UiHelper.AMBER, Color.WHITE));
+            badgeRow.addView(UiHelper.badgeTv(act, "VERIFICATION REJECTED", UiHelper.RED, Color.WHITE));
+        } else if ("pending".equalsIgnoreCase(act.currentUser.verificationStatus) && hasIdDoc) {
+            badgeRow.addView(UiHelper.badgeTv(act, "VERIFICATION PENDING", UiHelper.AMBER, Color.WHITE));
         }
         if (act.currentUser.isSuspended()) {
             View sp = new View(act);
@@ -113,7 +117,7 @@ public class DashboardViews {
         profCard.addView(signOutBtn);
         col.addView(profCard, UiHelper.marginBottom(act, 12));
 
-        // Account Security / Suspension / KYC Banners
+        // Account Security / Suspension / Optional Verification Banners
         if (act.currentUser.isSuspended()) {
             LinearLayout suspBox = new LinearLayout(act);
             suspBox.setOrientation(LinearLayout.VERTICAL);
@@ -138,31 +142,31 @@ public class DashboardViews {
             rejBox.setBackground(UiHelper.outlinedBg(act, UiHelper.AMBER_BG, UiHelper.AMBER, 12));
             rejBox.setPadding(UiHelper.dp(act, 12), UiHelper.dp(act, 10), UiHelper.dp(act, 12), UiHelper.dp(act, 10));
             TextView rt = new TextView(act);
-            rt.setText("Verification Review Notice");
+            rt.setText("Optional Seller Verification Notice");
             rt.setTextColor(Color.parseColor("#92400E"));
             rt.setTypeface(null, Typeface.BOLD);
             rt.setTextSize(13);
             rejBox.addView(rt);
             TextView rd = new TextView(act);
             rd.setText(Models.nonEmpty(act.currentUser.verificationNote,
-                    "Your verification submission was not approved. Please contact Official Support for assistance."));
+                    "Your seller verification submission was not approved. You may upload a clearer National ID under Profile or continue using your account normally."));
             rd.setTextColor(UiHelper.SLATE_900);
             rd.setTextSize(12);
             rejBox.addView(rd);
             col.addView(rejBox, UiHelper.marginBottom(act, 12));
-        } else if ("pending".equalsIgnoreCase(act.currentUser.verificationStatus) && !act.currentUser.isVerified) {
+        } else if ("pending".equalsIgnoreCase(act.currentUser.verificationStatus) && !act.currentUser.isVerified && hasIdDoc) {
             LinearLayout pendBox = new LinearLayout(act);
             pendBox.setOrientation(LinearLayout.VERTICAL);
             pendBox.setBackground(UiHelper.outlinedBg(act, UiHelper.BLUE_BG, Color.parseColor("#93C5FD"), 12));
             pendBox.setPadding(UiHelper.dp(act, 12), UiHelper.dp(act, 10), UiHelper.dp(act, 12), UiHelper.dp(act, 10));
             TextView pt = new TextView(act);
-            pt.setText("National ID Submitted Once • Verification Pending");
+            pt.setText("Seller Verification Under Review");
             pt.setTextColor(UiHelper.BLUE);
             pt.setTypeface(null, Typeface.BOLD);
             pt.setTextSize(12.5f);
             pendBox.addView(pt);
             TextView pd = new TextView(act);
-            pd.setText("Your identity documents are safely stored. You never need to resubmit them on login or new devices.");
+            pd.setText("Your optional National ID document is stored privately in Cloudflare R2 for administrator review.");
             pd.setTextColor(UiHelper.SLATE_600);
             pd.setTextSize(11.5f);
             pendBox.addView(pd);
@@ -625,8 +629,10 @@ public class DashboardViews {
                 mid.addView(nm);
 
                 TextView sub = new TextView(act);
+                String uReg = Models.nonEmpty(target.region, "");
                 sub.setText(Models.nonEmpty(target.email, "")
-                        + "\n" + Models.nonEmpty(target.phone, "No phone") + " • " + Models.nonEmpty(target.district, "Uganda"));
+                        + "\n" + Models.nonEmpty(target.phone, "No phone")
+                        + " • " + (uReg.isEmpty() ? "" : (uReg + " / ")) + Models.nonEmpty(target.district, "Uganda"));
                 sub.setTextColor(UiHelper.SLATE_600);
                 sub.setTextSize(11f);
                 mid.addView(sub);
@@ -645,14 +651,19 @@ public class DashboardViews {
                 } else {
                     bRow.addView(UiHelper.badgeTv(act,
                             Models.nonEmpty(target.verificationStatus, "unsubmitted").toUpperCase(Locale.US),
-                            "pending".equalsIgnoreCase(target.verificationStatus) ? UiHelper.AMBER_BG : UiHelper.RED_BG,
-                            "pending".equalsIgnoreCase(target.verificationStatus) ? UiHelper.AMBER : UiHelper.RED));
+                            "pending".equalsIgnoreCase(target.verificationStatus) ? UiHelper.AMBER_BG : UiHelper.SLATE_100,
+                            "pending".equalsIgnoreCase(target.verificationStatus) ? UiHelper.AMBER : UiHelper.SLATE_600));
                 }
                 if (target.isSuspended()) {
                     View s2 = new View(act);
                     s2.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(act, 4), 1));
                     bRow.addView(s2);
                     bRow.addView(UiHelper.badgeTv(act, "SUSPENDED", UiHelper.RED, Color.WHITE));
+                } else if (!Models.nonEmpty(target.deletionRequestedAt, "").isEmpty()) {
+                    View s2 = new View(act);
+                    s2.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(act, 4), 1));
+                    bRow.addView(s2);
+                    bRow.addView(UiHelper.badgeTv(act, "DEL REQ", UiHelper.RED_BG, UiHelper.RED));
                 }
                 mid.addView(bRow);
                 uc.addView(mid);
@@ -753,6 +764,121 @@ public class DashboardViews {
             }).start();
         });
 
+        // 2B. Dynamic Listing Packages Manager
+        LinearLayout pkgHdr = new LinearLayout(act);
+        pkgHdr.setOrientation(LinearLayout.HORIZONTAL);
+        pkgHdr.setGravity(Gravity.CENTER_VERTICAL);
+        TextView pkgTitle = UiHelper.sectionHeader(act, "Listing Packages (" + act.settings.packages.size() + ")");
+        pkgTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        pkgHdr.addView(pkgTitle);
+
+        Button addPkgBtn = UiHelper.smallPillButton(act, "+ Add Package", UiHelper.EMERALD, Color.WHITE);
+        addPkgBtn.setOnClickListener(v -> showAdminEditPackageDialog(act, null));
+        pkgHdr.addView(addPkgBtn);
+        col.addView(pkgHdr, UiHelper.marginBottom(act, 8));
+
+        for (final Models.ListingPackage pkg : act.settings.packages.values()) {
+            if (pkg == null) continue;
+            LinearLayout pc = new LinearLayout(act);
+            pc.setOrientation(LinearLayout.HORIZONTAL);
+            pc.setGravity(Gravity.CENTER_VERTICAL);
+            pc.setBackground(UiHelper.outlinedBg(act, Color.WHITE, UiHelper.SLATE_200, 10));
+            pc.setPadding(UiHelper.dp(act, 12), UiHelper.dp(act, 10), UiHelper.dp(act, 12), UiHelper.dp(act, 10));
+
+            LinearLayout pm = new LinearLayout(act);
+            pm.setOrientation(LinearLayout.VERTICAL);
+            pm.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView pn = new TextView(act);
+            pn.setText(Models.nonEmpty(pkg.name, pkg.id) + (pkg.isActive ? "" : " [PAUSED]"));
+            pn.setTextColor(UiHelper.SLATE_900);
+            pn.setTypeface(null, Typeface.BOLD);
+            pn.setTextSize(13.5f);
+            pm.addView(pn);
+
+            TextView ps = new TextView(act);
+            ps.setText(Models.formatUgx(pkg.feeUgx) + " • " + pkg.durationDays + "d • Qty " + pkg.listingQuantity
+                    + " • Scope: " + Models.nonEmpty(pkg.allowedAccountTypes, "all").toUpperCase(Locale.US));
+            ps.setTextColor(UiHelper.SLATE_600);
+            ps.setTextSize(11.5f);
+            pm.addView(ps);
+            pc.addView(pm);
+
+            Button edPkgBtn = UiHelper.smallPillButton(act, "Edit", UiHelper.EMERALD_LIGHT, UiHelper.EMERALD_DARK);
+            edPkgBtn.setOnClickListener(v -> showAdminEditPackageDialog(act, pkg));
+            pc.addView(edPkgBtn);
+            col.addView(pc, UiHelper.marginBottom(act, 8));
+        }
+
+        // 2C. Privacy, Data Export & Deletion Requests Queue
+        LinearLayout prHdr = new LinearLayout(act);
+        prHdr.setOrientation(LinearLayout.HORIZONTAL);
+        prHdr.setGravity(Gravity.CENTER_VERTICAL);
+        TextView prTitle = UiHelper.sectionHeader(act, "Privacy & Deletion Requests (" + act.privacyRequests.size() + ")");
+        prTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        prHdr.addView(prTitle);
+
+        Button reloadPrBtn = UiHelper.smallPillButton(act, "Refresh", UiHelper.SLATE_100, UiHelper.SLATE_900);
+        reloadPrBtn.setOnClickListener(v -> {
+            reloadPrBtn.setEnabled(false);
+            new Thread(() -> {
+                List<Models.PrivacyRequest> list = FirebaseRestClient.fetchPrivacyRequests(act, true);
+                MAIN.post(() -> {
+                    act.privacyRequests = list;
+                    act.renderCurrentTab();
+                });
+            }).start();
+        });
+        prHdr.addView(reloadPrBtn);
+        col.addView(prHdr, UiHelper.marginBottom(act, 8));
+
+        if (act.privacyRequests.isEmpty()) {
+            col.addView(UiHelper.emptyCard(act, "No privacy or deletion requests",
+                    "Account deletion requests, data complaints, and privacy inquiries will appear here.",
+                    null, null), UiHelper.marginBottom(act, 14));
+        } else {
+            for (final Models.PrivacyRequest pr : act.privacyRequests) {
+                LinearLayout prCard = new LinearLayout(act);
+                prCard.setOrientation(LinearLayout.VERTICAL);
+                prCard.setBackground(UiHelper.outlinedBg(act, Color.WHITE, UiHelper.SLATE_200, 10));
+                prCard.setPadding(UiHelper.dp(act, 12), UiHelper.dp(act, 10), UiHelper.dp(act, 12), UiHelper.dp(act, 10));
+
+                TextView pt = new TextView(act);
+                pt.setText(Models.nonEmpty(pr.subject, pr.type) + " [" + Models.nonEmpty(pr.status, "pending").toUpperCase(Locale.US) + "]");
+                pt.setTextColor(UiHelper.SLATE_900);
+                pt.setTypeface(null, Typeface.BOLD);
+                pt.setTextSize(13f);
+                prCard.addView(pt);
+
+                TextView pd = new TextView(act);
+                pd.setText("Type: " + Models.nonEmpty(pr.type, "complaint")
+                        + " • From: " + Models.nonEmpty(pr.name, "User") + " (" + Models.nonEmpty(pr.email, "") + ")"
+                        + "\n" + Models.nonEmpty(pr.message, ""));
+                pd.setTextColor(UiHelper.SLATE_600);
+                pd.setTextSize(11.5f);
+                prCard.addView(pd, UiHelper.marginBottom(act, 8));
+
+                LinearLayout prBtns = new LinearLayout(act);
+                prBtns.setOrientation(LinearLayout.HORIZONTAL);
+                Button revPr = UiHelper.smallPillButton(act, "In Review", UiHelper.AMBER_BG, UiHelper.AMBER);
+                Button compPr = UiHelper.smallPillButton(act, "Completed", UiHelper.EMERALD_LIGHT, UiHelper.EMERALD_DARK);
+                Button dismPr = UiHelper.smallPillButton(act, "Dismiss", UiHelper.SLATE_100, UiHelper.SLATE_600);
+                LinearLayout.LayoutParams bSp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                bSp.leftMargin = UiHelper.dp(act, 6);
+                compPr.setLayoutParams(bSp);
+                dismPr.setLayoutParams(bSp);
+
+                revPr.setOnClickListener(v -> updatePrivacyStatusAsync(act, pr, "in_review"));
+                compPr.setOnClickListener(v -> updatePrivacyStatusAsync(act, pr, "completed"));
+                dismPr.setOnClickListener(v -> updatePrivacyStatusAsync(act, pr, "dismissed"));
+
+                prBtns.addView(revPr);
+                prBtns.addView(compPr);
+                prBtns.addView(dismPr);
+                prCard.addView(prBtns);
+                col.addView(prCard, UiHelper.marginBottom(act, 8));
+            }
+        }
+
         // 3. Moderation Reports Queue
         col.addView(UiHelper.sectionHeader(act, "User Reports (" + act.allReports.size() + ")"), UiHelper.marginBottom(act, 8));
         if (act.allReports.isEmpty()) {
@@ -815,6 +941,148 @@ public class DashboardViews {
         }
     }
 
+    private static void updatePrivacyStatusAsync(final MainActivity act, final Models.PrivacyRequest pr, final String newStatus) {
+        new Thread(() -> {
+            try {
+                Models.PrivacyRequest upd = FirebaseRestClient.adminUpdatePrivacyRequest(act, pr.id, newStatus, null);
+                if (upd != null) pr.status = upd.status;
+                else pr.status = newStatus;
+                MAIN.post(() -> {
+                    Toast.makeText(act, "Request updated to " + newStatus.toUpperCase(Locale.US), Toast.LENGTH_SHORT).show();
+                    act.renderCurrentTab();
+                });
+            } catch (Exception e) {
+                MAIN.post(() -> Toast.makeText(act, FirebaseRestClient.formatNetworkError(e, null), Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    private static void showAdminEditPackageDialog(final MainActivity act, final Models.ListingPackage existing) {
+        boolean isNew = (existing == null);
+        ScrollView sv = new ScrollView(act);
+        sv.setFillViewport(true);
+        LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int p = UiHelper.dp(act, 16);
+        box.setPadding(p, p, p, p);
+
+        box.addView(UiHelper.sectionHeader(act, isNew ? "Create Listing Package" : ("Edit Package: " + existing.name)),
+                UiHelper.marginBottom(act, 10));
+
+        EditText idEt = UiHelper.makeInput(act, "Package Key (e.g. promo_plus) *");
+        if (!isNew) {
+            idEt.setText(existing.id);
+            idEt.setEnabled(false);
+        }
+        EditText nameEt = UiHelper.makeInput(act, "Display Name *");
+        if (!isNew) nameEt.setText(existing.name);
+
+        EditText taglineEt = UiHelper.makeInput(act, "Tagline / Description");
+        if (!isNew) taglineEt.setText(existing.tagline);
+
+        EditText feeEt = UiHelper.makeInput(act, "Fee (UGX) *");
+        feeEt.setInputType(InputType.TYPE_CLASS_NUMBER);
+        feeEt.setText(String.valueOf(isNew ? 10000L : existing.feeUgx));
+
+        EditText daysEt = UiHelper.makeInput(act, "Duration (Days) *");
+        daysEt.setInputType(InputType.TYPE_CLASS_NUMBER);
+        daysEt.setText(String.valueOf(isNew ? 30 : existing.durationDays));
+
+        EditText qtyEt = UiHelper.makeInput(act, "Listing Quantity (e.g. 1, 5, 15, 30) *");
+        qtyEt.setInputType(InputType.TYPE_CLASS_NUMBER);
+        qtyEt.setText(String.valueOf(isNew ? 1 : existing.listingQuantity));
+
+        final String[] scopes = new String[]{"all", "regular", "business"};
+        Spinner scopeSp = new Spinner(act);
+        scopeSp.setAdapter(new ArrayAdapter<>(act, android.R.layout.simple_spinner_dropdown_item,
+                new String[]{"All Accounts (Regular + Business)", "Regular Only", "Business Accounts Only"}));
+        UiHelper.styleSpinner(act, scopeSp);
+        String curScope = isNew ? "all" : Models.nonEmpty(existing.allowedAccountTypes, "all");
+        scopeSp.setSelection("regular".equalsIgnoreCase(curScope) ? 1 : ("business".equalsIgnoreCase(curScope) ? 2 : 0));
+
+        CheckBox activeCb = new CheckBox(act);
+        activeCb.setText("Package Active & Visible to Sellers");
+        activeCb.setChecked(isNew || existing.isActive);
+
+        TextView fb = new TextView(act);
+        fb.setVisibility(View.GONE);
+        Button saveBtn = UiHelper.primaryButton(act, "Save Package to Cloudflare D1");
+
+        if (isNew) {
+            box.addView(UiHelper.labelText(act, "Package Key"), UiHelper.marginBottom(act, 4));
+            box.addView(idEt, UiHelper.marginBottom(act, 8));
+        }
+        box.addView(UiHelper.labelText(act, "Name"), UiHelper.marginBottom(act, 4));
+        box.addView(nameEt, UiHelper.marginBottom(act, 8));
+        box.addView(UiHelper.labelText(act, "Tagline"), UiHelper.marginBottom(act, 4));
+        box.addView(taglineEt, UiHelper.marginBottom(act, 8));
+        box.addView(UiHelper.labelText(act, "Fee (UGX)"), UiHelper.marginBottom(act, 4));
+        box.addView(feeEt, UiHelper.marginBottom(act, 8));
+        box.addView(UiHelper.labelText(act, "Duration (Days)"), UiHelper.marginBottom(act, 4));
+        box.addView(daysEt, UiHelper.marginBottom(act, 8));
+        box.addView(UiHelper.labelText(act, "Allowed Listings Count"), UiHelper.marginBottom(act, 4));
+        box.addView(qtyEt, UiHelper.marginBottom(act, 8));
+        box.addView(UiHelper.labelText(act, "Account Eligibility"), UiHelper.marginBottom(act, 4));
+        box.addView(scopeSp, UiHelper.marginBottom(act, 8));
+        box.addView(activeCb, UiHelper.marginBottom(act, 8));
+        box.addView(fb, UiHelper.marginBottom(act, 8));
+        box.addView(saveBtn, UiHelper.fullWidthParams());
+
+        sv.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        final AlertDialog dlg = new AlertDialog.Builder(act)
+                .setView(sv)
+                .setNegativeButton("Cancel", null)
+                .create();
+
+        saveBtn.setOnClickListener(v -> {
+            String key = isNew
+                    ? idEt.getText().toString().trim().toLowerCase(Locale.US).replaceAll("[^a-z0-9_]", "_")
+                    : existing.id;
+            String nm = nameEt.getText().toString().trim();
+            if (key.isEmpty() || nm.isEmpty()) {
+                UiHelper.showFeedback(act, fb, "Package Key and Name are required.", true);
+                return;
+            }
+            Models.ListingPackage target = isNew ? new Models.ListingPackage() : existing;
+            target.id = key;
+            target.name = nm;
+            target.badge = nm;
+            target.tagline = taglineEt.getText().toString().trim();
+            target.feeUgx = act.parseLongSafe(feeEt.getText().toString());
+            target.durationDays = Math.max(1, (int) act.parseLongSafe(daysEt.getText().toString()));
+            target.listingQuantity = Math.max(1, (int) act.parseLongSafe(qtyEt.getText().toString()));
+            target.allowedAccountTypes = scopes[Math.max(0, scopeSp.getSelectedItemPosition())];
+            target.isActive = activeCb.isChecked();
+            if (target.features == null || target.features.isEmpty()) {
+                target.features = Arrays.asList(
+                        target.listingQuantity > 1
+                                ? ("Up to " + target.listingQuantity + " listings (single-product eligible)")
+                                : "1 product listing",
+                        target.durationDays + " days public visibility"
+                );
+            }
+            act.settings.packages.put(key, target);
+            saveBtn.setEnabled(false);
+            UiHelper.showFeedback(act, fb, "Saving package...", false);
+            new Thread(() -> {
+                try {
+                    FirebaseRestClient.savePlatformSettings(act.settings);
+                    MAIN.post(() -> {
+                        dlg.dismiss();
+                        Toast.makeText(act, "Package saved.", Toast.LENGTH_SHORT).show();
+                        act.renderCurrentTab();
+                    });
+                } catch (Exception e) {
+                    MAIN.post(() -> {
+                        saveBtn.setEnabled(true);
+                        UiHelper.showFeedback(act, fb, FirebaseRestClient.formatNetworkError(e, null), true);
+                    });
+                }
+            }).start();
+        });
+        dlg.show();
+    }
+
     private static void showAdminUserKycDialog(final MainActivity act, final Models.UserProfile targetUser) {
         ScrollView sv = new ScrollView(act);
         sv.setFillViewport(true);
@@ -823,22 +1091,26 @@ public class DashboardViews {
         int p = UiHelper.dp(act, 16);
         box.setPadding(p, p, p, p);
 
-        box.addView(UiHelper.sectionHeader(act, "Review Account & National ID"), UiHelper.marginBottom(act, 4));
+        box.addView(UiHelper.sectionHeader(act, "Manage User & Verification"), UiHelper.marginBottom(act, 4));
         TextView info = new TextView(act);
         info.setText("Display: " + targetUser.displayLabel()
-                + "\nRegistered Name (ID): " + Models.nonEmpty(targetUser.ownerFullName, targetUser.name)
+                + "\nRegistered Name: " + Models.nonEmpty(targetUser.ownerFullName, targetUser.name)
                 + "\nAccount Type: " + (targetUser.isBusinessAccount() ? "Business Account" : "Regular Account")
                 + "\nEmail: " + Models.nonEmpty(targetUser.email, "")
                 + "\nPhone: " + Models.nonEmpty(targetUser.phone, "N/A")
-                + "\nDistrict: " + Models.nonEmpty(targetUser.district, "Uganda")
+                + "\nRegion / District: " + Models.nonEmpty(targetUser.region, "Uganda") + " • " + Models.nonEmpty(targetUser.district, "Uganda")
+                + (!Models.nonEmpty(targetUser.locationDetails, "").isEmpty() ? ("\nArea: " + targetUser.locationDetails) : "")
+                + (!Models.nonEmpty(targetUser.nationalIdNumber, "").isEmpty() ? ("\nNIN / ID No: " + targetUser.nationalIdNumber) : "")
+                + (!Models.nonEmpty(targetUser.deletionRequestedAt, "").isEmpty()
+                ? ("\nDELETION REQUESTED: " + targetUser.deletionRequestedAt + " (" + Models.nonEmpty(targetUser.deletionReason, "No reason") + ")") : "")
                 + "\nStatus: " + Models.nonEmpty(targetUser.accountStatus, "active").toUpperCase(Locale.US)
-                + " • KYC: " + Models.nonEmpty(targetUser.verificationStatus, "unsubmitted").toUpperCase(Locale.US));
+                + " • Verification: " + Models.nonEmpty(targetUser.verificationStatus, "unsubmitted").toUpperCase(Locale.US));
         info.setTextColor(UiHelper.SLATE_900);
         info.setTextSize(12.5f);
         box.addView(info, UiHelper.marginBottom(act, 10));
 
-        // Protected National ID Preview
-        box.addView(UiHelper.labelText(act, "Submitted National ID Photo (Protected)"), UiHelper.marginBottom(act, 4));
+        // Protected National ID Preview (if seller opted into verification)
+        box.addView(UiHelper.labelText(act, "Optional Seller National ID Photo (Private R2)"), UiHelper.marginBottom(act, 4));
         if (!Models.nonEmpty(targetUser.nationalIdUrl, "").isEmpty()) {
             ImageView nidIv = new ImageView(act);
             nidIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -848,8 +1120,8 @@ public class DashboardViews {
             box.addView(nidIv, UiHelper.marginBottom(act, 10));
         } else {
             TextView noId = new TextView(act);
-            noId.setText("No National ID document uploaded yet.");
-            noId.setTextColor(UiHelper.RED);
+            noId.setText("No optional National ID uploaded (standard user registration does not require ID).");
+            noId.setTextColor(UiHelper.SLATE_600);
             noId.setTextSize(12);
             box.addView(noId, UiHelper.marginBottom(act, 10));
         }
@@ -874,7 +1146,7 @@ public class DashboardViews {
         kycRow.setOrientation(LinearLayout.HORIZONTAL);
         Button approveBtn = UiHelper.smallPillButton(act, "Approve + Badge", UiHelper.EMERALD, Color.WHITE);
         approveBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        Button rejectBtn = UiHelper.smallPillButton(act, "Reject KYC", UiHelper.RED_BG, UiHelper.RED);
+        Button rejectBtn = UiHelper.smallPillButton(act, "Reject ID", UiHelper.RED_BG, UiHelper.RED);
         LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         rLp.leftMargin = UiHelper.dp(act, 8);
         rejectBtn.setLayoutParams(rLp);
@@ -899,7 +1171,16 @@ public class DashboardViews {
         badgeSuspRow.addView(suspBtn);
         box.addView(badgeSuspRow, UiHelper.marginBottom(act, 12));
 
-        // Role & Permissions
+        // Account Type, Role & Permissions
+        box.addView(UiHelper.labelText(act, "Account Type (Regular vs Business)"), UiHelper.marginBottom(act, 4));
+        final String[] acctTypes = new String[]{"regular", "business"};
+        Spinner acctSp = new Spinner(act);
+        acctSp.setAdapter(new ArrayAdapter<>(act, android.R.layout.simple_spinner_dropdown_item,
+                new String[]{"Regular Account", "Business Account"}));
+        UiHelper.styleSpinner(act, acctSp);
+        acctSp.setSelection(targetUser.isBusinessAccount() ? 1 : 0);
+        box.addView(acctSp, UiHelper.marginBottom(act, 8));
+
         box.addView(UiHelper.labelText(act, "Role & Permissions"), UiHelper.marginBottom(act, 4));
         final String[] roles = new String[]{"seller", "buyer", "admin"};
         Spinner roleSp = new Spinner(act);
@@ -918,11 +1199,15 @@ public class DashboardViews {
         CheckBox cbWanted = new CheckBox(act);
         cbWanted.setText("Can Post Wanted Requests");
         cbWanted.setChecked(targetUser.canPostWanted);
+        CheckBox cbAllowDoc = new CheckBox(act);
+        cbAllowDoc.setText("Allow seller to upload/replace National ID");
+        cbAllowDoc.setChecked(targetUser.allowDocumentUpdate);
         box.addView(cbAds);
         box.addView(cbMsg);
-        box.addView(cbWanted, UiHelper.marginBottom(act, 10));
+        box.addView(cbWanted);
+        box.addView(cbAllowDoc, UiHelper.marginBottom(act, 10));
 
-        Button savePermsBtn = UiHelper.primaryButton(act, "Save Role & Permissions");
+        Button savePermsBtn = UiHelper.primaryButton(act, "Save Account Settings");
         box.addView(savePermsBtn, UiHelper.fullWidthParams());
 
         approveBtn.setOnClickListener(v -> {
@@ -937,7 +1222,7 @@ public class DashboardViews {
 
         rejectBtn.setOnClickListener(v -> {
             String note = noteEt.getText().toString().trim();
-            if (note.isEmpty()) note = "National ID document unclear or details did not match.";
+            if (note.isEmpty()) note = "National ID photo unclear or details did not match.";
             JSONObject patch = new JSONObject();
             try {
                 patch.put("verificationStatus", "rejected");
@@ -970,7 +1255,9 @@ public class DashboardViews {
         savePermsBtn.setOnClickListener(v -> {
             JSONObject patch = new JSONObject();
             try {
+                patch.put("accountType", acctTypes[Math.max(0, acctSp.getSelectedItemPosition())]);
                 patch.put("role", roles[Math.max(0, roleSp.getSelectedItemPosition())]);
+                patch.put("allowDocumentUpdate", cbAllowDoc.isChecked());
                 JSONObject perms = new JSONObject();
                 perms.put("canPostAds", cbAds.isChecked());
                 perms.put("canMessage", cbMsg.isChecked());
@@ -1016,52 +1303,141 @@ public class DashboardViews {
     }
 
     private static void buildProfileSection(final MainActivity act, LinearLayout col) {
-        // 1. Read-Only One-Time Identity & KYC Section
-        col.addView(UiHelper.sectionHeader(act, "Permanent Account & National ID"), UiHelper.marginBottom(act, 8));
+        // 1. Account Overview & Optional Seller Verification
+        col.addView(UiHelper.sectionHeader(act, "My Account & Optional Verification"), UiHelper.marginBottom(act, 8));
         LinearLayout kycCard = new LinearLayout(act);
         kycCard.setOrientation(LinearLayout.VERTICAL);
         kycCard.setBackground(UiHelper.outlinedBg(act, Color.WHITE, UiHelper.SLATE_200, 12));
         kycCard.setPadding(UiHelper.dp(act, 14), UiHelper.dp(act, 14), UiHelper.dp(act, 14), UiHelper.dp(act, 14));
 
+        String regLabel = Models.nonEmpty(act.currentUser.region, Models.inferRegionFromDistrict(act.currentUser.district));
         TextView idSummary = new TextView(act);
         idSummary.setText("Account Type: " + (act.currentUser.isBusinessAccount() ? "Business Account" : "Regular Account")
                 + "\nRegistered Email: " + Models.nonEmpty(act.currentUser.email, "")
-                + "\nRegistered Legal Name (ID): " + Models.nonEmpty(act.currentUser.ownerFullName, act.currentUser.name)
-                + "\nVerification Status: " + Models.nonEmpty(act.currentUser.verificationStatus, "unsubmitted").toUpperCase(Locale.US)
-                + (!Models.nonEmpty(act.currentUser.documentsSubmittedAt, "").isEmpty()
-                ? ("\nSubmitted On: " + act.currentUser.documentsSubmittedAt) : ""));
+                + "\nFull Name: " + Models.nonEmpty(act.currentUser.name, "")
+                + "\nRegion & District: " + regLabel + " • " + Models.nonEmpty(act.currentUser.district, "Uganda")
+                + (!Models.nonEmpty(act.currentUser.locationDetails, "").isEmpty()
+                ? ("\nArea / Landmark: " + act.currentUser.locationDetails) : "")
+                + "\nSeller Verified Badge: " + (act.currentUser.isVerified
+                ? "VERIFIED BADGE ACTIVE"
+                : Models.nonEmpty(act.currentUser.verificationStatus, "unsubmitted").toUpperCase(Locale.US)));
         idSummary.setTextColor(UiHelper.SLATE_900);
         idSummary.setTextSize(12.5f);
         kycCard.addView(idSummary, UiHelper.marginBottom(act, 10));
 
+        TextView kycExplain = new TextView(act);
+        kycExplain.setText("Optional Seller Verification: Buyers do NOT need to upload IDs. If you sell items and want a Verified Badge on your profile & ads, submit a National ID photo privately below for Admin review.");
+        kycExplain.setTextColor(UiHelper.SLATE_600);
+        kycExplain.setTextSize(11.5f);
+        kycExplain.setBackground(UiHelper.roundedBg(act, UiHelper.SLATE_100, 8));
+        kycExplain.setPadding(UiHelper.dp(act, 10), UiHelper.dp(act, 8), UiHelper.dp(act, 10), UiHelper.dp(act, 8));
+        kycCard.addView(kycExplain, UiHelper.marginBottom(act, 10));
+
         if (!Models.nonEmpty(act.currentUser.nationalIdUrl, "").isEmpty()) {
-            TextView nidLbl = UiHelper.labelText(act, "National ID Photo (Submitted once — locked & protected)");
+            TextView nidLbl = UiHelper.labelText(act, "Submitted National ID Photo (Private R2)");
             kycCard.addView(nidLbl, UiHelper.marginBottom(act, 6));
 
             ImageView nidIv = new ImageView(act);
             nidIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
             nidIv.setBackground(UiHelper.outlinedBg(act, UiHelper.SLATE_100, UiHelper.SLATE_300, 10));
-            nidIv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiHelper.dp(act, 170)));
+            nidIv.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiHelper.dp(act, 160)));
             ImageLoader.loadProtected(act, act.currentUser.nationalIdUrl, nidIv, FirebaseRestClient.getSavedIdToken(act));
-            kycCard.addView(nidIv);
+            kycCard.addView(nidIv, UiHelper.marginBottom(act, 8));
+        }
+
+        if (act.currentUser.isVerified) {
+            TextView verOk = new TextView(act);
+            verOk.setText("Your account is verified. Thank you for helping keep Kumpi Market Uganda safe.");
+            verOk.setTextColor(UiHelper.EMERALD_DARK);
+            verOk.setTypeface(null, Typeface.BOLD);
+            verOk.setTextSize(12);
+            kycCard.addView(verOk);
+        } else if (act.currentUser.canUploadVerification()) {
+            EditText ninEt = UiHelper.makeInput(act, "Optional National ID Number (NIN)");
+            ninEt.setText(Models.nonEmpty(act.currentUser.nationalIdNumber, ""));
+            kycCard.addView(ninEt, UiHelper.marginBottom(act, 8));
+
+            if (act.verifyNationalIdDataUri != null && !act.verifyNationalIdDataUri.isEmpty()) {
+                ImageView prevNid = new ImageView(act);
+                prevNid.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                prevNid.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiHelper.dp(act, 140)));
+                Bitmap b = ImageLoader.decodeDataUriBitmap(act.verifyNationalIdDataUri);
+                if (b != null) prevNid.setImageBitmap(b);
+                kycCard.addView(prevNid, UiHelper.marginBottom(act, 8));
+            }
+
+            LinearLayout vRow = new LinearLayout(act);
+            vRow.setOrientation(LinearLayout.HORIZONTAL);
+            Button pickIdBtn = UiHelper.secondaryButton(act,
+                    (act.verifyNationalIdDataUri != null && !act.verifyNationalIdDataUri.isEmpty())
+                            ? "Change ID Photo"
+                            : "Select National ID Photo");
+            pickIdBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            pickIdBtn.setOnClickListener(v -> act.pickVerificationDocument());
+
+            Button submitIdBtn = UiHelper.primaryButton(act, "Submit Verification");
+            LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            sLp.leftMargin = UiHelper.dp(act, 8);
+            submitIdBtn.setLayoutParams(sLp);
+            vRow.addView(pickIdBtn);
+            vRow.addView(submitIdBtn);
+            kycCard.addView(vRow, UiHelper.marginBottom(act, 8));
+
+            TextView kycFb = new TextView(act);
+            kycFb.setVisibility(View.GONE);
+            kycCard.addView(kycFb);
+
+            submitIdBtn.setOnClickListener(v -> {
+                String dataToUpload = act.verifyNationalIdDataUri;
+                if (dataToUpload == null || dataToUpload.isEmpty()) {
+                    UiHelper.showFeedback(act, kycFb, "Select a clear photo of your National ID first.", true);
+                    return;
+                }
+                submitIdBtn.setEnabled(false);
+                UiHelper.showFeedback(act, kycFb, "Uploading National ID securely to private R2...", false);
+                final String nin = ninEt.getText().toString().trim();
+                new Thread(() -> {
+                    try {
+                        Models.UserProfile updated = FirebaseRestClient.submitSellerVerification(act, dataToUpload, nin);
+                        MAIN.post(() -> {
+                            if (updated != null) act.currentUser = updated;
+                            act.verifyNationalIdDataUri = "";
+                            submitIdBtn.setEnabled(true);
+                            Toast.makeText(act, "National ID submitted for admin review!", Toast.LENGTH_LONG).show();
+                            act.renderCurrentTab();
+                        });
+                    } catch (Exception e) {
+                        MAIN.post(() -> {
+                            submitIdBtn.setEnabled(true);
+                            UiHelper.showFeedback(act, kycFb, FirebaseRestClient.formatNetworkError(e, null), true);
+                        });
+                    }
+                }).start();
+            });
+        } else {
+            TextView lockedTv = new TextView(act);
+            lockedTv.setText("National ID submitted and awaiting administrator review. Contact support or ask an admin to unlock if you need to replace it.");
+            lockedTv.setTextColor(UiHelper.SLATE_600);
+            lockedTv.setTextSize(11.5f);
+            kycCard.addView(lockedTv);
         }
         col.addView(kycCard, UiHelper.marginBottom(act, 14));
 
-        // 2. Editable Changeable Fields Section
-        col.addView(UiHelper.sectionHeader(act, "Update Changeable Details"), UiHelper.marginBottom(act, 8));
+        // 2. Update My Information
+        col.addView(UiHelper.sectionHeader(act, "Update My Information"), UiHelper.marginBottom(act, 8));
         LinearLayout box = new LinearLayout(act);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setBackground(UiHelper.outlinedBg(act, Color.WHITE, UiHelper.SLATE_200, 12));
         box.setPadding(UiHelper.dp(act, 14), UiHelper.dp(act, 14), UiHelper.dp(act, 14), UiHelper.dp(act, 14));
 
-        // Profile Photo Row
+        // Optional Profile Photo Row
         LinearLayout avRow = new LinearLayout(act);
         avRow.setOrientation(LinearLayout.HORIZONTAL);
         avRow.setGravity(Gravity.CENTER_VERTICAL);
         ImageView profPrev = new ImageView(act);
         profPrev.setScaleType(ImageView.ScaleType.CENTER_CROP);
         profPrev.setBackground(UiHelper.outlinedBg(act, UiHelper.SLATE_100, UiHelper.SLATE_300, 12));
-        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(UiHelper.dp(act, 72), UiHelper.dp(act, 54));
+        LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(UiHelper.dp(act, 64), UiHelper.dp(act, 48));
         pLp.rightMargin = UiHelper.dp(act, 12);
         profPrev.setLayoutParams(pLp);
         if (act.profileDraftAvatarDataUri != null && !act.profileDraftAvatarDataUri.isEmpty()) {
@@ -1072,15 +1448,24 @@ public class DashboardViews {
         }
         avRow.addView(profPrev);
 
-        Button pickAvBtn = UiHelper.secondaryButton(act, "Change Profile Photo (1080×810)");
+        Button pickAvBtn = UiHelper.secondaryButton(act, "Optional Profile Photo");
         pickAvBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         pickAvBtn.setOnClickListener(v -> act.pickProfileAvatarForEdit());
         avRow.addView(pickAvBtn);
         box.addView(avRow, UiHelper.marginBottom(act, 12));
 
-        final boolean isBiz = act.currentUser.isBusinessAccount();
-        EditText displayOrBizEt = UiHelper.makeInput(act, isBiz ? "Business / Shop Name *" : "Display Name *");
-        displayOrBizEt.setText(isBiz ? act.currentUser.businessName : act.currentUser.name);
+        final String[] acctKeys = new String[]{"regular", "business"};
+        Spinner acctSp = new Spinner(act);
+        acctSp.setAdapter(new ArrayAdapter<>(act, android.R.layout.simple_spinner_dropdown_item,
+                new String[]{"Regular Account (Standard, Featured, Boosted, Agent)", "Business Account (+ Business Pro, Golden, Diamond)"}));
+        UiHelper.styleSpinner(act, acctSp);
+        acctSp.setSelection(act.currentUser.isBusinessAccount() ? 1 : 0);
+
+        EditText fullNameEt = UiHelper.makeInput(act, "Full Name *");
+        fullNameEt.setText(Models.nonEmpty(act.currentUser.name, ""));
+
+        EditText bizNameEt = UiHelper.makeInput(act, "Business / Shop Name (if Business)");
+        bizNameEt.setText(Models.nonEmpty(act.currentUser.businessName, ""));
 
         EditText phoneEt = UiHelper.makeInput(act, "Phone Number *");
         phoneEt.setInputType(InputType.TYPE_CLASS_PHONE);
@@ -1090,37 +1475,78 @@ public class DashboardViews {
         waEt.setInputType(InputType.TYPE_CLASS_PHONE);
         waEt.setText(act.currentUser.whatsapp);
 
-        Spinner distSp = new Spinner(act);
-        distSp.setAdapter(new ArrayAdapter<>(act, android.R.layout.simple_spinner_dropdown_item, Models.UGANDA_DISTRICTS));
-        UiHelper.styleSpinner(act, distSp);
-        for (int i = 0; i < Models.UGANDA_DISTRICTS.length; i++) {
-            if (Models.UGANDA_DISTRICTS[i].equalsIgnoreCase(act.currentUser.district)) {
-                distSp.setSelection(i);
+        // Cascading Region -> District Spinners
+        final String[] regionNames = Models.getRegionNames();
+        Spinner regionSp = new Spinner(act);
+        regionSp.setAdapter(new ArrayAdapter<>(act, android.R.layout.simple_spinner_dropdown_item, regionNames));
+        UiHelper.styleSpinner(act, regionSp);
+
+        final String initialDist = Models.nonEmpty(act.currentUser.district, "Kampala Capital City");
+        final String initialReg = Models.nonEmpty(act.currentUser.region, Models.inferRegionFromDistrict(initialDist));
+        int regIdx = 0;
+        for (int i = 0; i < regionNames.length; i++) {
+            if (regionNames[i].equalsIgnoreCase(initialReg)) {
+                regIdx = i;
                 break;
             }
         }
+        regionSp.setSelection(regIdx);
+
+        Spinner distSp = new Spinner(act);
+        UiHelper.styleSpinner(act, distSp);
+        final boolean[] firstRegionBind = new boolean[]{true};
+        regionSp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                String selReg = regionNames[pos];
+                String[] dists = Models.getDistrictsForRegion(selReg);
+                distSp.setAdapter(new ArrayAdapter<>(act, android.R.layout.simple_spinner_dropdown_item, dists));
+                if (firstRegionBind[0]) {
+                    firstRegionBind[0] = false;
+                    for (int i = 0; i < dists.length; i++) {
+                        if (dists[i].equalsIgnoreCase(initialDist)) {
+                            distSp.setSelection(i);
+                            break;
+                        }
+                    }
+                }
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+
+        EditText locDetailEt = UiHelper.makeInput(act, "Specific Area / Trading Center (Optional)");
+        locDetailEt.setText(Models.nonEmpty(act.currentUser.locationDetails, ""));
 
         TextView fb = new TextView(act);
         fb.setVisibility(View.GONE);
-        Button saveBtn = UiHelper.primaryButton(act, "Save Profile Changes");
+        Button saveBtn = UiHelper.primaryButton(act, "Save My Information");
 
-        box.addView(UiHelper.labelText(act, isBiz ? "Business Name" : "Display Name"), UiHelper.marginBottom(act, 4));
-        box.addView(displayOrBizEt, UiHelper.marginBottom(act, 10));
+        box.addView(UiHelper.labelText(act, "Account Type"), UiHelper.marginBottom(act, 4));
+        box.addView(acctSp, UiHelper.marginBottom(act, 10));
+        box.addView(UiHelper.labelText(act, "Full Name"), UiHelper.marginBottom(act, 4));
+        box.addView(fullNameEt, UiHelper.marginBottom(act, 10));
+        box.addView(UiHelper.labelText(act, "Business Name (Optional / Business)"), UiHelper.marginBottom(act, 4));
+        box.addView(bizNameEt, UiHelper.marginBottom(act, 10));
         box.addView(UiHelper.labelText(act, "Phone"), UiHelper.marginBottom(act, 4));
         box.addView(phoneEt, UiHelper.marginBottom(act, 10));
         box.addView(UiHelper.labelText(act, "WhatsApp"), UiHelper.marginBottom(act, 4));
         box.addView(waEt, UiHelper.marginBottom(act, 10));
+        box.addView(UiHelper.labelText(act, "Region"), UiHelper.marginBottom(act, 4));
+        box.addView(regionSp, UiHelper.marginBottom(act, 10));
         box.addView(UiHelper.labelText(act, "District"), UiHelper.marginBottom(act, 4));
-        box.addView(distSp, UiHelper.marginBottom(act, 12));
+        box.addView(distSp, UiHelper.marginBottom(act, 10));
+        box.addView(UiHelper.labelText(act, "Area / Trading Center (Optional)"), UiHelper.marginBottom(act, 4));
+        box.addView(locDetailEt, UiHelper.marginBottom(act, 12));
         box.addView(fb, UiHelper.marginBottom(act, 10));
         box.addView(saveBtn, UiHelper.fullWidthParams());
-        col.addView(box, UiHelper.fullWidthParams());
+        col.addView(box, UiHelper.marginBottom(act, 14));
 
         saveBtn.setOnClickListener(v -> {
-            String nm = displayOrBizEt.getText().toString().trim();
+            String fullNm = fullNameEt.getText().toString().trim();
+            String bizNm = bizNameEt.getText().toString().trim();
             String ph = JjumaPayClient.normalizeUgandaPhone(phoneEt.getText().toString());
-            if (nm.isEmpty()) {
-                UiHelper.showFeedback(act, fb, (isBiz ? "Business name" : "Display name") + " cannot be empty.", true);
+            String acctType = acctKeys[Math.max(0, acctSp.getSelectedItemPosition())];
+            if (fullNm.isEmpty()) {
+                UiHelper.showFeedback(act, fb, "Full name cannot be empty.", true);
                 return;
             }
             if (ph.replaceAll("\\D", "").length() < 9) {
@@ -1128,21 +1554,22 @@ public class DashboardViews {
                 return;
             }
 
-            if (isBiz) {
-                act.currentUser.businessName = nm;
-            } else {
-                act.currentUser.name = nm;
-            }
+            act.currentUser.accountType = acctType;
+            act.currentUser.name = fullNm;
+            act.currentUser.ownerFullName = fullNm;
+            act.currentUser.businessName = "business".equals(acctType) ? bizNm : "";
             act.currentUser.phone = ph;
             String waClean = JjumaPayClient.normalizeUgandaPhone(waEt.getText().toString());
             act.currentUser.whatsapp = waClean.isEmpty() ? ph : waClean;
-            act.currentUser.district = (String) distSp.getSelectedItem();
+            act.currentUser.region = (String) regionSp.getSelectedItem();
+            act.currentUser.district = distSp.getSelectedItem() != null ? (String) distSp.getSelectedItem() : initialDist;
+            act.currentUser.locationDetails = locDetailEt.getText().toString().trim();
             if (act.profileDraftAvatarDataUri != null && !act.profileDraftAvatarDataUri.isEmpty()) {
                 act.currentUser.avatarUrl = act.profileDraftAvatarDataUri;
             }
 
             saveBtn.setEnabled(false);
-            UiHelper.showFeedback(act, fb, "Uploading & saving changes...", false);
+            UiHelper.showFeedback(act, fb, "Saving changes to Cloudflare D1...", false);
             new Thread(() -> {
                 try {
                     Models.UserProfile updated = FirebaseRestClient.updateUserProfile(act, act.currentUser);
@@ -1152,7 +1579,7 @@ public class DashboardViews {
                         }
                         act.profileDraftAvatarDataUri = "";
                         saveBtn.setEnabled(true);
-                        UiHelper.showFeedback(act, fb, "Profile updated in-place successfully.", false);
+                        UiHelper.showFeedback(act, fb, "Information updated successfully.", false);
                         act.renderCurrentTab();
                     });
                 } catch (Exception e) {
@@ -1163,5 +1590,26 @@ public class DashboardViews {
                 }
             }).start();
         });
+
+        // 3. Privacy Policy, Data Export, Complaints & Account Deletion Shortcuts
+        col.addView(UiHelper.sectionHeader(act, "Privacy, Terms & Data Rights"), UiHelper.marginBottom(act, 8));
+        LinearLayout privBox = new LinearLayout(act);
+        privBox.setOrientation(LinearLayout.VERTICAL);
+        privBox.setBackground(UiHelper.outlinedBg(act, Color.WHITE, UiHelper.SLATE_200, 12));
+        privBox.setPadding(UiHelper.dp(act, 14), UiHelper.dp(act, 12), UiHelper.dp(act, 14), UiHelper.dp(act, 12));
+
+        Button privPolicyBtn = UiHelper.secondaryButton(act, "Privacy Policy & Terms");
+        privPolicyBtn.setOnClickListener(v -> MarketplaceDialogs.showPrivacySafetyDialog(act, 0));
+        privBox.addView(privPolicyBtn, UiHelper.marginBottom(act, 8));
+
+        Button dataCtrlBtn = UiHelper.secondaryButton(act, "Request My Data or Account Deletion");
+        dataCtrlBtn.setTextColor(UiHelper.BLUE);
+        dataCtrlBtn.setOnClickListener(v -> MarketplaceDialogs.showPrivacySafetyDialog(act, 2));
+        privBox.addView(dataCtrlBtn, UiHelper.marginBottom(act, 8));
+
+        Button compBtn = UiHelper.secondaryButton(act, "Contact & Privacy Complaints");
+        compBtn.setOnClickListener(v -> MarketplaceDialogs.showPrivacySafetyDialog(act, 3));
+        privBox.addView(compBtn, UiHelper.fullWidthParams());
+        col.addView(privBox, UiHelper.fullWidthParams());
     }
 }

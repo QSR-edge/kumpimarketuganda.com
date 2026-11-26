@@ -18,6 +18,7 @@ import {
 } from '../lib/firebase';
 import { detectDeviceLocationAuto } from '../lib/location';
 import { INITIAL_SETTINGS, INITIAL_CATEGORIES } from '../data/initialData';
+import { inferRegionFromDistrict, normalizePackagesMap } from '../lib/packages';
 
 export interface ToastMessage {
   id: string;
@@ -35,6 +36,8 @@ export interface AuthActionResult {
   error?: string;
 }
 
+export type PrivacySafetyTab = 'privacy' | 'terms' | 'security' | 'contact';
+
 export interface OnboardingRegistrationInput {
   accountType: 'regular' | 'business';
   name: string;
@@ -42,9 +45,10 @@ export interface OnboardingRegistrationInput {
   ownerFullName?: string;
   phone: string;
   whatsapp?: string;
+  region: string;
   district: string;
-  avatarUrl: string;
-  nationalIdUrl: string;
+  locationDetails?: string;
+  avatarUrl?: string;
   email?: string;
 }
 
@@ -99,6 +103,12 @@ interface AppContextType {
   setIsContactSupportOpen: (open: boolean) => void;
   openSupportContact: () => void;
 
+  isPrivacySafetyOpen: boolean;
+  setIsPrivacySafetyOpen: (open: boolean) => void;
+  privacySafetyTab: PrivacySafetyTab;
+  setPrivacySafetyTab: (tab: PrivacySafetyTab) => void;
+  openPrivacySafety: (tab?: PrivacySafetyTab) => void;
+
   selectedPackageForPost: string;
   setSelectedPackageForPost: (packageId: string) => void;
   openPostAdWithPackage: (packageId?: string) => void;
@@ -135,11 +145,16 @@ interface AppContextType {
     }
   ) => Promise<AuthActionResult>;
   completeRegistrationOnboarding: (data: OnboardingRegistrationInput) => Promise<AuthActionResult>;
+  submitSellerVerification: (nationalIdUrl: string, nationalIdNumber?: string) => Promise<User>;
   updateOwnProfile: (payload: {
     phone?: string;
     whatsapp?: string;
+    region?: string;
     district?: string;
+    locationDetails?: string;
     businessName?: string;
+    ownerFullName?: string;
+    accountType?: 'regular' | 'business';
     name?: string;
     avatarUrl?: string;
   }) => Promise<User>;
@@ -273,6 +288,7 @@ function writeAuthCookie(user: User) {
       accountType: user.accountType,
       phone: user.phone || '',
       whatsapp: user.whatsapp || '',
+      region: user.region || inferRegionFromDistrict(user.district),
       district: user.district || 'Kampala Capital City',
       businessName: user.businessName,
       isVerified: Boolean(user.isVerified),
@@ -380,7 +396,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     currentUser &&
       currentUser.email?.toLowerCase().trim() !== ADMIN_EMAIL &&
       currentUser.role !== 'admin' &&
-      !currentUser.onboardingCompleted
+      (!currentUser.onboardingCompleted || !currentUser.phone?.trim() || !currentUser.district?.trim())
   );
 
   const [isAuthModalOpen, setIsAuthModalOpen] = useState<boolean>(false);
@@ -404,7 +420,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [settings, setSettings] = useState<PlatformSettings | null>(() => {
     try {
       const stored = localStorage.getItem('findit_settings');
-      return stored ? JSON.parse(stored) : INITIAL_SETTINGS;
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        return {
+          ...INITIAL_SETTINGS,
+          ...parsed,
+          packages: normalizePackagesMap(parsed?.packages, parsed)
+        };
+      }
+      return INITIAL_SETTINGS;
     } catch {
       return INITIAL_SETTINGS;
     }
@@ -473,6 +497,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   });
   const [isContactSupportOpen, setIsContactSupportOpen] = useState<boolean>(false);
+  const [isPrivacySafetyOpen, setIsPrivacySafetyOpen] = useState<boolean>(false);
+  const [privacySafetyTab, setPrivacySafetyTab] = useState<PrivacySafetyTab>('privacy');
 
   const openSupportContact = () => {
     try {
@@ -480,6 +506,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       addToast('Copied support@kumpimarketuganda.com to clipboard!', 'success');
     } catch {}
     setIsContactSupportOpen(true);
+  };
+
+  const openPrivacySafety = (tab: PrivacySafetyTab = 'privacy') => {
+    setPrivacySafetyTab(tab);
+    setIsPrivacySafetyOpen(true);
   };
 
   const [selectedPackageForPost, setSelectedPackageForPost] = useState<string>('standard');
@@ -669,7 +700,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         await saveUserToD1(profile).catch(() => {});
       }
 
-      if (profile && (profile.onboardingCompleted || profile.role === 'admin' || isAdminEmail)) {
+      if (profile && ((profile.onboardingCompleted && profile.phone && profile.district) || profile.role === 'admin' || isAdminEmail)) {
         const recovered = normalizeSessionUser(profile) || profile;
         setCurrentUser(recovered);
         writePersistentSession(recovered, fbUser.uid);
@@ -682,13 +713,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { success: true, needsOnboarding: false };
       }
 
-      // Firebase credentials verified, but one-time KYC/profile onboarding is not yet submitted
+      // Firebase credentials verified, but required registration profile details are incomplete
       const pendingUser = profile ? (normalizeSessionUser(profile) || profile) : buildPendingOnboardingUser(fbUser, userLocation);
       setCurrentUser(pendingUser);
       writePersistentSession(pendingUser, fbUser.uid);
       setAuthModalMode('complete_onboarding');
       setIsAuthModalOpen(true);
-      addToast('Signed in! Please complete your one-time registration details & National ID to activate your account.', 'info');
+      addToast('Signed in! Please complete your required profile details to activate your account.', 'info');
       return {
         success: true,
         needsOnboarding: true,
@@ -730,12 +761,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   ): Promise<AuthActionResult> => {
     isVerifyingAuthRef.current = true;
     try {
-      const avatarUrl = data.avatarUrl.startsWith('data:')
-        ? await api.uploadIdentityImage(data.avatarUrl, 'avatar')
-        : data.avatarUrl;
-      const nationalIdUrl = data.nationalIdUrl.startsWith('data:')
-        ? await api.uploadIdentityImage(data.nationalIdUrl, 'kyc')
-        : data.nationalIdUrl;
+      let finalAvatar = data.avatarUrl || '';
+      if (finalAvatar && finalAvatar.startsWith('data:')) {
+        finalAvatar = await api.uploadIdentityImage(finalAvatar, 'avatar');
+      }
 
       const registeredUser = await api.registerCompleteProfile({
         accountType: data.accountType,
@@ -744,9 +773,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         name: data.name,
         phone: data.phone,
         whatsapp: data.whatsapp,
+        region: data.region || inferRegionFromDistrict(data.district),
         district: data.district,
-        avatarUrl,
-        nationalIdUrl,
+        locationDetails: data.locationDetails,
+        avatarUrl: finalAvatar || undefined,
         email: data.email
       });
 
@@ -754,7 +784,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setCurrentUser(normalized);
       writePersistentSession(normalized, normalized.id);
       setIsAuthModalOpen(false);
-      addToast(`Welcome, ${normalized.name}! Your permanent account is now active.`, 'success');
+      addToast(`Welcome, ${normalized.name}! Your account is ready.`, 'success');
       triggerDataRefresh();
       return { success: true, needsOnboarding: false };
     } catch (err: any) {
@@ -767,7 +797,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         triggerDataRefresh();
         return { success: true, needsOnboarding: false };
       }
-      const msg = err?.message || 'Could not complete registration. Please review your details and photos.';
+      const msg = err?.message || 'Could not complete registration. Please check all required fields.';
       addToast(msg, 'error');
       return {
         success: false,
@@ -777,6 +807,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } finally {
       isVerifyingAuthRef.current = false;
     }
+  };
+
+  const submitSellerVerification = async (
+    nationalIdUrl: string,
+    nationalIdNumber?: string
+  ): Promise<User> => {
+    const uploadedKey = nationalIdUrl.startsWith('data:')
+      ? await api.uploadIdentityImage(nationalIdUrl, 'kyc')
+      : nationalIdUrl;
+    const updated = await api.submitSellerVerification({
+      nationalIdUrl: uploadedKey,
+      nationalIdNumber: nationalIdNumber?.trim() || undefined
+    });
+    const normalized = normalizeSessionUser(updated) || updated;
+    setCurrentUser(normalized);
+    writePersistentSession(normalized, normalized.id);
+    triggerDataRefresh();
+    return normalized;
   };
 
   const register = async (
@@ -833,8 +881,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const updateOwnProfile = async (payload: {
     phone?: string;
     whatsapp?: string;
+    region?: string;
     district?: string;
+    locationDetails?: string;
     businessName?: string;
+    ownerFullName?: string;
+    accountType?: 'regular' | 'business';
     name?: string;
     avatarUrl?: string;
   }): Promise<User> => {
@@ -866,7 +918,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await saveUserToD1(profile).catch(() => {});
     }
 
-    if (profile && (profile.onboardingCompleted || profile.role === 'admin' || isAdminEmail)) {
+    if (profile && ((profile.onboardingCompleted && profile.phone && profile.district) || profile.role === 'admin' || isAdminEmail)) {
       const recovered = normalizeSessionUser(profile) || profile;
       setCurrentUser(recovered);
       writePersistentSession(recovered, fbUser.uid);
@@ -879,7 +931,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: true, needsOnboarding: false };
     }
 
-    // First-time Google account -> keep Firebase session & require one-time profile + National ID completion
+    // First-time Google account -> complete quick profile registration (name, email, phone, region/district, account type)
     const pendingUser = profile
       ? (normalizeSessionUser(profile) || profile)
       : buildPendingOnboardingUser(fbUser, preferredDistrict || userLocation);
@@ -887,7 +939,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     writePersistentSession(pendingUser, fbUser.uid);
     setAuthModalMode('complete_onboarding');
     setIsAuthModalOpen(true);
-    addToast('Google account verified! Complete your one-time registration details & National ID to finish.', 'info');
+    addToast('Google account verified! Complete your required contact and district details to finish.', 'info');
     return {
       success: true,
       needsOnboarding: true,
@@ -1023,7 +1075,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const handleSettingsUpdated = (e: any) => {
       if (e.detail) {
-        setSettings(e.detail);
+        setSettings({
+          ...INITIAL_SETTINGS,
+          ...e.detail,
+          packages: normalizePackagesMap(e.detail?.packages, e.detail)
+        });
       } else {
         refreshSettings();
       }
@@ -1136,7 +1192,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const normalized = normalizeSessionUser(resolved) || resolved;
           setCurrentUser(normalized);
           writePersistentSession(normalized, fbUser.uid);
-          if (!normalized.onboardingCompleted && normalized.role !== 'admin') {
+          if ((!normalized.onboardingCompleted || !normalized.phone?.trim() || !normalized.district?.trim()) && normalized.role !== 'admin') {
             setAuthModalMode('complete_onboarding');
             setIsAuthModalOpen(true);
           }
@@ -1148,6 +1204,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (persisted && persisted.id === fbUser.uid) {
           setCurrentUser(persisted);
           writePersistentSession(persisted, fbUser.uid);
+          if ((!persisted.onboardingCompleted || !persisted.phone?.trim() || !persisted.district?.trim()) && persisted.role !== 'admin') {
+            setAuthModalMode('complete_onboarding');
+            setIsAuthModalOpen(true);
+          }
           return;
         }
 
@@ -1188,6 +1248,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         login,
         register,
         completeRegistrationOnboarding,
+        submitSellerVerification,
         updateOwnProfile,
         loginWithGoogle,
         sendPasswordReset,
@@ -1217,6 +1278,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isContactSupportOpen,
         setIsContactSupportOpen,
         openSupportContact,
+        isPrivacySafetyOpen,
+        setIsPrivacySafetyOpen,
+        privacySafetyTab,
+        setPrivacySafetyTab,
+        openPrivacySafety,
         selectedPackageForPost,
         setSelectedPackageForPost,
         openPostAdWithPackage,

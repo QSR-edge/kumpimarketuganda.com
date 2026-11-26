@@ -6,6 +6,7 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.net.Uri;
+import android.util.Base64;
 import android.util.Log;
 import com.kumpimarketuganda.app.R;
 import org.json.JSONArray;
@@ -48,6 +49,7 @@ public class FirebaseRestClient {
 
     private static final String PRIMARY_WEB_BASE = "https://www.kumpimarketuganda.com";
     private static final String ALT_WEB_BASE = "https://kumpimarketuganda.com";
+    public static final String DEFAULT_ACCOUNT_WORKER_BASE = "https://kumpimarketaccountworker.saviorquest3.workers.dev";
 
     public static String getCustomWebBase(Context ctx) {
         Context c = ctx != null ? ctx : appContext;
@@ -71,6 +73,36 @@ public class FirebaseRestClient {
             ed.remove("custom_web_base");
         } else {
             ed.putString("custom_web_base", clean);
+        }
+        ed.apply();
+    }
+
+    public static String getAccountWorkerBase(Context ctx) {
+        Context c = ctx != null ? ctx : appContext;
+        if (c != null) {
+            String raw = c.getSharedPreferences(SERVER_PREFS, Context.MODE_PRIVATE).getString("custom_account_worker_base", "");
+            if (raw != null && !raw.trim().isEmpty()) {
+                return raw.trim();
+            }
+        }
+        return DEFAULT_ACCOUNT_WORKER_BASE;
+    }
+
+    public static void setCustomAccountWorkerBase(Context ctx, String rawUrl) {
+        Context c = ctx != null ? ctx : appContext;
+        if (c == null) return;
+        String clean = rawUrl == null ? "" : rawUrl.trim();
+        while (clean.endsWith("/")) {
+            clean = clean.substring(0, clean.length() - 1);
+        }
+        if (!clean.isEmpty() && !clean.startsWith("http://") && !clean.startsWith("https://")) {
+            clean = "https://" + clean;
+        }
+        SharedPreferences.Editor ed = c.getSharedPreferences(SERVER_PREFS, Context.MODE_PRIVATE).edit();
+        if (clean.isEmpty()) {
+            ed.remove("custom_account_worker_base");
+        } else {
+            ed.putString("custom_account_worker_base", clean);
         }
         ed.apply();
     }
@@ -147,6 +179,12 @@ public class FirebaseRestClient {
         public String error = "";
     }
 
+    public static class AuthRequiredException extends Exception {
+        public AuthRequiredException(String message) {
+            super(message);
+        }
+    }
+
     private static class HttpResp {
         int code;
         String body;
@@ -160,7 +198,14 @@ public class FirebaseRestClient {
         if (ctx == null) ctx = appContext;
         if (ctx == null) return;
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String prevUid = prefs.getString("uid", "");
+        boolean uidChanged = uid != null && !uid.trim().isEmpty() && prevUid != null && !prevUid.trim().isEmpty() && !prevUid.trim().equals(uid.trim());
         SharedPreferences.Editor ed = prefs.edit();
+        if (uidChanged) {
+            ed.remove("idToken");
+            ed.remove("refreshToken");
+            ed.remove("tokenSavedAt");
+        }
         if (uid != null && !uid.trim().isEmpty()) ed.putString("uid", uid.trim());
         if (email != null && !email.trim().isEmpty()) ed.putString("email", email.trim().toLowerCase(Locale.US));
         if (idToken != null && !idToken.trim().isEmpty()) {
@@ -200,47 +245,107 @@ public class FirebaseRestClient {
         return ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString("idToken", null);
     }
 
+    private static boolean isJwtExpiredOrSoon(String jwt, long bufferSeconds) {
+        if (jwt == null) return true;
+        String clean = jwt.trim();
+        if (clean.isEmpty()) return true;
+        String[] parts = clean.split("\\.");
+        if (parts.length != 3) return true;
+        try {
+            byte[] decoded = Base64.decode(parts[1], Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+            JSONObject payload = new JSONObject(new String(decoded, StandardCharsets.UTF_8));
+            long exp = payload.optLong("exp", 0L);
+            if (exp <= 0L) return true;
+            long nowSec = System.currentTimeMillis() / 1000L;
+            return exp <= (nowSec + bufferSeconds);
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    public static boolean hasValidOrRefreshableAuth(Context ctx) {
+        if (ctx == null) ctx = appContext;
+        if (ctx == null) return false;
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String idToken = Models.nonEmpty(prefs.getString("idToken", ""), "");
+        String refreshToken = Models.nonEmpty(prefs.getString("refreshToken", ""), "");
+        if (!refreshToken.isEmpty()) return true;
+        return !idToken.isEmpty() && !isJwtExpiredOrSoon(idToken, 30L);
+    }
+
+    public static synchronized String forceRefreshIdToken(Context ctx) {
+        if (ctx == null) ctx = appContext;
+        if (ctx == null) return null;
+        SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String refreshToken = Models.nonEmpty(prefs.getString("refreshToken", ""), "");
+        String uid = Models.nonEmpty(prefs.getString("uid", ""), "");
+        String email = Models.nonEmpty(prefs.getString("email", ""), "");
+        if (refreshToken.isEmpty()) {
+            return null;
+        }
+        String[] keysToTry = API_KEY.equals(FALLBACK_WEB_API_KEY)
+                ? new String[]{FALLBACK_WEB_API_KEY}
+                : new String[]{API_KEY, FALLBACK_WEB_API_KEY};
+        for (String key : keysToTry) {
+            try {
+                String form = "grant_type=refresh_token&refresh_token=" + URLEncoder.encode(refreshToken, "UTF-8");
+                HttpResp hr = executeSingleHttp(
+                        "POST",
+                        "https://securetoken.googleapis.com/v1/token?key=" + key,
+                        form,
+                        "application/x-www-form-urlencoded",
+                        null,
+                        null,
+                        8000,
+                        10000
+                );
+                if (hr.code >= 200 && hr.code < 300 && !hr.isHtml && hr.body != null && !hr.body.isEmpty()) {
+                    JSONObject json = parseJsonObjectSafe(hr.body, "Firebase token refresh");
+                    String newIdToken = safeOptString(json, "id_token", "");
+                    String newRefresh = safeOptString(json, "refresh_token", refreshToken);
+                    String newUid = safeOptString(json, "user_id", uid);
+                    if (!newIdToken.isEmpty()) {
+                        saveAuthTokens(ctx, newUid, email, newIdToken, newRefresh);
+                        return newIdToken;
+                    }
+                } else if (hr.code == 400 && hr.body != null
+                        && (hr.body.contains("TOKEN_EXPIRED")
+                        || hr.body.contains("INVALID_REFRESH_TOKEN")
+                        || hr.body.contains("USER_DISABLED")
+                        || hr.body.contains("USER_NOT_FOUND"))) {
+                    prefs.edit().remove("idToken").remove("refreshToken").remove("tokenSavedAt").apply();
+                    return null;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return null;
+    }
+
     public static String ensureFreshIdToken(Context ctx) {
         if (ctx == null) ctx = appContext;
         if (ctx == null) return null;
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        String idToken = prefs.getString("idToken", "");
-        String refreshToken = prefs.getString("refreshToken", "");
-        String uid = prefs.getString("uid", "");
-        String email = prefs.getString("email", "");
+        String idToken = Models.nonEmpty(prefs.getString("idToken", ""), "");
+        String refreshToken = Models.nonEmpty(prefs.getString("refreshToken", ""), "");
         long savedAt = prefs.getLong("tokenSavedAt", 0L);
-        if (!idToken.isEmpty() && (System.currentTimeMillis() - savedAt) < 45L * 60L * 1000L) {
+        long nowMs = System.currentTimeMillis();
+        boolean savedWindowValid = savedAt > 0L && nowMs >= savedAt - 60000L && (nowMs - savedAt) < 45L * 60L * 1000L;
+        if (!idToken.isEmpty() && !isJwtExpiredOrSoon(idToken, 90L) && (savedWindowValid || refreshToken.isEmpty())) {
             return idToken;
         }
-        if (refreshToken.isEmpty()) {
-            return idToken.isEmpty() ? null : idToken;
+        String refreshed = forceRefreshIdToken(ctx);
+        if (refreshed != null && !refreshed.isEmpty()) {
+            return refreshed;
         }
-        try {
-            String form = "grant_type=refresh_token&refresh_token=" + URLEncoder.encode(refreshToken, "UTF-8");
-            HttpResp hr = rawRequest(
-                    "POST",
-                    "https://securetoken.googleapis.com/v1/token?key=" + API_KEY,
-                    form,
-                    "application/x-www-form-urlencoded",
-                    null,
-                    null
-            );
-            if (hr.code >= 200 && hr.code < 300 && !hr.isHtml && hr.body != null && !hr.body.isEmpty()) {
-                JSONObject json = parseJsonObjectSafe(hr.body, "Firebase token refresh");
-                String newIdToken = safeOptString(json, "id_token", "");
-                String newRefresh = safeOptString(json, "refresh_token", refreshToken);
-                String newUid = safeOptString(json, "user_id", uid);
-                if (!newIdToken.isEmpty()) {
-                    saveAuthTokens(ctx, newUid, email, newIdToken, newRefresh);
-                    return newIdToken;
-                }
-            }
-        } catch (Exception ignored) {
+        if (!idToken.isEmpty() && !isJwtExpiredOrSoon(idToken, 0L)) {
+            return idToken;
         }
-        return idToken.isEmpty() ? null : idToken;
+        return null;
     }
 
     public static void signOut(Context ctx) {
+        ImageLoader.clearCache();
         if (ctx == null) ctx = appContext;
         if (ctx == null) return;
         ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply();
@@ -292,6 +397,7 @@ public class FirebaseRestClient {
         fallback.role = isAdm ? "admin" : "seller";
         fallback.accountType = "regular";
         fallback.district = LocationHelper.loadSavedDistrict(ctx);
+        fallback.region = Models.inferRegionFromDistrict(fallback.district);
         fallback.joinedDate = Models.formatTodayDate();
         fallback.onboardingCompleted = isAdm;
         fallback.accountStatus = isAdm ? "active" : "pending_onboarding";
@@ -312,31 +418,9 @@ public class FirebaseRestClient {
         String refreshToken = Models.nonEmpty(prefs.getString("refreshToken", ""), "");
         String email = Models.nonEmpty(prefs.getString("email", syncProfile.email), syncProfile.email);
 
-        String activeToken = prefs.getString("idToken", "");
-        if (!refreshToken.isEmpty()) {
-            try {
-                String form = "grant_type=refresh_token&refresh_token=" + URLEncoder.encode(refreshToken, "UTF-8");
-                HttpResp hr = rawRequest(
-                        "POST",
-                        "https://securetoken.googleapis.com/v1/token?key=" + API_KEY,
-                        form,
-                        "application/x-www-form-urlencoded",
-                        null,
-                        null
-                );
-                if (hr.code >= 200 && hr.code < 300 && !hr.isHtml && hr.body != null && !hr.body.isEmpty()) {
-                    JSONObject json = parseJsonObjectSafe(hr.body, "Firebase token refresh");
-                    String newIdToken = safeOptString(json, "id_token", "");
-                    String newRefresh = safeOptString(json, "refresh_token", refreshToken);
-                    String newUid = safeOptString(json, "user_id", uid);
-                    if (!newIdToken.isEmpty()) {
-                        saveAuthTokens(ctx, newUid, email, newIdToken, newRefresh);
-                        activeToken = newIdToken;
-                        uid = newUid;
-                    }
-                }
-            } catch (Exception ignored) {
-            }
+        String activeToken = ensureFreshIdToken(ctx);
+        if (activeToken == null || activeToken.isEmpty()) {
+            activeToken = forceRefreshIdToken(ctx);
         }
 
         try {
@@ -368,18 +452,25 @@ public class FirebaseRestClient {
         obj.put("accountType", "business".equalsIgnoreCase(user.accountType) ? "business" : "regular");
         obj.put("phone", Models.nonEmpty(user.phone, ""));
         obj.put("whatsapp", Models.nonEmpty(user.whatsapp, ""));
-        obj.put("district", Models.nonEmpty(user.district, "Kampala Capital City"));
+        String dist = Models.nonEmpty(user.district, "Kampala Capital City");
+        obj.put("region", Models.nonEmpty(user.region, Models.inferRegionFromDistrict(dist)));
+        obj.put("district", dist);
+        obj.put("locationDetails", Models.nonEmpty(user.locationDetails, ""));
         obj.put("businessName", Models.nonEmpty(user.businessName, ""));
         obj.put("isVerified", isAdm || user.isVerified);
         obj.put("joinedDate", Models.nonEmpty(user.joinedDate, Models.formatTodayDate()));
         obj.put("avatarUrl", Models.nonEmpty(user.avatarUrl, ""));
+        obj.put("nationalIdNumber", Models.nonEmpty(user.nationalIdNumber, ""));
         obj.put("nationalIdUrl", Models.nonEmpty(user.nationalIdUrl, ""));
+        obj.put("allowDocumentUpdate", user.allowDocumentUpdate);
         obj.put("onboardingCompleted", isAdm || user.onboardingCompleted);
         obj.put("documentsSubmittedAt", Models.nonEmpty(user.documentsSubmittedAt, ""));
         obj.put("accountStatus", isAdm ? "active" : Models.nonEmpty(user.accountStatus, "active"));
         obj.put("suspensionReason", Models.nonEmpty(user.suspensionReason, ""));
         obj.put("verificationStatus", isAdm ? "approved" : Models.nonEmpty(user.verificationStatus, "unsubmitted"));
         obj.put("verificationNote", Models.nonEmpty(user.verificationNote, ""));
+        obj.put("deletionRequestedAt", Models.nonEmpty(user.deletionRequestedAt, ""));
+        obj.put("deletionReason", Models.nonEmpty(user.deletionReason, ""));
         JSONObject perms = new JSONObject();
         perms.put("canPostAds", user.canPostAds);
         perms.put("canMessage", user.canMessage);
@@ -438,17 +529,24 @@ public class FirebaseRestClient {
         u.phone = safeOptString(obj, "phone", "");
         u.whatsapp = safeOptString(obj, "whatsapp", "");
         u.district = safeOptString(obj, "district", "Kampala Capital City");
+        u.region = safeOptStringMulti(obj, Models.inferRegionFromDistrict(u.district), "region");
+        u.locationDetails = safeOptStringMulti(obj, "", "locationDetails", "location_details");
         u.businessName = safeOptStringMulti(obj, "", "businessName", "business_name");
         u.isVerified = isAdm || safeOptBool(obj, false, "isVerified", "is_verified");
         u.joinedDate = safeOptStringMulti(obj, Models.formatTodayDate(), "joinedDate", "joined_date");
         u.avatarUrl = safeOptStringMulti(obj, "", "avatarUrl", "avatar_url");
+        u.nationalIdNumber = safeOptStringMulti(obj, "", "nationalIdNumber", "national_id_number");
         u.nationalIdUrl = safeOptStringMulti(obj, "", "nationalIdUrl", "national_id_url");
-        u.onboardingCompleted = isAdm || safeOptBool(obj, !u.nationalIdUrl.isEmpty(), "onboardingCompleted", "onboarding_completed");
+        u.allowDocumentUpdate = safeOptBool(obj, false, "allowDocumentUpdate", "allow_document_update");
+        boolean hasRequiredContact = !u.phone.isEmpty() && !u.district.isEmpty();
+        u.onboardingCompleted = isAdm || safeOptBool(obj, hasRequiredContact, "onboardingCompleted", "onboarding_completed");
         u.documentsSubmittedAt = safeOptStringMulti(obj, "", "documentsSubmittedAt", "documents_submitted_at");
         u.accountStatus = isAdm ? "active" : safeOptStringMulti(obj, "active", "accountStatus", "account_status");
         u.suspensionReason = safeOptStringMulti(obj, "", "suspensionReason", "suspension_reason");
         u.verificationStatus = isAdm ? "approved" : safeOptStringMulti(obj, "unsubmitted", "verificationStatus", "verification_status");
         u.verificationNote = safeOptStringMulti(obj, "", "verificationNote", "verification_note");
+        u.deletionRequestedAt = safeOptStringMulti(obj, "", "deletionRequestedAt", "deletion_requested_at");
+        u.deletionReason = safeOptStringMulti(obj, "", "deletionReason", "deletion_reason");
 
         JSONObject perms = obj.optJSONObject("permissions");
         if (perms == null) {
@@ -550,16 +648,17 @@ public class FirebaseRestClient {
             return profile;
         }
 
-        // Firebase Auth account exists without D1 onboarding record yet -> route to one-time document activation
+        // Firebase Auth account exists without D1 onboarding record yet -> route to simple profile completion
         boolean isAdm = Models.ADMIN_EMAIL.equalsIgnoreCase(cleanEmail);
         Models.UserProfile pending = new Models.UserProfile();
         pending.id = uid;
         pending.email = cleanEmail;
-        pending.name = cleanEmail.contains("@") ? cleanEmail.substring(0, cleanEmail.indexOf('@')) : "Kumpi User";
+        pending.name = cleanEmail.contains("@") ? cleanEmail.substring(0, email.indexOf('@')) : "Kumpi User";
         pending.ownerFullName = pending.name;
         pending.role = isAdm ? "admin" : "seller";
         pending.accountType = "regular";
         pending.district = (deviceDistrict != null && !deviceDistrict.trim().isEmpty()) ? deviceDistrict.trim() : "Kampala Capital City";
+        pending.region = Models.inferRegionFromDistrict(pending.district);
         pending.joinedDate = Models.formatTodayDate();
         pending.onboardingCompleted = isAdm;
         pending.accountStatus = isAdm ? "active" : "pending_onboarding";
@@ -575,7 +674,7 @@ public class FirebaseRestClient {
         return pending;
     }
 
-    public static Models.UserProfile registerWithEmailAndDocuments(
+    public static Models.UserProfile registerWithEmailAndProfile(
             Context ctx,
             String accountType,
             String businessName,
@@ -585,9 +684,10 @@ public class FirebaseRestClient {
             String password,
             String phone,
             String whatsapp,
+            String region,
             String district,
-            String avatarDataUri,
-            String nationalIdDataUri
+            String locationDetails,
+            String avatarDataUri
     ) throws Exception {
         String cleanEmail = email.trim().toLowerCase(Locale.US);
         JSONObject req = new JSONObject();
@@ -621,9 +721,10 @@ public class FirebaseRestClient {
                 cleanEmail,
                 phone,
                 whatsapp,
+                region,
                 district,
-                avatarDataUri,
-                nationalIdDataUri
+                locationDetails,
+                avatarDataUri
         );
     }
 
@@ -637,9 +738,10 @@ public class FirebaseRestClient {
             String email,
             String phone,
             String whatsapp,
+            String region,
             String district,
-            String avatarDataUri,
-            String nationalIdDataUri
+            String locationDetails,
+            String avatarDataUri
     ) throws Exception {
         String token = (explicitIdToken != null && !explicitIdToken.isEmpty())
                 ? explicitIdToken
@@ -652,33 +754,66 @@ public class FirebaseRestClient {
         if (avatarDataUri != null && avatarDataUri.startsWith("data:")) {
             uploadedAvatar = uploadSingleIdentityImage(ctx, avatarDataUri, "avatar", token);
         }
-        String uploadedNationalId = nationalIdDataUri;
-        if (nationalIdDataUri != null && nationalIdDataUri.startsWith("data:")) {
-            uploadedNationalId = uploadSingleIdentityImage(ctx, nationalIdDataUri, "kyc", token);
-        }
 
         String normPhone = JjumaPayClient.normalizeUgandaPhone(phone);
         String normWa = (whatsapp == null || whatsapp.trim().isEmpty())
                 ? normPhone
                 : JjumaPayClient.normalizeUgandaPhone(whatsapp);
         boolean isBiz = "business".equalsIgnoreCase(accountType);
+        String resolvedDistrict = Models.nonEmpty(district, "Kampala Capital City");
+        String resolvedRegion = Models.nonEmpty(region, Models.inferRegionFromDistrict(resolvedDistrict));
+        String resolvedName = (fullName != null && !fullName.trim().isEmpty())
+                ? fullName.trim()
+                : (ownerFullName != null ? ownerFullName.trim() : "Kumpi User");
 
         JSONObject body = new JSONObject();
         body.put("accountType", isBiz ? "business" : "regular");
         body.put("businessName", isBiz && businessName != null ? businessName.trim() : "");
-        body.put("ownerFullName", isBiz && ownerFullName != null ? ownerFullName.trim() : fullName.trim());
-        body.put("name", isBiz ? (ownerFullName != null ? ownerFullName.trim() : fullName.trim()) : fullName.trim());
+        body.put("ownerFullName", isBiz && ownerFullName != null && !ownerFullName.trim().isEmpty() ? ownerFullName.trim() : resolvedName);
+        body.put("name", resolvedName);
         body.put("email", email != null ? email.trim().toLowerCase(Locale.US) : "");
         body.put("phone", normPhone);
         body.put("whatsapp", normWa);
-        body.put("district", Models.nonEmpty(district, "Kampala Capital City"));
-        body.put("avatarUrl", Models.nonEmpty(uploadedAvatar, ""));
-        body.put("nationalIdUrl", Models.nonEmpty(uploadedNationalId, ""));
+        body.put("region", resolvedRegion);
+        body.put("district", resolvedDistrict);
+        body.put("locationDetails", Models.nonEmpty(locationDetails, ""));
+        if (uploadedAvatar != null && !uploadedAvatar.trim().isEmpty()) {
+            body.put("avatarUrl", uploadedAvatar.trim());
+        }
 
-        JSONObject res = requestD1JsonWithToken("POST", "?action=register-profile", body.toString(), token, 10000, 15000, true);
+        JSONObject res = requestAccountWorkerJsonWithToken("POST", "?action=register-profile", body.toString(), token, 10000, 15000, true);
         JSONObject uObj = res.optJSONObject("user");
         if (uObj == null) {
             throw new Exception("Server did not return your activated account profile.");
+        }
+        Models.UserProfile saved = userFromJson(uObj);
+        if (saved != null) {
+            savePersistedUser(ctx, saved);
+        }
+        return saved;
+    }
+
+    public static Models.UserProfile submitSellerVerification(
+            Context ctx,
+            String nationalIdDataUri,
+            String nationalIdNumber
+    ) throws Exception {
+        String token = ensureFreshIdToken(ctx);
+        if (token == null || token.isEmpty()) {
+            throw new Exception("Authentication session expired. Please sign in again.");
+        }
+        String uploadedNationalId = nationalIdDataUri;
+        if (nationalIdDataUri != null && nationalIdDataUri.startsWith("data:")) {
+            uploadedNationalId = uploadSingleIdentityImage(ctx, nationalIdDataUri, "kyc", token);
+        }
+        JSONObject body = new JSONObject();
+        body.put("nationalIdUrl", Models.nonEmpty(uploadedNationalId, ""));
+        body.put("nationalIdNumber", Models.nonEmpty(nationalIdNumber, ""));
+
+        JSONObject res = requestAccountWorkerJsonWithToken("POST", "?action=submit-verification", body.toString(), token, 10000, 15000, false);
+        JSONObject uObj = res.optJSONObject("user");
+        if (uObj == null) {
+            throw new Exception("Server did not return updated verification status.");
         }
         Models.UserProfile saved = userFromJson(uObj);
         if (saved != null) {
@@ -703,7 +838,7 @@ public class FirebaseRestClient {
             String e = uri.getQueryParameter("email");
             res.prefillName = n != null ? n : "";
             res.prefillEmail = e != null ? e : "";
-            res.error = "This Google account is not registered yet. Please complete registration below.";
+            res.error = "Please complete your account details below to continue.";
             return res;
         }
 
@@ -719,6 +854,7 @@ public class FirebaseRestClient {
         String ownerFullName = uri.getQueryParameter("ownerFullName");
         String accountType = uri.getQueryParameter("accountType");
         String role = uri.getQueryParameter("role");
+        String region = uri.getQueryParameter("region");
         String district = uri.getQueryParameter("district");
         String phone = uri.getQueryParameter("phone");
         String whatsapp = uri.getQueryParameter("whatsapp");
@@ -731,8 +867,17 @@ public class FirebaseRestClient {
         String avatar = uri.getQueryParameter("avatar");
         String idToken = uri.getQueryParameter("idToken");
         String refreshToken = uri.getQueryParameter("refreshToken");
+        String cleanIdToken = idToken != null ? idToken.trim() : "";
+        String cleanRefreshToken = refreshToken != null ? refreshToken.trim() : "";
+        if (cleanIdToken.isEmpty() && cleanRefreshToken.isEmpty()) {
+            res.error = "Google sign-in did not include a security token. Please tap Continue with Google again.";
+            return res;
+        }
 
-        saveAuthTokens(ctx, uid, cleanEmail, idToken != null ? idToken : "", refreshToken != null ? refreshToken : "");
+        saveAuthTokens(ctx, uid, cleanEmail, cleanIdToken, cleanRefreshToken);
+        if ((cleanIdToken.isEmpty() || isJwtExpiredOrSoon(cleanIdToken, 30L)) && !cleanRefreshToken.isEmpty()) {
+            forceRefreshIdToken(ctx);
+        }
 
         boolean isAdm = Models.ADMIN_EMAIL.equalsIgnoreCase(cleanEmail);
         Models.UserProfile u = new Models.UserProfile();
@@ -747,6 +892,7 @@ public class FirebaseRestClient {
         u.district = (district != null && !district.trim().isEmpty())
                 ? district.trim()
                 : (fallbackDistrict != null && !fallbackDistrict.trim().isEmpty() ? fallbackDistrict.trim() : "Kampala Capital City");
+        u.region = Models.nonEmpty(region, Models.inferRegionFromDistrict(u.district));
         u.phone = Models.nonEmpty(phone, "");
         u.whatsapp = Models.nonEmpty(whatsapp, "");
         u.businessName = Models.nonEmpty(businessName, "");
@@ -794,7 +940,7 @@ public class FirebaseRestClient {
         try {
             String encId = URLEncoder.encode(uid.trim(), "UTF-8");
             String token = (idToken != null && !idToken.isEmpty()) ? idToken : ensureFreshIdToken(appContext);
-            JSONObject res = requestD1JsonWithToken("GET", "?action=user&id=" + encId, null, token, 4500, 6000, false);
+            JSONObject res = requestAccountWorkerJsonWithToken("GET", "?action=user&id=" + encId, null, token, 4500, 6000, false);
             JSONObject u = res.optJSONObject("user");
             return u != null ? userFromJson(u) : null;
         } catch (Exception e) {
@@ -807,7 +953,7 @@ public class FirebaseRestClient {
         try {
             String encEmail = URLEncoder.encode(email.trim().toLowerCase(Locale.US), "UTF-8");
             String token = (idToken != null && !idToken.isEmpty()) ? idToken : ensureFreshIdToken(appContext);
-            JSONObject res = requestD1JsonWithToken("GET", "?action=user&email=" + encEmail, null, token, 4500, 6000, false);
+            JSONObject res = requestAccountWorkerJsonWithToken("GET", "?action=user&email=" + encEmail, null, token, 4500, 6000, false);
             JSONObject u = res.optJSONObject("user");
             return u != null ? userFromJson(u) : null;
         } catch (Exception e) {
@@ -829,19 +975,25 @@ public class FirebaseRestClient {
         }
 
         JSONObject body = new JSONObject();
+        body.put("accountType", user.isBusinessAccount() ? "business" : "regular");
         body.put("phone", Models.nonEmpty(user.phone, ""));
         body.put("whatsapp", Models.nonEmpty(user.whatsapp, ""));
-        body.put("district", Models.nonEmpty(user.district, "Kampala Capital City"));
+        String dist = Models.nonEmpty(user.district, "Kampala Capital City");
+        body.put("region", Models.nonEmpty(user.region, Models.inferRegionFromDistrict(dist)));
+        body.put("district", dist);
+        body.put("locationDetails", Models.nonEmpty(user.locationDetails, ""));
+        body.put("name", Models.nonEmpty(user.name, "Kumpi User"));
+        body.put("ownerFullName", Models.nonEmpty(user.ownerFullName, Models.nonEmpty(user.name, "")));
         if (user.isBusinessAccount()) {
             body.put("businessName", Models.nonEmpty(user.businessName, ""));
         } else {
-            body.put("name", Models.nonEmpty(user.name, "Kumpi User"));
+            body.put("businessName", "");
         }
         if (avatarToSend != null && !avatarToSend.trim().isEmpty()) {
             body.put("avatarUrl", avatarToSend.trim());
         }
 
-        JSONObject res = requestD1JsonWithToken("POST", "?action=update-profile", body.toString(), token, 8000, 12000, true);
+        JSONObject res = requestAccountWorkerJsonWithToken("POST", "?action=update-profile", body.toString(), token, 8000, 12000, true);
         JSONObject uObj = res.optJSONObject("user");
         Models.UserProfile updated = uObj != null ? userFromJson(uObj) : user;
         if (updated != null) {
@@ -851,10 +1003,12 @@ public class FirebaseRestClient {
     }
 
     private static void saveAdminBootstrapToD1(Models.UserProfile user) throws Exception {
+        String token = ensureFreshIdToken(appContext);
+        if (token == null || token.isEmpty()) return;
         JSONObject payload = new JSONObject();
         payload.put("type", "user");
         payload.put("data", userToJson(user));
-        requestD1Json("POST", "?action=push-item", payload.toString(), 6000, 8000);
+        requestAccountWorkerJsonWithToken("POST", "?action=push-item", payload.toString(), token, 6000, 8000, false);
     }
 
     // ==================== PAYMENTS & ADMIN ACCOUNT MANAGEMENT (CLOUDFLARE D1) ====================
@@ -898,7 +1052,7 @@ public class FirebaseRestClient {
         if (token == null || token.isEmpty()) {
             throw new Exception("Admin sign-in session required.");
         }
-        JSONObject res = requestD1JsonWithToken("GET", "?action=users", null, token, 6000, 10000, false);
+        JSONObject res = requestAccountWorkerJsonWithToken("GET", "?action=users", null, token, 6000, 10000, false);
         JSONArray arr = res.optJSONArray("users");
         List<Models.UserProfile> out = new ArrayList<>();
         if (arr != null) {
@@ -918,9 +1072,141 @@ public class FirebaseRestClient {
         }
         JSONObject body = new JSONObject(patch != null ? patch.toString() : "{}");
         body.put("userId", userId);
-        JSONObject res = requestD1JsonWithToken("POST", "?action=admin-update-user", body.toString(), token, 8000, 12000, false);
+        JSONObject res = requestAccountWorkerJsonWithToken("POST", "?action=admin-update-user", body.toString(), token, 8000, 12000, false);
         JSONObject uObj = res.optJSONObject("user");
-        return uObj != null ? userFromJson(uObj) : null;
+        Models.UserProfile updated = uObj != null ? userFromJson(uObj) : null;
+        if (updated != null && patch != null && (patch.has("isVerified") || patch.has("verificationStatus") || patch.has("accountStatus"))) {
+            try {
+                JSONObject syncBody = new JSONObject();
+                syncBody.put("sellerId", userId);
+                syncBody.put("isVerified", updated.isVerified);
+                syncBody.put("accountStatus", Models.nonEmpty(updated.accountStatus, "active"));
+                requestD1JsonWithToken("POST", "?action=sync-seller-badge", syncBody.toString(), token, 5000, 7000, false);
+            } catch (Exception ignored) {
+            }
+        }
+        return updated;
+    }
+
+    // ==================== PRIVACY, DATA EXPORT & ACCOUNT DELETION ====================
+
+    public static List<Models.PrivacyRequest> fetchPrivacyRequests(Context ctx, boolean all) {
+        List<Models.PrivacyRequest> out = new ArrayList<>();
+        try {
+            String token = ensureFreshIdToken(ctx);
+            if (token == null || token.isEmpty()) return out;
+            String q = all ? "?action=privacy-requests&all=1" : "?action=privacy-requests";
+            JSONObject res = requestAccountWorkerJsonWithToken("GET", q, null, token, 5000, 8000, false);
+            JSONArray arr = res.optJSONArray("privacyRequests");
+            if (arr == null) arr = res.optJSONArray("requests");
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    Models.PrivacyRequest pr = privacyRequestFromJson(arr.optJSONObject(i));
+                    if (pr != null) out.add(pr);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        Collections.sort(out, (a, b) -> Long.compare(Models.parseIsoMillis(b.createdAt), Models.parseIsoMillis(a.createdAt)));
+        return out;
+    }
+
+    private static Models.PrivacyRequest privacyRequestFromJson(JSONObject o) {
+        if (o == null) return null;
+        Models.PrivacyRequest pr = new Models.PrivacyRequest();
+        pr.id = safeOptString(o, "id", "");
+        if (pr.id.isEmpty()) return null;
+        pr.userId = safeOptStringMulti(o, "", "userId", "user_id");
+        pr.email = safeOptString(o, "email", "");
+        pr.name = safeOptString(o, "name", "");
+        pr.phone = safeOptString(o, "phone", "");
+        pr.type = safeOptString(o, "type", "complaint");
+        pr.subject = safeOptString(o, "subject", "");
+        pr.message = safeOptString(o, "message", "");
+        pr.status = safeOptString(o, "status", "pending");
+        pr.adminNote = safeOptStringMulti(o, "", "adminNote", "admin_note", "adminNotes");
+        pr.createdAt = safeOptStringMulti(o, "", "createdAt", "created_at");
+        pr.updatedAt = safeOptStringMulti(o, "", "updatedAt", "updated_at");
+        return pr;
+    }
+
+    public static String exportMyDataJson(Context ctx) throws Exception {
+        String token = ensureFreshIdToken(ctx);
+        if (token == null || token.isEmpty()) {
+            throw new Exception("Sign in required before exporting your account data.");
+        }
+        JSONObject res = requestAccountWorkerJsonWithToken("GET", "?action=export-my-data", null, token, 8000, 15000, false);
+        try {
+            JSONObject pubRes = requestD1JsonWithToken("GET", "?action=payments", null, token, 5000, 7000, false);
+            JSONArray paymentsArr = pubRes.optJSONArray("payments");
+            if (paymentsArr != null) {
+                JSONObject dataObj = res.optJSONObject("data");
+                if (dataObj == null) {
+                    dataObj = new JSONObject();
+                    res.put("data", dataObj);
+                }
+                dataObj.put("payments", paymentsArr);
+            }
+        } catch (Exception ignored) {
+        }
+        return res.toString(2);
+    }
+
+    public static Models.UserProfile requestAccountDeletion(Context ctx, String reason) throws Exception {
+        String token = ensureFreshIdToken(ctx);
+        if (token == null || token.isEmpty()) {
+            throw new Exception("Sign in required before requesting account deletion.");
+        }
+        JSONObject body = new JSONObject();
+        body.put("reason", Models.nonEmpty(reason, "User requested account & personal data deletion"));
+        JSONObject res = requestAccountWorkerJsonWithToken("POST", "?action=request-account-deletion", body.toString(), token, 8000, 12000, false);
+        JSONObject uObj = res.optJSONObject("user");
+        Models.UserProfile updated = uObj != null ? userFromJson(uObj) : null;
+        if (updated != null) {
+            savePersistedUser(ctx, updated);
+        }
+        return updated;
+    }
+
+    public static Models.PrivacyRequest submitPrivacyComplaint(
+            Context ctx,
+            String type,
+            String name,
+            String email,
+            String subject,
+            String message
+    ) throws Exception {
+        String token = ensureFreshIdToken(ctx);
+        JSONObject body = new JSONObject();
+        body.put("type", Models.nonEmpty(type, "complaint"));
+        body.put("name", Models.nonEmpty(name, "Member"));
+        body.put("email", Models.nonEmpty(email, ""));
+        body.put("subject", Models.nonEmpty(subject, "Privacy / Support Inquiry"));
+        body.put("message", Models.nonEmpty(message, ""));
+        JSONObject res = requestAccountWorkerJsonWithToken("POST", "?action=privacy-complaint", body.toString(), token, 8000, 12000, false);
+        JSONObject prObj = res.optJSONObject("privacyRequest");
+        if (prObj == null) prObj = res.optJSONObject("request");
+        return privacyRequestFromJson(prObj);
+    }
+
+    public static Models.PrivacyRequest adminUpdatePrivacyRequest(
+            Context ctx,
+            String id,
+            String status,
+            String adminNote
+    ) throws Exception {
+        String token = ensureFreshIdToken(ctx);
+        if (token == null || token.isEmpty()) {
+            throw new Exception("Admin sign-in session required.");
+        }
+        JSONObject body = new JSONObject();
+        body.put("id", id);
+        body.put("status", status);
+        if (adminNote != null) body.put("adminNote", adminNote.trim());
+        JSONObject res = requestAccountWorkerJsonWithToken("POST", "?action=admin-update-privacy-request", body.toString(), token, 8000, 12000, false);
+        JSONObject prObj = res.optJSONObject("privacyRequest");
+        if (prObj == null) prObj = res.optJSONObject("request");
+        return privacyRequestFromJson(prObj);
     }
 
     // ==================== SETTINGS & CATEGORIES (CLOUDFLARE D1) ====================
@@ -971,21 +1257,75 @@ public class FirebaseRestClient {
                 try { pkgs = new JSONObject(pkgsStr); } catch (Exception ignored) {}
             }
         }
+        java.util.Map<String, Models.ListingPackage> merged = Models.buildDefaultPackages();
         if (pkgs != null) {
-            ps.featuredListingFeeUgx = readPkgFee(pkgs, "featured", ps.featuredListingFeeUgx);
-            ps.boostedListingFeeUgx = readPkgFee(pkgs, "boosted", ps.boostedListingFeeUgx);
-            ps.urgentListingFeeUgx = readPkgFee(pkgs, "urgent", ps.urgentListingFeeUgx);
-            ps.businessListingFeeUgx = readPkgFee(pkgs, "business", ps.businessListingFeeUgx);
+            java.util.Iterator<String> keys = pkgs.keys();
+            while (keys.hasNext()) {
+                String rawKey = keys.next();
+                if ("urgent".equals(rawKey)) continue;
+                String key = "business".equals(rawKey) ? "business_pro" : rawKey;
+                JSONObject rawVal = pkgs.optJSONObject(rawKey);
+                if (rawVal == null) continue;
+                Models.ListingPackage base = merged.containsKey(key) ? merged.get(key) : new Models.ListingPackage();
+                Models.ListingPackage p = new Models.ListingPackage();
+                p.id = key;
+                p.name = safeOptString(rawVal, "name", Models.nonEmpty(base.name, key));
+                p.tagline = safeOptString(rawVal, "tagline", Models.nonEmpty(base.tagline, ""));
+                p.feeUgx = safeOptLong(rawVal, base.feeUgx > 0 ? base.feeUgx : 5000L, "feeUgx", "fee_ugx");
+                p.durationDays = (int) safeOptLong(rawVal, base.durationDays > 0 ? base.durationDays : 30, "durationDays", "duration_days");
+                p.listingQuantity = Math.max(1, (int) safeOptLong(rawVal, base.listingQuantity > 0 ? base.listingQuantity : 1, "listingQuantity", "listing_quantity"));
+                boolean isBizDef = "business_pro".equals(key) || "business_golden".equals(key) || "diamond".equals(key);
+                p.allowedAccountTypes = safeOptStringMulti(rawVal, isBizDef ? "business" : Models.nonEmpty(base.allowedAccountTypes, "all"),
+                        "allowedAccountTypes", "allowed_account_types");
+                p.isActive = safeOptBool(rawVal, base.isActive, "isActive", "is_active");
+                p.isRenewal = safeOptBool(rawVal, base.isRenewal || "renew".equals(key), "isRenewal", "is_renewal");
+                p.badge = safeOptString(rawVal, "badge", Models.nonEmpty(base.badge, p.name));
+                List<String> parsedFeat = safeOptStringArray(rawVal, "features");
+                p.features = !parsedFeat.isEmpty() ? parsedFeat : new ArrayList<>(base.features);
+                merged.put(key, p);
+            }
         }
-    }
-
-    private static long readPkgFee(JSONObject pkgs, String key, long def) {
-        JSONObject inner = pkgs.optJSONObject(key);
-        if (inner == null) return def;
-        return safeOptLong(inner, def, "feeUgx", "fee_ugx");
+        if (merged.containsKey("standard")) {
+            ps.standardListingFeeUgx = merged.get("standard").feeUgx;
+        }
+        if (merged.containsKey("renew")) {
+            ps.renewalFeeUgx = merged.get("renew").feeUgx;
+        }
+        if (merged.containsKey("featured")) {
+            ps.featuredListingFeeUgx = merged.get("featured").feeUgx;
+        }
+        if (merged.containsKey("boosted")) {
+            ps.boostedListingFeeUgx = merged.get("boosted").feeUgx;
+        }
+        if (merged.containsKey("agent")) {
+            ps.agentListingFeeUgx = merged.get("agent").feeUgx;
+        }
+        if (merged.containsKey("business_pro")) {
+            ps.businessListingFeeUgx = merged.get("business_pro").feeUgx;
+        }
+        if (merged.containsKey("business_golden")) {
+            ps.businessGoldenFeeUgx = merged.get("business_golden").feeUgx;
+        }
+        if (merged.containsKey("diamond")) {
+            ps.diamondListingFeeUgx = merged.get("diamond").feeUgx;
+        }
+        ps.packages = merged;
     }
 
     public static void savePlatformSettings(Models.PlatformSettings ps) throws Exception {
+        if (ps.packages == null || ps.packages.isEmpty()) {
+            ps.packages = Models.buildDefaultPackages();
+        }
+        if (ps.packages.containsKey("standard")) {
+            ps.packages.get("standard").feeUgx = ps.standardListingFeeUgx;
+        }
+        if (ps.packages.containsKey("renew")) {
+            ps.packages.get("renew").feeUgx = ps.renewalFeeUgx;
+        }
+        if (ps.packages.containsKey("featured")) {
+            ps.packages.get("featured").feeUgx = ps.featuredListingFeeUgx;
+        }
+
         JSONObject s = new JSONObject();
         s.put("siteName", Models.nonEmpty(ps.siteName, "Kumpi Market Uganda"));
         s.put("standardListingFeeUgx", ps.standardListingFeeUgx);
@@ -997,12 +1337,10 @@ public class FirebaseRestClient {
         s.put("updatedAt", Models.formatIsoNow());
 
         JSONObject pkgs = new JSONObject();
-        pkgs.put("standard", pkgFeeObj("standard", "Standard Ad", ps.standardListingFeeUgx, ps.standardDurationDays));
-        pkgs.put("renew", pkgFeeObj("renew", "Ad Re-subscription", ps.renewalFeeUgx, ps.standardDurationDays));
-        pkgs.put("featured", pkgFeeObj("featured", "Featured Ad", ps.featuredListingFeeUgx, 30));
-        pkgs.put("boosted", pkgFeeObj("boosted", "Boosted Ad", ps.boostedListingFeeUgx, 14));
-        pkgs.put("urgent", pkgFeeObj("urgent", "Urgent Ad", ps.urgentListingFeeUgx, 14));
-        pkgs.put("business", pkgFeeObj("business", "Business Pro Pack", ps.businessListingFeeUgx, 45));
+        for (Models.ListingPackage p : ps.packages.values()) {
+            if (p == null || Models.nonEmpty(p.id, "").isEmpty()) continue;
+            pkgs.put(p.id, pkgToJson(p));
+        }
         s.put("packages", pkgs);
 
         JSONObject body = new JSONObject();
@@ -1016,12 +1354,23 @@ public class FirebaseRestClient {
         }
     }
 
-    private static JSONObject pkgFeeObj(String id, String name, long fee, int days) throws Exception {
+    private static JSONObject pkgToJson(Models.ListingPackage p) throws Exception {
         JSONObject f = new JSONObject();
-        f.put("id", id);
-        f.put("name", name);
-        f.put("feeUgx", fee);
-        f.put("durationDays", days);
+        f.put("id", p.id);
+        f.put("name", Models.nonEmpty(p.name, p.id));
+        f.put("tagline", Models.nonEmpty(p.tagline, ""));
+        f.put("feeUgx", p.feeUgx);
+        f.put("durationDays", p.durationDays);
+        f.put("listingQuantity", Math.max(1, p.listingQuantity));
+        f.put("allowedAccountTypes", Models.nonEmpty(p.allowedAccountTypes, "all"));
+        f.put("isActive", p.isActive);
+        f.put("isRenewal", p.isRenewal);
+        f.put("badge", Models.nonEmpty(p.badge, p.name));
+        JSONArray featArr = new JSONArray();
+        if (p.features != null) {
+            for (String feat : p.features) featArr.put(feat);
+        }
+        f.put("features", featArr);
         return f;
     }
 
@@ -1095,51 +1444,113 @@ public class FirebaseRestClient {
             int readMs,
             boolean returnOnConflictUser
     ) throws Exception {
-        String[] bases = getWebBases(appContext);
+        return requestWorkerD1JsonWithToken(
+                getWebBases(appContext),
+                method,
+                pathAndQuery,
+                jsonBody,
+                bearerToken,
+                connectMs,
+                readMs,
+                returnOnConflictUser
+        );
+    }
+
+    private static JSONObject requestAccountWorkerJsonWithToken(
+            String method,
+            String pathAndQuery,
+            String jsonBody,
+            String bearerToken,
+            int connectMs,
+            int readMs,
+            boolean returnOnConflictUser
+    ) throws Exception {
+        return requestWorkerD1JsonWithToken(
+                new String[]{getAccountWorkerBase(appContext)},
+                method,
+                pathAndQuery,
+                jsonBody,
+                bearerToken,
+                connectMs,
+                readMs,
+                returnOnConflictUser
+        );
+    }
+
+    private static JSONObject requestWorkerD1JsonWithToken(
+            String[] bases,
+            String method,
+            String pathAndQuery,
+            String jsonBody,
+            String bearerToken,
+            int connectMs,
+            int readMs,
+            boolean returnOnConflictUser
+    ) throws Exception {
         Exception lastErr = null;
+        String activeToken = bearerToken;
+        boolean attemptedTokenRefresh = false;
         for (String base : bases) {
             try {
-                HttpResp hr = rawRequestWithTimeouts(
-                        method,
-                        base + "/api/d1" + pathAndQuery,
-                        jsonBody,
-                        "application/json; charset=UTF-8",
-                        bearerToken,
-                        null,
-                        connectMs,
-                        readMs
-                );
-                if (hr.isHtml) {
-                    lastErr = new Exception("Server returned an HTML page instead of Cloudflare D1 JSON (" + base + ").");
-                    continue;
-                }
-                if (hr.body == null || hr.body.trim().isEmpty()) {
-                    lastErr = new Exception("Empty response from Cloudflare D1 (HTTP " + hr.code + ").");
-                    continue;
-                }
-                JSONObject json = parseJsonObjectSafe(hr.body, "Cloudflare D1");
-                if (hr.code >= 200 && hr.code < 300) {
-                    if (json.has("configured") && !json.optBoolean("configured", true)) {
-                        lastErr = new Exception("Cloudflare D1 is not configured on the server yet.");
+                boolean retryThisBase = true;
+                while (retryThisBase) {
+                    retryThisBase = false;
+                    HttpResp hr = rawRequestWithTimeouts(
+                            method,
+                            base + "/api/d1" + pathAndQuery,
+                            jsonBody,
+                            "application/json; charset=UTF-8",
+                            activeToken,
+                            null,
+                            connectMs,
+                            readMs
+                    );
+                    if (hr.isHtml) {
+                        lastErr = new Exception("Server returned an HTML page instead of Cloudflare D1 JSON (" + base + ").");
                         continue;
                     }
-                    if (json.optBoolean("success", false)) {
-                        return json;
+                    if (hr.body == null || hr.body.trim().isEmpty()) {
+                        lastErr = new Exception("Empty response from Cloudflare D1 (HTTP " + hr.code + ").");
+                        continue;
                     }
-                    lastErr = new Exception(safeOptString(json, "error", "Cloudflare D1 request failed."));
-                } else if (returnOnConflictUser && hr.code == 409 && json.optJSONObject("user") != null) {
-                    return json;
-                } else {
-                    if (json.has("configured") && !json.optBoolean("configured", true)) {
-                        lastErr = new Exception("Cloudflare D1 is not configured on the server yet.");
-                    } else {
-                        String errMsg = safeOptString(json, "error", "Cloudflare D1 HTTP " + hr.code);
-                        if (hr.code == 401 || hr.code == 403 || hr.code == 400 || hr.code == 404 || hr.code == 409) {
-                            throw new Exception(errMsg);
+                    JSONObject json = parseJsonObjectSafe(hr.body, "Cloudflare D1");
+                    if (hr.code >= 200 && hr.code < 300) {
+                        if (json.has("configured") && !json.optBoolean("configured", true)) {
+                            lastErr = new Exception("Cloudflare D1 is not configured on the server yet.");
+                            continue;
                         }
-                        lastErr = new Exception(errMsg);
+                        if (json.optBoolean("success", false)) {
+                            return json;
+                        }
+                        lastErr = new Exception(safeOptString(json, "error", "Cloudflare D1 request failed."));
+                    } else if (returnOnConflictUser && hr.code == 409 && json.optJSONObject("user") != null) {
+                        return json;
+                    } else if (hr.code == 401) {
+                        if (!attemptedTokenRefresh) {
+                            attemptedTokenRefresh = true;
+                            String refreshed = forceRefreshIdToken(appContext);
+                            if (refreshed != null && !refreshed.trim().isEmpty() && !refreshed.equals(activeToken)) {
+                                activeToken = refreshed.trim();
+                                retryThisBase = true;
+                                continue;
+                            }
+                        }
+                        String errMsg = safeOptString(json, "error", "Authentication required. Please sign in.");
+                        throw new AuthRequiredException(errMsg);
+                    } else {
+                        if (json.has("configured") && !json.optBoolean("configured", true)) {
+                            lastErr = new Exception("Cloudflare D1 is not configured on the server yet.");
+                        } else {
+                            String errMsg = safeOptString(json, "error", "Cloudflare D1 HTTP " + hr.code);
+                            if (hr.code == 403 || hr.code == 400 || hr.code == 404 || hr.code == 409) {
+                                throw new Exception(errMsg);
+                            }
+                            lastErr = new Exception(errMsg);
+                        }
                     }
                 }
+            } catch (AuthRequiredException authErr) {
+                throw authErr;
             } catch (Exception e) {
                 if (e instanceof java.net.UnknownHostException) {
                     lastErr = new Exception(formatNetworkError(e, base));
@@ -1301,7 +1712,7 @@ public class FirebaseRestClient {
         if (token == null || token.isEmpty()) {
             throw new Exception("Sign in required before uploading identity photos.");
         }
-        String[] bases = getWebBases(ctx != null ? ctx : appContext);
+        String[] bases = new String[]{getAccountWorkerBase(ctx != null ? ctx : appContext)};
         Exception lastErr = null;
         for (String base : bases) {
             try {
@@ -1363,6 +1774,7 @@ public class FirebaseRestClient {
 
         String token = ensureFreshIdToken(appContext);
         String[] bases = getWebBases(appContext);
+        boolean refreshedUploadToken = false;
         for (String base : bases) {
             try {
                 JSONObject payload = new JSONObject();
@@ -1383,6 +1795,23 @@ public class FirebaseRestClient {
                         8000,
                         15000
                 );
+                if (hr.code == 401 && !refreshedUploadToken) {
+                    refreshedUploadToken = true;
+                    String nextToken = forceRefreshIdToken(appContext);
+                    if (nextToken != null && !nextToken.isEmpty()) {
+                        token = nextToken;
+                        hr = rawRequestWithTimeouts(
+                                "POST",
+                                base + "/api/uploads",
+                                payload.toString(),
+                                "application/json; charset=UTF-8",
+                                token,
+                                null,
+                                8000,
+                                15000
+                        );
+                    }
+                }
                 if (hr.code >= 200 && hr.code < 300 && !hr.isHtml && hr.body != null && !hr.body.isEmpty()) {
                     JSONObject json = parseJsonObjectSafe(hr.body, "Cloudflare R2 Upload");
                     String provider = safeOptString(json, "provider", "");
@@ -1430,13 +1859,16 @@ public class FirebaseRestClient {
             String paymentPhone,
             boolean isFree
     ) throws Exception {
+        String liveToken = ensureFreshIdToken(appContext);
+        if (liveToken == null || liveToken.trim().isEmpty()) {
+            throw new AuthRequiredException("Your Google sign-in session expired or is missing a security token. Please sign in with Google again to publish.");
+        }
         String adId = "ad-" + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 6);
         String nowIso = Models.formatIsoNow();
         String expIso = Models.formatIsoNowPlusDays(durationDays);
         String cleanPhone = JjumaPayClient.normalizeUgandaPhone(sellerPhone);
         String cleanPayPhone = JjumaPayClient.normalizeUgandaPhone(paymentPhone);
-        boolean isPromoted = "featured".equals(packageId) || "boosted".equals(packageId)
-                || "urgent".equals(packageId) || "business".equals(packageId) || "spotlight".equals(packageId);
+        boolean isPromoted = !"standard".equalsIgnoreCase(packageId) && !"renew".equalsIgnoreCase(packageId);
 
         Models.Advertisement ad = new Models.Advertisement();
         ad.id = adId;
@@ -1682,6 +2114,10 @@ public class FirebaseRestClient {
             String phone,
             long budgetUgx
     ) throws Exception {
+        String liveToken = ensureFreshIdToken(appContext);
+        if (liveToken == null || liveToken.trim().isEmpty()) {
+            throw new AuthRequiredException("Your Google sign-in session expired or is missing a security token. Please sign in with Google again before posting.");
+        }
         Models.WantedRequest wr = new Models.WantedRequest();
         wr.id = "wr-" + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 5);
         String cleanPhone = JjumaPayClient.normalizeUgandaPhone(phone);
@@ -2204,14 +2640,16 @@ public class FirebaseRestClient {
     private static HttpResp rawRequestWithTimeouts(String method, String urlString, String body, String contentType, String bearerToken, String methodOverride, int connectMs, int readMs) throws Exception {
         String targetUrl = appendApiKeyIfGoogle(urlString, API_KEY);
         HttpResp hr = executeSingleHttp(method, targetUrl, body, contentType, bearerToken, methodOverride, connectMs, readMs);
+        boolean isCredentialErr = hr.body != null && (hr.body.contains("INVALID_LOGIN_CREDENTIALS")
+                || hr.body.contains("INVALID_PASSWORD")
+                || hr.body.contains("EMAIL_NOT_FOUND")
+                || hr.body.contains("EMAIL_EXISTS")
+                || hr.body.contains("INVALID_REFRESH_TOKEN")
+                || hr.body.contains("TOKEN_EXPIRED"));
         if ((hr.code == 400 || hr.code == 403)
                 && targetUrl.contains("googleapis.com")
                 && !API_KEY.equals(FALLBACK_WEB_API_KEY)
-                && hr.body != null
-                && (hr.body.contains("API_KEY_ANDROID_APP_BLOCKED")
-                    || hr.body.contains("API_KEY_INVALID")
-                    || hr.body.contains("API key not valid")
-                    || hr.body.contains("Requests from this Android client application"))) {
+                && !isCredentialErr) {
             String fallbackUrl = replaceApiKeyInUrl(targetUrl, FALLBACK_WEB_API_KEY);
             HttpResp retry = executeSingleHttp(method, fallbackUrl, body, contentType, bearerToken, methodOverride, connectMs, readMs);
             if (retry.code >= 200 && retry.code < 300) {
@@ -2233,7 +2671,7 @@ public class FirebaseRestClient {
             conn.setReadTimeout(readMs);
             conn.setRequestProperty("Accept", "application/json");
             conn.setRequestProperty("User-Agent", "KumpiMarketApp/Android");
-            if (currentUrl.contains("googleapis.com")) {
+            if (currentUrl.contains("googleapis.com") && !currentUrl.contains(FALLBACK_WEB_API_KEY)) {
                 conn.setRequestProperty("X-Android-Package", ANDROID_PACKAGE_NAME);
                 conn.setRequestProperty("X-Android-Cert", ANDROID_CERT_SHA1);
                 conn.setRequestProperty("X-Firebase-GMPID", MOBILE_SDK_APP_ID);
