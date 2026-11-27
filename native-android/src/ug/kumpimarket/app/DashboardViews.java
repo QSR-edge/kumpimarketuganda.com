@@ -8,6 +8,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
@@ -38,68 +39,76 @@ public class DashboardViews {
         LinearLayout col = new LinearLayout(act);
         col.setOrientation(LinearLayout.VERTICAL);
 
-        // Profile Summary Header
+        // Profile Summary Header (crisp 1dp border, zero overflow on narrow screens)
         LinearLayout profCard = new LinearLayout(act);
         profCard.setOrientation(LinearLayout.HORIZONTAL);
-        profCard.setBackground(UiHelper.roundedBg(act, UiHelper.SLATE_900, 16));
-        profCard.setPadding(UiHelper.dp(act, 14), UiHelper.dp(act, 14), UiHelper.dp(act, 14), UiHelper.dp(act, 14));
+        profCard.setBackground(UiHelper.outlinedBg(act, UiHelper.SLATE_900, Color.parseColor("#1E293B"), 10));
+        profCard.setPadding(UiHelper.dp(act, 12), UiHelper.dp(act, 12), UiHelper.dp(act, 12), UiHelper.dp(act, 12));
         profCard.setGravity(Gravity.CENTER_VERTICAL);
 
         ImageView avatarIv = new ImageView(act);
         avatarIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        avatarIv.setBackground(UiHelper.roundedBg(act, Color.parseColor("#1E293B"), 12));
-        LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(UiHelper.dp(act, 52), UiHelper.dp(act, 52));
-        avLp.rightMargin = UiHelper.dp(act, 12);
+        avatarIv.setBackground(UiHelper.roundedBg(act, Color.parseColor("#1E293B"), 8));
+        LinearLayout.LayoutParams avLp = new LinearLayout.LayoutParams(UiHelper.dp(act, 46), UiHelper.dp(act, 46));
+        avLp.rightMargin = UiHelper.dp(act, 10);
         avatarIv.setLayoutParams(avLp);
         ImageLoader.load(act.currentUser.avatarUrl, avatarIv);
         profCard.addView(avatarIv);
 
         LinearLayout infoCol = new LinearLayout(act);
         infoCol.setOrientation(LinearLayout.VERTICAL);
-        infoCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        icLp.rightMargin = UiHelper.dp(act, 8);
+        infoCol.setLayoutParams(icLp);
 
         TextView pName = new TextView(act);
         pName.setText(act.currentUser.displayLabel());
         pName.setTextColor(Color.WHITE);
-        pName.setTextSize(16.5f);
+        pName.setTextSize(15f);
         pName.setTypeface(null, Typeface.BOLD);
+        pName.setSingleLine(true);
+        pName.setEllipsize(TextUtils.TruncateAt.END);
         infoCol.addView(pName);
 
         TextView pEmail = new TextView(act);
         pEmail.setText(Models.nonEmpty(act.currentUser.email, Models.nonEmpty(act.currentUser.phone, "")));
         pEmail.setTextColor(Color.parseColor("#94A3B8"));
-        pEmail.setTextSize(11.5f);
+        pEmail.setTextSize(11f);
+        pEmail.setSingleLine(true);
+        pEmail.setEllipsize(TextUtils.TruncateAt.END);
         infoCol.addView(pEmail);
 
         String uReg = Models.nonEmpty(act.currentUser.region, "");
         String uDist = Models.nonEmpty(act.currentUser.district, "Kampala Capital City");
         String acctBadge = act.currentUser.isAdmin()
                 ? "ADMIN"
-                : (act.currentUser.isBusinessAccount() ? "BUSINESS ACCOUNT" : "REGULAR ACCOUNT");
+                : (act.currentUser.isBusinessAccount() ? "BUSINESS" : "REGULAR");
         TextView pRole = new TextView(act);
-        pRole.setText((uReg.isEmpty() ? "" : (uReg + " • ")) + uDist + " • " + acctBadge);
+        pRole.setText((uReg.isEmpty() ? "" : (uReg + " · ")) + uDist + " · " + acctBadge);
         pRole.setTextColor(Color.parseColor("#34D399"));
-        pRole.setTextSize(11);
+        pRole.setTextSize(10.5f);
         pRole.setTypeface(null, Typeface.BOLD);
+        pRole.setSingleLine(true);
+        pRole.setEllipsize(TextUtils.TruncateAt.END);
         infoCol.addView(pRole);
 
-        // Status & Verification Pill Row
+        // Status & Verification Badge Row
         boolean hasIdDoc = !Models.nonEmpty(act.currentUser.nationalIdUrl, "").isEmpty();
         LinearLayout badgeRow = new LinearLayout(act);
         badgeRow.setOrientation(LinearLayout.HORIZONTAL);
-        badgeRow.setPadding(0, UiHelper.dp(act, 5), 0, 0);
+        badgeRow.setPadding(0, UiHelper.dp(act, 4), 0, 0);
         if (act.currentUser.isVerified || act.currentUser.isAdmin()) {
-            badgeRow.addView(UiHelper.badgeTv(act, "VERIFIED SELLER", UiHelper.EMERALD, Color.WHITE));
+            badgeRow.addView(UiHelper.badgeBoxTv(act, "VERIFIED SELLER", UiHelper.EMERALD, Color.WHITE));
         } else if ("rejected".equalsIgnoreCase(act.currentUser.verificationStatus)) {
-            badgeRow.addView(UiHelper.badgeTv(act, "VERIFICATION REJECTED", UiHelper.RED, Color.WHITE));
+            badgeRow.addView(UiHelper.badgeBoxTv(act, "VERIFICATION REJECTED", UiHelper.RED, Color.WHITE));
         } else if ("pending".equalsIgnoreCase(act.currentUser.verificationStatus) && hasIdDoc) {
-            badgeRow.addView(UiHelper.badgeTv(act, "VERIFICATION PENDING", UiHelper.AMBER, Color.WHITE));
+            badgeRow.addView(UiHelper.badgeBoxTv(act, "VERIFICATION PENDING", UiHelper.AMBER, Color.WHITE));
         }
         if (act.currentUser.isSuspended()) {
             View sp = new View(act);
             sp.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(act, 6), 1));
             badgeRow.addView(sp);
-            badgeRow.addView(UiHelper.badgeTv(act, "SUSPENDED", UiHelper.RED, Color.WHITE));
+            badgeRow.addView(UiHelper.badgeBoxTv(act, "SUSPENDED", UiHelper.RED, Color.WHITE));
         }
         if (badgeRow.getChildCount() > 0) {
             infoCol.addView(badgeRow);
@@ -109,13 +118,14 @@ public class DashboardViews {
 
         Button signOutBtn = UiHelper.secondaryButton(act, "Sign Out");
         signOutBtn.setTextColor(Color.WHITE);
-        signOutBtn.setBackground(UiHelper.outlinedBg(act, Color.TRANSPARENT, Color.parseColor("#475569"), 8));
-        signOutBtn.setMinHeight(UiHelper.dp(act, 40));
-        signOutBtn.setMinimumHeight(UiHelper.dp(act, 40));
-        signOutBtn.setPadding(UiHelper.dp(act, 12), UiHelper.dp(act, 8), UiHelper.dp(act, 12), UiHelper.dp(act, 8));
+        signOutBtn.setTextSize(11.5f);
+        signOutBtn.setBackground(UiHelper.outlinedBg(act, Color.TRANSPARENT, Color.parseColor("#475569"), 6));
+        signOutBtn.setMinHeight(UiHelper.dp(act, 36));
+        signOutBtn.setMinimumHeight(UiHelper.dp(act, 36));
+        signOutBtn.setPadding(UiHelper.dp(act, 10), UiHelper.dp(act, 6), UiHelper.dp(act, 10), UiHelper.dp(act, 6));
         signOutBtn.setOnClickListener(v -> act.performSignOut());
         profCard.addView(signOutBtn);
-        col.addView(profCard, UiHelper.marginBottom(act, 12));
+        col.addView(profCard, UiHelper.marginBottom(act, 10));
 
         // Account Security / Suspension / Optional Verification Banners
         if (act.currentUser.isSuspended()) {
@@ -197,20 +207,20 @@ public class DashboardViews {
         for (int i = 0; i < labels.size(); i++) {
             final int id = ids.get(i);
             boolean sel = act.dashboardSubTab == id;
-            Button tabBtn = sel
-                    ? UiHelper.smallPillButton(act, labels.get(i), UiHelper.EMERALD, Color.WHITE)
-                    : UiHelper.smallPillButton(act, labels.get(i), Color.WHITE, UiHelper.SLATE_900);
-            if (!sel) {
-                tabBtn.setBackground(UiHelper.outlinedBg(act, Color.WHITE, UiHelper.SLATE_300, 10));
-            }
-            tabBtn.setTextSize(12.5f);
-            tabBtn.setMinHeight(UiHelper.dp(act, 40));
-            tabBtn.setMinimumHeight(UiHelper.dp(act, 40));
+            Button tabBtn = UiHelper.smallPillButton(act, labels.get(i),
+                    sel ? UiHelper.EMERALD : Color.WHITE,
+                    sel ? Color.WHITE : UiHelper.SLATE_900);
+            tabBtn.setBackground(sel
+                    ? UiHelper.roundedBg(act, UiHelper.EMERALD, 8)
+                    : UiHelper.outlinedBg(act, Color.WHITE, UiHelper.SLATE_300, 8));
+            tabBtn.setTextSize(12f);
+            tabBtn.setMinHeight(UiHelper.dp(act, 36));
+            tabBtn.setMinimumHeight(UiHelper.dp(act, 36));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.rightMargin = UiHelper.dp(act, 8);
+            lp.rightMargin = UiHelper.dp(act, 6);
             tabBtn.setLayoutParams(lp);
-            tabBtn.setPadding(UiHelper.dp(act, 16), UiHelper.dp(act, 8), UiHelper.dp(act, 16), UiHelper.dp(act, 8));
+            tabBtn.setPadding(UiHelper.dp(act, 12), UiHelper.dp(act, 6), UiHelper.dp(act, 12), UiHelper.dp(act, 6));
             tabBtn.setOnClickListener(v -> {
                 act.dashboardSubTab = id;
                 act.renderCurrentTab();
@@ -218,7 +228,7 @@ public class DashboardViews {
             subRow.addView(tabBtn);
         }
         hsv.addView(subRow);
-        col.addView(hsv, UiHelper.marginBottom(act, 14));
+        col.addView(hsv, UiHelper.marginBottom(act, 12));
 
         if (act.dashboardSubTab == 0) {
             buildMyAdsSection(act, col);
@@ -471,28 +481,28 @@ public class DashboardViews {
             else if ("active".equals(ad.status)) activeCnt++;
         }
 
-        // KPI Summary Card
+        // KPI Summary Card (crisp emerald deep + hairline border)
         LinearLayout kpi = new LinearLayout(act);
         kpi.setOrientation(LinearLayout.VERTICAL);
-        kpi.setBackground(UiHelper.roundedBg(act, Color.parseColor("#064E3B"), 14));
-        kpi.setPadding(UiHelper.dp(act, 14), UiHelper.dp(act, 14), UiHelper.dp(act, 14), UiHelper.dp(act, 14));
+        kpi.setBackground(UiHelper.outlinedBg(act, UiHelper.EMERALD_DEEP, UiHelper.EMERALD_HERO, 10));
+        kpi.setPadding(UiHelper.dp(act, 12), UiHelper.dp(act, 12), UiHelper.dp(act, 12), UiHelper.dp(act, 12));
         TextView kpiTitle = new TextView(act);
         kpiTitle.setText("Admin Platform Overview");
         kpiTitle.setTextColor(Color.WHITE);
         kpiTitle.setTypeface(null, Typeface.BOLD);
-        kpiTitle.setTextSize(15);
+        kpiTitle.setTextSize(14.5f);
         kpi.addView(kpiTitle);
 
         TextView kpiStats = new TextView(act);
-        kpiStats.setText("Registered Accounts: " + act.adminUsers.size()
-                + "   •   Active Ads: " + activeCnt + "   •   Expired: " + expiredCnt
-                + "\nWanted Requests: " + act.wantedRequests.size() + "   •   Reports: " + act.allReports.size()
-                + "\nTracked Ad Fees: " + Models.formatUgx(revenue));
+        kpiStats.setText("Accounts: " + act.adminUsers.size()
+                + " · Active Ads: " + activeCnt + " · Expired: " + expiredCnt
+                + "\nWanted: " + act.wantedRequests.size() + " · Reports: " + act.allReports.size()
+                + "\nTracked Fees: " + Models.formatUgx(revenue));
         kpiStats.setTextColor(Color.parseColor("#D1FAE5"));
-        kpiStats.setTextSize(12.5f);
+        kpiStats.setTextSize(12f);
         kpiStats.setPadding(0, UiHelper.dp(act, 4), 0, 0);
         kpi.addView(kpiStats);
-        col.addView(kpi, UiHelper.marginBottom(act, 14));
+        col.addView(kpi, UiHelper.marginBottom(act, 12));
 
         // 1. Accounts & National ID KYC Management
         LinearLayout uHdr = new LinearLayout(act);
@@ -543,7 +553,9 @@ public class DashboardViews {
                     act, fo[1],
                     active ? UiHelper.SLATE_900 : Color.WHITE,
                     active ? Color.WHITE : UiHelper.SLATE_900);
-            if (!active) fb.setBackground(UiHelper.outlinedBg(act, Color.WHITE, UiHelper.SLATE_300, 14));
+            fb.setBackground(active
+                    ? UiHelper.roundedBg(act, UiHelper.SLATE_900, 6)
+                    : UiHelper.outlinedBg(act, Color.WHITE, UiHelper.SLATE_300, 6));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.rightMargin = UiHelper.dp(act, 6);
             fb.setLayoutParams(lp);
@@ -617,7 +629,9 @@ public class DashboardViews {
 
                 LinearLayout mid = new LinearLayout(act);
                 mid.setOrientation(LinearLayout.VERTICAL);
-                mid.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                LinearLayout.LayoutParams midLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                midLp.rightMargin = UiHelper.dp(act, 8);
+                mid.setLayoutParams(midLp);
 
                 TextView nm = new TextView(act);
                 nm.setText(target.displayLabel()
@@ -625,31 +639,35 @@ public class DashboardViews {
                         ? (" (Owner: " + target.ownerFullName + ")") : ""));
                 nm.setTextColor(UiHelper.SLATE_900);
                 nm.setTypeface(null, Typeface.BOLD);
-                nm.setTextSize(13.5f);
+                nm.setTextSize(13f);
+                nm.setMaxLines(2);
+                nm.setEllipsize(TextUtils.TruncateAt.END);
                 mid.addView(nm);
 
                 TextView sub = new TextView(act);
                 String uReg = Models.nonEmpty(target.region, "");
                 sub.setText(Models.nonEmpty(target.email, "")
                         + "\n" + Models.nonEmpty(target.phone, "No phone")
-                        + " • " + (uReg.isEmpty() ? "" : (uReg + " / ")) + Models.nonEmpty(target.district, "Uganda"));
+                        + " · " + (uReg.isEmpty() ? "" : (uReg + " / ")) + Models.nonEmpty(target.district, "Uganda"));
                 sub.setTextColor(UiHelper.SLATE_600);
                 sub.setTextSize(11f);
+                sub.setMaxLines(2);
+                sub.setEllipsize(TextUtils.TruncateAt.END);
                 mid.addView(sub);
 
                 LinearLayout bRow = new LinearLayout(act);
                 bRow.setOrientation(LinearLayout.HORIZONTAL);
                 bRow.setPadding(0, UiHelper.dp(act, 4), 0, 0);
-                bRow.addView(UiHelper.badgeTv(act,
+                bRow.addView(UiHelper.badgeBoxTv(act,
                         target.isBusinessAccount() ? "BUSINESS" : "REGULAR",
                         UiHelper.SLATE_100, UiHelper.SLATE_900));
                 View s1 = new View(act);
                 s1.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(act, 4), 1));
                 bRow.addView(s1);
                 if (target.isVerified) {
-                    bRow.addView(UiHelper.badgeTv(act, "VERIFIED", UiHelper.EMERALD_LIGHT, UiHelper.EMERALD_DARK));
+                    bRow.addView(UiHelper.badgeBoxTv(act, "VERIFIED", UiHelper.EMERALD_LIGHT, UiHelper.EMERALD_DARK));
                 } else {
-                    bRow.addView(UiHelper.badgeTv(act,
+                    bRow.addView(UiHelper.badgeBoxTv(act,
                             Models.nonEmpty(target.verificationStatus, "unsubmitted").toUpperCase(Locale.US),
                             "pending".equalsIgnoreCase(target.verificationStatus) ? UiHelper.AMBER_BG : UiHelper.SLATE_100,
                             "pending".equalsIgnoreCase(target.verificationStatus) ? UiHelper.AMBER : UiHelper.SLATE_600));
@@ -658,17 +676,19 @@ public class DashboardViews {
                     View s2 = new View(act);
                     s2.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(act, 4), 1));
                     bRow.addView(s2);
-                    bRow.addView(UiHelper.badgeTv(act, "SUSPENDED", UiHelper.RED, Color.WHITE));
+                    bRow.addView(UiHelper.badgeBoxTv(act, "SUSPENDED", UiHelper.RED, Color.WHITE));
                 } else if (!Models.nonEmpty(target.deletionRequestedAt, "").isEmpty()) {
                     View s2 = new View(act);
                     s2.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(act, 4), 1));
                     bRow.addView(s2);
-                    bRow.addView(UiHelper.badgeTv(act, "DEL REQ", UiHelper.RED_BG, UiHelper.RED));
+                    bRow.addView(UiHelper.badgeBoxTv(act, "DEL REQ", UiHelper.RED_BG, UiHelper.RED));
                 }
                 mid.addView(bRow);
                 uc.addView(mid);
 
                 Button revBtn = UiHelper.smallPillButton(act, "Review", UiHelper.EMERALD, Color.WHITE);
+                revBtn.setMinHeight(UiHelper.dp(act, 34));
+                revBtn.setMinimumHeight(UiHelper.dp(act, 34));
                 revBtn.setOnClickListener(v -> showAdminUserKycDialog(act, target));
                 uc.addView(revBtn);
 

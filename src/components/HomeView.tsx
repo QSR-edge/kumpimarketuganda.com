@@ -12,10 +12,10 @@ import {
   MapPin,
   ArrowRight,
   ShieldCheck,
-  Sparkles,
   PlusCircle,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Star
 } from 'lucide-react';
 
 const getTime = (v: any): number => {
@@ -71,7 +71,6 @@ export const HomeView: React.FC = () => {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // 4 rows downward: 6 on big screen (24), 4 on medium screen (16), 2 on phone screen (8)
   const itemsPerPage = windowWidth >= 1200 ? 24 : windowWidth >= 768 ? 16 : 8;
   const [districtPage, setDistrictPage] = useState(1);
 
@@ -97,7 +96,6 @@ export const HomeView: React.FC = () => {
 
   useEffect(() => {
     let isCancelled = false;
-    // If we already have items rendered, don't flash empty state
     if (nearestListings.length === 0) {
       setIsLoading(true);
     }
@@ -109,17 +107,14 @@ export const HomeView: React.FC = () => {
           localStorage.setItem('findit_cached_listings', JSON.stringify(all));
         } catch {}
 
-        // 1. Featured products stay first at the very top (local featured lead)
         const featured = all.filter(a => a && a.packageId === 'featured');
         const prioritizedFeatured = sortListingsByRecommendation(featured, userLocation);
         setFeaturedListings(prioritizedFeatured);
 
-        // 2. Nearest products to user appear right below featured products (newest first)
         const local = all.filter(a => a && isSameDistrict(a.district, userLocation) && a.packageId !== 'featured');
         const localSorted = [...local].sort((a, b) => getTime(b?.createdAt) - getTime(a?.createdAt));
         setNearestListings(localSorted.length > 0 ? localSorted : all.filter(a => a && isSameDistrict(a.district, userLocation)));
 
-        // 3. District selector query (newest first)
         const target = (selectedDistrictFilter || userLocation || '').toLowerCase().trim();
         const distMatches = all.filter(a => {
           if (!a) return false;
@@ -144,158 +139,150 @@ export const HomeView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 sm:space-y-8 pb-14">
+    <div className="space-y-5 sm:space-y-7 pb-10">
       {/* 1. Hero Search Section */}
       <HeroSearch />
 
-      {/* Hero Notice Banner if configured (hidden on phone mode for balanced UI) */}
+      {/* Promo Notice Strip (only when configured) */}
       {(settings?.freePostingEnabled || settings?.freeRenewalEnabled || settings?.heroNotice) && (
-        <div className="hidden sm:block max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-6 lg:px-8">
-          <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-900 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xs">
-            <div className="flex items-center gap-2 font-medium">
-              <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>
+        <div className="hidden sm:block max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8">
+          <div className="px-3.5 py-2.5 bg-white border border-emerald-300 rounded-lg text-slate-900 text-xs flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 font-semibold min-w-0">
+              <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+              <span className="truncate">
                 {settings?.freePostingEnabled && settings?.freeRenewalEnabled
-                  ? `Promo Active: Post new ads for FREE (30 days) AND claim free 30-day renewal for up to ${settings?.freeRenewalLimitPerUser ?? 1} expired product(s) in My Dashboard!`
+                  ? `Promo Active: Post new ads for FREE (30 days) and claim free renewal for up to ${settings?.freeRenewalLimitPerUser ?? 1} expired ad(s) in My Dashboard.`
                   : settings?.freePostingEnabled
-                    ? 'Free Posting Active: Anyone can currently publish advertisements for FREE (UGX 0) for 30 days across Uganda with zero commission fees!'
+                    ? 'Free Posting Active: Publish advertisements for FREE (UGX 0) for 30 days across Uganda.'
                     : settings?.freeRenewalEnabled
-                      ? `Free Renewal Promotion Active: Claim a free 30-day extension for up to ${settings?.freeRenewalLimitPerUser ?? 1} expired product(s) in My Dashboard!`
+                      ? `Free Renewal Active: Extend up to ${settings?.freeRenewalLimitPerUser ?? 1} expired product(s) for 30 days in My Dashboard.`
                       : settings?.heroNotice}
               </span>
             </div>
             <button
               onClick={() => setIsHowItWorksOpen(true)}
-              className="text-emerald-700 underline font-bold shrink-0 hover:text-emerald-900 cursor-pointer self-start sm:self-auto text-[11px]"
+              className="text-emerald-700 font-bold shrink-0 hover:underline cursor-pointer text-[11px]"
             >
-              Learn More
+              Details
             </button>
           </div>
         </div>
       )}
 
-      {/* 2. Featured Products */}
+      {/* 2. Featured Products (Direct flat grid with crisp section header — no nested wrapper box) */}
       {featuredListings.length > 0 && (
         <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 w-full min-w-0">
-          <div className="bg-amber-50 border border-amber-300/90 rounded-2xl p-3.5 sm:p-5 shadow-xs w-full min-w-0 overflow-hidden">
-            <div className="flex items-center justify-between gap-2.5 mb-3.5 min-w-0">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
-                <div className="p-2 rounded-lg bg-amber-500 text-white shadow-2xs shrink-0">
-                  <Sparkles className="w-4 h-4 text-white" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <h2 className="text-sm sm:text-base font-extrabold text-amber-950 flex items-center gap-2 min-w-0">
-                    <span className="truncate">Featured Products</span>
-                    <span className="text-[10px] font-bold text-amber-950 bg-amber-300 px-2 py-0.5 rounded-full border border-amber-400 uppercase shrink-0">
-                      Featured
-                    </span>
-                  </h2>
-                  <p className="text-[11px] sm:text-xs text-amber-900/80 font-semibold truncate">
-                    Verified highlights across Uganda
-                  </p>
-                </div>
-              </div>
-
-              <button
-                onClick={() => setCurrentView('search')}
-                className="text-xs font-bold text-amber-900 hover:text-amber-950 bg-white/85 px-3 py-1.5 rounded-lg border border-amber-300 flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <span>Browse All</span>
-                <ArrowRight className="w-3.5 h-3.5 shrink-0" />
-              </button>
-            </div>
-
-            <div className="listing-grid">
-              {featuredListings.map((ad) => (
-                <ListingCard key={ad.id} listing={ad} compact={true} />
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* 4. Products Nearest to You */}
-      <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 w-full min-w-0">
-        <div className="bg-emerald-50/90 border border-emerald-200 rounded-2xl p-3.5 sm:p-5 shadow-xs w-full min-w-0 overflow-hidden">
-          <div className="flex items-center justify-between gap-2.5 mb-3.5 min-w-0">
+          <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b border-slate-300/80 min-w-0">
             <div className="flex items-center gap-2 min-w-0 flex-1">
-              <div className="p-2 rounded-lg bg-emerald-600 text-white shadow-2xs shrink-0">
-                <MapPin className="w-4 h-4 text-white" />
-              </div>
+              <Star className="w-4 h-4 text-amber-500 fill-amber-500 shrink-0" />
               <div className="min-w-0 flex-1">
-                <h2 className="text-sm sm:text-base font-extrabold text-emerald-950 truncate">
-                  Nearest to You in {userLocation}
+                <h2 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
+                  Featured Products
                 </h2>
-                <p className="text-[11px] sm:text-xs text-emerald-900/80 font-semibold truncate">
-                  Direct physical inspection &amp; instant local pickup
+                <p className="text-[11px] text-slate-600 font-medium truncate">
+                  Top promoted listings across Uganda
                 </p>
               </div>
             </div>
 
             <button
-              onClick={() => {
-                setSearchState(prev => ({ ...prev, district: userLocation }));
-                setCurrentView('search');
-              }}
-              className="text-xs font-bold text-emerald-800 hover:text-emerald-950 bg-white px-3 py-1.5 rounded-lg border border-emerald-300 flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+              onClick={() => setCurrentView('search')}
+              className="text-xs font-bold text-slate-800 hover:text-emerald-800 bg-white px-2.5 py-1.5 rounded-lg border border-slate-300 flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
             >
-              <span>View All</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              <span>Browse All</span>
+              <ArrowRight className="w-3.5 h-3.5 shrink-0" />
             </button>
           </div>
 
-          {isLoading && nearestListings.length === 0 ? (
-            <div className="listing-grid">
-              {[1, 2, 3, 4].map((i) => (
-                <div key={i} className="bg-white rounded-lg border border-slate-200 p-2.5 space-y-2 animate-pulse">
-                  <div className="w-full h-28 bg-slate-200 rounded"></div>
-                  <div className="h-3.5 bg-slate-200 rounded w-3/4"></div>
-                  <div className="h-3 bg-slate-100 rounded w-1/2"></div>
-                  <div className="h-4 bg-slate-200 rounded w-1/3"></div>
-                </div>
-              ))}
-            </div>
-          ) : nearestListings.length > 0 ? (
-            <div className="listing-grid">
-              {nearestListings.map((ad) => (
-                <ListingCard key={ad.id} listing={ad} />
-              ))}
-            </div>
-          ) : (
-            <div className="p-6 text-center bg-white rounded-xl border border-emerald-200 text-xs text-slate-700 space-y-2">
-              <p className="font-bold text-slate-900">No active local ads yet in {userLocation}.</p>
-              <p className="text-slate-700 font-medium">Be the first seller in {userLocation} to publish a listing, or switch your area above.</p>
-              <button
-                onClick={() => setIsPostingAd(true)}
-                className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-600 text-white rounded-lg font-bold text-xs shadow-xs hover:bg-emerald-700 cursor-pointer"
-              >
-                <PlusCircle className="w-4 h-4" />
-                <span>Post Listing in {userLocation}</span>
-              </button>
-            </div>
-          )}
-        </div>
-      </section>
+          <div className="listing-grid">
+            {featuredListings.map((ad) => (
+              <ListingCard key={ad.id} listing={ad} compact={true} />
+            ))}
+          </div>
+        </section>
+      )}
 
-      {/* 4. Popular Listings by District Selector */}
-      <section id="district-listings-section" className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 w-full min-w-0">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3.5 min-w-0">
-          <div className="min-w-0">
-            <h2 className="text-sm sm:text-base font-bold text-slate-900 truncate">Explore by Specific District</h2>
-            <p className="text-[11px] sm:text-xs text-slate-700 font-semibold truncate">Filter active listings by any of the 135+ Ugandan districts</p>
+      {/* 3. Nearest to You */}
+      <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 w-full min-w-0">
+        <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b border-slate-300/80 min-w-0">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <MapPin className="w-4 h-4 text-emerald-700 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
+                Nearest in {userLocation}
+              </h2>
+              <p className="text-[11px] text-slate-600 font-medium truncate">
+                Direct local pickup and physical inspection
+              </p>
+            </div>
           </div>
 
-          {/* District Filter Controls */}
-          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 w-full sm:w-auto min-w-0">
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 w-full sm:w-auto max-w-full min-w-0">
+          <button
+            onClick={() => {
+              setSearchState(prev => ({ ...prev, district: userLocation }));
+              setCurrentView('search');
+            }}
+            className="text-xs font-bold text-emerald-800 hover:text-emerald-950 bg-white px-2.5 py-1.5 rounded-lg border border-slate-300 flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <span>View All</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {isLoading && nearestListings.length === 0 ? (
+          <div className="listing-grid">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="bg-white rounded-lg border border-slate-200 p-2.5 space-y-2">
+                <div className="w-full aspect-[4/3] bg-slate-100 rounded"></div>
+                <div className="h-3.5 bg-slate-200 rounded w-3/4"></div>
+                <div className="h-3 bg-slate-100 rounded w-1/2"></div>
+                <div className="h-4 bg-slate-200 rounded w-1/3"></div>
+              </div>
+            ))}
+          </div>
+        ) : nearestListings.length > 0 ? (
+          <div className="listing-grid">
+            {nearestListings.map((ad) => (
+              <ListingCard key={ad.id} listing={ad} />
+            ))}
+          </div>
+        ) : (
+          <div className="p-5 text-center bg-white rounded-lg border border-slate-300 text-xs text-slate-700 space-y-2">
+            <p className="font-bold text-slate-900">No active local ads yet in {userLocation}.</p>
+            <p className="text-slate-600">Be the first seller in {userLocation} to publish a listing, or pick another district below.</p>
+            <button
+              onClick={() => setIsPostingAd(true)}
+              className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-700 text-white rounded-lg font-bold text-xs hover:bg-emerald-800 cursor-pointer"
+            >
+              <PlusCircle className="w-4 h-4" />
+              <span>Post Listing in {userLocation}</span>
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* 4. Explore by District */}
+      <section id="district-listings-section" className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 w-full min-w-0">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-2.5 pb-2.5 mb-3 border-b border-slate-300/80 min-w-0">
+          <div className="min-w-0">
+            <h2 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
+              Explore by District
+            </h2>
+            <p className="text-[11px] text-slate-600 font-medium truncate">
+              Browse active ads across all 135+ Ugandan districts
+            </p>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full md:w-auto min-w-0">
+            <div className="flex items-center gap-1 overflow-x-auto pb-0.5 sm:pb-0 w-full sm:w-auto max-w-full min-w-0">
               {['Kampala', 'Wakiso', 'Jinja', 'Mbarara', 'Gulu', 'Lira'].map((d) => (
                 <button
                   key={d}
                   onClick={() => handleDistrictChange(d)}
-                  className={`px-3 py-1.5 min-h-[36px] text-xs font-bold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`px-2.5 py-1.5 min-h-[34px] text-xs font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                     (selectedDistrictFilter || '').toLowerCase().includes(d.toLowerCase())
-                      ? 'bg-slate-900 text-white shadow-xs'
-                      : 'bg-white border border-slate-300 text-slate-900 hover:bg-slate-50'
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-white border border-slate-300 text-slate-800 hover:bg-slate-50'
                   }`}
                 >
                   {d}
@@ -307,9 +294,9 @@ export const HomeView: React.FC = () => {
               value={selectedDistrictFilter}
               onChange={(e) => handleDistrictChange(e.target.value)}
               aria-label="Select any Uganda district"
-              className="w-full sm:w-auto max-w-full min-w-0 min-h-[42px] bg-white border border-slate-300 text-slate-900 text-xs sm:text-sm font-bold rounded-lg px-3 py-2 focus:outline-none focus:border-emerald-600 cursor-pointer shadow-2xs"
+              className="w-full sm:w-48 max-w-full min-w-0 min-h-[36px] bg-white border border-slate-300 text-slate-900 text-xs font-bold rounded-md px-2.5 py-1.5 focus:outline-none focus:border-emerald-700 cursor-pointer"
             >
-              <option value="" disabled>More Districts...</option>
+              <option value="" disabled>All Districts...</option>
               {UGANDA_REGIONS.map((group) => (
                 <optgroup key={group.region} label={group.region}>
                   {group.districts.map((d) => (
@@ -333,11 +320,10 @@ export const HomeView: React.FC = () => {
                 ))}
             </div>
 
-            {/* Pagination Controls */}
             {Math.ceil(districtListings.length / itemsPerPage) > 1 && (
-              <div className="pt-3 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
-                <span className="text-slate-800 font-bold">
-                  Showing <strong className="text-slate-950 font-black">{(districtPage - 1) * itemsPerPage + 1}</strong>–<strong className="text-slate-950 font-black">{Math.min(districtPage * itemsPerPage, districtListings.length)}</strong> of <strong className="text-slate-950 font-black">{districtListings.length}</strong> ads in {selectedDistrictFilter}
+              <div className="pt-3 border-t border-slate-300/80 flex flex-col sm:flex-row items-center justify-between gap-2.5 text-xs">
+                <span className="text-slate-700 font-semibold tabular-nums">
+                  Showing <strong className="text-slate-950">{(districtPage - 1) * itemsPerPage + 1}</strong>–<strong className="text-slate-950">{Math.min(districtPage * itemsPerPage, districtListings.length)}</strong> of <strong className="text-slate-950">{districtListings.length}</strong> in {selectedDistrictFilter}
                 </span>
 
                 <div className="flex items-center gap-1.5">
@@ -347,7 +333,7 @@ export const HomeView: React.FC = () => {
                       document.getElementById('district-listings-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }}
                     disabled={districtPage <= 1}
-                    className="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-slate-900 flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
+                    className="px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-slate-900 flex items-center gap-1 cursor-pointer"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" />
                     <span>Prev</span>
@@ -364,9 +350,9 @@ export const HomeView: React.FC = () => {
                               setDistrictPage(pg);
                               document.getElementById('district-listings-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                             }}
-                            className={`w-8 h-8 rounded-lg font-black text-xs transition-all cursor-pointer flex items-center justify-center ${
+                            className={`w-8 h-8 rounded-md font-bold text-xs cursor-pointer flex items-center justify-center tabular-nums ${
                               pg === districtPage
-                                ? 'bg-emerald-600 text-white shadow-2xs'
+                                ? 'bg-emerald-700 text-white'
                                 : 'bg-white border border-slate-300 text-slate-900 hover:bg-slate-50'
                             }`}
                           >
@@ -375,10 +361,10 @@ export const HomeView: React.FC = () => {
                         );
                       }
                       if (pg === 2 && districtPage > 3) {
-                        return <span key={pg} className="px-1 text-slate-700 font-black">..</span>;
+                        return <span key={pg} className="px-1 text-slate-600 font-bold">..</span>;
                       }
                       if (pg === total - 1 && districtPage < total - 2) {
-                        return <span key={pg} className="px-1 text-slate-700 font-black">..</span>;
+                        return <span key={pg} className="px-1 text-slate-600 font-bold">..</span>;
                       }
                       return null;
                     })}
@@ -390,7 +376,7 @@ export const HomeView: React.FC = () => {
                       document.getElementById('district-listings-section')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                     }}
                     disabled={districtPage >= Math.ceil(districtListings.length / itemsPerPage)}
-                    className="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-slate-900 flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
+                    className="px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-slate-900 flex items-center gap-1 cursor-pointer"
                   >
                     <span>Next</span>
                     <ChevronRight className="w-3.5 h-3.5" />
@@ -400,13 +386,13 @@ export const HomeView: React.FC = () => {
             )}
           </div>
         ) : (
-          <div className="p-6 text-center bg-white rounded-xl border border-slate-200 text-xs text-slate-700 font-semibold">
+          <div className="p-6 text-center bg-white rounded-lg border border-slate-300 text-xs text-slate-700 font-semibold">
             No listings currently active in {selectedDistrictFilter}. Be the first to advertise there!
           </div>
         )}
       </section>
 
-      {/* 6. Download Android App Section (bottom of landing page above Footer) */}
+      {/* 5. Download Android App Section */}
       <DownloadAndroidSection />
     </div>
   );

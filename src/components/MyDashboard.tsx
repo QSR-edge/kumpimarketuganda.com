@@ -19,7 +19,6 @@ import {
   Pause,
   Play,
   CheckCircle,
-  Sparkles,
   Receipt,
   Clock,
   Send,
@@ -893,82 +892,77 @@ export const MyDashboard: React.FC = () => {
       )}
 
       {/* 1. Header Banner */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xs">
-        <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
+      <div className="bg-white rounded-xl border border-slate-300 p-3.5 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3.5">
+        <div className="flex items-center gap-3 min-w-0">
           <ProtectedKycImage
             src={currentUser.avatarUrl}
             alt={currentUser.name}
-            className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl object-cover border border-emerald-200 shadow-sm shrink-0 bg-slate-100"
+            className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl object-cover border border-slate-300 shrink-0 bg-slate-100"
             fallback={
-              <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-emerald-600 text-white font-black text-xl sm:text-2xl flex items-center justify-center shadow-md shrink-0">
+              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-emerald-700 text-white font-black text-lg sm:text-xl flex items-center justify-center shrink-0">
                 {currentUser.name ? currentUser.name.charAt(0).toUpperCase() : 'M'}
               </div>
             }
           />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-lg sm:text-2xl font-black text-slate-900 tracking-tight">
+              <h1 className="text-base sm:text-xl font-extrabold text-slate-900 tracking-tight truncate">
                 {currentUser.accountType === 'business' && currentUser.businessName
                   ? currentUser.businessName
                   : currentUser.name}
               </h1>
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
                 {currentUser.accountType === 'business' ? 'Business Account' : 'Regular Account'}
               </span>
               {currentUser.isVerified && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
                   <BadgeCheck className="w-3.5 h-3.5 text-emerald-700" />
-                  Verified Badge
+                  Verified
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-500 mt-1">
-              Signed in as <strong className="text-slate-800">{currentUser.email}</strong>
-              {currentUser.phone && ` • ${currentUser.phone}`}
-              {currentUser.district && ` • ${currentUser.district}`}
+            <p className="text-xs text-slate-500 mt-0.5 truncate">
+              <strong className="text-slate-800">{currentUser.email}</strong>
+              {currentUser.phone && ` · ${currentUser.phone}`}
+              {currentUser.district && ` · ${currentUser.district}`}
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             onClick={() => setIsPostingAd(true)}
-            className="px-5 py-2.5 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer"
+            className="px-4 py-2 min-h-[40px] bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
           >
             <PlusCircle className="w-4 h-4" />
-            <span>Post New Advertisement (UGX {publishingFeeUgx.toLocaleString()})</span>
+            <span>Post New Ad (UGX {publishingFeeUgx.toLocaleString()})</span>
           </button>
         </div>
       </div>
 
       {/* 2. KPI Performance Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-6 gap-3">
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Active Ads</span>
-          <div className="flex items-baseline gap-2 mt-1">
-            <span className="text-2xl font-black text-slate-900 tabular-nums">{activeCount}</span>
-            <span className="text-[11px] text-emerald-600 font-semibold">30-day live</span>
+      <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
+        <div className="bg-white p-3 rounded-xl border border-slate-300">
+          <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">Active Ads</span>
+          <div className="flex items-baseline gap-1.5 mt-1">
+            <span className="text-xl font-black text-slate-900 tabular-nums">{activeCount}</span>
+            <span className="text-[10.5px] text-emerald-700 font-semibold">30-day live</span>
           </div>
         </div>
 
         {/* Pending Payment Status Indicator */}
-        <div className={`p-4 rounded-xl border shadow-2xs transition-all ${
+        <div className={`p-3 rounded-xl border ${
           pendingPaymentCount > 0
-            ? 'bg-amber-50/80 border-amber-300 ring-2 ring-amber-300/40'
-            : 'bg-white border-slate-200'
+            ? 'bg-amber-50 border-amber-400'
+            : 'bg-white border-slate-300'
         }`}>
-          <div className="flex items-center justify-between">
-            <span className={`text-[11px] font-bold uppercase tracking-wider block ${
-              pendingPaymentCount > 0 ? 'text-amber-900 font-extrabold' : 'text-slate-400'
-            }`}>
-              Pending Payment
-            </span>
-            {pendingPaymentCount > 0 && (
-              <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
-            )}
-          </div>
-          <div className="flex items-baseline gap-2 mt-1">
-            <span className={`text-2xl font-black tabular-nums ${
+          <span className={`text-[10.5px] font-bold uppercase tracking-wider block ${
+            pendingPaymentCount > 0 ? 'text-amber-900 font-extrabold' : 'text-slate-500'
+          }`}>
+            Pending Payment
+          </span>
+          <div className="flex items-baseline gap-1.5 mt-1">
+            <span className={`text-xl font-black tabular-nums ${
               pendingPaymentCount > 0 ? 'text-amber-800' : 'text-slate-900'
             }`}>
               {pendingPaymentCount}
@@ -981,29 +975,29 @@ export const MyDashboard: React.FC = () => {
           </div>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Expired Ads</span>
-          <div className="flex items-baseline gap-2 mt-1">
-            <span className="text-2xl font-black text-rose-600 tabular-nums">{expiredCount}</span>
+        <div className="bg-white p-3 rounded-xl border border-slate-300">
+          <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">Expired Ads</span>
+          <div className="flex items-baseline gap-1.5 mt-1">
+            <span className="text-xl font-black text-rose-600 tabular-nums">{expiredCount}</span>
             {expiredCount > 0 && (
-              <span className="text-[10px] text-rose-500 font-semibold">Renew UGX 2k</span>
+              <span className="text-[10px] text-rose-600 font-semibold">Renew UGX 2k</span>
             )}
           </div>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Total Views</span>
-          <span className="text-2xl font-black text-slate-900 tabular-nums mt-1 block">{totalViews}</span>
+        <div className="bg-white p-3 rounded-xl border border-slate-300">
+          <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">Total Views</span>
+          <span className="text-xl font-black text-slate-900 tabular-nums mt-1 block">{totalViews}</span>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Phone Clicks</span>
-          <span className="text-2xl font-black text-emerald-700 tabular-nums mt-1 block">{totalPhoneClicks}</span>
+        <div className="bg-white p-3 rounded-xl border border-slate-300">
+          <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">Phone Clicks</span>
+          <span className="text-xl font-black text-emerald-700 tabular-nums mt-1 block">{totalPhoneClicks}</span>
         </div>
 
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs col-span-2 sm:col-span-1">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">WhatsApp Clicks</span>
-          <span className="text-2xl font-black text-emerald-600 tabular-nums mt-1 block">{totalWhatsAppClicks}</span>
+        <div className="bg-white p-3 rounded-xl border border-slate-300 col-span-2 sm:col-span-1">
+          <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">WhatsApp Clicks</span>
+          <span className="text-xl font-black text-emerald-700 tabular-nums mt-1 block">{totalWhatsAppClicks}</span>
         </div>
       </div>
 
@@ -1187,7 +1181,7 @@ export const MyDashboard: React.FC = () => {
               {Boolean(settings?.freeRenewalEnabled) && (
                 <div className="bg-teal-50 border-2 border-teal-400 rounded-xl p-3.5 text-xs text-teal-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xs">
                   <div className="flex items-start gap-2.5">
-                    <Sparkles className="w-4 h-4 text-teal-600 shrink-0 mt-0.5" />
+                    <RotateCw className="w-4 h-4 text-teal-700 shrink-0 mt-0.5" />
                     <div className="leading-relaxed">
                       <span className="font-black">Free Renewal Promotion Active! </span>
                       {freeRenewalEligibility.remaining > 0 ? (
@@ -1445,7 +1439,7 @@ export const MyDashboard: React.FC = () => {
                             <button
                               onClick={() => handleClaimFreeRenewal(ad)}
                               disabled={claimingFreeRenewId === ad.id}
-                              className="px-3.5 py-2 min-h-[40px] bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 disabled:opacity-60 text-white text-xs font-black rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                              className="px-3.5 py-2 min-h-[40px] bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-black rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
                             >
                               {claimingFreeRenewId === ad.id ? (
                                 <>
@@ -1454,7 +1448,7 @@ export const MyDashboard: React.FC = () => {
                                 </>
                               ) : (
                                 <>
-                                  <Sparkles className="w-3.5 h-3.5" />
+                                  <RotateCw className="w-3.5 h-3.5" />
                                   <span>Claim Free Renewal (+30 Days)</span>
                                 </>
                               )}
@@ -1467,9 +1461,9 @@ export const MyDashboard: React.FC = () => {
                           <div className="flex flex-col items-end gap-1">
                             <button
                               onClick={() => openRenewModal(ad)}
-                              className="px-3.5 py-2 min-h-[40px] bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white text-xs font-bold rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                              className="px-3.5 py-2 min-h-[40px] bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
                             >
-                              <Sparkles className="w-3.5 h-3.5" />
+                              <RotateCw className="w-3.5 h-3.5" />
                               <span>Re-subscribe (UGX {renewalFeeUgx.toLocaleString()})</span>
                             </button>
                             {Boolean(settings?.freeRenewalEnabled) && freeRenewalEligibility.remaining <= 0 && (
@@ -2155,7 +2149,7 @@ export const MyDashboard: React.FC = () => {
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center">
-                  <Sparkles className="w-4 h-4" />
+                  <RotateCw className="w-4 h-4" />
                 </div>
                 <div>
                   <h3 className="font-bold text-base text-slate-900">Re-subscribe Advertisement</h3>
@@ -2187,7 +2181,7 @@ export const MyDashboard: React.FC = () => {
                   onClick={() => handleClaimFreeRenewal(renewingAd)}
                   className="w-full py-2.5 px-4 min-h-[42px] bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white font-black text-xs rounded-xl flex items-center justify-center gap-2 shadow-sm cursor-pointer"
                 >
-                  <Sparkles className="w-4 h-4" />
+                  <RotateCw className="w-4 h-4" />
                   <span>
                     {claimingFreeRenewId === renewingAd.id
                       ? 'Claiming Free Renewal...'
@@ -2324,7 +2318,7 @@ export const MyDashboard: React.FC = () => {
                         </>
                       ) : (
                         <>
-                          <Sparkles className="w-3.5 h-3.5" />
+                          <CheckCircle className="w-3.5 h-3.5" />
                           <span>Verify</span>
                         </>
                       )}
@@ -2366,7 +2360,7 @@ export const MyDashboard: React.FC = () => {
                   onClick={handleRenewAd}
                   className="px-5 py-2.5 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-md flex items-center gap-2 cursor-pointer"
                 >
-                  <Sparkles className="w-4 h-4" />
+                  <CreditCard className="w-4 h-4" />
                   <span>{isProcessingRenew ? 'Processing Renewal...' : `Pay UGX ${renewalFeeUgx.toLocaleString()} via MoMo`}</span>
                 </button>
               )}

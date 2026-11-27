@@ -25,8 +25,9 @@ OUT_APK_2="$ROOT_DIR/public/kumpi-market.apk"
 rm -rf "$BUILD_DIR"
 mkdir -p "$BUILD_DIR/res_flat" "$BUILD_DIR/gen" "$BUILD_DIR/classes" "$BUILD_DIR/dex"
 
-# 1. Generate circular anti-aliased round launcher icons + square header logo
+# 1. Generate APK-only launcher icons from dedicated icon asset + internal header/splash logos
 RES_DIR="$APP_DIR/res"
+APK_ICON_SRC="$ROOT_DIR/public/assets/aistudio/file_00000000e8b88211a5776751f1b5edff_fb0cd60b.png"
 SRC_LOGO="$ROOT_DIR/public/pwa-512x512.png"
 mkdir -p "$RES_DIR/drawable-nodpi"
 rm -rf "$RES_DIR/mipmap-anydpi-v26"
@@ -36,31 +37,31 @@ for spec in "mipmap-mdpi:48" "mipmap-hdpi:72" "mipmap-xhdpi:96" "mipmap-xxhdpi:1
   px="${spec##*:}"
   mkdir -p "$RES_DIR/$folder"
   HALF=$((px / 2))
-  EDGE=$((px - 2))
-  EDGE_IN=$((px - 4))
-  INNER=$((px * 78 / 100))
+  INNER=$((px * 96 / 100))
+  # Standard launcher icon (crisp full-frame on clean white canvas for OEM launcher masks)
   convert -size "${px}x${px}" xc:white \
-    \( "$SRC_LOGO" -resize "${INNER}x${INNER}" \) -gravity center -composite \
-    \( -size "${px}x${px}" xc:none -fill none -stroke "#059669" -strokewidth $((px >= 144 ? 4 : 2)) -draw "circle ${HALF},${HALF} ${HALF},${EDGE_IN}" \) -composite \
+    \( "$APK_ICON_SRC" -filter Lanczos -resize "${INNER}x${INNER}" \) -gravity center -composite \
+    "PNG32:$RES_DIR/$folder/ic_launcher.png"
+  # Round launcher icon (crisp anti-aliased full-bleed circular alpha clip)
+  convert -size "${px}x${px}" xc:white \
+    \( "$APK_ICON_SRC" -filter Lanczos -resize "${px}x${px}" \) -gravity center -composite \
     \( -size "${px}x${px}" xc:none -fill white -draw "circle ${HALF},${HALF} ${HALF},1" \) \
     -alpha off -compose CopyOpacity -composite \
     "PNG32:$RES_DIR/$folder/ic_launcher_round.png"
-  cp "$RES_DIR/$folder/ic_launcher_round.png" "$RES_DIR/$folder/ic_launcher.png"
 done
 
 convert -size 256x256 xc:white \
-  \( "$SRC_LOGO" -resize 200x200 \) -gravity center -composite \
-  \( -size 256x256 xc:none -fill none -stroke "#059669" -strokewidth 5 -draw "circle 128,128 128,4" \) -composite \
-  \( -size 256x256 xc:none -fill white -draw "circle 128,128 128,1" \) \
+  \( "$SRC_LOGO" -filter Lanczos -resize 210x210 \) -gravity center -composite \
+  \( -size 256x256 xc:none -fill white -draw "circle 128,128 128,2" \) \
   -alpha off -compose CopyOpacity -composite \
   "PNG32:$RES_DIR/drawable-nodpi/app_logo.png"
 
 rm -f "$RES_DIR/drawable-nodpi/ic_launcher_foreground.png"
 
-# Square white-backed logo for top orange header bar & hero badge
-convert "$SRC_LOGO" -resize 224x224 -gravity center -background white -extent 256x256 \
+# Square white-backed logo for top header bar & hero badge
+convert "$SRC_LOGO" -filter Lanczos -resize 224x224 -gravity center -background white -extent 256x256 \
   "$RES_DIR/drawable-nodpi/app_logo_square.png"
-echo "Generated round circular icons & header square logo OK"
+echo "Generated crisp APK launcher icons & internal header logo OK"
 
 # 2. Compile & link Android resources with aapt2
 "$BUILD_TOOLS/aapt2" compile --dir "$APP_DIR/res" -o "$BUILD_DIR/res_compiled.zip"
@@ -71,8 +72,8 @@ echo "Generated round circular icons & header square logo OK"
   --java "$BUILD_DIR/gen" \
   --min-sdk-version 21 \
   --target-sdk-version 34 \
-  --version-code 13 \
-  --version-name "3.3.7" \
+  --version-code 14 \
+  --version-name "3.3.8" \
   "$BUILD_DIR/res_compiled.zip"
 
 # 3. Compile native Java sources -> JVM bytecode -> Dalvik classes.dex

@@ -6,9 +6,7 @@ import {
   PlusCircle,
   User,
   ShieldCheck,
-  Briefcase,
   HelpCircle,
-  DollarSign,
   Menu,
   X,
   Compass,
@@ -44,7 +42,7 @@ export const Header: React.FC = () => {
     logout
   } = useApp();
 
-  const { install: triggerInstall, isInstalled, isIOS } = usePWAInstall();
+  const { install: triggerInstall, isInstalled } = usePWAInstall();
 
   const handleInstallApp = async () => {
     const outcome = await triggerInstall();
@@ -88,31 +86,31 @@ export const Header: React.FC = () => {
         }`}
         style={{ backgroundColor: isProductsPage ? '#f97316' : '#ea580c', color: '#ffffff' }}
       >
-        <div className="h-[60px] sm:h-16 flex items-center justify-between gap-x-2.5 sm:gap-x-4">
+        <div className="h-14 sm:h-[60px] flex items-center justify-between gap-x-2 sm:gap-x-3">
           {/* Zone 1: Brand Wordmark & Official Logo */}
-          <div className="flex items-center gap-2.5 flex-1 sm:flex-initial shrink min-w-0">
+          <div className="flex items-center gap-2 flex-1 sm:flex-initial shrink min-w-0">
             <button
               onClick={() => handleNav('home')}
-              className="flex items-center gap-2.5 text-left focus:outline-none group cursor-pointer min-w-0 max-w-full"
+              className="flex items-center gap-2 text-left focus:outline-none group cursor-pointer min-w-0 max-w-full"
             >
               <img
                 src="/assets/aistudio/Kumpi_Market_Uganda_Classifieds_Poster_d5f297fe.png"
                 alt="Kumpi Market Uganda"
-                className="w-9 h-9 sm:w-10 sm:h-10 object-contain shrink-0 rounded-lg bg-white p-0.5 shadow-sm"
+                className="w-8 h-8 sm:w-9 sm:h-9 object-contain shrink-0 rounded-md bg-white p-0.5"
                 style={{
                   backgroundColor: '#ffffff',
-                  borderRadius: '8px',
+                  borderRadius: '6px',
                   imageRendering: '-webkit-optimize-contrast'
                 }}
               />
               <div className="flex flex-col min-w-0 justify-center">
                 <span
-                  className="text-sm sm:text-base font-black tracking-tight text-white group-hover:text-orange-100 transition-colors truncate"
+                  className="text-sm sm:text-[15px] font-extrabold tracking-tight text-white group-hover:text-orange-100 transition-colors truncate"
                   style={{ color: '#ffffff' }}
                 >
-                  Kumpi Market<span className="hidden sm:inline text-orange-100"> Uganda</span>
+                  Kumpi Market<span className="hidden md:inline text-orange-100"> Uganda</span>
                 </span>
-                <span className="text-[10px] text-orange-100 font-semibold tracking-normal -mt-0.5 truncate hidden sm:inline">
+                <span className="text-[10px] text-orange-100 font-medium tracking-normal -mt-0.5 truncate hidden xl:inline">
                   Buy &amp; Sell. Connect. Grow.
                 </span>
               </div>
@@ -171,10 +169,10 @@ export const Header: React.FC = () => {
             {/* Direct My Dashboard Button (visible on md+ screens, mobile has it in bottom nav) */}
             <button
               onClick={() => handleNav('my_dashboard')}
-              className={`hidden md:flex items-center gap-1.5 h-10 px-3 text-xs font-bold rounded-lg border transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`hidden md:flex items-center gap-1.5 h-9 px-2.5 text-xs font-bold rounded-lg border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 currentView === 'my_dashboard' || currentView === 'seller_dashboard'
-                  ? 'bg-slate-950 text-white border-slate-900 shadow-xs'
-                  : 'bg-white hover:bg-orange-50 text-orange-950 border-white/80 shadow-xs'
+                  ? 'bg-slate-950 text-white border-slate-900'
+                  : 'bg-white hover:bg-orange-50 text-orange-950 border-white/80'
               }`}
               title="My Dashboard: Manage your ads & renewals"
             >
@@ -186,11 +184,11 @@ export const Header: React.FC = () => {
             <button
               onClick={() => handleNav('buyer_dashboard')}
               title="Saved Favorites"
-              className="hidden md:flex relative h-10 w-10 items-center justify-center text-white/90 hover:text-white hover:bg-white/15 rounded-lg transition-colors cursor-pointer shrink-0"
+              className="hidden md:flex relative h-9 w-9 items-center justify-center text-white/90 hover:text-white hover:bg-white/15 rounded-lg transition-colors cursor-pointer shrink-0"
             >
               <Bookmark className="w-4 h-4" />
               {favorites.length > 0 && (
-                <span className="absolute top-1.5 right-1.5 w-4 h-4 text-[9.5px] font-bold bg-white text-orange-700 rounded-full flex items-center justify-center tabular-nums shadow-xs">
+                <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 text-[9px] font-extrabold bg-white text-orange-700 rounded flex items-center justify-center tabular-nums">
                   {favorites.length}
                 </span>
               )}
@@ -201,12 +199,12 @@ export const Header: React.FC = () => {
               <div className="relative shrink-0">
                 <button
                   onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
-                  className="h-10 w-10 flex items-center justify-center text-white/95 hover:text-white hover:bg-white/15 active:bg-white/25 rounded-lg transition-colors shrink-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-white/40"
+                  className="h-9 w-9 flex items-center justify-center text-white/95 hover:text-white hover:bg-white/15 active:bg-white/25 rounded-lg transition-colors shrink-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-white/40"
                   aria-expanded={isUserMenuOpen}
                   aria-label="User profile menu"
                   title={`${currentUser.name} (${isAdminUser ? 'Admin' : currentUser.role})`}
                 >
-                  <User className="w-5 h-5 stroke-[2.2]" />
+                  <User className="w-4.5 h-4.5 stroke-[2.2]" />
                 </button>
 
                 {/* Click outside dismiss backdrop */}
@@ -350,19 +348,19 @@ export const Header: React.FC = () => {
               </div>
             ) : (
               /* Unauthenticated Guest Actions */
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   onClick={openLoginModal}
-                  className="h-10 flex items-center gap-1.5 px-3 text-xs font-bold text-white hover:bg-white/15 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="h-9 flex items-center gap-1 px-2.5 text-xs font-bold text-white hover:bg-white/15 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   style={{ color: '#ffffff' }}
                 >
-                  <LogIn className="w-4 h-4 shrink-0 text-orange-100" style={{ color: '#ffedd5' }} />
+                  <LogIn className="w-3.5 h-3.5 shrink-0 text-orange-100" style={{ color: '#ffedd5' }} />
                   <span>Log In</span>
                 </button>
 
                 <button
                   onClick={openRegisterModal}
-                  className="hidden sm:flex h-10 items-center gap-1.5 px-3 text-xs font-bold text-orange-950 bg-white hover:bg-orange-50 border border-white/90 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
+                  className="hidden sm:flex h-9 items-center gap-1 px-2.5 text-xs font-bold text-orange-950 bg-white hover:bg-orange-50 border border-white/90 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   style={{ backgroundColor: '#ffffff', color: '#431407' }}
                 >
                   <UserPlus className="w-3.5 h-3.5 text-orange-700 shrink-0" />
@@ -371,41 +369,28 @@ export const Header: React.FC = () => {
               </div>
             )}
 
-            {/* Direct 1-Tap Install App Button */}
-            {!isInstalled && (
-              <button
-                onClick={handleInstallApp}
-                className="hidden md:flex h-10 items-center gap-1.5 px-3 text-xs font-bold text-orange-950 bg-white hover:bg-orange-50 border border-white/80 rounded-lg shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                style={{ backgroundColor: '#ffffff', color: '#431407' }}
-                title="Install Kumpi Market App to your device"
-              >
-                <Download className="w-3.5 h-3.5 text-orange-700 shrink-0" />
-                <span>Install</span>
-              </button>
-            )}
-
             {/* Primary CTA: Post an Ad */}
             <button
               onClick={() => setIsPostingAd(true)}
-              className="hidden sm:flex h-10 items-center gap-1.5 px-3.5 text-xs font-bold text-white bg-slate-950 hover:bg-black active:scale-[0.98] rounded-lg shadow-xs transition-all whitespace-nowrap shrink-0 cursor-pointer border border-white/20"
+              className="hidden sm:flex h-9 items-center gap-1.5 px-3 text-xs font-bold text-white bg-slate-950 hover:bg-black rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer border border-white/20"
               style={{ backgroundColor: '#020617', color: '#ffffff' }}
             >
-              <PlusCircle className="w-4 h-4 shrink-0 stroke-[2.5] text-amber-400" />
+              <PlusCircle className="w-3.5 h-3.5 shrink-0 stroke-[2.5] text-amber-400" />
               <span>Post an Ad</span>
             </button>
 
-            {/* Responsive Menu Toggle for Phone Screen */}
+            {/* Responsive Menu Toggle for Phone & Tablet Screen */}
             <button
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              className="lg:hidden h-10 w-10 flex items-center justify-center text-white focus:outline-none rounded-lg shrink-0 cursor-pointer shadow-xs"
+              className="lg:hidden h-9 w-9 flex items-center justify-center text-white focus:outline-none rounded-lg shrink-0 cursor-pointer"
               style={{
                 color: '#ffffff',
-                backgroundColor: 'rgba(255, 255, 255, 0.08)',
-                border: '1px solid rgba(255, 255, 255, 0.38)'
+                backgroundColor: 'rgba(255, 255, 255, 0.1)',
+                border: '1px solid rgba(255, 255, 255, 0.35)'
               }}
               aria-label="Toggle menu"
             >
-              {isMobileMenuOpen ? <X className="w-5 h-5 text-white" /> : <Menu className="w-5 h-5 text-white stroke-[2.5]" />}
+              {isMobileMenuOpen ? <X className="w-5 h-5 text-white" /> : <Menu className="w-5 h-5 text-white stroke-[2.3]" />}
             </button>
           </div>
         </div>
@@ -413,29 +398,12 @@ export const Header: React.FC = () => {
 
       {/* Responsive Drawer for Tablet & Mobile screens */}
       {isMobileMenuOpen && (
-        <div className="lg:hidden border-t border-slate-200 bg-white px-4 pt-4 pb-6 space-y-2">
-          {/* Top Drawer Clean Install App Action */}
-          {!isInstalled && (
-            <button
-              onClick={async () => {
-                setIsMobileMenuOpen(false);
-                await handleInstallApp();
-              }}
-              className="w-full text-left px-3.5 py-3 text-xs font-bold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 rounded-xl flex items-center justify-between border border-emerald-200 transition-colors cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5">
-                <Smartphone className="w-4 h-4 text-emerald-700" />
-                <span>Download Android App (.apk)</span>
-              </div>
-              <Download className="w-4 h-4 text-emerald-700" />
-            </button>
-          )}
-
+        <div className="lg:hidden border-t border-slate-200 bg-white px-4 pt-3.5 pb-5 space-y-2 text-slate-900 shadow-lg">
           {/* Mobile Auth Banner */}
           {currentUser ? (
-            <div className="p-3.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold text-sm uppercase shrink-0 overflow-hidden">
+                <div className="w-9 h-9 rounded-full bg-emerald-700 text-white flex items-center justify-center font-bold text-sm uppercase shrink-0 overflow-hidden">
                   <ProtectedKycImage
                     src={currentUser.avatarUrl}
                     alt={currentUser.name}
@@ -445,7 +413,7 @@ export const Header: React.FC = () => {
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs font-bold text-slate-900 truncate">{currentUser.businessName || currentUser.name}</p>
-                  <p className="text-[11px] text-slate-700 font-semibold capitalize truncate">{currentUser.role} • {currentUser.district}</p>
+                  <p className="text-[11px] text-slate-600 font-semibold capitalize truncate">{currentUser.role} · {currentUser.district}</p>
                 </div>
               </div>
               <button
@@ -459,13 +427,13 @@ export const Header: React.FC = () => {
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-2.5 p-2.5 bg-slate-50 rounded-xl border border-slate-200">
+            <div className="grid grid-cols-2 gap-2 p-2 bg-slate-50 rounded-xl border border-slate-200">
               <button
                 onClick={() => {
                   openLoginModal();
                   setIsMobileMenuOpen(false);
                 }}
-                className="py-2.5 px-3 text-center text-xs font-bold text-slate-800 bg-white border border-slate-200 rounded-lg shadow-2xs cursor-pointer"
+                className="py-2 px-3 text-center text-xs font-bold text-slate-800 bg-white border border-slate-200 rounded-lg cursor-pointer"
               >
                 Sign In
               </button>
@@ -474,23 +442,23 @@ export const Header: React.FC = () => {
                   openRegisterModal();
                   setIsMobileMenuOpen(false);
                 }}
-                className="py-2.5 px-3 text-center text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-2xs cursor-pointer"
+                className="py-2 px-3 text-center text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
               >
                 Create Account
               </button>
             </div>
           )}
 
-          <div className="space-y-1 pt-1">
+          <div className="space-y-0.5 pt-1">
             <button
               onClick={() => handleNav('home')}
-              className="w-full text-left px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:text-emerald-700 transition-colors cursor-pointer"
+              className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:text-emerald-700 transition-colors cursor-pointer"
             >
               Home
             </button>
             <button
               onClick={() => handleNav('recent_ads')}
-              className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
+              className={`w-full text-left px-3 py-2.5 rounded-lg text-sm font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
                 currentView === 'recent_ads' ? 'bg-orange-50 text-orange-700' : 'text-slate-700 hover:bg-slate-50 hover:text-emerald-700'
               }`}
             >
@@ -499,13 +467,13 @@ export const Header: React.FC = () => {
             </button>
             <button
               onClick={() => handleNav('search')}
-              className="w-full text-left px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:text-emerald-700 transition-colors cursor-pointer"
+              className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:text-emerald-700 transition-colors cursor-pointer"
             >
               Browse Listings
             </button>
             <button
               onClick={() => handleNav('wanted')}
-              className="w-full text-left px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:text-emerald-700 transition-colors cursor-pointer"
+              className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:text-emerald-700 transition-colors cursor-pointer"
             >
               Buyer Wanted Requests
             </button>
@@ -514,7 +482,7 @@ export const Header: React.FC = () => {
                 setIsHowItWorksOpen(true);
                 setIsMobileMenuOpen(false);
               }}
-              className="w-full text-left px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:text-emerald-700 transition-colors cursor-pointer"
+              className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:text-emerald-700 transition-colors cursor-pointer"
             >
               How It Works
             </button>
@@ -523,13 +491,13 @@ export const Header: React.FC = () => {
                 setIsPricingOpen(true);
                 setIsMobileMenuOpen(false);
               }}
-              className="w-full text-left px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:text-emerald-700 transition-colors cursor-pointer"
+              className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:text-emerald-700 transition-colors cursor-pointer"
             >
               Listing Packages &amp; Fees
             </button>
             <button
               onClick={() => handleNav('my_dashboard')}
-              className={`w-full text-left py-2.5 px-3 text-sm font-bold flex items-center gap-2 rounded-xl transition-colors cursor-pointer ${
+              className={`w-full text-left py-2.5 px-3 text-sm font-bold flex items-center gap-2 rounded-lg transition-colors cursor-pointer ${
                 currentView === 'my_dashboard' || currentView === 'seller_dashboard'
                   ? 'bg-emerald-50 text-emerald-800'
                   : 'text-slate-800 hover:bg-slate-50'
@@ -543,7 +511,7 @@ export const Header: React.FC = () => {
                 openPrivacySafety('privacy');
                 setIsMobileMenuOpen(false);
               }}
-              className="w-full text-left px-3 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:text-emerald-700 transition-colors cursor-pointer flex items-center gap-2"
+              className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:text-emerald-700 transition-colors cursor-pointer flex items-center gap-2"
             >
               <Shield className="w-4 h-4 text-emerald-600" />
               <span>Privacy &amp; Safety</span>
@@ -551,26 +519,27 @@ export const Header: React.FC = () => {
             {isAdminUser && (
               <button
                 onClick={() => handleNav('admin_dashboard')}
-                className="w-full text-left px-3 py-2.5 rounded-xl text-sm font-semibold text-indigo-600 hover:bg-indigo-50 transition-colors cursor-pointer"
+                className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
               >
                 Admin Dashboard
               </button>
             )}
           </div>
 
-          {/* Prominent Install App CTA in Mobile Drawer */}
-          <div className="pt-3 border-t border-slate-100">
-            <button
-              onClick={async () => {
-                setIsMobileMenuOpen(false);
-                await handleInstallApp();
-              }}
-              className="w-full py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
-            >
-              <Smartphone className="w-4 h-4" />
-              <span>Download Android App (.apk)</span>
-            </button>
-          </div>
+          {!isInstalled && (
+            <div className="pt-2 border-t border-slate-100">
+              <button
+                onClick={async () => {
+                  setIsMobileMenuOpen(false);
+                  await handleInstallApp();
+                }}
+                className="w-full py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-lg flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              >
+                <Smartphone className="w-4 h-4 text-emerald-400" />
+                <span>Get Android App (.apk)</span>
+              </button>
+            </div>
+          )}
         </div>
       )}
     </header>

@@ -7,15 +7,10 @@ import { UGANDA_DISTRICTS, UGANDA_REGIONS } from './HeroSearch';
 import { sortListingsByRecommendation } from '../lib/recommendations';
 import {
   Search,
-  Filter,
   X,
   SlidersHorizontal,
   BookmarkPlus,
-  RefreshCw,
-  Sparkles,
   MapPin,
-  Navigation,
-  Compass,
   ChevronLeft,
   ChevronRight
 } from 'lucide-react';
@@ -139,14 +134,14 @@ export const SearchResultsView: React.FC = () => {
   };
 
   return (
-    <div className="w-full bg-[#fff7ed] min-h-[calc(100vh-64px)] pb-12">
-      <div className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 py-4 sm:py-6 w-full min-w-0">
+    <div className="w-full bg-[#e9eef4] min-h-[calc(100vh-60px)] pb-10">
+      <div className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 py-4 sm:py-5 w-full min-w-0">
         {/* Top Search & Filter Bar */}
-        <div className="bg-white/95 rounded-2xl border border-orange-200 p-3.5 sm:p-5 shadow-2xs mb-5 border-t-4 border-t-orange-400">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 sm:gap-3 items-center w-full min-w-0">
+        <div className="bg-white rounded-xl border border-slate-300 p-3 sm:p-4 mb-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center w-full min-w-0">
             {/* Main search text */}
             <div className="col-span-1 sm:col-span-2 lg:col-span-5 relative min-w-0">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-orange-600" />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-orange-600" />
               <input
                 type="text"
                 value={searchState.query}
@@ -308,30 +303,30 @@ export const SearchResultsView: React.FC = () => {
         )}
       </div>
 
-      {/* Active Filter Chips & Header with Light Orange Theme */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-5 bg-orange-100/90 text-orange-950 p-3.5 sm:p-4 rounded-xl shadow-2xs border border-orange-200">
-        <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap">
-          <h2 className="text-sm sm:text-base font-extrabold text-orange-950">
+      {/* Active Filter Summary Header */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 mb-4 pb-2.5 border-b border-slate-300/80">
+        <div className="flex items-baseline gap-2 flex-wrap min-w-0">
+          <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
             {searchState.category
               ? categories.find(c => c.id === searchState.category)?.name
               : 'All Verified Listings'}
           </h2>
-          <span className="text-xs text-orange-900 font-bold tabular-nums bg-orange-200/80 px-2.5 py-0.5 rounded-full border border-orange-300/60">
-            {listings.length} results
+          <span className="text-xs text-slate-700 font-bold tabular-nums">
+            · {listings.length} results
           </span>
-          <div className="hidden md:flex items-center gap-1.5 text-xs text-orange-900 bg-white/80 px-3 py-1 rounded-lg border border-orange-200 shadow-2xs">
-            <MapPin className="w-3.5 h-3.5 text-orange-600 shrink-0" />
-            <span>Nearest to <strong>{userLocation}</strong> • Featured products at top</span>
-          </div>
+          <span className="hidden md:inline-flex items-center gap-1 text-xs text-slate-600 font-medium">
+            <MapPin className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+            <span>Near <strong>{userLocation}</strong> · Featured first</span>
+          </span>
         </div>
 
         {hasActiveFilters && (
           <button
             onClick={resetSearch}
-            className="text-xs font-bold text-orange-800 hover:text-orange-950 bg-white hover:bg-orange-50 border border-orange-200 px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
+            className="text-xs font-bold text-slate-800 hover:text-slate-950 bg-white hover:bg-slate-50 border border-slate-300 px-2.5 py-1.5 rounded-lg flex items-center gap-1 transition-colors cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
-            <span>Clear all filters</span>
+            <span>Clear filters</span>
           </button>
         )}
       </div>

@@ -1,4 +1,5 @@
 name = "kumpimarketaccountworker"
+account_id = "a0af526071cf7a99dee86ed2ab187a84"
 main = "cloudflare/account-worker.ts"
 compatibility_date = "2026-01-01"
 

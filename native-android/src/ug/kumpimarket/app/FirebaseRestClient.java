@@ -1211,6 +1211,21 @@ public class FirebaseRestClient {
 
     // ==================== SETTINGS & CATEGORIES (CLOUDFLARE D1) ====================
 
+    public static Models.PlatformSettings loadCachedSettings(Context ctx) {
+        if (ctx == null) ctx = appContext;
+        Models.PlatformSettings ps = new Models.PlatformSettings();
+        if (ctx == null) return ps;
+        try {
+            String cached = ctx.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+                    .getString("d1_settings_json", null);
+            if (cached != null && !cached.isEmpty()) {
+                applySettingsJson(ps, new JSONObject(cached));
+            }
+        } catch (Exception ignored) {
+        }
+        return ps;
+    }
+
     public static Models.PlatformSettings fetchPlatformSettings() {
         Models.PlatformSettings ps = new Models.PlatformSettings();
         try {
@@ -1374,6 +1389,37 @@ public class FirebaseRestClient {
         return f;
     }
 
+    public static List<Models.CategoryOption> loadCachedCategories(Context ctx) {
+        if (ctx == null) ctx = appContext;
+        Map<String, Models.CategoryOption> byId = new LinkedHashMap<>();
+        for (Models.CategoryOption def : Models.DEFAULT_CATEGORIES) {
+            byId.put(def.id, def);
+        }
+        if (ctx != null) {
+            try {
+                String cached = ctx.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+                        .getString("d1_categories_json", null);
+                if (cached != null && cached.startsWith("[")) {
+                    JSONArray arr = new JSONArray(cached);
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.optJSONObject(i);
+                        if (o == null) continue;
+                        String id = safeOptString(o, "id", "");
+                        String name = safeOptString(o, "name", "");
+                        if (id.isEmpty() || name.isEmpty() || "all".equals(id)) continue;
+                        List<String> subs = safeOptStringArray(o, "subcategories", "subcategories_json");
+                        if (subs.isEmpty() && byId.containsKey(id)) {
+                            subs = byId.get(id).subcategories;
+                        }
+                        byId.put(id, new Models.CategoryOption(id, name, subs));
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return new ArrayList<>(byId.values());
+    }
+
     public static List<Models.CategoryOption> fetchCategories() {
         Map<String, Models.CategoryOption> byId = new LinkedHashMap<>();
         for (Models.CategoryOption def : Models.DEFAULT_CATEGORIES) {
@@ -1399,29 +1445,11 @@ public class FirebaseRestClient {
                     appContext.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
                             .edit().putString("d1_categories_json", arr.toString()).apply();
                 }
+                return new ArrayList<>(byId.values());
             }
         } catch (Exception ignored) {
-            if (appContext != null) {
-                try {
-                    String cached = appContext.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
-                            .getString("d1_categories_json", null);
-                    if (cached != null && cached.startsWith("[")) {
-                        JSONArray arr = new JSONArray(cached);
-                        for (int i = 0; i < arr.length(); i++) {
-                            JSONObject o = arr.optJSONObject(i);
-                            if (o == null) continue;
-                            String id = safeOptString(o, "id", "");
-                            String name = safeOptString(o, "name", "");
-                            if (id.isEmpty() || name.isEmpty() || "all".equals(id)) continue;
-                            List<String> subs = safeOptStringArray(o, "subcategories", "subcategories_json");
-                            byId.put(id, new Models.CategoryOption(id, name, subs));
-                        }
-                    }
-                } catch (Exception ignored2) {
-                }
-            }
         }
-        return new ArrayList<>(byId.values());
+        return loadCachedCategories(appContext);
     }
 
     // ==================== LISTINGS CRUD (CLOUDFLARE D1 + R2) ====================
@@ -2052,6 +2080,22 @@ public class FirebaseRestClient {
 
     // ==================== WANTED REQUESTS (CLOUDFLARE D1) ====================
 
+    public static List<Models.WantedRequest> loadCachedWantedRequests(Context ctx) {
+        if (ctx == null) ctx = appContext;
+        List<Models.WantedRequest> out = new ArrayList<>();
+        if (ctx == null) return out;
+        try {
+            String cached = ctx.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+                    .getString("d1_wanted_json", null);
+            if (cached != null && cached.startsWith("[")) {
+                parseWantedArray(new JSONArray(cached), out);
+            }
+        } catch (Exception ignored) {
+        }
+        Collections.sort(out, (a, b) -> Long.compare(Models.parseIsoMillis(b.createdAt), Models.parseIsoMillis(a.createdAt)));
+        return out;
+    }
+
     public static List<Models.WantedRequest> fetchWantedRequests() {
         List<Models.WantedRequest> out = new ArrayList<>();
         try {
@@ -2063,21 +2107,12 @@ public class FirebaseRestClient {
                     appContext.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
                             .edit().putString("d1_wanted_json", arr.toString()).apply();
                 }
+                Collections.sort(out, (a, b) -> Long.compare(Models.parseIsoMillis(b.createdAt), Models.parseIsoMillis(a.createdAt)));
+                return out;
             }
         } catch (Exception ignored) {
-            if (appContext != null) {
-                try {
-                    String cached = appContext.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
-                            .getString("d1_wanted_json", null);
-                    if (cached != null && cached.startsWith("[")) {
-                        parseWantedArray(new JSONArray(cached), out);
-                    }
-                } catch (Exception ignored2) {
-                }
-            }
         }
-        Collections.sort(out, (a, b) -> Long.compare(Models.parseIsoMillis(b.createdAt), Models.parseIsoMillis(a.createdAt)));
-        return out;
+        return loadCachedWantedRequests(appContext);
     }
 
     private static void parseWantedArray(JSONArray arr, List<Models.WantedRequest> out) {

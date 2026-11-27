@@ -479,23 +479,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [isPostingAd, setIsPostingAd] = useState<boolean>(false);
   const [isHowItWorksOpen, setIsHowItWorksOpen] = useState<boolean>(false);
   const [isPricingOpen, setIsPricingOpen] = useState<boolean>(false);
-  const [isInstallModalOpen, setIsInstallModalOpen] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    try {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get('apk_google_auth') === '1') return false;
-      if (sessionStorage.getItem('kmu_install_done') === '1') return false;
-      const ua = (window.navigator.userAgent || '').toLowerCase();
-      const isApk = ua.includes('kumpimarketapp');
-      const isStandalone =
-        window.matchMedia('(display-mode: standalone)').matches ||
-        (window.navigator as unknown as { standalone?: boolean }).standalone === true ||
-        document.referrer.includes('android-app://');
-      return !isApk && !isStandalone;
-    } catch {
-      return true;
-    }
-  });
+  const [isInstallModalOpen, setIsInstallModalOpen] = useState<boolean>(false);
   const [isContactSupportOpen, setIsContactSupportOpen] = useState<boolean>(false);
   const [isPrivacySafetyOpen, setIsPrivacySafetyOpen] = useState<boolean>(false);
   const [privacySafetyTab, setPrivacySafetyTab] = useState<PrivacySafetyTab>('privacy');
@@ -1224,6 +1208,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       window.removeEventListener('findit_settings_updated', handleSettingsUpdated);
       window.removeEventListener('storage', handleStorageChange);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.clearInterval(versionInterval);
       unsubscribe();
     };

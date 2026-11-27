@@ -26,7 +26,16 @@ export const WantedRequestsView: React.FC = () => {
     setAuthModalMode,
     setIsAuthModalOpen
   } = useApp();
-  const [wantedList, setWantedList] = useState<WantedRequest[]>([]);
+  const [wantedList, setWantedList] = useState<WantedRequest[]>(() => {
+    try {
+      const cached = localStorage.getItem('findit_cached_wanted');
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedDistrict, setSelectedDistrict] = useState('all');
   const [selectedCategory, setSelectedCategory] = useState('');
@@ -47,13 +56,20 @@ export const WantedRequestsView: React.FC = () => {
   }, [currentUser]);
 
   const loadRequests = async () => {
-    setIsLoading(true);
+    if (wantedList.length === 0) {
+      setIsLoading(true);
+    }
     try {
       const data = await api.getWantedRequests({
         district: selectedDistrict,
         categoryId: selectedCategory
       });
       setWantedList(data);
+      if (selectedDistrict === 'all' && !selectedCategory && Array.isArray(data)) {
+        try {
+          localStorage.setItem('findit_cached_wanted', JSON.stringify(data));
+        } catch {}
+      }
     } catch (e) {
       // Silent error handling
     } finally {
@@ -151,25 +167,24 @@ export const WantedRequestsView: React.FC = () => {
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-3 sm:px-5 lg:px-8 py-4 sm:py-6 w-full min-w-0">
-      {/* Top Banner */}
-      <div className="bg-slate-900 text-white rounded-2xl p-4 sm:p-6 mb-5 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+    <div className="max-w-6xl mx-auto px-3 sm:px-5 lg:px-8 py-4 sm:py-5 w-full min-w-0">
+      {/* Compact Header Banner */}
+      <div className="bg-slate-900 text-white rounded-xl p-4 sm:p-5 mb-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-3.5 border border-slate-800">
         <div>
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-500/20 text-emerald-300 text-xs font-bold uppercase tracking-wider mb-2">
-            <Bell className="w-3.5 h-3.5" />
-            <span>Buyer Intent & Direct Leads</span>
-          </div>
-          <h1 className="text-xl sm:text-3xl font-extrabold text-white">
+          <span className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider block mb-0.5">
+            Buyer Intent · Direct Leads
+          </span>
+          <h1 className="text-lg sm:text-2xl font-extrabold text-white">
             Buyer Wanted Requests
           </h1>
-          <p className="text-xs sm:text-sm text-slate-300 max-w-xl mt-1.5 leading-relaxed">
-            Can't find what you're looking for? Post a request with your budget and location. Verified sellers and suppliers will contact you directly.
+          <p className="text-xs text-slate-300 max-w-xl mt-1 leading-relaxed">
+            Post what you need with your budget and district. Verified sellers and suppliers contact you directly.
           </p>
         </div>
 
         <button
           onClick={handleOpenWantedModal}
-          className="min-h-[44px] px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold transition-all shadow-md flex items-center gap-2 shrink-0 cursor-pointer"
+          className="min-h-[40px] px-4 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-bold transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer"
         >
           <PlusCircle className="w-4 h-4" />
           <span>Post a Wanted Request</span>
@@ -177,7 +192,7 @@ export const WantedRequestsView: React.FC = () => {
       </div>
 
       {/* Filter Row */}
-      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3 mb-6 bg-white p-3.5 sm:p-4 rounded-xl border border-slate-200 w-full min-w-0">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3 mb-4 bg-white p-3 sm:p-3.5 rounded-xl border border-slate-300 w-full min-w-0">
         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 w-full sm:w-auto min-w-0">
           <select
             value={selectedDistrict}

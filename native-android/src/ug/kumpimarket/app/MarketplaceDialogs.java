@@ -6,11 +6,13 @@ import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -44,7 +46,7 @@ public class MarketplaceDialogs {
         int p = UiHelper.dp(act, 16);
         body.setPadding(p, p, p, p);
 
-        // Multi-photo gallery
+        // Multi-photo gallery (crisp 4:3 FIT_CENTER parity with ListingDetailModal.tsx)
         HorizontalScrollView galleryHsv = new HorizontalScrollView(act);
         galleryHsv.setHorizontalScrollBarEnabled(false);
         LinearLayout galleryRow = new LinearLayout(act);
@@ -53,37 +55,40 @@ public class MarketplaceDialogs {
                 ? java.util.Collections.singletonList("")
                 : ad.images;
         int screenW = act.getResources().getDisplayMetrics().widthPixels;
-        int singleW = Math.min(UiHelper.dp(act, 300), Math.max(UiHelper.dp(act, 220), (int) (screenW * 0.72f)));
-        int multiW = Math.min(UiHelper.dp(act, 240), Math.max(UiHelper.dp(act, 180), (int) (screenW * 0.58f)));
+        int singleW = Math.min(UiHelper.dp(act, 300), Math.max(UiHelper.dp(act, 210), (int) (screenW * 0.72f)));
+        int multiW = Math.min(UiHelper.dp(act, 232), Math.max(UiHelper.dp(act, 176), (int) (screenW * 0.56f)));
         for (int i = 0; i < imgs.size(); i++) {
-            ImageView iv = new ImageView(act);
-            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            iv.setBackground(UiHelper.roundedBg(act, UiHelper.SLATE_100, 12));
             int w = imgs.size() == 1 ? singleW : multiW;
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, UiHelper.dp(act, 210));
+            int h = Math.round(w * 0.75f);
+            ImageView iv = new ImageView(act);
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            iv.setBackground(UiHelper.outlinedBg(act, UiHelper.SLATE_50, UiHelper.SLATE_200, 8));
+            iv.setPadding(UiHelper.dp(act, 2), UiHelper.dp(act, 2), UiHelper.dp(act, 2), UiHelper.dp(act, 2));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(w, h);
             lp.rightMargin = UiHelper.dp(act, 8);
             iv.setLayoutParams(lp);
-            ImageLoader.load(imgs.get(i), iv);
+            ImageLoader.loadContain(imgs.get(i), iv);
             galleryRow.addView(iv);
         }
         galleryHsv.addView(galleryRow);
-        body.addView(galleryHsv, UiHelper.marginBottom(act, 12));
+        body.addView(galleryHsv, UiHelper.marginBottom(act, 10));
 
-        // Price + Badges row
+        // Price + Badges row (crisp rectangular badges)
         LinearLayout badgeRow = new LinearLayout(act);
         badgeRow.setOrientation(LinearLayout.HORIZONTAL);
         if (ad.isPromoted) {
-            String pkgBadge = Models.nonEmpty(ad.packageId, "featured").toUpperCase();
-            badgeRow.addView(UiHelper.badgeTv(act, pkgBadge, UiHelper.AMBER_BG, UiHelper.AMBER));
+            UiHelper.PackageVisual pv = UiHelper.getPackageVisual(ad.packageId);
+            String pkgBadge = Models.nonEmpty(ad.packageId, "featured").replace('_', ' ').toUpperCase(Locale.US);
+            badgeRow.addView(UiHelper.badgeBoxTv(act, pkgBadge, pv.badgeBg, pv.badgeFg));
             View sp = new View(act);
             sp.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(act, 6), 1));
             badgeRow.addView(sp);
         }
-        badgeRow.addView(UiHelper.badgeTv(act, Models.formatConditionLabel(ad.condition), UiHelper.SLATE_100, UiHelper.SLATE_900));
+        badgeRow.addView(UiHelper.badgeBoxTv(act, Models.formatConditionLabel(ad.condition), UiHelper.SLATE_100, UiHelper.SLATE_900));
         View sp2 = new View(act);
         sp2.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(act, 6), 1));
         badgeRow.addView(sp2);
-        badgeRow.addView(UiHelper.badgeTv(act, Models.formatPriceTypeLabel(ad.priceType), UiHelper.EMERALD_LIGHT, UiHelper.EMERALD_DARK));
+        badgeRow.addView(UiHelper.badgeBoxTv(act, Models.formatPriceTypeLabel(ad.priceType), UiHelper.EMERALD_LIGHT, UiHelper.EMERALD_DARK));
         body.addView(badgeRow, UiHelper.marginBottom(act, 8));
 
         String titleStr = Models.nonEmpty(ad.title, "Marketplace Listing");
@@ -94,41 +99,41 @@ public class MarketplaceDialogs {
 
         TextView priceTv = new TextView(act);
         priceTv.setText(Models.formatUgx(ad.price));
-        priceTv.setTextColor(UiHelper.EMERALD);
-        priceTv.setTextSize(21);
+        priceTv.setTextColor(UiHelper.SLATE_950);
+        priceTv.setTextSize(20);
         priceTv.setTypeface(null, Typeface.BOLD);
-        body.addView(priceTv, UiHelper.marginBottom(act, 4));
+        body.addView(priceTv, UiHelper.marginBottom(act, 3));
 
         TextView titleTv = new TextView(act);
         titleTv.setText(titleStr);
         titleTv.setTextColor(UiHelper.SLATE_900);
-        titleTv.setTextSize(17);
+        titleTv.setTextSize(16);
         titleTv.setTypeface(null, Typeface.BOLD);
         body.addView(titleTv, UiHelper.marginBottom(act, 6));
 
         TextView metaTv = new TextView(act);
         String cleanSub = Models.nonEmpty(ad.subcategory, "");
-        String subCat = !cleanSub.isEmpty() ? (" • " + cleanSub) : "";
-        metaTv.setText("Location: " + distStr + "\nCategory: " + catStr + subCat
+        String subCat = !cleanSub.isEmpty() ? (" · " + cleanSub) : "";
+        metaTv.setText(distStr + "  ·  " + catStr + subCat
                 + "\nSeller: " + sellerStr + (ad.sellerVerified ? " (Verified)" : ""));
         metaTv.setTextColor(UiHelper.SLATE_600);
-        metaTv.setTextSize(13);
+        metaTv.setTextSize(12.5f);
         body.addView(metaTv, UiHelper.marginBottom(act, 8));
 
         TextView metricsTv = new TextView(act);
-        metricsTv.setText("Views: " + ad.viewsCount + "  •  Calls: " + ad.phoneClicksCount
-                + "  •  WhatsApp: " + ad.whatsappClicksCount + "  •  Saves: " + ad.favoritesCount);
-        metricsTv.setTextColor(UiHelper.SLATE_600);
-        metricsTv.setTextSize(11);
-        metricsTv.setBackground(UiHelper.roundedBg(act, UiHelper.SLATE_100, 8));
+        metricsTv.setText("Views: " + ad.viewsCount + " · Calls: " + ad.phoneClicksCount
+                + " · WhatsApp: " + ad.whatsappClicksCount + " · Saves: " + ad.favoritesCount);
+        metricsTv.setTextColor(UiHelper.SLATE_700);
+        metricsTv.setTextSize(11f);
+        metricsTv.setBackground(UiHelper.outlinedBg(act, UiHelper.SLATE_50, UiHelper.SLATE_200, 6));
         metricsTv.setPadding(UiHelper.dp(act, 10), UiHelper.dp(act, 6), UiHelper.dp(act, 10), UiHelper.dp(act, 6));
         body.addView(metricsTv, UiHelper.marginBottom(act, 10));
 
         TextView descTv = new TextView(act);
         descTv.setText(descStr);
-        descTv.setTextColor(UiHelper.SLATE_900);
-        descTv.setTextSize(14);
-        body.addView(descTv, UiHelper.marginBottom(act, 14));
+        descTv.setTextColor(UiHelper.SLATE_700);
+        descTv.setTextSize(13.5f);
+        body.addView(descTv, UiHelper.marginBottom(act, 12));
 
         // Direct contact buttons row
         LinearLayout actions = new LinearLayout(act);
@@ -149,7 +154,9 @@ public class MarketplaceDialogs {
 
         Button waBtn = UiHelper.secondaryButton(act, "WhatsApp");
         waBtn.setTextColor(UiHelper.EMERALD_DARK);
-        waBtn.setBackground(UiHelper.outlinedBg(act, UiHelper.EMERALD_LIGHT, UiHelper.EMERALD, 10));
+        waBtn.setBackground(UiHelper.outlinedBg(act, UiHelper.EMERALD_LIGHT, UiHelper.EMERALD, 8));
+        waBtn.setMinHeight(UiHelper.dp(act, 42));
+        waBtn.setMinimumHeight(UiHelper.dp(act, 42));
         waBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         waBtn.setOnClickListener(v -> {
             ad.whatsappClicksCount += 1;
@@ -168,7 +175,7 @@ public class MarketplaceDialogs {
 
         Button chatBtn = UiHelper.secondaryButton(act, "Chat In-App");
         chatBtn.setTextColor(UiHelper.BLUE);
-        chatBtn.setBackground(UiHelper.outlinedBg(act, UiHelper.BLUE_BG, UiHelper.BLUE, 10));
+        chatBtn.setBackground(UiHelper.outlinedBg(act, UiHelper.BLUE_BG, UiHelper.BLUE, 8));
         chatBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         View sp4 = new View(act);
@@ -207,7 +214,7 @@ public class MarketplaceDialogs {
         if (canDelete) {
             deleteBtn = UiHelper.secondaryButton(act, act.currentUser != null && act.currentUser.isAdmin() ? "Admin: Delete Listing" : "Delete My Listing");
             deleteBtn.setTextColor(Color.WHITE);
-            deleteBtn.setBackground(UiHelper.roundedBg(act, UiHelper.RED, 10));
+            deleteBtn.setBackground(UiHelper.roundedBg(act, UiHelper.RED, 8));
             body.addView(deleteBtn, UiHelper.fullWidthParams());
         }
 
@@ -952,22 +959,24 @@ public class MarketplaceDialogs {
     public static void showPricingPackagesDialog(final MainActivity act) {
         ScrollView sv = new ScrollView(act);
         sv.setFillViewport(true);
+        sv.setBackgroundColor(UiHelper.BG_PAGE);
         LinearLayout box = new LinearLayout(act);
         box.setOrientation(LinearLayout.VERTICAL);
-        int p = UiHelper.dp(act, 16);
+        int p = UiHelper.dp(act, 14);
         box.setPadding(p, p, p, p);
 
         TextView head = UiHelper.sectionHeader(act, "Advertisement Visibility & Packages");
         head.setTextSize(17);
-        box.addView(head);
+        head.setTextColor(UiHelper.SLATE_950);
+        box.addView(head, UiHelper.marginBottom(act, 2));
 
         boolean isBiz = act.currentUser != null && (act.currentUser.isBusinessAccount() || act.currentUser.isAdmin());
         TextView sub = new TextView(act);
         sub.setText(isBiz
-                ? "Business Account • Regular + Business Pro, Business Golden & Diamond (usable for single-product listings too) • 0% Comm."
+                ? "Business Account: Regular + Business Pro, Business Golden & Diamond unlocked."
                 : (act.currentUser != null
-                ? "Regular Account Packages (Standard, Featured, Boosted, Agent & Renewal) • MTN MoMo & Airtel Money • 0% Comm."
-                : "Dynamic Packages (UGX) • Sign in as Regular or Business • MTN MoMo & Airtel Money • 0% Comm."));
+                ? "Regular Account Packages · MTN MoMo & Airtel Money · Zero buyer commission."
+                : "Pay in UGX via MTN MoMo or Airtel Money · Zero buyer commission."));
         sub.setTextColor(UiHelper.SLATE_600);
         sub.setTextSize(12);
         box.addView(sub, UiHelper.marginBottom(act, 10));
@@ -975,13 +984,26 @@ public class MarketplaceDialogs {
         boolean freePost = act.settings.freePostingEnabled;
         boolean freeRenew = act.settings.freeRenewalEnabled;
         if (freePost) {
-            TextView banner = new TextView(act);
-            banner.setText("Free Ad Posting is currently ACTIVE! Publish any new ad for FREE (UGX 0).");
-            banner.setTextColor(UiHelper.EMERALD_DEEP);
-            banner.setTextSize(12);
-            banner.setTypeface(null, Typeface.BOLD);
-            banner.setBackground(UiHelper.outlinedBg(act, UiHelper.EMERALD_LIGHT, UiHelper.EMERALD, 10));
-            banner.setPadding(UiHelper.dp(act, 12), UiHelper.dp(act, 10), UiHelper.dp(act, 12), UiHelper.dp(act, 10));
+            LinearLayout banner = new LinearLayout(act);
+            banner.setOrientation(LinearLayout.HORIZONTAL);
+            banner.setGravity(Gravity.CENTER_VERTICAL);
+            banner.setBackground(UiHelper.outlinedBg(act, UiHelper.EMERALD_LIGHT, UiHelper.EMERALD, 8));
+            banner.setPadding(UiHelper.dp(act, 10), UiHelper.dp(act, 8), UiHelper.dp(act, 10), UiHelper.dp(act, 8));
+
+            ImageView bIcon = new ImageView(act);
+            bIcon.setImageBitmap(UiHelper.drawVectorIcon(act, "check", UiHelper.EMERALD_DARK, 16));
+            LinearLayout.LayoutParams biLp = new LinearLayout.LayoutParams(UiHelper.dp(act, 16), UiHelper.dp(act, 16));
+            biLp.rightMargin = UiHelper.dp(act, 8);
+            bIcon.setLayoutParams(biLp);
+            banner.addView(bIcon);
+
+            TextView bannerTv = new TextView(act);
+            bannerTv.setText("Free Ad Posting Promo Active — Publish any new ad for UGX 0.");
+            bannerTv.setTextColor(UiHelper.EMERALD_DEEP);
+            bannerTv.setTextSize(11.5f);
+            bannerTv.setTypeface(null, Typeface.BOLD);
+            bannerTv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            banner.addView(bannerTv);
             box.addView(banner, UiHelper.marginBottom(act, 10));
         }
 
@@ -991,103 +1013,150 @@ public class MarketplaceDialogs {
         for (final Models.ListingPackage pkg : pkgs) {
             boolean isRenew = pkg.isRenewal || "renew".equals(pkg.id);
             boolean isZero = (!isRenew && freePost) || (isRenew && freeRenew);
-
-            int bgColor = Color.WHITE;
-            int strokeColor = UiHelper.SLATE_300;
-            int btnColor = UiHelper.SLATE_900;
-            if ("featured".equals(pkg.id)) {
-                bgColor = Color.parseColor("#FFFBEB");
-                strokeColor = Color.parseColor("#FBBF24");
-                btnColor = Color.parseColor("#F59E0B");
-            } else if ("boosted".equals(pkg.id)) {
-                bgColor = Color.parseColor("#EEF2FF");
-                strokeColor = Color.parseColor("#818CF8");
-                btnColor = Color.parseColor("#4F46E5");
-            } else if ("agent".equals(pkg.id)) {
-                bgColor = Color.parseColor("#F5F3FF");
-                strokeColor = Color.parseColor("#A78BFA");
-                btnColor = Color.parseColor("#6D28D9");
-            } else if ("business_pro".equals(pkg.id)) {
-                bgColor = Color.parseColor("#ECFDF5");
-                strokeColor = UiHelper.EMERALD;
-                btnColor = UiHelper.EMERALD_DARK;
-            } else if ("business_golden".equals(pkg.id)) {
-                bgColor = Color.parseColor("#FEFCE8");
-                strokeColor = Color.parseColor("#EAB308");
-                btnColor = Color.parseColor("#B45309");
-            } else if ("diamond".equals(pkg.id)) {
-                bgColor = Color.parseColor("#ECFEFF");
-                strokeColor = Color.parseColor("#06B6D4");
-                btnColor = Color.parseColor("#0E7490");
-            } else if (isRenew) {
-                bgColor = Color.parseColor("#F0FDFA");
-                strokeColor = Color.parseColor("#14B8A6");
-                btnColor = Color.parseColor("#0F766E");
-            }
+            UiHelper.PackageVisual v = UiHelper.getPackageVisual(pkg.id);
 
             LinearLayout card = new LinearLayout(act);
             card.setOrientation(LinearLayout.VERTICAL);
-            card.setBackground(UiHelper.outlinedBg(act, bgColor, strokeColor, 12));
-            card.setPadding(UiHelper.dp(act, 14), UiHelper.dp(act, 12), UiHelper.dp(act, 14), UiHelper.dp(act, 12));
+            card.setBackground(UiHelper.outlinedBg(act, Color.WHITE, v.borderColor, 10));
+            card.setPadding(UiHelper.dp(act, 12), UiHelper.dp(act, 12), UiHelper.dp(act, 12), UiHelper.dp(act, 12));
 
+            // 1. Top row: Icon box + Rectangular Badge
             LinearLayout top = new LinearLayout(act);
             top.setOrientation(LinearLayout.HORIZONTAL);
             top.setGravity(Gravity.CENTER_VERTICAL);
-            TextView nm = new TextView(act);
-            nm.setText(Models.nonEmpty(pkg.name, pkg.id));
-            nm.setTextColor(UiHelper.SLATE_900);
-            nm.setTextSize(14.5f);
-            nm.setTypeface(null, Typeface.BOLD);
-            nm.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            top.addView(nm);
+
+            FrameLayout iconBox = new FrameLayout(act);
+            iconBox.setBackground(UiHelper.outlinedBg(act, UiHelper.SLATE_50, UiHelper.SLATE_200, 6));
+            LinearLayout.LayoutParams ibLp = new LinearLayout.LayoutParams(UiHelper.dp(act, 30), UiHelper.dp(act, 30));
+            ibLp.rightMargin = UiHelper.dp(act, 8);
+            iconBox.setLayoutParams(ibLp);
+            ImageView pIcon = new ImageView(act);
+            pIcon.setImageBitmap(UiHelper.drawVectorIcon(act, v.iconKind, UiHelper.SLATE_900, 16));
+            pIcon.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(act, 16), UiHelper.dp(act, 16), Gravity.CENTER));
+            iconBox.addView(pIcon);
+            top.addView(iconBox);
 
             String badgeLabel = "business".equalsIgnoreCase(pkg.allowedAccountTypes)
-                    ? (Models.nonEmpty(pkg.badge, pkg.name).toUpperCase(Locale.US) + " • BIZ")
+                    ? (Models.nonEmpty(pkg.badge, pkg.name).toUpperCase(Locale.US) + " · BIZ")
                     : Models.nonEmpty(pkg.badge, pkg.name).toUpperCase(Locale.US);
-            top.addView(UiHelper.badgeTv(act, badgeLabel, btnColor, Color.WHITE));
-            card.addView(top);
+            TextView badgeTv = UiHelper.badgeBoxTv(act, badgeLabel, v.badgeBg, v.badgeFg);
+            badgeTv.setEllipsize(TextUtils.TruncateAt.END);
+            top.addView(badgeTv);
+            card.addView(top, UiHelper.marginBottom(act, 8));
+
+            // 2. Title & Tagline
+            TextView nm = new TextView(act);
+            nm.setText(Models.nonEmpty(pkg.name, pkg.id));
+            nm.setTextColor(UiHelper.SLATE_950);
+            nm.setTextSize(15f);
+            nm.setTypeface(null, Typeface.BOLD);
+            card.addView(nm);
 
             if (!Models.nonEmpty(pkg.tagline, "").isEmpty()) {
                 TextView tl = new TextView(act);
                 tl.setText(pkg.tagline);
                 tl.setTextColor(UiHelper.SLATE_600);
-                tl.setTextSize(12);
-                tl.setPadding(0, UiHelper.dp(act, 4), 0, UiHelper.dp(act, 4));
+                tl.setTextSize(12f);
+                tl.setMaxLines(2);
+                tl.setEllipsize(TextUtils.TruncateAt.END);
+                tl.setPadding(0, UiHelper.dp(act, 2), 0, UiHelper.dp(act, 8));
                 card.addView(tl);
+            } else {
+                View sp = new View(act);
+                sp.setLayoutParams(new LinearLayout.LayoutParams(1, UiHelper.dp(act, 6)));
+                card.addView(sp);
             }
 
-            if (pkg.features != null && !pkg.features.isEmpty()) {
-                StringBuilder featSb = new StringBuilder();
-                for (int fIdx = 0; fIdx < Math.min(3, pkg.features.size()); fIdx++) {
-                    if (fIdx > 0) featSb.append("\n");
-                    featSb.append("• ").append(pkg.features.get(fIdx));
-                }
-                TextView featTv = new TextView(act);
-                featTv.setText(featSb.toString());
-                featTv.setTextColor(UiHelper.SLATE_600);
-                featTv.setTextSize(11.5f);
-                featTv.setPadding(0, UiHelper.dp(act, 2), 0, UiHelper.dp(act, 6));
-                card.addView(featTv);
-            }
+            // 3. Bordered Pricing Strip (exact match to PricingPackagesModal.tsx)
+            LinearLayout priceStrip = new LinearLayout(act);
+            priceStrip.setOrientation(LinearLayout.VERTICAL);
+            priceStrip.setBackgroundColor(UiHelper.SLATE_50);
+            priceStrip.setPadding(UiHelper.dp(act, 10), UiHelper.dp(act, 8), UiHelper.dp(act, 10), UiHelper.dp(act, 8));
 
-            TextView priceTv = new TextView(act);
+            LinearLayout priceLine = new LinearLayout(act);
+            priceLine.setOrientation(LinearLayout.HORIZONTAL);
+            priceLine.setGravity(Gravity.CENTER_VERTICAL);
+
+            TextView mainPriceTv = new TextView(act);
+            if (isZero) {
+                mainPriceTv.setText(pkg.listingQuantity > 1
+                        ? ("FREE CLAIM (Up to " + pkg.listingQuantity + ")")
+                        : "FREE (UGX 0)");
+                mainPriceTv.setTextColor(UiHelper.EMERALD_DARK);
+            } else {
+                mainPriceTv.setText(Models.formatUgx(pkg.feeUgx));
+                mainPriceTv.setTextColor(UiHelper.SLATE_950);
+            }
+            mainPriceTv.setTextSize(16f);
+            mainPriceTv.setTypeface(null, Typeface.BOLD);
+            priceLine.addView(mainPriceTv);
+
+            if (isZero && pkg.feeUgx > 0) {
+                TextView strikeTv = new TextView(act);
+                strikeTv.setText(Models.formatUgx(pkg.feeUgx));
+                strikeTv.setTextColor(UiHelper.SLATE_500);
+                strikeTv.setTextSize(12f);
+                strikeTv.setPaintFlags(strikeTv.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
+                LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                sLp.leftMargin = UiHelper.dp(act, 8);
+                strikeTv.setLayoutParams(sLp);
+                priceLine.addView(strikeTv);
+            }
+            priceStrip.addView(priceLine);
+
+            TextView durQtyTv = new TextView(act);
             String qtyTxt = pkg.listingQuantity > 1
-                    ? ("Up to " + pkg.listingQuantity + " listings (single-item OK)")
+                    ? ("Up to " + pkg.listingQuantity + " listings")
                     : "1 product listing";
-            priceTv.setText((isZero ? "FREE (UGX 0)" : Models.formatUgx(pkg.feeUgx))
-                    + " • " + pkg.durationDays + " Days • " + qtyTxt);
-            priceTv.setTextColor(UiHelper.EMERALD_DARK);
-            priceTv.setTextSize(12.5f);
-            priceTv.setTypeface(null, Typeface.BOLD);
-            card.addView(priceTv, UiHelper.marginBottom(act, 8));
+            durQtyTv.setText(pkg.durationDays + " Days · " + qtyTxt);
+            durQtyTv.setTextColor(UiHelper.SLATE_600);
+            durQtyTv.setTextSize(11f);
+            durQtyTv.setTypeface(null, Typeface.BOLD);
+            priceStrip.addView(durQtyTv);
 
+            card.addView(UiHelper.hairlineDivider(act, UiHelper.SLATE_200));
+            card.addView(priceStrip, UiHelper.fullWidthParams());
+            card.addView(UiHelper.hairlineDivider(act, UiHelper.SLATE_200), UiHelper.marginBottom(act, 8));
+
+            // 4. Checkmarked Features List
+            if (pkg.features != null && !pkg.features.isEmpty()) {
+                int maxFeat = Math.min(4, pkg.features.size());
+                for (int fIdx = 0; fIdx < maxFeat; fIdx++) {
+                    LinearLayout fRow = new LinearLayout(act);
+                    fRow.setOrientation(LinearLayout.HORIZONTAL);
+                    fRow.setGravity(Gravity.CENTER_VERTICAL);
+
+                    ImageView chk = new ImageView(act);
+                    chk.setImageBitmap(UiHelper.drawVectorIcon(act, "check", UiHelper.EMERALD_DARK, 13));
+                    LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(UiHelper.dp(act, 13), UiHelper.dp(act, 13));
+                    cLp.rightMargin = UiHelper.dp(act, 6);
+                    chk.setLayoutParams(cLp);
+                    fRow.addView(chk);
+
+                    TextView fTv = new TextView(act);
+                    fTv.setText(pkg.features.get(fIdx));
+                    fTv.setTextColor(UiHelper.SLATE_700);
+                    fTv.setTextSize(11.5f);
+                    fTv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                    fRow.addView(fTv);
+
+                    card.addView(fRow, UiHelper.marginBottom(act, 4));
+                }
+                View fGap = new View(act);
+                fGap.setLayoutParams(new LinearLayout.LayoutParams(1, UiHelper.dp(act, 4)));
+                card.addView(fGap);
+            }
+
+            // 5. Crisp CTA Button matching package theme
             Button chooseBtn = UiHelper.primaryButton(act,
                     isRenew ? "Renew Expired Ad" : ("Choose " + Models.nonEmpty(pkg.name, pkg.id)));
-            chooseBtn.setBackground(UiHelper.roundedBg(act, btnColor, 10));
+            chooseBtn.setBackground(UiHelper.roundedBg(act, v.btnBg, 8));
+            chooseBtn.setTextColor(v.btnFg);
             chooseBtn.setTextSize(13f);
-            chooseBtn.setMinHeight(UiHelper.dp(act, 42));
-            chooseBtn.setMinimumHeight(UiHelper.dp(act, 42));
-            chooseBtn.setOnClickListener(v -> {
+            chooseBtn.setMinHeight(UiHelper.dp(act, 40));
+            chooseBtn.setMinimumHeight(UiHelper.dp(act, 40));
+            chooseBtn.setOnClickListener(vw -> {
                 if (holder[0] != null) holder[0].dismiss();
                 if (isRenew) {
                     act.dashboardSubTab = 0;
@@ -1100,6 +1169,16 @@ public class MarketplaceDialogs {
             card.addView(chooseBtn, UiHelper.fullWidthParams());
             box.addView(card, UiHelper.marginBottom(act, 10));
         }
+
+        TextView payFoot = new TextView(act);
+        payFoot.setText("MTN MoMo (*165#) · Airtel Money (*185#) · 0% Commission");
+        payFoot.setTextColor(UiHelper.SLATE_600);
+        payFoot.setTextSize(11f);
+        payFoot.setTypeface(null, Typeface.BOLD);
+        payFoot.setGravity(Gravity.CENTER);
+        payFoot.setBackground(UiHelper.outlinedBg(act, Color.WHITE, UiHelper.SLATE_200, 8));
+        payFoot.setPadding(UiHelper.dp(act, 10), UiHelper.dp(act, 8), UiHelper.dp(act, 10), UiHelper.dp(act, 8));
+        box.addView(payFoot, UiHelper.marginBottom(act, 6));
 
         sv.addView(box, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));

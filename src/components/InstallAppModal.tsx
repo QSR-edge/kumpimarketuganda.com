@@ -1,13 +1,13 @@
 import React from 'react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
-import { Smartphone, Monitor, Download, RefreshCw } from 'lucide-react';
+import { Smartphone, Monitor, Download, RefreshCw, X } from 'lucide-react';
 
 interface InstallAppModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
-const LATEST_APK_VERSION = '3.3.7';
+const LATEST_APK_VERSION = '3.3.8';
 const LATEST_APK_URL = `/KumpiMarketUganda.apk?v=${LATEST_APK_VERSION}`;
 
 export const InstallAppModal: React.FC<InstallAppModalProps> = ({ isOpen, onClose }) => {
@@ -37,71 +37,78 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({ isOpen, onClos
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/75"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70"
       role="dialog"
       aria-modal="true"
       aria-label="Download Kumpi Market App"
+      onClick={onClose}
     >
-      <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
-        {/* Header with App Brand Banner */}
-        <div
-          className="p-5 text-white relative"
-          style={{
-            background: 'linear-gradient(135deg, #065f46 0%, #047857 55%, #115e59 100%)',
-            backgroundColor: '#065f46'
-          }}
-        >
-          <div className="flex items-center gap-3.5">
+      <div
+        className="bg-white rounded-xl max-w-md w-full shadow-xl border border-slate-200 overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Clean Header */}
+        <div className="p-4 sm:p-5 bg-emerald-900 text-white flex items-center justify-between gap-3 border-b border-emerald-800">
+          <div className="flex items-center gap-3 min-w-0">
             <img
               src="/pwa-192x192.png"
               alt="Kumpi Market App Icon"
-              className="w-14 h-14 rounded-full shadow-md border-2 border-white/40 object-cover bg-white shrink-0"
+              className="w-11 h-11 rounded-lg border border-white/25 object-cover bg-white shrink-0"
             />
-            <div>
-              <div className="flex items-center gap-1.5">
-                <h3 className="text-lg font-black tracking-tight text-white">Kumpi Market App</h3>
-                <span className="bg-emerald-400 text-emerald-950 text-[10px] font-extrabold px-1.5 py-0.5 rounded-full uppercase">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h3 className="text-base font-extrabold tracking-tight text-white truncate">
+                  Kumpi Market App
+                </h3>
+                <span className="bg-emerald-700 text-emerald-100 text-[10px] font-bold px-1.5 py-0.5 rounded uppercase shrink-0">
                   v{LATEST_APK_VERSION}
                 </span>
               </div>
-              <p className="text-emerald-100 text-xs mt-0.5">
+              <p className="text-emerald-100 text-xs mt-0.5 truncate">
                 {isDesktop
-                  ? 'Install Kumpi Market App or download Native Android APK'
-                  : '100% Native Android APK • Latest Version'}
+                  ? 'Desktop App or Native Android APK'
+                  : 'Native Android APK · Fast Local Marketplace'}
               </p>
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close install dialog"
+            className="p-1.5 rounded-lg text-emerald-100 hover:text-white hover:bg-emerald-800 transition-colors cursor-pointer shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
         </div>
 
-        {/* Modal Body — No Skip Button, Only Install Button */}
-        <div className="p-5 sm:p-6 space-y-4 text-slate-700">
-          {/* Key Highlights */}
-          <div className="grid grid-cols-3 gap-2.5 bg-slate-50 p-3.5 rounded-xl border border-slate-100 text-center">
-            <div className="flex flex-col items-center">
-              <RefreshCw className="w-4 h-4 text-emerald-600 mb-1" />
-              <span className="text-xs font-bold text-slate-800">Native UI</span>
-              <span className="text-[11px] text-slate-500">100% Parity</span>
+        {/* Modal Body */}
+        <div className="p-4 sm:p-5 space-y-4 text-slate-700">
+          <div className="grid grid-cols-3 border border-slate-200 rounded-lg divide-x divide-slate-200 text-center bg-slate-50 py-2.5">
+            <div className="flex flex-col items-center px-1.5">
+              <RefreshCw className="w-4 h-4 text-emerald-700 mb-1" />
+              <span className="text-[11px] font-bold text-slate-900">Native Speed</span>
+              <span className="text-[10px] text-slate-500">Instant cache</span>
             </div>
-            <div className="flex flex-col items-center border-x border-slate-200 px-1">
-              <Smartphone className="w-4 h-4 text-emerald-600 mb-1" />
-              <span className="text-xs font-bold text-slate-800">Android 5–15</span>
-              <span className="text-[11px] text-slate-500">Google + GPS</span>
+            <div className="flex flex-col items-center px-1.5">
+              <Smartphone className="w-4 h-4 text-emerald-700 mb-1" />
+              <span className="text-[11px] font-bold text-slate-900">Android 5–15</span>
+              <span className="text-[10px] text-slate-500">Google + GPS</span>
             </div>
-            <div className="flex flex-col items-center">
-              <Monitor className="w-4 h-4 text-emerald-600 mb-1" />
-              <span className="text-xs font-bold text-slate-800">Round Icon</span>
-              <span className="text-[11px] text-slate-500">All Devices</span>
+            <div className="flex flex-col items-center px-1.5">
+              <Monitor className="w-4 h-4 text-emerald-700 mb-1" />
+              <span className="text-[11px] font-bold text-slate-900">Direct Sync</span>
+              <span className="text-[10px] text-slate-500">All districts</span>
             </div>
           </div>
 
           {isDesktop ? (
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               {isInstallable ? (
                 <button
                   type="button"
                   onClick={handleDesktopInstall}
-                  className="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md flex items-center justify-center gap-2 cursor-pointer"
-                  style={{ backgroundColor: '#059669', color: '#ffffff' }}
+                  className="w-full min-h-[42px] py-2.5 px-4 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs sm:text-sm rounded-lg flex items-center justify-center gap-2 cursor-pointer transition-colors"
                 >
                   <Download className="w-4 h-4" />
                   <span>Install App</span>
@@ -111,53 +118,57 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({ isOpen, onClos
                   href={LATEST_APK_URL}
                   download="KumpiMarketUganda.apk"
                   onClick={markInstalledAndClose}
-                  className="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md flex items-center justify-center gap-2 cursor-pointer"
-                  style={{ backgroundColor: '#059669', color: '#ffffff' }}
+                  className="w-full min-h-[42px] py-2.5 px-4 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs sm:text-sm rounded-lg flex items-center justify-center gap-2 cursor-pointer transition-colors"
                 >
                   <Download className="w-4 h-4" />
-                  <span>Install App (Download APK v{LATEST_APK_VERSION})</span>
+                  <span>Download Android APK (v{LATEST_APK_VERSION})</span>
                 </a>
               )}
               <p className="text-[11px] text-slate-500 text-center">
-                Works on Android 5.0–15 • Always downloads the newest v{LATEST_APK_VERSION} APK
+                Works on Android 5.0–15 · Direct file download from Kumpi Market Uganda
               </p>
             </div>
           ) : isIOS ? (
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               <a
                 href={LATEST_APK_URL}
                 download="KumpiMarketUganda.apk"
                 onClick={markInstalledAndClose}
-                className="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md flex items-center justify-center gap-2 cursor-pointer"
-                style={{ backgroundColor: '#059669', color: '#ffffff' }}
+                className="w-full min-h-[42px] py-2.5 px-4 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs sm:text-sm rounded-lg flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
                 <Download className="w-4 h-4" />
-                <span>Install App (v{LATEST_APK_VERSION})</span>
+                <span>Download APK (v{LATEST_APK_VERSION})</span>
               </a>
               <p className="text-[11px] text-slate-600 text-center">
-                On iPhone/iPad, tap Safari&apos;s Share icon and choose <strong>Add to Home Screen</strong>, or download the Android APK above.
+                On iPhone/iPad, tap Safari&apos;s Share button and pick <strong>Add to Home Screen</strong>.
               </p>
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               <a
                 href={LATEST_APK_URL}
                 download="KumpiMarketUganda.apk"
                 onClick={markInstalledAndClose}
-                className="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md flex items-center justify-center gap-2 cursor-pointer"
-                style={{ backgroundColor: '#059669', color: '#ffffff' }}
+                className="w-full min-h-[42px] py-2.5 px-4 bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-xs sm:text-sm rounded-lg flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
                 <Download className="w-4 h-4" />
-                <span>Install App (Download APK v{LATEST_APK_VERSION})</span>
+                <span>Download Android APK (v{LATEST_APK_VERSION})</span>
               </a>
-              <div className="bg-emerald-50/80 border border-emerald-200 rounded-xl p-3 text-xs text-emerald-950 space-y-1">
-                <p className="font-bold text-emerald-900">How to install:</p>
-                <p>1. Tap <strong>Install App</strong> above to download <strong>KumpiMarketUganda.apk</strong> (v{LATEST_APK_VERSION}).</p>
-                <p>2. Open the downloaded file and tap <strong>Install</strong>.</p>
-                <p>3. Works smoothly on Android 5.0 through Android 15.</p>
+              <div className="border-t border-slate-200 pt-2.5 text-xs text-slate-600 space-y-1">
+                <p className="font-bold text-slate-900">Install steps:</p>
+                <p>1. Tap Download above to save <strong>KumpiMarketUganda.apk</strong>.</p>
+                <p>2. Open the file from Downloads and tap <strong>Install</strong>.</p>
               </div>
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="w-full py-2 text-xs font-semibold text-slate-500 hover:text-slate-800 transition-colors cursor-pointer"
+          >
+            Continue on Website
+          </button>
         </div>
       </div>
     </div>

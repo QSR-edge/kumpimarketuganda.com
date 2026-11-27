@@ -23,25 +23,83 @@ public class UiHelper {
     public static final int ORANGE = Color.parseColor("#EA580C");
     public static final int ORANGE_DARK = Color.parseColor("#C2410C");
     public static final int EMERALD = Color.parseColor("#059669");
-    public static final int EMERALD_DARK = Color.parseColor("#065F46");
+    public static final int EMERALD_DARK = Color.parseColor("#047857");
     public static final int EMERALD_DEEP = Color.parseColor("#022C22");
     public static final int EMERALD_HERO = Color.parseColor("#064E3B");
     public static final int EMERALD_LIGHT = Color.parseColor("#ECFDF5");
+    public static final int SLATE_950 = Color.parseColor("#020617");
     public static final int SLATE_900 = Color.parseColor("#0F172A");
+    public static final int SLATE_700 = Color.parseColor("#334155");
     public static final int SLATE_600 = Color.parseColor("#475569");
+    public static final int SLATE_500 = Color.parseColor("#64748B");
     public static final int SLATE_300 = Color.parseColor("#CBD5E1");
     public static final int SLATE_200 = Color.parseColor("#E2E8F0");
     public static final int SLATE_100 = Color.parseColor("#F1F5F9");
-    public static final int BG_PAGE = Color.parseColor("#E9EEF4");
+    public static final int SLATE_50 = Color.parseColor("#F8FAFC");
+    public static final int BG_PAGE = Color.parseColor("#F8FAFC");
     public static final int AMBER = Color.parseColor("#D97706");
+    public static final int AMBER_BRIGHT = Color.parseColor("#F59E0B");
+    public static final int AMBER_GOLD = Color.parseColor("#FBBF24");
     public static final int AMBER_BG = Color.parseColor("#FEF3C7");
     public static final int RED = Color.parseColor("#DC2626");
     public static final int RED_BG = Color.parseColor("#FEF2F2");
     public static final int BLUE = Color.parseColor("#2563EB");
     public static final int BLUE_BG = Color.parseColor("#EFF6FF");
+    public static final int SKY_700 = Color.parseColor("#0369A1");
+    public static final int TEAL_700 = Color.parseColor("#0F766E");
+    public static final int TEAL_LIGHT = Color.parseColor("#F0FDFA");
+
+    public static class PackageVisual {
+        public final String iconKind;
+        public final int badgeBg;
+        public final int badgeFg;
+        public final int borderColor;
+        public final int btnBg;
+        public final int btnFg;
+
+        public PackageVisual(String iconKind, int badgeBg, int badgeFg, int borderColor, int btnBg, int btnFg) {
+            this.iconKind = iconKind;
+            this.badgeBg = badgeBg;
+            this.badgeFg = badgeFg;
+            this.borderColor = borderColor;
+            this.btnBg = btnBg;
+            this.btnFg = btnFg;
+        }
+    }
+
+    public static PackageVisual getPackageVisual(String pkgId) {
+        String id = pkgId == null ? "standard" : pkgId.trim().toLowerCase(java.util.Locale.US);
+        if ("featured".equals(id)) {
+            return new PackageVisual("star", AMBER_GOLD, SLATE_950, AMBER_GOLD, AMBER_BRIGHT, SLATE_950);
+        } else if ("boosted".equals(id)) {
+            return new PackageVisual("zap", SLATE_900, Color.WHITE, SLATE_300, SLATE_900, Color.WHITE);
+        } else if ("agent".equals(id)) {
+            return new PackageVisual("award", SKY_700, Color.WHITE, SLATE_300, SKY_700, Color.WHITE);
+        } else if ("business_pro".equals(id) || "business".equals(id)) {
+            return new PackageVisual("briefcase", EMERALD_DARK, Color.WHITE, EMERALD, EMERALD_DARK, Color.WHITE);
+        } else if ("business_golden".equals(id)) {
+            return new PackageVisual("award", AMBER_BRIGHT, SLATE_950, AMBER_BRIGHT, AMBER_BRIGHT, SLATE_950);
+        } else if ("diamond".equals(id)) {
+            return new PackageVisual("gem", EMERALD_DEEP, Color.parseColor("#FCD34D"), EMERALD_HERO, EMERALD_HERO, Color.WHITE);
+        } else if ("renew".equals(id)) {
+            return new PackageVisual("refresh", TEAL_700, Color.WHITE, SLATE_300, TEAL_700, Color.WHITE);
+        }
+        return new PackageVisual("layers", Color.parseColor("#1E293B"), Color.WHITE, SLATE_300, SLATE_900, Color.WHITE);
+    }
 
     public static int dp(Context ctx, int v) {
         return Math.round(v * ctx.getResources().getDisplayMetrics().density);
+    }
+
+    public static int dp1px(Context ctx) {
+        return Math.max(1, Math.round(ctx.getResources().getDisplayMetrics().density));
+    }
+
+    public static View hairlineDivider(Context ctx, int color) {
+        View v = new View(ctx);
+        v.setBackgroundColor(color);
+        v.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp1px(ctx)));
+        return v;
     }
 
     public static GradientDrawable roundedBg(Context ctx, int color, int radiusDp) {
@@ -52,9 +110,13 @@ public class UiHelper {
     }
 
     public static GradientDrawable outlinedBg(Context ctx, int fillColor, int strokeColor, int radiusDp) {
+        return outlinedBg(ctx, fillColor, strokeColor, radiusDp, 1);
+    }
+
+    public static GradientDrawable outlinedBg(Context ctx, int fillColor, int strokeColor, int radiusDp, int strokeDp) {
         GradientDrawable gd = new GradientDrawable();
         gd.setColor(fillColor);
-        gd.setStroke(dp(ctx, 1), strokeColor);
+        gd.setStroke(Math.max(1, dp(ctx, strokeDp)), strokeColor);
         gd.setCornerRadius(dp(ctx, radiusDp));
         return gd;
     }
@@ -70,10 +132,8 @@ public class UiHelper {
     }
 
     public static GradientDrawable heroGradientBg() {
-        GradientDrawable gd = new GradientDrawable(
-                GradientDrawable.Orientation.TL_BR,
-                new int[]{EMERALD_DEEP, EMERALD_HERO, SLATE_900}
-        );
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(EMERALD_DEEP);
         return gd;
     }
 
@@ -90,8 +150,8 @@ public class UiHelper {
     }
 
     public static void styleSpinner(Context ctx, Spinner sp) {
-        sp.setBackground(outlinedBg(ctx, Color.WHITE, SLATE_300, 10));
-        sp.setMinimumHeight(dp(ctx, 46));
+        sp.setBackground(outlinedBg(ctx, Color.WHITE, SLATE_300, 8));
+        sp.setMinimumHeight(dp(ctx, 42));
         sp.setPadding(dp(ctx, 8), dp(ctx, 2), dp(ctx, 8), dp(ctx, 2));
     }
 
@@ -275,6 +335,115 @@ public class UiHelper {
             mtn.lineTo(16 * u, 13 * u);
             mtn.lineTo(19.5f * u, 17.5f * u);
             c.drawPath(mtn, p);
+        } else if ("star".equals(kind)) {
+            Path star = new Path();
+            star.moveTo(12 * u, 3 * u);
+            star.lineTo(14.8f * u, 8.8f * u);
+            star.lineTo(21 * u, 9.7f * u);
+            star.lineTo(16.5f * u, 14.1f * u);
+            star.lineTo(17.6f * u, 20.3f * u);
+            star.lineTo(12 * u, 17.3f * u);
+            star.lineTo(6.4f * u, 20.3f * u);
+            star.lineTo(7.5f * u, 14.1f * u);
+            star.lineTo(3 * u, 9.7f * u);
+            star.lineTo(9.2f * u, 8.8f * u);
+            star.close();
+            c.drawPath(star, p);
+        } else if ("zap".equals(kind)) {
+            Path zap = new Path();
+            zap.moveTo(13 * u, 2.5f * u);
+            zap.lineTo(4.5f * u, 13.5f * u);
+            zap.lineTo(12 * u, 13.5f * u);
+            zap.lineTo(11 * u, 21.5f * u);
+            zap.lineTo(19.5f * u, 10.5f * u);
+            zap.lineTo(12 * u, 10.5f * u);
+            zap.close();
+            c.drawPath(zap, p);
+        } else if ("briefcase".equals(kind)) {
+            c.drawRoundRect(new RectF(3 * u, 7 * u, 21 * u, 19.5f * u), 2 * u, 2 * u, p);
+            Path handle = new Path();
+            handle.moveTo(9 * u, 7 * u);
+            handle.lineTo(9 * u, 4.5f * u);
+            handle.lineTo(15 * u, 4.5f * u);
+            handle.lineTo(15 * u, 7 * u);
+            c.drawPath(handle, p);
+        } else if ("award".equals(kind)) {
+            c.drawCircle(12 * u, 9 * u, 5.5f * u, p);
+            Path rib = new Path();
+            rib.moveTo(8.5f * u, 13.8f * u);
+            rib.lineTo(7 * u, 21 * u);
+            rib.lineTo(12 * u, 18.5f * u);
+            rib.lineTo(17 * u, 21 * u);
+            rib.lineTo(15.5f * u, 13.8f * u);
+            c.drawPath(rib, p);
+        } else if ("gem".equals(kind)) {
+            Path gem = new Path();
+            gem.moveTo(6.5f * u, 4 * u);
+            gem.lineTo(17.5f * u, 4 * u);
+            gem.lineTo(21 * u, 9.5f * u);
+            gem.lineTo(12 * u, 20.5f * u);
+            gem.lineTo(3 * u, 9.5f * u);
+            gem.close();
+            c.drawPath(gem, p);
+            c.drawLine(3 * u, 9.5f * u, 21 * u, 9.5f * u, p);
+        } else if ("layers".equals(kind)) {
+            Path l1 = new Path();
+            l1.moveTo(12 * u, 3 * u);
+            l1.lineTo(21 * u, 7.5f * u);
+            l1.lineTo(12 * u, 12 * u);
+            l1.lineTo(3 * u, 7.5f * u);
+            l1.close();
+            c.drawPath(l1, p);
+            Path l2 = new Path();
+            l2.moveTo(3 * u, 12 * u);
+            l2.lineTo(12 * u, 16.5f * u);
+            l2.lineTo(21 * u, 12 * u);
+            c.drawPath(l2, p);
+            Path l3 = new Path();
+            l3.moveTo(3 * u, 16.5f * u);
+            l3.lineTo(12 * u, 21 * u);
+            l3.lineTo(21 * u, 16.5f * u);
+            c.drawPath(l3, p);
+        } else if ("refresh".equals(kind)) {
+            c.drawArc(new RectF(4 * u, 4 * u, 20 * u, 20 * u), -60, 290, false, p);
+            Path arr = new Path();
+            arr.moveTo(18 * u, 4 * u);
+            arr.lineTo(19.5f * u, 8.5f * u);
+            arr.lineTo(15 * u, 8.5f * u);
+            c.drawPath(arr, p);
+        } else if ("check".equals(kind)) {
+            Path chk = new Path();
+            chk.moveTo(5 * u, 12.5f * u);
+            chk.lineTo(10 * u, 17.5f * u);
+            chk.lineTo(19 * u, 7 * u);
+            c.drawPath(chk, p);
+        } else if ("shield".equals(kind)) {
+            Path sh = new Path();
+            sh.moveTo(12 * u, 3 * u);
+            sh.lineTo(19 * u, 6 * u);
+            sh.lineTo(19 * u, 11.5f * u);
+            sh.quadTo(19 * u, 17 * u, 12 * u, 21 * u);
+            sh.quadTo(5 * u, 17 * u, 5 * u, 11.5f * u);
+            sh.lineTo(5 * u, 6 * u);
+            sh.close();
+            c.drawPath(sh, p);
+            Path chk = new Path();
+            chk.moveTo(9 * u, 12 * u);
+            chk.lineTo(11.2f * u, 14.2f * u);
+            chk.lineTo(15.5f * u, 9.8f * u);
+            c.drawPath(chk, p);
+        } else if ("chevron_left".equals(kind)) {
+            Path ch = new Path();
+            ch.moveTo(15 * u, 6 * u);
+            ch.lineTo(9 * u, 12 * u);
+            ch.lineTo(15 * u, 18 * u);
+            c.drawPath(ch, p);
+        } else if ("chevron_right".equals(kind)) {
+            Path ch = new Path();
+            ch.moveTo(9 * u, 6 * u);
+            ch.lineTo(15 * u, 12 * u);
+            ch.lineTo(9 * u, 18 * u);
+            c.drawPath(ch, p);
         }
         return bmp;
     }
@@ -334,12 +503,12 @@ public class UiHelper {
     public static EditText makeInput(Context ctx, String hint) {
         EditText et = new EditText(ctx);
         et.setHint(hint);
-        et.setHintTextColor(Color.parseColor("#64748B"));
+        et.setHintTextColor(SLATE_500);
         et.setTextColor(SLATE_900);
-        et.setTextSize(14.5f);
-        et.setMinHeight(dp(ctx, 46));
-        et.setBackground(outlinedBg(ctx, Color.WHITE, SLATE_300, 10));
-        et.setPadding(dp(ctx, 14), dp(ctx, 11), dp(ctx, 14), dp(ctx, 11));
+        et.setTextSize(14f);
+        et.setMinHeight(dp(ctx, 42));
+        et.setBackground(outlinedBg(ctx, Color.WHITE, SLATE_300, 8));
+        et.setPadding(dp(ctx, 12), dp(ctx, 9), dp(ctx, 12), dp(ctx, 9));
         return et;
     }
 
@@ -349,12 +518,12 @@ public class UiHelper {
         b.setAllCaps(false);
         b.setTextColor(Color.WHITE);
         b.setTypeface(null, Typeface.BOLD);
-        b.setTextSize(14.5f);
+        b.setTextSize(13.5f);
         b.setSingleLine(true);
-        b.setBackground(roundedBg(ctx, EMERALD, 10));
-        b.setPadding(dp(ctx, 16), dp(ctx, 11), dp(ctx, 16), dp(ctx, 11));
-        b.setMinHeight(dp(ctx, 46));
-        b.setMinimumHeight(dp(ctx, 46));
+        b.setBackground(roundedBg(ctx, EMERALD, 8));
+        b.setPadding(dp(ctx, 14), dp(ctx, 9), dp(ctx, 14), dp(ctx, 9));
+        b.setMinHeight(dp(ctx, 42));
+        b.setMinimumHeight(dp(ctx, 42));
         return b;
     }
 
@@ -364,12 +533,12 @@ public class UiHelper {
         b.setAllCaps(false);
         b.setTextColor(SLATE_900);
         b.setTypeface(null, Typeface.BOLD);
-        b.setTextSize(13.5f);
+        b.setTextSize(13f);
         b.setSingleLine(true);
-        b.setBackground(outlinedBg(ctx, Color.WHITE, SLATE_300, 10));
-        b.setPadding(dp(ctx, 14), dp(ctx, 10), dp(ctx, 14), dp(ctx, 10));
-        b.setMinHeight(dp(ctx, 44));
-        b.setMinimumHeight(dp(ctx, 44));
+        b.setBackground(outlinedBg(ctx, Color.WHITE, SLATE_300, 8));
+        b.setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 12), dp(ctx, 8));
+        b.setMinHeight(dp(ctx, 40));
+        b.setMinimumHeight(dp(ctx, 40));
         return b;
     }
 
@@ -379,23 +548,28 @@ public class UiHelper {
         b.setAllCaps(false);
         b.setTextColor(textColor);
         b.setTypeface(null, Typeface.BOLD);
-        b.setTextSize(12f);
+        b.setTextSize(11.5f);
         b.setSingleLine(true);
-        b.setBackground(roundedBg(ctx, bgColor, 8));
-        b.setPadding(dp(ctx, 12), dp(ctx, 7), dp(ctx, 12), dp(ctx, 7));
-        b.setMinHeight(dp(ctx, 36));
-        b.setMinimumHeight(dp(ctx, 36));
+        b.setBackground(roundedBg(ctx, bgColor, 6));
+        b.setPadding(dp(ctx, 10), dp(ctx, 6), dp(ctx, 10), dp(ctx, 6));
+        b.setMinHeight(dp(ctx, 34));
+        b.setMinimumHeight(dp(ctx, 34));
         return b;
     }
 
     public static TextView badgeTv(Context ctx, String label, int bgColor, int textColor) {
+        return badgeBoxTv(ctx, label, bgColor, textColor);
+    }
+
+    public static TextView badgeBoxTv(Context ctx, String label, int bgColor, int textColor) {
         TextView tv = new TextView(ctx);
         tv.setText(label);
-        tv.setTextSize(10.5f);
+        tv.setTextSize(10f);
         tv.setTypeface(null, Typeface.BOLD);
         tv.setTextColor(textColor);
-        tv.setBackground(roundedBg(ctx, bgColor, 6));
-        tv.setPadding(dp(ctx, 7), dp(ctx, 3), dp(ctx, 7), dp(ctx, 3));
+        tv.setSingleLine(true);
+        tv.setBackground(roundedBg(ctx, bgColor, 4));
+        tv.setPadding(dp(ctx, 6), dp(ctx, 2), dp(ctx, 6), dp(ctx, 2));
         return tv;
     }
 

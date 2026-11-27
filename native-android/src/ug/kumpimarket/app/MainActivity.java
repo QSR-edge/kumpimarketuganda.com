@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.net.Uri;
 import android.os.Build;
@@ -31,8 +32,6 @@ import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -42,7 +41,11 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 public class MainActivity extends Activity {
 
@@ -140,6 +143,10 @@ public class MainActivity extends Activity {
     private String onboardingLocationDetails = "";
     private String onboardingAvatarDataUri = "";
 
+    private ScrollView activeScrollView = null;
+    private int lastRenderedTab = -1;
+    private String lastDataSignature = "";
+
     private FrameLayout contentContainer;
     private LinearLayout headerWrapper;
     private LinearLayout topBarRow;
@@ -179,6 +186,15 @@ public class MainActivity extends Activity {
         favoriteIds = FirebaseRestClient.getFavoriteIds(this);
         savedSearches = FirebaseRestClient.getSavedSearches(this);
         currentUser = FirebaseRestClient.restoreSavedSessionSync(this);
+
+        // Hydrate cached marketplace immediately before first frame so cold start shows real listings with zero delay
+        allListings = FirebaseRestClient.loadCachedListings(this);
+        settings = FirebaseRestClient.loadCachedSettings(this);
+        categories = FirebaseRestClient.loadCachedCategories(this);
+        wantedRequests = FirebaseRestClient.loadCachedWantedRequests(this);
+        isLoading = allListings.isEmpty();
+        lastDataSignature = computeDataSignature();
+        prefetchTopListingImages(allListings);
 
         handleIncomingIntent(getIntent(), false);
         renderCurrentTab();
@@ -291,6 +307,7 @@ public class MainActivity extends Activity {
             LocationHelper.DetectionResult r = LocationHelper.detectDeviceLocationAuto(MainActivity.this);
             mainHandler.post(() -> {
                 isDetectingLocation = false;
+                String prevDist = userLocation;
                 userLocation = r.district;
                 locationSource = r.source;
                 if (districtFilterSelection == null || districtFilterSelection.trim().isEmpty()
@@ -302,11 +319,17 @@ public class MainActivity extends Activity {
                             "gps".equals(r.source) ? ("Device GPS updated: " + r.district) : ("Device location updated: " + r.district),
                             Toast.LENGTH_SHORT).show();
                 }
-                if (activeTab == 0 || activeTab == 1 || (activeTab == 4 && currentUser == null)) {
+                boolean distChanged = !LocationHelper.isSameDistrict(prevLocOrDefault(prevDist), r.district);
+                if ((refreshUi || distChanged) && !shouldDeferBackgroundRender()
+                        && (activeTab == 0 || activeTab == 1 || (activeTab == 4 && currentUser == null))) {
                     renderCurrentTab();
                 }
             });
         }).start();
+    }
+
+    private String prevLocOrDefault(String dist) {
+        return dist == null ? "" : dist;
     }
 
     public void openAuthFromPrompt(boolean registerMode) {
@@ -801,85 +824,150 @@ public class MainActivity extends Activity {
         refreshAllData(false);
     }
 
+    private void prefetchTopListingImages(List<Models.Advertisement> ads) {
+        if (ads == null || ads.isEmpty()) return;
+        List<String> urls = new ArrayList<>();
+        int lim = Math.min(16, ads.size());
+        for (int i = 0; i < lim; i++) {
+            Models.Advertisement ad = ads.get(i);
+            if (ad != null && ad.images != null && !ad.images.isEmpty()) {
+                String u = ad.images.get(0);
+                if (u != null && !u.trim().isEmpty()) {
+                    urls.add(u);
+                }
+            }
+        }
+        if (!urls.isEmpty()) {
+            ImageLoader.prefetch(this, urls);
+        }
+    }
+
+    private String computeDataSignature() {
+        StringBuilder sb = new StringBuilder();
+        sb.append(allListings.size()).append('|');
+        int lim = Math.min(25, allListings.size());
+        for (int i = 0; i < lim; i++) {
+            Models.Advertisement ad = allListings.get(i);
+            if (ad == null) continue;
+            sb.append(Models.nonEmpty(ad.id, "")).append(':')
+                    .append(Models.nonEmpty(ad.status, "")).append(':')
+                    .append(ad.price).append(':')
+                    .append(Models.nonEmpty(ad.title, "")).append(':')
+                    .append(Models.nonEmpty(ad.expiresAt, "")).append(';');
+        }
+        sb.append('|').append(settings.freePostingEnabled)
+                .append(',').append(settings.freeRenewalEnabled)
+                .append(',').append(Models.nonEmpty(settings.heroNotice, ""))
+                .append(',').append(settings.packages.size())
+                .append('|').append(categories.size())
+                .append('|').append(wantedRequests.size());
+        if (currentUser != null) {
+            sb.append('|').append(Models.nonEmpty(currentUser.id, ""))
+                    .append(':').append(Models.nonEmpty(currentUser.verificationStatus, ""))
+                    .append(':').append(Models.nonEmpty(currentUser.district, ""));
+        } else {
+            sb.append("|anon");
+        }
+        return sb.toString();
+    }
+
+    private boolean shouldDeferBackgroundRender() {
+        View focus = getCurrentFocus();
+        if (focus instanceof EditText) return true;
+        if (activeTab == 2) return true;
+        if (activeTab == 4 && (currentUser == null || currentUser.needsOnboarding())) return true;
+        return false;
+    }
+
     public void refreshAllData(final boolean isInitialLaunch) {
-        boolean shouldRedrawLoading = !isInitialLaunch && allListings.isEmpty();
+        final boolean wasShowingSpinner = allListings.isEmpty();
         if (allListings.isEmpty()) {
             isLoading = true;
         }
         loadError = null;
-        if (shouldRedrawLoading) {
+        if (!isInitialLaunch && wasShowingSpinner) {
             renderCurrentTab();
         }
         new Thread(() -> {
+            ExecutorService bgPool = Executors.newFixedThreadPool(4);
             try {
-                if (isInitialLaunch && allListings.isEmpty()) {
-                    final List<Models.Advertisement> cached = FirebaseRestClient.loadCachedListings(MainActivity.this);
-                    if (!cached.isEmpty()) {
-                        mainHandler.post(() -> {
-                            if (allListings.isEmpty()) {
-                                allListings = cached;
-                                isLoading = false;
-                                renderCurrentTab();
-                            }
-                        });
-                    }
-                }
+                Future<List<Models.Advertisement>> fAds = bgPool.submit(
+                        () -> FirebaseRestClient.fetchListingsAndCache(MainActivity.this));
+                Future<Models.PlatformSettings> fSet = bgPool.submit(
+                        FirebaseRestClient::fetchPlatformSettings);
+                Future<List<Models.CategoryOption>> fCat = bgPool.submit(
+                        FirebaseRestClient::fetchCategories);
+                Future<List<Models.WantedRequest>> fWanted = bgPool.submit(
+                        FirebaseRestClient::fetchWantedRequests);
+                final boolean hasSavedUid = FirebaseRestClient.getSavedUid(MainActivity.this) != null;
+                Future<Models.UserProfile> fSession = hasSavedUid
+                        ? bgPool.submit(() -> FirebaseRestClient.restoreSavedSession(MainActivity.this))
+                        : null;
 
-                // Fetch listings first so marketplace cards appear immediately without waiting for secondary endpoints
-                List<Models.Advertisement> loadedAds = FirebaseRestClient.fetchListingsAndCache(MainActivity.this);
-                Models.PlatformSettings loadedSettings = FirebaseRestClient.fetchPlatformSettings();
-                List<Models.CategoryOption> loadedCats = FirebaseRestClient.fetchCategories();
+                final List<Models.Advertisement> loadedAds = fAds.get();
+                final Models.PlatformSettings loadedSettings = fSet.get();
+                final List<Models.CategoryOption> loadedCats = fCat.get();
+                final List<Models.WantedRequest> loadedWanted = fWanted.get();
+                final Models.UserProfile restoredUser = fSession != null ? fSession.get() : null;
 
-                mainHandler.post(() -> {
-                    allListings = loadedAds;
-                    settings = loadedSettings;
-                    categories = loadedCats;
-                    isLoading = false;
-                    renderCurrentTab();
-                });
+                prefetchTopListingImages(loadedAds);
 
                 boolean userChanged = false;
-                if (FirebaseRestClient.getSavedUid(MainActivity.this) != null) {
-                    Models.UserProfile restored = FirebaseRestClient.restoreSavedSession(MainActivity.this);
-                    if (restored != null) {
-                        currentUser = restored;
-                        favoriteIds = FirebaseRestClient.getFavoriteIds(MainActivity.this);
-                        savedSearches = FirebaseRestClient.getSavedSearches(MainActivity.this);
-                        userChanged = true;
-                    }
+                if (restoredUser != null) {
+                    String prevUid = currentUser != null ? Models.nonEmpty(currentUser.id, "") : "";
+                    userChanged = !prevUid.equals(Models.nonEmpty(restoredUser.id, ""));
                 }
                 final boolean didRestoreUser = userChanged;
-                List<Models.WantedRequest> loadedWanted = FirebaseRestClient.fetchWantedRequests();
-                List<Models.Conversation> loadedConvs = currentUser != null
-                        ? FirebaseRestClient.fetchConversationsForUser(currentUser.id)
-                        : new ArrayList<>();
-                List<Models.PaymentRecord> loadedPays = currentUser != null
+
+                List<Models.Conversation> loadedConvs = restoredUser != null
+                        ? FirebaseRestClient.fetchConversationsForUser(restoredUser.id)
+                        : (currentUser != null ? FirebaseRestClient.fetchConversationsForUser(currentUser.id) : new ArrayList<>());
+                List<Models.PaymentRecord> loadedPays = (restoredUser != null || currentUser != null)
                         ? FirebaseRestClient.fetchMyPayments(MainActivity.this)
                         : new ArrayList<>();
-                List<Models.ListingReport> loadedReports = (currentUser != null && currentUser.isAdmin())
+                boolean isAdminUser = (restoredUser != null && restoredUser.isAdmin())
+                        || (currentUser != null && currentUser.isAdmin());
+                List<Models.ListingReport> loadedReports = isAdminUser
                         ? FirebaseRestClient.fetchReports()
                         : new ArrayList<>();
                 List<Models.UserProfile> loadedAdminUsers = new ArrayList<>();
-                if (currentUser != null && currentUser.isAdmin()) {
+                if (isAdminUser) {
                     try {
                         loadedAdminUsers = FirebaseRestClient.fetchAllUsersForAdmin(MainActivity.this);
                     } catch (Exception ignored) {
                     }
                 }
-                List<Models.PrivacyRequest> loadedPrivacyReqs = (currentUser != null && currentUser.isAdmin())
+                List<Models.PrivacyRequest> loadedPrivacyReqs = isAdminUser
                         ? FirebaseRestClient.fetchPrivacyRequests(MainActivity.this, true)
                         : new ArrayList<>();
                 final List<Models.UserProfile> finalAdminUsers = loadedAdminUsers;
                 final List<Models.PrivacyRequest> finalPrivacyReqs = loadedPrivacyReqs;
 
                 mainHandler.post(() -> {
+                    allListings = loadedAds;
+                    settings = loadedSettings;
+                    categories = loadedCats;
                     wantedRequests = loadedWanted;
+                    isLoading = false;
+                    if (restoredUser != null) {
+                        currentUser = restoredUser;
+                        favoriteIds = FirebaseRestClient.getFavoriteIds(MainActivity.this);
+                        savedSearches = FirebaseRestClient.getSavedSearches(MainActivity.this);
+                    }
                     userConversations = loadedConvs;
                     userPayments = loadedPays;
                     allReports = loadedReports;
                     adminUsers = finalAdminUsers;
                     privacyRequests = finalPrivacyReqs;
-                    if (didRestoreUser || activeTab == 3 || activeTab == 4) {
+
+                    String newSig = computeDataSignature();
+                    boolean dataChanged = !newSig.equals(lastDataSignature);
+                    lastDataSignature = newSig;
+
+                    boolean shouldRender = wasShowingSpinner
+                            || (dataChanged && !shouldDeferBackgroundRender())
+                            || (didRestoreUser && activeTab == 4);
+                    if (shouldRender) {
                         renderCurrentTab();
                     } else {
                         refreshHeaderUi();
@@ -890,14 +978,16 @@ public class MainActivity extends Activity {
                     isLoading = false;
                     if (allListings.isEmpty()) {
                         String msg = FirebaseRestClient.formatNetworkError(e, FirebaseRestClient.getPrimaryWebBase(MainActivity.this));
-                        String low = msg.toLowerCase();
+                        String low = msg.toLowerCase(Locale.US);
                         if (low.contains("<!doctype") || low.contains("<html")) {
                             msg = "Marketplace API returned an unexpected web page. Tap Retry.";
                         }
                         loadError = msg;
+                        renderCurrentTab();
                     }
-                    renderCurrentTab();
                 });
+            } finally {
+                bgPool.shutdownNow();
             }
         }).start();
     }
@@ -914,7 +1004,11 @@ public class MainActivity extends Activity {
 
     public void renderCurrentTab() {
         try {
+            final boolean preserveScroll = (lastRenderedTab == activeTab && activeScrollView != null);
+            final int savedScrollY = preserveScroll ? activeScrollView.getScrollY() : 0;
+
             refreshHeaderUi();
+            activeScrollView = null;
             contentContainer.removeAllViews();
             if (activeTab == 0) {
                 contentContainer.addView(buildHomeView());
@@ -939,6 +1033,11 @@ public class MainActivity extends Activity {
                     contentContainer.addView(DashboardViews.buildDashboard(this));
                 }
             }
+            lastRenderedTab = activeTab;
+            if (preserveScroll && savedScrollY > 0 && activeScrollView != null) {
+                final ScrollView svToRestore = activeScrollView;
+                svToRestore.post(() -> svToRestore.scrollTo(0, savedScrollY));
+            }
         } catch (Throwable err) {
             contentContainer.removeAllViews();
             LinearLayout fallback = new LinearLayout(this);
@@ -960,108 +1059,81 @@ public class MainActivity extends Activity {
         sv.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         inner.setOrientation(LinearLayout.VERTICAL);
-        int pad = UiHelper.dp(this, 14);
-        inner.setPadding(pad, pad, pad, UiHelper.dp(this, 28));
+        int pad = UiHelper.dp(this, 12);
+        inner.setPadding(pad, pad, pad, UiHelper.dp(this, 24));
         sv.addView(inner, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        activeScrollView = sv;
         return sv;
     }
 
-    // ==================== TAB 0: HOME (MATCHING SCREENSHOT) ====================
+    // ==================== TAB 0: HOME (EXACT WEBSITE PARITY) ====================
 
     private View buildHomeView() {
         ScrollView sv = new ScrollView(this);
         sv.setFillViewport(true);
         sv.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        activeScrollView = sv;
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(0, 0, 0, UiHelper.dp(this, 28));
+        page.setPadding(0, 0, 0, UiHelper.dp(this, 24));
 
         List<Models.Advertisement> activeAds = getActiveAds();
 
-        // 1. Flush Full-Width Forest Emerald Hero Banner matching screenshot
+        // 1. Crisp Forest Emerald Hero matching HeroSearch.tsx
         LinearLayout hero = new LinearLayout(this);
         hero.setOrientation(LinearLayout.VERTICAL);
         hero.setGravity(Gravity.CENTER_HORIZONTAL);
         hero.setBackground(UiHelper.heroGradientBg());
-        hero.setPadding(UiHelper.dp(this, 16), UiHelper.dp(this, 16), UiHelper.dp(this, 16), UiHelper.dp(this, 20));
+        hero.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 14), UiHelper.dp(this, 14), UiHelper.dp(this, 16));
         hero.setLayoutParams(UiHelper.fullWidthParams());
 
-        // Official Pill Badge
-        LinearLayout pill = new LinearLayout(this);
-        pill.setOrientation(LinearLayout.HORIZONTAL);
-        pill.setGravity(Gravity.CENTER_VERTICAL);
-        pill.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#E6022C22"), Color.parseColor("#8834D399"), 18));
-        pill.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 5), UiHelper.dp(this, 12), UiHelper.dp(this, 5));
-        LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        pillLp.bottomMargin = UiHelper.dp(this, 10);
-        pill.setLayoutParams(pillLp);
-
-        ImageView miniLogo = new ImageView(this);
-        miniLogo.setImageResource(R.drawable.app_logo_square);
-        miniLogo.setBackground(UiHelper.roundedBg(this, Color.WHITE, 4));
-        LinearLayout.LayoutParams mlLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 16), UiHelper.dp(this, 16));
-        mlLp.rightMargin = UiHelper.dp(this, 6);
-        miniLogo.setLayoutParams(mlLp);
-        pill.addView(miniLogo);
-
-        TextView pillTxt = new TextView(this);
-        pillTxt.setText("Kumpi Market Uganda \u2022 Buy & Sell");
-        pillTxt.setTextColor(Color.parseColor("#D1FAE5"));
-        pillTxt.setTextSize(11);
-        pillTxt.setTypeface(null, Typeface.BOLD);
-        pill.addView(pillTxt);
-        hero.addView(pill);
-
-        // Hero Headline & Subtitle
         TextView hTitle = new TextView(this);
-        hTitle.setText("Buy & Sell. Connect. Grow.");
+        hTitle.setText("Buy & Sell Directly Across Uganda");
         hTitle.setTextColor(Color.WHITE);
-        hTitle.setTextSize(22);
+        hTitle.setTextSize(19.5f);
         hTitle.setTypeface(null, Typeface.BOLD);
         hTitle.setGravity(Gravity.CENTER);
         hero.addView(hTitle);
 
         TextView hSub = new TextView(this);
-        hSub.setText("Anyone can post \u2022 Connect directly with buyers & sellers across Uganda with zero commission.");
-        hSub.setTextColor(Color.parseColor("#D1FAE5"));
-        hSub.setTextSize(13);
+        hSub.setText("135+ districts · Direct seller phone & WhatsApp · Zero commission");
+        hSub.setTextColor(Color.parseColor("#A7F3D0"));
+        hSub.setTextSize(12f);
         hSub.setGravity(Gravity.CENTER);
-        hSub.setPadding(UiHelper.dp(this, 6), UiHelper.dp(this, 6), UiHelper.dp(this, 6), UiHelper.dp(this, 14));
+        hSub.setPadding(UiHelper.dp(this, 4), UiHelper.dp(this, 4), UiHelper.dp(this, 4), UiHelper.dp(this, 12));
         hero.addView(hSub);
 
-        // White Rounded Search Card
+        // White Sharp Search Card
         LinearLayout searchCard = new LinearLayout(this);
         searchCard.setOrientation(LinearLayout.VERTICAL);
-        searchCard.setBackground(UiHelper.roundedBg(this, Color.WHITE, 14));
-        searchCard.setElevation(UiHelper.dp(this, 6));
-        searchCard.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 12), UiHelper.dp(this, 12), UiHelper.dp(this, 12));
+        searchCard.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 8));
+        searchCard.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 10), UiHelper.dp(this, 10), UiHelper.dp(this, 10));
 
         // Field 1: Search Input
         LinearLayout kwBox = new LinearLayout(this);
         kwBox.setOrientation(LinearLayout.HORIZONTAL);
         kwBox.setGravity(Gravity.CENTER_VERTICAL);
-        kwBox.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#F8FAFC"), UiHelper.SLATE_300, 10));
-        kwBox.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 2), UiHelper.dp(this, 12), UiHelper.dp(this, 2));
-        kwBox.setMinimumHeight(UiHelper.dp(this, 46));
+        kwBox.setBackground(UiHelper.outlinedBg(this, UiHelper.SLATE_50, UiHelper.SLATE_300, 8));
+        kwBox.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 1), UiHelper.dp(this, 10), UiHelper.dp(this, 1));
+        kwBox.setMinimumHeight(UiHelper.dp(this, 40));
 
         ImageView sIco = new ImageView(this);
-        sIco.setImageBitmap(UiHelper.drawVectorIcon(this, "search", UiHelper.EMERALD_DARK, 17));
-        LinearLayout.LayoutParams sIcoLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 17), UiHelper.dp(this, 17));
+        sIco.setImageBitmap(UiHelper.drawVectorIcon(this, "search", UiHelper.EMERALD_DARK, 16));
+        LinearLayout.LayoutParams sIcoLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 16), UiHelper.dp(this, 16));
         sIcoLp.rightMargin = UiHelper.dp(this, 8);
         sIco.setLayoutParams(sIcoLp);
         kwBox.addView(sIco);
 
         EditText searchInput = new EditText(this);
         searchInput.setHint("Search items (e.g. Laptop, Cow, Plot)...");
-        searchInput.setHintTextColor(Color.parseColor("#64748B"));
+        searchInput.setHintTextColor(UiHelper.SLATE_500);
         searchInput.setTextColor(UiHelper.SLATE_900);
-        searchInput.setTextSize(14f);
+        searchInput.setTextSize(13.5f);
         searchInput.setBackgroundColor(Color.TRANSPARENT);
-        searchInput.setPadding(0, UiHelper.dp(this, 9), 0, UiHelper.dp(this, 9));
+        searchInput.setPadding(0, UiHelper.dp(this, 7), 0, UiHelper.dp(this, 7));
         searchInput.setSingleLine(true);
         searchInput.setText(searchQuery);
         searchInput.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -1072,12 +1144,12 @@ public class MainActivity extends Activity {
         LinearLayout catBox = new LinearLayout(this);
         catBox.setOrientation(LinearLayout.HORIZONTAL);
         catBox.setGravity(Gravity.CENTER_VERTICAL);
-        catBox.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#F8FAFC"), UiHelper.SLATE_300, 10));
-        catBox.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 2), UiHelper.dp(this, 8), UiHelper.dp(this, 2));
+        catBox.setBackground(UiHelper.outlinedBg(this, UiHelper.SLATE_50, UiHelper.SLATE_300, 8));
+        catBox.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 1), UiHelper.dp(this, 6), UiHelper.dp(this, 1));
 
         ImageView tagIco = new ImageView(this);
-        tagIco.setImageBitmap(UiHelper.drawVectorIcon(this, "tag", UiHelper.EMERALD_DARK, 17));
-        LinearLayout.LayoutParams tIcoLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 17), UiHelper.dp(this, 17));
+        tagIco.setImageBitmap(UiHelper.drawVectorIcon(this, "tag", UiHelper.EMERALD_DARK, 16));
+        LinearLayout.LayoutParams tIcoLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 16), UiHelper.dp(this, 16));
         tIcoLp.rightMargin = UiHelper.dp(this, 6);
         tagIco.setLayoutParams(tIcoLp);
         catBox.addView(tagIco);
@@ -1089,7 +1161,7 @@ public class MainActivity extends Activity {
             if (categories.get(i).id.equals(selectedCategoryId)) catSelIdx = i;
         }
         heroCatSp.setSelection(catSelIdx);
-        heroCatSp.setLayoutParams(new LinearLayout.LayoutParams(0, UiHelper.dp(this, 44), 1f));
+        heroCatSp.setLayoutParams(new LinearLayout.LayoutParams(0, UiHelper.dp(this, 40), 1f));
         catBox.addView(heroCatSp);
         searchCard.addView(catBox, UiHelper.marginBottom(this, 8));
 
@@ -1097,12 +1169,12 @@ public class MainActivity extends Activity {
         LinearLayout distBox = new LinearLayout(this);
         distBox.setOrientation(LinearLayout.HORIZONTAL);
         distBox.setGravity(Gravity.CENTER_VERTICAL);
-        distBox.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#F8FAFC"), UiHelper.SLATE_300, 10));
-        distBox.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 2), UiHelper.dp(this, 8), UiHelper.dp(this, 2));
+        distBox.setBackground(UiHelper.outlinedBg(this, UiHelper.SLATE_50, UiHelper.SLATE_300, 8));
+        distBox.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 1), UiHelper.dp(this, 6), UiHelper.dp(this, 1));
 
         ImageView pinIco = new ImageView(this);
-        pinIco.setImageBitmap(UiHelper.drawVectorIcon(this, "pin", UiHelper.EMERALD_DARK, 17));
-        LinearLayout.LayoutParams pIcoLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 17), UiHelper.dp(this, 17));
+        pinIco.setImageBitmap(UiHelper.drawVectorIcon(this, "pin", UiHelper.EMERALD_DARK, 16));
+        LinearLayout.LayoutParams pIcoLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 16), UiHelper.dp(this, 16));
         pIcoLp.rightMargin = UiHelper.dp(this, 6);
         pinIco.setLayoutParams(pIcoLp);
         distBox.addView(pinIco);
@@ -1114,17 +1186,17 @@ public class MainActivity extends Activity {
         heroDistSp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, heroDistOpts));
         int distSelIdx = "All Districts".equals(selectedDistrict) ? 0 : Math.max(0, heroDistOpts.indexOf(selectedDistrict));
         heroDistSp.setSelection(distSelIdx);
-        heroDistSp.setLayoutParams(new LinearLayout.LayoutParams(0, UiHelper.dp(this, 44), 1f));
+        heroDistSp.setLayoutParams(new LinearLayout.LayoutParams(0, UiHelper.dp(this, 40), 1f));
         distBox.addView(heroDistSp);
-        searchCard.addView(distBox, UiHelper.marginBottom(this, 10));
+        searchCard.addView(distBox, UiHelper.marginBottom(this, 8));
 
-        // Field 4: Green Search Button
-        Button goBtn = UiHelper.primaryButton(this, "Search   \u2192");
-        goBtn.setTextSize(15f);
-        goBtn.setBackground(UiHelper.roundedBg(this, UiHelper.EMERALD, 10));
-        goBtn.setPadding(0, UiHelper.dp(this, 12), 0, UiHelper.dp(this, 12));
-        goBtn.setMinHeight(UiHelper.dp(this, 46));
-        goBtn.setMinimumHeight(UiHelper.dp(this, 46));
+        // Field 4: Emerald Search Button
+        Button goBtn = UiHelper.primaryButton(this, "Search \u2192");
+        goBtn.setTextSize(14f);
+        goBtn.setBackground(UiHelper.roundedBg(this, UiHelper.EMERALD, 8));
+        goBtn.setPadding(0, UiHelper.dp(this, 9), 0, UiHelper.dp(this, 9));
+        goBtn.setMinHeight(UiHelper.dp(this, 40));
+        goBtn.setMinimumHeight(UiHelper.dp(this, 40));
         goBtn.setOnClickListener(v -> {
             searchQuery = searchInput.getText().toString();
             Models.CategoryOption pickedCat = (Models.CategoryOption) heroCatSp.getSelectedItem();
@@ -1134,100 +1206,53 @@ public class MainActivity extends Activity {
             switchTab(1);
         });
         searchCard.addView(goBtn, UiHelper.fullWidthParams());
-        hero.addView(searchCard, UiHelper.marginBottom(this, 12));
+        hero.addView(searchCard, UiHelper.marginBottom(this, 10));
 
-        // Quick Filter Chips matching screenshot (scroll-safe on narrow screens)
-        HorizontalScrollView qHsv1 = new HorizontalScrollView(this);
-        qHsv1.setHorizontalScrollBarEnabled(false);
-        qHsv1.setFillViewport(true);
-        LinearLayout quickRow1 = new LinearLayout(this);
-        quickRow1.setOrientation(LinearLayout.HORIZONTAL);
-        quickRow1.setGravity(Gravity.CENTER);
-        TextView quickLbl = new TextView(this);
-        quickLbl.setText("Quick:  ");
-        quickLbl.setTextColor(Color.parseColor("#A7F3D0"));
-        quickLbl.setTextSize(11.5f);
-        quickLbl.setTypeface(null, Typeface.BOLD);
-        quickRow1.addView(quickLbl);
+        // Compact "Popular:" inline text links matching HeroSearch.tsx
+        HorizontalScrollView popHsv = new HorizontalScrollView(this);
+        popHsv.setHorizontalScrollBarEnabled(false);
+        LinearLayout popRow = new LinearLayout(this);
+        popRow.setOrientation(LinearLayout.HORIZONTAL);
+        popRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView popLbl = new TextView(this);
+        popLbl.setText("Popular: ");
+        popLbl.setTextColor(Color.parseColor("#A7F3D0"));
+        popLbl.setTextSize(11f);
+        popLbl.setTypeface(null, Typeface.BOLD);
+        popRow.addView(popLbl);
 
-        quickRow1.addView(makeQuickChip("\uD83D\uDCCD Kampala: MacBook", false, () -> {
+        popRow.addView(makeQuickChip("Kampala: MacBook", false, () -> {
             searchQuery = "MacBook";
             selectedCategoryId = "cat_electronics";
             selectedDistrict = "Kampala Capital City";
             switchTab(1);
         }));
-        quickRow1.addView(makeQuickChip("\uD83D\uDCCD Lira: Tractor", true, () -> {
+        popRow.addView(makeQuickChip("Lira: Tractor", false, () -> {
             searchQuery = "Tractor";
             selectedCategoryId = "cat_vehicles";
             selectedDistrict = "Lira";
             switchTab(1);
         }));
-        qHsv1.addView(quickRow1);
-        hero.addView(qHsv1, UiHelper.marginBottom(this, 8));
-
-        HorizontalScrollView qHsv2 = new HorizontalScrollView(this);
-        qHsv2.setHorizontalScrollBarEnabled(false);
-        qHsv2.setFillViewport(true);
-        LinearLayout quickRow2 = new LinearLayout(this);
-        quickRow2.setOrientation(LinearLayout.HORIZONTAL);
-        quickRow2.setGravity(Gravity.CENTER);
-        quickRow2.addView(makeQuickChip("\uD83D\uDCCD Lira: Sunflower", false, () -> {
+        popRow.addView(makeQuickChip("Lira: Sunflower", false, () -> {
             searchQuery = "Sunflower";
             selectedCategoryId = "cat_agriculture";
             selectedDistrict = "Lira";
             switchTab(1);
         }));
-        quickRow2.addView(makeQuickChip("\uD83D\uDCCD Kampala: RAV4", false, () -> {
+        popRow.addView(makeQuickChip("Kampala: RAV4", false, () -> {
             searchQuery = "Toyota RAV4";
             selectedCategoryId = "cat_vehicles";
             selectedDistrict = "Kampala Capital City";
             switchTab(1);
         }));
-        quickRow2.addView(makeQuickChip("Coffee", false, () -> {
+        popRow.addView(makeQuickChip("Coffee", false, () -> {
             searchQuery = "Coffee";
             selectedCategoryId = "cat_agriculture";
             selectedDistrict = "All Districts";
             switchTab(1);
         }));
-        qHsv2.addView(quickRow2);
-        hero.addView(qHsv2, UiHelper.marginBottom(this, 12));
-
-        // 5 Pillars Value Strip matching HeroSearch.tsx
-        HorizontalScrollView pHsv = new HorizontalScrollView(this);
-        pHsv.setHorizontalScrollBarEnabled(false);
-        LinearLayout pillarsRow = new LinearLayout(this);
-        pillarsRow.setOrientation(LinearLayout.HORIZONTAL);
-        String[][] pillars = new String[][]{
-                {"ZERO COMMISSION", "Keep 100% of sales"},
-                {"DIRECT CONTACT", "Call & WhatsApp sellers"},
-                {"30-DAY CYCLES", "Live expiry countdown"},
-                {"135+ DISTRICTS", "GPS: " + userLocation},
-                {"VERIFIED ADS", "All across Uganda"}
-        };
-        for (String[] pl : pillars) {
-            LinearLayout pc = new LinearLayout(this);
-            pc.setOrientation(LinearLayout.VERTICAL);
-            pc.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#66022C22"), Color.parseColor("#4434D399"), 10));
-            pc.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 7), UiHelper.dp(this, 10), UiHelper.dp(this, 7));
-            LinearLayout.LayoutParams pcLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            pcLp.rightMargin = UiHelper.dp(this, 8);
-            pc.setLayoutParams(pcLp);
-            TextView pt = new TextView(this);
-            pt.setText(pl[0]);
-            pt.setTextColor(Color.parseColor("#6EE7B7"));
-            pt.setTextSize(9.5f);
-            pt.setTypeface(null, Typeface.BOLD);
-            pc.addView(pt);
-            TextView ps = new TextView(this);
-            ps.setText(pl[1]);
-            ps.setTextColor(Color.parseColor("#ECFDF5"));
-            ps.setTextSize(11f);
-            pc.addView(ps);
-            pillarsRow.addView(pc);
-        }
-        pHsv.addView(pillarsRow);
-        hero.addView(pHsv, UiHelper.fullWidthParams());
+        popHsv.addView(popRow);
+        hero.addView(popHsv, UiHelper.fullWidthParams());
 
         page.addView(hero);
 
@@ -1235,41 +1260,47 @@ public class MainActivity extends Activity {
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setLayoutParams(UiHelper.fullWidthParams());
-        int bp = UiHelper.dp(this, 14);
+        int bp = UiHelper.dp(this, 12);
         body.setPadding(bp, bp, bp, 0);
 
-        // Notice Banner matching HomeView.tsx
+        // Crisp Hairline Notice Banner matching HomeView.tsx
         if (settings.freePostingEnabled || settings.freeRenewalEnabled || (settings.heroNotice != null && !settings.heroNotice.trim().isEmpty())) {
             LinearLayout noticeCard = new LinearLayout(this);
             noticeCard.setOrientation(LinearLayout.HORIZONTAL);
             noticeCard.setGravity(Gravity.CENTER_VERTICAL);
-            noticeCard.setBackground(UiHelper.outlinedBg(this, UiHelper.EMERALD_LIGHT, Color.parseColor("#A7F3D0"), 10));
+            noticeCard.setBackground(UiHelper.outlinedBg(this, UiHelper.EMERALD_LIGHT, Color.parseColor("#A7F3D0"), 8));
             noticeCard.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 8), UiHelper.dp(this, 10), UiHelper.dp(this, 8));
 
             String noticeText;
             if (settings.freePostingEnabled && settings.freeRenewalEnabled) {
                 noticeText = "Promo Active: Post new ads FREE (30 days) AND claim free 30-day renewal in My Dashboard!";
             } else if (settings.freePostingEnabled) {
-                noticeText = "Free Posting Active: Publish ads across Uganda for FREE (UGX 0) with zero commission!";
+                noticeText = "Free Posting Active: Publish ads across Uganda for FREE (UGX 0) with zero commission.";
             } else if (settings.freeRenewalEnabled) {
-                noticeText = "Free Renewal Active: Claim free 30-day extensions in My Dashboard!";
+                noticeText = "Free Renewal Active: Claim free 30-day extensions in My Dashboard.";
             } else {
                 noticeText = settings.heroNotice;
             }
             TextView nTxt = new TextView(this);
             nTxt.setText(noticeText);
             nTxt.setTextColor(UiHelper.EMERALD_DEEP);
-            nTxt.setTextSize(10.5f);
+            nTxt.setTextSize(11f);
             nTxt.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             noticeCard.addView(nTxt);
 
-            Button learnBtn = UiHelper.smallPillButton(this, "Learn More", Color.WHITE, UiHelper.EMERALD_DARK);
+            TextView learnLink = new TextView(this);
+            learnLink.setText("Learn More");
+            learnLink.setTextColor(UiHelper.EMERALD_DARK);
+            learnLink.setTextSize(11f);
+            learnLink.setTypeface(null, Typeface.BOLD);
+            learnLink.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.EMERALD, 6));
+            learnLink.setPadding(UiHelper.dp(this, 8), UiHelper.dp(this, 4), UiHelper.dp(this, 8), UiHelper.dp(this, 4));
             LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lLp.leftMargin = UiHelper.dp(this, 6);
-            learnBtn.setLayoutParams(lLp);
-            learnBtn.setOnClickListener(v -> MarketplaceDialogs.showHowItWorksDialog(this));
-            noticeCard.addView(learnBtn);
-            body.addView(noticeCard, UiHelper.marginBottom(this, 10));
+            lLp.leftMargin = UiHelper.dp(this, 8);
+            learnLink.setLayoutParams(lLp);
+            learnLink.setOnClickListener(v -> MarketplaceDialogs.showHowItWorksDialog(this));
+            noticeCard.addView(learnLink);
+            body.addView(noticeCard, UiHelper.marginBottom(this, 12));
         }
 
         if (loadError != null) {
@@ -1283,36 +1314,47 @@ public class MainActivity extends Activity {
                     "Be the first seller to post a verified ad across Uganda.",
                     "Post First Ad", () -> switchTab(2)));
         } else {
-            // Featured Products Card Container
+            // Flat Unboxed Featured Products Section matching HomeView.tsx
             List<Models.Advertisement> featured = new ArrayList<>();
             for (Models.Advertisement ad : activeAds) {
                 if (ad.isPromoted || "featured".equalsIgnoreCase(ad.packageId)) featured.add(ad);
             }
             if (!featured.isEmpty()) {
-                LinearLayout featBox = new LinearLayout(this);
-                featBox.setOrientation(LinearLayout.VERTICAL);
-                featBox.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#FFFBEB"), Color.parseColor("#FCD34D"), 14));
-                featBox.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 12), UiHelper.dp(this, 12), UiHelper.dp(this, 12));
-
                 LinearLayout fHdr = new LinearLayout(this);
                 fHdr.setOrientation(LinearLayout.HORIZONTAL);
                 fHdr.setGravity(Gravity.CENTER_VERTICAL);
+
+                ImageView fStar = new ImageView(this);
+                fStar.setImageBitmap(UiHelper.drawVectorIcon(this, "star", UiHelper.AMBER_BRIGHT, 16));
+                LinearLayout.LayoutParams fsLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 16), UiHelper.dp(this, 16));
+                fsLp.rightMargin = UiHelper.dp(this, 6);
+                fStar.setLayoutParams(fsLp);
+                fHdr.addView(fStar);
+
                 TextView fTitle = UiHelper.sectionHeader(this, "Featured Products (" + featured.size() + ")");
-                fTitle.setTextColor(Color.parseColor("#451A03"));
-                fTitle.setTextSize(15.5f);
+                fTitle.setTextColor(UiHelper.SLATE_950);
+                fTitle.setTextSize(15f);
                 fTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 fHdr.addView(fTitle);
 
-                Button fMore = UiHelper.smallPillButton(this, "Browse All \u2192", Color.WHITE, Color.parseColor("#78350F"));
+                TextView fMore = new TextView(this);
+                fMore.setText("Browse All \u2192");
+                fMore.setTextColor(UiHelper.SLATE_900);
+                fMore.setTextSize(12f);
+                fMore.setTypeface(null, Typeface.BOLD);
+                fMore.setPadding(UiHelper.dp(this, 6), UiHelper.dp(this, 4), UiHelper.dp(this, 2), UiHelper.dp(this, 4));
                 fMore.setOnClickListener(v -> switchTab(1));
                 fHdr.addView(fMore);
-                featBox.addView(fHdr, UiHelper.marginBottom(this, 10));
+                body.addView(fHdr, UiHelper.marginBottom(this, 6));
+                body.addView(UiHelper.hairlineDivider(this, UiHelper.SLATE_200), UiHelper.marginBottom(this, 10));
 
-                addTwoColumnGrid(featBox, featured, 6);
-                body.addView(featBox, UiHelper.marginBottom(this, 14));
+                addTwoColumnGrid(body, featured, 6);
+                View secGap = new View(this);
+                secGap.setLayoutParams(new LinearLayout.LayoutParams(1, UiHelper.dp(this, 6)));
+                body.addView(secGap);
             }
 
-            // Nearest to You in <userLocation> (matching HomeView.tsx)
+            // Flat Unboxed Nearest in <userLocation> Section matching HomeView.tsx
             final String myDist = (userLocation != null && !userLocation.trim().isEmpty())
                     ? userLocation : "Kampala Capital City";
             List<Models.Advertisement> nearbyNonFeat = new ArrayList<>();
@@ -1327,50 +1369,65 @@ public class MainActivity extends Activity {
             }
             List<Models.Advertisement> nearby = nearbyNonFeat.isEmpty() ? nearbyAll : nearbyNonFeat;
 
-            LinearLayout nearBox = new LinearLayout(this);
-            nearBox.setOrientation(LinearLayout.VERTICAL);
-            nearBox.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#ECFDF5"), Color.parseColor("#A7F3D0"), 14));
-            nearBox.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 12), UiHelper.dp(this, 12), UiHelper.dp(this, 12));
-
             LinearLayout nHdr = new LinearLayout(this);
             nHdr.setOrientation(LinearLayout.HORIZONTAL);
             nHdr.setGravity(Gravity.CENTER_VERTICAL);
-            TextView nTitle = UiHelper.sectionHeader(this, "Nearest to You in " + myDist);
-            nTitle.setTextColor(UiHelper.EMERALD_DEEP);
+
+            ImageView nPin = new ImageView(this);
+            nPin.setImageBitmap(UiHelper.drawVectorIcon(this, "pin", UiHelper.EMERALD, 16));
+            LinearLayout.LayoutParams npLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 16), UiHelper.dp(this, 16));
+            npLp.rightMargin = UiHelper.dp(this, 6);
+            nPin.setLayoutParams(npLp);
+            nHdr.addView(nPin);
+
+            TextView nTitle = UiHelper.sectionHeader(this, "Nearest in " + myDist);
+            nTitle.setTextColor(UiHelper.SLATE_950);
             nTitle.setTextSize(15f);
+            nTitle.setSingleLine(true);
+            nTitle.setEllipsize(TextUtils.TruncateAt.END);
             nTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             nHdr.addView(nTitle);
 
-            Button nMore = UiHelper.smallPillButton(this, "View All \u2192", Color.WHITE, UiHelper.EMERALD_DARK);
+            TextView nMore = new TextView(this);
+            nMore.setText("View All \u2192");
+            nMore.setTextColor(UiHelper.EMERALD_DARK);
+            nMore.setTextSize(12f);
+            nMore.setTypeface(null, Typeface.BOLD);
+            nMore.setPadding(UiHelper.dp(this, 8), UiHelper.dp(this, 4), UiHelper.dp(this, 2), UiHelper.dp(this, 4));
             nMore.setOnClickListener(v -> {
                 selectedDistrict = myDist;
                 switchTab(1);
             });
             nHdr.addView(nMore);
-            nearBox.addView(nHdr, UiHelper.marginBottom(this, 10));
+            body.addView(nHdr, UiHelper.marginBottom(this, 6));
+            body.addView(UiHelper.hairlineDivider(this, UiHelper.SLATE_200), UiHelper.marginBottom(this, 10));
 
             if (!nearby.isEmpty()) {
-                addTwoColumnGrid(nearBox, nearby, 6);
+                addTwoColumnGrid(body, nearby, 6);
             } else {
-                nearBox.addView(UiHelper.emptyCard(this, "No active local ads yet in " + myDist,
+                body.addView(UiHelper.emptyCard(this, "No active local ads yet in " + myDist,
                         "Be the first seller in " + myDist + " to publish a listing.",
-                        "Post Listing in " + myDist, () -> switchTab(2)));
+                        "Post Listing in " + myDist, () -> switchTab(2)), UiHelper.marginBottom(this, 10));
             }
-            body.addView(nearBox, UiHelper.marginBottom(this, 14));
 
-            // Explore by Specific District (Exact Website Parity: Quick chips + 137-district dropdown + 8/page paginated grid)
+            View secGap2 = new View(this);
+            secGap2.setLayoutParams(new LinearLayout.LayoutParams(1, UiHelper.dp(this, 6)));
+            body.addView(secGap2);
+
+            // Explore by District (Quick sharp tabs + 137-district dropdown + 8/page paginated grid)
             if (districtFilterSelection == null || districtFilterSelection.trim().isEmpty()) {
                 districtFilterSelection = myDist;
             }
             LinearLayout distExplorerHeader = new LinearLayout(this);
             distExplorerHeader.setOrientation(LinearLayout.VERTICAL);
             distExplorerHeader.setLayoutParams(UiHelper.fullWidthParams());
-            TextView dHead = UiHelper.sectionHeader(this, "Explore by Specific District");
+            TextView dHead = UiHelper.sectionHeader(this, "Explore by District");
+            dHead.setTextColor(UiHelper.SLATE_950);
             distExplorerHeader.addView(dHead);
             TextView dSub = new TextView(this);
-            dSub.setText("Filter active listings by any of the 137 Ugandan districts");
+            dSub.setText("Filter active listings across all 137 Ugandan districts");
             dSub.setTextColor(UiHelper.SLATE_600);
-            dSub.setTextSize(12);
+            dSub.setTextSize(11.5f);
             distExplorerHeader.addView(dSub, UiHelper.marginBottom(this, 8));
 
             HorizontalScrollView dQuickHsv = new HorizontalScrollView(this);
@@ -1379,15 +1436,15 @@ public class MainActivity extends Activity {
             dQuickRow.setOrientation(LinearLayout.HORIZONTAL);
             String[] quickDistricts = new String[]{"Kampala", "Wakiso", "Jinja", "Mbarara", "Gulu", "Lira"};
             for (final String qd : quickDistricts) {
-                boolean activeChip = districtFilterSelection.toLowerCase().contains(qd.toLowerCase());
+                boolean activeChip = districtFilterSelection.toLowerCase(Locale.US).contains(qd.toLowerCase(Locale.US));
                 Button qb = UiHelper.smallPillButton(this, qd,
                         activeChip ? UiHelper.SLATE_900 : Color.WHITE,
                         activeChip ? Color.WHITE : UiHelper.SLATE_900);
-                if (!activeChip) {
-                    qb.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 8));
-                }
+                qb.setBackground(activeChip
+                        ? UiHelper.roundedBg(this, UiHelper.SLATE_900, 6)
+                        : UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 6));
                 LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-                qLp.rightMargin = UiHelper.dp(this, 8);
+                qLp.rightMargin = UiHelper.dp(this, 6);
                 qb.setLayoutParams(qLp);
                 qb.setOnClickListener(v -> {
                     districtFilterSelection = qd;
@@ -1399,7 +1456,7 @@ public class MainActivity extends Activity {
                 dQuickRow.addView(qb);
             }
             dQuickHsv.addView(dQuickRow);
-            distExplorerHeader.addView(dQuickHsv, UiHelper.marginBottom(this, 10));
+            distExplorerHeader.addView(dQuickHsv, UiHelper.marginBottom(this, 8));
 
             final List<String> allDistList = new ArrayList<>();
             Collections.addAll(allDistList, Models.UGANDA_DISTRICTS);
@@ -1433,7 +1490,7 @@ public class MainActivity extends Activity {
                 }
                 @Override public void onNothingSelected(AdapterView<?> parent) {}
             });
-            distExplorerHeader.addView(dSelectSp, UiHelper.marginBottom(this, 12));
+            distExplorerHeader.addView(dSelectSp, UiHelper.marginBottom(this, 10));
             body.addView(distExplorerHeader);
 
             List<Models.Advertisement> distMatches = new ArrayList<>();
@@ -1446,7 +1503,7 @@ public class MainActivity extends Activity {
                 body.addView(UiHelper.emptyCard(this,
                         "No active listings in " + districtFilterSelection,
                         "Be the first seller to advertise in " + districtFilterSelection + "!",
-                        "Post Ad Here", () -> switchTab(2)), UiHelper.marginBottom(this, 14));
+                        "Post Ad Here", () -> switchTab(2)), UiHelper.marginBottom(this, 12));
             } else {
                 int perPage = 8;
                 int totalPages = Math.max(1, (int) Math.ceil(distMatches.size() / (double) perPage));
@@ -1464,15 +1521,17 @@ public class MainActivity extends Activity {
                     TextView pagInfo = new TextView(this);
                     pagInfo.setText((startIdx + 1) + "-" + endIdx + " of " + distMatches.size() + " in " + districtFilterSelection);
                     pagInfo.setTextColor(UiHelper.SLATE_600);
-                    pagInfo.setTextSize(11.5f);
+                    pagInfo.setTextSize(11f);
                     pagInfo.setTypeface(null, Typeface.BOLD);
+                    pagInfo.setSingleLine(true);
+                    pagInfo.setEllipsize(TextUtils.TruncateAt.END);
                     pagInfo.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                     pagRow.addView(pagInfo);
 
-                    Button prevBtn = UiHelper.smallPillButton(this, "Prev", Color.WHITE, UiHelper.SLATE_900);
-                    prevBtn.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 8));
-                    prevBtn.setMinHeight(UiHelper.dp(this, 38));
-                    prevBtn.setMinimumHeight(UiHelper.dp(this, 38));
+                    Button prevBtn = UiHelper.smallPillButton(this, "< Prev", Color.WHITE, UiHelper.SLATE_900);
+                    prevBtn.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 6));
+                    prevBtn.setMinHeight(UiHelper.dp(this, 34));
+                    prevBtn.setMinimumHeight(UiHelper.dp(this, 34));
                     prevBtn.setEnabled(districtExplorerPage > 1);
                     prevBtn.setOnClickListener(v -> {
                         districtExplorerPage = Math.max(1, districtExplorerPage - 1);
@@ -1480,23 +1539,23 @@ public class MainActivity extends Activity {
                     });
                     pagRow.addView(prevBtn);
 
-                    TextView pgBadge = UiHelper.badgeTv(this, districtExplorerPage + "/" + totalPages, UiHelper.EMERALD, Color.WHITE);
+                    TextView pgBadge = UiHelper.badgeBoxTv(this, districtExplorerPage + "/" + totalPages, UiHelper.SLATE_900, Color.WHITE);
                     LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                     pbLp.leftMargin = UiHelper.dp(this, 6);
                     pbLp.rightMargin = UiHelper.dp(this, 6);
                     pagRow.addView(pgBadge, pbLp);
 
-                    Button nextBtn = UiHelper.smallPillButton(this, "Next", Color.WHITE, UiHelper.SLATE_900);
-                    nextBtn.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 8));
-                    nextBtn.setMinHeight(UiHelper.dp(this, 38));
-                    nextBtn.setMinimumHeight(UiHelper.dp(this, 38));
+                    Button nextBtn = UiHelper.smallPillButton(this, "Next >", Color.WHITE, UiHelper.SLATE_900);
+                    nextBtn.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 6));
+                    nextBtn.setMinHeight(UiHelper.dp(this, 34));
+                    nextBtn.setMinimumHeight(UiHelper.dp(this, 34));
                     nextBtn.setEnabled(districtExplorerPage < totalPages);
                     nextBtn.setOnClickListener(v -> {
                         districtExplorerPage = Math.min(totalPages, districtExplorerPage + 1);
                         renderCurrentTab();
                     });
                     pagRow.addView(nextBtn);
-                    body.addView(pagRow, UiHelper.marginBottom(this, 14));
+                    body.addView(pagRow, UiHelper.marginBottom(this, 12));
                 }
             }
 
@@ -1504,30 +1563,33 @@ public class MainActivity extends Activity {
             LinearLayout recentPromo = new LinearLayout(this);
             recentPromo.setOrientation(LinearLayout.HORIZONTAL);
             recentPromo.setGravity(Gravity.CENTER_VERTICAL);
-            recentPromo.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 12));
-            recentPromo.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 12), UiHelper.dp(this, 14), UiHelper.dp(this, 12));
+            recentPromo.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 8));
+            recentPromo.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 10), UiHelper.dp(this, 12), UiHelper.dp(this, 10));
 
             LinearLayout recInfo = new LinearLayout(this);
             recInfo.setOrientation(LinearLayout.VERTICAL);
-            recInfo.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            LinearLayout.LayoutParams riLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            riLp.rightMargin = UiHelper.dp(this, 8);
+            recInfo.setLayoutParams(riLp);
             TextView rTitle = UiHelper.sectionHeader(this, "Recent Ads (" + activeAds.size() + ")");
+            rTitle.setTextSize(14f);
             recInfo.addView(rTitle);
             TextView rSub = new TextView(this);
-            rSub.setText("Browse newest listings posted across all districts");
+            rSub.setText("Newest listings posted across all districts");
             rSub.setTextColor(UiHelper.SLATE_600);
-            rSub.setTextSize(12);
+            rSub.setTextSize(11.5f);
             recInfo.addView(rSub);
             recentPromo.addView(recInfo);
 
-            Button rOpenBtn = UiHelper.smallPillButton(this, "Open Recent Ads \u2192", UiHelper.ORANGE, Color.WHITE);
+            Button rOpenBtn = UiHelper.smallPillButton(this, "Open Recent \u2192", UiHelper.ORANGE, Color.WHITE);
             rOpenBtn.setOnClickListener(v -> switchTab(5));
             recentPromo.addView(rOpenBtn);
-            body.addView(recentPromo, UiHelper.marginBottom(this, 14));
+            body.addView(recentPromo, UiHelper.marginBottom(this, 12));
         }
 
         // Browse Categories Chips
         body.addView(UiHelper.sectionHeader(this, "Browse Categories"), UiHelper.marginBottom(this, 8));
-        body.addView(buildCategoryChipsRow(false), UiHelper.marginBottom(this, 16));
+        body.addView(buildCategoryChipsRow(false), UiHelper.marginBottom(this, 14));
 
         page.addView(body);
 
@@ -1674,21 +1736,15 @@ public class MainActivity extends Activity {
         b.setText(text);
         b.setAllCaps(false);
         b.setSingleLine(true);
-        b.setTextSize(11.5f);
-        b.setMinHeight(UiHelper.dp(this, 36));
-        b.setMinimumHeight(UiHelper.dp(this, 36));
-        b.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 6), UiHelper.dp(this, 12), UiHelper.dp(this, 6));
-        if (highlighted) {
-            b.setTextColor(Color.parseColor("#A7F3D0"));
-            b.setTypeface(null, Typeface.BOLD);
-            b.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#4410B981"), Color.parseColor("#9934D399"), 8));
-        } else {
-            b.setTextColor(Color.WHITE);
-            b.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#2BFFFFFF"), Color.parseColor("#47FFFFFF"), 8));
-        }
+        b.setTextSize(11f);
+        b.setMinHeight(UiHelper.dp(this, 30));
+        b.setMinimumHeight(UiHelper.dp(this, 30));
+        b.setPadding(UiHelper.dp(this, 8), UiHelper.dp(this, 3), UiHelper.dp(this, 8), UiHelper.dp(this, 3));
+        b.setTextColor(highlighted ? Color.parseColor("#A7F3D0") : Color.WHITE);
+        b.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#1AFFFFFF"), Color.parseColor("#33FFFFFF"), 6));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.rightMargin = UiHelper.dp(this, 8);
+        lp.rightMargin = UiHelper.dp(this, 6);
         b.setLayoutParams(lp);
         b.setOnClickListener(v -> onClick.run());
         return b;
@@ -1746,90 +1802,94 @@ public class MainActivity extends Activity {
     }
 
     private View buildGridListingCard(final Models.Advertisement ad) {
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int colW = Math.max(UiHelper.dp(this, 120), (screenW - UiHelper.dp(this, 34)) / 2);
+        int imgH = Math.round(colW * 0.75f);
+
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 10));
-        card.setElevation(UiHelper.dp(this, 1));
+        card.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 8));
 
-        // 1. Image Container with Top-Left Package Badge & Top-Right Trash / Share / Heart Circles
+        // 1. Sharp 4:3 Image Container with FIT_CENTER + Top-Left Package Badge + Top-Right Action Squares
         FrameLayout imgWrap = new FrameLayout(this);
+        imgWrap.setBackgroundColor(UiHelper.SLATE_50);
         ImageView thumb = new ImageView(this);
-        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        thumb.setBackgroundColor(UiHelper.SLATE_100);
+        thumb.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        thumb.setBackgroundColor(UiHelper.SLATE_50);
         thumb.setLayoutParams(new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, UiHelper.dp(this, 120)));
-        ImageLoader.load(ad.images.isEmpty() ? null : ad.images.get(0), thumb);
+                ViewGroup.LayoutParams.MATCH_PARENT, imgH));
+        ImageLoader.loadContain(ad.images.isEmpty() ? null : ad.images.get(0), thumb);
         imgWrap.addView(thumb);
 
-        String pkg = ad.packageId != null ? ad.packageId.toLowerCase() : "";
-        if (ad.isPromoted || "featured".equals(pkg) || "urgent".equals(pkg) || "boosted".equals(pkg) || "business".equals(pkg)) {
-            int pBg = Color.parseColor("#FBBF24");
-            int pFg = Color.parseColor("#451A03");
+        String pkg = ad.packageId != null ? ad.packageId.toLowerCase(Locale.US) : "";
+        if (ad.isPromoted || "featured".equals(pkg) || "boosted".equals(pkg)
+                || "agent".equals(pkg) || "business".equals(pkg)
+                || "business_pro".equals(pkg) || "business_golden".equals(pkg)
+                || "diamond".equals(pkg) || "urgent".equals(pkg)) {
+            UiHelper.PackageVisual pv = UiHelper.getPackageVisual(pkg);
+            int pBg = "urgent".equals(pkg) ? UiHelper.RED : pv.badgeBg;
+            int pFg = "urgent".equals(pkg) ? Color.WHITE : pv.badgeFg;
             String pLbl = "FEATURED";
-            if ("urgent".equals(pkg)) {
-                pBg = Color.parseColor("#E11D48");
-                pFg = Color.WHITE;
-                pLbl = "URGENT";
-            } else if ("boosted".equals(pkg)) {
-                pBg = Color.parseColor("#4F46E5");
-                pFg = Color.WHITE;
-                pLbl = "BOOSTED";
-            } else if ("business".equals(pkg)) {
-                pBg = Color.parseColor("#047857");
-                pFg = Color.WHITE;
-                pLbl = "BUSINESS";
-            }
-            TextView badge = UiHelper.badgeTv(this, pLbl, pBg, pFg);
-            badge.setTextSize(9f);
+            if ("urgent".equals(pkg)) pLbl = "URGENT";
+            else if ("boosted".equals(pkg)) pLbl = "BOOSTED";
+            else if ("agent".equals(pkg)) pLbl = "AGENT";
+            else if ("business_pro".equals(pkg) || "business".equals(pkg)) pLbl = "BIZ PRO";
+            else if ("business_golden".equals(pkg)) pLbl = "GOLDEN";
+            else if ("diamond".equals(pkg)) pLbl = "DIAMOND";
+
+            TextView badge = UiHelper.badgeBoxTv(this, pLbl, pBg, pFg);
+            badge.setTextSize(8.5f);
+            badge.setMaxWidth(Math.max(UiHelper.dp(this, 56), colW - UiHelper.dp(this, 90)));
+            badge.setEllipsize(TextUtils.TruncateAt.END);
             FrameLayout.LayoutParams bLp = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
-            bLp.leftMargin = UiHelper.dp(this, 6);
-            bLp.topMargin = UiHelper.dp(this, 6);
+            bLp.leftMargin = UiHelper.dp(this, 5);
+            bLp.topMargin = UiHelper.dp(this, 5);
             imgWrap.addView(badge, bLp);
         }
 
-        // Top-Right Circular Action Buttons
+        // Top-Right Compact 24dp Square-Rounded Action Buttons (zero overlap with badge)
         LinearLayout topRightBtns = new LinearLayout(this);
         topRightBtns.setOrientation(LinearLayout.HORIZONTAL);
         FrameLayout.LayoutParams trLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
-        trLp.rightMargin = UiHelper.dp(this, 6);
-        trLp.topMargin = UiHelper.dp(this, 6);
+        trLp.rightMargin = UiHelper.dp(this, 5);
+        trLp.topMargin = UiHelper.dp(this, 5);
 
         if (canDeleteListing(ad)) {
             FrameLayout delBtn = new FrameLayout(this);
-            delBtn.setBackground(UiHelper.circleBg(this, UiHelper.RED, Color.parseColor("#991B1B"), 1));
-            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(UiHelper.dp(this, 28), UiHelper.dp(this, 28));
-            dlp.rightMargin = UiHelper.dp(this, 4);
+            delBtn.setBackground(UiHelper.outlinedBg(this, UiHelper.RED, Color.parseColor("#991B1B"), 6));
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(UiHelper.dp(this, 24), UiHelper.dp(this, 24));
+            dlp.rightMargin = UiHelper.dp(this, 3);
             delBtn.setLayoutParams(dlp);
             ImageView di = new ImageView(this);
-            di.setImageBitmap(UiHelper.drawVectorIcon(this, "trash", Color.WHITE, 14));
-            di.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 14), UiHelper.dp(this, 14), Gravity.CENTER));
+            di.setImageBitmap(UiHelper.drawVectorIcon(this, "trash", Color.WHITE, 12));
+            di.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 12), UiHelper.dp(this, 12), Gravity.CENTER));
             delBtn.addView(di);
             delBtn.setOnClickListener(v -> confirmDeleteAd(ad));
             topRightBtns.addView(delBtn);
         }
 
         FrameLayout shBtn = new FrameLayout(this);
-        shBtn.setBackground(UiHelper.circleBg(this, Color.WHITE, UiHelper.SLATE_300, 1));
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(UiHelper.dp(this, 28), UiHelper.dp(this, 28));
-        slp.rightMargin = UiHelper.dp(this, 4);
+        shBtn.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 6));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(UiHelper.dp(this, 24), UiHelper.dp(this, 24));
+        slp.rightMargin = UiHelper.dp(this, 3);
         shBtn.setLayoutParams(slp);
         ImageView si = new ImageView(this);
-        si.setImageBitmap(UiHelper.drawVectorIcon(this, "share", UiHelper.SLATE_900, 14));
-        si.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 14), UiHelper.dp(this, 14), Gravity.CENTER));
+        si.setImageBitmap(UiHelper.drawVectorIcon(this, "share", UiHelper.SLATE_900, 12));
+        si.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 12), UiHelper.dp(this, 12), Gravity.CENTER));
         shBtn.addView(si);
         shBtn.setOnClickListener(v -> shareListing(ad));
         topRightBtns.addView(shBtn);
 
         boolean isFav = favoriteIds.contains(ad.id);
         FrameLayout favBtn = new FrameLayout(this);
-        favBtn.setBackground(UiHelper.circleBg(this, Color.WHITE, UiHelper.SLATE_300, 1));
-        favBtn.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(this, 28), UiHelper.dp(this, 28)));
+        favBtn.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 6));
+        favBtn.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(this, 24), UiHelper.dp(this, 24)));
         ImageView fi = new ImageView(this);
         fi.setImageBitmap(UiHelper.drawVectorIcon(this, isFav ? "heart_filled" : "heart",
-                isFav ? UiHelper.RED : UiHelper.SLATE_900, 14));
-        fi.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 14), UiHelper.dp(this, 14), Gravity.CENTER));
+                isFav ? UiHelper.RED : UiHelper.SLATE_900, 12));
+        fi.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 12), UiHelper.dp(this, 12), Gravity.CENTER));
         favBtn.addView(fi);
         favBtn.setOnClickListener(v -> {
             toggleFavorite(ad);
@@ -1839,20 +1899,21 @@ public class MainActivity extends Activity {
 
         imgWrap.addView(topRightBtns, trLp);
         card.addView(imgWrap);
+        card.addView(UiHelper.hairlineDivider(this, UiHelper.SLATE_200));
 
-        // 2. Content Section (Matching ListingCard.tsx)
+        // 2. Crisp Content Section matching ListingCard.tsx
         LinearLayout info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
-        info.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 8), UiHelper.dp(this, 10), UiHelper.dp(this, 10));
+        info.setPadding(UiHelper.dp(this, 8), UiHelper.dp(this, 7), UiHelper.dp(this, 8), UiHelper.dp(this, 8));
 
-        // Meta Row: Pin + District  |  Near you / Subcategory
+        // Meta Row: Pin + District + "· Near you" (emerald text, zero green pill) or Subcategory
         LinearLayout locRow = new LinearLayout(this);
         locRow.setOrientation(LinearLayout.HORIZONTAL);
         locRow.setGravity(Gravity.CENTER_VERTICAL);
 
         ImageView pinIv = new ImageView(this);
-        pinIv.setImageBitmap(UiHelper.drawVectorIcon(this, "pin", UiHelper.SLATE_600, 12));
-        LinearLayout.LayoutParams pinLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 12), UiHelper.dp(this, 12));
+        pinIv.setImageBitmap(UiHelper.drawVectorIcon(this, "pin", UiHelper.SLATE_500, 11));
+        LinearLayout.LayoutParams pinLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 11), UiHelper.dp(this, 11));
         pinLp.rightMargin = UiHelper.dp(this, 3);
         pinIv.setLayoutParams(pinLp);
         locRow.addView(pinIv);
@@ -1862,54 +1923,45 @@ public class MainActivity extends Activity {
         String titleStr = Models.nonEmpty(ad.title, "Marketplace Listing");
         String sellerStr = Models.nonEmpty(ad.sellerName, "Verified Seller");
 
+        boolean isNear = LocationHelper.isSameDistrict(distStr, userLocation);
         TextView distTv = new TextView(this);
-        distTv.setText(distStr);
-        distTv.setTextColor(UiHelper.SLATE_600);
-        distTv.setTextSize(10.5f);
+        if (isNear) {
+            distTv.setText(distStr + " \u00B7 Near you");
+            distTv.setTextColor(UiHelper.EMERALD_DARK);
+        } else {
+            distTv.setText(distStr + (!subStr.isEmpty() ? (" \u00B7 " + subStr) : ""));
+            distTv.setTextColor(UiHelper.SLATE_600);
+        }
+        distTv.setTextSize(10f);
         distTv.setTypeface(null, Typeface.BOLD);
         distTv.setSingleLine(true);
         distTv.setEllipsize(TextUtils.TruncateAt.END);
         distTv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         locRow.addView(distTv);
-
-        if (LocationHelper.isSameDistrict(distStr, userLocation)) {
-            TextView nearBadge = UiHelper.badgeTv(this, "Near you", UiHelper.EMERALD_LIGHT, UiHelper.EMERALD_DARK);
-            nearBadge.setTextSize(9f);
-            locRow.addView(nearBadge);
-        } else if (!subStr.isEmpty()) {
-            TextView subTv = new TextView(this);
-            subTv.setText(subStr);
-            subTv.setTextColor(UiHelper.SLATE_600);
-            subTv.setTextSize(9.5f);
-            subTv.setMaxWidth(UiHelper.dp(this, 68));
-            subTv.setSingleLine(true);
-            subTv.setEllipsize(TextUtils.TruncateAt.END);
-            locRow.addView(subTv);
-        }
         info.addView(locRow);
 
         // Title (2 lines)
         TextView tTv = new TextView(this);
         tTv.setText(titleStr);
         tTv.setTextColor(UiHelper.SLATE_900);
-        tTv.setTextSize(12.5f);
+        tTv.setTextSize(12f);
         tTv.setTypeface(null, Typeface.BOLD);
         tTv.setMaxLines(2);
         tTv.setMinLines(2);
         tTv.setEllipsize(TextUtils.TruncateAt.END);
-        tTv.setPadding(0, UiHelper.dp(this, 4), 0, 0);
+        tTv.setPadding(0, UiHelper.dp(this, 3), 0, 0);
         info.addView(tTv);
 
         // Price Row + Negotiable / Contact tag
         LinearLayout priceRow = new LinearLayout(this);
         priceRow.setOrientation(LinearLayout.HORIZONTAL);
         priceRow.setGravity(Gravity.CENTER_VERTICAL);
-        priceRow.setPadding(0, UiHelper.dp(this, 4), 0, UiHelper.dp(this, 6));
+        priceRow.setPadding(0, UiHelper.dp(this, 3), 0, UiHelper.dp(this, 5));
 
         TextView pTv = new TextView(this);
         pTv.setText(Models.formatUgx(ad.price));
-        pTv.setTextColor(UiHelper.SLATE_900);
-        pTv.setTextSize(13f);
+        pTv.setTextColor(UiHelper.SLATE_950);
+        pTv.setTextSize(12.5f);
         pTv.setTypeface(null, Typeface.BOLD);
         pTv.setSingleLine(true);
         pTv.setEllipsize(TextUtils.TruncateAt.END);
@@ -1920,40 +1972,39 @@ public class MainActivity extends Activity {
             TextView negTv = new TextView(this);
             negTv.setText("Neg.");
             negTv.setTextColor(UiHelper.SLATE_600);
-            negTv.setTextSize(9.5f);
+            negTv.setTextSize(9f);
             negTv.setTypeface(null, Typeface.BOLD);
             priceRow.addView(negTv);
         } else if ("contact_for_price".equals(ad.priceType)) {
             TextView cfpTv = new TextView(this);
             cfpTv.setText("Contact");
             cfpTv.setTextColor(UiHelper.SLATE_600);
-            cfpTv.setTextSize(9.5f);
+            cfpTv.setTextSize(9f);
             cfpTv.setTypeface(null, Typeface.BOLD);
             priceRow.addView(cfpTv);
         }
         info.addView(priceRow);
 
         // Hairline Divider
-        View hair = new View(this);
-        hair.setBackgroundColor(UiHelper.SLATE_100);
-        hair.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiHelper.dp(this, 1)));
-        info.addView(hair);
+        info.addView(UiHelper.hairlineDivider(this, UiHelper.SLATE_100));
 
-        // Footer Row: Seller Name + Verified Tick | WhatsApp + Call Icon Buttons
+        // Footer Row: Seller Name + Verified Tick | WhatsApp + Call Compact 28dp Buttons
         LinearLayout sellerRow = new LinearLayout(this);
         sellerRow.setOrientation(LinearLayout.HORIZONTAL);
         sellerRow.setGravity(Gravity.CENTER_VERTICAL);
-        sellerRow.setPadding(0, UiHelper.dp(this, 6), 0, 0);
+        sellerRow.setPadding(0, UiHelper.dp(this, 5), 0, 0);
 
         LinearLayout sellerLeft = new LinearLayout(this);
         sellerLeft.setOrientation(LinearLayout.HORIZONTAL);
         sellerLeft.setGravity(Gravity.CENTER_VERTICAL);
-        sellerLeft.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams slLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        slLp.rightMargin = UiHelper.dp(this, 4);
+        sellerLeft.setLayoutParams(slLp);
 
         TextView sellerTv = new TextView(this);
         sellerTv.setText(sellerStr);
-        sellerTv.setTextColor(UiHelper.SLATE_900);
-        sellerTv.setTextSize(10.5f);
+        sellerTv.setTextColor(UiHelper.SLATE_700);
+        sellerTv.setTextSize(10f);
         sellerTv.setTypeface(null, Typeface.BOLD);
         sellerTv.setSingleLine(true);
         sellerTv.setEllipsize(TextUtils.TruncateAt.END);
@@ -1961,8 +2012,8 @@ public class MainActivity extends Activity {
 
         if (ad.sellerVerified) {
             ImageView verIv = new ImageView(this);
-            verIv.setImageBitmap(UiHelper.drawVectorIcon(this, "verified", UiHelper.EMERALD, 13));
-            LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 13), UiHelper.dp(this, 13));
+            verIv.setImageBitmap(UiHelper.drawVectorIcon(this, "verified", UiHelper.EMERALD, 12));
+            LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 12), UiHelper.dp(this, 12));
             vLp.leftMargin = UiHelper.dp(this, 3);
             verIv.setLayoutParams(vLp);
             sellerLeft.addView(verIv);
@@ -1974,13 +2025,13 @@ public class MainActivity extends Activity {
                 : Models.nonEmpty(ad.sellerPhone, "");
         if (!waPhone.isEmpty()) {
             FrameLayout waIconBtn = new FrameLayout(this);
-            waIconBtn.setBackground(UiHelper.outlinedBg(this, UiHelper.EMERALD_LIGHT, Color.parseColor("#6EE7B7"), 8));
-            LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 32), UiHelper.dp(this, 32));
-            wLp.rightMargin = UiHelper.dp(this, 6);
+            waIconBtn.setBackground(UiHelper.outlinedBg(this, UiHelper.EMERALD_LIGHT, Color.parseColor("#6EE7B7"), 6));
+            LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 28), UiHelper.dp(this, 28));
+            wLp.rightMargin = UiHelper.dp(this, 4);
             waIconBtn.setLayoutParams(wLp);
             ImageView wi = new ImageView(this);
-            wi.setImageBitmap(UiHelper.drawVectorIcon(this, "whatsapp", UiHelper.EMERALD_DARK, 15));
-            wi.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 15), UiHelper.dp(this, 15), Gravity.CENTER));
+            wi.setImageBitmap(UiHelper.drawVectorIcon(this, "whatsapp", UiHelper.EMERALD_DARK, 14));
+            wi.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 14), UiHelper.dp(this, 14), Gravity.CENTER));
             waIconBtn.addView(wi);
             waIconBtn.setOnClickListener(v -> {
                 ad.whatsappClicksCount += 1;
@@ -1991,11 +2042,11 @@ public class MainActivity extends Activity {
         }
 
         FrameLayout callIconBtn = new FrameLayout(this);
-        callIconBtn.setBackground(UiHelper.outlinedBg(this, UiHelper.SLATE_100, UiHelper.SLATE_300, 8));
-        callIconBtn.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(this, 32), UiHelper.dp(this, 32)));
+        callIconBtn.setBackground(UiHelper.outlinedBg(this, UiHelper.SLATE_100, UiHelper.SLATE_300, 6));
+        callIconBtn.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(this, 28), UiHelper.dp(this, 28)));
         ImageView ci = new ImageView(this);
-        ci.setImageBitmap(UiHelper.drawVectorIcon(this, "phone", UiHelper.SLATE_900, 15));
-        ci.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 15), UiHelper.dp(this, 15), Gravity.CENTER));
+        ci.setImageBitmap(UiHelper.drawVectorIcon(this, "phone", UiHelper.SLATE_900, 14));
+        ci.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 14), UiHelper.dp(this, 14), Gravity.CENTER));
         callIconBtn.addView(ci);
         callIconBtn.setOnClickListener(v -> {
             ad.phoneClicksCount += 1;
@@ -2163,28 +2214,30 @@ public class MainActivity extends Activity {
         LinearLayout headerCard = new LinearLayout(this);
         headerCard.setOrientation(LinearLayout.HORIZONTAL);
         headerCard.setGravity(Gravity.CENTER_VERTICAL);
-        headerCard.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 14));
-        headerCard.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 14), UiHelper.dp(this, 14), UiHelper.dp(this, 14));
+        headerCard.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 8));
+        headerCard.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 10), UiHelper.dp(this, 12), UiHelper.dp(this, 10));
 
         LinearLayout hInfo = new LinearLayout(this);
         hInfo.setOrientation(LinearLayout.VERTICAL);
-        hInfo.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams hiLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        hiLp.rightMargin = UiHelper.dp(this, 8);
+        hInfo.setLayoutParams(hiLp);
         TextView hTitle = UiHelper.sectionHeader(this, "Recent Ads");
-        hTitle.setTextSize(18);
+        hTitle.setTextSize(16.5f);
         hInfo.addView(hTitle);
         TextView hSub = new TextView(this);
         hSub.setText("Newest listings across Uganda, ordered from most recent");
         hSub.setTextColor(UiHelper.SLATE_600);
-        hSub.setTextSize(12);
+        hSub.setTextSize(11.5f);
         hInfo.addView(hSub);
         headerCard.addView(hInfo);
 
         Button refreshBtn = UiHelper.smallPillButton(this, "Refresh", UiHelper.EMERALD_LIGHT, UiHelper.EMERALD_DARK);
         refreshBtn.setOnClickListener(v -> refreshAllData());
         headerCard.addView(refreshBtn);
-        col.addView(headerCard, UiHelper.marginBottom(this, 12));
+        col.addView(headerCard, UiHelper.marginBottom(this, 10));
 
-        // Time range filter chips
+        // Time range filter tabs (sharp 6dp corners)
         HorizontalScrollView tHsv = new HorizontalScrollView(this);
         tHsv.setHorizontalScrollBarEnabled(false);
         LinearLayout tRow = new LinearLayout(this);
@@ -2203,12 +2256,12 @@ public class MainActivity extends Activity {
                     active ? UiHelper.ORANGE : Color.WHITE,
                     active ? Color.WHITE : UiHelper.SLATE_900
             );
-            if (!active) {
-                b.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 16));
-            }
+            b.setBackground(active
+                    ? UiHelper.roundedBg(this, UiHelper.ORANGE, 6)
+                    : UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 6));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.rightMargin = UiHelper.dp(this, 8);
+            lp.rightMargin = UiHelper.dp(this, 6);
             b.setLayoutParams(lp);
             b.setOnClickListener(v -> {
                 recentTimeRange = r[0];
@@ -2217,7 +2270,7 @@ public class MainActivity extends Activity {
             tRow.addView(b);
         }
         tHsv.addView(tRow);
-        col.addView(tHsv, UiHelper.marginBottom(this, 12));
+        col.addView(tHsv, UiHelper.marginBottom(this, 10));
 
         // Sort strictly newest-first by createdAt
         List<Models.Advertisement> sorted = new ArrayList<>(activeAds);
@@ -2427,7 +2480,7 @@ public class MainActivity extends Activity {
         descInput.setGravity(Gravity.TOP | Gravity.START);
         descInput.setText(draftDesc);
 
-        // Dynamic Packages Filtered by Account Type (Regular vs Business)
+        // Dynamic Visual Packages Filtered by Account Type (Exact parity with PricingPackagesModal.tsx & PostAdWizardModal.tsx)
         List<Models.ListingPackage> resolvedPkgs = Models.getPackagesForAccount(settings, currentUser, false, false);
         if (resolvedPkgs.isEmpty()) {
             for (Models.ListingPackage dp : Models.buildDefaultPackages().values()) {
@@ -2439,43 +2492,30 @@ public class MainActivity extends Activity {
         TextView pkgNoteTv = new TextView(this);
         boolean isBizAccount = currentUser != null && (currentUser.isBusinessAccount() || currentUser.isAdmin());
         pkgNoteTv.setText(isBizAccount
-                ? "Business Account: All Regular packages + Business Pro, Business Golden & Diamond unlocked (single-product listings supported on every package)."
-                : "Regular Account: Showing Standard, Featured, Boosted & Agent single-product packages.");
+                ? "Business Account: Regular + Business Pro, Business Golden & Diamond unlocked."
+                : "Regular Account: Standard, Featured, Boosted & Agent single-product packages.");
         pkgNoteTv.setTextColor(UiHelper.SLATE_600);
         pkgNoteTv.setTextSize(11.5f);
 
-        RadioGroup pkgGroup = new RadioGroup(this);
-        pkgGroup.setOrientation(LinearLayout.VERTICAL);
-        final RadioButton[] pkgRbs = new RadioButton[eligiblePkgs.size()];
         int preIdx = 0;
         for (int i = 0; i < eligiblePkgs.size(); i++) {
             if (eligiblePkgs.get(i).id.equals(selectedPackageForPost)) preIdx = i;
         }
         selectedPackageForPost = eligiblePkgs.get(preIdx).id;
+        final int[] selectedPkgIdxHolder = new int[]{preIdx};
 
-        for (int i = 0; i < eligiblePkgs.size(); i++) {
-            Models.ListingPackage pkg = eligiblePkgs.get(i);
-            long effFee = settings.freePostingEnabled ? 0L : pkg.feeUgx;
-            String qtyLabel = pkg.listingQuantity > 1
-                    ? (" • Up to " + pkg.listingQuantity + " listings (1-item OK)")
-                    : "";
-            pkgRbs[i] = new RadioButton(this);
-            pkgRbs[i].setId(View.generateViewId());
-            pkgRbs[i].setText(Models.nonEmpty(pkg.name, pkg.id)
-                    + " (" + pkg.durationDays + "d" + qtyLabel + ") — "
-                    + (effFee == 0L ? "FREE" : Models.formatUgx(effFee)));
-            pkgRbs[i].setTextSize(13f);
-            pkgRbs[i].setMinHeight(UiHelper.dp(this, 42));
-            pkgRbs[i].setPadding(UiHelper.dp(this, 4), UiHelper.dp(this, 6), UiHelper.dp(this, 4), UiHelper.dp(this, 6));
-            if (i == preIdx) pkgRbs[i].setChecked(true);
-            pkgGroup.addView(pkgRbs[i]);
-        }
+        LinearLayout pkgListContainer = new LinearLayout(this);
+        pkgListContainer.setOrientation(LinearLayout.VERTICAL);
+        final LinearLayout[] pkgCardViews = new LinearLayout[eligiblePkgs.size()];
+        final ImageView[] pkgCheckViews = new ImageView[eligiblePkgs.size()];
 
         EditText momoInput = UiHelper.makeInput(this, "MTN MoMo or Airtel Money Number to Pay *");
         momoInput.setInputType(InputType.TYPE_CLASS_PHONE);
         if (!draftMomo.isEmpty()) momoInput.setText(draftMomo);
         else if (currentUser != null && !currentUser.phone.isEmpty()) momoInput.setText(currentUser.phone);
-        if (settings.freePostingEnabled) momoInput.setVisibility(View.GONE);
+
+        long initFee = settings.freePostingEnabled ? 0L : eligiblePkgs.get(preIdx).feeUgx;
+        momoInput.setVisibility(initFee == 0L ? View.GONE : View.VISIBLE);
 
         bindDraftSync(titleInput, s -> draftTitle = s);
         bindDraftSync(priceInput, s -> draftPrice = s);
@@ -2491,7 +2531,148 @@ public class MainActivity extends Activity {
         Button verifyManualBtn = UiHelper.secondaryButton(this, "I Entered My PIN — Verify Payment");
         verifyManualBtn.setVisibility(pendingPaymentSlug != null ? View.VISIBLE : View.GONE);
 
-        Button submitBtn = UiHelper.primaryButton(this, settings.freePostingEnabled ? "Publish Ad Free" : "Pay & Publish Ad");
+        Button submitBtn = UiHelper.primaryButton(this,
+                initFee == 0L ? "Publish Ad Free" : ("Pay " + Models.formatUgx(initFee) + " & Publish"));
+
+        final Runnable updatePackageCardsUi = () -> {
+            int cur = selectedPkgIdxHolder[0];
+            for (int k = 0; k < eligiblePkgs.size(); k++) {
+                Models.ListingPackage kp = eligiblePkgs.get(k);
+                UiHelper.PackageVisual kv = UiHelper.getPackageVisual(kp.id);
+                boolean sel = (k == cur);
+                if (pkgCardViews[k] != null) {
+                    pkgCardViews[k].setBackground(sel
+                            ? UiHelper.outlinedBg(this, UiHelper.EMERALD_LIGHT, UiHelper.EMERALD, 10, 2)
+                            : UiHelper.outlinedBg(this, Color.WHITE, kv.borderColor, 10, 1));
+                }
+                if (pkgCheckViews[k] != null) {
+                    pkgCheckViews[k].setVisibility(sel ? View.VISIBLE : View.INVISIBLE);
+                }
+            }
+            Models.ListingPackage activePkg = eligiblePkgs.get(cur);
+            selectedPackageForPost = activePkg.id;
+            long effFee = settings.freePostingEnabled ? 0L : activePkg.feeUgx;
+            momoInput.setVisibility(effFee == 0L ? View.GONE : View.VISIBLE);
+            submitBtn.setText(effFee == 0L ? "Publish Ad Free" : ("Pay " + Models.formatUgx(effFee) + " & Publish"));
+        };
+
+        for (int i = 0; i < eligiblePkgs.size(); i++) {
+            final int idx = i;
+            Models.ListingPackage pkg = eligiblePkgs.get(i);
+            UiHelper.PackageVisual v = UiHelper.getPackageVisual(pkg.id);
+            long effFee = settings.freePostingEnabled ? 0L : pkg.feeUgx;
+            boolean isZero = (effFee == 0L);
+
+            LinearLayout pCard = new LinearLayout(this);
+            pCard.setOrientation(LinearLayout.VERTICAL);
+            pCard.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 10), UiHelper.dp(this, 10), UiHelper.dp(this, 10));
+
+            // Header Row: Icon Box + Rectangular Badge + Price/Duration + Selected Check
+            LinearLayout top = new LinearLayout(this);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+
+            FrameLayout iconBox = new FrameLayout(this);
+            iconBox.setBackground(UiHelper.outlinedBg(this, UiHelper.SLATE_50, UiHelper.SLATE_200, 6));
+            LinearLayout.LayoutParams ibLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 28), UiHelper.dp(this, 28));
+            ibLp.rightMargin = UiHelper.dp(this, 8);
+            iconBox.setLayoutParams(ibLp);
+            ImageView pIcon = new ImageView(this);
+            pIcon.setImageBitmap(UiHelper.drawVectorIcon(this, v.iconKind, UiHelper.SLATE_900, 15));
+            pIcon.setLayoutParams(new FrameLayout.LayoutParams(UiHelper.dp(this, 15), UiHelper.dp(this, 15), Gravity.CENTER));
+            iconBox.addView(pIcon);
+            top.addView(iconBox);
+
+            LinearLayout midCol = new LinearLayout(this);
+            midCol.setOrientation(LinearLayout.VERTICAL);
+            midCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            LinearLayout titleBadgeRow = new LinearLayout(this);
+            titleBadgeRow.setOrientation(LinearLayout.HORIZONTAL);
+            titleBadgeRow.setGravity(Gravity.CENTER_VERTICAL);
+
+            TextView pNameTv = new TextView(this);
+            pNameTv.setText(Models.nonEmpty(pkg.name, pkg.id));
+            pNameTv.setTextColor(UiHelper.SLATE_950);
+            pNameTv.setTextSize(14f);
+            pNameTv.setTypeface(null, Typeface.BOLD);
+            pNameTv.setSingleLine(true);
+            pNameTv.setEllipsize(TextUtils.TruncateAt.END);
+            titleBadgeRow.addView(pNameTv);
+
+            String bText = Models.nonEmpty(pkg.badge, pkg.name).toUpperCase(Locale.US);
+            TextView pBadge = UiHelper.badgeBoxTv(this, bText, v.badgeBg, v.badgeFg);
+            pBadge.setTextSize(8.5f);
+            LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            pbLp.leftMargin = UiHelper.dp(this, 6);
+            pBadge.setLayoutParams(pbLp);
+            titleBadgeRow.addView(pBadge);
+            midCol.addView(titleBadgeRow);
+
+            // Price & Duration Summary Line
+            LinearLayout priceLine = new LinearLayout(this);
+            priceLine.setOrientation(LinearLayout.HORIZONTAL);
+            priceLine.setGravity(Gravity.CENTER_VERTICAL);
+            priceLine.setPadding(0, UiHelper.dp(this, 2), 0, 0);
+
+            TextView feeTv = new TextView(this);
+            String qtyLabel = pkg.listingQuantity > 1
+                    ? ("Up to " + pkg.listingQuantity + " listings")
+                    : "1 listing";
+            feeTv.setText((isZero ? "FREE (UGX 0)" : Models.formatUgx(effFee))
+                    + " \u00B7 " + pkg.durationDays + "d \u00B7 " + qtyLabel);
+            feeTv.setTextColor(isZero ? UiHelper.EMERALD_DARK : UiHelper.SLATE_900);
+            feeTv.setTextSize(12f);
+            feeTv.setTypeface(null, Typeface.BOLD);
+            priceLine.addView(feeTv);
+
+            if (isZero && pkg.feeUgx > 0) {
+                TextView strikeTv = new TextView(this);
+                strikeTv.setText(Models.formatUgx(pkg.feeUgx));
+                strikeTv.setTextColor(UiHelper.SLATE_500);
+                strikeTv.setTextSize(10.5f);
+                strikeTv.setPaintFlags(strikeTv.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
+                LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                stLp.leftMargin = UiHelper.dp(this, 6);
+                strikeTv.setLayoutParams(stLp);
+                priceLine.addView(strikeTv);
+            }
+            midCol.addView(priceLine);
+            top.addView(midCol);
+
+            ImageView chkIv = new ImageView(this);
+            chkIv.setImageBitmap(UiHelper.drawVectorIcon(this, "check", UiHelper.EMERALD_DARK, 18));
+            LinearLayout.LayoutParams ckLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 18), UiHelper.dp(this, 18));
+            ckLp.leftMargin = UiHelper.dp(this, 6);
+            chkIv.setLayoutParams(ckLp);
+            top.addView(chkIv);
+
+            pCard.addView(top);
+
+            String subDesc = !Models.nonEmpty(pkg.tagline, "").isEmpty()
+                    ? pkg.tagline
+                    : ((pkg.features != null && !pkg.features.isEmpty()) ? pkg.features.get(0) : "");
+            if (!subDesc.isEmpty()) {
+                TextView pDescTv = new TextView(this);
+                pDescTv.setText(subDesc);
+                pDescTv.setTextColor(UiHelper.SLATE_600);
+                pDescTv.setTextSize(11f);
+                pDescTv.setMaxLines(2);
+                pDescTv.setEllipsize(TextUtils.TruncateAt.END);
+                pDescTv.setPadding(0, UiHelper.dp(this, 4), 0, 0);
+                pCard.addView(pDescTv);
+            }
+
+            pCard.setOnClickListener(vw -> {
+                selectedPkgIdxHolder[0] = idx;
+                updatePackageCardsUi.run();
+            });
+
+            pkgCardViews[i] = pCard;
+            pkgCheckViews[i] = chkIv;
+            pkgListContainer.addView(pCard, UiHelper.marginBottom(this, 8));
+        }
+        updatePackageCardsUi.run();
 
         pickPhotoBtn.setOnClickListener(v -> {
             draftTitle = titleInput.getText().toString();
@@ -2515,9 +2696,9 @@ public class MainActivity extends Activity {
         col.addView(distSpinner, UiHelper.marginBottom(this, 10));
         col.addView(phoneInput, UiHelper.marginBottom(this, 10));
         col.addView(descInput, UiHelper.marginBottom(this, 12));
-        col.addView(UiHelper.sectionHeader(this, "Listing Package"), UiHelper.marginBottom(this, 4));
-        col.addView(pkgNoteTv, UiHelper.marginBottom(this, 6));
-        col.addView(pkgGroup, UiHelper.marginBottom(this, 10));
+        col.addView(UiHelper.sectionHeader(this, "Choose Listing Package"), UiHelper.marginBottom(this, 4));
+        col.addView(pkgNoteTv, UiHelper.marginBottom(this, 8));
+        col.addView(pkgListContainer, UiHelper.marginBottom(this, 6));
         col.addView(momoInput, UiHelper.marginBottom(this, 10));
         col.addView(feedbackTv, UiHelper.marginBottom(this, 10));
         col.addView(verifyManualBtn, UiHelper.marginBottom(this, 10));
@@ -2527,8 +2708,7 @@ public class MainActivity extends Activity {
             if (pendingPaymentSlug == null) return;
             verifyManualBtn.setEnabled(false);
             UiHelper.showFeedback(this, feedbackTv, "Checking Mobile Money confirmation...", false);
-            int pkgIdx = 0;
-            for (int i = 0; i < pkgRbs.length; i++) if (pkgRbs[i].isChecked()) pkgIdx = i;
+            int pkgIdx = selectedPkgIdxHolder[0];
             final Models.ListingPackage selPkg = eligiblePkgs.get(pkgIdx);
             final String pId = selPkg.id;
             final long fee = settings.freePostingEnabled ? 0L : selPkg.feeUgx;
@@ -2590,8 +2770,7 @@ public class MainActivity extends Activity {
             final String dist = (String) distSpinner.getSelectedItem();
             final String pType = priceTypes[Math.max(0, priceTypeSp.getSelectedItemPosition())];
             final String cond = condKeys[Math.max(0, condSp.getSelectedItemPosition())];
-            int pkgIdx = 0;
-            for (int i = 0; i < pkgRbs.length; i++) if (pkgRbs[i].isChecked()) pkgIdx = i;
+            int pkgIdx = selectedPkgIdxHolder[0];
             final Models.ListingPackage selPkg = eligiblePkgs.get(pkgIdx);
             final String pId = selPkg.id;
             final long fee = settings.freePostingEnabled ? 0L : selPkg.feeUgx;
@@ -2779,8 +2958,15 @@ public class MainActivity extends Activity {
         fRow.addView(distSp);
         col.addView(fRow, UiHelper.marginBottom(this, 12));
 
+        final int initCatPos = cPos;
         catSp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            private boolean firstFire = true;
             @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                if (firstFire) {
+                    firstFire = false;
+                    return;
+                }
+                if (pos == initCatPos && categories.get(pos).id.equals(wantedCategoryFilter)) return;
                 String cid = categories.get(pos).id;
                 if (!cid.equals(wantedCategoryFilter)) {
                     wantedCategoryFilter = cid;
@@ -2790,8 +2976,15 @@ public class MainActivity extends Activity {
             @Override public void onNothingSelected(AdapterView<?> parent) {}
         });
 
+        final int initDistPos = Math.max(0, distOpts.indexOf(wantedDistrictFilter));
         distSp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            private boolean firstFire = true;
             @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                if (firstFire) {
+                    firstFire = false;
+                    return;
+                }
+                if (pos == initDistPos && distOpts.get(pos).equals(wantedDistrictFilter)) return;
                 String d = distOpts.get(pos);
                 if (!d.equals(wantedDistrictFilter)) {
                     wantedDistrictFilter = d;
@@ -3695,16 +3888,16 @@ public class MainActivity extends Activity {
             chip.setText(cat.name);
             chip.setAllCaps(false);
             chip.setSingleLine(true);
-            chip.setTextSize(12.5f);
-            chip.setMinHeight(UiHelper.dp(this, 38));
-            chip.setMinimumHeight(UiHelper.dp(this, 38));
-            chip.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 8), UiHelper.dp(this, 14), UiHelper.dp(this, 8));
-            chip.setTextColor(selected ? UiHelper.EMERALD : UiHelper.SLATE_900);
+            chip.setTextSize(12f);
+            chip.setMinHeight(UiHelper.dp(this, 36));
+            chip.setMinimumHeight(UiHelper.dp(this, 36));
+            chip.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 6), UiHelper.dp(this, 12), UiHelper.dp(this, 6));
+            chip.setTextColor(selected ? Color.WHITE : UiHelper.SLATE_900);
             chip.setBackground(selected
-                    ? UiHelper.outlinedBg(this, UiHelper.EMERALD_LIGHT, UiHelper.EMERALD, 18)
-                    : UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 18));
+                    ? UiHelper.roundedBg(this, UiHelper.EMERALD, 6)
+                    : UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 6));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.rightMargin = UiHelper.dp(this, 8);
+            lp.rightMargin = UiHelper.dp(this, 6);
             chip.setLayoutParams(lp);
             chip.setOnClickListener(v -> {
                 selectedCategoryId = cat.id;
@@ -3720,21 +3913,20 @@ public class MainActivity extends Activity {
     public View buildListingCard(final Models.Advertisement ad, boolean dashboardMode) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_200, 14));
-        card.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 14), UiHelper.dp(this, 14), UiHelper.dp(this, 14));
-        card.setElevation(UiHelper.dp(this, 2));
+        card.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_200, 10));
+        card.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 12), UiHelper.dp(this, 12), UiHelper.dp(this, 12));
 
         LinearLayout topRow = new LinearLayout(this);
         topRow.setOrientation(LinearLayout.HORIZONTAL);
         topRow.setGravity(Gravity.CENTER_VERTICAL);
 
         ImageView thumb = new ImageView(this);
-        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        thumb.setBackground(UiHelper.roundedBg(this, UiHelper.SLATE_100, 10));
-        LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 88), UiHelper.dp(this, 88));
-        thumbLp.rightMargin = UiHelper.dp(this, 12);
+        thumb.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        thumb.setBackground(UiHelper.outlinedBg(this, UiHelper.SLATE_50, UiHelper.SLATE_200, 8));
+        LinearLayout.LayoutParams thumbLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 88), UiHelper.dp(this, 66));
+        thumbLp.rightMargin = UiHelper.dp(this, 10);
         thumb.setLayoutParams(thumbLp);
-        ImageLoader.load(ad.images.isEmpty() ? null : ad.images.get(0), thumb);
+        ImageLoader.loadContain(ad.images.isEmpty() ? null : ad.images.get(0), thumb);
         topRow.addView(thumb);
 
         LinearLayout info = new LinearLayout(this);
@@ -3744,8 +3936,10 @@ public class MainActivity extends Activity {
         if (ad.isPromoted) {
             LinearLayout.LayoutParams fbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             fbLp.bottomMargin = UiHelper.dp(this, 4);
-            String badgeName = (ad.packageId != null && !ad.packageId.isEmpty()) ? ad.packageId.toUpperCase() : "FEATURED";
-            info.addView(UiHelper.badgeTv(this, badgeName, UiHelper.AMBER_BG, UiHelper.AMBER), fbLp);
+            UiHelper.PackageVisual pv = UiHelper.getPackageVisual(ad.packageId);
+            String badgeName = (ad.packageId != null && !ad.packageId.isEmpty())
+                    ? ad.packageId.replace('_', ' ').toUpperCase(Locale.US) : "FEATURED";
+            info.addView(UiHelper.badgeBoxTv(this, badgeName, pv.badgeBg, pv.badgeFg), fbLp);
         }
 
         TextView tTv = new TextView(this);

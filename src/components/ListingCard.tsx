@@ -5,7 +5,7 @@ import { Phone, MessageCircle, Heart, CheckCircle2, MapPin, Share2, Trash2, Imag
 import { api, normalizeImageUrl } from '../lib/api';
 import { isSameDistrict } from '../lib/location';
 
-export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }> = ({ listing, compact: _compact }) => {
+export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }> = ({ listing }) => {
   const { setSelectedListingId, toggleFavorite, isFavorite, addToast, userLocation, currentUser, triggerDataRefresh } = useApp();
   const favorite = isFavorite(listing.id);
   const isNearUser = userLocation ? isSameDistrict(listing.district, userLocation) : false;
@@ -21,7 +21,6 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
     setImgFailed(false);
   }, [listing.id, primaryImageSrc]);
 
-  // Strictly visible only to Admin and the verified author/seller who posted this ad
   const isAdmin = Boolean(currentUser && (currentUser.role === 'admin' || currentUser.email?.toLowerCase().trim() === 'saviorquest3@gmail.com'));
   const isOwner = Boolean(currentUser && listing.sellerId && currentUser.id === listing.sellerId);
   const canDelete = isAdmin || isOwner;
@@ -43,7 +42,7 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
     try {
       await api.deleteListing(listing.id, currentUser);
       triggerDataRefresh();
-      addToast(`Listing "${listing.title}" permanently deleted!`, 'success');
+      addToast(`Listing "${listing.title}" permanently deleted.`, 'success');
     } catch (err: any) {
       addToast(err?.message || 'Failed to delete listing', 'error');
       setIsDeleting(false);
@@ -104,13 +103,28 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
     }
   };
 
+  const badgeLabel =
+    listing.packageId === 'featured'
+      ? { text: 'Featured', cls: 'bg-amber-400 text-slate-950' }
+      : listing.packageId === 'urgent'
+        ? { text: 'Urgent', cls: 'bg-rose-600 text-white' }
+        : listing.packageId === 'boosted'
+          ? { text: 'Boosted', cls: 'bg-slate-900 text-white' }
+          : listing.packageId === 'business' || listing.packageId === 'business_pro'
+            ? { text: 'Business', cls: 'bg-emerald-700 text-white' }
+            : listing.packageId === 'business_golden'
+              ? { text: 'Golden', cls: 'bg-amber-500 text-slate-950' }
+              : listing.packageId === 'diamond'
+                ? { text: 'Diamond', cls: 'bg-emerald-900 text-amber-300' }
+                : null;
+
   return (
     <div
       onClick={() => setSelectedListingId(listing.id)}
-      className="group relative bg-white border border-slate-300/90 overflow-hidden hover:border-emerald-600 hover:shadow-md transition-all flex flex-col justify-between cursor-pointer w-full min-w-0 max-w-full h-full select-none rounded-lg sm:rounded-xl shadow-xs"
+      className="group relative bg-white border border-slate-300 overflow-hidden hover:border-emerald-700 hover:shadow-sm transition-colors flex flex-col justify-between cursor-pointer w-full min-w-0 max-w-full h-full select-none rounded-lg"
     >
-      {/* Listing Image Container (4:3 uncropped standard) */}
-      <div className="relative w-full min-w-0 bg-slate-50 overflow-hidden shrink-0 aspect-[4/3]">
+      {/* Photo Container (4:3 uncropped) */}
+      <div className="relative w-full min-w-0 bg-slate-50 border-b border-slate-200 overflow-hidden shrink-0 aspect-[4/3]">
         {primaryImageSrc && !imgFailed ? (
           <img
             src={primaryImageSrc}
@@ -118,30 +132,30 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
             loading="lazy"
             decoding="async"
             referrerPolicy="no-referrer"
-            className="w-full h-full object-contain group-hover:scale-[1.02] transition-transform duration-300"
+            className="w-full h-full object-contain"
             onError={() => {
               setImgFailed(true);
             }}
           />
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center bg-slate-100 text-slate-500 text-[11px] font-semibold gap-1">
-            <ImageOff className="w-5 h-5 text-slate-400" />
+            <ImageOff className="w-4 h-4 text-slate-400" />
             <span>{imgFailed ? 'Photo unavailable' : 'No image'}</span>
           </div>
         )}
 
-        {/* Top-Right Action Buttons: Delete (Admin/Owner), Share & Favorite */}
+        {/* Top-Right Compact Controls */}
         <div className="absolute top-1.5 right-1.5 flex items-center gap-1 z-10">
           {canDelete && (
             <button
               onClick={handleDeleteClick}
               disabled={isDeleting}
-              aria-label={isConfirmingDelete ? 'Click again to confirm delete' : 'Delete listing'}
-              title={isConfirmingDelete ? 'Click again to confirm deletion' : (isAdmin ? 'Admin: Delete listing' : 'Delete your listing')}
-              className={`rounded-full shadow-xs transition-all cursor-pointer flex items-center justify-center shrink-0 ${
+              aria-label={isConfirmingDelete ? 'Confirm delete' : 'Delete listing'}
+              title={isConfirmingDelete ? 'Tap again to delete' : 'Delete listing'}
+              className={`rounded-md transition-colors cursor-pointer flex items-center justify-center shrink-0 ${
                 isConfirmingDelete
-                  ? 'bg-rose-700 text-white px-2 h-7 text-[10px] font-black border border-rose-800 animate-pulse'
-                  : 'w-7 h-7 bg-rose-600 text-white hover:bg-rose-700 border border-rose-700'
+                  ? 'bg-rose-700 text-white px-1.5 h-6 text-[10px] font-bold border border-rose-800'
+                  : 'w-6 h-6 bg-rose-600/95 text-white hover:bg-rose-700 border border-rose-700'
               }`}
             >
               {isDeleting ? (
@@ -149,7 +163,7 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
               ) : isConfirmingDelete ? (
                 <span>Confirm?</span>
               ) : (
-                <Trash2 className="w-3.5 h-3.5 text-white" />
+                <Trash2 className="w-3 h-3 text-white" />
               )}
             </button>
           )}
@@ -158,92 +172,79 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
             onClick={handleShare}
             aria-label="Share listing"
             title="Share listing"
-            className="w-7 h-7 rounded-full bg-white text-slate-800 hover:text-emerald-700 shadow-xs border border-slate-200 transition-all cursor-pointer flex items-center justify-center"
+            className="w-6 h-6 sm:w-7 sm:h-7 rounded-md bg-white/95 text-slate-700 hover:text-emerald-700 border border-slate-300 transition-colors cursor-pointer flex items-center justify-center"
           >
-            <Share2 className="w-3.5 h-3.5" />
+            <Share2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
           </button>
 
           <button
             onClick={handleToggleFav}
             aria-label="Save to favorites"
             title="Save to favorites"
-            className="w-7 h-7 rounded-full bg-white text-slate-800 hover:text-rose-600 shadow-xs border border-slate-200 transition-all cursor-pointer flex items-center justify-center"
+            className="w-6 h-6 sm:w-7 sm:h-7 rounded-md bg-white/95 text-slate-700 hover:text-rose-600 border border-slate-300 transition-colors cursor-pointer flex items-center justify-center"
           >
-            <Heart className={`w-3.5 h-3.5 ${favorite ? 'fill-rose-500 text-rose-500' : ''}`} />
+            <Heart className={`w-3 h-3 sm:w-3.5 sm:h-3.5 ${favorite ? 'fill-rose-500 text-rose-500' : ''}`} />
           </button>
         </div>
 
-        {/* Package Badges */}
-        {listing.packageId === 'featured' && (
-          <span className="absolute top-1.5 left-1.5 max-w-[46%] truncate font-bold uppercase tracking-tight text-amber-950 bg-amber-400/95 rounded shadow-2xs px-1.5 py-0.5 text-[9px]">
-            Featured
-          </span>
-        )}
-        {listing.packageId === 'urgent' && (
-          <span className="absolute top-1.5 left-1.5 max-w-[46%] truncate font-bold uppercase tracking-tight text-white bg-rose-600 rounded shadow-2xs px-1.5 py-0.5 text-[9px]">
-            Urgent
-          </span>
-        )}
-        {listing.packageId === 'boosted' && (
-          <span className="absolute top-1.5 left-1.5 max-w-[46%] truncate font-bold uppercase tracking-tight text-white bg-indigo-600 rounded shadow-2xs px-1.5 py-0.5 text-[9px]">
-            Boosted
-          </span>
-        )}
-        {listing.packageId === 'business' && (
-          <span className="absolute top-1.5 left-1.5 max-w-[46%] truncate font-bold uppercase tracking-tight text-white bg-emerald-700 rounded shadow-2xs px-1.5 py-0.5 text-[9px]">
-            Business
+        {/* Single Crisp Corner Badge */}
+        {badgeLabel && (
+          <span
+            className={`absolute top-1.5 left-1.5 max-w-[44%] truncate font-extrabold uppercase tracking-wide rounded px-1.5 py-0.5 text-[9px] leading-none ${badgeLabel.cls}`}
+          >
+            {badgeLabel.text}
           </span>
         )}
       </div>
 
-      {/* Card Content */}
-      <div className="p-2.5 sm:p-3 flex-1 flex flex-col justify-between min-w-0">
-        <div>
-          {/* Metadata line: Location and Subcategory / Near you */}
-          <div className="flex items-center justify-between gap-1 text-[10px] sm:text-[11px] text-slate-700 font-semibold min-w-0">
-            <span className="flex items-center gap-1 truncate min-w-0">
-              <MapPin className="w-3 h-3 text-slate-600 shrink-0" />
-              <span className="truncate">{listing.district || 'Uganda'}</span>
-            </span>
+      {/* Card Body */}
+      <div className="p-2 sm:p-2.5 flex-1 flex flex-col justify-between min-w-0">
+        <div className="min-w-0">
+          {/* Unboxed location · status metadata line */}
+          <div className="flex items-center gap-1 text-[10px] sm:text-[11px] font-semibold text-slate-600 min-w-0 truncate">
+            <MapPin className="w-3 h-3 text-slate-500 shrink-0" />
+            <span className="truncate">{listing.district || 'Uganda'}</span>
             {isNearUser ? (
-              <span className="px-1.5 py-0.5 rounded text-[9.5px] font-bold text-emerald-800 bg-emerald-100 shrink-0">
-                Near you
-              </span>
-            ) : (
-              <span className="truncate text-[9.5px] sm:text-[10px] text-slate-600 font-medium shrink-0 max-w-[75px]">
-                {listing.subcategory || 'General'}
-              </span>
-            )}
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-emerald-700 font-bold shrink-0">Near you</span>
+              </>
+            ) : listing.subcategory ? (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="truncate text-slate-500">{listing.subcategory}</span>
+              </>
+            ) : null}
           </div>
 
-          {/* Title */}
-          <h3 className="mt-1 font-bold text-slate-900 group-hover:text-emerald-700 transition-colors break-words min-w-0 text-xs sm:text-sm line-clamp-2 leading-snug">
+          {/* Crisp Title */}
+          <h3 className="mt-1 font-bold text-slate-900 group-hover:text-emerald-800 transition-colors break-words min-w-0 text-xs sm:text-[13px] line-clamp-2 leading-snug">
             {listing.title || 'Untitled Listing'}
           </h3>
 
-          {/* Price with Tabular Numerals */}
+          {/* Tabular Price */}
           <div className="mt-1 flex items-baseline justify-between gap-1 min-w-0">
-            <span className="font-black text-slate-900 tabular-nums truncate text-xs sm:text-sm">
+            <span className="font-extrabold text-slate-950 tabular-nums truncate text-xs sm:text-[13.5px]">
               {formatPrice(listing.price)}
             </span>
             {listing.priceType === 'negotiable' && (
-              <span className="text-[10px] text-slate-700 font-bold shrink-0">Neg.</span>
+              <span className="text-[10px] text-slate-500 font-semibold shrink-0">Neg.</span>
             )}
             {listing.priceType === 'contact_for_price' && (
-              <span className="text-[10px] text-slate-700 font-bold shrink-0">Contact</span>
+              <span className="text-[10px] text-slate-500 font-semibold shrink-0">Contact</span>
             )}
           </div>
         </div>
 
-        {/* Footer: Seller name & Direct Quick Contact Buttons */}
-        <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-1.5 min-w-0">
+        {/* Footer: Seller & Compact Direct Buttons */}
+        <div className="mt-2 pt-1.5 border-t border-slate-200/80 flex items-center justify-between gap-1.5 min-w-0">
           <div className="flex items-center gap-1 min-w-0 flex-1">
-            <span className="text-[10.5px] sm:text-[11px] text-slate-800 truncate font-bold">
+            <span className="text-[10.5px] sm:text-[11px] text-slate-700 truncate font-semibold">
               {listing.sellerName || 'Verified'}
             </span>
             {listing.sellerVerified && (
               <span title="Verified Seller" className="inline-flex shrink-0">
-                <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                <CheckCircle2 className="w-3 h-3 text-emerald-700" />
               </span>
             )}
           </div>
@@ -253,7 +254,7 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
               <button
                 onClick={handleWhatsApp}
                 title="Direct WhatsApp"
-                className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-emerald-100 text-emerald-800 border border-emerald-300 hover:bg-emerald-200 transition-colors shrink-0 cursor-pointer flex items-center justify-center"
+                className="w-7 h-7 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100 transition-colors shrink-0 cursor-pointer flex items-center justify-center"
               >
                 <MessageCircle className="w-3.5 h-3.5 text-emerald-700" />
               </button>
@@ -261,7 +262,7 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
             <button
               onClick={handleCall}
               title={listing.sellerPhone ? `Call ${listing.sellerPhone}` : 'Call Seller'}
-              className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-slate-100 text-slate-800 border border-slate-300 hover:bg-slate-200 transition-colors shrink-0 cursor-pointer flex items-center justify-center"
+              className="w-7 h-7 rounded-md bg-slate-100 text-slate-800 border border-slate-300 hover:bg-slate-200 transition-colors shrink-0 cursor-pointer flex items-center justify-center"
             >
               <Phone className="w-3.5 h-3.5 text-slate-700" />
             </button>

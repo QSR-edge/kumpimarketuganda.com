@@ -26,7 +26,7 @@ import {
   Tag,
   MapPin,
   FileText,
-  Sparkles,
+  Star,
   CreditCard,
   ArrowLeft,
   RotateCw,
@@ -136,20 +136,20 @@ export const PostAdWizardModal: React.FC = () => {
   const packageVisualForId = (pkgId: string) => {
     switch (pkgId) {
       case 'featured':
-        return { icon: Sparkles, badgeColor: 'bg-amber-500 text-slate-950 font-bold' };
+        return { icon: Star, badgeColor: 'bg-amber-400 text-slate-950 font-extrabold' };
       case 'boosted':
-        return { icon: Zap, badgeColor: 'bg-indigo-600 text-white font-bold' };
+        return { icon: Zap, badgeColor: 'bg-slate-900 text-white font-bold' };
       case 'agent':
         return { icon: Award, badgeColor: 'bg-sky-700 text-white font-bold' };
       case 'business_pro':
       case 'business':
-        return { icon: Briefcase, badgeColor: 'bg-emerald-700 text-white font-bold' };
+        return { icon: Briefcase, badgeColor: 'bg-emerald-700 text-white font-extrabold' };
       case 'business_golden':
-        return { icon: Sparkles, badgeColor: 'bg-yellow-500 text-slate-950 font-black' };
+        return { icon: Award, badgeColor: 'bg-amber-500 text-slate-950 font-extrabold' };
       case 'diamond':
-        return { icon: Gem, badgeColor: 'bg-violet-700 text-white font-black' };
+        return { icon: Gem, badgeColor: 'bg-emerald-950 text-amber-300 font-extrabold' };
       default:
-        return { icon: Layers, badgeColor: 'bg-slate-800 text-white' };
+        return { icon: Layers, badgeColor: 'bg-slate-800 text-white font-bold' };
     }
   };
 
@@ -1301,17 +1301,17 @@ export const PostAdWizardModal: React.FC = () => {
                         >
                           <img src={img} alt={`Uploaded ${idx + 1}`} className="w-full h-full object-contain" />
                           {idx === 0 && (
-                            <span className="absolute top-0.5 left-0.5 bg-emerald-700 text-white text-[7px] font-black px-1 py-0.2 rounded shadow-2xs uppercase">
+                            <span className="absolute top-1 left-1 bg-emerald-700 text-white text-[9px] font-bold px-1.5 py-0.5 rounded uppercase">
                               Main
                             </span>
                           )}
                           <button
                             type="button"
                             onClick={() => handleRemoveImage(idx)}
-                            className="absolute top-0.5 right-0.5 p-0.5 bg-rose-600 text-white rounded-full shadow hover:bg-rose-700 transition-colors cursor-pointer"
+                            className="absolute top-1 right-1 p-0.5 bg-rose-600 text-white rounded hover:bg-rose-700 transition-colors cursor-pointer"
                             title="Remove photo"
                           >
-                            <X className="w-2.5 h-2.5" />
+                            <X className="w-3 h-3" />
                           </button>
                         </div>
                       ))}
@@ -1322,18 +1322,17 @@ export const PostAdWizardModal: React.FC = () => {
             </div>
 
             {/* 7.5 Choose Advertisement Visibility Package */}
-            <div className="p-2.5 bg-slate-50/80 rounded-xl border border-slate-200 space-y-2">
-              <div className="flex items-center justify-between pb-1 border-b border-slate-200">
-                <div className="flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                  <span className="text-[11px] font-bold text-slate-900">Select Visibility Package</span>
-                </div>
-                <span className="text-[9px] font-bold text-emerald-800 bg-emerald-100 px-1.5 py-0.2 rounded-full uppercase tracking-wider">
-                  All Active
+            <div className="pt-2 border-t border-slate-200 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-extrabold text-slate-900">
+                  Select Visibility Package
+                </span>
+                <span className="text-[11px] font-semibold text-slate-500">
+                  {publishablePackageList.length} tiers available
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-3 gap-2.5" role="radiogroup" aria-label="Visibility packages">
+              <div className="grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-3 gap-2" role="radiogroup" aria-label="Visibility packages">
                 {publishablePackageList.map((pkg) => {
                   const isSelected = selectedPackageId === pkg.id;
                   const IconComp = pkg.icon;
@@ -1348,20 +1347,20 @@ export const PostAdWizardModal: React.FC = () => {
                         e.stopPropagation();
                         setSelectedPackageId(pkg.id);
                       }}
-                      className={`p-3 rounded-xl border-2 text-left transition-colors duration-100 cursor-pointer flex flex-col justify-between relative select-none ${
+                      className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer flex flex-col justify-between relative select-none ${
                         isSelected
-                          ? 'border-emerald-600 bg-emerald-50/90 shadow-xs'
-                          : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/80 shadow-2xs'
+                          ? 'border-emerald-700 bg-emerald-50/70 ring-1 ring-emerald-700'
+                          : 'border-slate-300 bg-white hover:border-slate-400'
                       }`}
                     >
                       <div className="pointer-events-none w-full">
                         <div className="flex items-center justify-between gap-1 mb-1.5">
-                          <span className={`text-[9px] px-1.5 py-0.5 rounded-full uppercase font-bold tracking-wider ${pkg.badgeColor}`}>
+                          <span className={`text-[9px] px-1.5 py-0.5 rounded uppercase font-bold tracking-wide ${pkg.badgeColor}`}>
                             {pkg.badge}
                           </span>
-                          <span className={`w-3.5 h-3.5 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
+                          <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
                             isSelected
-                              ? 'border-emerald-600 bg-emerald-600 text-white'
+                              ? 'border-emerald-700 bg-emerald-700 text-white'
                               : 'border-slate-300 bg-white'
                           }`}>
                             {isSelected && (
@@ -1378,8 +1377,8 @@ export const PostAdWizardModal: React.FC = () => {
                         </p>
                       </div>
 
-                      <div className="mt-2 pt-1.5 border-t border-slate-200/80 flex items-baseline justify-between text-xs pointer-events-none w-full">
-                        <span className={`font-black text-xs tabular-nums ${isSelected ? 'text-emerald-800' : 'text-slate-900'}`}>
+                      <div className="mt-2 pt-1.5 border-t border-slate-200 flex items-baseline justify-between text-xs pointer-events-none w-full">
+                        <span className={`font-extrabold text-xs tabular-nums ${isSelected ? 'text-emerald-800' : 'text-slate-900'}`}>
                           {isFreePosting ? (
                             <span className="flex items-center gap-1">
                               <span className="text-emerald-700">FREE</span>
@@ -1391,8 +1390,8 @@ export const PostAdWizardModal: React.FC = () => {
                             <>UGX {pkg.feeUgx.toLocaleString()}</>
                           )}
                         </span>
-                        <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100/80 px-1.5 py-0.2 rounded whitespace-nowrap">
-                          {isFreePosting ? (settings?.standardDurationDays || 30) : pkg.durationDays} Days
+                        <span className="text-[10px] font-semibold text-slate-600 whitespace-nowrap">
+                          {isFreePosting ? (settings?.standardDurationDays || 30) : pkg.durationDays}d
                         </span>
                       </div>
                     </button>
@@ -1400,13 +1399,13 @@ export const PostAdWizardModal: React.FC = () => {
                 })}
               </div>
 
-              {/* Active Selection Confirmation Chip */}
-              <div className="mt-2 p-2.5 bg-emerald-100/80 rounded-xl border border-emerald-300 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs">
-                <span className="text-xs text-emerald-950 font-bold flex items-center gap-1.5 break-words">
+              {/* Active Selection Summary */}
+              <div className="px-3 py-2 bg-emerald-50 rounded-lg border border-emerald-300 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs">
+                <span className="text-xs text-emerald-950 font-semibold flex items-center gap-1.5 break-words">
                   <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-                  <span>Selected Package: <strong className="text-emerald-900">{currentPkg.name}</strong> ({VISIBILITY_DAYS} Days)</span>
+                  <span>Selected: <strong className="text-emerald-950">{currentPkg.name}</strong> ({VISIBILITY_DAYS} Days)</span>
                 </span>
-                <span className="font-black text-emerald-900 text-xs sm:text-sm tabular-nums">
+                <span className="font-extrabold text-emerald-900 text-xs sm:text-sm tabular-nums">
                   {isFreePosting ? 'FREE (UGX 0)' : `UGX ${PUBLISHING_FEE_UGX.toLocaleString()}`}
                 </span>
               </div>

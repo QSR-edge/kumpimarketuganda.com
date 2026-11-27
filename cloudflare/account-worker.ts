@@ -12,20 +12,37 @@ interface WorkerD1Database {
   ): Promise<Array<{ success: boolean; results?: T[]; error?: string }>>;
 }
 
-interface WorkerR2ObjectBody {
-  body: ReadableStream<Uint8Array>;
+interface WorkerR2ObjectHead {
+  key?: string;
+  size?: number;
   httpMetadata?: { contentType?: string };
+}
+
+interface WorkerR2ObjectBody extends WorkerR2ObjectHead {
+  body: ReadableStream<Uint8Array>;
   arrayBuffer(): Promise<ArrayBuffer>;
 }
 
 interface WorkerR2Bucket {
+  head?(key: string): Promise<WorkerR2ObjectHead | null>;
   get(key: string): Promise<WorkerR2ObjectBody | null>;
   put(
     key: string,
     value: ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array> | string,
-    options?: { httpMetadata?: { contentType?: string; cacheControl?: string } }
+    options?: {
+      httpMetadata?: { contentType?: string; cacheControl?: string };
+      customMetadata?: Record<string, string>;
+    }
   ): Promise<unknown>;
   delete(keys: string | string[]): Promise<void>;
+}
+
+interface CloudflareImagesBinding {
+  input(stream: ReadableStream<Uint8Array> | ArrayBuffer | Uint8Array): {
+    output(options: { format: string; quality?: number }): Promise<{
+      response(): Response;
+    }>;
+  };
 }
 
 export interface AccountWorkerEnv {
@@ -39,9 +56,14 @@ export interface AccountWorkerEnv {
   USERS_BUCKET?: WorkerR2Bucket;
   PRIVATE_BUCKET?: WorkerR2Bucket;
   BUCKET?: WorkerR2Bucket;
+  IMAGES?: CloudflareImagesBinding;
   ADMIN_EMAIL?: string;
+  ADMIN_EMAILS?: string;
   FIREBASE_PROJECT_ID?: string;
+  FIREBASE_WEB_API_KEY?: string;
+  STRICT_FIREBASE_REVOCATION?: string;
   CLOUDFLARE_USERS_D1_DATABASE_ID?: string;
+  ALLOWED_ORIGINS?: string;
   [key: string]: unknown;
 }
 
@@ -49,8 +71,11 @@ interface VerifiedFirebaseToken {
   uid: string;
   email: string;
   emailVerified: boolean;
+  authTime: number;
+  iat: number;
   name?: string;
   picture?: string;
+  rawToken: string;
 }
 
 interface SqlMutation {
@@ -63,9 +88,66 @@ const DEFAULT_FIREBASE_PROJECT_ID = 'deductive-falcon-m3kqt';
 const USERS_D1_DATABASE_ID = '666a90ef-117d-4458-a66e-f6f9ed49b2e7';
 const GOOGLE_JWK_URL =
   'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
+const FIREBASE_ACCOUNTS_LOOKUP_URL =
+  'https://identitytoolkit.googleapis.com/v1/accounts:lookup';
+
+const MAX_BEARER_TOKEN_CHARS = 16384;
+const MAX_UPLOAD_BODY_BYTES = 6 * 1024 * 1024;
+const MAX_ACCOUNT_JSON_BODY_BYTES = 128 * 1024;
+const MAX_PRIVACY_COMPLAINT_BODY_BYTES = 16 * 1024;
+const MAX_UPLOAD_IMAGE_BYTES = 4 * 1024 * 1024;
+const MIN_IMAGE_DIM = 16;
+const MAX_IMAGE_DIM = 8192;
+const MAX_IMAGE_PIXELS = 32_000_000;
+
+const ALLOWED_IMAGE_MIMES = new Set(['jpeg', 'jpg', 'png', 'webp', 'gif']);
+
+const FORBIDDEN_SELF_UPDATE_KEYS = new Set([
+  'id',
+  'email',
+  'role',
+  'isVerified',
+  'is_verified',
+  'verified',
+  'verificationStatus',
+  'verification_status',
+  'verificationNote',
+  'verification_note',
+  'accountStatus',
+  'account_status',
+  'suspensionReason',
+  'suspension_reason',
+  'permissions',
+  'permissions_json',
+  'allowDocumentUpdate',
+  'allow_document_update',
+  'nationalIdUrl',
+  'national_id_url',
+  'nationalIdR2Key',
+  'national_id_r2_key',
+  'nationalIdNumber',
+  'national_id_number',
+  'documentsSubmittedAt',
+  'documents_submitted_at',
+  'onboardingCompleted',
+  'onboarding_completed',
+  'joinedDate',
+  'joined_date',
+  'deletionRequestedAt',
+  'deletion_requested_at',
+  'deletionReason',
+  'deletion_reason',
+  'tokensValidAfterSec',
+  'tokens_valid_after_sec',
+  'avatarR2Key',
+  'avatar_r2_key',
+  'password',
+]);
 
 let jwkCache: { keys: Record<string, JsonWebKey>; expiresAt: number } | null = null;
-let usersSchemaReady = false;
+const initializedDbs = new WeakSet<object>();
+const memoryRateLimits = new Map<string, { count: number; resetAt: number }>();
+const upstreamRevocationCache = new Map<string, { valid: boolean; validSinceSec: number; expiresAt: number }>();
 
 function resolvePrivateUsersD1(env: AccountWorkerEnv): WorkerD1Database | undefined {
   const candidates = [
@@ -113,7 +195,7 @@ function resolvePrivateFilesR2(env: AccountWorkerEnv): WorkerR2Bucket | undefine
       return cand;
     }
   }
-  for (const [k, val] of Object.entries(env || {})) {
+  for (const [, val] of Object.entries(env || {})) {
     if (
       val &&
       typeof val === 'object' &&
@@ -127,7 +209,7 @@ function resolvePrivateFilesR2(env: AccountWorkerEnv): WorkerR2Bucket | undefine
   return undefined;
 }
 
-function isAllowedBrowserOrigin(origin: string): boolean {
+function isAllowedBrowserOrigin(origin: string, env?: AccountWorkerEnv): boolean {
   if (!origin) return false;
   try {
     const u = new URL(origin);
@@ -135,12 +217,19 @@ function isAllowedBrowserOrigin(origin: string): boolean {
     if (u.protocol === 'capacitor:' || u.protocol === 'ionic:') return true;
     if (u.protocol === 'http:' && (host === 'localhost' || host === '127.0.0.1')) return true;
     if (u.protocol !== 'https:') return false;
+    if (env?.ALLOWED_ORIGINS) {
+      const extra = String(env.ALLOWED_ORIGINS)
+        .split(/[\s,;]+/)
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+      if (extra.includes(origin.toLowerCase()) || extra.includes(host)) return true;
+    }
     return (
       host === 'kumpimarketuganda.com' ||
       host === 'www.kumpimarketuganda.com' ||
       host.endsWith('.kumpimarketuganda.com') ||
+      host === 'kumpimarketaccountworker.saviorquest3.workers.dev' ||
       host.endsWith('.pages.dev') ||
-      host.endsWith('.workers.dev') ||
       host.endsWith('.run.app') ||
       host.endsWith('.vercel.app')
     );
@@ -149,7 +238,11 @@ function isAllowedBrowserOrigin(origin: string): boolean {
   }
 }
 
-function buildPrivateCorsHeaders(request: Request, methods = 'GET, POST, DELETE, OPTIONS'): Record<string, string> {
+function buildPrivateCorsHeaders(
+  request: Request,
+  methods = 'GET, POST, DELETE, OPTIONS',
+  env?: AccountWorkerEnv
+): Record<string, string> {
   const origin = (request.headers.get('origin') || '').trim();
   const headers: Record<string, string> = {
     'Access-Control-Allow-Methods': methods,
@@ -159,8 +252,10 @@ function buildPrivateCorsHeaders(request: Request, methods = 'GET, POST, DELETE,
     'Cache-Control': 'private, no-store, no-cache, must-revalidate, max-age=0',
     Pragma: 'no-cache',
     'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
   };
-  if (isAllowedBrowserOrigin(origin)) {
+  if (isAllowedBrowserOrigin(origin, env)) {
     headers['Access-Control-Allow-Origin'] = origin;
   }
   return headers;
@@ -170,13 +265,16 @@ function jsonResponse(
   request: Request,
   data: unknown,
   status = 200,
-  methods = 'GET, POST, DELETE, OPTIONS'
+  methods = 'GET, POST, DELETE, OPTIONS',
+  extraHeaders?: Record<string, string>,
+  env?: AccountWorkerEnv
 ): Response {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
-      ...buildPrivateCorsHeaders(request, methods),
+      ...buildPrivateCorsHeaders(request, methods, env),
       'Content-Type': 'application/json; charset=utf-8',
+      ...(extraHeaders || {}),
     },
   });
 }
@@ -185,16 +283,72 @@ function nowIso(): string {
   return new Date().toISOString();
 }
 
-function getAdminEmail(env: AccountWorkerEnv): string {
-  return String(env.ADMIN_EMAIL || DEFAULT_ADMIN_EMAIL).trim().toLowerCase();
+function getClientIp(request: Request): string {
+  const cfIp = (request.headers.get('CF-Connecting-IP') || '').trim();
+  if (cfIp) return cfIp.slice(0, 64);
+  const xff = (request.headers.get('X-Forwarded-For') || '').split(',')[0]?.trim();
+  return xff ? xff.slice(0, 64) : 'unknown';
 }
 
-function isAdminEmail(email: string | undefined | null, env: AccountWorkerEnv): boolean {
-  return Boolean(email && email.trim().toLowerCase() === getAdminEmail(env));
+function getAdminEmailAllowlist(env: AccountWorkerEnv): Set<string> {
+  const list = new Set<string>();
+  const primary = String(env.ADMIN_EMAIL || DEFAULT_ADMIN_EMAIL).trim().toLowerCase();
+  if (primary) list.add(primary);
+  const extras = String(env.ADMIN_EMAILS || '')
+    .split(/[\s,;]+/)
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  for (const e of extras) list.add(e);
+  return list;
 }
 
-function sanitizeUserRecord(u: Record<string, any>): Record<string, any> {
-  const { password: _pw, ...safe } = u || {};
+function isAllowlistedAdminEmail(email: string | undefined | null, env: AccountWorkerEnv): boolean {
+  if (!email) return false;
+  const normalized = email.trim().toLowerCase();
+  if (!normalized) return false;
+  return getAdminEmailAllowlist(env).has(normalized);
+}
+
+function isVerifiedAdminAuth(auth: VerifiedFirebaseToken | null, env: AccountWorkerEnv): boolean {
+  if (!auth) return false;
+  if (auth.emailVerified !== true) return false;
+  return isAllowlistedAdminEmail(auth.email, env);
+}
+
+function isCallerAdmin(
+  auth: VerifiedFirebaseToken | null,
+  dbUser: Record<string, any> | null,
+  env: AccountWorkerEnv
+): boolean {
+  if (!isVerifiedAdminAuth(auth, env)) return false;
+  if (dbUser && dbUser.accountStatus === 'suspended') return false;
+  return true;
+}
+
+function maskNationalIdNumber(nin: string | undefined | null): string {
+  const clean = String(nin || '').trim();
+  if (!clean) return '';
+  if (clean.length <= 4) return '****';
+  return `${'*'.repeat(clean.length - 4)}${clean.slice(-4)}`;
+}
+
+function sanitizeUserRecord(
+  u: Record<string, any>,
+  options: { maskNin?: boolean; adminAllowlistEnv?: AccountWorkerEnv } = {}
+): Record<string, any> {
+  const {
+    password: _pw,
+    tokensValidAfterSec: _tva,
+    avatarR2Key: _ark,
+    nationalIdR2Key: _nrk,
+    ...safe
+  } = u || {};
+  if (options.adminAllowlistEnv && safe.role === 'admin' && !isAllowlistedAdminEmail(safe.email, options.adminAllowlistEnv)) {
+    safe.role = 'seller';
+  }
+  if (options.maskNin && safe.nationalIdNumber) {
+    safe.nationalIdNumber = maskNationalIdNumber(safe.nationalIdNumber);
+  }
   return safe;
 }
 
@@ -236,7 +390,7 @@ async function verifyFirebaseRequestToken(
   const authHeader = request.headers.get('authorization') || request.headers.get('Authorization') || '';
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
   const token = match ? match[1].trim() : '';
-  if (!token) return null;
+  if (!token || token.length > MAX_BEARER_TOKEN_CHARS) return null;
   const parts = token.split('.');
   if (parts.length !== 3) return null;
 
@@ -245,16 +399,40 @@ async function verifyFirebaseRequestToken(
     const headerJson = JSON.parse(new TextDecoder().decode(decodeBase64UrlBytes(parts[0]))) as {
       alg?: string;
       kid?: string;
+      typ?: string;
     };
-    if (headerJson.alg !== 'RS256' || !headerJson.kid) return null;
+    if (headerJson.alg !== 'RS256' || typeof headerJson.kid !== 'string' || !headerJson.kid) return null;
+    if (headerJson.typ !== undefined && headerJson.typ !== 'JWT') return null;
 
     const payloadJson = JSON.parse(new TextDecoder().decode(decodeBase64UrlBytes(parts[1]))) as Record<string, any>;
     const nowSec = Math.floor(Date.now() / 1000);
     const expectedIss = `https://securetoken.google.com/${projectId}`;
+
     if (payloadJson.aud !== projectId || payloadJson.iss !== expectedIss) return null;
-    if (typeof payloadJson.sub !== 'string' || !payloadJson.sub || payloadJson.sub.length > 128) return null;
-    if (typeof payloadJson.exp !== 'number' || payloadJson.exp <= nowSec - 60) return null;
-    if (typeof payloadJson.iat !== 'number' || payloadJson.iat > nowSec + 300) return null;
+    if (typeof payloadJson.sub !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(payloadJson.sub)) return null;
+    if (payloadJson.user_id !== undefined && payloadJson.user_id !== payloadJson.sub) return null;
+
+    // Immediate expiration enforcement: zero grace window after exp
+    if (typeof payloadJson.exp !== 'number' || !Number.isFinite(payloadJson.exp) || payloadJson.exp <= nowSec) {
+      return null;
+    }
+    if (
+      typeof payloadJson.iat !== 'number' ||
+      !Number.isFinite(payloadJson.iat) ||
+      payloadJson.iat <= 0 ||
+      payloadJson.iat > nowSec + 60 ||
+      payloadJson.iat >= payloadJson.exp
+    ) {
+      return null;
+    }
+    if (
+      typeof payloadJson.auth_time !== 'number' ||
+      !Number.isFinite(payloadJson.auth_time) ||
+      payloadJson.auth_time <= 0 ||
+      payloadJson.auth_time > nowSec + 60
+    ) {
+      return null;
+    }
 
     let keys = await loadFirebaseJwks(false);
     let jwk = keys[headerJson.kid];
@@ -283,13 +461,87 @@ async function verifyFirebaseRequestToken(
     return {
       uid: payloadJson.sub,
       email: typeof payloadJson.email === 'string' ? payloadJson.email.trim().toLowerCase() : '',
-      emailVerified: Boolean(payloadJson.email_verified),
+      emailVerified: payloadJson.email_verified === true,
+      authTime: Math.floor(payloadJson.auth_time),
+      iat: Math.floor(payloadJson.iat),
       name: typeof payloadJson.name === 'string' ? payloadJson.name.trim() : undefined,
       picture: typeof payloadJson.picture === 'string' ? payloadJson.picture.trim() : undefined,
+      rawToken: token,
     };
   } catch {
     return null;
   }
+}
+
+async function checkUpstreamFirebaseRevocation(
+  auth: VerifiedFirebaseToken,
+  env: AccountWorkerEnv
+): Promise<{ ok: boolean; validSinceSec?: number; reason?: string }> {
+  const apiKey = typeof env.FIREBASE_WEB_API_KEY === 'string' ? env.FIREBASE_WEB_API_KEY.trim() : '';
+  if (!apiKey) return { ok: true };
+
+  const tokenHash = await sha256Hex(new TextEncoder().encode(auth.rawToken));
+  const nowMs = Date.now();
+  const cached = upstreamRevocationCache.get(tokenHash);
+  if (cached && nowMs < cached.expiresAt) {
+    if (!cached.valid) return { ok: false, reason: 'Firebase session revoked or disabled.' };
+    if (cached.validSinceSec > 0 && auth.authTime < cached.validSinceSec) {
+      return { ok: false, validSinceSec: cached.validSinceSec, reason: 'Firebase token revoked.' };
+    }
+    return { ok: true, validSinceSec: cached.validSinceSec };
+  }
+
+  try {
+    const res = await fetch(`${FIREBASE_ACCOUNTS_LOOKUP_URL}?key=${encodeURIComponent(apiKey)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken: auth.rawToken }),
+    });
+    const data = (await res.json().catch(() => ({}))) as Record<string, any>;
+    if (!res.ok) {
+      const msg = String(data?.error?.message || '');
+      if (
+        msg.includes('INVALID_ID_TOKEN') ||
+        msg.includes('TOKEN_EXPIRED') ||
+        msg.includes('USER_DISABLED') ||
+        msg.includes('USER_NOT_FOUND')
+      ) {
+        upstreamRevocationCache.set(tokenHash, { valid: false, validSinceSec: 0, expiresAt: nowMs + 60_000 });
+        return { ok: false, reason: 'Firebase session is revoked, disabled, or expired.' };
+      }
+      if (String(env.STRICT_FIREBASE_REVOCATION || '').toLowerCase() === 'true') {
+        return { ok: false, reason: 'Unable to verify Firebase token revocation status.' };
+      }
+      return { ok: true };
+    }
+
+    const fbUser = Array.isArray(data?.users) ? data.users[0] : null;
+    if (!fbUser || fbUser.disabled === true) {
+      upstreamRevocationCache.set(tokenHash, { valid: false, validSinceSec: 0, expiresAt: nowMs + 60_000 });
+      return { ok: false, reason: 'User account is disabled in Firebase.' };
+    }
+    const validSinceSec = fbUser.validSince ? Number(fbUser.validSince) || 0 : 0;
+    if (validSinceSec > 0 && auth.authTime < validSinceSec) {
+      upstreamRevocationCache.set(tokenHash, { valid: false, validSinceSec, expiresAt: nowMs + 60_000 });
+      return { ok: false, validSinceSec, reason: 'Firebase session has been revoked.' };
+    }
+    upstreamRevocationCache.set(tokenHash, { valid: true, validSinceSec, expiresAt: nowMs + 60_000 });
+    return { ok: true, validSinceSec };
+  } catch {
+    if (String(env.STRICT_FIREBASE_REVOCATION || '').toLowerCase() === 'true') {
+      return { ok: false, reason: 'Unable to verify Firebase token revocation status.' };
+    }
+    return { ok: true };
+  }
+}
+
+function isTokenRevokedForDbUser(auth: VerifiedFirebaseToken, dbUserRaw: Record<string, any> | null): boolean {
+  if (!dbUserRaw) return false;
+  const validAfter = Number(dbUserRaw.tokensValidAfterSec || 0);
+  if (validAfter > 0 && (auth.authTime < validAfter || auth.iat < validAfter)) {
+    return true;
+  }
+  return false;
 }
 
 const USERS_SCHEMA_STATEMENTS: string[] = [
@@ -323,6 +575,7 @@ const USERS_SCHEMA_STATEMENTS: string[] = [
     deletion_requested_at TEXT DEFAULT '',
     deletion_reason TEXT DEFAULT '',
     permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true}',
+    tokens_valid_after_sec INTEGER DEFAULT 0,
     raw_json TEXT NOT NULL,
     updated_at TEXT DEFAULT ''
   )`,
@@ -337,6 +590,15 @@ const USERS_SCHEMA_STATEMENTS: string[] = [
     created_at TEXT DEFAULT '',
     updated_at TEXT DEFAULT '',
     raw_json TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS rate_limits (
+    bucket_key TEXT PRIMARY KEY,
+    count INTEGER NOT NULL,
+    reset_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS privacy_dedupe (
+    dedupe_key TEXT PRIMARY KEY,
+    expires_at INTEGER NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)`,
   `CREATE INDEX IF NOT EXISTS idx_privacy_user ON privacy_requests(user_id, created_at)`,
@@ -361,10 +623,11 @@ const USER_COLUMN_MIGRATIONS: string[] = [
   `ALTER TABLE users ADD COLUMN deletion_requested_at TEXT DEFAULT ''`,
   `ALTER TABLE users ADD COLUMN deletion_reason TEXT DEFAULT ''`,
   `ALTER TABLE users ADD COLUMN permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true}'`,
+  `ALTER TABLE users ADD COLUMN tokens_valid_after_sec INTEGER DEFAULT 0`,
 ];
 
 async function ensureUsersSchema(db: WorkerD1Database, force = false): Promise<boolean> {
-  if (!force && usersSchemaReady) return true;
+  if (!force && initializedDbs.has(db)) return true;
   try {
     const stmts = USERS_SCHEMA_STATEMENTS.map((sql) => db.prepare(sql));
     const results = await db.batch(stmts);
@@ -375,11 +638,84 @@ async function ensureUsersSchema(db: WorkerD1Database, force = false): Promise<b
           await db.prepare(alterSql).run();
         } catch {}
       }
-      usersSchemaReady = true;
+      initializedDbs.add(db);
     }
     return ok;
   } catch {
     return false;
+  }
+}
+
+async function enforceRateLimit(
+  db: WorkerD1Database | undefined,
+  bucketKey: string,
+  maxRequests: number,
+  windowSeconds: number
+): Promise<{ allowed: boolean; retryAfterSec: number }> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (db) {
+    try {
+      await ensureUsersSchema(db);
+      const row = await db
+        .prepare(`SELECT count, reset_at FROM rate_limits WHERE bucket_key = ? LIMIT 1`)
+        .bind(bucketKey)
+        .first<{ count: number; reset_at: number }>();
+
+      if (!row || Number(row.reset_at) <= nowSec) {
+        await db
+          .prepare(`INSERT OR REPLACE INTO rate_limits (bucket_key, count, reset_at) VALUES (?, 1, ?)`)
+          .bind(bucketKey, nowSec + windowSeconds)
+          .run();
+        return { allowed: true, retryAfterSec: 0 };
+      }
+
+      if (Number(row.count) >= maxRequests) {
+        return { allowed: false, retryAfterSec: Math.max(1, Number(row.reset_at) - nowSec) };
+      }
+
+      await db
+        .prepare(`UPDATE rate_limits SET count = count + 1 WHERE bucket_key = ?`)
+        .bind(bucketKey)
+        .run();
+      return { allowed: true, retryAfterSec: 0 };
+    } catch {
+      // Fall through to memory limiter if D1 fails temporarily
+    }
+  }
+
+  const mem = memoryRateLimits.get(bucketKey);
+  if (!mem || mem.resetAt <= nowSec) {
+    memoryRateLimits.set(bucketKey, { count: 1, resetAt: nowSec + windowSeconds });
+    return { allowed: true, retryAfterSec: 0 };
+  }
+  if (mem.count >= maxRequests) {
+    return { allowed: false, retryAfterSec: Math.max(1, mem.resetAt - nowSec) };
+  }
+  mem.count += 1;
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+async function checkAndMarkComplaintDedupe(
+  db: WorkerD1Database,
+  dedupeKey: string,
+  ttlSeconds: number
+): Promise<boolean> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  try {
+    const existing = await db
+      .prepare(`SELECT expires_at FROM privacy_dedupe WHERE dedupe_key = ? LIMIT 1`)
+      .bind(dedupeKey)
+      .first<{ expires_at: number }>();
+    if (existing && Number(existing.expires_at) > nowSec) {
+      return false;
+    }
+    await db
+      .prepare(`INSERT OR REPLACE INTO privacy_dedupe (dedupe_key, expires_at) VALUES (?, ?)`)
+      .bind(dedupeKey, nowSec + ttlSeconds)
+      .run();
+    return true;
+  } catch {
+    return true;
   }
 }
 
@@ -397,12 +733,12 @@ async function runUserBatchMutations(db: WorkerD1Database, mutations: SqlMutatio
 }
 
 function buildUserMutation(user: Record<string, any>): SqlMutation[] {
-  const safe = sanitizeUserRecord(user);
-  const raw = JSON.stringify(safe);
+  const { password: _pw, ...persistable } = user || {};
+  const raw = JSON.stringify(persistable);
   const ts = nowIso();
   const permsJson = JSON.stringify(
-    safe.permissions && typeof safe.permissions === 'object'
-      ? safe.permissions
+    persistable.permissions && typeof persistable.permissions === 'object'
+      ? persistable.permissions
       : { canPostAds: true, canMessage: true, canPostWanted: true }
   );
   return [
@@ -413,9 +749,9 @@ function buildUserMutation(user: Record<string, any>): SqlMutation[] {
               joined_date, avatar_url, avatar_r2_key, national_id_number, national_id_url, national_id_r2_key,
               onboarding_completed, documents_submitted_at, allow_document_update, account_status, suspension_reason,
               verification_status, verification_note, deletion_requested_at, deletion_reason, permissions_json,
-              raw_json, updated_at
+              tokens_valid_after_sec, raw_json, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
               email = excluded.email,
               name = excluded.name,
@@ -445,38 +781,40 @@ function buildUserMutation(user: Record<string, any>): SqlMutation[] {
               deletion_requested_at = excluded.deletion_requested_at,
               deletion_reason = excluded.deletion_reason,
               permissions_json = excluded.permissions_json,
+              tokens_valid_after_sec = excluded.tokens_valid_after_sec,
               raw_json = excluded.raw_json,
               updated_at = excluded.updated_at`,
       params: [
-        String(safe.id),
-        String(safe.email || '').toLowerCase(),
-        String(safe.name || ''),
-        String(safe.role || 'seller'),
-        String(safe.accountType || 'regular'),
-        String(safe.ownerFullName || ''),
-        String(safe.phone || ''),
-        String(safe.whatsapp || ''),
-        String(safe.region || ''),
-        String(safe.district || ''),
-        String(safe.locationDetails || ''),
-        String(safe.businessName || ''),
-        safe.isVerified ? 1 : 0,
-        String(safe.joinedDate || ''),
-        String(safe.avatarUrl || ''),
-        String(safe.avatarR2Key || ''),
-        String(safe.nationalIdNumber || ''),
-        String(safe.nationalIdUrl || ''),
-        String(safe.nationalIdR2Key || ''),
-        safe.onboardingCompleted ? 1 : 0,
-        String(safe.documentsSubmittedAt || ''),
-        safe.allowDocumentUpdate ? 1 : 0,
-        String(safe.accountStatus || 'active'),
-        String(safe.suspensionReason || ''),
-        String(safe.verificationStatus || (safe.isVerified ? 'approved' : 'unsubmitted')),
-        String(safe.verificationNote || ''),
-        String(safe.deletionRequestedAt || ''),
-        String(safe.deletionReason || ''),
+        String(persistable.id),
+        String(persistable.email || '').toLowerCase(),
+        String(persistable.name || ''),
+        String(persistable.role || 'seller'),
+        String(persistable.accountType || 'regular'),
+        String(persistable.ownerFullName || ''),
+        String(persistable.phone || ''),
+        String(persistable.whatsapp || ''),
+        String(persistable.region || ''),
+        String(persistable.district || ''),
+        String(persistable.locationDetails || ''),
+        String(persistable.businessName || ''),
+        persistable.isVerified ? 1 : 0,
+        String(persistable.joinedDate || ''),
+        String(persistable.avatarUrl || ''),
+        String(persistable.avatarR2Key || ''),
+        String(persistable.nationalIdNumber || ''),
+        String(persistable.nationalIdUrl || ''),
+        String(persistable.nationalIdR2Key || ''),
+        persistable.onboardingCompleted ? 1 : 0,
+        String(persistable.documentsSubmittedAt || ''),
+        persistable.allowDocumentUpdate ? 1 : 0,
+        String(persistable.accountStatus || 'active'),
+        String(persistable.suspensionReason || ''),
+        String(persistable.verificationStatus || (persistable.isVerified ? 'approved' : 'unsubmitted')),
+        String(persistable.verificationNote || ''),
+        String(persistable.deletionRequestedAt || ''),
+        String(persistable.deletionReason || ''),
         permsJson,
+        Number(persistable.tokensValidAfterSec || 0),
         raw,
         ts,
       ],
@@ -511,41 +849,141 @@ function buildPrivacyRequestMutation(reqRec: Record<string, any>): SqlMutation[]
   ];
 }
 
-async function readJsonBody(request: Request): Promise<Record<string, any>> {
+async function readJsonBodyWithLimit(
+  request: Request,
+  maxBytes: number,
+  env?: AccountWorkerEnv
+): Promise<{ body?: Record<string, any>; errorResponse?: Response }> {
+  const contentLengthHeader = request.headers.get('content-length');
+  if (contentLengthHeader !== null) {
+    const cl = Number(contentLengthHeader);
+    if (Number.isFinite(cl) && cl > maxBytes) {
+      return {
+        errorResponse: jsonResponse(
+          request,
+          { success: false, error: `Request payload exceeds ${Math.round(maxBytes / 1024)}KB limit.` },
+          413,
+          'GET, POST, DELETE, OPTIONS',
+          undefined,
+          env
+        ),
+      };
+    }
+  }
+
   try {
-    const text = await request.text();
-    if (!text) return {};
+    let bytes: Uint8Array;
+    if (request.body) {
+      const reader = request.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) {
+          total += value.byteLength;
+          if (total > maxBytes) {
+            try {
+              await reader.cancel();
+            } catch {}
+            return {
+              errorResponse: jsonResponse(
+                request,
+                { success: false, error: `Request payload exceeds ${Math.round(maxBytes / 1024)}KB limit.` },
+                413,
+                'GET, POST, DELETE, OPTIONS',
+                undefined,
+                env
+              ),
+            };
+          }
+          chunks.push(value);
+        }
+      }
+      bytes = new Uint8Array(total);
+      let offset = 0;
+      for (const c of chunks) {
+        bytes.set(c, offset);
+        offset += c.byteLength;
+      }
+    } else {
+      const buf = new Uint8Array(await request.arrayBuffer());
+      if (buf.byteLength > maxBytes) {
+        return {
+          errorResponse: jsonResponse(
+            request,
+            { success: false, error: `Request payload exceeds ${Math.round(maxBytes / 1024)}KB limit.` },
+            413,
+            'GET, POST, DELETE, OPTIONS',
+            undefined,
+            env
+          ),
+        };
+      }
+      bytes = buf;
+    }
+
+    const text = new TextDecoder().decode(bytes).trim();
+    if (!text) return { body: {} };
     const parsed = JSON.parse(text);
-    return parsed && typeof parsed === 'object' ? parsed : {};
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {
+        errorResponse: jsonResponse(
+          request,
+          { success: false, error: 'JSON object payload is required.' },
+          400,
+          'GET, POST, DELETE, OPTIONS',
+          undefined,
+          env
+        ),
+      };
+    }
+    return { body: parsed as Record<string, any> };
   } catch {
-    return {};
+    return {
+      errorResponse: jsonResponse(
+        request,
+        { success: false, error: 'Malformed JSON payload.' },
+        400,
+        'GET, POST, DELETE, OPTIONS',
+        undefined,
+        env
+      ),
+    };
   }
 }
 
-async function findUserForAuth(
+async function findRawUserForAuth(
   db: WorkerD1Database,
   auth: VerifiedFirebaseToken | null,
   explicitId?: string,
-  explicitEmail?: string
+  explicitEmail?: string,
+  allowUnverifiedEmailLookup = false
 ): Promise<Record<string, any> | null> {
   const id = String(explicitId || auth?.uid || '').trim();
-  const email = String(explicitEmail || auth?.email || '').trim().toLowerCase();
   if (id) {
     const row = await db.prepare(`SELECT raw_json FROM users WHERE id = ? LIMIT 1`).bind(id).first<{ raw_json: string }>();
     if (row?.raw_json) {
       try {
-        return sanitizeUserRecord(JSON.parse(row.raw_json));
+        const parsed = JSON.parse(row.raw_json);
+        if (parsed && typeof parsed === 'object') return parsed;
       } catch {}
     }
   }
-  if (email) {
+
+  const email = String(explicitEmail || auth?.email || '').trim().toLowerCase();
+  const canLookupByEmail =
+    Boolean(email) &&
+    (allowUnverifiedEmailLookup || Boolean(auth && auth.emailVerified === true && email === auth.email));
+  if (canLookupByEmail) {
     const row = await db
       .prepare(`SELECT raw_json FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1`)
       .bind(email)
       .first<{ raw_json: string }>();
     if (row?.raw_json) {
       try {
-        return sanitizeUserRecord(JSON.parse(row.raw_json));
+        const parsed = JSON.parse(row.raw_json);
+        if (parsed && typeof parsed === 'object') return parsed;
       } catch {}
     }
   }
@@ -555,51 +993,77 @@ async function findUserForAuth(
 function isOwnerOfRecord(auth: VerifiedFirebaseToken, dbUser: Record<string, any> | null, ownerId: string): boolean {
   if (!ownerId) return false;
   if (auth.uid === ownerId) return true;
-  if (dbUser?.id && dbUser.id === ownerId) return true;
+  if (auth.emailVerified === true && dbUser?.id && dbUser.id === ownerId) return true;
   return false;
-}
-
-function isCallerAdmin(
-  auth: VerifiedFirebaseToken | null,
-  dbUser: Record<string, any> | null,
-  env: AccountWorkerEnv
-): boolean {
-  if (!auth) return false;
-  if (isAdminEmail(auth.email, env)) return true;
-  return dbUser?.role === 'admin' && dbUser?.accountStatus !== 'suspended';
 }
 
 function isSafePrivateKey(key: string): boolean {
   return (
     Boolean(key) &&
-    (key.startsWith('kyc/') || key.startsWith('avatars/')) &&
-    !key.includes('..') &&
-    /^[a-zA-Z0-9/_\-.]+$/.test(key)
+    /^(kyc|avatars)\/[a-zA-Z0-9_-]{1,64}\/[a-zA-Z0-9._-]+$/.test(key) &&
+    !key.includes('..')
   );
 }
 
 function extractPrivateR2KeyFromUrl(rawUrl: string): string | null {
   if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
   try {
-    if (rawUrl.startsWith('kyc/') || rawUrl.startsWith('avatars/')) {
-      return isSafePrivateKey(rawUrl) ? rawUrl : null;
+    if (trimmed.startsWith('kyc/') || trimmed.startsWith('avatars/')) {
+      return isSafePrivateKey(trimmed) ? trimmed : null;
     }
-    const qIdx = rawUrl.indexOf('/api/uploads?key=');
+    const qIdx = trimmed.indexOf('/api/uploads?key=');
     if (qIdx !== -1) {
-      const val = decodeURIComponent(rawUrl.slice(qIdx + '/api/uploads?key='.length).split('&')[0]);
+      const val = decodeURIComponent(trimmed.slice(qIdx + '/api/uploads?key='.length).split('&')[0]);
       return isSafePrivateKey(val) ? val : null;
     }
   } catch {}
   return null;
 }
 
-function decodeBase64Bytes(b64: string): Uint8Array {
-  const binary = atob(b64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
+async function verifyR2ObjectExists(bucket: WorkerR2Bucket | undefined, key: string): Promise<boolean> {
+  if (!bucket || !isSafePrivateKey(key)) return false;
+  try {
+    if (typeof bucket.head === 'function') {
+      const head = await bucket.head(key);
+      return Boolean(head);
+    }
+    const obj = await bucket.get(key);
+    return Boolean(obj);
+  } catch {
+    return false;
   }
-  return bytes;
+}
+
+function isAllowedGoogleAvatarHost(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== 'https:') return false;
+    const h = u.hostname.toLowerCase();
+    return (
+      h === 'lh3.googleusercontent.com' ||
+      h.endsWith('.googleusercontent.com') ||
+      h.endsWith('.ggpht.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
+function decodeBase64Bytes(b64: string): Uint8Array | null {
+  try {
+    if (!b64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64) || b64.length % 4 !== 0) {
+      return null;
+    }
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes;
+  } catch {
+    return null;
+  }
 }
 
 async function sha256Hex(bytes: Uint8Array): Promise<string> {
@@ -611,13 +1075,13 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
     .join('');
 }
 
-const MAX_UPLOAD_IMAGE_BYTES = 4 * 1024 * 1024;
 const BLOCKED_PAYLOAD_PATTERNS = [
   '<script',
   '</script',
   '<!doctype',
   '<html',
   '<svg',
+  '<iframe',
   '<?xml',
   '<?php',
   'javascript:',
@@ -626,9 +1090,225 @@ const BLOCKED_PAYLOAD_PATTERNS = [
   'onload=',
 ];
 
-function scanUploadedImageBytes(
+function containsDangerousMarkup(text: string): boolean {
+  const lower = text.toLowerCase();
+  return BLOCKED_PAYLOAD_PATTERNS.some((p) => lower.includes(p));
+}
+
+function parsePngDimensionsAndClean(
   bytes: Uint8Array
-): { ok: true; ext: 'jpg' | 'png' | 'webp' | 'gif'; contentType: string } | { ok: false; reason: string } {
+): { ok: true; width: number; height: number; cleaned: Uint8Array } | { ok: false; reason: string } {
+  if (bytes.length < 33) return { ok: false, reason: 'Corrupted PNG image header.' };
+  // IHDR must be first chunk at offset 8
+  const ihdrLen = ((bytes[8] << 24) | (bytes[9] << 16) | (bytes[10] << 8) | bytes[11]) >>> 0;
+  const ihdrType = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
+  if (ihdrType !== 'IHDR' || ihdrLen !== 13) {
+    return { ok: false, reason: 'Invalid PNG IHDR chunk.' };
+  }
+  const width = ((bytes[16] << 24) | (bytes[17] << 16) | (bytes[18] << 8) | bytes[19]) >>> 0;
+  const height = ((bytes[20] << 24) | (bytes[21] << 16) | (bytes[22] << 8) | bytes[23]) >>> 0;
+
+  let pos = 8;
+  let sawIend = false;
+  const safeChunks: Uint8Array[] = [bytes.slice(0, 8)];
+  const safeTypes = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'gAMA', 'cHRM', 'sRGB', 'iCCP', 'pHYs', 'bKGD']);
+
+  while (pos + 12 <= bytes.length) {
+    const len = ((bytes[pos] << 24) | (bytes[pos + 1] << 16) | (bytes[pos + 2] << 8) | bytes[pos + 3]) >>> 0;
+    const type = String.fromCharCode(bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7]);
+    const totalChunk = 12 + len;
+    if (len > bytes.length || pos + totalChunk > bytes.length) {
+      return { ok: false, reason: 'Truncated or malformed PNG chunk structure.' };
+    }
+    if (safeTypes.has(type)) {
+      safeChunks.push(bytes.slice(pos, pos + totalChunk));
+    }
+    pos += totalChunk;
+    if (type === 'IEND') {
+      sawIend = true;
+      break;
+    }
+  }
+  if (!sawIend) {
+    return { ok: false, reason: 'PNG image missing valid IEND terminator.' };
+  }
+  if (bytes.length - pos > 2) {
+    return { ok: false, reason: 'Rejected PNG containing suspicious trailing data after IEND.' };
+  }
+
+  let totalLen = 0;
+  for (const c of safeChunks) totalLen += c.length;
+  const cleaned = new Uint8Array(totalLen);
+  let off = 0;
+  for (const c of safeChunks) {
+    cleaned.set(c, off);
+    off += c.length;
+  }
+  return { ok: true, width, height, cleaned };
+}
+
+function parseGifDimensions(bytes: Uint8Array): { ok: true; width: number; height: number } | { ok: false; reason: string } {
+  if (bytes.length < 14) return { ok: false, reason: 'Corrupted GIF header.' };
+  const width = bytes[6] | (bytes[7] << 8);
+  const height = bytes[8] | (bytes[9] << 8);
+  // Check that trailer 0x3B appears near end
+  let hasTrailer = false;
+  for (let i = Math.max(10, bytes.length - 16); i < bytes.length; i++) {
+    if (bytes[i] === 0x3b) {
+      hasTrailer = true;
+      break;
+    }
+  }
+  if (!hasTrailer) {
+    return { ok: false, reason: 'Invalid GIF trailer.' };
+  }
+  return { ok: true, width, height };
+}
+
+function parseWebpDimensions(bytes: Uint8Array): { ok: true; width: number; height: number } | { ok: false; reason: string } {
+  if (bytes.length < 30) return { ok: false, reason: 'Corrupted WebP image.' };
+  const riffSize = (bytes[4] | (bytes[5] << 8) | (bytes[6] << 16) | (bytes[7] << 24)) >>> 0;
+  if (riffSize + 8 > bytes.length || bytes.length - (riffSize + 8) > 16) {
+    return { ok: false, reason: 'Invalid WebP RIFF container size.' };
+  }
+  const chunkType = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
+  if (chunkType === 'VP8 ' && bytes.length >= 30) {
+    if (bytes[23] !== 0x9d || bytes[24] !== 0x01 || bytes[25] !== 0x2a) {
+      return { ok: false, reason: 'Invalid WebP VP8 keyframe signature.' };
+    }
+    const width = (bytes[26] | (bytes[27] << 8)) & 0x3fff;
+    const height = (bytes[28] | (bytes[29] << 8)) & 0x3fff;
+    return { ok: true, width, height };
+  }
+  if (chunkType === 'VP8L' && bytes.length >= 25) {
+    if (bytes[20] !== 0x2f) {
+      return { ok: false, reason: 'Invalid WebP VP8L signature.' };
+    }
+    const b0 = bytes[21];
+    const b1 = bytes[22];
+    const b2 = bytes[23];
+    const b3 = bytes[24];
+    const width = 1 + (((b1 & 0x3f) << 8) | b0);
+    const height = 1 + (((b3 & 0x0f) << 10) | (b2 << 2) | ((b1 & 0xc0) >> 6));
+    return { ok: true, width, height };
+  }
+  if (chunkType === 'VP8X' && bytes.length >= 30) {
+    const width = 1 + (bytes[24] | (bytes[25] << 8) | (bytes[26] << 16));
+    const height = 1 + (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16));
+    return { ok: true, width, height };
+  }
+  return { ok: false, reason: 'Unsupported or malformed WebP bitstream.' };
+}
+
+function parseJpegDimensionsAndStripMetadata(
+  bytes: Uint8Array
+): { ok: true; width: number; height: number; cleaned: Uint8Array } | { ok: false; reason: string } {
+  if (bytes.length < 16 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
+    return { ok: false, reason: 'Invalid JPEG SOI marker.' };
+  }
+  let pos = 2;
+  let width = 0;
+  let height = 0;
+  let sosOffset = -1;
+  const keptSegments: Uint8Array[] = [bytes.slice(0, 2)];
+
+  while (pos < bytes.length) {
+    if (bytes[pos] !== 0xff) {
+      return { ok: false, reason: 'Malformed JPEG marker stream.' };
+    }
+    while (pos < bytes.length && bytes[pos] === 0xff) pos++;
+    if (pos >= bytes.length) break;
+    const marker = bytes[pos++];
+
+    if (marker === 0x00 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+      keptSegments.push(new Uint8Array([0xff, marker]));
+      continue;
+    }
+    if (marker === 0xd9) {
+      keptSegments.push(new Uint8Array([0xff, 0xd9]));
+      break;
+    }
+    if (pos + 2 > bytes.length) {
+      return { ok: false, reason: 'Truncated JPEG segment length.' };
+    }
+    const segLen = (bytes[pos] << 8) | bytes[pos + 1];
+    if (segLen < 2 || pos + segLen > bytes.length) {
+      return { ok: false, reason: 'Invalid JPEG segment bounds.' };
+    }
+
+    const isSof =
+      (marker >= 0xc0 && marker <= 0xc3) ||
+      (marker >= 0xc5 && marker <= 0xc7) ||
+      (marker >= 0xc9 && marker <= 0xcb) ||
+      (marker >= 0xcd && marker <= 0xcf);
+    if (isSof) {
+      if (segLen < 7) return { ok: false, reason: 'Corrupted JPEG frame header.' };
+      height = (bytes[pos + 3] << 8) | bytes[pos + 4];
+      width = (bytes[pos + 5] << 8) | bytes[pos + 6];
+    }
+
+    if (marker === 0xda) {
+      sosOffset = pos - 2;
+      break;
+    }
+
+    // Strip APP1 (EXIF/XMP/GPS) & COM comments to neutralize embedded metadata/scripts
+    const stripMarker = marker === 0xe1 || marker === 0xfe;
+    if (!stripMarker) {
+      const segBytes = new Uint8Array(2 + segLen);
+      segBytes[0] = 0xff;
+      segBytes[1] = marker;
+      segBytes.set(bytes.slice(pos, pos + segLen), 2);
+      keptSegments.push(segBytes);
+    }
+    pos += segLen;
+  }
+
+  if (sosOffset === -1 || width <= 0 || height <= 0) {
+    return { ok: false, reason: 'JPEG image is missing frame dimensions or scan data.' };
+  }
+
+  // Locate final EOI (FF D9) in entropy-coded scan stream
+  let eoiEnd = -1;
+  for (let i = bytes.length - 2; i >= sosOffset; i--) {
+    if (bytes[i] === 0xff && bytes[i + 1] === 0xd9) {
+      eoiEnd = i + 2;
+      break;
+    }
+  }
+  if (eoiEnd === -1) {
+    return { ok: false, reason: 'JPEG image is missing valid EOI terminator.' };
+  }
+  if (bytes.length - eoiEnd > 2) {
+    return { ok: false, reason: 'Rejected JPEG containing trailing payload after EOI.' };
+  }
+
+  const scanSlice = bytes.slice(sosOffset, eoiEnd);
+  let total = scanSlice.length;
+  for (const seg of keptSegments) total += seg.length;
+  const cleaned = new Uint8Array(total);
+  let outOff = 0;
+  for (const seg of keptSegments) {
+    cleaned.set(seg, outOff);
+    outOff += seg.length;
+  }
+  cleaned.set(scanSlice, outOff);
+  return { ok: true, width, height, cleaned };
+}
+
+function scanUploadedImageBytes(
+  bytes: Uint8Array,
+  declaredSubtype?: string
+):
+  | {
+      ok: true;
+      ext: 'jpg' | 'png' | 'webp' | 'gif';
+      contentType: string;
+      width: number;
+      height: number;
+      sanitizedBytes: Uint8Array;
+    }
+  | { ok: false; reason: string } {
   if (!bytes || bytes.length < 24) {
     return { ok: false, reason: 'Uploaded file is empty or too small to be a valid image.' };
   }
@@ -689,19 +1369,87 @@ function scanUploadedImageBytes(
     return { ok: false, reason: 'Invalid image signature. Only genuine JPG, PNG, WebP, or GIF photos are accepted.' };
   }
 
-  const head = bytes.subarray(0, Math.min(bytes.length, 4096));
-  const tail = bytes.subarray(Math.max(0, bytes.length - 2048));
-  let headStr = '';
-  for (let i = 0; i < head.length; i++) headStr += String.fromCharCode(head[i]);
-  let tailStr = '';
-  for (let i = 0; i < tail.length; i++) tailStr += String.fromCharCode(tail[i]);
-  const probe = (headStr + '\n' + tailStr).toLowerCase();
+  if (declaredSubtype) {
+    const normSub = declaredSubtype.toLowerCase();
+    const expectedMatch =
+      (detected.ext === 'jpg' && (normSub === 'jpeg' || normSub === 'jpg')) ||
+      detected.ext === normSub;
+    if (!expectedMatch) {
+      return { ok: false, reason: 'Declared MIME type does not match image binary signature.' };
+    }
+  }
+
+  const probe = new TextDecoder('latin1').decode(bytes).toLowerCase();
   for (const sig of BLOCKED_PAYLOAD_PATTERNS) {
     if (probe.includes(sig)) {
       return { ok: false, reason: 'Blocked embedded markup or script payload inside image file.' };
     }
   }
-  return { ok: true, ...detected };
+
+  let width = 0;
+  let height = 0;
+  let sanitizedBytes = bytes;
+
+  if (detected.ext === 'png') {
+    const parsed = parsePngDimensionsAndClean(bytes);
+    if (!parsed.ok) return parsed;
+    width = parsed.width;
+    height = parsed.height;
+    sanitizedBytes = parsed.cleaned;
+  } else if (detected.ext === 'jpg') {
+    const parsed = parseJpegDimensionsAndStripMetadata(bytes);
+    if (!parsed.ok) return parsed;
+    width = parsed.width;
+    height = parsed.height;
+    sanitizedBytes = parsed.cleaned;
+  } else if (detected.ext === 'webp') {
+    const parsed = parseWebpDimensions(bytes);
+    if (!parsed.ok) return parsed;
+    width = parsed.width;
+    height = parsed.height;
+  } else if (detected.ext === 'gif') {
+    const parsed = parseGifDimensions(bytes);
+    if (!parsed.ok) return parsed;
+    width = parsed.width;
+    height = parsed.height;
+  }
+
+  if (
+    width < MIN_IMAGE_DIM ||
+    height < MIN_IMAGE_DIM ||
+    width > MAX_IMAGE_DIM ||
+    height > MAX_IMAGE_DIM ||
+    width * height > MAX_IMAGE_PIXELS
+  ) {
+    return {
+      ok: false,
+      reason: `Image dimensions (${width}x${height}) are outside allowed bounds (${MIN_IMAGE_DIM}px to ${MAX_IMAGE_DIM}px).`,
+    };
+  }
+
+  return { ok: true, ...detected, width, height, sanitizedBytes };
+}
+
+async function reencodeWithCloudflareImagesIfAvailable(
+  bytes: Uint8Array,
+  contentType: string,
+  env: AccountWorkerEnv
+): Promise<{ bytes: Uint8Array; contentType: string }> {
+  try {
+    if (env.IMAGES && typeof env.IMAGES.input === 'function' && contentType !== 'image/gif') {
+      const transformed = await env.IMAGES.input(bytes).output({ format: contentType, quality: 88 });
+      const res = transformed.response();
+      if (res.ok) {
+        const outBuf = new Uint8Array(await res.arrayBuffer());
+        if (outBuf.byteLength >= 24 && outBuf.byteLength <= MAX_UPLOAD_IMAGE_BYTES) {
+          return { bytes: outBuf, contentType: res.headers.get('content-type') || contentType };
+        }
+      }
+    }
+  } catch {
+    // Fallback gracefully to metadata-stripped verified binary buffer when Cloudflare Images is not bound
+  }
+  return { bytes, contentType };
 }
 
 async function uploadPrivateFileToR2(
@@ -716,26 +1464,45 @@ async function uploadPrivateFileToR2(
     return { url: '', key: '', error: 'Private R2 bucket ("Users private files ") is not bound to this Worker.' };
   }
   const cleanUid = ownerUid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
-  if (!cleanUid) {
+  if (!cleanUid || cleanUid !== ownerUid) {
     return { url: '', key: '', error: 'Valid authenticated UID required for private file storage.' };
   }
 
   const match = dataUrl.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,([A-Za-z0-9+/=\s]+)$/);
-  if (!match || match[1].toLowerCase().includes('svg')) {
-    return { url: '', key: '', error: 'Blocked unsupported or SVG image payload.' };
+  if (!match) {
+    return { url: '', key: '', error: 'Only valid base64-encoded raster image data URIs are supported.' };
   }
-  const bytes = decodeBase64Bytes(match[2].replace(/\s+/g, ''));
-  const scan = scanUploadedImageBytes(bytes);
+  const declaredSubtype = match[1].toLowerCase();
+  if (!ALLOWED_IMAGE_MIMES.has(declaredSubtype)) {
+    return { url: '', key: '', error: 'Unsupported image format. Only JPG, PNG, WebP, or GIF photos are allowed.' };
+  }
+
+  const cleanB64 = match[2].replace(/\s+/g, '');
+  if (cleanB64.length > Math.ceil((MAX_UPLOAD_IMAGE_BYTES * 4) / 3) + 16) {
+    return { url: '', key: '', error: 'Uploaded image exceeds 4MB standardized size limit.' };
+  }
+  const bytes = decodeBase64Bytes(cleanB64);
+  if (!bytes) {
+    return { url: '', key: '', error: 'Invalid base64 image encoding.' };
+  }
+  const scan = scanUploadedImageBytes(bytes, declaredSubtype);
   if (!scan.ok) {
     return { url: '', key: '', error: scan.reason };
   }
 
-  const hash = (await sha256Hex(bytes)).slice(0, 20);
+  const finalPayload = await reencodeWithCloudflareImagesIfAvailable(scan.sanitizedBytes, scan.contentType, env);
+  const hash = (await sha256Hex(finalPayload.bytes)).slice(0, 20);
   const key = `${kind === 'kyc' ? 'kyc' : 'avatars'}/${cleanUid}/${kind}_${hash}.${scan.ext}`;
-  await bucket.put(key, bytes, {
+  await bucket.put(key, finalPayload.bytes, {
     httpMetadata: {
-      contentType: scan.contentType,
+      contentType: finalPayload.contentType,
       cacheControl: 'private, no-store, max-age=0',
+    },
+    customMetadata: {
+      ownerUid: cleanUid,
+      kind,
+      dimensions: `${scan.width}x${scan.height}`,
+      uploadedAt: nowIso(),
     },
   });
   const base = origin.replace(/\/+$/, '');
@@ -745,52 +1512,187 @@ async function uploadPrivateFileToR2(
   };
 }
 
+async function resolveValidatedAvatarInput(
+  rawAvatar: string,
+  auth: VerifiedFirebaseToken,
+  existingUser: Record<string, any> | null,
+  env: AccountWorkerEnv,
+  origin: string,
+  bucket: WorkerR2Bucket | undefined
+): Promise<{ ok: true; avatarUrl: string; avatarR2Key: string } | { ok: false; status: number; error: string }> {
+  const trimmed = rawAvatar.trim();
+  if (!trimmed) {
+    return {
+      ok: true,
+      avatarUrl: existingUser?.avatarUrl || '',
+      avatarR2Key: existingUser?.avatarR2Key || '',
+    };
+  }
+  if (trimmed.startsWith('data:')) {
+    const up = await uploadPrivateFileToR2(trimmed, 'avatar', env, origin, auth.uid);
+    if (up.error) return { ok: false, status: 400, error: up.error };
+    return { ok: true, avatarUrl: up.url, avatarR2Key: up.key };
+  }
+
+  const r2Key = extractPrivateR2KeyFromUrl(trimmed);
+  if (r2Key) {
+    if (r2Key.startsWith('kyc/')) {
+      return { ok: false, status: 400, error: 'National ID KYC documents cannot be used as profile avatars.' };
+    }
+    if (!r2Key.startsWith(`avatars/${auth.uid}/`)) {
+      return { ok: false, status: 403, error: 'Access denied: avatar file belongs to another account.' };
+    }
+    const exists = await verifyR2ObjectExists(bucket, r2Key);
+    if (!exists) {
+      return { ok: false, status: 400, error: 'Referenced private avatar file does not exist in R2.' };
+    }
+    const base = origin.replace(/\/+$/, '');
+    return {
+      ok: true,
+      avatarUrl: `${base}/api/uploads?key=${encodeURIComponent(r2Key)}`,
+      avatarR2Key: r2Key,
+    };
+  }
+
+  if (
+    (auth.picture && trimmed === auth.picture) ||
+    (existingUser?.avatarUrl && trimmed === existingUser.avatarUrl) ||
+    isAllowedGoogleAvatarHost(trimmed)
+  ) {
+    if (!trimmed.startsWith('https://')) {
+      return { ok: false, status: 400, error: 'Avatar URL must use HTTPS.' };
+    }
+    return {
+      ok: true,
+      avatarUrl: trimmed.slice(0, 500),
+      avatarR2Key: '',
+    };
+  }
+
+  return {
+    ok: false,
+    status: 400,
+    error: 'Invalid avatar URL. Upload a valid photo or use your Google profile photo.',
+  };
+}
+
+async function resolveAuthenticatedCaller(
+  request: Request,
+  usersDb: WorkerD1Database | undefined,
+  env: AccountWorkerEnv
+): Promise<{
+  auth: VerifiedFirebaseToken | null;
+  rawUser: Record<string, any> | null;
+  callerUser: Record<string, any> | null;
+  callerIsAdmin: boolean;
+  revokedError?: string;
+}> {
+  const auth = await verifyFirebaseRequestToken(request, env);
+  if (!auth) {
+    return { auth: null, rawUser: null, callerUser: null, callerIsAdmin: false };
+  }
+
+  const upstream = await checkUpstreamFirebaseRevocation(auth, env);
+  if (!upstream.ok) {
+    return {
+      auth: null,
+      rawUser: null,
+      callerUser: null,
+      callerIsAdmin: false,
+      revokedError: upstream.reason || 'Session revoked. Please sign in again.',
+    };
+  }
+
+  const rawUser = usersDb ? await findRawUserForAuth(usersDb, auth) : null;
+  if (isTokenRevokedForDbUser(auth, rawUser)) {
+    return {
+      auth: null,
+      rawUser: null,
+      callerUser: null,
+      callerIsAdmin: false,
+      revokedError: 'Your session was revoked. Please sign in again.',
+    };
+  }
+
+  const callerUser = rawUser ? sanitizeUserRecord(rawUser, { adminAllowlistEnv: env }) : null;
+  const callerIsAdmin = isCallerAdmin(auth, rawUser, env);
+  return { auth, rawUser, callerUser, callerIsAdmin };
+}
+
 async function handlePrivateUploads(
   request: Request,
   url: URL,
   env: AccountWorkerEnv
 ): Promise<Response> {
   if (request.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: buildPrivateCorsHeaders(request) });
+    return new Response(null, { status: 204, headers: buildPrivateCorsHeaders(request, 'GET, POST, DELETE, OPTIONS', env) });
   }
 
-  const auth = await verifyFirebaseRequestToken(request, env);
-  if (!auth) {
-    return jsonResponse(request, { success: false, error: 'Authentication required to access private user files.' }, 401);
-  }
+  const usersDb = resolvePrivateUsersD1(env);
+  if (usersDb) await ensureUsersSchema(usersDb);
 
+  const caller = await resolveAuthenticatedCaller(request, usersDb, env);
+  if (!caller.auth) {
+    return jsonResponse(
+      request,
+      {
+        success: false,
+        code: caller.revokedError ? 'TOKEN_REVOKED' : 'AUTH_REQUIRED',
+        error: caller.revokedError || 'Authentication required to access private user files.',
+      },
+      401,
+      'GET, POST, DELETE, OPTIONS',
+      undefined,
+      env
+    );
+  }
+  const auth = caller.auth;
   const bucket = resolvePrivateFilesR2(env);
-  const callerIsAdmin = isAdminEmail(auth.email, env);
+  const callerIsAdmin = caller.callerIsAdmin;
 
   if (request.method === 'GET') {
     const key = String(url.searchParams.get('key') || '').trim();
     if (!key) {
-      return jsonResponse(request, {
-        success: true,
-        service: 'kumpi-account-files',
-        configured: Boolean(bucket),
-      });
+      return jsonResponse(
+        request,
+        {
+          success: true,
+          service: 'kumpi-account-files',
+          configured: Boolean(bucket),
+        },
+        200,
+        'GET, POST, DELETE, OPTIONS',
+        undefined,
+        env
+      );
     }
     if (!isSafePrivateKey(key)) {
-      return jsonResponse(request, { success: false, error: 'Invalid private user file key.' }, 400);
+      return jsonResponse(request, { success: false, error: 'Invalid private user file key.' }, 400, 'GET, OPTIONS', undefined, env);
     }
 
     const ownerUid = key.split('/')[1] || '';
     if (!callerIsAdmin && auth.uid !== ownerUid) {
-      return jsonResponse(request, { success: false, error: 'Access denied. Only the account owner or administrator can view this private file.' }, 403);
+      return jsonResponse(
+        request,
+        { success: false, error: 'Access denied. Only the account owner or administrator can view this private file.' },
+        403,
+        'GET, OPTIONS',
+        undefined,
+        env
+      );
     }
     if (!bucket) {
-      return jsonResponse(request, { success: false, error: 'Private R2 bucket not configured.' }, 503);
+      return jsonResponse(request, { success: false, error: 'Private R2 bucket not configured.' }, 503, 'GET, OPTIONS', undefined, env);
     }
     const obj = await bucket.get(key);
     if (!obj) {
-      return jsonResponse(request, { success: false, error: 'Private file not found in R2.' }, 404);
+      return jsonResponse(request, { success: false, error: 'Private file not found in R2.' }, 404, 'GET, OPTIONS', undefined, env);
     }
 
     return new Response(obj.body, {
       status: 200,
       headers: {
-        ...buildPrivateCorsHeaders(request, 'GET, OPTIONS'),
+        ...buildPrivateCorsHeaders(request, 'GET, OPTIONS', env),
         'Content-Type': obj.httpMetadata?.contentType || 'application/octet-stream',
         'X-Content-Type-Options': 'nosniff',
         'Content-Security-Policy': "default-src 'none'; sandbox",
@@ -800,13 +1702,40 @@ async function handlePrivateUploads(
   }
 
   if (request.method === 'POST') {
-    const body = await readJsonBody(request);
+    const ip = getClientIp(request);
+    const rlUid = await enforceRateLimit(usersDb, `upload:uid:${auth.uid}`, 20, 600);
+    if (!rlUid.allowed) {
+      return jsonResponse(
+        request,
+        { success: false, code: 'RATE_LIMITED', error: 'Too many file uploads. Please wait a few minutes.' },
+        429,
+        'POST, OPTIONS',
+        { 'Retry-After': String(rlUid.retryAfterSec) },
+        env
+      );
+    }
+    const rlIp = await enforceRateLimit(usersDb, `upload:ip:${ip}`, 40, 600);
+    if (!rlIp.allowed) {
+      return jsonResponse(
+        request,
+        { success: false, code: 'RATE_LIMITED', error: 'Upload rate limit exceeded for this network.' },
+        429,
+        'POST, OPTIONS',
+        { 'Retry-After': String(rlIp.retryAfterSec) },
+        env
+      );
+    }
+
+    const parsed = await readJsonBodyWithLimit(request, MAX_UPLOAD_BODY_BYTES, env);
+    if (parsed.errorResponse) return parsed.errorResponse;
+    const body = parsed.body || {};
+
     const { images, prefix } = body;
     if (!Array.isArray(images) || images.length === 0) {
-      return jsonResponse(request, { success: false, error: 'images array is required.' }, 400);
+      return jsonResponse(request, { success: false, error: 'images array is required.' }, 400, 'POST, OPTIONS', undefined, env);
     }
     if (images.length > 2) {
-      return jsonResponse(request, { success: false, error: 'Only private identity or profile photos can be uploaded here.' }, 400);
+      return jsonResponse(request, { success: false, error: 'Only private identity or profile photos can be uploaded here.' }, 400, 'POST, OPTIONS', undefined, env);
     }
 
     const cleanPrefix = typeof prefix === 'string' ? prefix.trim().toLowerCase() : '';
@@ -819,62 +1748,125 @@ async function handlePrivateUploads(
           success: false,
           error: 'Public listing photos are not stored in the Private Accounts bucket.',
         },
-        403
+        403,
+        'POST, OPTIONS',
+        undefined,
+        env
       );
     }
 
     const urls: string[] = [];
     for (const img of images) {
-      if (typeof img !== 'string' || !img.trim()) continue;
-      if (img.startsWith('data:')) {
-        const up = await uploadPrivateFileToR2(img, isKyc ? 'kyc' : 'avatar', env, url.origin, auth.uid);
-        if (up.error) {
-          return jsonResponse(request, { success: false, error: up.error }, 400);
-        }
-        urls.push(up.url);
-      } else {
-        urls.push(img.trim());
+      if (typeof img !== 'string' || !img.trim()) {
+        return jsonResponse(request, { success: false, error: 'Empty image entry is not allowed.' }, 400, 'POST, OPTIONS', undefined, env);
       }
+      if (!img.trim().startsWith('data:image/')) {
+        return jsonResponse(
+          request,
+          {
+            success: false,
+            error: 'External URLs and raw strings are rejected. Upload an encoded image file.',
+          },
+          400,
+          'POST, OPTIONS',
+          undefined,
+          env
+        );
+      }
+      const up = await uploadPrivateFileToR2(img.trim(), isKyc ? 'kyc' : 'avatar', env, url.origin, auth.uid);
+      if (up.error) {
+        return jsonResponse(request, { success: false, error: up.error }, 400, 'POST, OPTIONS', undefined, env);
+      }
+      urls.push(up.url);
     }
 
-    return jsonResponse(request, {
-      success: true,
-      scanned: true,
-      privateBucket: 'usersprivatefileskumpimarketuganda',
-      urls,
-      provider: 'cloudflare_r2',
-    });
+    if (urls.length === 0) {
+      return jsonResponse(request, { success: false, error: 'At least one valid image upload is required.' }, 400, 'POST, OPTIONS', undefined, env);
+    }
+
+    return jsonResponse(
+      request,
+      {
+        success: true,
+        scanned: true,
+        privateBucket: 'usersprivatefileskumpimarketuganda',
+        urls,
+        provider: 'cloudflare_r2',
+      },
+      200,
+      'POST, OPTIONS',
+      undefined,
+      env
+    );
   }
 
   if (request.method === 'DELETE') {
     if (!bucket) {
-      return jsonResponse(request, { success: false, deleted: 0, error: 'Private R2 bucket not configured.' }, 503);
+      return jsonResponse(request, { success: false, deleted: 0, error: 'Private R2 bucket not configured.' }, 503, 'DELETE, OPTIONS', undefined, env);
     }
-    const body = await readJsonBody(request);
+    const parsed = await readJsonBodyWithLimit(request, MAX_ACCOUNT_JSON_BODY_BYTES, env);
+    if (parsed.errorResponse) return parsed.errorResponse;
+    const body = parsed.body || {};
+
     const rawCandidates: string[] = [];
     const qKey = url.searchParams.get('key');
-    if (qKey && isSafePrivateKey(qKey)) rawCandidates.push(qKey);
-    if (typeof body.key === 'string' && isSafePrivateKey(body.key)) rawCandidates.push(body.key);
+    if (qKey !== null) {
+      const k = extractPrivateR2KeyFromUrl(qKey) || (isSafePrivateKey(qKey.trim()) ? qKey.trim() : null);
+      if (!k) return jsonResponse(request, { success: false, error: 'Invalid private object key.' }, 400, 'DELETE, OPTIONS', undefined, env);
+      rawCandidates.push(k);
+    }
+    if (typeof body.key === 'string' && body.key.trim()) {
+      const k = extractPrivateR2KeyFromUrl(body.key) || (isSafePrivateKey(body.key.trim()) ? body.key.trim() : null);
+      if (!k) return jsonResponse(request, { success: false, error: 'Invalid private object key.' }, 400, 'DELETE, OPTIONS', undefined, env);
+      rawCandidates.push(k);
+    }
     if (Array.isArray(body.urls)) {
+      if (body.urls.length > 10) {
+        return jsonResponse(request, { success: false, error: 'Maximum 10 keys per deletion request.' }, 400, 'DELETE, OPTIONS', undefined, env);
+      }
       for (const u of body.urls) {
         const k = extractPrivateR2KeyFromUrl(String(u || ''));
-        if (k) rawCandidates.push(k);
+        if (!k) return jsonResponse(request, { success: false, error: 'Invalid private object URL.' }, 400, 'DELETE, OPTIONS', undefined, env);
+        rawCandidates.push(k);
       }
     }
 
-    // Only Admin can delete KYC IDs; owner can delete own avatar files
-    const candidates = rawCandidates.filter((k) => {
-      if (callerIsAdmin) return true;
-      return k.startsWith(`avatars/${auth.uid}/`);
-    });
-
-    if (candidates.length > 0) {
-      await bucket.delete(candidates);
+    const uniqueKeys = Array.from(new Set(rawCandidates)).slice(0, 10);
+    if (uniqueKeys.length === 0) {
+      return jsonResponse(request, { success: false, deleted: 0, error: 'At least one valid object key or URL is required.' }, 400, 'DELETE, OPTIONS', undefined, env);
     }
-    return jsonResponse(request, { success: true, deleted: candidates.length });
+
+    // Strict ownership & KYC deletion enforcement: reject unauthorized targets with 403
+    if (!callerIsAdmin) {
+      for (const k of uniqueKeys) {
+        if (k.startsWith('kyc/')) {
+          return jsonResponse(
+            request,
+            { success: false, deleted: 0, error: 'Only authorized administrators can delete private KYC documents.' },
+            403,
+            'DELETE, OPTIONS',
+            undefined,
+            env
+          );
+        }
+        if (!k.startsWith(`avatars/${auth.uid}/`)) {
+          return jsonResponse(
+            request,
+            { success: false, deleted: 0, error: 'Access denied. You can only delete your own avatar files.' },
+            403,
+            'DELETE, OPTIONS',
+            undefined,
+            env
+          );
+        }
+      }
+    }
+
+    await bucket.delete(uniqueKeys);
+    return jsonResponse(request, { success: true, deleted: uniqueKeys.length }, 200, 'DELETE, OPTIONS', undefined, env);
   }
 
-  return jsonResponse(request, { success: false, error: 'Method not allowed' }, 405);
+  return jsonResponse(request, { success: false, error: 'Method not allowed' }, 405, 'GET, POST, DELETE, OPTIONS', undefined, env);
 }
 
 async function handlePrivateAccountApi(
@@ -883,7 +1875,7 @@ async function handlePrivateAccountApi(
   env: AccountWorkerEnv
 ): Promise<Response> {
   if (request.method === 'OPTIONS') {
-    return new Response(null, { status: 204, headers: buildPrivateCorsHeaders(request) });
+    return new Response(null, { status: 204, headers: buildPrivateCorsHeaders(request, 'GET, POST, OPTIONS', env) });
   }
 
   const usersDb = resolvePrivateUsersD1(env);
@@ -895,27 +1887,52 @@ async function handlePrivateAccountApi(
         configured: false,
         error: 'Private Users D1 database ("user private data") is not bound.',
       },
-      503
+      503,
+      'GET, POST, OPTIONS',
+      undefined,
+      env
     );
   }
   await ensureUsersSchema(usersDb);
 
-  const auth = await verifyFirebaseRequestToken(request, env);
-  const callerUser = auth ? await findUserForAuth(usersDb, auth) : null;
-  const callerIsAdmin = isCallerAdmin(auth, callerUser, env);
+  const bucket = resolvePrivateFilesR2(env);
+  const ip = getClientIp(request);
+
+  const generalRl = await enforceRateLimit(usersDb, `api:ip:${ip}`, 120, 60);
+  if (!generalRl.allowed) {
+    return jsonResponse(
+      request,
+      { success: false, code: 'RATE_LIMITED', error: 'Too many requests. Please slow down.' },
+      429,
+      'GET, POST, OPTIONS',
+      { 'Retry-After': String(generalRl.retryAfterSec) },
+      env
+    );
+  }
+
+  const caller = await resolveAuthenticatedCaller(request, usersDb, env);
+  const auth = caller.auth;
+  const rawCallerUser = caller.rawUser;
+  const callerUser = caller.callerUser;
+  const callerIsAdmin = caller.callerIsAdmin;
 
   const action = String(url.searchParams.get('action') || '').trim().toLowerCase();
 
   if (request.method === 'GET') {
-    // Public read endpoints for listings/categories/settings do NOT exist on this Private Account Worker
     if (!auth) {
       return jsonResponse(
         request,
         {
           success: false,
-          error: 'Authentication required. Private account information can only be viewed by the account owner or administrator.',
+          code: caller.revokedError ? 'TOKEN_REVOKED' : 'AUTH_REQUIRED',
+          error:
+            caller.revokedError ||
+            'Authentication required. Private account information can only be viewed by the account owner or administrator.',
         },
-        401
+        401,
+        'GET, OPTIONS',
+        undefined,
+        env
       );
     }
 
@@ -925,49 +1942,73 @@ async function handlePrivateAccountApi(
 
       if (!callerIsAdmin) {
         if (reqId && reqId !== auth.uid && (!callerUser || callerUser.id !== reqId)) {
-          return jsonResponse(request, { success: false, error: 'Access denied to another user account.' }, 403);
+          return jsonResponse(request, { success: false, error: 'Access denied to another user account.' }, 403, 'GET, OPTIONS', undefined, env);
         }
-        if (reqEmail && (!auth.email || reqEmail !== auth.email.toLowerCase())) {
-          return jsonResponse(request, { success: false, error: 'Access denied to another user account.' }, 403);
+        if (reqEmail && (!auth.emailVerified || !auth.email || reqEmail !== auth.email.toLowerCase())) {
+          return jsonResponse(request, { success: false, error: 'Access denied to another user account.' }, 403, 'GET, OPTIONS', undefined, env);
         }
       }
 
-      const found = await findUserForAuth(
+      const foundRaw = await findRawUserForAuth(
         usersDb,
         auth,
         callerIsAdmin ? reqId || auth.uid : callerUser?.id || auth.uid,
-        callerIsAdmin ? reqEmail || undefined : auth.email
+        callerIsAdmin ? reqEmail || undefined : auth.emailVerified ? auth.email : undefined,
+        callerIsAdmin
       );
-      if (found && isAdminEmail(found.email, env)) {
+      const found = foundRaw ? sanitizeUserRecord(foundRaw, { adminAllowlistEnv: env }) : null;
+      if (found && isAllowlistedAdminEmail(found.email, env)) {
         found.role = 'admin';
       }
-      return jsonResponse(request, { success: Boolean(found), configured: true, user: found }, found ? 200 : 404);
+      return jsonResponse(request, { success: Boolean(found), configured: true, user: found }, found ? 200 : 404, 'GET, OPTIONS', undefined, env);
     }
 
     if (action === 'users') {
       if (!callerIsAdmin) {
-        return jsonResponse(request, { success: false, error: 'Administrator permission required.' }, 403);
+        return jsonResponse(request, { success: false, error: 'Administrator permission required.' }, 403, 'GET, OPTIONS', undefined, env);
       }
-      const qRes = await usersDb.prepare(`SELECT raw_json FROM users ORDER BY updated_at DESC`).all<{ raw_json: string }>();
+      const adminRl = await enforceRateLimit(usersDb, `admin-users:${auth.uid}`, 30, 60);
+      if (!adminRl.allowed) {
+        return jsonResponse(
+          request,
+          { success: false, code: 'RATE_LIMITED', error: 'Administrator directory query limit reached.' },
+          429,
+          'GET, OPTIONS',
+          { 'Retry-After': String(adminRl.retryAfterSec) },
+          env
+        );
+      }
+      const rawLimit = Number(url.searchParams.get('limit') || 200);
+      const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(500, Math.floor(rawLimit))) : 200;
+      const rawOffset = Number(url.searchParams.get('offset') || 0);
+      const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.floor(rawOffset)) : 0;
+
+      const qRes = await usersDb
+        .prepare(`SELECT raw_json FROM users ORDER BY updated_at DESC LIMIT ? OFFSET ?`)
+        .bind(limit, offset)
+        .all<{ raw_json: string }>();
       const users: Record<string, any>[] = [];
       for (const row of qRes.results || []) {
         try {
           const u = JSON.parse(row.raw_json);
-          if (u?.id) users.push(sanitizeUserRecord(u));
+          if (u?.id) users.push(sanitizeUserRecord(u, { adminAllowlistEnv: env }));
         } catch {}
       }
-      return jsonResponse(request, { success: true, configured: true, users });
+      return jsonResponse(request, { success: true, configured: true, users }, 200, 'GET, OPTIONS', undefined, env);
     }
 
     if (action === 'privacy-requests') {
+      const wantsAll = url.searchParams.get('all') === '1';
+      if (wantsAll && !callerIsAdmin) {
+        return jsonResponse(request, { success: false, error: 'Administrator permission required.' }, 403, 'GET, OPTIONS', undefined, env);
+      }
       const targetId = callerUser?.id || auth.uid;
-      const qRes =
-        callerIsAdmin && url.searchParams.get('all') === '1'
-          ? await usersDb.prepare(`SELECT raw_json FROM privacy_requests ORDER BY created_at DESC`).all<{ raw_json: string }>()
-          : await usersDb
-              .prepare(`SELECT raw_json FROM privacy_requests WHERE user_id = ? OR user_id = ? ORDER BY created_at DESC`)
-              .bind(targetId, auth.uid)
-              .all<{ raw_json: string }>();
+      const qRes = wantsAll
+        ? await usersDb.prepare(`SELECT raw_json FROM privacy_requests ORDER BY created_at DESC LIMIT 500`).all<{ raw_json: string }>()
+        : await usersDb
+            .prepare(`SELECT raw_json FROM privacy_requests WHERE user_id = ? OR user_id = ? ORDER BY created_at DESC LIMIT 200`)
+            .bind(targetId, auth.uid)
+            .all<{ raw_json: string }>();
       const privacyRequests: Record<string, any>[] = [];
       for (const row of qRes.results || []) {
         try {
@@ -975,23 +2016,46 @@ async function handlePrivateAccountApi(
           if (item?.id) privacyRequests.push(item);
         } catch {}
       }
-      return jsonResponse(request, {
-        success: true,
-        configured: true,
-        privacyRequests,
-        requests: privacyRequests,
-      });
+      return jsonResponse(
+        request,
+        {
+          success: true,
+          configured: true,
+          privacyRequests,
+          requests: privacyRequests,
+        },
+        200,
+        'GET, OPTIONS',
+        undefined,
+        env
+      );
     }
 
     if (action === 'export-my-data') {
+      const reqId = String(url.searchParams.get('id') || url.searchParams.get('userId') || '').trim();
+      const wantsAll = url.searchParams.get('all') === '1';
+      if (wantsAll || (reqId && reqId !== auth.uid && (!callerUser || callerUser.id !== reqId))) {
+        return jsonResponse(
+          request,
+          { success: false, error: 'Data export is strictly restricted to your own authenticated account.' },
+          403,
+          'GET, OPTIONS',
+          undefined,
+          env
+        );
+      }
+
       const targetUid = callerUser?.id || auth.uid;
-      const [userRec, privRes] = await Promise.all([
-        findUserForAuth(usersDb, auth),
+      const [userRaw, privRes] = await Promise.all([
+        findRawUserForAuth(usersDb, auth),
         usersDb
-          .prepare(`SELECT raw_json FROM privacy_requests WHERE user_id = ? OR user_id = ? ORDER BY created_at DESC`)
+          .prepare(`SELECT raw_json FROM privacy_requests WHERE user_id = ? OR user_id = ? ORDER BY created_at DESC LIMIT 200`)
           .bind(targetUid, auth.uid)
           .all<{ raw_json: string }>(),
       ]);
+      const userRec = userRaw
+        ? sanitizeUserRecord(userRaw, { maskNin: true, adminAllowlistEnv: env })
+        : null;
       const privacyRequests = (privRes.results || [])
         .map((r) => {
           try {
@@ -1008,12 +2072,19 @@ async function handlePrivateAccountApi(
         user: userRec,
         privacyRequests,
       };
-      return jsonResponse(request, {
-        success: true,
-        configured: true,
-        ...exportPayload,
-        data: exportPayload,
-      });
+      return jsonResponse(
+        request,
+        {
+          success: true,
+          configured: true,
+          ...exportPayload,
+          data: exportPayload,
+        },
+        200,
+        'GET, OPTIONS',
+        undefined,
+        env
+      );
     }
 
     return jsonResponse(
@@ -1022,15 +2093,48 @@ async function handlePrivateAccountApi(
         success: false,
         error: 'Private Account Worker only serves authenticated account endpoints.',
       },
-      403
+      403,
+      'GET, OPTIONS',
+      undefined,
+      env
     );
   }
 
   if (request.method === 'POST') {
-    const body = await readJsonBody(request);
+    const isComplaintRoute = action === 'privacy-complaint';
+    const maxBytes = isComplaintRoute ? MAX_PRIVACY_COMPLAINT_BODY_BYTES : MAX_ACCOUNT_JSON_BODY_BYTES;
+    const parsed = await readJsonBodyWithLimit(request, maxBytes, env);
+    if (parsed.errorResponse) return parsed.errorResponse;
+    const body = parsed.body || {};
+
     const postAction = String(url.searchParams.get('action') || body.action || '').trim().toLowerCase();
 
     if (postAction === 'privacy-complaint') {
+      const rlIp = await enforceRateLimit(usersDb, `complaint:ip:${ip}`, 5, 600);
+      if (!rlIp.allowed) {
+        return jsonResponse(
+          request,
+          { success: false, code: 'RATE_LIMITED', error: 'Too many submissions. Please try again later.' },
+          429,
+          'POST, OPTIONS',
+          { 'Retry-After': String(rlIp.retryAfterSec) },
+          env
+        );
+      }
+      if (auth) {
+        const rlUid = await enforceRateLimit(usersDb, `complaint:uid:${auth.uid}`, 5, 600);
+        if (!rlUid.allowed) {
+          return jsonResponse(
+            request,
+            { success: false, code: 'RATE_LIMITED', error: 'Too many submissions from your account. Please wait.' },
+            429,
+            'POST, OPTIONS',
+            { 'Retry-After': String(rlUid.retryAfterSec) },
+            env
+          );
+        }
+      }
+
       const rawType = String(body.type || '').toLowerCase();
       const reqType = ['account_deletion', 'deletion', 'data_request', 'privacy', 'complaint', 'contact'].includes(rawType)
         ? rawType
@@ -1039,9 +2143,30 @@ async function handlePrivateAccountApi(
       const message = String(body.message || '').trim().slice(0, 2000);
       const contactEmail = (auth?.email || String(body.email || callerUser?.email || '')).trim().toLowerCase().slice(0, 150);
       const contactName = String(body.name || callerUser?.name || auth?.name || 'Member').trim().slice(0, 120);
-      if (!subject || !message) {
-        return jsonResponse(request, { success: false, error: 'Subject and message are required.' }, 400);
+
+      if (subject.length < 3 || message.length < 5) {
+        return jsonResponse(request, { success: false, error: 'Valid subject (3+ chars) and message (5+ chars) are required.' }, 400, 'POST, OPTIONS', undefined, env);
       }
+      if (!contactEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) {
+        return jsonResponse(request, { success: false, error: 'A valid contact email address is required.' }, 400, 'POST, OPTIONS', undefined, env);
+      }
+      if (containsDangerousMarkup(subject) || containsDangerousMarkup(message) || containsDangerousMarkup(contactName)) {
+        return jsonResponse(request, { success: false, error: 'Invalid markup content rejected.' }, 400, 'POST, OPTIONS', undefined, env);
+      }
+
+      const dedupeHash = (await sha256Hex(new TextEncoder().encode(`${contactEmail}|${subject}|${message}`))).slice(0, 32);
+      const notDuplicate = await checkAndMarkComplaintDedupe(usersDb, `comp:${dedupeHash}`, 600);
+      if (!notDuplicate) {
+        return jsonResponse(
+          request,
+          { success: false, code: 'DUPLICATE_SUBMISSION', error: 'This request was already received recently. Please wait before submitting again.' },
+          429,
+          'POST, OPTIONS',
+          { 'Retry-After': '600' },
+          env
+        );
+      }
+
       const now = nowIso();
       const rec = {
         id: `priv_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -1066,15 +2191,41 @@ async function handlePrivateAccountApi(
           privacyRequest: rec,
           request: rec,
         },
-        ok ? 201 : 502
+        ok ? 201 : 502,
+        'POST, OPTIONS',
+        undefined,
+        env
       );
     }
 
     if (!auth) {
-      return jsonResponse(request, { success: false, error: 'Authentication required. Please sign in.' }, 401);
+      return jsonResponse(
+        request,
+        {
+          success: false,
+          code: caller.revokedError ? 'TOKEN_REVOKED' : 'AUTH_REQUIRED',
+          error: caller.revokedError || 'Authentication required. Please sign in.',
+        },
+        401,
+        'POST, OPTIONS',
+        undefined,
+        env
+      );
     }
 
     if (postAction === 'register-profile') {
+      const regRl = await enforceRateLimit(usersDb, `register:${auth.uid}`, 10, 600);
+      if (!regRl.allowed) {
+        return jsonResponse(
+          request,
+          { success: false, code: 'RATE_LIMITED', error: 'Too many registration attempts. Please wait.' },
+          429,
+          'POST, OPTIONS',
+          { 'Retry-After': String(regRl.retryAfterSec) },
+          env
+        );
+      }
+
       const accountType = String(body.accountType || '').toLowerCase() === 'business' ? 'business' : 'regular';
       const businessName = String(body.businessName || '').trim().slice(0, 150);
       const fullName = String(body.name || body.ownerFullName || auth.name || '').trim().slice(0, 120);
@@ -1086,38 +2237,64 @@ async function handlePrivateAccountApi(
       const rawAvatar = String(body.avatarUrl || auth.picture || '').trim();
       const email = (auth.email || String(body.email || '')).trim().toLowerCase();
 
-      if (!email || !email.includes('@')) {
-        return jsonResponse(request, { success: false, error: 'A valid registered email address is required.' }, 400);
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return jsonResponse(request, { success: false, error: 'A valid registered email address is required.' }, 400, 'POST, OPTIONS', undefined, env);
       }
-      if (!fullName || fullName.length < 2) {
-        return jsonResponse(request, { success: false, error: 'Full name is required.' }, 400);
-      }
-      if (phone.replace(/\D/g, '').length < 8) {
-        return jsonResponse(request, { success: false, error: 'Valid phone number is required.' }, 400);
-      }
-      if (!region) {
-        return jsonResponse(request, { success: false, error: 'Region is required.' }, 400);
-      }
-      if (!district) {
-        return jsonResponse(request, { success: false, error: 'District is required.' }, 400);
-      }
-
-      const existingByUid = await findUserForAuth(usersDb, auth, auth.uid, undefined);
-      const existingByEmail = await findUserForAuth(usersDb, auth, undefined, email);
-
-      if (existingByEmail && existingByUid && existingByEmail.id !== existingByUid.id) {
+      // Prevent unverified tokens from claiming an allowlisted administrator email
+      if (isAllowlistedAdminEmail(email, env) && auth.emailVerified !== true) {
         return jsonResponse(
           request,
-          {
-            success: false,
-            code: 'DUPLICATE_EMAIL',
-            error: 'An account with this registered email already exists.',
-          },
-          409
+          { success: false, error: 'Email verification is required for administrator accounts.' },
+          403,
+          'POST, OPTIONS',
+          undefined,
+          env
         );
       }
+      if (!fullName || fullName.length < 2) {
+        return jsonResponse(request, { success: false, error: 'Full name is required.' }, 400, 'POST, OPTIONS', undefined, env);
+      }
+      if (phone.replace(/\D/g, '').length < 8) {
+        return jsonResponse(request, { success: false, error: 'Valid phone number is required.' }, 400, 'POST, OPTIONS', undefined, env);
+      }
+      if (!region) {
+        return jsonResponse(request, { success: false, error: 'Region is required.' }, 400, 'POST, OPTIONS', undefined, env);
+      }
+      if (!district) {
+        return jsonResponse(request, { success: false, error: 'District is required.' }, 400, 'POST, OPTIONS', undefined, env);
+      }
 
-      const existing = existingByUid || existingByEmail;
+      const existingByUid = await findRawUserForAuth(usersDb, auth, auth.uid, undefined, false);
+      // Check email conflict unconditionally against DB, but NEVER return victim record unless verified owner!
+      const emailRow = await usersDb
+        .prepare(`SELECT raw_json FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1`)
+        .bind(email)
+        .first<{ raw_json: string }>();
+      let existingByEmail: Record<string, any> | null = null;
+      if (emailRow?.raw_json) {
+        try {
+          existingByEmail = JSON.parse(emailRow.raw_json);
+        } catch {}
+      }
+
+      if (existingByEmail && existingByEmail.id !== auth.uid) {
+        if (existingByUid || !auth.emailVerified || email !== auth.email) {
+          return jsonResponse(
+            request,
+            {
+              success: false,
+              code: 'DUPLICATE_EMAIL',
+              error: 'An account with this registered email already exists.',
+            },
+            409,
+            'POST, OPTIONS',
+            undefined,
+            env
+          );
+        }
+      }
+
+      const existing = existingByUid || (auth.emailVerified && email === auth.email ? existingByEmail : null);
       if (existing && existing.onboardingCompleted && existing.phone && existing.district) {
         return jsonResponse(
           request,
@@ -1125,31 +2302,28 @@ async function handlePrivateAccountApi(
             success: false,
             code: 'ALREADY_ONBOARDED',
             error: 'This account is already registered. Returning you to your existing account.',
-            user: existing,
+            user: sanitizeUserRecord(existing, { adminAllowlistEnv: env }),
           },
-          409
+          409,
+          'POST, OPTIONS',
+          undefined,
+          env
         );
       }
 
-      let avatarUrl = rawAvatar;
-      let avatarR2Key = existing?.avatarR2Key || '';
-      if (avatarUrl.startsWith('data:')) {
-        const up = await uploadPrivateFileToR2(avatarUrl, 'avatar', env, url.origin, auth.uid);
-        if (up.error) return jsonResponse(request, { success: false, error: up.error }, 400);
-        avatarUrl = up.url;
-        avatarR2Key = up.key;
-      } else {
-        avatarR2Key = extractPrivateR2KeyFromUrl(avatarUrl) || avatarR2Key;
+      const avatarRes = await resolveValidatedAvatarInput(rawAvatar, auth, existing, env, url.origin, bucket);
+      if (!avatarRes.ok) {
+        return jsonResponse(request, { success: false, error: avatarRes.error }, avatarRes.status, 'POST, OPTIONS', undefined, env);
       }
 
       const now = nowIso();
-      const adminFlag = isAdminEmail(email, env);
+      const verifiedAdminFlag = isVerifiedAdminAuth(auth, env);
       const newProfile: Record<string, any> = {
         id: existing?.id || auth.uid,
         email,
         name: fullName,
         ownerFullName: String(body.ownerFullName || fullName).trim().slice(0, 120),
-        role: adminFlag ? 'admin' : 'seller',
+        role: verifiedAdminFlag ? 'admin' : 'seller',
         accountType,
         phone,
         whatsapp: whatsapp || phone.replace(/[^0-9]/g, ''),
@@ -1157,10 +2331,10 @@ async function handlePrivateAccountApi(
         district,
         locationDetails,
         businessName: accountType === 'business' ? businessName : '',
-        isVerified: adminFlag ? true : Boolean(existing?.isVerified),
+        isVerified: verifiedAdminFlag ? true : Boolean(existing?.isVerified),
         joinedDate: existing?.joinedDate || now.split('T')[0],
-        avatarUrl,
-        avatarR2Key,
+        avatarUrl: avatarRes.avatarUrl,
+        avatarR2Key: avatarRes.avatarR2Key,
         nationalIdUrl: existing?.nationalIdUrl || '',
         nationalIdR2Key: existing?.nationalIdR2Key || '',
         nationalIdNumber: existing?.nationalIdNumber || '',
@@ -1168,24 +2342,44 @@ async function handlePrivateAccountApi(
         documentsSubmittedAt: existing?.documentsSubmittedAt || '',
         allowDocumentUpdate: Boolean(existing?.allowDocumentUpdate),
         accountStatus: existing?.accountStatus === 'suspended' ? 'suspended' : 'active',
-        verificationStatus: adminFlag ? 'approved' : existing?.verificationStatus || 'unsubmitted',
+        verificationStatus: verifiedAdminFlag ? 'approved' : existing?.verificationStatus || 'unsubmitted',
         permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true },
+        tokensValidAfterSec: Number(existing?.tokensValidAfterSec || 0),
       };
 
       const ok = await runUserBatchMutations(usersDb, buildUserMutation(newProfile));
       if (!ok) {
-        return jsonResponse(request, { success: false, error: 'Failed to save account in private D1 database.' }, 502);
+        return jsonResponse(request, { success: false, error: 'Failed to save account in private D1 database.' }, 502, 'POST, OPTIONS', undefined, env);
       }
-      return jsonResponse(request, { success: true, configured: true, user: sanitizeUserRecord(newProfile) }, 201);
+      return jsonResponse(
+        request,
+        { success: true, configured: true, user: sanitizeUserRecord(newProfile, { adminAllowlistEnv: env }) },
+        201,
+        'POST, OPTIONS',
+        undefined,
+        env
+      );
     }
 
     if (postAction === 'submit-verification') {
-      const existing = callerUser || (await findUserForAuth(usersDb, auth));
+      const kycRl = await enforceRateLimit(usersDb, `kyc:${auth.uid}`, 10, 600);
+      if (!kycRl.allowed) {
+        return jsonResponse(
+          request,
+          { success: false, code: 'RATE_LIMITED', error: 'Too many verification attempts. Please wait.' },
+          429,
+          'POST, OPTIONS',
+          { 'Retry-After': String(kycRl.retryAfterSec) },
+          env
+        );
+      }
+
+      const existing = rawCallerUser || (await findRawUserForAuth(usersDb, auth));
       if (!existing) {
-        return jsonResponse(request, { success: false, error: 'Account not found. Complete registration first.' }, 404);
+        return jsonResponse(request, { success: false, error: 'Account not found. Complete registration first.' }, 404, 'POST, OPTIONS', undefined, env);
       }
       if (existing.accountStatus === 'suspended' && !callerIsAdmin) {
-        return jsonResponse(request, { success: false, error: 'Suspended accounts cannot submit verification documents.' }, 403);
+        return jsonResponse(request, { success: false, error: 'Suspended accounts cannot submit verification documents.' }, 403, 'POST, OPTIONS', undefined, env);
       }
       const canResubmit =
         !existing.nationalIdUrl ||
@@ -1199,76 +2393,207 @@ async function handlePrivateAccountApi(
             success: false,
             error: 'Your National ID verification was already submitted. Contact an administrator if you need to update it.',
           },
-          409
+          409,
+          'POST, OPTIONS',
+          undefined,
+          env
         );
       }
 
       const rawNationalId = String(body.nationalIdUrl || '').trim();
       const nationalIdNumber = String(body.nationalIdNumber || existing.nationalIdNumber || '').trim().slice(0, 40);
       if (!rawNationalId) {
-        return jsonResponse(request, { success: false, error: 'Please select a National ID photo to upload for seller verification.' }, 400);
+        return jsonResponse(request, { success: false, error: 'Please select a National ID photo to upload for seller verification.' }, 400, 'POST, OPTIONS', undefined, env);
       }
 
-      let nationalIdUrl = rawNationalId;
-      let nationalIdR2Key = existing.nationalIdR2Key || '';
-      if (nationalIdUrl.startsWith('data:')) {
-        const up = await uploadPrivateFileToR2(nationalIdUrl, 'kyc', env, url.origin, existing.id || auth.uid);
-        if (up.error) return jsonResponse(request, { success: false, error: up.error }, 400);
+      let nationalIdUrl = '';
+      let nationalIdR2Key = '';
+      const targetOwnerUid = existing.id || auth.uid;
+
+      if (rawNationalId.startsWith('data:')) {
+        const up = await uploadPrivateFileToR2(rawNationalId, 'kyc', env, url.origin, auth.uid);
+        if (up.error) return jsonResponse(request, { success: false, error: up.error }, 400, 'POST, OPTIONS', undefined, env);
         nationalIdUrl = up.url;
         nationalIdR2Key = up.key;
       } else {
-        nationalIdR2Key = extractPrivateR2KeyFromUrl(nationalIdUrl) || nationalIdR2Key;
+        const extractedKey = extractPrivateR2KeyFromUrl(rawNationalId);
+        if (!extractedKey) {
+          return jsonResponse(
+            request,
+            {
+              success: false,
+              error: 'External URLs are not accepted as National ID documents. Please upload a genuine ID photo.',
+            },
+            400,
+            'POST, OPTIONS',
+            undefined,
+            env
+          );
+        }
+        if (extractedKey.startsWith('avatars/')) {
+          return jsonResponse(
+            request,
+            {
+              success: false,
+              error: 'Profile avatars cannot be submitted as National ID documents. Upload a KYC document photo.',
+            },
+            400,
+            'POST, OPTIONS',
+            undefined,
+            env
+          );
+        }
+        if (!extractedKey.startsWith(`kyc/${auth.uid}/`) && !extractedKey.startsWith(`kyc/${targetOwnerUid}/`)) {
+          return jsonResponse(
+            request,
+            {
+              success: false,
+              error: 'Access denied. Verification document must belong to your authenticated UID.',
+            },
+            403,
+            'POST, OPTIONS',
+            undefined,
+            env
+          );
+        }
+        if (!callerIsAdmin && !extractedKey.startsWith(`kyc/${auth.uid}/`)) {
+          return jsonResponse(
+            request,
+            {
+              success: false,
+              error: 'Access denied. Verification document must belong to your authenticated UID.',
+            },
+            403,
+            'POST, OPTIONS',
+            undefined,
+            env
+          );
+        }
+        const existsInR2 = await verifyR2ObjectExists(bucket, extractedKey);
+        if (!existsInR2) {
+          return jsonResponse(
+            request,
+            {
+              success: false,
+              error: 'Referenced National ID file was not found in private R2 storage. Please upload the image again.',
+            },
+            400,
+            'POST, OPTIONS',
+            undefined,
+            env
+          );
+        }
+        const base = url.origin.replace(/\/+$/, '');
+        nationalIdR2Key = extractedKey;
+        nationalIdUrl = `${base}/api/uploads?key=${encodeURIComponent(extractedKey)}`;
       }
 
       const now = nowIso();
+      const verifiedAdminFlag = isVerifiedAdminAuth(auth, env) && isAllowlistedAdminEmail(existing.email, env);
       const updatedUser: Record<string, any> = {
         ...existing,
         nationalIdUrl,
         nationalIdR2Key,
         nationalIdNumber,
         documentsSubmittedAt: now,
-        verificationStatus: isAdminEmail(existing.email, env) ? 'approved' : 'pending',
+        verificationStatus: verifiedAdminFlag ? 'approved' : 'pending',
         verificationNote: '',
         allowDocumentUpdate: false,
       };
       const ok = await runUserBatchMutations(usersDb, buildUserMutation(updatedUser));
       return jsonResponse(
         request,
-        { success: ok, configured: true, user: sanitizeUserRecord(updatedUser) },
-        ok ? 200 : 502
+        { success: ok, configured: true, user: sanitizeUserRecord(updatedUser, { adminAllowlistEnv: env }) },
+        ok ? 200 : 502,
+        'POST, OPTIONS',
+        undefined,
+        env
       );
     }
 
     if (postAction === 'update-profile') {
-      const existing = callerUser || (await findUserForAuth(usersDb, auth));
+      const existing = rawCallerUser || (await findRawUserForAuth(usersDb, auth));
       if (!existing) {
-        return jsonResponse(request, { success: false, error: 'Account not found. Complete registration first.' }, 404);
+        return jsonResponse(request, { success: false, error: 'Account not found. Complete registration first.' }, 404, 'POST, OPTIONS', undefined, env);
       }
       if (existing.accountStatus === 'suspended' && !callerIsAdmin) {
-        return jsonResponse(request, { success: false, error: 'Suspended accounts cannot modify profile settings.' }, 403);
+        return jsonResponse(request, { success: false, error: 'Suspended accounts cannot modify profile settings.' }, 403, 'POST, OPTIONS', undefined, env);
       }
 
-      let nextAvatarUrl =
-        typeof body.avatarUrl === 'string' && body.avatarUrl.trim() ? body.avatarUrl.trim() : existing.avatarUrl || '';
+      if (!callerIsAdmin) {
+        for (const key of Object.keys(body)) {
+          if (FORBIDDEN_SELF_UPDATE_KEYS.has(key)) {
+            return jsonResponse(
+              request,
+              {
+                success: false,
+                code: 'PRIVILEGE_ESCALATION_BLOCKED',
+                error: `Protected account field "${key}" cannot be modified.`,
+              },
+              403,
+              'POST, OPTIONS',
+              undefined,
+              env
+            );
+          }
+        }
+      }
+
+      const existingAccountType = existing.accountType === 'business' ? 'business' : 'regular';
+      if (body.accountType !== undefined) {
+        const requestedAccountType = String(body.accountType).toLowerCase();
+        if (requestedAccountType !== 'regular' && requestedAccountType !== 'business') {
+          return jsonResponse(request, { success: false, error: 'Invalid accountType value.' }, 400, 'POST, OPTIONS', undefined, env);
+        }
+        if (!callerIsAdmin && requestedAccountType !== existingAccountType) {
+          return jsonResponse(
+            request,
+            {
+              success: false,
+              code: 'BUSINESS_APPROVAL_REQUIRED',
+              error: 'Changing account type requires administrator approval.',
+            },
+            403,
+            'POST, OPTIONS',
+            undefined,
+            env
+          );
+        }
+      }
+      const nextAccountType = callerIsAdmin && (body.accountType === 'business' || body.accountType === 'regular')
+        ? body.accountType
+        : existingAccountType;
+
+      let nextAvatarUrl = existing.avatarUrl || '';
       let nextAvatarKey = existing.avatarR2Key || '';
-      if (nextAvatarUrl.startsWith('data:')) {
-        const up = await uploadPrivateFileToR2(nextAvatarUrl, 'avatar', env, url.origin, existing.id || auth.uid);
-        if (up.error) return jsonResponse(request, { success: false, error: up.error }, 400);
-        nextAvatarUrl = up.url;
-        nextAvatarKey = up.key;
-      } else {
-        nextAvatarKey = extractPrivateR2KeyFromUrl(nextAvatarUrl) || nextAvatarKey;
+      if (typeof body.avatarUrl === 'string' && body.avatarUrl.trim()) {
+        const avatarRes = await resolveValidatedAvatarInput(body.avatarUrl, auth, existing, env, url.origin, bucket);
+        if (!avatarRes.ok) {
+          return jsonResponse(request, { success: false, error: avatarRes.error }, avatarRes.status, 'POST, OPTIONS', undefined, env);
+        }
+        nextAvatarUrl = avatarRes.avatarUrl;
+        nextAvatarKey = avatarRes.avatarR2Key;
       }
 
-      const nextAccountType =
-        body.accountType === 'business' || body.accountType === 'regular'
-          ? body.accountType
-          : existing.accountType || 'regular';
+      const nextPhone =
+        typeof body.phone === 'string' && body.phone.trim() ? body.phone.trim().slice(0, 50) : existing.phone;
+      if (nextPhone && nextPhone.replace(/\D/g, '').length < 8) {
+        return jsonResponse(request, { success: false, error: 'Valid phone number is required.' }, 400, 'POST, OPTIONS', undefined, env);
+      }
+      const nextName =
+        typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 120) : existing.name;
+      if (!nextName || nextName.length < 2) {
+        return jsonResponse(request, { success: false, error: 'Valid full name is required.' }, 400, 'POST, OPTIONS', undefined, env);
+      }
 
+      // Strict allowlist: immutable/privileged fields are preserved exclusively from server-side D1 record
       const updatedUser: Record<string, any> = {
         ...existing,
+        id: existing.id,
+        email: existing.email,
+        role: isAllowlistedAdminEmail(existing.email, env) ? 'admin' : (existing.role === 'buyer' ? 'buyer' : 'seller'),
         accountType: nextAccountType,
-        phone: typeof body.phone === 'string' && body.phone.trim() ? body.phone.trim().slice(0, 50) : existing.phone,
+        phone: nextPhone,
         whatsapp: typeof body.whatsapp === 'string' ? body.whatsapp.trim().slice(0, 50) : existing.whatsapp,
         region:
           typeof body.region === 'string' && body.region.trim() ? body.region.trim().slice(0, 80) : existing.region || '',
@@ -1286,8 +2611,7 @@ async function handlePrivateAccountApi(
             : nextAccountType === 'regular'
             ? ''
             : existing.businessName,
-        name:
-          typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 120) : existing.name,
+        name: nextName,
         ownerFullName:
           typeof body.ownerFullName === 'string' && body.ownerFullName.trim()
             ? body.ownerFullName.trim().slice(0, 120)
@@ -1299,15 +2623,33 @@ async function handlePrivateAccountApi(
       const ok = await runUserBatchMutations(usersDb, buildUserMutation(updatedUser));
       return jsonResponse(
         request,
-        { success: ok, configured: true, user: sanitizeUserRecord(updatedUser) },
-        ok ? 200 : 502
+        { success: ok, configured: true, user: sanitizeUserRecord(updatedUser, { adminAllowlistEnv: env }) },
+        ok ? 200 : 502,
+        'POST, OPTIONS',
+        undefined,
+        env
       );
     }
 
     if (postAction === 'request-account-deletion') {
-      const existing = callerUser || (await findUserForAuth(usersDb, auth));
+      const delRl = await enforceRateLimit(usersDb, `deletion:${auth.uid}`, 3, 3600);
+      if (!delRl.allowed) {
+        return jsonResponse(
+          request,
+          { success: false, code: 'RATE_LIMITED', error: 'Account deletion request limit reached.' },
+          429,
+          'POST, OPTIONS',
+          { 'Retry-After': String(delRl.retryAfterSec) },
+          env
+        );
+      }
+
+      const existing = rawCallerUser || (await findRawUserForAuth(usersDb, auth));
       if (!existing) {
-        return jsonResponse(request, { success: false, error: 'Account not found.' }, 404);
+        return jsonResponse(request, { success: false, error: 'Account not found.' }, 404, 'POST, OPTIONS', undefined, env);
+      }
+      if (isAllowlistedAdminEmail(existing.email, env)) {
+        return jsonResponse(request, { success: false, error: 'Protected administrator accounts cannot be self-deleted here.' }, 403, 'POST, OPTIONS', undefined, env);
       }
       const reason = String(body.reason || 'User requested account & personal data deletion').trim().slice(0, 600);
       const now = nowIso();
@@ -1337,26 +2679,29 @@ async function handlePrivateAccountApi(
         {
           success: ok,
           configured: true,
-          user: sanitizeUserRecord(updatedUser),
+          user: sanitizeUserRecord(updatedUser, { adminAllowlistEnv: env }),
           privacyRequest: reqRec,
           request: reqRec,
         },
-        ok ? 200 : 502
+        ok ? 200 : 502,
+        'POST, OPTIONS',
+        undefined,
+        env
       );
     }
 
     if (postAction === 'admin-update-privacy-request') {
       if (!callerIsAdmin) {
-        return jsonResponse(request, { success: false, error: 'Administrator permission required.' }, 403);
+        return jsonResponse(request, { success: false, error: 'Administrator permission required.' }, 403, 'POST, OPTIONS', undefined, env);
       }
       const id = String(body.id || '').trim();
       const status = String(body.status || '').trim();
       if (!id || !['pending', 'in_review', 'completed', 'dismissed', 'resolved', 'rejected'].includes(status)) {
-        return jsonResponse(request, { success: false, error: 'Valid id and status required.' }, 400);
+        return jsonResponse(request, { success: false, error: 'Valid id and status required.' }, 400, 'POST, OPTIONS', undefined, env);
       }
       const row = await usersDb.prepare(`SELECT raw_json FROM privacy_requests WHERE id = ? LIMIT 1`).bind(id).first<{ raw_json: string }>();
       if (!row?.raw_json) {
-        return jsonResponse(request, { success: false, error: 'Privacy request not found.' }, 404);
+        return jsonResponse(request, { success: false, error: 'Privacy request not found.' }, 404, 'POST, OPTIONS', undefined, env);
       }
       const existing = JSON.parse(row.raw_json);
       const adminNoteVal =
@@ -1381,34 +2726,53 @@ async function handlePrivateAccountApi(
           privacyRequest: updated,
           request: updated,
         },
-        ok ? 200 : 502
+        ok ? 200 : 502,
+        'POST, OPTIONS',
+        undefined,
+        env
       );
     }
 
     if (postAction === 'admin-update-user') {
       if (!callerIsAdmin) {
-        return jsonResponse(request, { success: false, error: 'Administrator permission required.' }, 403);
+        return jsonResponse(request, { success: false, error: 'Administrator permission required.' }, 403, 'POST, OPTIONS', undefined, env);
       }
       const targetId = String(body.userId || body.id || '').trim();
       if (!targetId) {
-        return jsonResponse(request, { success: false, error: 'userId is required.' }, 400);
+        return jsonResponse(request, { success: false, error: 'userId is required.' }, 400, 'POST, OPTIONS', undefined, env);
       }
       const row = await usersDb.prepare(`SELECT raw_json FROM users WHERE id = ? LIMIT 1`).bind(targetId).first<{ raw_json: string }>();
       if (!row?.raw_json) {
-        return jsonResponse(request, { success: false, error: 'User not found.' }, 404);
+        return jsonResponse(request, { success: false, error: 'User not found.' }, 404, 'POST, OPTIONS', undefined, env);
       }
-      const target = sanitizeUserRecord(JSON.parse(row.raw_json));
+      const target = JSON.parse(row.raw_json);
+      const targetIsProtectedAdmin = isAllowlistedAdminEmail(target.email, env);
+      if (targetIsProtectedAdmin && target.id !== auth.uid) {
+        return jsonResponse(
+          request,
+          { success: false, error: 'Protected administrator account cannot be modified by another user.' },
+          403,
+          'POST, OPTIONS',
+          undefined,
+          env
+        );
+      }
+
       const updated = { ...target };
 
       if (typeof body.verificationStatus === 'string' && ['unsubmitted', 'pending', 'approved', 'rejected'].includes(body.verificationStatus)) {
-        updated.verificationStatus = body.verificationStatus;
-        if (body.verificationStatus === 'approved') updated.isVerified = true;
-        if (body.verificationStatus === 'rejected') updated.isVerified = false;
+        if (!targetIsProtectedAdmin) {
+          updated.verificationStatus = body.verificationStatus;
+          if (body.verificationStatus === 'approved') updated.isVerified = true;
+          if (body.verificationStatus === 'rejected') updated.isVerified = false;
+        }
       }
-      if (typeof body.isVerified === 'boolean') {
+      if (typeof body.isVerified === 'boolean' && !targetIsProtectedAdmin) {
         updated.isVerified = body.isVerified;
         if (body.isVerified && updated.verificationStatus !== 'approved') {
           updated.verificationStatus = 'approved';
+        } else if (!body.isVerified && updated.verificationStatus === 'approved') {
+          updated.verificationStatus = 'unsubmitted';
         }
       }
       if (typeof body.allowDocumentUpdate === 'boolean') {
@@ -1418,22 +2782,56 @@ async function handlePrivateAccountApi(
         updated.verificationNote = body.verificationNote.trim().slice(0, 400);
       }
       if (typeof body.accountStatus === 'string' && ['active', 'suspended', 'pending_onboarding'].includes(body.accountStatus)) {
-        if (!isAdminEmail(updated.email, env)) {
-          updated.accountStatus = body.accountStatus;
+        if (targetIsProtectedAdmin && body.accountStatus !== 'active') {
+          return jsonResponse(
+            request,
+            { success: false, error: 'Protected administrator account cannot be suspended or deactivated.' },
+            403,
+            'POST, OPTIONS',
+            undefined,
+            env
+          );
         }
+        updated.accountStatus = body.accountStatus;
+        if (body.accountStatus === 'suspended') {
+          updated.tokensValidAfterSec = Math.floor(Date.now() / 1000);
+        }
+      }
+      if (body.revokeTokens === true && !targetIsProtectedAdmin) {
+        updated.tokensValidAfterSec = Math.floor(Date.now() / 1000);
       }
       if (typeof body.suspensionReason === 'string') {
         updated.suspensionReason = body.suspensionReason.trim().slice(0, 300);
       }
-      if (typeof body.role === 'string' && ['buyer', 'seller', 'admin'].includes(body.role)) {
-        if (!isAdminEmail(updated.email, env)) {
+      if (typeof body.role === 'string') {
+        if (targetIsProtectedAdmin && body.role !== 'admin') {
+          return jsonResponse(
+            request,
+            { success: false, error: 'Protected administrator role cannot be revoked via API.' },
+            403,
+            'POST, OPTIONS',
+            undefined,
+            env
+          );
+        }
+        if (body.role === 'admin' && !targetIsProtectedAdmin) {
+          return jsonResponse(
+            request,
+            { success: false, error: 'Administrator role is restricted to the server-configured admin allowlist.' },
+            403,
+            'POST, OPTIONS',
+            undefined,
+            env
+          );
+        }
+        if (['buyer', 'seller'].includes(body.role)) {
           updated.role = body.role;
         }
       }
       if (body.accountType === 'regular' || body.accountType === 'business') {
         updated.accountType = body.accountType;
       }
-      if (body.permissions && typeof body.permissions === 'object') {
+      if (body.permissions && typeof body.permissions === 'object' && !targetIsProtectedAdmin) {
         updated.permissions = {
           canPostAds: body.permissions.canPostAds !== false,
           canMessage: body.permissions.canMessage !== false,
@@ -1442,7 +2840,14 @@ async function handlePrivateAccountApi(
       }
 
       const ok = await runUserBatchMutations(usersDb, buildUserMutation(updated));
-      return jsonResponse(request, { success: ok, configured: true, user: updated }, ok ? 200 : 502);
+      return jsonResponse(
+        request,
+        { success: ok, configured: true, user: sanitizeUserRecord(updated, { adminAllowlistEnv: env }) },
+        ok ? 200 : 502,
+        'POST, OPTIONS',
+        undefined,
+        env
+      );
     }
 
     if (postAction === 'push-item') {
@@ -1454,37 +2859,202 @@ async function handlePrivateAccountApi(
             success: false,
             error: 'Private Account Worker only accepts private user records.',
           },
-          403
+          403,
+          'POST, OPTIONS',
+          undefined,
+          env
         );
       }
       const data = body.data;
-      if (!data?.id) {
-        return jsonResponse(request, { success: false, error: 'User payload with id is required.' }, 400);
+      if (!data || typeof data !== 'object' || Array.isArray(data) || !data.id) {
+        return jsonResponse(request, { success: false, error: 'User payload with id is required.' }, 400, 'POST, OPTIONS', undefined, env);
       }
-      const targetId = String(data.id);
+      const targetId = String(data.id).trim();
       if (!callerIsAdmin && !isOwnerOfRecord(auth, callerUser, targetId)) {
-        return jsonResponse(request, { success: false, error: 'Access denied to modify another user account.' }, 403);
+        return jsonResponse(request, { success: false, error: 'Access denied to modify another user account.' }, 403, 'POST, OPTIONS', undefined, env);
       }
-      const existing = await findUserForAuth(usersDb, auth, targetId, data.email);
-      const merged = callerIsAdmin
-        ? data
-        : {
-            ...(existing || {}),
-            ...data,
-            id: existing?.id || auth.uid,
-            email: existing?.email || auth.email || String(data.email || '').toLowerCase(),
-            role: isAdminEmail(auth.email, env) ? 'admin' : existing?.role || 'seller',
-            isVerified: isAdminEmail(auth.email, env) ? true : Boolean(existing?.isVerified),
-            verificationStatus: isAdminEmail(auth.email, env) ? 'approved' : existing?.verificationStatus || 'unsubmitted',
-            accountStatus: existing?.accountStatus || 'active',
-            permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true },
-            nationalIdUrl: existing?.nationalIdUrl || '',
-            nationalIdR2Key: existing?.nationalIdR2Key || '',
-            documentsSubmittedAt: existing?.documentsSubmittedAt || '',
-            allowDocumentUpdate: Boolean(existing?.allowDocumentUpdate),
-          };
-      const ok = await runUserBatchMutations(usersDb, buildUserMutation(merged));
-      return jsonResponse(request, { success: ok, synced: ok, configured: true, user: sanitizeUserRecord(merged) }, ok ? 200 : 502);
+
+      const existing = await findRawUserForAuth(
+        usersDb,
+        auth,
+        targetId,
+        callerIsAdmin ? data.email : undefined,
+        callerIsAdmin
+      );
+
+      if (!callerIsAdmin) {
+        if (!existing) {
+          return jsonResponse(
+            request,
+            { success: false, error: 'Account not found. Complete registration via register-profile first.' },
+            404,
+            'POST, OPTIONS',
+            undefined,
+            env
+          );
+        }
+        if (existing.accountStatus === 'suspended') {
+          return jsonResponse(
+            request,
+            { success: false, error: 'Suspended accounts cannot modify profile settings.' },
+            403,
+            'POST, OPTIONS',
+            undefined,
+            env
+          );
+        }
+
+        // Strict mass-assignment rejection on non-admin push-item calls
+        for (const k of Object.keys(data)) {
+          if (k === 'id' || k === 'email') {
+            if (k === 'id' && String(data.id) !== existing.id) {
+              return jsonResponse(request, { success: false, error: 'Cannot change account ID.' }, 403, 'POST, OPTIONS', undefined, env);
+            }
+            if (k === 'email' && String(data.email || '').trim().toLowerCase() !== String(existing.email || '').toLowerCase()) {
+              return jsonResponse(request, { success: false, error: 'Cannot change account email.' }, 403, 'POST, OPTIONS', undefined, env);
+            }
+            continue;
+          }
+          if (FORBIDDEN_SELF_UPDATE_KEYS.has(k)) {
+            return jsonResponse(
+              request,
+              {
+                success: false,
+                code: 'MASS_ASSIGNMENT_BLOCKED',
+                error: `Protected account field "${k}" cannot be modified via push-item.`,
+              },
+              403,
+              'POST, OPTIONS',
+              undefined,
+              env
+            );
+          }
+        }
+
+        const existingAcctType = existing.accountType === 'business' ? 'business' : 'regular';
+        if (data.accountType !== undefined && String(data.accountType).toLowerCase() !== existingAcctType) {
+          return jsonResponse(
+            request,
+            {
+              success: false,
+              code: 'BUSINESS_APPROVAL_REQUIRED',
+              error: 'Changing account type requires administrator approval.',
+            },
+            403,
+            'POST, OPTIONS',
+            undefined,
+            env
+          );
+        }
+
+        let nextAvatarUrl = existing.avatarUrl || '';
+        let nextAvatarKey = existing.avatarR2Key || '';
+        if (typeof data.avatarUrl === 'string' && data.avatarUrl.trim() && data.avatarUrl.trim() !== existing.avatarUrl) {
+          const avRes = await resolveValidatedAvatarInput(data.avatarUrl, auth, existing, env, url.origin, bucket);
+          if (!avRes.ok) {
+            return jsonResponse(request, { success: false, error: avRes.error }, avRes.status, 'POST, OPTIONS', undefined, env);
+          }
+          nextAvatarUrl = avRes.avatarUrl;
+          nextAvatarKey = avRes.avatarR2Key;
+        }
+
+        const merged: Record<string, any> = {
+          ...existing,
+          id: existing.id,
+          email: existing.email,
+          role: isAllowlistedAdminEmail(existing.email, env) ? 'admin' : (existing.role === 'buyer' ? 'buyer' : 'seller'),
+          accountType: existingAcctType,
+          name: typeof data.name === 'string' && data.name.trim() ? data.name.trim().slice(0, 120) : existing.name,
+          ownerFullName:
+            typeof data.ownerFullName === 'string' && data.ownerFullName.trim()
+              ? data.ownerFullName.trim().slice(0, 120)
+              : existing.ownerFullName || existing.name,
+          phone: typeof data.phone === 'string' && data.phone.trim() ? data.phone.trim().slice(0, 50) : existing.phone,
+          whatsapp: typeof data.whatsapp === 'string' ? data.whatsapp.trim().slice(0, 50) : existing.whatsapp,
+          region: typeof data.region === 'string' && data.region.trim() ? data.region.trim().slice(0, 80) : existing.region,
+          district: typeof data.district === 'string' && data.district.trim() ? data.district.trim().slice(0, 100) : existing.district,
+          locationDetails:
+            typeof data.locationDetails === 'string' ? data.locationDetails.trim().slice(0, 200) : existing.locationDetails,
+          businessName:
+            existingAcctType === 'business' && typeof data.businessName === 'string'
+              ? data.businessName.trim().slice(0, 150)
+              : existingAcctType === 'regular'
+              ? ''
+              : existing.businessName,
+          avatarUrl: nextAvatarUrl,
+          avatarR2Key: nextAvatarKey,
+        };
+        const ok = await runUserBatchMutations(usersDb, buildUserMutation(merged));
+        return jsonResponse(
+          request,
+          { success: ok, synced: ok, configured: true, user: sanitizeUserRecord(merged, { adminAllowlistEnv: env }) },
+          ok ? 200 : 502,
+          'POST, OPTIONS',
+          undefined,
+          env
+        );
+      }
+
+      // Verified administrator path (used e.g. for initial admin bootstrap on first sign-in)
+      const targetEmail = String(existing?.email || data.email || auth.email || '').trim().toLowerCase();
+      if (isAllowlistedAdminEmail(targetEmail, env) && targetId !== auth.uid && (!existing || existing.id !== auth.uid)) {
+        return jsonResponse(request, { success: false, error: 'Cannot overwrite another administrator account.' }, 403, 'POST, OPTIONS', undefined, env);
+      }
+      const isTargetAllowlistedAdmin = isAllowlistedAdminEmail(targetEmail, env);
+      const requestedRole = String(data.role || existing?.role || 'seller');
+      if (requestedRole === 'admin' && !isTargetAllowlistedAdmin) {
+        return jsonResponse(
+          request,
+          { success: false, error: 'Administrator role is restricted to the server-configured allowlist.' },
+          403,
+          'POST, OPTIONS',
+          undefined,
+          env
+        );
+      }
+      const safeAdminMerged: Record<string, any> = {
+        ...(existing || {}),
+        id: existing?.id || targetId,
+        email: targetEmail,
+        name: typeof data.name === 'string' ? data.name.trim().slice(0, 120) : existing?.name || auth.name || 'Admin',
+        ownerFullName:
+          typeof data.ownerFullName === 'string'
+            ? data.ownerFullName.trim().slice(0, 120)
+            : existing?.ownerFullName || existing?.name || auth.name || 'Admin',
+        role: isTargetAllowlistedAdmin ? 'admin' : (['buyer', 'seller'].includes(requestedRole) ? requestedRole : 'seller'),
+        accountType: data.accountType === 'business' || data.accountType === 'regular' ? data.accountType : existing?.accountType || 'regular',
+        phone: typeof data.phone === 'string' ? data.phone.trim().slice(0, 50) : existing?.phone || '',
+        whatsapp: typeof data.whatsapp === 'string' ? data.whatsapp.trim().slice(0, 50) : existing?.whatsapp || '',
+        region: typeof data.region === 'string' ? data.region.trim().slice(0, 80) : existing?.region || 'Central Region',
+        district: typeof data.district === 'string' ? data.district.trim().slice(0, 100) : existing?.district || 'Kampala Capital City',
+        locationDetails:
+          typeof data.locationDetails === 'string' ? data.locationDetails.trim().slice(0, 200) : existing?.locationDetails || '',
+        businessName:
+          typeof data.businessName === 'string' ? data.businessName.trim().slice(0, 150) : existing?.businessName || '',
+        isVerified: isTargetAllowlistedAdmin ? true : Boolean(data.isVerified ?? existing?.isVerified),
+        joinedDate: existing?.joinedDate || nowIso().split('T')[0],
+        avatarUrl: typeof data.avatarUrl === 'string' ? data.avatarUrl.trim().slice(0, 500) : existing?.avatarUrl || '',
+        avatarR2Key: existing?.avatarR2Key || '',
+        nationalIdUrl: existing?.nationalIdUrl || '',
+        nationalIdR2Key: existing?.nationalIdR2Key || '',
+        nationalIdNumber: existing?.nationalIdNumber || '',
+        onboardingCompleted: isTargetAllowlistedAdmin ? true : Boolean(data.onboardingCompleted ?? existing?.onboardingCompleted),
+        documentsSubmittedAt: existing?.documentsSubmittedAt || '',
+        allowDocumentUpdate: Boolean(existing?.allowDocumentUpdate),
+        accountStatus: isTargetAllowlistedAdmin ? 'active' : (['active', 'suspended', 'pending_onboarding'].includes(String(data.accountStatus)) ? data.accountStatus : existing?.accountStatus || 'active'),
+        verificationStatus: isTargetAllowlistedAdmin ? 'approved' : (existing?.verificationStatus || 'unsubmitted'),
+        permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true },
+        tokensValidAfterSec: Number(existing?.tokensValidAfterSec || 0),
+      };
+      const ok = await runUserBatchMutations(usersDb, buildUserMutation(safeAdminMerged));
+      return jsonResponse(
+        request,
+        { success: ok, synced: ok, configured: true, user: sanitizeUserRecord(safeAdminMerged, { adminAllowlistEnv: env }) },
+        ok ? 200 : 502,
+        'POST, OPTIONS',
+        undefined,
+        env
+      );
     }
 
     return jsonResponse(
@@ -1493,30 +3063,40 @@ async function handlePrivateAccountApi(
         success: false,
         error: 'Action not permitted on Private Account Worker.',
       },
-      403
+      403,
+      'POST, OPTIONS',
+      undefined,
+      env
     );
   }
 
-  return jsonResponse(request, { success: false, error: 'Method not allowed' }, 405);
+  return jsonResponse(request, { success: false, error: 'Method not allowed' }, 405, 'GET, POST, OPTIONS', undefined, env);
 }
 
 export default {
   async fetch(request: Request, env: AccountWorkerEnv): Promise<Response> {
     if (request.method === 'OPTIONS') {
-      return new Response(null, { status: 204, headers: buildPrivateCorsHeaders(request) });
+      return new Response(null, { status: 204, headers: buildPrivateCorsHeaders(request, 'GET, POST, DELETE, OPTIONS', env) });
     }
 
     const url = new URL(request.url);
     const pathname = url.pathname;
 
     if (pathname === '/api/health' || pathname === '/health') {
-      return jsonResponse(request, {
-        ok: true,
-        service: 'kumpi-account-worker',
-        usersD1Configured: Boolean(resolvePrivateUsersD1(env)),
-        usersDatabaseId: String(env.CLOUDFLARE_USERS_D1_DATABASE_ID || USERS_D1_DATABASE_ID),
-        privateR2Configured: Boolean(resolvePrivateFilesR2(env)),
-      });
+      return jsonResponse(
+        request,
+        {
+          ok: true,
+          service: 'kumpi-account-worker',
+          usersD1Configured: Boolean(resolvePrivateUsersD1(env)),
+          usersDatabaseId: String(env.CLOUDFLARE_USERS_D1_DATABASE_ID || USERS_D1_DATABASE_ID),
+          privateR2Configured: Boolean(resolvePrivateFilesR2(env)),
+        },
+        200,
+        'GET, OPTIONS',
+        undefined,
+        env
+      );
     }
 
     if (pathname === '/api/uploads' || pathname === '/api/uploads/') {
@@ -1533,13 +3113,20 @@ export default {
       if (url.searchParams.has('action') || request.method === 'POST') {
         return handlePrivateAccountApi(request, url, env);
       }
-      return jsonResponse(request, {
-        ok: true,
-        service: 'kumpi-account-worker',
-        notice: 'Private User Accounts & Private Identity Files Worker (Owner & Admin Access Only).',
-      });
+      return jsonResponse(
+        request,
+        {
+          ok: true,
+          service: 'kumpi-account-worker',
+          notice: 'Private User Accounts & Private Identity Files Worker (Owner & Admin Access Only).',
+        },
+        200,
+        'GET, POST, OPTIONS',
+        undefined,
+        env
+      );
     }
 
-    return jsonResponse(request, { success: false, error: 'Endpoint not found on Private Account Worker.' }, 404);
+    return jsonResponse(request, { success: false, error: 'Endpoint not found on Private Account Worker.' }, 404, 'GET, POST, DELETE, OPTIONS', undefined, env);
   },
 };
