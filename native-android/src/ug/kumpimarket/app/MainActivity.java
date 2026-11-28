@@ -899,8 +899,8 @@ public class MainActivity extends Activity {
                         FirebaseRestClient::fetchCategories);
                 Future<List<Models.WantedRequest>> fWanted = bgPool.submit(
                         FirebaseRestClient::fetchWantedRequests);
-                final boolean hasSavedUid = FirebaseRestClient.getSavedUid(MainActivity.this) != null;
-                Future<Models.UserProfile> fSession = hasSavedUid
+                final boolean hasAuthSession = FirebaseRestClient.hasValidOrRefreshableAuth(MainActivity.this);
+                Future<Models.UserProfile> fSession = hasAuthSession
                         ? bgPool.submit(() -> FirebaseRestClient.restoreSavedSession(MainActivity.this))
                         : null;
 
@@ -909,6 +909,7 @@ public class MainActivity extends Activity {
                 final List<Models.CategoryOption> loadedCats = fCat.get();
                 final List<Models.WantedRequest> loadedWanted = fWanted.get();
                 final Models.UserProfile restoredUser = fSession != null ? fSession.get() : null;
+                final boolean stillHasAuth = FirebaseRestClient.hasValidOrRefreshableAuth(MainActivity.this);
 
                 prefetchTopListingImages(loadedAds);
 
@@ -916,17 +917,19 @@ public class MainActivity extends Activity {
                 if (restoredUser != null) {
                     String prevUid = currentUser != null ? Models.nonEmpty(currentUser.id, "") : "";
                     userChanged = !prevUid.equals(Models.nonEmpty(restoredUser.id, ""));
+                } else if (!stillHasAuth && currentUser != null) {
+                    userChanged = true;
                 }
                 final boolean didRestoreUser = userChanged;
 
                 List<Models.Conversation> loadedConvs = restoredUser != null
                         ? FirebaseRestClient.fetchConversationsForUser(restoredUser.id)
-                        : (currentUser != null ? FirebaseRestClient.fetchConversationsForUser(currentUser.id) : new ArrayList<>());
-                List<Models.PaymentRecord> loadedPays = (restoredUser != null || currentUser != null)
+                        : ((stillHasAuth && currentUser != null) ? FirebaseRestClient.fetchConversationsForUser(currentUser.id) : new ArrayList<>());
+                List<Models.PaymentRecord> loadedPays = (restoredUser != null || (stillHasAuth && currentUser != null))
                         ? FirebaseRestClient.fetchMyPayments(MainActivity.this)
                         : new ArrayList<>();
                 boolean isAdminUser = (restoredUser != null && restoredUser.isAdmin())
-                        || (currentUser != null && currentUser.isAdmin());
+                        || (stillHasAuth && currentUser != null && currentUser.isAdmin());
                 List<Models.ListingReport> loadedReports = isAdminUser
                         ? FirebaseRestClient.fetchReports()
                         : new ArrayList<>();
@@ -949,7 +952,9 @@ public class MainActivity extends Activity {
                     categories = loadedCats;
                     wantedRequests = loadedWanted;
                     isLoading = false;
-                    if (restoredUser != null) {
+                    if (!stillHasAuth) {
+                        currentUser = null;
+                    } else if (restoredUser != null) {
                         currentUser = restoredUser;
                         favoriteIds = FirebaseRestClient.getFavoriteIds(MainActivity.this);
                         savedSearches = FirebaseRestClient.getSavedSearches(MainActivity.this);
@@ -2728,13 +2733,17 @@ public class MainActivity extends Activity {
             new Thread(() -> {
                 JjumaPayClient.StatusResult st = JjumaPayClient.checkPaymentStatus(pendingPaymentSlug, pendingPaymentRef, pendingPaymentCid);
                 if (st.verified) {
+                    String verifiedRef = Models.nonEmpty(st.referenceCode, pendingPaymentRef);
                     try {
                         Models.Advertisement newAd = FirebaseRestClient.publishVerifiedListing(
                                 currentUser, titleTxt, descTxt, priceVal, pType, cond,
-                                cat, subCat, dist, sPhone, imgsSnapshot, pId, fee, dur, mPhone, false
+                                cat, subCat, dist, sPhone, imgsSnapshot, pId, fee, dur, mPhone, false,
+                                pendingPaymentSlug, verifiedRef, pendingPaymentCid
                         );
                         mainHandler.post(() -> {
                             pendingPaymentSlug = null;
+                            pendingPaymentRef = "";
+                            pendingPaymentCid = "";
                             clearPostDrafts();
                             allListings.add(0, newAd);
                             switchTab(4);
@@ -2799,7 +2808,8 @@ public class MainActivity extends Activity {
                     if (fee == 0) {
                         Models.Advertisement newAd = FirebaseRestClient.publishVerifiedListing(
                                 currentUser, titleTxt, descTxt, priceVal, pType, cond,
-                                cat, subCat, dist, sPhone, imgsSnapshot, pId, 0L, dur, sPhone, true
+                                cat, subCat, dist, sPhone, imgsSnapshot, pId, 0L, dur, sPhone, true,
+                                null, null, null
                         );
                         mainHandler.post(() -> {
                             clearPostDrafts();
@@ -2811,7 +2821,9 @@ public class MainActivity extends Activity {
 
                     String email = (currentUser != null && !currentUser.email.isEmpty()) ? currentUser.email : "seller@kumpimarketuganda.com";
                     String name = (currentUser != null && !currentUser.name.isEmpty()) ? currentUser.name : "Kumpi Seller";
-                    JjumaPayClient.CreateResult created = JjumaPayClient.createSession(fee, name, mPhone, email, "Kumpi Market Ad: " + titleTxt);
+                    JjumaPayClient.CreateResult created = JjumaPayClient.createSession(
+                            fee, pId, "posting", name, mPhone, email, "Kumpi Market Ad: " + titleTxt, liveToken
+                    );
                     if (!created.success || created.transactionId.isEmpty()) {
                         mainHandler.post(() -> {
                             submitBtn.setEnabled(true);
@@ -2827,7 +2839,7 @@ public class MainActivity extends Activity {
                             "Sending PIN prompt to " + mPhone + " (" + Models.formatUgx(totalToPay) + ")...", false));
 
                     JjumaPayClient.PayResult payRes = JjumaPayClient.initiateMobileMoneyPrompt(
-                            created.transactionId, name, mPhone, email, fee, totalToPay
+                            created.transactionId, name, mPhone, email, fee, totalToPay, liveToken
                     );
                     if (!payRes.success) {
                         mainHandler.post(() -> {
@@ -2838,10 +2850,10 @@ public class MainActivity extends Activity {
                     }
 
                     boolean verified = payRes.verified;
+                    pendingPaymentSlug = created.transactionId;
+                    pendingPaymentRef = Models.nonEmpty(payRes.referenceCode, created.reference);
+                    pendingPaymentCid = payRes.clientRequestId;
                     if (!verified) {
-                        pendingPaymentSlug = created.transactionId;
-                        pendingPaymentRef = payRes.referenceCode;
-                        pendingPaymentCid = payRes.clientRequestId;
                         mainHandler.post(() -> {
                             verifyManualBtn.setVisibility(View.VISIBLE);
                             UiHelper.showFeedback(MainActivity.this, feedbackTv,
@@ -2851,6 +2863,9 @@ public class MainActivity extends Activity {
                         for (int attempt = 0; attempt < 12; attempt++) {
                             Thread.sleep(3500L);
                             JjumaPayClient.StatusResult st = JjumaPayClient.checkPaymentStatus(pendingPaymentSlug, pendingPaymentRef, pendingPaymentCid);
+                            if (!Models.nonEmpty(st.referenceCode, "").isEmpty()) {
+                                pendingPaymentRef = st.referenceCode;
+                            }
                             if (st.verified) {
                                 verified = true;
                                 break;
@@ -2870,10 +2885,13 @@ public class MainActivity extends Activity {
                     if (verified) {
                         Models.Advertisement newAd = FirebaseRestClient.publishVerifiedListing(
                                 currentUser, titleTxt, descTxt, priceVal, pType, cond,
-                                cat, subCat, dist, sPhone, imgsSnapshot, pId, fee, dur, mPhone, false
+                                cat, subCat, dist, sPhone, imgsSnapshot, pId, fee, dur, mPhone, false,
+                                pendingPaymentSlug, pendingPaymentRef, pendingPaymentCid
                         );
                         mainHandler.post(() -> {
                             pendingPaymentSlug = null;
+                            pendingPaymentRef = "";
+                            pendingPaymentCid = "";
                             clearPostDrafts();
                             allListings.add(0, newAd);
                             switchTab(4);

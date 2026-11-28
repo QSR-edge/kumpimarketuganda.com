@@ -165,13 +165,22 @@ function emitBuildVersionPlugin() {
   return {
     name: 'emit-build-version',
     closeBundle() {
+      let apkSizeBytes = 525700;
+      try {
+        const apkPath = path.resolve(__dirname, 'public', 'KumpiMarketUganda.apk');
+        if (fs.existsSync(apkPath)) {
+          apkSizeBytes = fs.statSync(apkPath).size;
+        }
+      } catch {
+        // fallback
+      }
       const payload = JSON.stringify({
         version: BUILD_VERSION,
         apkVersion: '3.3.7',
         apkVersionCode: 13,
         apkGoogleAuth: true,
         apkUrl: '/KumpiMarketUganda.apk',
-        apkSizeBytes: 427396,
+        apkSizeBytes,
         builtAt: new Date().toISOString(),
       });
       try {

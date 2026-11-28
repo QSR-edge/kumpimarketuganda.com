@@ -1,6 +1,64 @@
+import { extractBearerToken, getCorsHeaders, isAdminToken, verifyFirebaseIdToken } from './firebaseJwt.js';
+
 const JJUMA_API_BASE = 'https://api.jjuma.com';
-const JJUMA_SECRET_KEY =
-  process.env.JJUMA_SECRET_KEY || 'bp_live_sec_23203d0262738c547833cd832f1f23f6d54bb4d39b47c15a';
+
+const DEFAULT_PACKAGE_FEES_UGX: Record<string, number> = {
+  standard: 5000,
+  boosted: 10000,
+  featured: 15000,
+  agent: 20000,
+  business_pro: 35000,
+  business_golden: 65000,
+  diamond: 100000,
+  renew: 2000,
+};
+
+function getJjumaSecretKey(): string {
+  return String(process.env.JJUMA_SECRET_KEY || '').trim();
+}
+
+async function resolvePackageFeeFromD1OrDefault(packageId: unknown, type: unknown, requestedAmount: number, callerIsAdmin: boolean): Promise<number> {
+  if (callerIsAdmin && Number.isFinite(requestedAmount) && requestedAmount > 0) {
+    return Math.round(requestedAmount);
+  }
+  const isRenewal = String(type || '').toLowerCase() === 'renewal' || String(packageId || '').toLowerCase() === 'renew';
+  const rawPkg = String(packageId || '').trim();
+  const normPkg = isRenewal ? 'renew' : (rawPkg === 'business' ? 'business_pro' : rawPkg || 'standard');
+
+  const accountId = (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+  const apiToken = (process.env.CLOUDFLARE_API_TOKEN || '').trim();
+  const dbId = (process.env.CLOUDFLARE_D1_DATABASE_ID || '').trim();
+  if (accountId && apiToken && dbId) {
+    try {
+      const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${dbId}/query`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sql: `SELECT raw_json FROM settings WHERE id = 'platform' LIMIT 1`, params: [] }),
+      });
+      if (r.ok) {
+        const j: any = await r.json().catch(() => null);
+        const rawJson = j?.result?.[0]?.results?.[0]?.raw_json;
+        if (rawJson) {
+          const settings = JSON.parse(rawJson);
+          if (isRenewal && typeof settings?.packages?.renew?.feeUgx === 'number') {
+            return Math.max(100, Number(settings.packages.renew.feeUgx));
+          }
+          if (isRenewal && typeof settings?.renewalFeeUgx === 'number') {
+            return Math.max(100, Number(settings.renewalFeeUgx));
+          }
+          if (settings?.packages?.[normPkg]?.feeUgx) {
+            return Math.max(100, Number(settings.packages[normPkg].feeUgx));
+          }
+          if (normPkg === 'standard' && typeof settings?.standardListingFeeUgx === 'number') {
+            return Math.max(100, Number(settings.standardListingFeeUgx));
+          }
+        }
+      }
+    } catch {}
+  }
+
+  return DEFAULT_PACKAGE_FEES_UGX[normPkg] ?? DEFAULT_PACKAGE_FEES_UGX.standard;
+}
 
 function sanitizeMessage(msg: unknown, fallback = ''): string {
   if (typeof msg !== 'string') return fallback;
@@ -34,10 +92,11 @@ function parseJsonBody(body: any): Record<string, any> {
   return {};
 }
 
-export default async function handler(req: any, res: any) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, Authorization, x-user-id, x-user-email, x-user-role');
+export default async function jjumaHandler(req: any, res: any) {
+  const cors = getCorsHeaders(req.headers?.origin, 'GET, POST, OPTIONS');
+  for (const [k, v] of Object.entries(cors)) {
+    res.setHeader(k, v);
+  }
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
 
@@ -46,6 +105,7 @@ export default async function handler(req: any, res: any) {
     return;
   }
 
+  const secretKey = getJjumaSecretKey();
   const query = req.query || {};
   const body = parseJsonBody(req.body);
   const action = String(query.action || body.action || '').toLowerCase();
@@ -56,16 +116,27 @@ export default async function handler(req: any, res: any) {
         res.status(405).json({ error: 'Method not allowed' });
         return;
       }
+      const token = extractBearerToken(req.headers?.authorization);
+      const auth = await verifyFirebaseIdToken(token);
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required. Please sign in.' });
+        return;
+      }
+      if (!secretKey) {
+        res.status(503).json({ success: false, error: 'JJUMA_SECRET_KEY is not configured on the server.' });
+        return;
+      }
 
-      const amountUgx = Number(body.amountUgx || body.amount || 0);
+      const requestedAmount = Number(body.amountUgx || body.amount || 0);
+      const amountUgx = await resolvePackageFeeFromD1OrDefault(body.packageId, body.type, requestedAmount, isAdminToken(auth));
       if (!Number.isFinite(amountUgx) || amountUgx <= 0) {
         res.status(400).json({ error: 'Valid positive amountUgx is required' });
         return;
       }
 
-      const customerName = String(body.customerName || 'Kumpi Market Seller').trim() || 'Kumpi Market Seller';
+      const customerName = String(body.customerName || auth.name || 'Kumpi Market Seller').trim() || 'Kumpi Market Seller';
       const customerPhone = normalizeUgandaPhone(body.customerPhone || '');
-      const rawEmail = String(body.customerEmail || '').trim();
+      const rawEmail = String(auth.email || body.customerEmail || '').trim();
       const customerEmail =
         rawEmail && !rawEmail.includes('guest@')
           ? rawEmail
@@ -88,7 +159,7 @@ export default async function handler(req: any, res: any) {
         headers: {
           'Content-Type': 'application/json',
           Accept: 'application/json',
-          Authorization: `Bearer ${JJUMA_SECRET_KEY}`
+          Authorization: `Bearer ${secretKey}`
         },
         body: JSON.stringify({
           amount: amountUgx,
@@ -170,10 +241,16 @@ export default async function handler(req: any, res: any) {
         res.status(405).json({ error: 'Method not allowed' });
         return;
       }
+      const token = extractBearerToken(req.headers?.authorization);
+      const auth = await verifyFirebaseIdToken(token);
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required. Please sign in.' });
+        return;
+      }
 
       const slug = String(body.slug || body.transactionId || '').trim();
-      const senderName = String(body.senderName || body.customerName || '').trim();
-      const senderEmail = String(body.senderEmail || body.customerEmail || '').trim();
+      const senderName = String(body.senderName || body.customerName || auth.name || '').trim();
+      const senderEmail = String(auth.email || body.senderEmail || body.customerEmail || '').trim();
       const senderPhone = normalizeUgandaPhone(body.senderPhone || body.customerPhone || '');
       const amount = Number(body.amount || body.amountUgx || 0);
       const clientRequestId = String(body.clientRequestId || `kmu-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
@@ -244,7 +321,6 @@ export default async function handler(req: any, res: any) {
       let quoteSnapshot = await fetchLiveQuote();
       let { upstreamRes, payData } = await submitPay(quoteSnapshot);
 
-      // If Jjuma reports quote/total drift (HTTP 409), refresh live quote once and retry seamlessly
       if (upstreamRes.status === 409) {
         quoteSnapshot = await fetchLiveQuote();
         ({ upstreamRes, payData } = await submitPay(quoteSnapshot));
@@ -319,12 +395,12 @@ export default async function handler(req: any, res: any) {
 
       const verifyIds = Array.from(new Set([slug, refParam].filter(Boolean)));
       for (const vid of verifyIds) {
-        if (verified) break;
+        if (verified || !secretKey) break;
         try {
           const vRes = await fetch(`${JJUMA_API_BASE}/api/v1/payments/verify/${encodeURIComponent(vid)}`, {
             headers: {
               Accept: 'application/json',
-              Authorization: `Bearer ${JJUMA_SECRET_KEY}`
+              Authorization: `Bearer ${secretKey}`
             }
           });
           if (vRes.ok) {

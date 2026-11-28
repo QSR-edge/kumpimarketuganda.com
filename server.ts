@@ -6,6 +6,15 @@ import fs from 'fs';
 import crypto from 'crypto';
 import { db } from './server/db.ts';
 import {
+  ADMIN_EMAIL,
+  extractBearerToken,
+  getCorsHeaders,
+  isAdminToken,
+  verifyFirebaseIdToken,
+  type VerifiedFirebaseToken,
+} from './server/firebaseJwt.ts';
+import {
+  scanAndStripImageBuffer,
   storeImagesCloudflareOrFallback,
   getObjectFromR2,
   deleteObjectFromR2,
@@ -51,15 +60,8 @@ import {
   updateWantedStatusInD1,
 } from './server/d1Storage.ts';
 import { normalizePackagesMap } from './src/lib/packages.ts';
-import {
-  ADMIN_EMAIL,
-  extractBearerToken,
-  isAdminToken,
-  verifyFirebaseIdToken,
-  type VerifiedFirebaseToken,
-} from './server/firebaseJwt.ts';
 import { User, Advertisement } from './src/types.ts';
-import jjumaHandler from './api/jjuma.ts';
+import jjumaHandler from './server/jjumaHandler.ts';
 
 const syncStats = {
   firestoreConnected: false,
@@ -113,7 +115,7 @@ async function pushSettingsToFirestore(settingsObj: any): Promise<boolean> {
 
 const UPLOADS_DIR = path.resolve(process.cwd(), 'data', 'uploads');
 
-function extractAndStoreImagesOnBackend(images: string[] | undefined, prefix = 'ad'): string[] {
+function extractAndStoreImagesOnBackend(images: string[] | undefined, prefix = 'ad', ownerUid = ''): string[] {
   if (!Array.isArray(images) || images.length === 0) return [];
   try {
     if (!fs.existsSync(UPLOADS_DIR)) {
@@ -121,25 +123,25 @@ function extractAndStoreImagesOnBackend(images: string[] | undefined, prefix = '
     }
   } catch {}
 
+  const cleanUid = String(ownerUid || 'anonymous').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'anonymous';
   return images.map((img) => {
     if (!img || typeof img !== 'string') return img;
-    const match = img.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/);
+    const match = img.match(/^data:([^;]+);base64,([A-Za-z0-9+/=\r\n]+)$/);
     if (!match) return img;
-    try {
-      const rawExt = match[1].toLowerCase();
-      const ext = rawExt === 'jpeg' ? 'jpg' : rawExt === 'svg+xml' ? 'svg' : rawExt.replace(/[^a-z0-9]/g, '') || 'jpg';
-      const buffer = Buffer.from(match[2], 'base64');
-      const hash = crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 16);
-      const safePrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16) || 'ad';
-      const filename = `${safePrefix}_${hash}.${ext}`;
-      const filepath = path.join(UPLOADS_DIR, filename);
-      if (!fs.existsSync(filepath)) {
-        fs.writeFileSync(filepath, buffer);
-      }
-      return `/uploads/${filename}`;
-    } catch {
-      return img;
+    const buffer = Buffer.from(match[2].replace(/[\r\n\s]/g, ''), 'base64');
+    const scan = scanAndStripImageBuffer(buffer, match[1].toLowerCase().trim());
+    if (!scan.safe || !scan.buffer || !scan.ext) {
+      throw new Error(scan.reason || 'Blocked unsafe image upload.');
     }
+    const cleanBuf = scan.buffer;
+    const hash = crypto.createHash('sha256').update(cleanBuf).digest('hex').slice(0, 20);
+    const safePrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16) || 'ad';
+    const filename = `${cleanUid}_${safePrefix}_${hash}.${scan.ext}`;
+    const filepath = path.join(UPLOADS_DIR, filename);
+    if (!fs.existsSync(filepath)) {
+      fs.writeFileSync(filepath, cleanBuf);
+    }
+    return `/uploads/${filename}`;
   });
 }
 
@@ -147,21 +149,39 @@ async function startServer() {
   const app = express();
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
-  app.use(express.json({ limit: '10mb' }));
+  app.use(express.json({
+    limit: '10mb',
+    verify: (req: any, _res, buf) => {
+      req.rawBody = buf;
+    }
+  }));
 
-  // Resolve verified Firebase ID Token on every /api/* request (Firebase Auth only — never trust spoofable role headers)
+  // Resolve verified Firebase ID Token & enforce strict CORS on /api/*
   app.use('/api', async (req: Request, res: Response, next) => {
+    const cors = getCorsHeaders(req.headers.origin, 'GET, POST, PUT, DELETE, OPTIONS');
+    for (const [k, v] of Object.entries(cors)) {
+      res.setHeader(k, v);
+    }
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
+
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
 
     const bearer = extractBearerToken(req.headers.authorization);
     const auth = bearer ? await verifyFirebaseIdToken(bearer) : null;
     (req as any).firebaseAuth = auth;
     if (auth) {
-      let resolved = db.getUser(auth.uid) || (auth.email ? db.getUserByEmail(auth.email) : undefined);
+      const canLookupEmail = Boolean(auth.email && (auth.emailVerified || isAdminToken(auth)));
+      let resolved = db.getUser(auth.uid) || (canLookupEmail && auth.email ? db.getUserByEmail(auth.email) : undefined);
       if (!resolved && getD1Config().configured) {
-        const d1User = await getUserFromD1({ id: auth.uid, email: auth.email }).catch(() => null);
+        const d1User = await getUserFromD1({
+          id: auth.uid,
+          email: canLookupEmail ? auth.email : undefined
+        }).catch(() => null);
         if (d1User) {
           resolved = db.upsertUserRecord(d1User as User);
         }
@@ -196,19 +216,20 @@ async function startServer() {
         return;
       }
 
+      const isPrivateObject = key.startsWith('kyc/') || key.startsWith('avatars/');
       const isPrivateKyc = key.startsWith('kyc/');
-      if (isPrivateKyc) {
+      if (isPrivateObject) {
         const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
         const resolved = (req as any).resolvedActor as User | null;
         if (!auth) {
-          res.status(401).json({ error: 'Authentication required to access National ID documents.' });
+          res.status(401).json({ error: 'Authentication required to access private identity or avatar documents.' });
           return;
         }
         const ownerSegment = key.split('/')[1] || '';
         const isOwner = ownerSegment === auth.uid || (resolved?.id && ownerSegment === resolved.id);
-        const callerIsAdmin = isAdminToken(auth) || resolved?.role === 'admin';
+        const callerIsAdmin = isAdminToken(auth);
         if (!isOwner && !callerIsAdmin) {
-          res.status(403).json({ error: 'Access denied to private identity document.' });
+          res.status(403).json({ error: 'Access denied to another user file.' });
           return;
         }
       }
@@ -221,7 +242,7 @@ async function startServer() {
           res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
           res.setHeader(
             'Cache-Control',
-            isPrivateKyc ? 'private, no-store, max-age=0' : 'public, max-age=31536000, immutable'
+            isPrivateObject ? 'private, no-store, max-age=0' : 'public, max-age=31536000, immutable'
           );
           res.send(obj.buffer);
           return;
@@ -250,7 +271,7 @@ async function startServer() {
           if (localFile.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(localFile)) {
             res.setHeader('X-Content-Type-Options', 'nosniff');
             res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            res.setHeader('Cache-Control', isPrivateObject ? 'private, no-store, max-age=0' : 'public, max-age=31536000, immutable');
             res.sendFile(localFile);
             return;
           }
@@ -278,23 +299,22 @@ async function startServer() {
     const body = req.body || {};
     const action = String(req.query.action || body.action || 'upload').toLowerCase();
     const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth) {
+      res.status(401).json({ success: false, error: 'Authentication required. Please sign in.' });
+      return;
+    }
+    const cleanUid = auth.uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'user';
 
     if (action === 'presign') {
       const prefix = String(body.prefix || 'ad').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20) || 'ad';
-      const isIdentity = prefix === 'kyc' || prefix.startsWith('kyc_') || prefix === 'avatar' || prefix.startsWith('avatar_');
-      if (isIdentity && !auth) {
-        res.status(401).json({ success: false, error: 'Authentication required for identity uploads.' });
-        return;
-      }
       const rawExt = String(body.ext || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg';
-      const safeExt = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'avif'].includes(rawExt) ? rawExt : 'jpg';
+      const safeExt = ['jpg', 'jpeg', 'png', 'webp', 'gif'].includes(rawExt) ? rawExt : 'jpg';
       const dateFolder = new Date().toISOString().slice(0, 7);
-      const ownerId = (auth?.uid || 'anonymous').replace(/[^a-zA-Z0-9_-]/g, '');
       const key = prefix.startsWith('kyc')
-        ? `kyc/${ownerId}/${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${safeExt}`
+        ? `kyc/${cleanUid}/${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${safeExt}`
         : prefix.startsWith('avatar')
-        ? `avatars/${ownerId}/${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${safeExt}`
-        : `listings/${dateFolder}/${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
+        ? `avatars/${cleanUid}/${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${safeExt}`
+        : `listings/${dateFolder}/${cleanUid}_${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${safeExt}`;
       const signed = createR2PresignedPutUrl(key, 300);
       if (!signed) {
         res.status(503).json({
@@ -313,27 +333,29 @@ async function startServer() {
       return;
     }
     const cleanPrefix = typeof prefix === 'string' ? prefix : 'ad';
-    const isIdentity = cleanPrefix === 'kyc' || cleanPrefix.startsWith('kyc_') || cleanPrefix === 'avatar' || cleanPrefix.startsWith('avatar_');
-    if (isIdentity && !auth) {
-      res.status(401).json({ error: 'Authentication required to upload profile or National ID documents.' });
-      return;
-    }
     const result = await storeImagesCloudflareOrFallback(
       images,
       cleanPrefix,
-      { allowLocalDiskFallback: true, ownerUid: auth?.uid || 'anonymous' }
+      { allowLocalDiskFallback: true, ownerUid: cleanUid }
     );
+    if (result.error) {
+      res.status(result.error.includes('not configured') ? 503 : 400).json({
+        success: false,
+        error: result.error,
+      });
+      return;
+    }
     res.json({ success: true, urls: result.urls, provider: result.provider });
   });
 
   app.delete('/api/uploads', async (req: Request, res: Response) => {
     const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
-    const actor = getActor(req);
     if (!auth) {
       res.status(401).json({ error: 'Authentication required to delete storage objects' });
       return;
     }
-    const callerIsAdmin = isAdminToken(auth) || actor.role === 'admin';
+    const callerIsAdmin = isAdminToken(auth);
+    const cleanUid = auth.uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
     const candidates: string[] = [];
     if (typeof req.query.key === 'string' && isSafeR2Key(req.query.key)) candidates.push(req.query.key);
     if (typeof req.body?.key === 'string' && isSafeR2Key(req.body.key)) candidates.push(req.body.key);
@@ -343,10 +365,46 @@ async function startServer() {
         if (k && isSafeR2Key(k)) candidates.push(k);
       }
     }
-    let deleted = 0;
+    if (candidates.length === 0) {
+      res.status(400).json({ success: false, error: 'No valid storage key provided.' });
+      return;
+    }
+    const authorizedCandidates: string[] = [];
+    const actor = getActor(req);
     for (const k of candidates) {
-      if (k.startsWith('kyc/') && !callerIsAdmin) continue;
-      if (k.startsWith('avatars/') && !callerIsAdmin && !k.startsWith(`avatars/${auth.uid}/`)) continue;
+      if (callerIsAdmin) {
+        authorizedCandidates.push(k);
+        continue;
+      }
+      if (k.startsWith('kyc/')) {
+        res.status(403).json({ success: false, error: 'Identity verification documents cannot be deleted.' });
+        return;
+      }
+      if (k.startsWith('avatars/')) {
+        if (!k.startsWith(`avatars/${cleanUid}/`)) {
+          res.status(403).json({ success: false, error: 'Cannot delete another user avatar.' });
+          return;
+        }
+        authorizedCandidates.push(k);
+        continue;
+      }
+      if (k.startsWith('listings/')) {
+        const filename = k.split('/').pop() || '';
+        const ownedByPrefix = Boolean(cleanUid && filename.startsWith(`${cleanUid}_`));
+        const ownedByListing = db.getAllListingsRaw().some((ad) =>
+          (ad.sellerId === auth.uid || ad.sellerId === actor.id) &&
+          Array.isArray(ad.images) &&
+          ad.images.some((u) => typeof u === 'string' && u.includes(filename))
+        );
+        if (!ownedByPrefix && !ownedByListing) {
+          res.status(403).json({ success: false, error: 'Cannot delete another seller listing photo.' });
+          return;
+        }
+        authorizedCandidates.push(k);
+      }
+    }
+    let deleted = 0;
+    for (const k of authorizedCandidates) {
       if (await deleteObjectFromR2(k)) deleted++;
     }
     res.json({ success: true, deleted });
@@ -462,20 +520,13 @@ async function startServer() {
 
   // --- Users ---
   app.get('/api/users', async (req: Request, res: Response) => {
-    const actor = getActor(req);
-    if (actor.role !== 'admin') {
-      const publicUsers = db.getUsers().map(u => ({
-        id: u.id,
-        name: u.name,
-        role: u.role,
-        accountType: u.accountType || 'regular',
-        district: u.district,
-        businessName: u.businessName,
-        isVerified: u.isVerified,
-        joinedDate: u.joinedDate,
-        avatarUrl: u.avatarUrl
-      }));
-      res.json(publicUsers);
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth) {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+    if (!isAdminToken(auth)) {
+      res.status(403).json({ error: 'Admin permission required' });
       return;
     }
     const d1Users = getD1Config().configured ? await getAllUsersFromD1().catch(() => []) : [];
@@ -523,13 +574,26 @@ async function startServer() {
 
   app.put('/api/users/:id', async (req: Request, res: Response) => {
     const actor = getActor(req);
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    const callerIsAdmin = isAdminToken(auth);
     const { id } = req.params;
-    if (actor.id === 'usr_guest' || (actor.role !== 'admin' && actor.id !== id)) {
+    if (!auth || actor.id === 'usr_guest' || (!callerIsAdmin && actor.id !== id && auth.uid !== id)) {
       res.status(403).json({ error: 'Unauthorized to update this profile' });
       return;
     }
     const body = { ...(req.body || {}) };
-    if (actor.role !== 'admin') {
+    if (!callerIsAdmin) {
+      if (body.accountType === 'business' || body.accountType === 'regular') {
+        const currentType = actor.accountType === 'business' ? 'business' : 'regular';
+        if (body.accountType !== currentType) {
+          res.status(403).json({
+            code: 'BUSINESS_APPROVAL_REQUIRED',
+            error: 'Account type upgrades require administrator approval. Contact support to switch to a Business account.'
+          });
+          return;
+        }
+      }
+      delete body.accountType;
       delete body.role;
       delete body.isVerified;
       delete body.verificationStatus;
@@ -538,11 +602,17 @@ async function startServer() {
       delete body.suspensionReason;
       delete body.permissions;
       delete body.nationalIdUrl;
+      delete body.nationalIdR2Key;
       delete body.documentsSubmittedAt;
       delete body.email;
     }
     if (typeof body.avatarUrl === 'string' && body.avatarUrl.startsWith('data:')) {
-      body.avatarUrl = (await storeImagesCloudflareOrFallback([body.avatarUrl], 'avatar', { allowLocalDiskFallback: true, ownerUid: id })).urls[0] || body.avatarUrl;
+      const up = await storeImagesCloudflareOrFallback([body.avatarUrl], 'avatar', { allowLocalDiskFallback: true, ownerUid: id });
+      if (up.error) {
+        res.status(400).json({ error: up.error });
+        return;
+      }
+      body.avatarUrl = up.urls[0] || body.avatarUrl;
     }
     const updated = db.updateUser(id, body);
     if (!updated) {
@@ -602,9 +672,15 @@ async function startServer() {
     } = req.query;
 
     const actor = getActor(req);
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    const callerIsAdmin = isAdminToken(auth);
+    const reqSellerId = typeof sellerId === 'string' ? sellerId.trim() : '';
+    const reqStatus = typeof status === 'string' ? status.trim().toLowerCase() : '';
+    const isOwnerScope = Boolean(reqSellerId && auth && (reqSellerId === actor.id || reqSellerId === auth.uid));
+    const effectiveStatus = (callerIsAdmin || isOwnerScope) ? (status as string | undefined) : 'active';
     const effectiveNearDistrict = (nearDistrict as string) || (actor.role !== 'guest' ? actor.district : undefined);
 
-    const listings = db.getListings({
+    let listings = db.getListings({
       search: search as string,
       category: category as string,
       district: district as string,
@@ -612,12 +688,23 @@ async function startServer() {
       minPrice: minPrice ? parseFloat(minPrice as string) : undefined,
       maxPrice: maxPrice ? parseFloat(maxPrice as string) : undefined,
       condition: condition as string,
-      sellerId: sellerId as string,
+      sellerId: reqSellerId || undefined,
       phone: phone as string,
-      status: status as string,
+      status: effectiveStatus,
       verifiedOnly: verifiedOnly === 'true',
       sort: sort as any
     });
+
+    if (!callerIsAdmin && !isOwnerScope) {
+      listings = listings.filter((l) => {
+        const s = String(l.status || '').toLowerCase();
+        if (s !== 'active' && !reqStatus) return false;
+        if (s !== 'active' && reqStatus === 'active') return false;
+        const u = l.sellerId ? db.getUser(l.sellerId) : undefined;
+        if ((l as any).sellerSuspended === true || u?.accountStatus === 'suspended') return false;
+        return true;
+      });
+    }
 
     void purgeExpiredListingsAll(false);
     res.json(listings);
@@ -625,28 +712,37 @@ async function startServer() {
 
   app.get('/api/listings/free-renewal-eligibility', (req: Request, res: Response) => {
     const actor = getActor(req);
-    const sellerId = (req.query.sellerId as string) || (actor.id !== 'usr_guest' ? actor.id : undefined);
-    const phone = (req.query.phone as string) || actor.phone || (req.headers['x-phone'] as string);
+    if (actor.id === 'usr_guest') {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+    const sellerId = (req.query.sellerId as string) || actor.id;
+    const phone = actor.phone;
     res.json(db.getFreeRenewalEligibility({ sellerId, phone }));
   });
 
   app.get('/api/listings/:id', (req: Request, res: Response) => {
     const { id } = req.params;
+    const actor = getActor(req);
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    const callerIsAdmin = isAdminToken(auth);
     const listing = db.getListing(id);
     if (!listing) {
       res.status(404).json({ error: 'Advertisement not found' });
       return;
     }
+    if (listing.status !== 'active' && !callerIsAdmin && listing.sellerId !== actor.id && listing.sellerId !== auth?.uid) {
+      res.status(404).json({ error: 'Advertisement not found' });
+      return;
+    }
     db.incrementListingViews(id);
 
-    // Fetch similar listings in same category or location
     const similar = db.getListings({ category: listing.categoryId })
-      .filter(l => l.id !== listing.id)
+      .filter(l => l.id !== listing.id && l.status === 'active')
       .slice(0, 4);
 
-    // Fetch other listings by the same seller
     const sellerListings = db.getListings({ sellerId: listing.sellerId })
-      .filter(l => l.id !== listing.id)
+      .filter(l => l.id !== listing.id && l.status === 'active')
       .slice(0, 4);
 
     res.json({
@@ -658,16 +754,39 @@ async function startServer() {
 
   app.post('/api/listings', async (req: Request, res: Response) => {
     const actor = getActor(req);
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    const callerIsAdmin = isAdminToken(auth);
+    if (!auth || actor.id === 'usr_guest') {
+      res.status(401).json({ error: 'Authentication required. Please sign in.' });
+      return;
+    }
+    if (!callerIsAdmin && actor.accountStatus === 'suspended') {
+      res.status(403).json({ error: 'Your account is currently suspended from posting ads.' });
+      return;
+    }
     const body = req.body;
 
-    // Check required fields
     if (!body.title || !body.categoryId || body.price === undefined || !body.district) {
       res.status(400).json({ error: 'Missing required listing fields (title, category, price, district)' });
       return;
     }
 
     const currentSettings = db.getSettings();
-    const requiredFee = currentSettings.standardListingFeeUgx ?? 5000;
+    const pkgMap = normalizePackagesMap(currentSettings.packages, currentSettings);
+    const requestedPkgId = String(body.packageId || 'standard') === 'business' ? 'business_pro' : String(body.packageId || 'standard');
+    const chosenPkg = pkgMap[requestedPkgId] || pkgMap.standard;
+    if (!callerIsAdmin) {
+      if (chosenPkg?.isActive === false) {
+        res.status(400).json({ error: `The package "${chosenPkg.name}" is currently inactive.` });
+        return;
+      }
+      if (chosenPkg?.allowedAccountTypes === 'business' && actor.accountType !== 'business') {
+        res.status(403).json({ error: `Package "${chosenPkg.name}" is available for Business Accounts only.` });
+        return;
+      }
+    }
+
+    const requiredFee = Math.max(100, Number(chosenPkg?.feeUgx ?? currentSettings.standardListingFeeUgx ?? 5000));
     const isFreePostingAllowed = Boolean(currentSettings.freePostingEnabled);
     const wantsFreePost =
       body.isFreeListing === true ||
@@ -675,25 +794,22 @@ async function startServer() {
       Number(body.feePaidUgx ?? 0) === 0;
     const isAuthorizedFreePost = isFreePostingAllowed && wantsFreePost;
 
-    const feePaidUgx = isAuthorizedFreePost
-      ? 0
-      : body.feePaidUgx !== undefined
-        ? Number(body.feePaidUgx)
-        : requiredFee;
-    const status = isAuthorizedFreePost
+    let feePaidUgx = isAuthorizedFreePost ? 0 : requiredFee;
+    let status = isAuthorizedFreePost
       ? currentSettings.autoApprovePaidListings === false
         ? 'pending_moderation'
         : 'active'
-      : body.status || 'active';
+      : (callerIsAdmin ? (body.status || 'active') : (currentSettings.autoApprovePaidListings === false ? 'pending_moderation' : 'active'));
 
-    // STRICT ZERO-FAKE-ADS SECURITY:
-    // If actor is not admin and Free Posting is NOT enabled by admin,
-    // an advertisement CANNOT be published directly via POST /api/listings
-    // without an existing verified payment transaction in the database.
-    if (actor.role !== 'admin' && !isAuthorizedFreePost) {
-      const transactionId = body.transactionId || body.paymentReference || body.idempotencyKey;
+    if (!callerIsAdmin && !isAuthorizedFreePost) {
+      const transactionId = body.jjumaTransactionId || body.transactionId || body.jjumaReference || body.paymentReference || body.idempotencyKey;
       const matchedPayment = transactionId
-        ? db.getPayments().find(p => (p.id === transactionId || p.reference === transactionId) && p.status === 'successful')
+        ? db.getPayments().find(p =>
+            (p.id === transactionId || p.reference === transactionId) &&
+            p.status === 'successful' &&
+            (!p.sellerId || p.sellerId === actor.id || p.sellerId === auth.uid) &&
+            (!p.listingId || p.listingId === body.id)
+          )
         : undefined;
 
       if (!matchedPayment || matchedPayment.amountUgx < requiredFee) {
@@ -702,17 +818,26 @@ async function startServer() {
         });
         return;
       }
+      feePaidUgx = Number(matchedPayment.amountUgx);
+    } else if (callerIsAdmin && body.feePaidUgx !== undefined) {
+      feePaidUgx = Number(body.feePaidUgx);
     }
 
     const cat = db.getCategory(body.categoryId);
     const categoryName = cat ? cat.name : (body.categoryName || 'General');
 
-    const storedImages = Array.isArray(body.images) && body.images.length > 0
-      ? (await storeImagesCloudflareOrFallback(body.images, 'ad', { allowLocalDiskFallback: true })).urls
-      : ['/assets/images/hero_marketplace_uganda_1792597314940.jpg'];
+    let storedImages: string[] = ['/assets/images/hero_marketplace_uganda_1792597314940.jpg'];
+    if (Array.isArray(body.images) && body.images.length > 0) {
+      const up = await storeImagesCloudflareOrFallback(body.images, 'ad', { allowLocalDiskFallback: true, ownerUid: auth.uid });
+      if (up.error) {
+        res.status(400).json({ error: up.error });
+        return;
+      }
+      storedImages = up.urls;
+    }
 
     const newAd = db.createListing({
-      sellerId: body.sellerId || actor.id,
+      sellerId: callerIsAdmin ? (body.sellerId || actor.id) : actor.id,
       sellerName: body.sellerName || actor.name,
       sellerPhone: body.sellerPhone || actor.phone,
       sellerWhatsapp: body.sellerWhatsapp || actor.whatsapp || '',
@@ -730,9 +855,9 @@ async function startServer() {
       images: storedImages,
       attributes: body.attributes || {},
       status,
-      packageId: body.packageId || 'standard',
+      packageId: requestedPkgId as any,
       feePaidUgx,
-      isFreeListing: isAuthorizedFreePost || Boolean(body.isFreeListing),
+      isFreeListing: isAuthorizedFreePost,
       paymentProvider: isAuthorizedFreePost ? 'free_posting' : body.paymentProvider,
       rejectionReason: undefined
     });
@@ -768,7 +893,6 @@ async function startServer() {
       details: `Published ad: ${newAd.title} (Status: ${status})`
     });
 
-    // Store & sync uploaded listing to Google Cloud Firestore immediately
     await pushListingToFirestore(newAd);
 
     res.status(201).json(newAd);
@@ -776,6 +900,12 @@ async function startServer() {
 
   app.put('/api/listings/:id', async (req: Request, res: Response) => {
     const actor = getActor(req);
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth || actor.id === 'usr_guest') {
+      res.status(401).json({ error: 'Authentication required. Please sign in.' });
+      return;
+    }
+    const callerIsAdmin = isAdminToken(auth);
     const { id } = req.params;
     const existing = db.getListing(id);
     if (!existing) {
@@ -783,14 +913,36 @@ async function startServer() {
       return;
     }
 
-    if (actor.role !== 'admin' && actor.id !== existing.sellerId) {
+    if (!callerIsAdmin && actor.id !== existing.sellerId && auth.uid !== existing.sellerId) {
       res.status(403).json({ error: 'Unauthorized to edit this advertisement' });
       return;
     }
 
     const patchBody = { ...req.body };
+    if (!callerIsAdmin) {
+      delete patchBody.sellerId;
+      delete patchBody.sellerVerified;
+      delete patchBody.sellerSuspended;
+      delete patchBody.rejectionReason;
+      delete patchBody.feePaidUgx;
+      delete patchBody.isFreeListing;
+      delete patchBody.isPromoted;
+      delete patchBody.packageId;
+      delete patchBody.expiresAt;
+      if (['rejected', 'pending_moderation', 'awaiting_payment', 'expired'].includes(String(existing.status || '').toLowerCase())) {
+        delete patchBody.status;
+      } else if (patchBody.status && !['active', 'paused', 'sold'].includes(String(patchBody.status).toLowerCase())) {
+        delete patchBody.status;
+      }
+    }
+
     if (Array.isArray(patchBody.images)) {
-      patchBody.images = (await storeImagesCloudflareOrFallback(patchBody.images, 'ad', { allowLocalDiskFallback: true })).urls;
+      const up = await storeImagesCloudflareOrFallback(patchBody.images, 'ad', { allowLocalDiskFallback: true, ownerUid: auth.uid });
+      if (up.error) {
+        res.status(400).json({ error: up.error });
+        return;
+      }
+      patchBody.images = up.urls;
     }
 
     const updated = db.updateListing(id, patchBody);
@@ -799,7 +951,7 @@ async function startServer() {
       await pushListingToFirestore(updated);
     }
 
-    if (actor.role === 'admin' && req.body.price !== undefined && req.body.price !== existing.price) {
+    if (callerIsAdmin && req.body.price !== undefined && req.body.price !== existing.price) {
       db.addAuditLog({
         actorId: actor.id,
         actorName: actor.name,
@@ -879,20 +1031,28 @@ async function startServer() {
 
   app.delete('/api/listings/:id', async (req: Request, res: Response) => {
     const actor = getActor(req);
-    const { id } = req.params;
-    const existing = db.getListing(id);
-
-    if (actor.id === 'usr_guest') {
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth || actor.id === 'usr_guest') {
       res.status(401).json({ error: 'Authentication required' });
       return;
     }
+    const callerIsAdmin = isAdminToken(auth);
+    const { id } = req.params;
+    const existingLocal = db.getListing(id);
+    const existingRemote = existingLocal ? null : await getListingByIdFromD1(id);
+    const existing = existingLocal || existingRemote;
 
-    if (existing && actor.role !== 'admin' && actor.id !== existing.sellerId) {
+    if (!existing) {
+      res.status(404).json({ error: 'Advertisement not found' });
+      return;
+    }
+
+    if (!callerIsAdmin && actor.id !== existing.sellerId && auth.uid !== existing.sellerId) {
       res.status(403).json({ error: 'Unauthorized to delete this advertisement' });
       return;
     }
 
-    if (existing) {
+    if (existingLocal) {
       db.deleteListing(id, actor);
     }
     void deleteListingFromD1(id);
@@ -915,7 +1075,16 @@ async function startServer() {
     return { purgedDb, purgedFirestore: 0, purgedIds: combinedPurgedIds };
   }
 
-  app.post('/api/listings/purge-expired', async (_req: Request, res: Response) => {
+  app.post('/api/listings/purge-expired', async (req: Request, res: Response) => {
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth) {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+    if (!isAdminToken(auth)) {
+      res.status(403).json({ error: 'Admin access required' });
+      return;
+    }
     const { purgedDb, purgedIds } = await purgeExpiredListingsAll(false);
     res.json({
       success: true,
@@ -927,7 +1096,16 @@ async function startServer() {
     });
   });
 
-  app.get('/api/listings/purge-expired', async (_req: Request, res: Response) => {
+  app.get('/api/listings/purge-expired', async (req: Request, res: Response) => {
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth) {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+    if (!isAdminToken(auth)) {
+      res.status(403).json({ error: 'Admin access required' });
+      return;
+    }
     const { purgedDb, purgedIds } = await purgeExpiredListingsAll(false);
     res.json({
       success: true,
@@ -941,6 +1119,8 @@ async function startServer() {
 
   app.post('/api/listings/:id/action', async (req: Request, res: Response) => {
     const actor = getActor(req);
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    const callerIsAdmin = isAdminToken(auth);
     const { id } = req.params;
     const { action, reason } = req.body;
     const existing = db.getListing(id);
@@ -949,13 +1129,8 @@ async function startServer() {
       return;
     }
 
-    const actorPhone = actor.phone ? actor.phone.replace(/[^0-9]/g, '') : '';
-    const existingPhone = existing.sellerPhone ? existing.sellerPhone.replace(/[^0-9]/g, '') : '';
     const isOwner = Boolean(
-      actor.role === 'admin' ||
-      actor.id === existing.sellerId ||
-      (actorPhone && existingPhone && (actorPhone.endsWith(existingPhone.slice(-9)) || existingPhone.endsWith(actorPhone.slice(-9)))) ||
-      (req.headers['x-phone'] && existingPhone && String(req.headers['x-phone']).replace(/[^0-9]/g, '').endsWith(existingPhone.slice(-9)))
+      auth && (callerIsAdmin || actor.id === existing.sellerId || auth.uid === existing.sellerId)
     );
 
     if (action === 'pause') {
@@ -972,6 +1147,10 @@ async function startServer() {
     if (action === 'resume') {
       if (!isOwner) {
         res.status(403).json({ error: 'Forbidden' });
+        return;
+      }
+      if (!callerIsAdmin && ['rejected', 'pending_moderation', 'awaiting_payment', 'expired'].includes(String(existing.status || '').toLowerCase())) {
+        res.status(403).json({ error: 'This advertisement cannot be resumed directly in its current status.' });
         return;
       }
       const updated = db.updateListing(id, { status: 'active' });
@@ -992,7 +1171,7 @@ async function startServer() {
     }
 
     if (action === 'approve') {
-      if (actor.role !== 'admin') {
+      if (!callerIsAdmin) {
         res.status(403).json({ error: 'Admin only' });
         return;
       }
@@ -1012,7 +1191,7 @@ async function startServer() {
     }
 
     if (action === 'reject') {
-      if (actor.role !== 'admin') {
+      if (!callerIsAdmin) {
         res.status(403).json({ error: 'Admin only' });
         return;
       }
@@ -1045,24 +1224,82 @@ async function startServer() {
     }
   });
 
-  // --- Jjuma Pay Hardened API Gateway Configuration & Dynamic Pricing ---
+  // --- Jjuma Pay Hardened API Gateway Configuration & Dynamic Pricing (Env-Only Secrets) ---
   const JJUMA_CONFIG = {
-    apiBase: process.env.JJUMA_API_BASE || 'https://api.jjuma.com',
-    publicKey: process.env.JJUMA_PUBLIC_KEY || 'bp_live_pub_e19acfa881ab495e098cc2db9d3706c6',
-    secretKey: process.env.JJUMA_SECRET_KEY || 'bp_live_sec_23203d0262738c547833cd832f1f23f6d54bb4d39b47c15a',
-    secretSigningKey: process.env.JJUMA_WEBHOOK_SECRET || 'whsec_1bcc9172ed414de25eff4496a0acab56d7494f649e85f947'
+    apiBase: (process.env.JJUMA_API_BASE || 'https://api.jjuma.com').trim(),
+    publicKey: (process.env.JJUMA_PUBLIC_KEY || '').trim(),
+    secretKey: (process.env.JJUMA_SECRET_KEY || '').trim(),
+    secretSigningKey: (process.env.JJUMA_WEBHOOK_SECRET || '').trim()
   };
 
-  // Dynamically resolve admin-configured publishing & renewal fees
   function getJjumaFees() {
     const s = db.getSettings();
-    const postingFeeUgx = typeof s.standardListingFeeUgx === 'number' && s.standardListingFeeUgx > 0 
-      ? s.standardListingFeeUgx 
+    const postingFeeUgx = typeof s.standardListingFeeUgx === 'number' && s.standardListingFeeUgx > 0
+      ? s.standardListingFeeUgx
       : 5000;
-    const renewalFeeUgx = typeof s.renewalFeeUgx === 'number' && s.renewalFeeUgx > 0 
-      ? s.renewalFeeUgx 
+    const renewalFeeUgx = typeof s.renewalFeeUgx === 'number' && s.renewalFeeUgx > 0
+      ? s.renewalFeeUgx
       : 2000;
     return { postingFeeUgx, renewalFeeUgx };
+  }
+
+  async function verifyJjumaUpstreamExpress(
+    identifiers: string[],
+    minAmountUgx: number,
+    sellerId?: string,
+    targetListingId?: string
+  ): Promise<{ verified: boolean; replayed?: boolean; amountUgx: number; transactionId: string; reference: string; error?: string }> {
+    const cleanIds = Array.from(new Set(identifiers.map((v) => String(v || '').trim()).filter(Boolean)));
+    const minFee = Math.max(100, Number(minAmountUgx || 0));
+    if (cleanIds.length === 0) {
+      return { verified: false, amountUgx: 0, transactionId: '', reference: '', error: `Verified payment receipt is required (minimum UGX ${minFee.toLocaleString()}).` };
+    }
+
+    for (const cid of cleanIds) {
+      const local = db.getPayments().find((p) => (p.id === cid || p.reference === cid || (p.notes && p.notes.includes(cid))) && p.status === 'successful');
+      if (local) {
+        if (targetListingId && local.listingId && !local.listingId.startsWith('draft_') && local.listingId !== targetListingId) {
+          return { verified: false, replayed: true, amountUgx: 0, transactionId: cid, reference: local.reference, error: 'Payment transaction was already applied to another listing.' };
+        }
+        if (sellerId && local.sellerId && local.sellerId !== sellerId) {
+          return { verified: false, replayed: true, amountUgx: 0, transactionId: cid, reference: local.reference, error: 'Payment transaction belongs to another seller.' };
+        }
+        if (Number(local.amountUgx || 0) >= minFee) {
+          return { verified: true, amountUgx: Number(local.amountUgx), transactionId: local.id, reference: local.reference };
+        }
+      }
+    }
+
+    if (!JJUMA_CONFIG.secretKey) {
+      return { verified: false, amountUgx: 0, transactionId: cleanIds[0], reference: cleanIds[0], error: 'JJUMA_SECRET_KEY is not configured on the server.' };
+    }
+
+    for (const vid of cleanIds) {
+      try {
+        const resUp = await fetch(`${JJUMA_CONFIG.apiBase}/api/v1/payments/verify/${encodeURIComponent(vid)}`, {
+          headers: { Accept: 'application/json', Authorization: `Bearer ${JJUMA_CONFIG.secretKey}` }
+        });
+        if (resUp.ok) {
+          const vData: any = await resUp.json().catch(() => ({}));
+          const d = vData?.data && typeof vData.data === 'object' ? vData.data : vData;
+          const rawStatuses = [d?.status, d?.payment_status, d?.provider_status, d?.raw_gateway_status]
+            .filter((v) => typeof v === 'string' && v.trim())
+            .map((v) => String(v).trim().toLowerCase());
+          const isPaid = rawStatuses.some((s) => ['success', 'successful', 'completed', 'paid'].includes(s)) || d?.paid === true || d?.credited === true;
+          const paidAmount = Number(d?.source_amount ?? d?.amount ?? 0);
+          if (isPaid && paidAmount >= minFee) {
+            return {
+              verified: true,
+              amountUgx: paidAmount,
+              transactionId: String(d?.transaction_id || vid),
+              reference: String(d?.reference_code || d?.transaction_reference || d?.reference || vid)
+            };
+          }
+        }
+      } catch {}
+    }
+
+    return { verified: false, amountUgx: 0, transactionId: cleanIds[0], reference: cleanIds[0], error: `Payment verification not confirmed for UGX ${minFee.toLocaleString()}.` };
   }
 
   // STRICT ZERO-STORAGE WASTE ARCHITECTURE:
@@ -1187,6 +1424,12 @@ async function startServer() {
   // --- Ad Re-subscription / Renewal ---
   app.post('/api/listings/:id/renew', (req: Request, res: Response) => {
     const actor = getActor(req);
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    const callerIsAdmin = isAdminToken(auth);
+    if (!auth || actor.id === 'usr_guest') {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
     const { id } = req.params;
     const { provider, accountOrPhone } = req.body;
 
@@ -1203,24 +1446,18 @@ async function startServer() {
       return;
     }
 
-    const cleanInputPhone = accountOrPhone ? accountOrPhone.replace(/[^0-9]/g, '') : '';
-    const cleanAdPhone = listing.sellerPhone ? listing.sellerPhone.replace(/[^0-9]/g, '') : '';
-    const isOwnerByPhone = Boolean(
-      cleanInputPhone && cleanAdPhone && (cleanInputPhone.endsWith(cleanAdPhone.slice(-9)) || cleanAdPhone.endsWith(cleanInputPhone.slice(-9)))
-    );
-
-    if (actor.role !== 'admin' && actor.id !== listing.sellerId && !isOwnerByPhone) {
+    if (!callerIsAdmin && actor.id !== listing.sellerId && auth.uid !== listing.sellerId) {
       res.status(403).json({ error: 'Unauthorized to renew this advertisement' });
       return;
     }
 
     const { renewalFeeUgx } = getJjumaFees();
-    const refPrefix = provider === 'jjuma_pay' 
-      ? 'JJUMA-RENEW' 
-      : provider === 'mtn_momo' 
-      ? 'MOMO-RENEW' 
-      : provider === 'airtel_money' 
-      ? 'AIRTEL-RENEW' 
+    const refPrefix = provider === 'jjuma_pay'
+      ? 'JJUMA-RENEW'
+      : provider === 'mtn_momo'
+      ? 'MOMO-RENEW'
+      : provider === 'airtel_money'
+      ? 'AIRTEL-RENEW'
       : 'CARD-RENEW';
     const reference = `${refPrefix}-${Math.floor(1000000 + Math.random() * 9000000)}`;
 
@@ -1259,8 +1496,13 @@ async function startServer() {
   // --- Promotional Free Ad Renewal Claim (+30 Days, Admin-Configured Per-User Limit) ---
   app.post('/api/listings/:id/claim-free-renewal', async (req: Request, res: Response) => {
     const actor = getActor(req);
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth || actor.id === 'usr_guest') {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
     const { id } = req.params;
-    const phoneHint = (req.body?.phone as string) || (req.headers['x-phone'] as string) || actor.phone;
+    const phoneHint = (req.body?.phone as string) || actor.phone;
     try {
       const result = db.claimFreeRenewal(id, actor, phoneHint);
       await pushListingToFirestore(result.listing);
@@ -1280,6 +1522,10 @@ async function startServer() {
   // --- Payments (MTN MoMo, Airtel Money, Card) ---
   app.post('/api/payments/initiate', (req: Request, res: Response) => {
     const actor = getActor(req);
+    if (actor.id === 'usr_guest') {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
     const { listingId, packageId, provider, accountOrPhone, idempotencyKey } = req.body;
 
     const listing = db.getListing(listingId);
@@ -1287,12 +1533,15 @@ async function startServer() {
       res.status(404).json({ error: 'Listing not found' });
       return;
     }
+    if (actor.role !== 'admin' && listing.sellerId !== actor.id) {
+      res.status(403).json({ error: 'Unauthorized to initiate payment for this listing' });
+      return;
+    }
 
     const settings = db.getSettings();
     const pkg = settings.packages[packageId] || settings.packages.standard;
     const amountUgx = pkg.feeUgx;
 
-    // Create pending payment transaction
     const refPrefix = provider === 'mtn_momo' ? 'MOMO-UG' : provider === 'airtel_money' ? 'AIRTEL-UG' : 'CARD-UG';
     const reference = `${refPrefix}-${Math.floor(1000000 + Math.random() * 9000000)}`;
 
@@ -1313,7 +1562,6 @@ async function startServer() {
       notes: `Initiated payment via ${provider} for package ${pkg.name}`
     });
 
-    // Update listing status to payment_pending
     db.updateListing(listing.id, { status: 'payment_pending' });
 
     res.status(201).json({
@@ -1328,6 +1576,12 @@ async function startServer() {
 
   app.post('/api/payments/verify', async (req: Request, res: Response) => {
     const actor = getActor(req);
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth || actor.id === 'usr_guest') {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+    const callerIsAdmin = isAdminToken(auth);
     const { transactionId, simulateSuccess } = req.body;
 
     if (!transactionId) {
@@ -1335,20 +1589,34 @@ async function startServer() {
       return;
     }
 
+    const payments = db.getPayments();
+    const existingTxn = payments.find(p => p.id === transactionId || p.reference === transactionId);
+    if (!existingTxn) {
+      res.status(404).json({ error: 'Transaction not found' });
+      return;
+    }
+    if (!callerIsAdmin && existingTxn.sellerId !== actor.id && existingTxn.sellerId !== auth.uid) {
+      res.status(403).json({ error: 'Access denied to this payment transaction' });
+      return;
+    }
+
     if (simulateSuccess === false) {
-      // Simulate failed payment
-      const payments = db.getPayments();
-      const t = payments.find(p => p.id === transactionId);
-      if (t) {
-        t.status = 'failed';
-        t.notes = 'Payment declined by mobile subscriber or insufficient balance';
-        db.updateListing(t.listingId, { status: 'awaiting_payment' });
-      }
+      existingTxn.status = 'failed';
+      existingTxn.notes = 'Payment declined by mobile subscriber or insufficient balance';
+      db.updateListing(existingTxn.listingId, { status: 'awaiting_payment' });
       res.json({ status: 'failed', message: 'Transaction failed or was cancelled by user' });
       return;
     }
 
-    const confirmed = db.confirmPayment(transactionId, actor);
+    if (!callerIsAdmin) {
+      const check = await verifyJjumaUpstreamExpress([transactionId, existingTxn.reference], existingTxn.amountUgx, actor.id, existingTxn.listingId);
+      if (!check.verified) {
+        res.status(402).json({ error: check.error || 'Payment could not be verified with gateway.' });
+        return;
+      }
+    }
+
+    const confirmed = db.confirmPayment(existingTxn.id, actor);
     if (!confirmed) {
       res.status(404).json({ error: 'Transaction not found or could not be confirmed' });
       return;
@@ -1357,9 +1625,11 @@ async function startServer() {
     const listing = db.getListing(confirmed.listingId);
     if (listing) {
       if (Array.isArray(listing.images) && listing.images.some(img => typeof img === 'string' && img.startsWith('data:image/'))) {
-        const storedImages = (await storeImagesCloudflareOrFallback(listing.images, `ad_${listing.id}`, { allowLocalDiskFallback: true })).urls;
-        db.updateListing(listing.id, { images: storedImages });
-        listing.images = storedImages;
+        const up = await storeImagesCloudflareOrFallback(listing.images, `ad_${listing.id}`, { allowLocalDiskFallback: true, ownerUid: auth.uid });
+        if (!up.error) {
+          db.updateListing(listing.id, { images: up.urls });
+          listing.images = up.urls;
+        }
       }
       void pushListingToFirestore(listing);
     }
@@ -1373,41 +1643,49 @@ async function startServer() {
 
   // --- JJUMA PAY HARDENED GATEWAY ROUTES ---
 
-  // Unified Jjuma Pay proxy endpoint (matches Vercel /api/jjuma serverless route)
   app.all('/api/jjuma', (req: Request, res: Response) => {
     void jjumaHandler(req, res);
   });
 
-  // Public config for frontend checkout: dynamically delivers admin-configured fees & API readiness
   app.get('/api/payments/jjuma/config', (_req: Request, res: Response) => {
     const { postingFeeUgx, renewalFeeUgx } = getJjumaFees();
     res.json({
-      apiConfigured: Boolean(JJUMA_CONFIG.secretKey && JJUMA_CONFIG.publicKey),
+      apiConfigured: Boolean(JJUMA_CONFIG.secretKey),
       publicKey: JJUMA_CONFIG.publicKey,
       postingFeeUgx,
       renewalFeeUgx
     });
   });
 
-  // Create API payment session.
-  // Supports draftListing for new ads: ZERO database records created until payment verifies!
   app.post('/api/payments/jjuma/create', async (req: Request, res: Response) => {
     const actor = getActor(req);
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth || actor.id === 'usr_guest') {
+      res.status(401).json({ success: false, error: 'Authentication required. Please sign in.' });
+      return;
+    }
+    if (!JJUMA_CONFIG.secretKey) {
+      res.status(503).json({ success: false, error: 'JJUMA_SECRET_KEY is not configured on the server.' });
+      return;
+    }
+    const callerIsAdmin = isAdminToken(auth);
     const { listingId, draftListing, type = 'posting', packageId, packageName, amountUgx: requestedAmount, customerName, customerEmail, customerPhone } = req.body;
     const { postingFeeUgx, renewalFeeUgx } = getJjumaFees();
     const currentSettings = db.getSettings();
+    const pkgMap = normalizePackagesMap(currentSettings.packages, currentSettings);
 
     const isRenewal = type === 'renewal';
-    const resolvedPackageId = isRenewal ? 'renew' : String(packageId || draftListing?.packageId || 'standard');
-    const matchedPkg = currentSettings.packages?.[resolvedPackageId];
+    const resolvedPackageId = isRenewal ? 'renew' : (String(packageId || draftListing?.packageId || 'standard') === 'business' ? 'business_pro' : String(packageId || draftListing?.packageId || 'standard'));
+    const matchedPkg = pkgMap[resolvedPackageId];
     const pkgFee = Number(matchedPkg?.feeUgx) > 0 ? Number(matchedPkg.feeUgx) : postingFeeUgx;
     const resolvedPackageName = String(
       packageName || matchedPkg?.name || (isRenewal ? 'Ad Renewal (30 Days)' : 'Standard Ad')
     );
     const parsedRequested = Number(requestedAmount);
-    const amountUgx = isRenewal
-      ? (parsedRequested > 0 ? parsedRequested : renewalFeeUgx)
-      : (parsedRequested > 0 ? parsedRequested : pkgFee);
+    const authoritativeFee = isRenewal ? renewalFeeUgx : pkgFee;
+    const amountUgx = callerIsAdmin && Number.isFinite(parsedRequested) && parsedRequested > 0
+      ? Math.round(parsedRequested)
+      : authoritativeFee;
 
     let listingTitle = 'Marketplace Advertisement';
     let targetListingId = listingId || '';
@@ -1422,6 +1700,10 @@ async function startServer() {
       const existingListing = db.getListing(listingId);
       if (!existingListing) {
         res.status(404).json({ error: 'Advertisement not found' });
+        return;
+      }
+      if (!callerIsAdmin && existingListing.sellerId !== actor.id && existingListing.sellerId !== auth.uid) {
+        res.status(403).json({ error: 'You can only pay for your own advertisements.' });
         return;
       }
       if (isRenewal) {
@@ -1567,6 +1849,12 @@ async function startServer() {
   // UPLOADS/CREATES LISTING IN DATABASE ONLY AFTER PAYMENT IS VERIFIED!
   app.get('/api/payments/jjuma/verify/:identifier', async (req: Request, res: Response) => {
     const actor = getActor(req);
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth || actor.id === 'usr_guest') {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+    const callerIsAdmin = isAdminToken(auth);
     const { identifier } = req.params;
 
     if (!identifier) {
@@ -1581,9 +1869,17 @@ async function startServer() {
       p.listingId === identifier ||
       (p.notes && p.notes.includes(identifier))
     );
+    if (txn && !callerIsAdmin && txn.sellerId !== actor.id && txn.sellerId !== auth.uid) {
+      res.status(403).json({ error: 'Access denied to this payment transaction' });
+      return;
+    }
 
     const listingIdToCheck = txn ? txn.listingId : identifier;
     const currentListing = db.getListing(listingIdToCheck);
+    if (currentListing && !callerIsAdmin && currentListing.sellerId !== actor.id && currentListing.sellerId !== auth.uid) {
+      res.status(403).json({ error: 'Access denied to this listing payment' });
+      return;
+    }
 
     // If listing is already in the database and active, return success immediately
     if (currentListing && currentListing.status === 'active' && (currentListing.feePaidUgx || 0) > 0) {
@@ -1609,24 +1905,31 @@ async function startServer() {
       }
     }
 
-    try {
-      const upstreamRes = await fetch(`${JJUMA_CONFIG.apiBase}/api/v1/payments/verify/${encodeURIComponent(checkUpstreamId)}`, {
-        method: 'GET',
-        headers: {
-          'Accept': 'application/json',
-          'Authorization': `Bearer ${JJUMA_CONFIG.secretKey}`
-        }
-      });
+    if (!JJUMA_CONFIG.secretKey && !(txn && txn.status === 'successful')) {
+      res.status(503).json({ error: 'JJUMA_SECRET_KEY is not configured on the server.' });
+      return;
+    }
 
-      if (upstreamRes.ok) {
-        upstreamDetails = await upstreamRes.json();
-        const status = (upstreamDetails?.data?.status || upstreamDetails?.status || '').toLowerCase();
-        if (status === 'success' || status === 'completed' || status === 'paid' || upstreamDetails?.data?.paid === true) {
-          verifiedOnUpstream = true;
+    if (JJUMA_CONFIG.secretKey) {
+      try {
+        const upstreamRes = await fetch(`${JJUMA_CONFIG.apiBase}/api/v1/payments/verify/${encodeURIComponent(checkUpstreamId)}`, {
+          method: 'GET',
+          headers: {
+            'Accept': 'application/json',
+            'Authorization': `Bearer ${JJUMA_CONFIG.secretKey}`
+          }
+        });
+
+        if (upstreamRes.ok) {
+          upstreamDetails = await upstreamRes.json();
+          const status = (upstreamDetails?.data?.status || upstreamDetails?.status || '').toLowerCase();
+          if (status === 'success' || status === 'completed' || status === 'paid' || upstreamDetails?.data?.paid === true) {
+            verifiedOnUpstream = true;
+          }
         }
+      } catch (e) {
+        console.warn('[Jjuma Pay] Verify check error:', e);
       }
-    } catch (e) {
-      console.warn('[Jjuma Pay] Verify check error:', e);
     }
 
     if (verifiedOnUpstream || (txn && txn.status === 'successful')) {
@@ -1656,11 +1959,34 @@ async function startServer() {
   // Manual payment confirmation for hosted checkout payers
   app.post('/api/payments/jjuma/confirm-manual', async (req: Request, res: Response) => {
     const actor = getActor(req);
-    const { listingId, reference, transactionId, type = 'posting' } = req.body;
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth || actor.id === 'usr_guest') {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+    const callerIsAdmin = isAdminToken(auth);
+    const { listingId, reference, transactionId } = req.body;
 
     const checkId = transactionId || reference || listingId;
     if (!checkId) {
       res.status(400).json({ error: 'Transaction reference or ID is required' });
+      return;
+    }
+
+    if (!JJUMA_CONFIG.secretKey) {
+      res.status(503).json({ error: 'JJUMA_SECRET_KEY is not configured on the server.' });
+      return;
+    }
+
+    const payments = db.getPayments();
+    let txn = payments.find(p =>
+      p.id === checkId ||
+      p.reference === checkId ||
+      (reference && p.reference === reference) ||
+      (listingId && p.listingId === listingId)
+    );
+    if (txn && !callerIsAdmin && txn.sellerId !== actor.id && txn.sellerId !== auth.uid) {
+      res.status(403).json({ error: 'Access denied to this payment transaction' });
       return;
     }
 
@@ -1683,15 +2009,6 @@ async function startServer() {
       console.warn('[Jjuma Pay] Upstream manual check error:', err);
     }
 
-    const payments = db.getPayments();
-    let txn = payments.find(p => 
-      p.id === checkId || 
-      p.reference === checkId || 
-      (reference && p.reference === reference) || 
-      (listingId && p.listingId === listingId)
-    );
-
-    // STRICT CHECK: If upstream did not verify and transaction is not marked successful, reject!
     if (!isUpstreamVerified && (!txn || txn.status !== 'successful')) {
       res.status(402).json({
         error: 'Mobile Money payment not yet verified by the payment gateway. Please confirm the prompt PIN on your phone.'
@@ -1714,11 +2031,15 @@ async function startServer() {
     });
   });
 
-  // STRICT MOBILE MONEY PIN CONFIRMATION ENDPOINT:
-  // Requires user to confirm their Mobile Money PIN from their phone prompt to publish ad
+  // Confirm Mobile Money PIN against real gateway status (never trusts local blind confirmation)
   app.post('/api/payments/momo/confirm-pin', async (req: Request, res: Response) => {
     const actor = getActor(req);
-    const { transactionId, pin, phone, listingId } = req.body;
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth || actor.id === 'usr_guest') {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+    const { transactionId, pin, listingId } = req.body;
 
     const checkId = transactionId || listingId;
     if (!checkId) {
@@ -1726,7 +2047,6 @@ async function startServer() {
       return;
     }
 
-    // Require 4 to 5 digit Mobile Money PIN
     const cleanedPin = typeof pin === 'string' ? pin.trim() : '';
     if (!cleanedPin || !/^\d{4,5}$/.test(cleanedPin)) {
       res.status(400).json({
@@ -1736,9 +2056,9 @@ async function startServer() {
     }
 
     const payments = db.getPayments();
-    let txn = payments.find(p => 
-      p.id === checkId || 
-      p.reference === checkId || 
+    let txn = payments.find(p =>
+      p.id === checkId ||
+      p.reference === checkId ||
       p.listingId === checkId ||
       (p.notes && p.notes.includes(checkId))
     );
@@ -1748,17 +2068,29 @@ async function startServer() {
       res.status(404).json({ error: 'No active Mobile Money payment prompt found for this session.' });
       return;
     }
+    if (txn && !isAdminToken(auth) && txn.sellerId && txn.sellerId !== actor.id && txn.sellerId !== auth.uid) {
+      res.status(403).json({ error: 'Unauthorized to confirm this payment session.' });
+      return;
+    }
+
+    const minAmount = Number(draftRecord?.amountUgx || txn?.amountUgx || getJjumaFees().postingFeeUgx);
+    const payCheck = await verifyJjumaUpstreamExpress([String(transactionId || ''), String(txn?.reference || ''), String(checkId)], minAmount, actor.id, txn?.listingId);
+    if (!payCheck.verified) {
+      res.status(402).json({
+        error: payCheck.error || 'Mobile Money transaction has not settled on the payment gateway yet. Complete the prompt on your phone and retry.'
+      });
+      return;
+    }
 
     if (txn) {
       txn.status = 'successful';
-      txn.notes = `${txn.notes || ''} | PIN verified for phone ${phone || txn.accountOrPhone}`;
+      txn.notes = `${txn.notes || ''} | Verified upstream (${payCheck.transactionId})`;
       db.persist();
     }
 
-    // Finalize paid ad to database and Google Cloud Firestore
     const liveListing = await finalizePaidAd(checkId, txn, actor);
     if (!liveListing) {
-      res.status(400).json({ error: 'Could not finalize advertisement after PIN confirmation.' });
+      res.status(400).json({ error: 'Could not finalize advertisement after gateway verification.' });
       return;
     }
 
@@ -1768,11 +2100,11 @@ async function startServer() {
       status: 'successful',
       transaction: txn,
       listing: liveListing,
-      message: `PIN confirmed on phone! Payment authorized and advertisement "${liveListing.title}" is published.`
+      message: `Payment authorized and advertisement "${liveListing.title}" is published.`
     });
   });
 
-  // Secure Webhook Listener with HMAC-SHA256 signature verification
+  // Fail-closed HMAC-SHA256 Webhook Listener using raw wire bytes & timingSafeEqual
   app.get('/api/webhooks/jjuma', (_req: Request, res: Response) => {
     res.status(200).json({
       status: 'ok',
@@ -1782,18 +2114,32 @@ async function startServer() {
   });
 
   app.post('/api/webhooks/jjuma', (req: Request, res: Response) => {
-    const signature = req.headers['x-jjuma-signature'] as string || req.headers['x-signature'] as string || '';
-    const rawPayload = JSON.stringify(req.body);
+    if (!JJUMA_CONFIG.secretSigningKey) {
+      res.status(503).json({ error: 'JJUMA_WEBHOOK_SECRET is not configured on the server.' });
+      return;
+    }
+    const sigRaw = String(req.headers['x-jjuma-signature'] || req.headers['x-signature'] || '').trim();
+    if (!sigRaw) {
+      res.status(401).json({ error: 'Missing webhook signature' });
+      return;
+    }
 
-    if (signature && JJUMA_CONFIG.secretSigningKey) {
-      try {
-        const computed = crypto.createHmac('sha256', JJUMA_CONFIG.secretSigningKey).update(rawPayload).digest('hex');
-        if (computed !== signature && !signature.includes(computed)) {
-          console.warn('[Jjuma Webhook] Signature mismatch received.');
-        }
-      } catch (sigErr) {
-        console.warn('[Jjuma Webhook] Sig verification failed:', sigErr);
-      }
+    const rawBuf: Buffer = Buffer.isBuffer((req as any).rawBody)
+      ? (req as any).rawBody
+      : Buffer.from(JSON.stringify(req.body || {}), 'utf8');
+    const computedHex = crypto
+      .createHmac('sha256', JJUMA_CONFIG.secretSigningKey)
+      .update(rawBuf)
+      .digest('hex');
+    const suppliedHex = sigRaw.replace(/^sha256=/i, '').trim().toLowerCase();
+    const expectedBuf = Buffer.from(computedHex, 'hex');
+    const suppliedBuf = /^[0-9a-f]+$/.test(suppliedHex) && suppliedHex.length === computedHex.length
+      ? Buffer.from(suppliedHex, 'hex')
+      : null;
+
+    if (!suppliedBuf || !crypto.timingSafeEqual(expectedBuf, suppliedBuf)) {
+      res.status(401).json({ error: 'Invalid webhook signature' });
+      return;
     }
 
     const event = req.body;
@@ -1804,14 +2150,14 @@ async function startServer() {
 
     if (status === 'success' || status === 'completed' || status === 'paid') {
       const payments = db.getPayments();
-      const match = payments.find(p => 
+      const match = payments.find(p =>
         (txnId && (p.id === txnId || p.notes?.includes(txnId))) ||
         (ref && (p.reference === ref || p.notes?.includes(ref)))
       );
 
       if (match) {
         void finalizePaidAd(match.id, match).then(() => {
-          console.log(`[Jjuma Webhook] Verified payment processed. Ad activated for 30 days.`);
+          console.log('[Jjuma Webhook] Verified payment processed. Ad activated for 30 days.');
         }).catch(() => {});
       }
     }
@@ -1821,13 +2167,14 @@ async function startServer() {
 
   app.get('/api/payments', async (req: Request, res: Response) => {
     const actor = getActor(req);
-    if (actor.id === 'usr_guest') {
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth || actor.id === 'usr_guest') {
       res.status(401).json({ error: 'Authentication required' });
       return;
     }
     const { sellerId, status } = req.query;
 
-    if (actor.role === 'admin') {
+    if (isAdminToken(auth)) {
       const localPayments = db.getPayments({ sellerId: sellerId as string, status: status as string });
       const d1Payments = getD1Config().configured ? await getPaymentsFromD1().catch(() => []) : [];
       const map = new Map<string, any>();
@@ -1856,6 +2203,11 @@ async function startServer() {
 
   app.post('/api/wanted-requests', async (req: Request, res: Response) => {
     const actor = getActor(req);
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth || actor.id === 'usr_guest') {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
     const { title, description, categoryId, district, budgetUgx } = req.body;
 
     if (!title || !categoryId || !district) {
@@ -1896,11 +2248,21 @@ async function startServer() {
   // --- Conversations & Direct Inquiries ---
   app.get('/api/conversations', (req: Request, res: Response) => {
     const actor = getActor(req);
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth || actor.id === 'usr_guest') {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
     res.json(db.getConversations(actor.id));
   });
 
   app.post('/api/conversations', (req: Request, res: Response) => {
     const actor = getActor(req);
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth || actor.id === 'usr_guest') {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
     const { listingId, message } = req.body;
 
     if (!listingId || !message) {
@@ -1918,11 +2280,23 @@ async function startServer() {
 
   app.post('/api/conversations/:id/messages', (req: Request, res: Response) => {
     const actor = getActor(req);
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth || actor.id === 'usr_guest') {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
     const { id } = req.params;
     const { text } = req.body;
 
     if (!text) {
       res.status(400).json({ error: 'Text is required' });
+      return;
+    }
+
+    const convList = db.getConversations(actor.id);
+    const existingConv = convList.find(c => c.id === id);
+    if (!existingConv && !isAdminToken(auth)) {
+      res.status(403).json({ error: 'Access denied to this conversation' });
       return;
     }
 
@@ -1936,8 +2310,12 @@ async function startServer() {
 
   // --- Reports & Moderation ---
   app.get('/api/reports', (req: Request, res: Response) => {
-    const actor = getActor(req);
-    if (actor.role !== 'admin') {
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth) {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+    if (!isAdminToken(auth)) {
       res.status(403).json({ error: 'Admin permission required' });
       return;
     }
@@ -1946,6 +2324,11 @@ async function startServer() {
 
   app.post('/api/reports', async (req: Request, res: Response) => {
     const actor = getActor(req);
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth || actor.id === 'usr_guest') {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
     const { listingId, reason, details } = req.body;
 
     const listing = db.getListing(listingId);
@@ -2034,7 +2417,16 @@ async function startServer() {
     }
   }
 
-  app.get('/api/sync/status', (_req: Request, res: Response) => {
+  app.get('/api/sync/status', (req: Request, res: Response) => {
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth) {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+    if (!isAdminToken(auth)) {
+      res.status(403).json({ error: 'Admin access required' });
+      return;
+    }
     res.json({
       ...syncStats,
       backendCounts: {
@@ -2046,7 +2438,16 @@ async function startServer() {
     });
   });
 
-  app.post('/api/sync/firebase', async (_req: Request, res: Response) => {
+  app.post('/api/sync/firebase', async (req: Request, res: Response) => {
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth) {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+    if (!isAdminToken(auth)) {
+      res.status(403).json({ error: 'Admin access required' });
+      return;
+    }
     const result = await syncFirebaseAndBackend();
     res.json({
       success: !result.error,
@@ -2069,6 +2470,7 @@ async function startServer() {
       return;
     }
     const actor = getActor(req);
+    const callerIsAdmin = isAdminToken(auth);
     const body = req.body || {};
     const type = body.type || 'listing';
     const data = body.data || (body.id ? body : null);
@@ -2083,37 +2485,85 @@ async function startServer() {
 
     if (type === 'listing') {
       const cleanListing = { ...(data as Advertisement) };
-      const isFreeSync = Number(cleanListing.feePaidUgx || 0) <= 0;
-      if (isFreeSync && !db.getSettings().freePostingEnabled) {
-        res.status(402).json({ error: 'Free posting is currently disabled by administrator.' });
-        return;
-      }
-      if (actor.role !== 'admin') {
+      if (!callerIsAdmin) {
+        const liveSettings = db.getSettings();
+        const pkgMap = normalizePackagesMap(liveSettings.packages, liveSettings);
+        const pkgId = String(cleanListing.packageId || 'standard') === 'business' ? 'business_pro' : String(cleanListing.packageId || 'standard');
+        const chosenPkg = pkgMap[pkgId];
+        if (!chosenPkg || chosenPkg.isActive === false || (chosenPkg.allowedAccountTypes === 'business' && actor.accountType !== 'business')) {
+          res.status(403).json({ error: 'Selected package is not available for your account.' });
+          return;
+        }
+        const wantsFree = cleanListing.isFreeListing === true || cleanListing.paymentProvider === 'free_posting' || Number(cleanListing.feePaidUgx || 0) === 0;
+        if (wantsFree) {
+          if (!liveSettings.freePostingEnabled) {
+            res.status(402).json({ error: 'Free posting is currently disabled by administrator.' });
+            return;
+          }
+          cleanListing.feePaidUgx = 0;
+          cleanListing.isFreeListing = true;
+        } else {
+          const reqFee = Math.max(100, Number(chosenPkg.feeUgx || liveSettings.standardListingFeeUgx || 5000));
+          const payCheck = await verifyJjumaUpstreamExpress([
+            String((cleanListing as any).jjumaTransactionId || ''),
+            String((cleanListing as any).jjumaReference || ''),
+          ], reqFee, actor.id, cleanListing.id);
+          if (!payCheck.verified) {
+            res.status(payCheck.replayed ? 409 : 402).json({ error: payCheck.error || 'Verified payment required.' });
+            return;
+          }
+          cleanListing.feePaidUgx = payCheck.amountUgx;
+        }
         cleanListing.sellerId = actor.id;
         cleanListing.sellerVerified = Boolean(actor.isVerified);
       }
       if (Array.isArray(cleanListing.images)) {
-        cleanListing.images = (await storeImagesCloudflareOrFallback(cleanListing.images, 'ad', { allowLocalDiskFallback: true })).urls;
+        const up = await storeImagesCloudflareOrFallback(cleanListing.images, 'ad', { allowLocalDiskFallback: true, ownerUid: auth.uid });
+        if (up.error) {
+          res.status(400).json({ error: up.error });
+          return;
+        }
+        cleanListing.images = up.urls;
       }
       stored = db.upsertListingFromSync(cleanListing);
       pushedToD1 = await syncListingToD1(cleanListing);
-    } else if (type === 'category' && actor.role === 'admin') {
+    } else if (type === 'category' && callerIsAdmin) {
       stored = db.upsertCategoryFromSync(data);
       pushedToD1 = await syncCategoryToD1(data);
     } else if (type === 'wanted_request') {
-      stored = db.upsertWantedRequestFromSync(data);
-      pushedToD1 = await syncWantedToD1(data);
+      const w = callerIsAdmin ? data : { ...data, buyerId: actor.id };
+      stored = db.upsertWantedRequestFromSync(w);
+      pushedToD1 = await syncWantedToD1(w);
     } else if (type === 'report') {
-      stored = db.upsertReportFromSync(data);
-      pushedToD1 = await syncReportToD1(data);
-    } else if (type === 'settings' && actor.role === 'admin') {
+      const r = { ...data, reporterId: actor.id };
+      stored = db.upsertReportFromSync(r);
+      pushedToD1 = await syncReportToD1(r);
+    } else if (type === 'settings' && callerIsAdmin) {
       stored = db.upsertSettingsFromSync(data);
       pushedToD1 = await syncSettingsToD1(data);
-    } else if (type === 'user' && (actor.role === 'admin' || data.id === actor.id)) {
-      db.upsertUserRecord(data);
-      pushedToD1 = await syncUserToD1(data);
+    } else if (type === 'user' && (callerIsAdmin || data.id === actor.id || data.id === auth.uid)) {
+      const existing = db.getUser(String(data.id));
+      const safeUser = callerIsAdmin
+        ? data
+        : {
+            ...(existing || {}),
+            ...data,
+            id: existing?.id || auth.uid,
+            email: existing?.email || auth.email || '',
+            role: existing?.role || 'seller',
+            accountType: existing?.accountType || 'regular',
+            isVerified: existing ? Boolean(existing.isVerified) : false,
+            accountStatus: existing?.accountStatus || 'active',
+            permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true },
+          };
+      db.upsertUserRecord(safeUser);
+      pushedToD1 = await syncUserToD1(safeUser);
       stored = true;
     } else if (type === 'conversation') {
+      if (!callerIsAdmin && data.buyerId !== actor.id && data.sellerId !== actor.id && data.buyerId !== auth.uid && data.sellerId !== auth.uid) {
+        res.status(403).json({ error: 'Access denied to this conversation' });
+        return;
+      }
       pushedToD1 = await syncConversationToD1(data);
       stored = true;
     }
@@ -2128,10 +2578,40 @@ async function startServer() {
     const cfg = getD1Config();
     const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
     const actor = getActor(req);
-    const callerIsAdmin = Boolean(isAdminToken(auth) || actor.role === 'admin');
+    const callerIsAdmin = isAdminToken(auth);
 
     if (action === 'listings') {
-      const listings = cfg.configured ? await getListingsFromD1() : db.getAllListingsRaw();
+      const statusFilter = String(req.query.status || '').trim().toLowerCase();
+      const categoryFilter = String(req.query.categoryId || '').trim();
+      const sellerFilter = String(req.query.sellerId || '').trim();
+      const requiresAuthScope = Boolean(sellerFilter) || (Boolean(statusFilter) && statusFilter !== 'active');
+      if (requiresAuthScope) {
+        if (!auth) {
+          res.status(401).json({ success: false, error: 'Authentication required' });
+          return;
+        }
+        if (sellerFilter && !callerIsAdmin && sellerFilter !== actor.id && sellerFilter !== auth.uid) {
+          res.status(403).json({ success: false, error: 'Access denied to another seller dashboard' });
+          return;
+        }
+        if (!sellerFilter && statusFilter && statusFilter !== 'active' && !callerIsAdmin) {
+          res.status(403).json({ success: false, error: 'Admin permission required' });
+          return;
+        }
+      }
+      const rawListings = cfg.configured ? await getListingsFromD1() : db.getAllListingsRaw();
+      const listings = rawListings.filter((ad: any) => {
+        if (!sellerFilter && !callerIsAdmin) {
+          if (String(ad.status || '').toLowerCase() !== 'active') return false;
+          const u = ad.sellerId ? db.getUser(ad.sellerId) : undefined;
+          if (ad.sellerSuspended === true || u?.accountStatus === 'suspended') return false;
+        } else {
+          if (statusFilter && statusFilter !== 'all' && String(ad.status || '').toLowerCase() !== statusFilter) return false;
+        }
+        if (categoryFilter && String(ad.categoryId || '') !== categoryFilter) return false;
+        if (sellerFilter && String(ad.sellerId || '') !== sellerFilter) return false;
+        return true;
+      });
       res.json({ success: true, configured: cfg.configured, listings });
       return;
     }
@@ -2139,6 +2619,12 @@ async function startServer() {
     if (action === 'listing') {
       const id = String(req.query.id || '').trim();
       const listing = cfg.configured ? await getListingByIdFromD1(id) : (db.getListing(id) || null);
+      if (listing && listing.status !== 'active') {
+        if (!auth || (!callerIsAdmin && listing.sellerId !== actor.id && listing.sellerId !== auth.uid)) {
+          res.status(404).json({ success: false, error: 'Listing not publicly available' });
+          return;
+        }
+      }
       res.status(listing ? 200 : 404).json({ success: Boolean(listing), configured: cfg.configured, listing });
       return;
     }
@@ -2395,7 +2881,7 @@ async function startServer() {
       return;
     }
     const actor = getActor(req);
-    const callerIsAdmin = Boolean(isAdminToken(auth) || actor.role === 'admin');
+    const callerIsAdmin = isAdminToken(auth);
     const id = String(req.query.id || '').trim();
     const type = String(req.query.type || 'listing').toLowerCase();
     if (!id) {
@@ -2419,6 +2905,11 @@ async function startServer() {
       db.removeCategoryFromSync(id);
       deleted = await deleteCategoryFromD1(id);
     } else if (type === 'wanted_request') {
+      const existingW = db.getAllWantedRequestsRaw().find((w) => w.id === id);
+      if (existingW && !callerIsAdmin && existingW.buyerId !== actor.id && existingW.buyerId !== auth.uid) {
+        res.status(403).json({ success: false, error: 'You can only delete your own wanted request.' });
+        return;
+      }
       db.removeWantedRequestFromSync(id);
       deleted = await deleteWantedFromD1(id);
     }
@@ -2431,7 +2922,7 @@ async function startServer() {
     const cfg = getD1Config();
     const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
     const actor = getActor(req);
-    const callerIsAdmin = Boolean(isAdminToken(auth) || actor.role === 'admin');
+    const callerIsAdmin = isAdminToken(auth);
 
     if (action === 'increment-metric') {
       const id = String(body.id || '').trim();
@@ -2641,13 +3132,30 @@ async function startServer() {
         return;
       }
 
+      if (!callerIsAdmin && (body.accountType === 'business' || body.accountType === 'regular')) {
+        const currentType = existing.accountType === 'business' ? 'business' : 'regular';
+        if (body.accountType !== currentType) {
+          res.status(403).json({
+            success: false,
+            code: 'BUSINESS_APPROVAL_REQUIRED',
+            error: 'Account type upgrades require administrator approval. Contact support to switch to a Business account.',
+          });
+          return;
+        }
+      }
+
       let nextAvatarUrl = typeof body.avatarUrl === 'string' && body.avatarUrl.trim() ? body.avatarUrl.trim() : existing.avatarUrl;
       if (nextAvatarUrl && nextAvatarUrl.startsWith('data:')) {
-        nextAvatarUrl = (await storeImagesCloudflareOrFallback([nextAvatarUrl], 'avatar', { allowLocalDiskFallback: true, ownerUid: auth.uid })).urls[0] || nextAvatarUrl;
+        const up = await storeImagesCloudflareOrFallback([nextAvatarUrl], 'avatar', { allowLocalDiskFallback: true, ownerUid: auth.uid });
+        if (up.error) {
+          res.status(400).json({ success: false, error: up.error });
+          return;
+        }
+        nextAvatarUrl = up.urls[0] || nextAvatarUrl;
       }
 
       const nextAccountType =
-        body.accountType === 'business' || body.accountType === 'regular'
+        callerIsAdmin && (body.accountType === 'business' || body.accountType === 'regular')
           ? body.accountType
           : existing.accountType || 'regular';
 
@@ -2823,14 +3331,36 @@ async function startServer() {
 
     if (action === 'record-payment') {
       const p = body.payment || body;
-      if (!p || !p.id) {
-        res.status(400).json({ success: false, error: 'Payment record with id is required' });
+      if (!p || (!p.id && !p.transactionId && !p.reference)) {
+        res.status(400).json({ success: false, error: 'Payment record with id or reference is required' });
         return;
       }
       const sellerId = callerIsAdmin ? String(p.sellerId || auth.uid) : actor.id;
-      const existingPay = db.getPayments().find((x) => x.id === p.id);
+      let verifiedAmount = Number(p.amountUgx || 0);
+      let verifiedTxnId = String(p.id || p.transactionId || '');
+      let verifiedRef = String(p.reference || verifiedTxnId || '');
+      if (!callerIsAdmin) {
+        const payCheck = await verifyJjumaUpstreamExpress(
+          [String(p.transactionId || ''), String(p.id || ''), String(p.reference || '')],
+          Math.max(100, verifiedAmount || 1000),
+          sellerId,
+          p.listingId ? String(p.listingId) : undefined
+        );
+        if (!payCheck.verified) {
+          res.status(payCheck.replayed ? 409 : 402).json({ success: false, error: payCheck.error || 'Payment could not be verified.' });
+          return;
+        }
+        verifiedAmount = payCheck.amountUgx;
+        verifiedTxnId = String(p.id || payCheck.transactionId);
+        verifiedRef = payCheck.reference;
+      }
+      const existingPay = db.getPayments().find((x) => x.id === verifiedTxnId);
       const record = existingPay || db.createPayment({
         ...p,
+        id: verifiedTxnId,
+        reference: verifiedRef,
+        amountUgx: verifiedAmount,
+        status: callerIsAdmin ? String(p.status || 'successful') : 'successful',
         sellerId,
         sellerName: String(p.sellerName || actor.name || 'Seller'),
       });
@@ -2858,7 +3388,11 @@ async function startServer() {
       const liveSettings = (cfg.configured ? await getSettingsFromD1().catch(() => null) : null) || db.getSettings();
       const pkgMap = normalizePackagesMap(liveSettings?.packages, liveSettings);
       const chosenPkg = pkgMap[requestedPkgId];
-      if (chosenPkg && !callerIsAdmin) {
+      if (!callerIsAdmin) {
+        if (!chosenPkg) {
+          res.status(400).json({ success: false, error: 'Selected listing package is invalid.' });
+          return;
+        }
         if (chosenPkg.isActive === false) {
           res.status(400).json({ success: false, error: `The package "${chosenPkg.name}" is currently inactive.` });
           return;
@@ -2866,26 +3400,77 @@ async function startServer() {
         if (chosenPkg.allowedAccountTypes === 'business' && actor.accountType !== 'business') {
           res.status(403).json({
             success: false,
-            error: `Package "${chosenPkg.name}" is available for Business Accounts only. Please switch to a Business Account in your profile or select Standard, Featured, Boosted, or Agent.`,
+            error: `Package "${chosenPkg.name}" is available for Business Accounts only.`,
           });
           return;
         }
       }
 
-      const listing = { ...(raw as Advertisement), packageId: requestedPkgId as any };
+      const sellerId = callerIsAdmin ? String(raw.sellerId || auth.uid) : actor.id;
+      const listing = { ...(raw as any), packageId: requestedPkgId, sellerId };
+      const isPromotedTier = ['featured', 'boosted', 'agent', 'business_pro', 'business_golden', 'diamond'].includes(requestedPkgId);
+      const durationDays = Math.max(1, Number(chosenPkg?.durationDays || liveSettings?.standardDurationDays || 30));
+
       if (!callerIsAdmin) {
-        listing.sellerId = actor.id;
         listing.sellerVerified = Boolean(actor.isVerified);
+        delete listing.sellerSuspended;
+        delete listing.rejectionReason;
+        const requestedStatus = String(raw.status || 'active').toLowerCase();
+        if (requestedStatus === 'awaiting_payment') {
+          listing.status = 'awaiting_payment';
+          listing.feePaidUgx = 0;
+          listing.isFreeListing = false;
+          listing.isPromoted = false;
+        } else {
+          const wantsFree = raw.isFreeListing === true || raw.paymentProvider === 'free_posting' || Number(raw.feePaidUgx ?? 0) === 0;
+          if (wantsFree) {
+            if (!liveSettings?.freePostingEnabled) {
+              res.status(402).json({ success: false, error: 'Free posting is currently disabled. Mobile Money payment is required.' });
+              return;
+            }
+            listing.feePaidUgx = 0;
+            listing.isFreeListing = true;
+            listing.isPromoted = isPromotedTier;
+            listing.paymentProvider = 'free_posting';
+            listing.status = liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
+          } else {
+            const requiredFee = Math.max(100, Number(chosenPkg?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000));
+            const payCheck = await verifyJjumaUpstreamExpress(
+              [String(raw.jjumaTransactionId || body.jjumaTransactionId || ''), String(raw.jjumaReference || body.jjumaReference || ''), String(raw.transactionId || '')],
+              requiredFee,
+              sellerId,
+              String(raw.id)
+            );
+            if (!payCheck.verified) {
+              res.status(payCheck.replayed ? 409 : 402).json({ success: false, error: payCheck.error || 'Verified payment required.' });
+              return;
+            }
+            listing.feePaidUgx = payCheck.amountUgx;
+            listing.isFreeListing = false;
+            listing.isPromoted = isPromotedTier;
+            listing.jjumaTransactionId = payCheck.transactionId;
+            listing.jjumaReference = payCheck.reference;
+            listing.status = liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
+          }
+          if (!listing.expiresAt) {
+            listing.expiresAt = new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000).toISOString();
+          }
+        }
       }
-      if (Array.isArray(listing.images) && listing.images.some((u) => typeof u === 'string' && u.startsWith('data:image/'))) {
-        listing.images = (await storeImagesCloudflareOrFallback(listing.images, 'ad', { allowLocalDiskFallback: true })).urls;
+      if (Array.isArray(listing.images) && listing.images.some((u: any) => typeof u === 'string' && u.startsWith('data:'))) {
+        const up = await storeImagesCloudflareOrFallback(listing.images, 'ad', { allowLocalDiskFallback: true, ownerUid: sellerId });
+        if (up.error) {
+          res.status(400).json({ success: false, configured: cfg.configured, error: up.error });
+          return;
+        }
+        listing.images = up.urls;
       }
       db.upsertListingFromSync(listing);
       if (Number(listing.feePaidUgx || 0) > 0 && listing.status !== 'awaiting_payment') {
-        const payId = `pay_${(listing as any).jjumaTransactionId || listing.id}_${Number(listing.feePaidUgx)}`;
+        const payId = `pay_${listing.jjumaTransactionId || listing.id}_${Number(listing.feePaidUgx)}`;
         if (!db.getPayments().some((p) => p.id === payId)) {
           const pay = db.createPayment({
-            reference: String((listing as any).jjumaReference || (listing as any).jjumaTransactionId || `KMU-${Date.now().toString().slice(-6)}`),
+            reference: String(listing.jjumaReference || listing.jjumaTransactionId || `KMU-${Date.now().toString().slice(-6)}`),
             listingId: listing.id,
             listingTitle: listing.title,
             sellerId: listing.sellerId,
@@ -2896,7 +3481,7 @@ async function startServer() {
             accountOrPhone: listing.paymentPhone || listing.sellerPhone || '',
             status: 'successful',
             packageId: listing.packageId || 'standard',
-            packageName: listing.packageId || 'Standard Ad',
+            packageName: chosenPkg?.name || listing.packageId || 'Standard Ad',
             idempotencyKey: payId,
           });
           await syncPaymentToD1(pay).catch(() => false);
@@ -2923,13 +3508,95 @@ async function startServer() {
         res.status(403).json({ success: false, error: 'You can only modify your own advertisements.' });
         return;
       }
-      const nextPatch = { ...patch };
+      const nextPatch: Record<string, any> = { ...patch };
       if (!callerIsAdmin) {
         delete nextPatch.sellerId;
         delete nextPatch.sellerVerified;
+        delete nextPatch.sellerSuspended;
+        delete nextPatch.rejectionReason;
+
+        const liveSettings = (cfg.configured ? await getSettingsFromD1().catch(() => null) : null) || db.getSettings();
+        const pkgMap = normalizePackagesMap(liveSettings?.packages, liveSettings);
+        const existingStatus = String(existing.status || '').toLowerCase();
+        const nextStatus = nextPatch.status ? String(nextPatch.status).toLowerCase() : existingStatus;
+        const activatingDraft = existingStatus === 'awaiting_payment' && ['active', 'pending_moderation'].includes(nextStatus);
+        const existingExpMs = existing.expiresAt ? new Date(existing.expiresAt).getTime() : 0;
+        const nextExpMs = nextPatch.expiresAt ? new Date(nextPatch.expiresAt).getTime() : existingExpMs;
+        const extendingExpiry = Number.isFinite(nextExpMs) && nextExpMs > existingExpMs + 60 * 60 * 1000;
+        const targetPkgId = String(nextPatch.packageId || existing.packageId || 'standard') === 'business'
+          ? 'business_pro'
+          : String(nextPatch.packageId || existing.packageId || 'standard');
+        const chosenPkg = pkgMap[targetPkgId];
+        const changingPackage = Boolean(nextPatch.packageId && targetPkgId !== String(existing.packageId || 'standard'));
+
+        if ((activatingDraft || changingPackage) && chosenPkg) {
+          if (chosenPkg.isActive === false) {
+            res.status(400).json({ success: false, error: `The package "${chosenPkg.name}" is currently inactive.` });
+            return;
+          }
+          if (chosenPkg.allowedAccountTypes === 'business' && actor.accountType !== 'business') {
+            res.status(403).json({ success: false, error: `Package "${chosenPkg.name}" is available for Business Accounts only.` });
+            return;
+          }
+        }
+
+        if (activatingDraft || extendingExpiry || changingPackage) {
+          const wantsFree = nextPatch.isFreeListing === true || nextPatch.paymentProvider === 'free_posting' || nextPatch.paymentProvider === 'free_renewal' || Number(nextPatch.feePaidUgx ?? 1) === 0;
+          if (activatingDraft && wantsFree) {
+            if (!liveSettings?.freePostingEnabled) {
+              res.status(402).json({ success: false, error: 'Free posting is disabled. Payment verification is required.' });
+              return;
+            }
+            nextPatch.feePaidUgx = 0;
+            nextPatch.isFreeListing = true;
+            nextPatch.paymentProvider = 'free_posting';
+            nextPatch.status = liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
+          } else if (extendingExpiry && !activatingDraft && wantsFree) {
+            if (!liveSettings?.freeRenewalEnabled) {
+              res.status(402).json({ success: false, error: 'Free renewal is disabled. Payment verification is required.' });
+              return;
+            }
+            nextPatch.feePaidUgx = existing.feePaidUgx || 0;
+            nextPatch.paymentProvider = 'free_renewal';
+            nextPatch.status = 'active';
+            nextPatch.freeRenewalCount = Number(existing.freeRenewalCount || 0) + 1;
+          } else {
+            const requiredFee = activatingDraft || changingPackage
+              ? Math.max(100, Number(chosenPkg?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000))
+              : Math.max(100, Number(pkgMap.renew?.feeUgx ?? liveSettings?.renewalFeeUgx ?? 2000));
+            const payCheck = await verifyJjumaUpstreamExpress(
+              [String(nextPatch.jjumaTransactionId || body.jjumaTransactionId || ''), String(nextPatch.jjumaReference || body.jjumaReference || ''), String(nextPatch.transactionId || '')],
+              requiredFee,
+              String(existing.sellerId || actor.id),
+              existing.id
+            );
+            if (!payCheck.verified) {
+              res.status(payCheck.replayed ? 409 : 402).json({ success: false, error: payCheck.error || 'Verified payment required.' });
+              return;
+            }
+            nextPatch.feePaidUgx = activatingDraft ? payCheck.amountUgx : Number(existing.feePaidUgx || 0) + payCheck.amountUgx;
+            nextPatch.isFreeListing = false;
+            nextPatch.isPromoted = ['featured', 'boosted', 'agent', 'business_pro', 'business_golden', 'diamond'].includes(targetPkgId);
+            nextPatch.jjumaTransactionId = payCheck.transactionId;
+            nextPatch.jjumaReference = payCheck.reference;
+            nextPatch.status = activatingDraft && liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
+          }
+        } else {
+          delete nextPatch.feePaidUgx;
+          delete nextPatch.isFreeListing;
+          delete nextPatch.isPromoted;
+          if (['rejected', 'pending_moderation', 'awaiting_payment'].includes(existingStatus)) {
+            delete nextPatch.status;
+          }
+        }
       }
-      if (Array.isArray(nextPatch.images) && nextPatch.images.some((u: any) => typeof u === 'string' && u.startsWith('data:image/'))) {
-        nextPatch.images = (await storeImagesCloudflareOrFallback(nextPatch.images, `ad_${id}`, { allowLocalDiskFallback: true })).urls;
+      if (Array.isArray(nextPatch.images) && nextPatch.images.some((u: any) => typeof u === 'string' && u.startsWith('data:'))) {
+        const up = await storeImagesCloudflareOrFallback(nextPatch.images, `ad_${id}`, { allowLocalDiskFallback: true, ownerUid: auth.uid });
+        if (up.error) {
+          res.status(400).json({ success: false, error: up.error });
+          return;
+        }
+        nextPatch.images = up.urls;
       }
       const updated = (cfg.configured ? await updateListingFieldsInD1(id, nextPatch) : null) || db.updateListing(id, nextPatch);
       if (updated) db.upsertListingFromSync(updated);
@@ -2981,26 +3648,60 @@ async function startServer() {
           res.status(403).json({ success: false, error: 'Access denied' });
           return;
         }
-        db.upsertUserRecord(data);
-        ok = await syncUserToD1(data);
+        const existing = db.getUser(String(data.id));
+        const safeUser = callerIsAdmin
+          ? data
+          : {
+              ...(existing || {}),
+              ...data,
+              id: existing?.id || auth.uid,
+              email: existing?.email || auth.email || '',
+              role: existing?.role || 'seller',
+              accountType: existing?.accountType || 'regular',
+              isVerified: existing ? Boolean(existing.isVerified) : false,
+              accountStatus: existing?.accountStatus || 'active',
+              permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true },
+            };
+        db.upsertUserRecord(safeUser);
+        ok = await syncUserToD1(safeUser);
       } else if (type === 'wanted_request') {
         if (!callerIsAdmin && (actor.accountStatus === 'suspended' || actor.permissions?.canPostWanted === false)) {
           res.status(403).json({ success: false, error: 'Account cannot post wanted requests right now.' });
           return;
         }
-        db.upsertWantedRequestFromSync(data);
-        ok = await syncWantedToD1(data);
+        const w = callerIsAdmin ? data : { ...data, buyerId: actor.id };
+        db.upsertWantedRequestFromSync(w);
+        ok = await syncWantedToD1(w);
       } else if (type === 'report') {
-        db.upsertReportFromSync(data);
-        ok = await syncReportToD1(data);
+        const r = { ...data, reporterId: actor.id };
+        db.upsertReportFromSync(r);
+        ok = await syncReportToD1(r);
       } else if (type === 'conversation') {
         if (!callerIsAdmin && (actor.accountStatus === 'suspended' || actor.permissions?.canMessage === false)) {
           res.status(403).json({ success: false, error: 'Messaging is currently disabled for your account.' });
           return;
         }
+        if (!callerIsAdmin && data.buyerId !== actor.id && data.sellerId !== actor.id && data.buyerId !== auth.uid && data.sellerId !== auth.uid) {
+          res.status(403).json({ success: false, error: 'Access denied to this conversation.' });
+          return;
+        }
         ok = await syncConversationToD1(data);
       } else if (type === 'payment') {
-        ok = await syncPaymentToD1(data);
+        if (!callerIsAdmin) {
+          const payCheck = await verifyJjumaUpstreamExpress(
+            [String(data.transactionId || ''), String(data.id || ''), String(data.reference || '')],
+            Math.max(100, Number(data.amountUgx || 1000)),
+            actor.id,
+            data.listingId ? String(data.listingId) : undefined
+          );
+          if (!payCheck.verified) {
+            res.status(payCheck.replayed ? 409 : 402).json({ success: false, error: payCheck.error || 'Payment verification failed.' });
+            return;
+          }
+          ok = await syncPaymentToD1({ ...data, sellerId: actor.id, amountUgx: payCheck.amountUgx, status: 'successful', reference: payCheck.reference });
+        } else {
+          ok = await syncPaymentToD1(data);
+        }
       }
       res.json({ success: true, synced: ok, configured: cfg.configured });
       return;

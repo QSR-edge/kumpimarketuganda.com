@@ -57,9 +57,61 @@ async function loadFirebasePublicKeys(forceRefresh = false): Promise<Map<string,
   return map;
 }
 
+const MAX_BEARER_TOKEN_CHARS = 8192;
+
+export function isAllowedBrowserOrigin(origin: string, extraAllowedOrigins?: string): boolean {
+  if (!origin) return false;
+  try {
+    const u = new URL(origin);
+    const host = u.hostname.toLowerCase();
+    if (u.protocol === 'capacitor:' || u.protocol === 'ionic:') return true;
+    if ((u.protocol === 'http:' || u.protocol === 'https:') && (host === 'localhost' || host === '127.0.0.1')) {
+      return true;
+    }
+    if (u.protocol !== 'https:') return false;
+    const rawExtra = extraAllowedOrigins ?? process.env.ALLOWED_ORIGINS ?? '';
+    if (rawExtra) {
+      const extra = String(rawExtra)
+        .split(/[\s,;]+/)
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+      if (extra.includes(origin.toLowerCase()) || extra.includes(host)) return true;
+    }
+    return (
+      host === 'kumpimarketuganda.com' ||
+      host === 'www.kumpimarketuganda.com' ||
+      host.endsWith('.kumpimarketuganda.com') ||
+      host === 'kumpimarketaccountworker.saviorquest3.workers.dev' ||
+      host.endsWith('.pages.dev') ||
+      host.endsWith('.run.app')
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function getCorsHeaders(
+  originHeader?: string | string[],
+  methods = 'GET, POST, DELETE, OPTIONS',
+  extraAllowedOrigins?: string
+): Record<string, string> {
+  const origin = (Array.isArray(originHeader) ? originHeader[0] : originHeader || '').trim();
+  const headers: Record<string, string> = {
+    'Access-Control-Allow-Methods': methods,
+    'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization, Cache-Control',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
+  };
+  if (origin && isAllowedBrowserOrigin(origin, extraAllowedOrigins)) {
+    headers['Access-Control-Allow-Origin'] = origin;
+  }
+  return headers;
+}
+
 export async function verifyFirebaseIdToken(token: string | undefined | null): Promise<VerifiedFirebaseToken | null> {
   if (!token || typeof token !== 'string') return null;
   const clean = token.trim();
+  if (!clean || clean.length > MAX_BEARER_TOKEN_CHARS) return null;
   const parts = clean.split('.');
   if (parts.length !== 3) return null;
 
@@ -67,17 +119,23 @@ export async function verifyFirebaseIdToken(token: string | undefined | null): P
     const header = JSON.parse(decodeBase64UrlToBuffer(parts[0]).toString('utf8')) as {
       alg?: string;
       kid?: string;
+      typ?: string;
     };
     if (header.alg !== 'RS256' || !header.kid) return null;
+    if (header.typ && header.typ !== 'JWT') return null;
 
     const payload = JSON.parse(decodeBase64UrlToBuffer(parts[1]).toString('utf8')) as Record<string, any>;
     const nowSec = Math.floor(Date.now() / 1000);
 
     const expectedIss = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
     if (payload.aud !== FIREBASE_PROJECT_ID || payload.iss !== expectedIss) return null;
-    if (typeof payload.sub !== 'string' || !payload.sub || payload.sub.length > 128) return null;
-    if (typeof payload.exp !== 'number' || payload.exp <= nowSec - 60) return null;
-    if (typeof payload.iat !== 'number' || payload.iat > nowSec + 300) return null;
+    if (typeof payload.sub !== 'string' || !/^[A-Za-z0-9_.:-]{4,128}$/.test(payload.sub)) return null;
+    if (payload.user_id !== undefined && payload.user_id !== payload.sub) return null;
+    if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp <= nowSec) return null;
+    if (typeof payload.iat !== 'number' || !Number.isFinite(payload.iat) || payload.iat > nowSec + 300) return null;
+    if (typeof payload.auth_time !== 'number' || !Number.isFinite(payload.auth_time) || payload.auth_time <= 0 || payload.auth_time > nowSec + 60) {
+      return null;
+    }
 
     let keys = await loadFirebasePublicKeys(false);
     let pubKey = keys.get(header.kid);
@@ -109,10 +167,11 @@ export function extractBearerToken(authHeader: string | string[] | undefined): s
   if (!authHeader) return null;
   const val = Array.isArray(authHeader) ? authHeader[0] : authHeader;
   if (!val || typeof val !== 'string') return null;
-  const match = val.match(/^Bearer\s+(.+)$/i);
-  return match ? match[1].trim() : null;
+  if (val.length > MAX_BEARER_TOKEN_CHARS + 16) return null;
+  const match = val.match(/^Bearer\s+([^\s]+)$/i);
+  return match && match[1].length <= MAX_BEARER_TOKEN_CHARS ? match[1].trim() : null;
 }
 
 export function isAdminToken(auth: VerifiedFirebaseToken | null): boolean {
-  return Boolean(auth && auth.email && auth.email.toLowerCase() === ADMIN_EMAIL);
+  return Boolean(auth && auth.emailVerified && auth.email && auth.email.toLowerCase() === ADMIN_EMAIL);
 }

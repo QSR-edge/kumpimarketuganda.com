@@ -1474,12 +1474,17 @@ public class DashboardViews {
         avRow.addView(pickAvBtn);
         box.addView(avRow, UiHelper.marginBottom(act, 12));
 
+        final boolean canChangeAccountType = act.currentUser.isAdmin();
         final String[] acctKeys = new String[]{"regular", "business"};
         Spinner acctSp = new Spinner(act);
         acctSp.setAdapter(new ArrayAdapter<>(act, android.R.layout.simple_spinner_dropdown_item,
                 new String[]{"Regular Account (Standard, Featured, Boosted, Agent)", "Business Account (+ Business Pro, Golden, Diamond)"}));
         UiHelper.styleSpinner(act, acctSp);
         acctSp.setSelection(act.currentUser.isBusinessAccount() ? 1 : 0);
+        if (!canChangeAccountType) {
+            acctSp.setEnabled(false);
+            acctSp.setAlpha(0.65f);
+        }
 
         EditText fullNameEt = UiHelper.makeInput(act, "Full Name *");
         fullNameEt.setText(Models.nonEmpty(act.currentUser.name, ""));
@@ -1541,7 +1546,14 @@ public class DashboardViews {
         Button saveBtn = UiHelper.primaryButton(act, "Save My Information");
 
         box.addView(UiHelper.labelText(act, "Account Type"), UiHelper.marginBottom(act, 4));
-        box.addView(acctSp, UiHelper.marginBottom(act, 10));
+        box.addView(acctSp, UiHelper.marginBottom(act, canChangeAccountType ? 10 : 4));
+        if (!canChangeAccountType) {
+            TextView acctNote = new TextView(act);
+            acctNote.setText("Switching between Regular and Business requires admin approval.");
+            acctNote.setTextColor(UiHelper.SLATE_500);
+            acctNote.setTextSize(11);
+            box.addView(acctNote, UiHelper.marginBottom(act, 10));
+        }
         box.addView(UiHelper.labelText(act, "Full Name"), UiHelper.marginBottom(act, 4));
         box.addView(fullNameEt, UiHelper.marginBottom(act, 10));
         box.addView(UiHelper.labelText(act, "Business Name (Optional / Business)"), UiHelper.marginBottom(act, 4));
@@ -1564,7 +1576,9 @@ public class DashboardViews {
             String fullNm = fullNameEt.getText().toString().trim();
             String bizNm = bizNameEt.getText().toString().trim();
             String ph = JjumaPayClient.normalizeUgandaPhone(phoneEt.getText().toString());
-            String acctType = acctKeys[Math.max(0, acctSp.getSelectedItemPosition())];
+            String acctType = canChangeAccountType
+                    ? acctKeys[Math.max(0, acctSp.getSelectedItemPosition())]
+                    : Models.nonEmpty(act.currentUser.accountType, "regular");
             if (fullNm.isEmpty()) {
                 UiHelper.showFeedback(act, fb, "Full name cannot be empty.", true);
                 return;

@@ -187,10 +187,9 @@ export const isStaticHosting = (): boolean => {
   if (typeof window === 'undefined') return false;
   const host = window.location.hostname;
   return (
-    host.includes('vercel.app') ||
     host.includes('kumpimarket') ||
-    host.includes('netlify.app') ||
     host.includes('pages.dev') ||
+    host.includes('netlify.app') ||
     host.includes('github.io') ||
     window.location.protocol === 'file:' ||
     (typeof navigator !== 'undefined' && navigator.userAgent.includes('KumpiMarketApp'))
@@ -210,24 +209,6 @@ export async function fetchApi<T>(path: string, options: RequestInit = {}, user?
   const idToken = await getFirebaseIdToken();
   if (idToken) {
     headers.set('Authorization', `Bearer ${idToken}`);
-  }
-
-  let activeUser = user;
-  if (!activeUser && typeof window !== 'undefined') {
-    try {
-      const stored = localStorage.getItem('findit_auth_user');
-      if (stored) activeUser = JSON.parse(stored);
-    } catch {}
-  }
-
-  if (activeUser?.id) {
-    headers.set('x-user-id', activeUser.id);
-  }
-  if (activeUser?.email) {
-    headers.set('x-user-email', activeUser.email);
-  }
-  if (activeUser?.role) {
-    headers.set('x-user-role', activeUser.role);
   }
 
   let response: Response;
@@ -441,8 +422,9 @@ async function saveListingToD1(listing: Advertisement): Promise<boolean> {
       body: JSON.stringify({ listing })
     });
     return Boolean(res?.success);
-  } catch {
-    return false;
+  } catch (err) {
+    console.warn('saveListingToD1 error:', err);
+    throw err;
   }
 }
 
@@ -454,8 +436,9 @@ async function updateListingInD1(id: string, patch: Partial<Advertisement>): Pro
       body: JSON.stringify({ id, patch })
     });
     return res?.listing || null;
-  } catch {
-    return null;
+  } catch (err) {
+    console.warn('updateListingInD1 error:', err);
+    throw err;
   }
 }
 
@@ -1909,8 +1892,8 @@ export const api = {
       } catch {}
     }
     return {
-      apiConfigured: true,
-      publicKey: 'bp_live_pub_e19acfa881ab495e098cc2db9d3706c6',
+      apiConfigured: false,
+      publicKey: '',
       postingFeeUgx: 5000,
       renewalFeeUgx: 2000
     };
@@ -1936,9 +1919,11 @@ export const api = {
     const resolvedEmail = (payload.customerEmail || rawUserEmail || '').trim();
     const amountVal = payload.amountUgx || (payload.type === 'renewal' ? 2000 : 5000);
 
-    // 1. Primary API path: /api/jjuma?action=create (works on both Express & Vercel)
+    // 1. Primary API path: /api/jjuma?action=create (works on both Express & Cloudflare Pages)
     try {
       const proxyRes = await api.jjumaProxyCreate({
+        packageId: payload.packageId || (payload.type === 'renewal' ? 'renew' : 'standard'),
+        type: payload.type || 'posting',
         amountUgx: amountVal,
         customerName: resolvedName || 'Kumpi Market Seller',
         customerEmail: resolvedEmail || undefined,
@@ -1991,9 +1976,6 @@ export const api = {
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     const idToken = await getFirebaseIdToken();
     if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
-    if (user?.id) headers['x-user-id'] = user.id;
-    if (user?.email) headers['x-user-email'] = user.email;
-    if (user?.role) headers['x-user-role'] = user.role;
 
     const response = await fetch(`${API_BASE}/payments/jjuma/create`, {
       method: 'POST',
@@ -2098,9 +2080,6 @@ export const api = {
         const headers: Record<string, string> = {};
         const idToken = await getFirebaseIdToken();
         if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
-        if (user?.id) headers['x-user-id'] = user.id;
-        if (user?.email) headers['x-user-email'] = user.email;
-        if (user?.role) headers['x-user-role'] = user.role;
 
         const response = await fetch(`${API_BASE}/payments/jjuma/verify/${encodeURIComponent(identifier)}`, {
           headers,
@@ -2262,7 +2241,7 @@ export const api = {
       }
     }
 
-    // Vercel / PWA / App serverless manual verification via Jjuma Pay API
+    // Cloudflare Pages / PWA / App serverless manual verification via Jjuma Pay API
     const checkSlug = (payload.transactionId || '').trim() || undefined;
     const checkRef = (payload.reference || '').trim() || (!checkSlug ? payload.listingId : undefined);
     const statusRes = await api.jjumaProxyStatus({
@@ -2276,7 +2255,10 @@ export const api = {
         const allAds = await api.getListings({ sellerId: user?.id }, user, true).catch(() => []);
         const target = allAds.find((l) => l.id === payload.listingId);
         if (target) {
-          liveListing = await api.activateVerifiedRenewal(target, cachedSettings?.renewalFeeUgx || 2000);
+          liveListing = await api.activateVerifiedRenewal(target, cachedSettings?.renewalFeeUgx || 2000, {
+            jjumaTransactionId: checkSlug || statusRes.referenceCode,
+            jjumaReference: statusRes.referenceCode || checkRef
+          });
         }
       } else if (!liveListing) {
         const draftRaw =
@@ -2285,7 +2267,11 @@ export const api = {
         const draftObj = draftRaw ? JSON.parse(draftRaw) : null;
         if (draftObj) {
           liveListing = await api.activateVerifiedDraftListing(
-            draftObj,
+            {
+              ...draftObj,
+              jjumaTransactionId: draftObj.jjumaTransactionId || checkSlug,
+              jjumaReference: draftObj.jjumaReference || statusRes.referenceCode || checkRef
+            },
             draftObj.feePaidUgx || cachedSettings?.standardListingFeeUgx || 5000,
             cachedSettings?.standardDurationDays || 30
           );
@@ -2303,7 +2289,9 @@ export const api = {
   },
 
   jjumaProxyCreate: async (payload: {
-    amountUgx: number;
+    packageId?: string;
+    type?: 'posting' | 'renewal';
+    amountUgx?: number;
     customerName?: string;
     customerEmail?: string;
     customerPhone?: string;
@@ -2317,9 +2305,12 @@ export const api = {
     currency: string;
     merchantName?: string;
   }> => {
+    const idToken = await getFirebaseIdToken();
+    const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
+    if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
     const response = await fetch(`${API_BASE}/jjuma?action=create`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers,
       body: JSON.stringify(payload)
     });
     const ct = response.headers.get('content-type') || '';
@@ -2379,9 +2370,12 @@ export const api = {
     clientRequestId?: string;
     message?: string;
   }> => {
+    const idToken = await getFirebaseIdToken();
+    const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
+    if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
     const response = await fetch(`${API_BASE}/jjuma?action=pay`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      headers,
       body: JSON.stringify(payload)
     });
     const ct = response.headers.get('content-type') || '';
@@ -2451,7 +2445,15 @@ export const api = {
     };
   },
 
-  activateVerifiedRenewal: async (listing: Advertisement, feePaidUgx: number): Promise<Advertisement> => {
+  activateVerifiedRenewal: async (
+    listing: Advertisement,
+    feePaidUgx: number,
+    paymentProof?: {
+      jjumaTransactionId?: string;
+      jjumaReference?: string;
+      clientRequestId?: string;
+    }
+  ): Promise<Advertisement> => {
     invalidateListingsCache();
     const addedFee = Number(feePaidUgx) > 0 ? Number(feePaidUgx) : 2000;
     const newExpiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
@@ -2462,6 +2464,11 @@ export const api = {
       feePaidUgx: (Number(listing.feePaidUgx) || 0) + addedFee,
       rejectionReason: undefined
     };
+
+    const proofFields: Record<string, string> = {};
+    if (paymentProof?.jjumaTransactionId) proofFields.jjumaTransactionId = paymentProof.jjumaTransactionId;
+    if (paymentProof?.jjumaReference) proofFields.jjumaReference = paymentProof.jjumaReference;
+    if (paymentProof?.clientRequestId) proofFields.clientRequestId = paymentProof.clientRequestId;
 
     let savedOnBackend = false;
     if (!isStaticHosting() && isServerBackendAvailable) {
@@ -2474,36 +2481,28 @@ export const api = {
               status: 'active',
               expiresAt: newExpiresAt,
               feePaidUgx: updated.feePaidUgx,
-              rejectionReason: undefined
+              rejectionReason: undefined,
+              ...proofFields
             })
           },
           { id: listing.sellerId, name: listing.sellerName, role: 'seller' } as User
         );
         savedOnBackend = true;
-      } catch {}
+      } catch (err: any) {
+        if (err?.status === 402 || err?.status === 403 || err?.status === 409) {
+          throw err;
+        }
+      }
     }
 
     if (!savedOnBackend) {
-      await saveListingToD1(updated).catch(() => {});
-      await api.recordPayment({
-        id: `pay_ren_${listing.id}_${Date.now()}`,
-        reference: `RENEW-${Date.now().toString().slice(-6)}`,
-        listingId: listing.id,
-        listingTitle: listing.title,
-        sellerId: listing.sellerId,
-        sellerName: listing.sellerName || 'Seller',
-        amountUgx: addedFee,
-        currency: 'UGX',
-        provider: 'jjuma_pay',
-        accountOrPhone: listing.sellerPhone || '',
-        status: 'successful',
-        packageId: 'renew',
-        packageName: 'Ad Re-subscription',
-        idempotencyKey: `idem_ren_${listing.id}_${Date.now()}`,
-        createdAt: new Date().toISOString(),
-        completedAt: new Date().toISOString(),
-        receiptNumber: `REC-${Date.now().toString().slice(-6)}`
-      }).catch(() => {});
+      await updateListingInD1(listing.id, {
+        status: 'active',
+        expiresAt: newExpiresAt,
+        feePaidUgx: updated.feePaidUgx,
+        rejectionReason: undefined,
+        ...(proofFields as any)
+      });
     }
 
     try {
@@ -2733,26 +2732,7 @@ export const api = {
       ? await syncRecordToBackend('listing', liveListing, sellerActor)
       : false;
     if (!syncedOnBackend) {
-      await saveListingToD1(liveListing).catch(() => {});
-      await api.recordPayment({
-        id: `pay_post_${liveListing.id}_${Date.now()}`,
-        reference: (draftAd?.jjumaReference as string) || `POST-${Date.now().toString().slice(-6)}`,
-        listingId: liveListing.id,
-        listingTitle: liveListing.title,
-        sellerId: liveListing.sellerId,
-        sellerName: liveListing.sellerName || 'Seller',
-        amountUgx: paidFee,
-        currency: 'UGX',
-        provider: 'jjuma_pay',
-        accountOrPhone: liveListing.sellerPhone || '',
-        status: 'successful',
-        packageId: liveListing.packageId || 'standard',
-        packageName: liveListing.packageId || 'Standard Ad',
-        idempotencyKey: `idem_post_${liveListing.id}`,
-        createdAt: publishedAtIso,
-        completedAt: publishedAtIso,
-        receiptNumber: `REC-${Date.now().toString().slice(-6)}`
-      }).catch(() => {});
+      await saveListingToD1(liveListing);
     }
 
     try {

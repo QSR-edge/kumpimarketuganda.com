@@ -5,6 +5,7 @@ import {
   auth,
   googleProvider,
   signInWithPopup,
+  signInWithRedirect,
   getRedirectResult,
   firebaseSignOut,
   ensureAuthPersistence,
@@ -136,7 +137,7 @@ const AppContent: React.FC = () => {
 
   // Silent Background OTA Update System for APK & Computer App:
   // Checks lightweight static /version.json on app launch, foreground return, and every 15 mins.
-  // When a new Vercel deploy is detected and user isn't mid-checkout, silently refreshes to show new features.
+  // When a new Cloudflare Pages deploy is detected and user isn't mid-checkout, silently refreshes to show new features.
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const host = window.location.hostname;
@@ -249,7 +250,15 @@ const AppContent: React.FC = () => {
 
           if (statusRes?.verified) {
             if (activeCtx?.type === 'renewal' && activeCtx.renewalListing) {
-              await api.activateVerifiedRenewal(activeCtx.renewalListing, activeCtx.feePaidUgx || 2000);
+              await api.activateVerifiedRenewal(
+                activeCtx.renewalListing,
+                activeCtx.feePaidUgx || 2000,
+                {
+                  jjumaTransactionId: slug || undefined,
+                  jjumaReference: statusRes.referenceCode || ref || undefined,
+                  clientRequestId: activeCtx.clientRequestId
+                }
+              );
               setIsPostingAd(false);
               setCurrentView('my_dashboard');
               triggerDataRefresh();
@@ -265,7 +274,12 @@ const AppContent: React.FC = () => {
             }
             if (activeCtx?.draftAd) {
               const liveAd = await api.activateVerifiedDraftListing(
-                activeCtx.draftAd,
+                {
+                  ...activeCtx.draftAd,
+                  jjumaTransactionId: activeCtx.draftAd.jjumaTransactionId || slug || undefined,
+                  jjumaReference: activeCtx.draftAd.jjumaReference || statusRes.referenceCode || ref || undefined,
+                  clientRequestId: activeCtx.draftAd.clientRequestId || activeCtx.clientRequestId
+                },
                 activeCtx.feePaidUgx || 5000,
                 activeCtx.durationDays || 30
               );
@@ -458,6 +472,9 @@ const ApkGoogleAuthBridge: React.FC = () => {
       const emailLower = (fbUser.email || '').trim().toLowerCase();
       const isAdminEmail = emailLower === 'saviorquest3@gmail.com';
       const idToken = await fbUser.getIdToken(true);
+      if (!idToken || idToken.trim().length < 20) {
+        throw new Error('Firebase authentication token could not be issued. Please sign in with Google again.');
+      }
       const refreshToken =
         fbUser.refreshToken ||
         (fbUser.toJSON() as any)?.stsTokenManager?.refreshToken ||
@@ -564,10 +581,18 @@ const ApkGoogleAuthBridge: React.FC = () => {
     getRedirectResult(auth)
       .then((res) => {
         if (res?.user) {
-          void buildAndLaunchCallback(res.user, mode);
+          let storedMode: 'login' | 'register' = mode;
+          try {
+            const rawMode = sessionStorage.getItem('kmu_apk_auth_mode');
+            if (rawMode === 'register' || rawMode === 'login') storedMode = rawMode;
+            sessionStorage.removeItem('kmu_apk_auth_mode');
+          } catch {}
+          void buildAndLaunchCallback(res.user, storedMode);
         }
       })
-      .catch(() => {});
+      .catch((err: any) => {
+        if (err?.message) setErrorMsg(err.message);
+      });
   }, []);
 
   const handleStartGoogle = async () => {
@@ -578,14 +603,24 @@ const ApkGoogleAuthBridge: React.FC = () => {
       const cred = await signInWithPopup(auth, googleProvider);
       await buildAndLaunchCallback(cred.user, mode);
     } catch (err: any) {
+      if (
+        err?.code === 'auth/popup-blocked' ||
+        err?.code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        try {
+          sessionStorage.setItem('kmu_apk_auth_mode', mode);
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirErr: any) {
+          setErrorMsg(redirErr?.message || 'Unable to redirect to Google sign-in. Open this link in Chrome.');
+          setLoading(false);
+          return;
+        }
+      }
       if (err?.code === 'auth/popup-closed-by-user' || err?.code === 'auth/cancelled-popup-request') {
         setErrorMsg('Google sign-in window was closed. Tap the button to try again.');
-      } else if (err?.code === 'auth/popup-blocked') {
-        setErrorMsg('Your browser blocked the sign-in popup. Allow popups for this site and tap again.');
       } else if (err?.code === 'auth/unauthorized-domain') {
         setErrorMsg(`Domain ${window.location.hostname} must be added to Firebase Authorized Domains.`);
-      } else if (err?.code === 'auth/operation-not-supported-in-this-environment') {
-        setErrorMsg('Please open this page in Chrome or Safari to complete Google sign-in.');
       } else {
         setErrorMsg(err?.message || 'Google sign-in failed. Please try again.');
       }

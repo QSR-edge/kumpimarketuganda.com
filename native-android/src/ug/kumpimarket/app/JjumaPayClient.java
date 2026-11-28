@@ -65,16 +65,31 @@ public class JjumaPayClient {
             String customerEmail,
             String description
     ) {
+        return createSession(amountUgx, "standard", "posting", customerName, customerPhone, customerEmail, description, null);
+    }
+
+    public static CreateResult createSession(
+            long amountUgx,
+            String packageId,
+            String type,
+            String customerName,
+            String customerPhone,
+            String customerEmail,
+            String description,
+            String idToken
+    ) {
         CreateResult res = new CreateResult();
         try {
             JSONObject payload = new JSONObject();
             payload.put("amountUgx", amountUgx);
+            payload.put("packageId", Models.nonEmpty(packageId, "renew".equalsIgnoreCase(type) ? "renew" : "standard"));
+            payload.put("type", "renewal".equalsIgnoreCase(type) ? "renewal" : "posting");
             payload.put("customerName", customerName == null || customerName.trim().isEmpty() ? "Kumpi Market Seller" : customerName.trim());
             payload.put("customerPhone", normalizeUgandaPhone(customerPhone));
             payload.put("customerEmail", customerEmail);
             payload.put("description", description.length() > 120 ? description.substring(0, 120) : description);
 
-            HttpResp hr = callApi("POST", "?action=create", payload.toString());
+            HttpResp hr = callApi("POST", "?action=create", payload.toString(), idToken);
             JSONObject json = parseJson(hr.body);
             if (hr.code >= 200 && hr.code < 300 && json.optBoolean("success", false)) {
                 res.success = true;
@@ -95,7 +110,7 @@ public class JjumaPayClient {
         res.totalToPay = amountUgx;
         try {
             String encSlug = URLEncoder.encode(slug, "UTF-8");
-            HttpResp hr = callApi("GET", "?action=quote&slug=" + encSlug + "&amount=" + amountUgx, null);
+            HttpResp hr = callApi("GET", "?action=quote&slug=" + encSlug + "&amount=" + amountUgx, null, null);
             JSONObject json = parseJson(hr.body);
             if (hr.code >= 200 && hr.code < 300 && json.optBoolean("success", false)) {
                 res.success = true;
@@ -117,6 +132,18 @@ public class JjumaPayClient {
             long amountUgx,
             long displayAmount
     ) {
+        return initiateMobileMoneyPrompt(slug, senderName, senderPhone, senderEmail, amountUgx, displayAmount, null);
+    }
+
+    public static PayResult initiateMobileMoneyPrompt(
+            String slug,
+            String senderName,
+            String senderPhone,
+            String senderEmail,
+            long amountUgx,
+            long displayAmount,
+            String idToken
+    ) {
         PayResult res = new PayResult();
         try {
             String cid = "kmu-android-" + System.currentTimeMillis();
@@ -130,7 +157,7 @@ public class JjumaPayClient {
             payload.put("clientRequestId", cid);
             payload.put("redirectUrl", FirebaseRestClient.getPrimaryWebBase(null) + "/");
 
-            HttpResp hr = callApi("POST", "?action=pay", payload.toString());
+            HttpResp hr = callApi("POST", "?action=pay", payload.toString(), idToken);
             JSONObject json = parseJson(hr.body);
             if (hr.code >= 200 && hr.code < 300 && json.optBoolean("success", false)) {
                 res.success = true;
@@ -154,7 +181,7 @@ public class JjumaPayClient {
             String query = "?action=status&slug=" + URLEncoder.encode(slug, "UTF-8")
                     + "&ref=" + URLEncoder.encode(referenceCode == null ? "" : referenceCode, "UTF-8")
                     + "&clientRequestId=" + URLEncoder.encode(clientRequestId == null ? "" : clientRequestId, "UTF-8");
-            HttpResp hr = callApi("GET", query, null);
+            HttpResp hr = callApi("GET", query, null, null);
             JSONObject json = parseJson(hr.body);
             if (hr.code >= 200 && hr.code < 300 && json.optBoolean("success", false)) {
                 res.success = true;
@@ -171,13 +198,16 @@ public class JjumaPayClient {
         return res;
     }
 
-    private static HttpResp callApi(String method, String query, String jsonBody) throws Exception {
+    private static HttpResp callApi(String method, String query, String jsonBody, String explicitToken) throws Exception {
+        String bearerToken = (explicitToken != null && !explicitToken.trim().isEmpty())
+                ? explicitToken.trim()
+                : (!"GET".equalsIgnoreCase(method) ? FirebaseRestClient.ensureFreshIdToken(null) : null);
         Exception lastErr = null;
         String[] webBases = FirebaseRestClient.getWebBases(null);
         for (String webBase : webBases) {
             String base = webBase + "/api/jjuma";
             try {
-                HttpResp hr = request(method, base + query, jsonBody);
+                HttpResp hr = request(method, base + query, jsonBody, bearerToken);
                 if (hr.isHtml || hr.code >= 500) {
                     lastErr = new Exception("Payment service unavailable (HTTP " + hr.code + ")");
                     continue;
@@ -214,7 +244,7 @@ public class JjumaPayClient {
         boolean isHtml;
     }
 
-    private static HttpResp request(String method, String urlString, String jsonBody) throws Exception {
+    private static HttpResp request(String method, String urlString, String jsonBody, String bearerToken) throws Exception {
         String currentUrl = urlString;
         String currentMethod = method;
         for (int hops = 0; hops < 4; hops++) {
@@ -224,6 +254,9 @@ public class JjumaPayClient {
             conn.setConnectTimeout(20000);
             conn.setReadTimeout(25000);
             conn.setRequestProperty("Accept", "application/json");
+            if (bearerToken != null && !bearerToken.isEmpty()) {
+                conn.setRequestProperty("Authorization", "Bearer " + bearerToken);
+            }
             if (jsonBody != null && !"GET".equalsIgnoreCase(currentMethod)) {
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");

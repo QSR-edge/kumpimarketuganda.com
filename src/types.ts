@@ -124,6 +124,7 @@ export interface Advertisement {
   paymentPhone?: string;
   paymentProvider?: string;
   isFreeListing?: boolean;
+  freeRenewalCount?: number;
   freeRenewalPromoId?: string;
   freeRenewalClaimedAt?: string;
 }

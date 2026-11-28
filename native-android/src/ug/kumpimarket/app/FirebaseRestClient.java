@@ -146,11 +146,25 @@ public class FirebaseRestClient {
             String a = ctx.getString(R.string.google_app_id);
             if (a != null && !a.isEmpty()) MOBILE_SDK_APP_ID = a;
 
-            PackageInfo pi = ctx.getPackageManager().getPackageInfo(pkg, PackageManager.GET_SIGNATURES);
-            if (pi != null && pi.signatures != null && pi.signatures.length > 0) {
-                Signature sig = pi.signatures[0];
+            Signature[] sigs = null;
+            PackageManager pm = ctx.getPackageManager();
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES);
+                if (pi != null && pi.signingInfo != null) {
+                    sigs = pi.signingInfo.hasMultipleSigners()
+                            ? pi.signingInfo.getApkContentsSigners()
+                            : pi.signingInfo.getSigningCertificateHistory();
+                }
+            }
+            if (sigs == null || sigs.length == 0) {
+                PackageInfo pi = pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES);
+                if (pi != null) {
+                    sigs = pi.signatures;
+                }
+            }
+            if (sigs != null && sigs.length > 0 && sigs[0] != null) {
                 MessageDigest md = MessageDigest.getInstance("SHA-1");
-                byte[] digest = md.digest(sig.toByteArray());
+                byte[] digest = md.digest(sigs[0].toByteArray());
                 StringBuilder hex = new StringBuilder();
                 for (byte b : digest) {
                     hex.append(String.format(Locale.US, "%02X", b));
@@ -245,6 +259,23 @@ public class FirebaseRestClient {
         return ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString("idToken", null);
     }
 
+    private static String extractJwtSub(String jwt) {
+        if (jwt == null) return "";
+        String clean = jwt.trim();
+        if (clean.isEmpty()) return "";
+        String[] parts = clean.split("\\.");
+        if (parts.length != 3) return "";
+        try {
+            byte[] decoded = Base64.decode(parts[1], Base64.URL_SAFE | Base64.NO_WRAP | Base64.NO_PADDING);
+            JSONObject payload = new JSONObject(new String(decoded, StandardCharsets.UTF_8));
+            String sub = safeOptString(payload, "sub", "");
+            if (sub.isEmpty()) sub = safeOptString(payload, "user_id", "");
+            return sub.trim();
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     private static boolean isJwtExpiredOrSoon(String jwt, long bufferSeconds) {
         if (jwt == null) return true;
         String clean = jwt.trim();
@@ -267,6 +298,8 @@ public class FirebaseRestClient {
         if (ctx == null) ctx = appContext;
         if (ctx == null) return false;
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+        String uid = Models.nonEmpty(prefs.getString("uid", ""), "");
+        if (uid.isEmpty()) return false;
         String idToken = Models.nonEmpty(prefs.getString("idToken", ""), "");
         String refreshToken = Models.nonEmpty(prefs.getString("refreshToken", ""), "");
         if (!refreshToken.isEmpty()) return true;
@@ -306,17 +339,24 @@ public class FirebaseRestClient {
                     String newUid = safeOptString(json, "user_id", uid);
                     if (!newIdToken.isEmpty()) {
                         saveAuthTokens(ctx, newUid, email, newIdToken, newRefresh);
+                        if (FALLBACK_WEB_API_KEY.equals(key)) {
+                            API_KEY = FALLBACK_WEB_API_KEY;
+                        }
                         return newIdToken;
                     }
-                } else if (hr.code == 400 && hr.body != null
+                } else if ((hr.code == 400 || hr.code == 403) && hr.body != null
                         && (hr.body.contains("TOKEN_EXPIRED")
                         || hr.body.contains("INVALID_REFRESH_TOKEN")
                         || hr.body.contains("USER_DISABLED")
                         || hr.body.contains("USER_NOT_FOUND"))) {
+                    Log.w(TAG, "Firebase refresh token invalidated (" + hr.code + "): clearing stale session.");
                     prefs.edit().remove("idToken").remove("refreshToken").remove("tokenSavedAt").apply();
                     return null;
+                } else {
+                    Log.w(TAG, "Firebase token refresh HTTP " + hr.code);
                 }
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                Log.w(TAG, "Firebase token refresh error: " + e.getMessage());
             }
         }
         return null;
@@ -352,12 +392,24 @@ public class FirebaseRestClient {
     }
 
     /**
-     * Immediately restores the locally persisted signed-in user without waiting for network.
-     * Session remains active across app restarts until the user explicitly taps Sign Out.
+     * Immediately restores the locally persisted signed-in user without waiting for network,
+     * provided valid or refreshable Firebase tokens exist so ghost sessions are never restored.
      */
     public static Models.UserProfile restoreSavedSessionSync(Context ctx) {
         if (ctx == null) ctx = appContext;
         if (ctx == null) return null;
+        if (!hasValidOrRefreshableAuth(ctx)) {
+            ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .remove("uid")
+                    .remove("email")
+                    .remove("idToken")
+                    .remove("refreshToken")
+                    .remove("tokenSavedAt")
+                    .remove("saved_user_json")
+                    .apply();
+            return null;
+        }
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         String savedJson = prefs.getString("saved_user_json", null);
         if (savedJson != null && !savedJson.trim().isEmpty()) {
@@ -415,12 +467,12 @@ public class FirebaseRestClient {
 
         SharedPreferences prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
         String uid = Models.nonEmpty(prefs.getString("uid", syncProfile.id), syncProfile.id);
-        String refreshToken = Models.nonEmpty(prefs.getString("refreshToken", ""), "");
         String email = Models.nonEmpty(prefs.getString("email", syncProfile.email), syncProfile.email);
 
         String activeToken = ensureFreshIdToken(ctx);
-        if (activeToken == null || activeToken.isEmpty()) {
-            activeToken = forceRefreshIdToken(ctx);
+        if ((activeToken == null || activeToken.isEmpty()) && !hasValidOrRefreshableAuth(ctx)) {
+            signOut(ctx);
+            return null;
         }
 
         try {
@@ -436,7 +488,7 @@ public class FirebaseRestClient {
         } catch (Exception ignored) {
         }
 
-        return syncProfile;
+        return hasValidOrRefreshableAuth(ctx) ? syncProfile : null;
     }
 
     private static JSONObject userToJson(Models.UserProfile user) throws Exception {
@@ -873,6 +925,13 @@ public class FirebaseRestClient {
             res.error = "Google sign-in did not include a security token. Please tap Continue with Google again.";
             return res;
         }
+        if (!cleanIdToken.isEmpty()) {
+            String tokenSub = extractJwtSub(cleanIdToken);
+            if (tokenSub.isEmpty() || !tokenSub.equals(uid.trim())) {
+                res.error = "Google authentication token did not match the signed-in account. Please sign in again.";
+                return res;
+            }
+        }
 
         saveAuthTokens(ctx, uid, cleanEmail, cleanIdToken, cleanRefreshToken);
         if ((cleanIdToken.isEmpty() || isJwtExpiredOrSoon(cleanIdToken, 30L)) && !cleanRefreshToken.isEmpty()) {
@@ -975,7 +1034,9 @@ public class FirebaseRestClient {
         }
 
         JSONObject body = new JSONObject();
-        body.put("accountType", user.isBusinessAccount() ? "business" : "regular");
+        if (user.isAdmin()) {
+            body.put("accountType", user.isBusinessAccount() ? "business" : "regular");
+        }
         body.put("phone", Models.nonEmpty(user.phone, ""));
         body.put("whatsapp", Models.nonEmpty(user.whatsapp, ""));
         String dist = Models.nonEmpty(user.district, "Kampala Capital City");
@@ -1570,7 +1631,7 @@ public class FirebaseRestClient {
                             lastErr = new Exception("Cloudflare D1 is not configured on the server yet.");
                         } else {
                             String errMsg = safeOptString(json, "error", "Cloudflare D1 HTTP " + hr.code);
-                            if (hr.code == 403 || hr.code == 400 || hr.code == 404 || hr.code == 409) {
+                            if (hr.code == 400 || hr.code == 402 || hr.code == 403 || hr.code == 404 || hr.code == 409) {
                                 throw new Exception(errMsg);
                             }
                             lastErr = new Exception(errMsg);
@@ -1736,12 +1797,14 @@ public class FirebaseRestClient {
         if (dataUri == null || !dataUri.startsWith("data:image/")) {
             return dataUri;
         }
-        String token = (explicitToken != null && !explicitToken.isEmpty()) ? explicitToken : ensureFreshIdToken(ctx);
+        Context targetCtx = ctx != null ? ctx : appContext;
+        String token = (explicitToken != null && !explicitToken.isEmpty()) ? explicitToken : ensureFreshIdToken(targetCtx);
         if (token == null || token.isEmpty()) {
-            throw new Exception("Sign in required before uploading identity photos.");
+            throw new AuthRequiredException("Authentication required. Please sign in before uploading identity photos.");
         }
-        String[] bases = new String[]{getAccountWorkerBase(ctx != null ? ctx : appContext)};
+        String[] bases = new String[]{getAccountWorkerBase(targetCtx)};
         Exception lastErr = null;
+        boolean refreshedToken = false;
         for (String base : bases) {
             try {
                 JSONObject payload = new JSONObject();
@@ -1760,6 +1823,23 @@ public class FirebaseRestClient {
                         10000,
                         18000
                 );
+                if (hr.code == 401 && !refreshedToken) {
+                    refreshedToken = true;
+                    String nextToken = forceRefreshIdToken(targetCtx);
+                    if (nextToken != null && !nextToken.isEmpty()) {
+                        token = nextToken;
+                        hr = rawRequestWithTimeouts(
+                                "POST",
+                                base + "/api/uploads",
+                                payload.toString(),
+                                "application/json; charset=UTF-8",
+                                token,
+                                null,
+                                10000,
+                                18000
+                        );
+                    }
+                }
                 if (hr.isHtml) {
                     lastErr = new Exception("Upload endpoint returned HTML instead of JSON (" + base + ").");
                     continue;
@@ -1775,11 +1855,16 @@ public class FirebaseRestClient {
                     }
                 } else {
                     String errMsg = safeOptString(json, "error", "Image upload failed (HTTP " + hr.code + ")");
-                    if (hr.code == 400 || hr.code == 401 || hr.code == 403) {
+                    if (hr.code == 401) {
+                        throw new AuthRequiredException(errMsg);
+                    }
+                    if (hr.code == 400 || hr.code == 403) {
                         throw new Exception(errMsg);
                     }
                     lastErr = new Exception(errMsg);
                 }
+            } catch (AuthRequiredException authEx) {
+                throw authEx;
             } catch (Exception e) {
                 lastErr = (e instanceof java.net.UnknownHostException)
                         ? new Exception(formatNetworkError(e, base))
@@ -1789,7 +1874,11 @@ public class FirebaseRestClient {
         throw lastErr != null ? lastErr : new Exception("Unable to upload image.");
     }
 
-    public static List<String> uploadImagesToCloudflareR2(List<String> images, String prefix) {
+    public static List<String> uploadImagesToCloudflareR2(List<String> images, String prefix) throws Exception {
+        return uploadImagesToCloudflareR2(appContext, images, prefix);
+    }
+
+    public static List<String> uploadImagesToCloudflareR2(Context ctx, List<String> images, String prefix) throws Exception {
         if (images == null || images.isEmpty()) return new ArrayList<>();
         boolean hasDataUri = false;
         for (String img : images) {
@@ -1800,9 +1889,15 @@ public class FirebaseRestClient {
         }
         if (!hasDataUri) return new ArrayList<>(images);
 
-        String token = ensureFreshIdToken(appContext);
-        String[] bases = getWebBases(appContext);
+        Context targetCtx = ctx != null ? ctx : appContext;
+        String token = ensureFreshIdToken(targetCtx);
+        if (token == null || token.trim().isEmpty()) {
+            throw new AuthRequiredException("Authentication required. Please sign in with Google before uploading product photos.");
+        }
+
+        String[] bases = getWebBases(targetCtx);
         boolean refreshedUploadToken = false;
+        Exception lastErr = null;
         for (String base : bases) {
             try {
                 JSONObject payload = new JSONObject();
@@ -1825,9 +1920,9 @@ public class FirebaseRestClient {
                 );
                 if (hr.code == 401 && !refreshedUploadToken) {
                     refreshedUploadToken = true;
-                    String nextToken = forceRefreshIdToken(appContext);
-                    if (nextToken != null && !nextToken.isEmpty()) {
-                        token = nextToken;
+                    String nextToken = forceRefreshIdToken(targetCtx);
+                    if (nextToken != null && !nextToken.trim().isEmpty()) {
+                        token = nextToken.trim();
                         hr = rawRequestWithTimeouts(
                                 "POST",
                                 base + "/api/uploads",
@@ -1840,8 +1935,12 @@ public class FirebaseRestClient {
                         );
                     }
                 }
-                if (hr.code >= 200 && hr.code < 300 && !hr.isHtml && hr.body != null && !hr.body.isEmpty()) {
-                    JSONObject json = parseJsonObjectSafe(hr.body, "Cloudflare R2 Upload");
+                if (hr.isHtml) {
+                    lastErr = new Exception("Image upload endpoint returned HTML instead of JSON (" + base + ").");
+                    continue;
+                }
+                JSONObject json = parseJsonObjectSafe(hr.body, "Cloudflare R2 Upload");
+                if (hr.code >= 200 && hr.code < 300) {
                     String provider = safeOptString(json, "provider", "");
                     JSONArray urlsArr = json.optJSONArray("urls");
                     if (urlsArr != null && urlsArr.length() > 0) {
@@ -1853,7 +1952,7 @@ public class FirebaseRestClient {
                                 if (u.startsWith("data:image/")) {
                                     anyDataUri = true;
                                 } else {
-                                    u = ImageLoader.resolveImageUrl(appContext, u);
+                                    u = ImageLoader.resolveImageUrl(targetCtx, u);
                                 }
                                 out.add(u);
                             }
@@ -1862,11 +1961,24 @@ public class FirebaseRestClient {
                             return out;
                         }
                     }
+                    lastErr = new Exception(safeOptString(json, "error", "Cloudflare R2 did not return uploaded photo URLs."));
+                } else {
+                    String errMsg = safeOptString(json, "error", "Photo upload failed (HTTP " + hr.code + ")");
+                    if (hr.code == 401) {
+                        throw new AuthRequiredException(errMsg);
+                    }
+                    if (hr.code == 400 || hr.code == 403 || hr.code == 413) {
+                        throw new Exception(errMsg);
+                    }
+                    lastErr = new Exception(errMsg);
                 }
-            } catch (Exception ignored) {
+            } catch (AuthRequiredException authEx) {
+                throw authEx;
+            } catch (Exception e) {
+                lastErr = e;
             }
         }
-        return new ArrayList<>(images);
+        throw lastErr != null ? lastErr : new Exception("Unable to upload product photos to Cloudflare R2.");
     }
 
     public static Models.Advertisement publishVerifiedListing(
@@ -1885,7 +1997,10 @@ public class FirebaseRestClient {
             long feePaidUgx,
             int durationDays,
             String paymentPhone,
-            boolean isFree
+            boolean isFree,
+            String jjumaTransactionId,
+            String jjumaReference,
+            String clientRequestId
     ) throws Exception {
         String liveToken = ensureFreshIdToken(appContext);
         if (liveToken == null || liveToken.trim().isEmpty()) {
@@ -1916,17 +2031,13 @@ public class FirebaseRestClient {
         ad.district = Models.nonEmpty(district, "Kampala Capital City");
         ad.town = ad.district;
 
-        List<String> uploadedImgs = uploadImagesToCloudflareR2(pickedImages, "ad");
+        List<String> uploadedImgs = uploadImagesToCloudflareR2(appContext, pickedImages, "ad");
         List<String> safeImgs = new ArrayList<>();
-        int totalChars = 0;
         if (uploadedImgs != null) {
             for (String img : uploadedImgs) {
                 String cleanImg = Models.nonEmpty(img, "");
                 if (!cleanImg.isEmpty()) {
-                    if (!cleanImg.startsWith("data:") || (totalChars + cleanImg.length()) < 840000) {
-                        safeImgs.add(cleanImg);
-                        totalChars += cleanImg.length();
-                    }
+                    safeImgs.add(cleanImg);
                 }
             }
         }
@@ -1981,9 +2092,27 @@ public class FirebaseRestClient {
         listingObj.put("paymentPhone", ad.paymentPhone);
         listingObj.put("paymentProvider", ad.paymentProvider);
         listingObj.put("isFreeListing", ad.isFreeListing);
+        if (jjumaTransactionId != null && !jjumaTransactionId.trim().isEmpty()) {
+            listingObj.put("jjumaTransactionId", jjumaTransactionId.trim());
+        }
+        if (jjumaReference != null && !jjumaReference.trim().isEmpty()) {
+            listingObj.put("jjumaReference", jjumaReference.trim());
+        }
+        if (clientRequestId != null && !clientRequestId.trim().isEmpty()) {
+            listingObj.put("clientRequestId", clientRequestId.trim());
+        }
 
         JSONObject body = new JSONObject();
         body.put("listing", listingObj);
+        if (jjumaTransactionId != null && !jjumaTransactionId.trim().isEmpty()) {
+            body.put("jjumaTransactionId", jjumaTransactionId.trim());
+        }
+        if (jjumaReference != null && !jjumaReference.trim().isEmpty()) {
+            body.put("jjumaReference", jjumaReference.trim());
+        }
+        if (clientRequestId != null && !clientRequestId.trim().isEmpty()) {
+            body.put("clientRequestId", clientRequestId.trim());
+        }
 
         JSONObject res = requestD1Json("POST", "?action=create-listing", body.toString());
         JSONObject savedObj = res.optJSONObject("listing");
@@ -2041,7 +2170,10 @@ public class FirebaseRestClient {
             long renewalFeeUgx,
             int durationDays,
             String paymentPhone,
-            boolean isFree
+            boolean isFree,
+            String jjumaTransactionId,
+            String jjumaReference,
+            String clientRequestId
     ) throws Exception {
         String newExp = Models.formatIsoNowPlusDays(durationDays);
         String nowIso = Models.formatIsoNow();
@@ -2057,10 +2189,28 @@ public class FirebaseRestClient {
         patch.put("paymentPhone", normPay);
         patch.put("paymentProvider", provider);
         patch.put("isFreeListing", isFree);
+        if (jjumaTransactionId != null && !jjumaTransactionId.trim().isEmpty()) {
+            patch.put("jjumaTransactionId", jjumaTransactionId.trim());
+        }
+        if (jjumaReference != null && !jjumaReference.trim().isEmpty()) {
+            patch.put("jjumaReference", jjumaReference.trim());
+        }
+        if (clientRequestId != null && !clientRequestId.trim().isEmpty()) {
+            patch.put("clientRequestId", clientRequestId.trim());
+        }
 
         JSONObject body = new JSONObject();
         body.put("id", ad.id);
         body.put("patch", patch);
+        if (jjumaTransactionId != null && !jjumaTransactionId.trim().isEmpty()) {
+            body.put("jjumaTransactionId", jjumaTransactionId.trim());
+        }
+        if (jjumaReference != null && !jjumaReference.trim().isEmpty()) {
+            body.put("jjumaReference", jjumaReference.trim());
+        }
+        if (clientRequestId != null && !clientRequestId.trim().isEmpty()) {
+            body.put("clientRequestId", clientRequestId.trim());
+        }
 
         requestD1Json("POST", "?action=update-listing", body.toString());
         ad.status = "active";
@@ -2706,10 +2856,15 @@ public class FirebaseRestClient {
             conn.setReadTimeout(readMs);
             conn.setRequestProperty("Accept", "application/json");
             conn.setRequestProperty("User-Agent", "KumpiMarketApp/Android");
-            if (currentUrl.contains("googleapis.com") && !currentUrl.contains(FALLBACK_WEB_API_KEY)) {
-                conn.setRequestProperty("X-Android-Package", ANDROID_PACKAGE_NAME);
-                conn.setRequestProperty("X-Android-Cert", ANDROID_CERT_SHA1);
-                conn.setRequestProperty("X-Firebase-GMPID", MOBILE_SDK_APP_ID);
+            if (currentUrl.contains("googleapis.com")) {
+                if (currentUrl.contains(FALLBACK_WEB_API_KEY)) {
+                    conn.setRequestProperty("Referer", PRIMARY_WEB_BASE + "/");
+                    conn.setRequestProperty("Origin", PRIMARY_WEB_BASE);
+                } else {
+                    conn.setRequestProperty("X-Android-Package", ANDROID_PACKAGE_NAME);
+                    conn.setRequestProperty("X-Android-Cert", ANDROID_CERT_SHA1);
+                    conn.setRequestProperty("X-Firebase-GMPID", MOBILE_SDK_APP_ID);
+                }
             }
             if (bearerToken != null && !bearerToken.isEmpty()) {
                 conn.setRequestProperty("Authorization", "Bearer " + bearerToken);

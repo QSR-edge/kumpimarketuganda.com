@@ -35,7 +35,7 @@
         });
 
         // Register Service Worker ONLY for Computer Mode (Desktop) installability.
-        // Phones & Android APK WebView unregister any stale SW and update cleanly via Vercel OTA version checks.
+        // Phones & Android APK WebView unregister any stale SW and update cleanly via Cloudflare Pages OTA version checks.
         if ('serviceWorker' in navigator) {
           var isDevIframe = (window.location.hostname.includes('.run.app') || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && window.self !== window.top;
           if (isDevIframe || isPhoneOrTablet || isApkWebView) {
@@ -64,7 +64,7 @@
                   }
                 });
 
-                // Check for updates only when user returns to Computer App (saves Vercel bandwidth)
+                // Check for updates only when user returns to Computer App (saves Cloudflare Pages bandwidth)
                 document.addEventListener('visibilitychange', function() {
                   if (document.visibilityState === 'visible') {
                     try { reg.update(); } catch (_) {}

@@ -211,10 +211,16 @@ export const PostAdWizardModal: React.FC = () => {
           if (!isMounted) return;
           clearInterval(interval);
 
+          const baseDraft = draftAd || createdListing;
           const liveAd =
             res.listing ||
             (await api.activateVerifiedDraftListing(
-              draftAd || createdListing,
+              {
+                ...baseDraft,
+                jjumaTransactionId: baseDraft?.jjumaTransactionId || slug,
+                jjumaReference: res.referenceCode || ref || baseDraft?.jjumaReference,
+                clientRequestId: payFlowInfo?.clientRequestId || baseDraft?.clientRequestId
+              },
               jjumaSession.amountUgx || PUBLISHING_FEE_UGX,
               VISIBILITY_DAYS
             ));
@@ -667,6 +673,8 @@ export const PostAdWizardModal: React.FC = () => {
 
       try {
         const proxyCreated = await api.jjumaProxyCreate({
+          packageId: selectedPackageId,
+          type: 'posting',
           amountUgx: PUBLISHING_FEE_UGX,
           customerName: resolvedCustomerName,
           customerEmail: resolvedCustomerEmail,
@@ -794,13 +802,21 @@ export const PostAdWizardModal: React.FC = () => {
         redirectUrl: returnUrl
       });
 
+      const draftWithPayInfo = {
+        ...(draftAd || createdListing),
+        jjumaTransactionId: jjumaSession.transactionId,
+        jjumaReference: payRes.referenceCode || jjumaSession.reference,
+        clientRequestId: payRes.clientRequestId || clientRequestId
+      };
+      setDraftAd(draftWithPayInfo);
+
       setActiveCheckoutContext({
         type: 'posting',
         slug: jjumaSession.transactionId,
         reference: jjumaSession.reference,
         referenceCode: payRes.referenceCode || jjumaSession.reference,
         clientRequestId: payRes.clientRequestId || clientRequestId,
-        draftAd: draftAd || createdListing,
+        draftAd: draftWithPayInfo,
         feePaidUgx: amountToCharge,
         durationDays: VISIBILITY_DAYS
       });
@@ -816,7 +832,7 @@ export const PostAdWizardModal: React.FC = () => {
 
       if (payRes.verified) {
         const liveAd = await api.activateVerifiedDraftListing(
-          draftAd || createdListing,
+          draftWithPayInfo,
           amountToCharge,
           VISIBILITY_DAYS
         );
@@ -855,10 +871,16 @@ export const PostAdWizardModal: React.FC = () => {
       });
 
       if (res?.verified) {
+        const baseDraft = draftAd || createdListing;
         const liveAd =
           res.listing ||
           (await api.activateVerifiedDraftListing(
-            draftAd || createdListing,
+            {
+              ...baseDraft,
+              jjumaTransactionId: baseDraft?.jjumaTransactionId || slug,
+              jjumaReference: res.referenceCode || ref || baseDraft?.jjumaReference,
+              clientRequestId: payFlowInfo?.clientRequestId || baseDraft?.clientRequestId
+            },
             jjumaSession?.amountUgx || PUBLISHING_FEE_UGX,
             VISIBILITY_DAYS
           ));

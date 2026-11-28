@@ -613,8 +613,12 @@ public class MarketplaceDialogs {
 
             new Thread(() -> {
                 try {
+                    String liveToken = FirebaseRestClient.ensureFreshIdToken(act);
+                    if (liveToken == null || liveToken.trim().isEmpty()) {
+                        throw new FirebaseRestClient.AuthRequiredException("Authentication required. Please sign in with Google before renewing your advertisement.");
+                    }
                     if (fee == 0) {
-                        FirebaseRestClient.renewExpiredListing(ad, 0L, act.settings.standardDurationDays, mPhone, true);
+                        FirebaseRestClient.renewExpiredListing(ad, 0L, act.settings.standardDurationDays, mPhone, true, null, null, null);
                         MAIN.post(() -> {
                             dlg.dismiss();
                             act.renderCurrentTab();
@@ -623,20 +627,28 @@ public class MarketplaceDialogs {
                     }
                     String email = act.currentUser != null ? act.currentUser.email : "seller@kumpimarketuganda.com";
                     String name = act.currentUser != null ? act.currentUser.name : ad.sellerName;
-                    JjumaPayClient.CreateResult cr = JjumaPayClient.createSession(fee, name, mPhone, email, "Renew Ad: " + ad.title);
+                    JjumaPayClient.CreateResult cr = JjumaPayClient.createSession(
+                            fee, "renew", "renewal", name, mPhone, email, "Renew Ad: " + ad.title, liveToken
+                    );
                     if (!cr.success) throw new Exception(cr.error);
 
                     JjumaPayClient.QuoteResult qt = JjumaPayClient.getQuote(cr.transactionId, fee);
                     long tot = qt.totalToPay > 0 ? qt.totalToPay : fee;
-                    JjumaPayClient.PayResult pr = JjumaPayClient.initiateMobileMoneyPrompt(cr.transactionId, name, mPhone, email, fee, tot);
+                    JjumaPayClient.PayResult pr = JjumaPayClient.initiateMobileMoneyPrompt(
+                            cr.transactionId, name, mPhone, email, fee, tot, liveToken
+                    );
                     if (!pr.success) throw new Exception(pr.error);
 
+                    String finalRef = Models.nonEmpty(pr.referenceCode, cr.reference);
                     boolean verified = pr.verified;
                     if (!verified) {
                         MAIN.post(() -> UiHelper.showFeedback(act, fb, "Approve Mobile Money PIN on your phone...", false));
                         for (int i = 0; i < 12; i++) {
                             Thread.sleep(3500L);
-                            JjumaPayClient.StatusResult st = JjumaPayClient.checkPaymentStatus(cr.transactionId, pr.referenceCode, pr.clientRequestId);
+                            JjumaPayClient.StatusResult st = JjumaPayClient.checkPaymentStatus(cr.transactionId, finalRef, pr.clientRequestId);
+                            if (!Models.nonEmpty(st.referenceCode, "").isEmpty()) {
+                                finalRef = st.referenceCode;
+                            }
                             if (st.verified) {
                                 verified = true;
                                 break;
@@ -647,7 +659,10 @@ public class MarketplaceDialogs {
                         }
                     }
                     if (!verified) throw new Exception("Payment not yet confirmed. Please try again.");
-                    FirebaseRestClient.renewExpiredListing(ad, fee, act.settings.standardDurationDays, mPhone, false);
+                    FirebaseRestClient.renewExpiredListing(
+                            ad, fee, act.settings.standardDurationDays, mPhone, false,
+                            cr.transactionId, finalRef, pr.clientRequestId
+                    );
                     MAIN.post(() -> {
                         dlg.dismiss();
                         act.renderCurrentTab();
@@ -655,7 +670,12 @@ public class MarketplaceDialogs {
                 } catch (Exception e) {
                     MAIN.post(() -> {
                         payBtn.setEnabled(true);
-                        UiHelper.showFeedback(act, fb, FirebaseRestClient.formatNetworkError(e, null), true);
+                        String msg = FirebaseRestClient.formatNetworkError(e, null);
+                        UiHelper.showFeedback(act, fb, msg, true);
+                        if (act.isAuthError(e)) {
+                            dlg.dismiss();
+                            act.showAuthExpiredDialog(msg);
+                        }
                     });
                 }
             }).start();

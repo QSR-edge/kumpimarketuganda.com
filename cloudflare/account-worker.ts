@@ -230,8 +230,7 @@ function isAllowedBrowserOrigin(origin: string, env?: AccountWorkerEnv): boolean
       host.endsWith('.kumpimarketuganda.com') ||
       host === 'kumpimarketaccountworker.saviorquest3.workers.dev' ||
       host.endsWith('.pages.dev') ||
-      host.endsWith('.run.app') ||
-      host.endsWith('.vercel.app')
+      host.endsWith('.run.app')
     );
   } catch {
     return false;

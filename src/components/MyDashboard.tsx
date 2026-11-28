@@ -355,15 +355,17 @@ export const MyDashboard: React.FC = () => {
     }
     setIsSavingProfile(true);
     try {
+      const isAdmin = currentUser.role === 'admin';
       const resolvedRegion = editRegion || inferRegionFromDistrict(editDistrict);
+      const effectiveAccountType = isAdmin ? editAccountType : (currentUser.accountType || 'regular');
       await updateOwnProfile({
-        accountType: editAccountType,
+        ...(isAdmin ? { accountType: editAccountType } : {}),
         phone: editPhone.trim(),
         whatsapp: editWhatsapp.trim(),
         region: resolvedRegion,
         district: editDistrict,
         locationDetails: editLocationDetails.trim(),
-        businessName: editAccountType === 'business' ? editBusinessName.trim() : undefined,
+        businessName: effectiveAccountType === 'business' ? editBusinessName.trim() : undefined,
         ownerFullName: editOwnerFullName.trim() || editName.trim(),
         name: editName.trim(),
         avatarUrl: editAvatarPreview && editAvatarPreview !== currentUser.avatarUrl ? editAvatarPreview : undefined
@@ -584,6 +586,8 @@ export const MyDashboard: React.FC = () => {
 
     api
       .jjumaProxyCreate({
+        packageId: 'renew',
+        type: 'renewal',
         amountUgx: renewalFeeUgx,
         customerName: payerName,
         customerEmail: payerEmail,
@@ -650,6 +654,8 @@ export const MyDashboard: React.FC = () => {
       let activeRef = renewTxRef;
       if (!activeSlug) {
         const created = await api.jjumaProxyCreate({
+          packageId: 'renew',
+          type: 'renewal',
           amountUgx: renewalFeeUgx,
           customerName: renewName.trim() || renewingAd.sellerName || 'Kumpi Market Seller',
           customerEmail: renewEmail.trim() || undefined,
@@ -697,7 +703,11 @@ export const MyDashboard: React.FC = () => {
       });
 
       if (payRes.verified) {
-        await api.activateVerifiedRenewal(renewingAd, renewalFeeUgx);
+        await api.activateVerifiedRenewal(renewingAd, renewalFeeUgx, {
+          jjumaTransactionId: activeSlug,
+          jjumaReference: payRes.referenceCode || activeRef,
+          clientRequestId: payRes.clientRequestId || clientRequestId
+        });
         addToast('Ad re-subscribed successfully via Jjuma Pay! Visible again for 30 days.', 'success');
         setRenewingAd(null);
         loadDashboardData();
@@ -728,7 +738,11 @@ export const MyDashboard: React.FC = () => {
       });
 
       if (statusRes?.verified) {
-        await api.activateVerifiedRenewal(renewingAd, renewalFeeUgx);
+        await api.activateVerifiedRenewal(renewingAd, renewalFeeUgx, {
+          jjumaTransactionId: renewTxSlug || undefined,
+          jjumaReference: statusRes.referenceCode || refToUse || renewPayInfo?.referenceCode || renewTxRef || undefined,
+          clientRequestId: renewPayInfo?.clientRequestId
+        });
         addToast('Ad re-subscribed successfully via Jjuma Pay! Visible again for 30 days.', 'success');
         setRenewingAd(null);
         loadDashboardData();
@@ -1758,12 +1772,18 @@ export const MyDashboard: React.FC = () => {
                     <label className="block text-xs font-semibold text-slate-700 mb-1">Account Type</label>
                     <select
                       value={editAccountType}
+                      disabled={currentUser?.role !== 'admin'}
                       onChange={(e) => setEditAccountType(e.target.value as 'regular' | 'business')}
-                      className="w-full min-h-[42px] px-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer font-semibold"
+                      className="w-full min-h-[42px] px-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 cursor-pointer font-semibold disabled:opacity-65 disabled:cursor-not-allowed"
                     >
                       <option value="regular">Regular Account</option>
                       <option value="business">Business Account (Unlocks Pro/Golden/Diamond)</option>
                     </select>
+                    {currentUser?.role !== 'admin' && (
+                      <p className="text-[10px] text-slate-500 mt-1">
+                        Switching between Regular and Business requires admin approval.
+                      </p>
+                    )}
                   </div>
 
                   <div>

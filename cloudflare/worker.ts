@@ -43,6 +43,7 @@ export interface Env {
   CLOUDFLARE_D1_DATABASE_ID?: string;
   CLOUDFLARE_USERS_D1_DATABASE_ID?: string;
   JJUMA_SECRET_KEY?: string;
+  JJUMA_PUBLIC_KEY?: string;
   JJUMA_WEBHOOK_SECRET?: string;
   [key: string]: unknown;
 }
@@ -395,11 +396,14 @@ async function loadWorkerFirebaseJwks(force = false): Promise<Record<string, Jso
   return keys;
 }
 
+const MAX_BEARER_TOKEN_CHARS = 8192;
+
 async function verifyFirebaseRequestToken(request: Request): Promise<VerifiedFirebaseToken | null> {
   const authHeader = request.headers.get('authorization') || request.headers.get('Authorization') || '';
-  const match = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (authHeader.length > MAX_BEARER_TOKEN_CHARS + 16) return null;
+  const match = authHeader.match(/^Bearer\s+([^\s]+)$/i);
   const token = match ? match[1].trim() : '';
-  if (!token) return null;
+  if (!token || token.length > MAX_BEARER_TOKEN_CHARS) return null;
   const parts = token.split('.');
   if (parts.length !== 3) return null;
 
@@ -407,16 +411,27 @@ async function verifyFirebaseRequestToken(request: Request): Promise<VerifiedFir
     const headerJson = JSON.parse(new TextDecoder().decode(decodeBase64UrlBytes(parts[0]))) as {
       alg?: string;
       kid?: string;
+      typ?: string;
     };
     if (headerJson.alg !== 'RS256' || !headerJson.kid) return null;
+    if (headerJson.typ && headerJson.typ !== 'JWT') return null;
 
     const payloadJson = JSON.parse(new TextDecoder().decode(decodeBase64UrlBytes(parts[1]))) as Record<string, any>;
     const nowSec = Math.floor(Date.now() / 1000);
     const expectedIss = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
     if (payloadJson.aud !== FIREBASE_PROJECT_ID || payloadJson.iss !== expectedIss) return null;
-    if (typeof payloadJson.sub !== 'string' || !payloadJson.sub || payloadJson.sub.length > 128) return null;
-    if (typeof payloadJson.exp !== 'number' || payloadJson.exp <= nowSec - 60) return null;
-    if (typeof payloadJson.iat !== 'number' || payloadJson.iat > nowSec + 300) return null;
+    if (typeof payloadJson.sub !== 'string' || !/^[A-Za-z0-9_.:-]{4,128}$/.test(payloadJson.sub)) return null;
+    if (payloadJson.user_id !== undefined && payloadJson.user_id !== payloadJson.sub) return null;
+    if (typeof payloadJson.exp !== 'number' || !Number.isFinite(payloadJson.exp) || payloadJson.exp <= nowSec) return null;
+    if (typeof payloadJson.iat !== 'number' || !Number.isFinite(payloadJson.iat) || payloadJson.iat > nowSec + 300) return null;
+    if (
+      typeof payloadJson.auth_time !== 'number' ||
+      !Number.isFinite(payloadJson.auth_time) ||
+      payloadJson.auth_time <= 0 ||
+      payloadJson.auth_time > nowSec + 60
+    ) {
+      return null;
+    }
 
     let keys = await loadWorkerFirebaseJwks(false);
     let jwk = keys[headerJson.kid];
@@ -456,6 +471,10 @@ async function verifyFirebaseRequestToken(request: Request): Promise<VerifiedFir
 
 function isAdminEmail(email?: string | null): boolean {
   return Boolean(email && email.trim().toLowerCase() === ADMIN_EMAIL);
+}
+
+function isAdminToken(auth: VerifiedFirebaseToken | null): boolean {
+  return Boolean(auth && auth.emailVerified && isAdminEmail(auth.email));
 }
 
 const D1_SCHEMA_STATEMENTS: string[] = [
@@ -684,22 +703,67 @@ const USERS_ONLY_SCHEMA_STATEMENTS: string[] = [
 let schemaReady = false;
 let usersSchemaReady = false;
 
-function corsHeaders(methods = 'GET, POST, DELETE, OPTIONS'): Record<string, string> {
-  return {
-    'Access-Control-Allow-Origin': '*',
+function isAllowedWorkerOrigin(origin: string, env?: Env): boolean {
+  if (!origin) return false;
+  try {
+    const u = new URL(origin);
+    const host = u.hostname.toLowerCase();
+    if (u.protocol === 'capacitor:' || u.protocol === 'ionic:') return true;
+    if ((u.protocol === 'http:' || u.protocol === 'https:') && (host === 'localhost' || host === '127.0.0.1')) {
+      return true;
+    }
+    if (u.protocol !== 'https:') return false;
+    if (env?.ALLOWED_ORIGINS) {
+      const extra = String(env.ALLOWED_ORIGINS)
+        .split(/[\s,;]+/)
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean);
+      if (extra.includes(origin.toLowerCase()) || extra.includes(host)) return true;
+    }
+    return (
+      host === 'kumpimarketuganda.com' ||
+      host === 'www.kumpimarketuganda.com' ||
+      host.endsWith('.kumpimarketuganda.com') ||
+      host === 'kumpimarketaccountworker.saviorquest3.workers.dev' ||
+      host.endsWith('.pages.dev') ||
+      host.endsWith('.run.app')
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function buildWorkerCorsHeaders(
+  request: Request,
+  methods = 'GET, POST, DELETE, OPTIONS',
+  env?: Env
+): Record<string, string> {
+  const origin = (request.headers.get('origin') || '').trim();
+  const headers: Record<string, string> = {
     'Access-Control-Allow-Methods': methods,
-    'Access-Control-Allow-Headers':
-      'Content-Type, Accept, Authorization, x-user-id, x-user-email, x-user-role, x-jjuma-signature, x-signature',
+    'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization, Cache-Control',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
     'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
     'X-Content-Type-Options': 'nosniff',
   };
+  if (origin && isAllowedWorkerOrigin(origin, env)) {
+    headers['Access-Control-Allow-Origin'] = origin;
+  }
+  return headers;
 }
 
-function jsonResponse(data: unknown, status = 200, methods = 'GET, POST, DELETE, OPTIONS'): Response {
+function workerJsonResponse(
+  request: Request,
+  env: Env | undefined,
+  data: unknown,
+  status = 200,
+  methods = 'GET, POST, DELETE, OPTIONS'
+): Response {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
-      ...corsHeaders(methods),
+      ...buildWorkerCorsHeaders(request, methods, env),
       'Content-Type': 'application/json; charset=utf-8',
     },
   });
@@ -808,48 +872,39 @@ async function hmacSha256Hex(secret: string, payload: string): Promise<string> {
     .join('');
 }
 
-const MAX_UPLOAD_IMAGE_BYTES = 4 * 1024 * 1024;
-const BLOCKED_PAYLOAD_PATTERNS = [
-  '<script',
-  '</script',
-  '<!doctype',
-  '<html',
-  '<svg',
-  '<?xml',
-  '<?php',
-  'javascript:',
-  'vbscript:',
-  'onerror=',
-  'onload=',
-];
+const MAX_UPLOAD_IMAGE_BYTES = 8 * 1024 * 1024;
+const MIN_UPLOAD_IMAGE_BYTES = 100;
+const MIN_DIMENSION_PX = 16;
+const MAX_DIMENSION_PX = 8192;
 
-function scanUploadedImageBytes(
-  bytes: Uint8Array
-): { ok: true; ext: 'jpg' | 'png' | 'webp' | 'gif'; contentType: string } | { ok: false; reason: string } {
-  if (!bytes || bytes.length < 24) {
-    return { ok: false, reason: 'Uploaded file is empty or too small to be a valid image.' };
-  }
-  if (bytes.length > MAX_UPLOAD_IMAGE_BYTES) {
-    return { ok: false, reason: 'Uploaded image exceeds 4MB standardized size limit.' };
-  }
-  // Block executable / PDF / ZIP headers
-  if (bytes[0] === 0x4d && bytes[1] === 0x5a) {
-    return { ok: false, reason: 'Blocked executable payload disguised as an image.' };
-  }
-  if (bytes[0] === 0x7f && bytes[1] === 0x45 && bytes[2] === 0x4c && bytes[3] === 0x46) {
-    return { ok: false, reason: 'Blocked binary executable disguised as an image.' };
-  }
-  if (bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) {
-    return { ok: false, reason: 'Blocked PDF payload disguised as an image.' };
-  }
-  if (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
-    return { ok: false, reason: 'Blocked archive file disguised as an image.' };
-  }
+const SUSPICIOUS_MARKUP_RE =
+  /<\s*(?:script|iframe|object|embed|svg|foreignobject|html|body|meta|link|style)\b|javascript:|vbscript:|onload\s*=|onerror\s*=|<\?php/i;
 
-  let detected: { ext: 'jpg' | 'png' | 'webp' | 'gif'; contentType: string } | null = null;
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-    detected = { ext: 'jpg', contentType: 'image/jpeg' };
-  } else if (
+function containsSuspiciousMarkup(bytes: Uint8Array): boolean {
+  let latin = '';
+  const chunkSize = 8192;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const slice = bytes.subarray(i, Math.min(bytes.length, i + chunkSize));
+    latin += String.fromCharCode(...slice);
+  }
+  return SUSPICIOUS_MARKUP_RE.test(latin);
+}
+
+function readU16BE(b: Uint8Array, i: number): number {
+  return (b[i] << 8) | b[i + 1];
+}
+
+function readU16LE(b: Uint8Array, i: number): number {
+  return b[i] | (b[i + 1] << 8);
+}
+
+function readU32BE(b: Uint8Array, i: number): number {
+  return ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+}
+
+function inspectPngDimensions(bytes: Uint8Array): { ok: boolean; width?: number; height?: number } {
+  if (bytes.length < 33) return { ok: false };
+  const isPng =
     bytes[0] === 0x89 &&
     bytes[1] === 0x50 &&
     bytes[2] === 0x4e &&
@@ -857,50 +912,226 @@ function scanUploadedImageBytes(
     bytes[4] === 0x0d &&
     bytes[5] === 0x0a &&
     bytes[6] === 0x1a &&
-    bytes[7] === 0x0a
+    bytes[7] === 0x0a;
+  if (!isPng) return { ok: false };
+  const chunkType = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
+  if (chunkType !== 'IHDR') return { ok: false };
+  const width = readU32BE(bytes, 16);
+  const height = readU32BE(bytes, 20);
+  if (
+    width < MIN_DIMENSION_PX ||
+    height < MIN_DIMENSION_PX ||
+    width > MAX_DIMENSION_PX ||
+    height > MAX_DIMENSION_PX
   ) {
-    detected = { ext: 'png', contentType: 'image/png' };
-  } else if (
-    bytes.length >= 12 &&
-    bytes[0] === 0x52 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x46 &&
-    bytes[8] === 0x57 &&
-    bytes[9] === 0x45 &&
-    bytes[10] === 0x42 &&
-    bytes[11] === 0x50
-  ) {
-    detected = { ext: 'webp', contentType: 'image/webp' };
-  } else if (
-    bytes[0] === 0x47 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x38 &&
-    (bytes[4] === 0x37 || bytes[4] === 0x39) &&
-    bytes[5] === 0x61
-  ) {
-    detected = { ext: 'gif', contentType: 'image/gif' };
+    return { ok: false };
   }
+  return { ok: true, width, height };
+}
 
-  if (!detected) {
-    return { ok: false, reason: 'Invalid image signature. Only genuine JPG, PNG, WebP, or GIF photos are accepted.' };
-  }
+function stripPngMetadataChunks(bytes: Uint8Array): Uint8Array | null {
+  if (bytes.length < 33) return null;
+  const allowedCriticalAndColor = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'gAMA', 'cHRM', 'sRGB']);
+  const chunks: Uint8Array[] = [bytes.subarray(0, 8)];
+  let pos = 8;
+  let totalOut = 8;
+  let sawIend = false;
 
-  const head = bytes.subarray(0, Math.min(bytes.length, 4096));
-  const tail = bytes.subarray(Math.max(0, bytes.length - 2048));
-  let headStr = '';
-  for (let i = 0; i < head.length; i++) headStr += String.fromCharCode(head[i]);
-  let tailStr = '';
-  for (let i = 0; i < tail.length; i++) tailStr += String.fromCharCode(tail[i]);
-  const probe = (headStr + '\n' + tailStr).toLowerCase();
-  for (const sig of BLOCKED_PAYLOAD_PATTERNS) {
-    if (probe.includes(sig)) {
-      return { ok: false, reason: 'Blocked embedded markup or script payload inside image file.' };
+  while (pos + 12 <= bytes.length) {
+    const length = readU32BE(bytes, pos);
+    const totalChunkLen = 12 + length;
+    if (length > 64 * 1024 * 1024 || pos + totalChunkLen > bytes.length) return null;
+    const type = String.fromCharCode(bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7]);
+    if (allowedCriticalAndColor.has(type)) {
+      const part = bytes.subarray(pos, pos + totalChunkLen);
+      chunks.push(part);
+      totalOut += part.length;
+    }
+    pos += totalChunkLen;
+    if (type === 'IEND') {
+      sawIend = true;
+      break;
     }
   }
+  if (!sawIend || pos < bytes.length - 64) return null;
+  const out = new Uint8Array(totalOut);
+  let off = 0;
+  for (const c of chunks) {
+    out.set(c, off);
+    off += c.length;
+  }
+  return out;
+}
 
-  return { ok: true, ...detected };
+function parseJpegAndStripMetadata(bytes: Uint8Array): { ok: boolean; stripped?: Uint8Array; width?: number; height?: number } {
+  if (bytes.length < 16 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return { ok: false };
+  const parts: Uint8Array[] = [bytes.subarray(0, 2)];
+  let totalOut = 2;
+  let pos = 2;
+  let width: number | undefined;
+  let height: number | undefined;
+  let sawSos = false;
+  let eoiIndex = -1;
+
+  while (pos + 1 < bytes.length) {
+    if (bytes[pos] !== 0xff) return { ok: false };
+    while (pos < bytes.length && bytes[pos] === 0xff) pos++;
+    if (pos >= bytes.length) return { ok: false };
+    const marker = bytes[pos++];
+
+    if (marker === 0xd8 || marker === 0x00 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    if (marker === 0xd9) {
+      const eoi = new Uint8Array([0xff, 0xd9]);
+      parts.push(eoi);
+      totalOut += 2;
+      eoiIndex = pos;
+      break;
+    }
+    if (pos + 2 > bytes.length) return { ok: false };
+    const segLen = readU16BE(bytes, pos);
+    if (segLen < 2 || pos + segLen > bytes.length) return { ok: false };
+
+    const isSof =
+      (marker >= 0xc0 && marker <= 0xc3) ||
+      (marker >= 0xc5 && marker <= 0xc7) ||
+      (marker >= 0xc9 && marker <= 0xcb) ||
+      (marker >= 0xcd && marker <= 0xcf);
+    if (isSof && segLen >= 7) {
+      height = readU16BE(bytes, pos + 3);
+      width = readU16BE(bytes, pos + 5);
+    }
+
+    const isMetadataMarker = (marker >= 0xe1 && marker <= 0xef) || marker === 0xfe;
+    if (marker === 0xda) {
+      sawSos = true;
+      const tail = bytes.subarray(pos - 2);
+      parts.push(tail);
+      totalOut += tail.length;
+      for (let i = pos + segLen; i + 1 < bytes.length; i++) {
+        if (bytes[i] === 0xff && bytes[i + 1] === 0xd9) {
+          eoiIndex = i + 2;
+        }
+      }
+      break;
+    }
+    if (!isMetadataMarker) {
+      const seg = bytes.subarray(pos - 2, pos + segLen);
+      parts.push(seg);
+      totalOut += seg.length;
+    }
+    pos += segLen;
+  }
+
+  if (!sawSos || eoiIndex === -1 || eoiIndex < bytes.length - 64) return { ok: false };
+  if (
+    !width ||
+    !height ||
+    width < MIN_DIMENSION_PX ||
+    height < MIN_DIMENSION_PX ||
+    width > MAX_DIMENSION_PX ||
+    height > MAX_DIMENSION_PX
+  ) {
+    return { ok: false };
+  }
+
+  const out = new Uint8Array(totalOut);
+  let off = 0;
+  for (const p of parts) {
+    out.set(p, off);
+    off += p.length;
+  }
+  return { ok: true, stripped: out, width, height };
+}
+
+function inspectWebp(bytes: Uint8Array): { ok: boolean; width?: number; height?: number } {
+  if (bytes.length < 30) return { ok: false };
+  const riff = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+  const webp = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
+  if (riff !== 'RIFF' || webp !== 'WEBP') return { ok: false };
+  const riffSize = bytes[4] | (bytes[5] << 8) | (bytes[6] << 16) | (bytes[7] << 24);
+  if (riffSize + 8 > bytes.length + 64 || riffSize < 20) return { ok: false };
+
+  const chunk = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
+  let width = 0;
+  let height = 0;
+  if (chunk === 'VP8 ' && bytes.length >= 30) {
+    width = readU16LE(bytes, 26) & 0x3fff;
+    height = readU16LE(bytes, 28) & 0x3fff;
+  } else if (chunk === 'VP8L' && bytes.length >= 25) {
+    const bits = bytes[21] | (bytes[22] << 8) | (bytes[23] << 16) | (bytes[24] << 24);
+    width = (bits & 0x3fff) + 1;
+    height = ((bits >> 14) & 0x3fff) + 1;
+  } else if (chunk === 'VP8X' && bytes.length >= 30) {
+    width = (bytes[24] | (bytes[25] << 8) | (bytes[26] << 16)) + 1;
+    height = (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16)) + 1;
+  }
+  if (
+    width < MIN_DIMENSION_PX ||
+    height < MIN_DIMENSION_PX ||
+    width > MAX_DIMENSION_PX ||
+    height > MAX_DIMENSION_PX
+  ) {
+    return { ok: false };
+  }
+  return { ok: true, width, height };
+}
+
+function inspectGif(bytes: Uint8Array): { ok: boolean; width?: number; height?: number } {
+  if (bytes.length < 14) return { ok: false };
+  const hdr = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5]);
+  if (hdr !== 'GIF87a' && hdr !== 'GIF89a') return { ok: false };
+  const width = readU16LE(bytes, 6);
+  const height = readU16LE(bytes, 8);
+  if (
+    width < MIN_DIMENSION_PX ||
+    height < MIN_DIMENSION_PX ||
+    width > MAX_DIMENSION_PX ||
+    height > MAX_DIMENSION_PX
+  ) {
+    return { ok: false };
+  }
+  if (bytes[bytes.length - 1] !== 0x3b) return { ok: false };
+  return { ok: true, width, height };
+}
+
+function scanAndStripImageBytes(
+  bytes: Uint8Array,
+  declaredMime?: string
+): { ok: true; ext: 'jpg' | 'png' | 'webp' | 'gif'; contentType: string; stripped: Uint8Array } | { ok: false; reason: string } {
+  if (!bytes || bytes.length < MIN_UPLOAD_IMAGE_BYTES || bytes.length > MAX_UPLOAD_IMAGE_BYTES) {
+    return { ok: false, reason: 'Image size must be between 100 bytes and 8 MB.' };
+  }
+  if (declaredMime && /svg|html|xml|script/i.test(declaredMime)) {
+    return { ok: false, reason: 'SVG, HTML, and XML payloads are blocked.' };
+  }
+  if (containsSuspiciousMarkup(bytes)) {
+    return { ok: false, reason: 'Image failed security scan: embedded markup or script detected.' };
+  }
+
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    const jpg = parseJpegAndStripMetadata(bytes);
+    if (!jpg.ok || !jpg.stripped) {
+      return { ok: false, reason: 'Malformed JPEG file or invalid dimensions.' };
+    }
+    return { ok: true, ext: 'jpg', contentType: 'image/jpeg', stripped: jpg.stripped };
+  }
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+    const pngInfo = inspectPngDimensions(bytes);
+    const stripped = pngInfo.ok ? stripPngMetadataChunks(bytes) : null;
+    if (!pngInfo.ok || !stripped) {
+      return { ok: false, reason: 'Malformed PNG file or invalid dimensions.' };
+    }
+    return { ok: true, ext: 'png', contentType: 'image/png', stripped };
+  }
+  const webpInfo = inspectWebp(bytes);
+  if (webpInfo.ok) {
+    return { ok: true, ext: 'webp', contentType: 'image/webp', stripped: bytes };
+  }
+  const gifInfo = inspectGif(bytes);
+  if (gifInfo.ok) {
+    return { ok: true, ext: 'gif', contentType: 'image/gif', stripped: bytes };
+  }
+  return { ok: false, reason: 'Invalid image signature. Only genuine JPG, PNG, WebP, or GIF photos are accepted.' };
 }
 
 async function uploadImagesToR2Binding(
@@ -914,63 +1145,77 @@ async function uploadImagesToR2Binding(
     return { urls: [], provider: 'inline_fallback' };
   }
 
-  // Always scan any data:image/* payload before storing, even when falling back
   const parsedImages: Array<{ raw: string; bytes?: Uint8Array; ext?: 'jpg' | 'png' | 'webp' | 'gif'; contentType?: string }> = [];
   for (const img of images) {
     if (!img || typeof img !== 'string') continue;
     if (img.startsWith('data:')) {
-      const match = img.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,([A-Za-z0-9+/=\s]+)$/);
-      if (!match || match[1].toLowerCase().includes('svg')) {
-        return { urls: [], provider: 'inline_fallback', error: 'Blocked unsupported or SVG data URI.' };
+      const match = img.match(/^data:([^;]+);base64,([A-Za-z0-9+/=\s]+)$/);
+      if (!match) {
+        return { urls: [], provider: 'inline_fallback', error: 'Blocked unsupported data URI image.' };
       }
-      const bytes = decodeBase64Bytes(match[2].replace(/\s+/g, ''));
-      const scan = scanUploadedImageBytes(bytes);
+      const declaredMime = match[1].toLowerCase().trim();
+      const b64Clean = match[2].replace(/\s+/g, '');
+      const approxBytes = Math.floor((b64Clean.length * 3) / 4);
+      if (approxBytes < MIN_UPLOAD_IMAGE_BYTES || approxBytes > MAX_UPLOAD_IMAGE_BYTES) {
+        return { urls: [], provider: 'inline_fallback', error: 'Image size must be between 100 bytes and 8 MB.' };
+      }
+      const bytes = decodeBase64Bytes(b64Clean);
+      const scan = scanAndStripImageBytes(bytes, declaredMime);
       if (!scan.ok) {
         return { urls: [], provider: 'inline_fallback', error: scan.reason };
       }
-      parsedImages.push({ raw: img, bytes, ext: scan.ext, contentType: scan.contentType });
+      parsedImages.push({ raw: img, bytes: scan.stripped, ext: scan.ext, contentType: scan.contentType });
     } else {
       parsedImages.push({ raw: img });
     }
   }
 
+  const hasBinaryUploads = parsedImages.some((p) => Boolean(p.bytes));
   const bucket = resolveR2Binding(env);
-  if (!bucket) {
-    return { urls: parsedImages.map((p) => p.raw), provider: 'inline_fallback' };
+  if (hasBinaryUploads && !bucket) {
+    return { urls: [], provider: 'inline_fallback', error: 'Cloudflare R2 storage bucket binding is not configured.' };
   }
 
   const safePrefix = prefix.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 20) || 'ad';
-  const cleanUid = ownerUid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  const cleanUid = ownerUid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'anonymous';
   const isKyc = safePrefix === 'kyc' || safePrefix.startsWith('kyc_');
   const isAvatar = safePrefix === 'avatar' || safePrefix.startsWith('avatar_');
   const dateFolder = new Date().toISOString().slice(0, 7);
   let usedR2 = false;
+  const urls: string[] = [];
 
-  const urls = await Promise.all(
-    parsedImages.map(async (item) => {
-      if (!item.bytes || !item.ext || !item.contentType) return item.raw;
-      try {
-        const hash = (await sha256Hex(item.bytes)).slice(0, 20);
-        const filename = `${safePrefix}_${hash}.${item.ext}`;
-        const key = isKyc
-          ? `kyc/${cleanUid}/${filename}`
-          : isAvatar
-          ? `avatars/${cleanUid}/${filename}`
-          : `listings/${dateFolder}/${filename}`;
+  for (const item of parsedImages) {
+    if (!item.bytes || !item.ext || !item.contentType) {
+      urls.push(item.raw);
+      continue;
+    }
+    if (!bucket) {
+      return { urls: [], provider: 'inline_fallback', error: 'Cloudflare R2 storage bucket binding is not configured.' };
+    }
+    try {
+      const hash = (await sha256Hex(item.bytes)).slice(0, 20);
+      const filename =
+        isKyc || isAvatar
+          ? `${safePrefix}_${hash}.${item.ext}`
+          : `${cleanUid}_${safePrefix}_${hash}.${item.ext}`;
+      const key = isKyc
+        ? `kyc/${cleanUid}/${filename}`
+        : isAvatar
+        ? `avatars/${cleanUid}/${filename}`
+        : `listings/${dateFolder}/${filename}`;
 
-        await bucket.put(key, item.bytes, {
-          httpMetadata: {
-            contentType: item.contentType,
-            cacheControl: isKyc ? 'private, no-store, max-age=0' : 'public, max-age=31536000, immutable',
-          },
-        });
-        usedR2 = true;
-        return resolveR2ObjectUrl(key, env, origin, isKyc);
-      } catch {
-        return item.raw;
-      }
-    })
-  );
+      await bucket.put(key, item.bytes, {
+        httpMetadata: {
+          contentType: item.contentType,
+          cacheControl: isKyc ? 'private, no-store, max-age=0' : 'public, max-age=31536000, immutable',
+        },
+      });
+      usedR2 = true;
+      urls.push(resolveR2ObjectUrl(key, env, origin, isKyc));
+    } catch {
+      return { urls: [], provider: 'inline_fallback', error: 'Failed to store uploaded image in Cloudflare R2.' };
+    }
+  }
 
   return {
     urls,
@@ -1597,7 +1842,8 @@ async function findUserForAuth(
   db: WorkerD1Database,
   auth: VerifiedFirebaseToken | null,
   explicitId?: string,
-  explicitEmail?: string
+  explicitEmail?: string,
+  allowUnverifiedEmailLookup = false
 ): Promise<Record<string, any> | null> {
   const id = String(explicitId || auth?.uid || '').trim();
   const email = String(explicitEmail || auth?.email || '').trim().toLowerCase();
@@ -1609,7 +1855,8 @@ async function findUserForAuth(
       } catch {}
     }
   }
-  if (email) {
+  const canLookupByEmail = allowUnverifiedEmailLookup || Boolean(auth?.emailVerified);
+  if (email && canLookupByEmail) {
     const row = await db
       .prepare(`SELECT raw_json FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1`)
       .bind(email)
@@ -1623,10 +1870,8 @@ async function findUserForAuth(
   return null;
 }
 
-function isCallerAdmin(auth: VerifiedFirebaseToken | null, dbUser: Record<string, any> | null): boolean {
-  if (!auth) return false;
-  if (isAdminEmail(auth.email)) return true;
-  return dbUser?.role === 'admin' && dbUser?.accountStatus !== 'suspended';
+function isCallerAdmin(auth: VerifiedFirebaseToken | null, _dbUser?: Record<string, any> | null): boolean {
+  return isAdminToken(auth);
 }
 
 function isOwnerOfRecord(auth: VerifiedFirebaseToken, dbUser: Record<string, any> | null, ownerId: string): boolean {
@@ -1636,7 +1881,190 @@ function isOwnerOfRecord(auth: VerifiedFirebaseToken, dbUser: Record<string, any
   return false;
 }
 
+async function verifyJjumaPaymentServerSide(
+  db: WorkerD1Database,
+  env: Env,
+  params: {
+    identifiers: string[];
+    expectedMinAmountUgx: number;
+    targetListingId?: string;
+    sellerId?: string;
+    authUid?: string;
+    clientRequestId?: string;
+    referenceCode?: string;
+  }
+): Promise<{
+  verified: boolean;
+  replayed?: boolean;
+  amountUgx: number;
+  transactionId: string;
+  reference: string;
+  error?: string;
+}> {
+  const cleanIds = Array.from(new Set(params.identifiers.map((v) => String(v || '').trim()).filter(Boolean)));
+  const minFee = Math.max(0, Number(params.expectedMinAmountUgx || 0));
+
+  if (cleanIds.length === 0) {
+    return {
+      verified: false,
+      amountUgx: 0,
+      transactionId: '',
+      reference: '',
+      error: `Verified payment receipt is required (minimum UGX ${minFee.toLocaleString()}).`,
+    };
+  }
+
+  for (const cid of cleanIds) {
+    const existingRow = await db
+      .prepare(`SELECT raw_json FROM payments WHERE id = ? OR reference = ? LIMIT 1`)
+      .bind(cid, cid)
+      .first<{ raw_json: string }>()
+      .catch(() => null);
+    if (existingRow?.raw_json) {
+      try {
+        const rec = JSON.parse(existingRow.raw_json);
+        const recStatus = String(rec?.status || '').toLowerCase();
+        const recListingId = String(rec?.listingId || '');
+        const recSellerId = String(rec?.sellerId || '');
+        if (recStatus === 'successful') {
+          if (params.targetListingId && recListingId && recListingId !== params.targetListingId) {
+            return {
+              verified: false,
+              replayed: true,
+              amountUgx: 0,
+              transactionId: cid,
+              reference: String(rec?.reference || cid),
+              error: 'This payment transaction has already been applied to another listing.',
+            };
+          }
+          const ownerOk =
+            !recSellerId ||
+            recSellerId === params.sellerId ||
+            recSellerId === params.authUid;
+          if (!ownerOk) {
+            return {
+              verified: false,
+              replayed: true,
+              amountUgx: 0,
+              transactionId: cid,
+              reference: String(rec?.reference || cid),
+              error: 'This payment transaction belongs to another account.',
+            };
+          }
+          if (Number(rec?.amountUgx || 0) >= minFee) {
+            return {
+              verified: true,
+              amountUgx: Number(rec.amountUgx),
+              transactionId: String(rec.id || cid),
+              reference: String(rec.reference || cid),
+            };
+          }
+        }
+      } catch {}
+    }
+  }
+
+  const secretKey = String(env.JJUMA_SECRET_KEY || '').trim();
+  if (!secretKey) {
+    return {
+      verified: false,
+      amountUgx: 0,
+      transactionId: cleanIds[0],
+      reference: cleanIds[0],
+      error: 'Payment verification secret is not configured on the server.',
+    };
+  }
+
+  for (const vid of cleanIds) {
+    try {
+      const vRes = await fetch(`${JJUMA_API_BASE}/api/v1/payments/verify/${encodeURIComponent(vid)}`, {
+        headers: { Accept: 'application/json', Authorization: `Bearer ${secretKey}` },
+      });
+      if (vRes.ok) {
+        const vData: any = await vRes.json().catch(() => ({}));
+        const d = vData?.data && typeof vData.data === 'object' ? vData.data : vData;
+        const rawStatuses = [d?.status, d?.payment_status, d?.provider_status, d?.raw_gateway_status]
+          .filter((v) => typeof v === 'string' && v.trim())
+          .map((v) => String(v).trim().toLowerCase());
+        const isPaid =
+          rawStatuses.some((s) => ['success', 'successful', 'completed', 'paid'].includes(s)) ||
+          d?.paid === true ||
+          d?.credited === true;
+        const paidAmount = Number(d?.source_amount ?? d?.amount ?? 0);
+        if (isPaid && paidAmount >= minFee) {
+          return {
+            verified: true,
+            amountUgx: paidAmount,
+            transactionId: String(d?.transaction_id || vid),
+            reference: String(d?.reference_code || d?.transaction_reference || d?.reference || vid),
+          };
+        }
+        if (isPaid && paidAmount > 0 && paidAmount < minFee) {
+          return {
+            verified: false,
+            amountUgx: paidAmount,
+            transactionId: String(d?.transaction_id || vid),
+            reference: String(d?.reference_code || d?.reference || vid),
+            error: `Paid amount (UGX ${paidAmount.toLocaleString()}) is less than required UGX ${minFee.toLocaleString()}.`,
+          };
+        }
+      }
+    } catch {}
+  }
+
+  const primarySlug = cleanIds[0];
+  const refCode = String(params.referenceCode || '').trim();
+  const reqId = String(params.clientRequestId || '').trim();
+  if (primarySlug && (refCode || reqId)) {
+    try {
+      const cbQs = new URLSearchParams();
+      if (refCode) cbQs.set('ref', refCode);
+      else if (reqId) {
+        cbQs.set('recovery', 'attempt');
+        cbQs.set('client_request_id', reqId);
+      }
+      const cbRes = await fetch(`${JJUMA_API_BASE}/api/pay/${encodeURIComponent(primarySlug)}/callback?${cbQs.toString()}`, {
+        headers: { Accept: 'application/json' },
+      });
+      if (cbRes.ok) {
+        const cbData: any = await cbRes.json().catch(() => ({}));
+        const cbStatuses = [cbData?.status, cbData?.transaction?.status, cbData?.transaction?.payment_status]
+          .filter((v) => typeof v === 'string' && v.trim())
+          .map((v) => String(v).trim().toLowerCase());
+        const cbPaid = cbStatuses.some((s) => ['success', 'successful', 'completed', 'paid'].includes(s));
+        const providerVerified = Boolean(cbData?.provider_verified);
+        const completionVerified = Boolean(cbData?.completion_verified);
+        const cbAmount = Number(cbData?.transaction?.source_amount ?? cbData?.transaction?.amount ?? cbData?.amount ?? 0);
+        if (
+          cbPaid &&
+          (providerVerified || completionVerified || cbData?.provider_verification_required === false) &&
+          cbAmount >= minFee
+        ) {
+          return {
+            verified: true,
+            amountUgx: cbAmount,
+            transactionId: primarySlug,
+            reference: String(cbData?.transaction?.reference_code || refCode || primarySlug),
+          };
+        }
+      }
+    } catch {}
+  }
+
+  return {
+    verified: false,
+    amountUgx: 0,
+    transactionId: primarySlug,
+    reference: refCode || primarySlug,
+    error: `Payment verification could not be confirmed for UGX ${minFee.toLocaleString()}. Please complete Mobile Money confirmation first.`,
+  };
+}
+
 async function handleD1(request: Request, url: URL, env: Env): Promise<Response> {
+  const corsHeaders = (methods = 'GET, POST, DELETE, OPTIONS') => buildWorkerCorsHeaders(request, methods, env);
+  const jsonResponse = (data: unknown, status = 200, methods = 'GET, POST, DELETE, OPTIONS') =>
+    workerJsonResponse(request, env, data, status, methods);
+
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: corsHeaders() });
   }
@@ -1656,7 +2084,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
   if (usersDb) {
     await ensureUsersD1Schema(usersDb, usersDbDedicated);
     if (auth) {
-      callerUser = await findUserForAuth(usersDb, auth);
+      callerUser = await findUserForAuth(usersDb, auth, undefined, undefined, false);
     }
   }
   if (auth && !callerUser && !usersDbDedicated) {
@@ -1837,9 +2265,10 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         usersDb,
         auth,
         callerIsAdmin ? reqId || auth.uid : reqId || auth.uid,
-        callerIsAdmin ? reqEmail || undefined : auth.email
+        callerIsAdmin ? reqEmail || undefined : auth.email,
+        callerIsAdmin
       );
-      if (found && isAdminEmail(found.email)) {
+      if (found && isAdminToken(auth) && isAdminEmail(found.email)) {
         found.role = 'admin';
       }
       return jsonResponse({ success: Boolean(found), configured: true, user: found }, found ? 200 : 404);
@@ -2290,8 +2719,8 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         return jsonResponse({ success: false, error: 'District is required.' }, 400);
       }
 
-      const existingByUid = await findUserForAuth(usersDb, auth, auth.uid, undefined);
-      const existingByEmail = await findUserForAuth(usersDb, auth, undefined, email);
+      const existingByUid = await findUserForAuth(usersDb, auth, auth.uid, undefined, false);
+      const existingByEmail = await findUserForAuth(usersDb, auth, undefined, email, true);
 
       if (existingByEmail && existingByUid && existingByEmail.id !== existingByUid.id) {
         return jsonResponse({
@@ -2413,6 +2842,17 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         return jsonResponse({ success: false, error: 'Suspended accounts cannot modify profile settings.' }, 403);
       }
 
+      if (!callerIsAdmin && (body.accountType === 'business' || body.accountType === 'regular')) {
+        const currentType = existing.accountType === 'business' ? 'business' : 'regular';
+        if (body.accountType !== currentType) {
+          return jsonResponse({
+            success: false,
+            code: 'BUSINESS_APPROVAL_REQUIRED',
+            error: 'Account type upgrades require administrator approval. Contact support to switch to a Business account.',
+          }, 403);
+        }
+      }
+
       let nextAvatarUrl = typeof body.avatarUrl === 'string' && body.avatarUrl.trim() ? body.avatarUrl.trim() : existing.avatarUrl;
       if (nextAvatarUrl && nextAvatarUrl.startsWith('data:')) {
         const up = await uploadImagesToR2Binding([nextAvatarUrl], 'avatar', env, origin, auth.uid);
@@ -2421,7 +2861,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       }
 
       const nextAccountType =
-        body.accountType === 'business' || body.accountType === 'regular'
+        callerIsAdmin && (body.accountType === 'business' || body.accountType === 'regular')
           ? body.accountType
           : existing.accountType || 'regular';
 
@@ -2655,12 +3095,36 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
 
     if (postAction === 'record-payment') {
       const p = body.payment || body;
-      if (!p || !p.id) {
-        return jsonResponse({ success: false, error: 'Payment record with id is required' }, 400);
+      if (!p || (!p.id && !p.transactionId && !p.reference)) {
+        return jsonResponse({ success: false, error: 'Payment record with id or reference is required' }, 400);
       }
       const sellerId = callerIsAdmin ? String(p.sellerId || auth.uid) : (callerUser?.id || auth.uid);
+      let verifiedAmount = Number(p.amountUgx || 0);
+      let verifiedTxnId = String(p.id || p.transactionId || '');
+      let verifiedRef = String(p.reference || verifiedTxnId || '');
+      if (!callerIsAdmin) {
+        const payCheck = await verifyJjumaPaymentServerSide(db, env, {
+          identifiers: [String(p.transactionId || ''), String(p.id || ''), String(p.reference || '')],
+          expectedMinAmountUgx: Math.max(100, verifiedAmount || 1000),
+          targetListingId: p.listingId ? String(p.listingId) : undefined,
+          sellerId,
+          authUid: auth.uid,
+          clientRequestId: String(p.clientRequestId || ''),
+          referenceCode: String(p.referenceCode || p.reference || ''),
+        });
+        if (!payCheck.verified) {
+          return jsonResponse({ success: false, error: payCheck.error || 'Payment could not be verified.' }, payCheck.replayed ? 409 : 402);
+        }
+        verifiedAmount = payCheck.amountUgx;
+        verifiedTxnId = String(p.id || payCheck.transactionId);
+        verifiedRef = payCheck.reference;
+      }
       const record = {
         ...p,
+        id: verifiedTxnId,
+        reference: verifiedRef,
+        amountUgx: verifiedAmount,
+        status: callerIsAdmin ? String(p.status || 'successful') : 'successful',
         sellerId,
         sellerName: String(p.sellerName || callerUser?.name || auth.name || 'Seller'),
         createdAt: String(p.createdAt || nowIso()),
@@ -2679,7 +3143,6 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         return jsonResponse({ success: false, error: 'Posting permission is currently disabled for your account.' }, 403);
       }
 
-      // Package account-type enforcement (Business accounts can use ALL active packages including Diamond; Regular accounts only Standard, Featured, Boosted, Agent)
       const requestedPkgId = String(raw.packageId || 'standard') === 'business' ? 'business_pro' : String(raw.packageId || 'standard');
       let liveSettings: Record<string, any> | null = null;
       const setRow = await db.prepare(`SELECT raw_json FROM settings WHERE id = 'platform' LIMIT 1`).first<{ raw_json: string }>().catch(() => null);
@@ -2688,25 +3151,112 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       }
       const pkgMap = normalizeWorkerPackagesMap(liveSettings?.packages, liveSettings);
       const chosenPkg = pkgMap[requestedPkgId];
-      if (chosenPkg && !callerIsAdmin) {
+      if (!callerIsAdmin) {
+        if (!chosenPkg) {
+          return jsonResponse({ success: false, error: 'Selected listing package is invalid.' }, 400);
+        }
         if (chosenPkg.isActive === false) {
           return jsonResponse({ success: false, error: `The package "${chosenPkg.name}" is currently inactive.` }, 400);
         }
         if (chosenPkg.allowedAccountTypes === 'business' && callerUser?.accountType !== 'business') {
           return jsonResponse({
             success: false,
-            error: `Package "${chosenPkg.name}" is available for Business Accounts only. Please switch to a Business Account in your profile or select Standard, Featured, Boosted, or Agent.`,
+            error: `Package "${chosenPkg.name}" is available for Business Accounts only. Please contact support or select Standard, Featured, Boosted, or Agent.`,
           }, 403);
         }
       }
 
-      const listing = { ...raw, packageId: requestedPkgId };
+      const sellerId = callerIsAdmin ? String(raw.sellerId || auth.uid) : (callerUser?.id || auth.uid);
+      const listing: Record<string, any> = { ...raw, packageId: requestedPkgId, sellerId };
+      const isPromotedTier = ['featured', 'boosted', 'agent', 'business_pro', 'business_golden', 'diamond'].includes(requestedPkgId);
+      const durationDays = Math.max(1, Number(chosenPkg?.durationDays || liveSettings?.standardDurationDays || 30));
+      let verifiedPaymentRecord: Record<string, any> | null = null;
+
       if (!callerIsAdmin) {
-        listing.sellerId = callerUser?.id || auth.uid;
         listing.sellerVerified = Boolean(callerUser?.isVerified);
+        delete listing.sellerSuspended;
+        delete listing.rejectionReason;
+        const requestedStatus = String(raw.status || 'active').toLowerCase();
+
+        if (requestedStatus === 'awaiting_payment') {
+          listing.status = 'awaiting_payment';
+          listing.feePaidUgx = 0;
+          listing.isFreeListing = false;
+          listing.isPromoted = false;
+        } else {
+          const wantsFree =
+            raw.isFreeListing === true ||
+            raw.paymentProvider === 'free_posting' ||
+            Number(raw.feePaidUgx ?? 0) === 0;
+          if (wantsFree) {
+            if (!liveSettings?.freePostingEnabled) {
+              return jsonResponse({
+                success: false,
+                error: 'Free posting is currently disabled. Mobile Money payment is required to publish this advertisement.',
+              }, 402);
+            }
+            listing.feePaidUgx = 0;
+            listing.isFreeListing = true;
+            listing.isPromoted = isPromotedTier;
+            listing.paymentProvider = 'free_posting';
+            listing.status = liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
+          } else {
+            const requiredFee = Math.max(100, Number(chosenPkg?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000));
+            const payCheck = await verifyJjumaPaymentServerSide(db, env, {
+              identifiers: [
+                String(raw.jjumaTransactionId || body.jjumaTransactionId || ''),
+                String(raw.jjumaReference || body.jjumaReference || ''),
+                String(raw.paymentReference || raw.transactionId || ''),
+              ],
+              expectedMinAmountUgx: requiredFee,
+              targetListingId: String(raw.id),
+              sellerId,
+              authUid: auth.uid,
+              clientRequestId: String(raw.clientRequestId || body.clientRequestId || ''),
+              referenceCode: String(raw.jjumaReference || body.jjumaReference || ''),
+            });
+            if (!payCheck.verified) {
+              return jsonResponse(
+                { success: false, error: payCheck.error || `Verified payment of UGX ${requiredFee.toLocaleString()} is required.` },
+                payCheck.replayed ? 409 : 402
+              );
+            }
+            listing.feePaidUgx = payCheck.amountUgx;
+            listing.isFreeListing = false;
+            listing.isPromoted = isPromotedTier;
+            listing.jjumaTransactionId = payCheck.transactionId;
+            listing.jjumaReference = payCheck.reference;
+            listing.paymentProvider = String(raw.paymentProvider || 'jjuma_pay');
+            listing.status = liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
+            const payId = `pay_${payCheck.transactionId}_${payCheck.amountUgx}`;
+            verifiedPaymentRecord = {
+              id: payId,
+              reference: payCheck.reference || payCheck.transactionId,
+              listingId: listing.id,
+              listingTitle: listing.title,
+              sellerId: listing.sellerId,
+              sellerName: listing.sellerName || callerUser?.name || 'Seller',
+              amountUgx: payCheck.amountUgx,
+              currency: 'UGX',
+              provider: listing.paymentProvider || 'jjuma_pay',
+              accountOrPhone: listing.paymentPhone || listing.sellerPhone || '',
+              status: 'successful',
+              packageId: listing.packageId || 'standard',
+              packageName: chosenPkg?.name || listing.packageId || 'Standard Ad',
+              idempotencyKey: payId,
+              createdAt: listing.createdAt || nowIso(),
+              completedAt: nowIso(),
+              receiptNumber: `REC-${Date.now().toString().slice(-6)}`,
+            };
+          }
+          if (!listing.expiresAt) {
+            listing.expiresAt = new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000).toISOString();
+          }
+        }
       }
+
       if (Array.isArray(listing.images) && listing.images.some((u: unknown) => typeof u === 'string' && u.startsWith('data:'))) {
-        const uploaded = await uploadImagesToR2Binding(listing.images, 'ad', env, origin);
+        const uploaded = await uploadImagesToR2Binding(listing.images, 'ad', env, origin, sellerId);
         if (uploaded.error) {
           return jsonResponse({ success: false, configured: true, error: uploaded.error }, 400);
         }
@@ -2714,7 +3264,9 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       }
 
       const mutations: SqlMutation[] = [...buildListingMutation(listing)];
-      if (Number(listing.feePaidUgx || 0) > 0 && listing.status !== 'awaiting_payment') {
+      if (verifiedPaymentRecord) {
+        mutations.push(...buildPaymentMutation(verifiedPaymentRecord));
+      } else if (callerIsAdmin && Number(listing.feePaidUgx || 0) > 0 && listing.status !== 'awaiting_payment') {
         const payId = `pay_${listing.jjumaTransactionId || listing.id}_${Number(listing.feePaidUgx)}`;
         mutations.push(
           ...buildPaymentMutation({
@@ -2759,23 +3311,162 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       if (!callerIsAdmin && !isOwnerOfRecord(auth, callerUser, String(existing.sellerId || ''))) {
         return jsonResponse({ success: false, error: 'You can only modify your own advertisements.' }, 403);
       }
-      const nextPatch = { ...patch };
+
+      const nextPatch: Record<string, any> = { ...patch };
+      const extraMutations: SqlMutation[] = [];
+
       if (!callerIsAdmin) {
         delete nextPatch.sellerId;
         delete nextPatch.sellerVerified;
+        delete nextPatch.sellerSuspended;
+        delete nextPatch.rejectionReason;
         if (callerUser?.accountStatus === 'suspended') {
           return jsonResponse({ success: false, error: 'Suspended accounts cannot modify advertisements.' }, 403);
         }
+
+        let liveSettings: Record<string, any> | null = null;
+        const setRow = await db.prepare(`SELECT raw_json FROM settings WHERE id = 'platform' LIMIT 1`).first<{ raw_json: string }>().catch(() => null);
+        if (setRow?.raw_json) {
+          try { liveSettings = JSON.parse(setRow.raw_json); } catch {}
+        }
+        const pkgMap = normalizeWorkerPackagesMap(liveSettings?.packages, liveSettings);
+        const existingStatus = String(existing.status || '').toLowerCase();
+        const nextStatus = nextPatch.status ? String(nextPatch.status).toLowerCase() : existingStatus;
+        const activatingDraft = existingStatus === 'awaiting_payment' && ['active', 'pending_moderation'].includes(nextStatus);
+        const existingExpMs = existing.expiresAt ? new Date(existing.expiresAt).getTime() : 0;
+        const nextExpMs = nextPatch.expiresAt ? new Date(nextPatch.expiresAt).getTime() : existingExpMs;
+        const extendingExpiry = Number.isFinite(nextExpMs) && nextExpMs > existingExpMs + 60 * 60 * 1000;
+        const targetPkgId = String(nextPatch.packageId || existing.packageId || 'standard') === 'business'
+          ? 'business_pro'
+          : String(nextPatch.packageId || existing.packageId || 'standard');
+        const chosenPkg = pkgMap[targetPkgId];
+        const changingPackage = Boolean(nextPatch.packageId && targetPkgId !== String(existing.packageId || 'standard'));
+
+        if ((activatingDraft || changingPackage) && chosenPkg) {
+          if (chosenPkg.isActive === false) {
+            return jsonResponse({ success: false, error: `The package "${chosenPkg.name}" is currently inactive.` }, 400);
+          }
+          if (chosenPkg.allowedAccountTypes === 'business' && callerUser?.accountType !== 'business') {
+            return jsonResponse({ success: false, error: `Package "${chosenPkg.name}" is available for Business Accounts only.` }, 403);
+          }
+        }
+
+        if (activatingDraft || extendingExpiry || changingPackage) {
+          const wantsFree =
+            nextPatch.isFreeListing === true ||
+            nextPatch.paymentProvider === 'free_posting' ||
+            nextPatch.paymentProvider === 'free_renewal' ||
+            Number(nextPatch.feePaidUgx ?? 1) === 0;
+
+          if (activatingDraft && wantsFree) {
+            if (!liveSettings?.freePostingEnabled) {
+              return jsonResponse({ success: false, error: 'Free posting is disabled. Payment verification is required to activate this listing.' }, 402);
+            }
+            nextPatch.feePaidUgx = 0;
+            nextPatch.isFreeListing = true;
+            nextPatch.paymentProvider = 'free_posting';
+            nextPatch.status = liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
+          } else if (extendingExpiry && !activatingDraft && wantsFree) {
+            if (!liveSettings?.freeRenewalEnabled) {
+              return jsonResponse({ success: false, error: 'Free renewal is disabled. Mobile Money payment is required to renew.' }, 402);
+            }
+            const maxFreeRenewals = Math.max(0, Number(liveSettings?.freeRenewalMaxPerUser ?? 2));
+            if (maxFreeRenewals > 0) {
+              const allSellerRows = await db
+                .prepare(`SELECT raw_json FROM listings WHERE seller_id = ?`)
+                .bind(existing.sellerId)
+                .all<{ raw_json: string }>()
+                .catch(() => ({ results: [] as { raw_json: string }[] }));
+              let usedFreeRenewals = 0;
+              for (const r of allSellerRows.results || []) {
+                try {
+                  const adObj = JSON.parse(r.raw_json);
+                  usedFreeRenewals += Number(adObj?.freeRenewalCount || 0);
+                } catch {}
+              }
+              if (usedFreeRenewals >= maxFreeRenewals) {
+                return jsonResponse({ success: false, error: 'Free renewal quota reached for your account. Paid renewal is required.' }, 403);
+              }
+            }
+            nextPatch.feePaidUgx = existing.feePaidUgx || 0;
+            nextPatch.paymentProvider = 'free_renewal';
+            nextPatch.status = 'active';
+            nextPatch.freeRenewalCount = Number(existing.freeRenewalCount || 0) + 1;
+          } else {
+            const requiredFee = activatingDraft || changingPackage
+              ? Math.max(100, Number(chosenPkg?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000))
+              : Math.max(100, Number(pkgMap.renew?.feeUgx ?? liveSettings?.renewalFeeUgx ?? 2000));
+            const payCheck = await verifyJjumaPaymentServerSide(db, env, {
+              identifiers: [
+                String(nextPatch.jjumaTransactionId || body.jjumaTransactionId || ''),
+                String(nextPatch.jjumaReference || body.jjumaReference || ''),
+                String(nextPatch.transactionId || body.transactionId || ''),
+              ],
+              expectedMinAmountUgx: requiredFee,
+              targetListingId: existing.id,
+              sellerId: String(existing.sellerId || callerUser?.id || auth.uid),
+              authUid: auth.uid,
+              clientRequestId: String(nextPatch.clientRequestId || body.clientRequestId || ''),
+              referenceCode: String(nextPatch.jjumaReference || body.jjumaReference || ''),
+            });
+            if (!payCheck.verified) {
+              return jsonResponse(
+                { success: false, error: payCheck.error || `Verified payment of UGX ${requiredFee.toLocaleString()} is required.` },
+                payCheck.replayed ? 409 : 402
+              );
+            }
+            nextPatch.feePaidUgx = activatingDraft ? payCheck.amountUgx : Number(existing.feePaidUgx || 0) + payCheck.amountUgx;
+            nextPatch.isFreeListing = false;
+            nextPatch.isPromoted = ['featured', 'boosted', 'agent', 'business_pro', 'business_golden', 'diamond'].includes(targetPkgId);
+            nextPatch.jjumaTransactionId = payCheck.transactionId;
+            nextPatch.jjumaReference = payCheck.reference;
+            nextPatch.status = activatingDraft && liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
+            const payId = `pay_${payCheck.transactionId}_${payCheck.amountUgx}`;
+            extraMutations.push(
+              ...buildPaymentMutation({
+                id: payId,
+                reference: payCheck.reference || payCheck.transactionId,
+                listingId: existing.id,
+                listingTitle: nextPatch.title || existing.title,
+                sellerId: String(existing.sellerId || callerUser?.id || auth.uid),
+                sellerName: existing.sellerName || callerUser?.name || 'Seller',
+                amountUgx: payCheck.amountUgx,
+                currency: 'UGX',
+                provider: nextPatch.paymentProvider || 'jjuma_pay',
+                accountOrPhone: nextPatch.paymentPhone || existing.sellerPhone || '',
+                status: 'successful',
+                packageId: activatingDraft ? targetPkgId : 'renew',
+                packageName: activatingDraft ? (chosenPkg?.name || targetPkgId) : 'Ad Renewal (30 Days)',
+                idempotencyKey: payId,
+                createdAt: nowIso(),
+                completedAt: nowIso(),
+                receiptNumber: `REC-${Date.now().toString().slice(-6)}`,
+              })
+            );
+          }
+        } else {
+          // Non-payment edit: prevent privilege/fee tampering or self-approving rejected/moderated listings
+          delete nextPatch.feePaidUgx;
+          delete nextPatch.isFreeListing;
+          delete nextPatch.isPromoted;
+          delete nextPatch.packageId;
+          delete nextPatch.expiresAt;
+          delete nextPatch.paymentProvider;
+          if ((existingStatus === 'rejected' || existingStatus === 'pending_moderation') && nextStatus === 'active') {
+            nextPatch.status = existingStatus;
+          }
+        }
       }
+
       if (Array.isArray(nextPatch.images) && nextPatch.images.some((u: unknown) => typeof u === 'string' && u.startsWith('data:'))) {
-        const uploaded = await uploadImagesToR2Binding(nextPatch.images, `ad_${id}`, env, origin);
+        const uploaded = await uploadImagesToR2Binding(nextPatch.images, `ad_${id}`, env, origin, String(existing.sellerId || auth.uid));
         if (uploaded.error) {
           return jsonResponse({ success: false, configured: true, error: uploaded.error }, 400);
         }
         nextPatch.images = uploaded.urls;
       }
       const merged = { ...existing, ...nextPatch, id: existing.id };
-      const ok = await runBatchMutations(db, buildListingMutation(merged));
+      const ok = await runBatchMutations(db, [...buildListingMutation(merged), ...extraMutations]);
       return jsonResponse({ success: ok, configured: true, listing: merged }, ok ? 200 : 503);
     }
 
@@ -2813,7 +3504,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         if (!callerIsAdmin && !isOwnerOfRecord(auth, callerUser, targetId)) {
           return jsonResponse({ success: false, error: 'Access denied to modify another user account.' }, 403);
         }
-        const existing = await findUserForAuth(usersDb, auth, targetId, data.email);
+        const existing = await findUserForAuth(usersDb, auth, targetId, data.email, callerIsAdmin);
         const merged = callerIsAdmin
           ? data
           : {
@@ -2821,7 +3512,8 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
               ...data,
               id: existing?.id || auth.uid,
               email: existing?.email || auth.email || String(data.email || '').toLowerCase(),
-              role: isAdminEmail(auth.email) ? 'admin' : (existing?.role || 'seller'),
+              role: isAdminToken(auth) ? 'admin' : (existing?.role || 'seller'),
+              accountType: existing?.accountType || 'regular',
               isVerified: existing ? Boolean(existing.isVerified) : false,
               verificationStatus: existing?.verificationStatus || 'unsubmitted',
               accountStatus: existing?.accountStatus || 'active',
@@ -2852,8 +3544,28 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         }
         ok = await runBatchMutations(db, buildConversationMutation(data));
       } else if (type === 'payment' && data.id) {
-        const p = callerIsAdmin ? data : { ...data, sellerId: callerUser?.id || auth.uid };
-        ok = await runBatchMutations(db, buildPaymentMutation(p));
+        if (!callerIsAdmin) {
+          const payCheck = await verifyJjumaPaymentServerSide(db, env, {
+            identifiers: [String(data.transactionId || ''), String(data.id || ''), String(data.reference || '')],
+            expectedMinAmountUgx: Math.max(100, Number(data.amountUgx || 1000)),
+            targetListingId: data.listingId ? String(data.listingId) : undefined,
+            sellerId: callerUser?.id || auth.uid,
+            authUid: auth.uid,
+          });
+          if (!payCheck.verified) {
+            return jsonResponse({ success: false, error: payCheck.error || 'Payment could not be verified.' }, payCheck.replayed ? 409 : 402);
+          }
+          const p = {
+            ...data,
+            sellerId: callerUser?.id || auth.uid,
+            amountUgx: payCheck.amountUgx,
+            status: 'successful',
+            reference: payCheck.reference,
+          };
+          ok = await runBatchMutations(db, buildPaymentMutation(p));
+        } else {
+          ok = await runBatchMutations(db, buildPaymentMutation(data));
+        }
       }
       return jsonResponse({ success: true, synced: ok, configured: true });
     }
@@ -2939,11 +3651,16 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
 }
 
 async function handleUploads(request: Request, url: URL, env: Env): Promise<Response> {
+  const corsHeaders = (methods = 'GET, POST, DELETE, OPTIONS') => buildWorkerCorsHeaders(request, methods, env);
+  const jsonResponse = (data: unknown, status = 200, methods = 'GET, POST, DELETE, OPTIONS') =>
+    workerJsonResponse(request, env, data, status, methods);
+
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: corsHeaders() });
   }
 
   const bucket = resolveR2Binding(env);
+  const db = resolveD1Binding(env);
 
   if (request.method === 'GET') {
     const key = String(url.searchParams.get('key') || '').trim();
@@ -2965,7 +3682,7 @@ async function handleUploads(request: Request, url: URL, env: Env): Promise<Resp
           return jsonResponse({ error: 'Authentication required to view private files.' }, 401);
         }
         const ownerUid = key.split('/')[1] || '';
-        if (auth.uid !== ownerUid && !isAdminEmail(auth.email)) {
+        if (auth.uid !== ownerUid && !isAdminToken(auth)) {
           return jsonResponse({ error: 'Access denied to another user file.' }, 403);
         }
       }
@@ -2980,7 +3697,7 @@ async function handleUploads(request: Request, url: URL, env: Env): Promise<Resp
       return new Response(obj.body, {
         status: 200,
         headers: {
-          'Access-Control-Allow-Origin': '*',
+          ...corsHeaders('GET, OPTIONS'),
           'Content-Type': obj.httpMetadata?.contentType || 'application/octet-stream',
           'X-Content-Type-Options': 'nosniff',
           'Content-Security-Policy': "default-src 'none'; sandbox",
@@ -3000,6 +3717,11 @@ async function handleUploads(request: Request, url: URL, env: Env): Promise<Resp
   }
 
   if (request.method === 'POST') {
+    const auth = await verifyFirebaseRequestToken(request);
+    if (!auth) {
+      return jsonResponse({ success: false, error: 'Authentication required. Please sign in.' }, 401);
+    }
+
     const body = await readJsonBody(request);
     const action = String(url.searchParams.get('action') || body.action || 'upload').toLowerCase();
     if (action === 'presign') {
@@ -3028,17 +3750,13 @@ async function handleUploads(request: Request, url: URL, env: Env): Promise<Resp
         403
       );
     }
-    const auth = await verifyFirebaseRequestToken(request);
-    if (isIdentityUpload && !auth) {
-      return jsonResponse({ success: false, error: 'Authentication required to upload profile or National ID photos.' }, 401);
-    }
 
     const result = await uploadImagesToR2Binding(
       images,
       cleanPrefix,
       env,
       url.origin,
-      auth?.uid || ''
+      auth.uid
     );
     if (result.error) {
       return jsonResponse({ success: false, error: result.error }, 400);
@@ -3061,7 +3779,8 @@ async function handleUploads(request: Request, url: URL, env: Env): Promise<Resp
     if (!bucket) {
       return jsonResponse({ success: false, deleted: 0, error: 'R2 binding not configured' }, 503);
     }
-    const adminCaller = isAdminEmail(auth.email);
+    const adminCaller = isAdminToken(auth);
+    const cleanUid = auth.uid.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
 
     const body = await readJsonBody(request);
     const rawCandidates: string[] = [];
@@ -3074,12 +3793,48 @@ async function handleUploads(request: Request, url: URL, env: Env): Promise<Resp
         if (k && isSafeStorageKey(k)) rawCandidates.push(k);
       }
     }
-    const candidates = rawCandidates.filter((k) => {
-      if (adminCaller) return true;
-      if (k.startsWith('kyc/')) return false;
-      if (k.startsWith(`avatars/${auth.uid}/`)) return true;
-      return k.startsWith('listings/');
-    });
+
+    const candidates: string[] = [];
+    for (const k of rawCandidates) {
+      if (adminCaller) {
+        candidates.push(k);
+        continue;
+      }
+      if (k.startsWith('kyc/')) {
+        return jsonResponse({ success: false, error: 'Forbidden: KYC files cannot be deleted by users.' }, 403);
+      }
+      if (k.startsWith('avatars/')) {
+        if (k.startsWith(`avatars/${auth.uid}/`)) {
+          candidates.push(k);
+          continue;
+        }
+        return jsonResponse({ success: false, error: 'Forbidden: cannot delete another user avatar.' }, 403);
+      }
+      if (k.startsWith('listings/')) {
+        const parts = k.split('/');
+        const filename = parts[parts.length - 1] || '';
+        let ownsListingKey = Boolean(cleanUid && filename.startsWith(`${cleanUid}_`));
+        if (!ownsListingKey && db) {
+          await ensureD1Schema(db);
+          const ownerListings = await db
+            .prepare(`SELECT raw_json FROM listings WHERE seller_id = ?`)
+            .bind(auth.uid)
+            .all<{ raw_json: string }>()
+            .catch(() => ({ results: [] as { raw_json: string }[] }));
+          for (const lr of ownerListings.results || []) {
+            if (lr?.raw_json && lr.raw_json.includes(k)) {
+              ownsListingKey = true;
+              break;
+            }
+          }
+        }
+        if (!ownsListingKey) {
+          return jsonResponse({ success: false, error: 'Forbidden: you can only delete your own listing images.' }, 403);
+        }
+        candidates.push(k);
+      }
+    }
+
     let deleted = 0;
     if (candidates.length > 0) {
       await bucket.delete(candidates);
@@ -3091,7 +3846,42 @@ async function handleUploads(request: Request, url: URL, env: Env): Promise<Resp
   return jsonResponse({ error: 'Method not allowed' }, 405);
 }
 
+async function resolveAuthoritativeFeeUgx(
+  db: WorkerD1Database | undefined,
+  packageId: unknown,
+  type: unknown,
+  requestedAmount: number,
+  callerIsAdmin: boolean
+): Promise<number> {
+  if (callerIsAdmin && Number.isFinite(requestedAmount) && requestedAmount > 0) {
+    return Math.round(requestedAmount);
+  }
+  let liveSettings: Record<string, any> | null = null;
+  if (db) {
+    await ensureD1Schema(db);
+    const setRow = await db.prepare(`SELECT raw_json FROM settings WHERE id = 'platform' LIMIT 1`).first<{ raw_json: string }>().catch(() => null);
+    if (setRow?.raw_json) {
+      try { liveSettings = JSON.parse(setRow.raw_json); } catch {}
+    }
+  }
+  const pkgMap = normalizeWorkerPackagesMap(liveSettings?.packages, liveSettings);
+  const isRenewal = String(type || '').toLowerCase() === 'renewal' || String(packageId || '').toLowerCase() === 'renew';
+  if (isRenewal) {
+    return Math.max(100, Number(pkgMap.renew?.feeUgx ?? liveSettings?.renewalFeeUgx ?? 2000));
+  }
+  const rawPkg = String(packageId || '').trim();
+  const normalizedPkg = rawPkg === 'business' ? 'business_pro' : rawPkg;
+  if (normalizedPkg && pkgMap[normalizedPkg]) {
+    return Math.max(100, Number(pkgMap[normalizedPkg].feeUgx));
+  }
+  return Math.max(100, Number(pkgMap.standard?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000));
+}
+
 async function handleJjuma(request: Request, url: URL, env: Env): Promise<Response> {
+  const corsHeaders = (methods = 'GET, POST, OPTIONS') => buildWorkerCorsHeaders(request, methods, env);
+  const jsonResponse = (data: unknown, status = 200, methods = 'GET, POST, OPTIONS') =>
+    workerJsonResponse(request, env, data, status, methods);
+
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: corsHeaders('GET, POST, OPTIONS') });
   }
@@ -3099,20 +3889,27 @@ async function handleJjuma(request: Request, url: URL, env: Env): Promise<Respon
   const secretKey = String(env.JJUMA_SECRET_KEY || '').trim();
   const body = request.method === 'POST' ? await readJsonBody(request) : {};
   const action = String(url.searchParams.get('action') || body.action || '').toLowerCase();
+  const db = resolveD1Binding(env);
 
   try {
     if (action === 'create') {
       if (request.method !== 'POST') return jsonResponse({ error: 'Method not allowed' }, 405, 'GET, POST, OPTIONS');
+      const auth = await verifyFirebaseRequestToken(request);
+      if (!auth) {
+        return jsonResponse({ success: false, error: 'Authentication required. Please sign in.' }, 401);
+      }
       if (!secretKey) {
         return jsonResponse({ success: false, error: 'JJUMA_SECRET_KEY is not configured in Cloudflare Worker secrets.' }, 503);
       }
-      const amountUgx = Number(body.amountUgx || body.amount || 0);
+      const callerIsAdmin = isAdminToken(auth);
+      const requestedAmount = Number(body.amountUgx || body.amount || 0);
+      const amountUgx = await resolveAuthoritativeFeeUgx(db, body.packageId, body.type, requestedAmount, callerIsAdmin);
       if (!Number.isFinite(amountUgx) || amountUgx <= 0) {
         return jsonResponse({ error: 'Valid positive amountUgx is required' }, 400);
       }
-      const customerName = String(body.customerName || 'Kumpi Market Seller').trim() || 'Kumpi Market Seller';
+      const customerName = String(body.customerName || auth.name || 'Kumpi Market Seller').trim() || 'Kumpi Market Seller';
       const customerPhone = normalizeUgandaPhone(body.customerPhone || '');
-      const rawEmail = String(body.customerEmail || '').trim();
+      const rawEmail = String(auth.email || body.customerEmail || '').trim();
       const customerEmail =
         rawEmail && !rawEmail.includes('guest@')
           ? rawEmail
@@ -3203,9 +4000,13 @@ async function handleJjuma(request: Request, url: URL, env: Env): Promise<Respon
 
     if (action === 'pay') {
       if (request.method !== 'POST') return jsonResponse({ error: 'Method not allowed' }, 405, 'GET, POST, OPTIONS');
+      const auth = await verifyFirebaseRequestToken(request);
+      if (!auth) {
+        return jsonResponse({ success: false, error: 'Authentication required. Please sign in.' }, 401);
+      }
       const slug = String(body.slug || body.transactionId || '').trim();
-      const senderName = String(body.senderName || body.customerName || '').trim();
-      const senderEmail = String(body.senderEmail || body.customerEmail || '').trim();
+      const senderName = String(body.senderName || body.customerName || auth.name || '').trim();
+      const senderEmail = String(auth.email || body.senderEmail || body.customerEmail || '').trim();
       const senderPhone = normalizeUgandaPhone(body.senderPhone || body.customerPhone || '');
       const amount = Number(body.amount || body.amountUgx || 0);
       const clientRequestId = String(body.clientRequestId || `kmu-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
@@ -3445,8 +4246,17 @@ async function handleJjuma(request: Request, url: URL, env: Env): Promise<Respon
 }
 
 async function handleLegacyJjumaCreate(request: Request, url: URL, env: Env): Promise<Response> {
+  const corsHeaders = (methods = 'POST, OPTIONS') => buildWorkerCorsHeaders(request, methods, env);
+  const jsonResponse = (data: unknown, status = 200, methods = 'POST, OPTIONS') =>
+    workerJsonResponse(request, env, data, status, methods);
+
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders('POST, OPTIONS') });
   if (request.method !== 'POST') return jsonResponse({ error: 'Method not allowed' }, 405, 'POST, OPTIONS');
+
+  const auth = await verifyFirebaseRequestToken(request);
+  if (!auth) {
+    return jsonResponse({ success: false, error: 'Authentication required. Please sign in.' }, 401);
+  }
 
   const secretKey = String(env.JJUMA_SECRET_KEY || '').trim();
   if (!secretKey) {
@@ -3467,23 +4277,24 @@ async function handleLegacyJjumaCreate(request: Request, url: URL, env: Env): Pr
   } = body;
 
   const isRenewal = type === 'renewal';
-  const parsedRequestedAmount = Number(requestedAmount);
-  const amountUgx =
-    Number.isFinite(parsedRequestedAmount) && parsedRequestedAmount > 0
-      ? Math.round(parsedRequestedAmount)
-      : isRenewal
-        ? 1000
-        : 2000;
+  const db = resolveD1Binding(env);
+  const resolvedPackageId = isRenewal ? 'renew' : String(packageId || draftListing?.packageId || 'standard');
+  const amountUgx = await resolveAuthoritativeFeeUgx(
+    db,
+    resolvedPackageId,
+    type,
+    Number(requestedAmount || 0),
+    isAdminToken(auth)
+  );
 
   const listingTitle = String(
     draftListing?.title || (isRenewal ? 'Ad Re-subscription' : 'Marketplace Advertisement')
   ).trim();
-  const resolvedPackageId = isRenewal ? 'renew' : String(packageId || draftListing?.packageId || 'standard');
   const resolvedPackageName = String(packageName || (isRenewal ? 'Ad Renewal (30 Days)' : 'Standard Ad'));
-  const payerName = String(customerName || draftListing?.sellerName || '').trim() || 'Kumpi Market Seller';
+  const payerName = String(customerName || draftListing?.sellerName || auth.name || '').trim() || 'Kumpi Market Seller';
   const rawPhone = String(customerPhone || draftListing?.sellerPhone || '').replace(/[\s\-()]/g, '').trim();
   const payerPhone = normalizeUgandaPhone(rawPhone) || '+256700000000';
-  const rawEmail = typeof customerEmail === 'string' ? customerEmail.trim() : '';
+  const rawEmail = String(auth.email || (typeof customerEmail === 'string' ? customerEmail.trim() : '')).trim();
   const payerEmail =
     rawEmail && !rawEmail.includes('guest@')
       ? rawEmail
@@ -3525,7 +4336,7 @@ async function handleLegacyJjumaCreate(request: Request, url: URL, env: Env): Pr
           reference: jjumaRef,
           listingId: listingId || `draft_${Date.now()}`,
           listingTitle,
-          sellerId: draftListing?.sellerId || 'usr_seller',
+          sellerId: auth.uid,
           sellerName: payerName,
           amountUgx,
           currency: 'UGX',
@@ -3555,9 +4366,38 @@ async function handleLegacyJjumaCreate(request: Request, url: URL, env: Env): Pr
   );
 }
 
-async function handleLegacyJjumaVerify(request: Request, identifier: string, env: Env): Promise<Response> {
+async function handleLegacyJjumaConfig(request: Request, env: Env): Promise<Response> {
+  const corsHeaders = (methods = 'GET, OPTIONS') => buildWorkerCorsHeaders(request, methods, env);
+  const jsonResponse = (data: unknown, status = 200, methods = 'GET, OPTIONS') =>
+    workerJsonResponse(request, env, data, status, methods);
+
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders('GET, OPTIONS') });
   if (request.method !== 'GET') return jsonResponse({ error: 'Method not allowed' }, 405, 'GET, OPTIONS');
+
+  const db = resolveD1Binding(env);
+  const postingFeeUgx = await resolveAuthoritativeFeeUgx(db, 'standard', 'posting', 0, false);
+  const renewalFeeUgx = await resolveAuthoritativeFeeUgx(db, 'renew', 'renewal', 0, false);
+  return jsonResponse({
+    apiConfigured: Boolean(String(env.JJUMA_SECRET_KEY || '').trim()),
+    publicKey: String(env.JJUMA_PUBLIC_KEY || '').trim(),
+    postingFeeUgx,
+    renewalFeeUgx,
+  });
+}
+
+async function handleLegacyJjumaVerify(request: Request, identifier: string, env: Env): Promise<Response> {
+  const corsHeaders = (methods = 'GET, OPTIONS') => buildWorkerCorsHeaders(request, methods, env);
+  const jsonResponse = (data: unknown, status = 200, methods = 'GET, OPTIONS') =>
+    workerJsonResponse(request, env, data, status, methods);
+
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders('GET, OPTIONS') });
+  if (request.method !== 'GET') return jsonResponse({ error: 'Method not allowed' }, 405, 'GET, OPTIONS');
+
+  const auth = await verifyFirebaseRequestToken(request);
+  if (!auth) {
+    return jsonResponse({ success: false, error: 'Authentication required. Please sign in.' }, 401);
+  }
+
   const cleanId = decodeURIComponent(identifier || '').trim();
   if (!cleanId) return jsonResponse({ error: 'Payment identifier is required' }, 400);
 
@@ -3573,6 +4413,11 @@ async function handleLegacyJjumaVerify(request: Request, identifier: string, env
     if (upstreamRes.ok) {
       const upstreamDetails: any = await upstreamRes.json().catch(() => ({}));
       const dataObj = upstreamDetails?.data || upstreamDetails || {};
+      const txEmail = String(dataObj.customer_email || upstreamDetails?.customer_email || '').trim().toLowerCase();
+      const authEmail = String(auth.email || '').trim().toLowerCase();
+      if (!isAdminToken(auth) && txEmail && authEmail && txEmail !== authEmail && !txEmail.startsWith('seller_')) {
+        return jsonResponse({ success: false, error: 'Forbidden: payment does not belong to your account.' }, 403);
+      }
       const status = String(dataObj.status || upstreamDetails?.status || '').toLowerCase();
       const isPaid = status === 'success' || status === 'completed' || status === 'paid' || dataObj.paid === true;
       if (isPaid) {
@@ -3603,7 +4448,22 @@ async function handleLegacyJjumaVerify(request: Request, identifier: string, env
   }
 }
 
+function timingSafeEqualHex(a: string, b: string): boolean {
+  const cleanA = a.trim().toLowerCase().replace(/^sha256=/, '');
+  const cleanB = b.trim().toLowerCase().replace(/^sha256=/, '');
+  if (!cleanA || !cleanB || cleanA.length !== cleanB.length) return false;
+  let diff = 0;
+  for (let i = 0; i < cleanA.length; i++) {
+    diff |= cleanA.charCodeAt(i) ^ cleanB.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
 async function handleJjumaWebhook(request: Request, env: Env): Promise<Response> {
+  const corsHeaders = (methods = 'GET, POST, OPTIONS') => buildWorkerCorsHeaders(request, methods, env);
+  const jsonResponse = (data: unknown, status = 200, methods = 'GET, POST, OPTIONS') =>
+    workerJsonResponse(request, env, data, status, methods);
+
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: corsHeaders('GET, POST, OPTIONS') });
   const webhookSecret = String(env.JJUMA_WEBHOOK_SECRET || '').trim();
 
@@ -3616,26 +4476,26 @@ async function handleJjumaWebhook(request: Request, env: Env): Promise<Response>
   }
 
   if (request.method !== 'POST') return jsonResponse({ error: 'Method not allowed' }, 405, 'GET, POST, OPTIONS');
+  if (!webhookSecret) {
+    return jsonResponse({ status: 'error', error: 'JJUMA_WEBHOOK_SECRET is not configured on the server.' }, 503);
+  }
 
   try {
     const rawBody = await request.text();
-    const event = rawBody ? JSON.parse(rawBody) : {};
     const signature = String(
       request.headers.get('x-jjuma-signature') || request.headers.get('x-signature') || ''
     ).trim();
 
-    let signatureValid = false;
-    if (webhookSecret) {
-      if (!signature) {
-        return jsonResponse({ status: 'error', error: 'Missing webhook signature' }, 401);
-      }
-      const computed = await hmacSha256Hex(webhookSecret, rawBody);
-      signatureValid = computed === signature || signature.includes(computed);
-      if (!signatureValid) {
-        return jsonResponse({ status: 'error', error: 'Invalid webhook signature' }, 401);
-      }
+    if (!signature) {
+      return jsonResponse({ status: 'error', error: 'Missing webhook signature' }, 401);
     }
 
+    const computed = await hmacSha256Hex(webhookSecret, rawBody);
+    if (!timingSafeEqualHex(computed, signature)) {
+      return jsonResponse({ status: 'error', error: 'Invalid webhook signature' }, 401);
+    }
+
+    const event = rawBody ? JSON.parse(rawBody) : {};
     const eventData = event?.data || event;
     const status = String(eventData?.status || event?.status || '').toLowerCase();
     const transactionId = String(eventData?.transaction_id || eventData?.id || '');
@@ -3644,7 +4504,7 @@ async function handleJjumaWebhook(request: Request, env: Env): Promise<Response>
     return jsonResponse({
       status: 'ok',
       received: true,
-      signatureVerified: signatureValid,
+      signatureVerified: true,
       paymentStatus: status || 'unknown',
       transactionId,
       reference,
@@ -3700,8 +4560,8 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
   const url = new URL(request.url);
   const pathname = url.pathname;
 
-  if (pathname === '/api/health') {
-    return jsonResponse({
+  if (pathname === '/api/health' || pathname === '/api/health/') {
+    return workerJsonResponse(request, env, {
       ok: true,
       provider: env.ASSETS ? 'cloudflare_workers' : 'cloudflare_pages',
       d1: Boolean(resolveD1Binding(env)),
@@ -3722,7 +4582,11 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     return handleJjuma(request, url, env);
   }
 
-  if (pathname === '/api/payments/jjuma/create') {
+  if (pathname === '/api/payments/jjuma/config' || pathname === '/api/payments/jjuma/config/') {
+    return handleLegacyJjumaConfig(request, env);
+  }
+
+  if (pathname === '/api/payments/jjuma/create' || pathname === '/api/payments/jjuma/create/') {
     return handleLegacyJjumaCreate(request, url, env);
   }
 
@@ -3731,7 +4595,7 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     return handleLegacyJjumaVerify(request, identifier, env);
   }
 
-  if (pathname === '/api/webhooks/jjuma') {
+  if (pathname === '/api/webhooks/jjuma' || pathname === '/api/webhooks/jjuma/') {
     return handleJjumaWebhook(request, env);
   }
 
@@ -3749,6 +4613,6 @@ export default {
       return applyAssetHeaders(assetResponse, url.pathname);
     }
 
-    return jsonResponse({ error: 'Not found' }, 404);
+    return workerJsonResponse(request, env, { error: 'Not found' }, 404);
   },
 };
