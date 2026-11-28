@@ -204,6 +204,15 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'patch-modern-browser-check',
+        transformIndexHtml(html: string) {
+          return html.replace(
+            /import\s*['"]data:text\/javascript[^'"]*import\.meta\.resolve[^'"]*['"]/g,
+            "import'data:text/javascript,window.__vite_is_modern_browser=true'"
+          );
+        }
+      },
       universalCssCompatPlugin(),
       legacy({
         targets: ['defaults', 'chrome >= 60', 'android >= 6', 'ios >= 12', 'safari >= 12'],
