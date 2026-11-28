@@ -436,39 +436,7 @@ public class MainActivity extends Activity {
     }
 
     public void showServerSettingsDialog() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        int p = UiHelper.dp(this, 18);
-        box.setPadding(p, p, p, p);
-
-        box.addView(UiHelper.sectionHeader(this, "Server Connection Settings"), UiHelper.marginBottom(this, 6));
-        TextView info = new TextView(this);
-        info.setText("Active URL: " + FirebaseRestClient.getPrimaryWebBase(this)
-                + "\n\nIf kumpimarketuganda.com DNS is not configured yet, enter an active deployment URL (for example your *.pages.dev URL) below.");
-        info.setTextColor(UiHelper.SLATE_600);
-        info.setTextSize(12);
-        box.addView(info, UiHelper.marginBottom(this, 10));
-
-        EditText urlEt = UiHelper.makeInput(this, "https://www.kumpimarketuganda.com");
-        urlEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        urlEt.setText(FirebaseRestClient.getCustomWebBase(this));
-        box.addView(urlEt, UiHelper.marginBottom(this, 12));
-
-        new AlertDialog.Builder(this)
-                .setView(box)
-                .setPositiveButton("Save & Retry", (d, w) -> {
-                    FirebaseRestClient.setCustomWebBase(MainActivity.this, urlEt.getText().toString());
-                    Toast.makeText(MainActivity.this,
-                            "Connecting to " + FirebaseRestClient.getPrimaryWebBase(MainActivity.this),
-                            Toast.LENGTH_SHORT).show();
-                    refreshAllData();
-                })
-                .setNeutralButton("Reset Default", (d, w) -> {
-                    FirebaseRestClient.setCustomWebBase(MainActivity.this, "");
-                    refreshAllData();
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+        refreshAllData();
     }
 
     @Override
@@ -587,9 +555,9 @@ public class MainActivity extends Activity {
         brandGroup.addView(logoBox);
 
         TextView title = new TextView(this);
-        title.setText("Kumpi Market");
+        title.setText("Kumpi Market Uganda");
         title.setTextColor(Color.WHITE);
-        title.setTextSize(17.5f);
+        title.setTextSize(16.5f);
         title.setTypeface(null, Typeface.BOLD);
         title.setSingleLine(true);
         brandGroup.addView(title);
@@ -677,7 +645,7 @@ public class MainActivity extends Activity {
         items.add("Listing Packages & Fees");
         items.add("Privacy, Terms & Data");
         items.add("Contact Official Support");
-        items.add("Server Connection Settings");
+        
         items.add("Refresh Location (" + userLocation + ")");
         items.add("Refresh Live Data");
 
@@ -710,9 +678,7 @@ public class MainActivity extends Activity {
                         MarketplaceDialogs.showPrivacySafetyDialog(this, 0);
                     } else if (choice.startsWith("Contact Official")) {
                         MarketplaceDialogs.showSupportDialog(this);
-                    } else if (choice.startsWith("Server Connection")) {
-                        showServerSettingsDialog();
-                    } else if (choice.startsWith("Refresh Location")) {
+                    }  else if (choice.startsWith("Refresh Location")) {
                         requestLocationPermissionIfNeeded();
                         runAutoDeviceLocation(true, true);
                     } else if (choice.startsWith("Refresh Live")) {

@@ -1,7 +1,7 @@
 {
   "settings": {
     "siteName": "Kumpi Market Uganda",
-    "tagline": "Buy & Sell. Connect. Grow. Anyone can post • Buyers connect directly with sellers",
+    "tagline": "Buy & Sell. Connect. Grow. Anyone can post \u2022 Buyers connect directly with sellers",
     "defaultCurrency": "UGX",
     "standardListingFeeUgx": 2000,
     "renewalFeeUgx": 1000,
@@ -23,11 +23,120 @@
         "tagline": "Standard public search visibility and direct customer contact",
         "feeUgx": 2000,
         "durationDays": 30,
+        "listingQuantity": 1,
+        "allowedAccountTypes": "all",
+        "isActive": true,
+        "badge": "Standard",
         "features": [
           "30 days active listing",
           "Direct phone & WhatsApp contact",
           "Search & category placement",
           "Option to renew for UGX 2,000 after 30 days"
+        ],
+        "isRenewal": false
+      },
+      "featured": {
+        "id": "featured",
+        "name": "Featured Ad",
+        "tagline": "High-visibility placement on homepage and top of category search",
+        "feeUgx": 3000,
+        "durationDays": 30,
+        "listingQuantity": 1,
+        "allowedAccountTypes": "all",
+        "isActive": true,
+        "badge": "Featured",
+        "features": [
+          "Priority homepage carousel placement",
+          "Top of category search results",
+          "Featured highlight badge",
+          "3x more buyer inquiries on average"
+        ],
+        "isRenewal": false
+      },
+      "boosted": {
+        "id": "boosted",
+        "name": "Boosted Ad",
+        "tagline": "Accelerate lead discovery in location and related search matching",
+        "feeUgx": 4000,
+        "durationDays": 14,
+        "listingQuantity": 1,
+        "allowedAccountTypes": "all",
+        "isActive": true,
+        "badge": "Boosted",
+        "features": [
+          "Boosted organic discovery rank",
+          "Recommended on similar listing pages",
+          "14 days accelerated exposure"
+        ],
+        "isRenewal": false
+      },
+      "agent": {
+        "id": "agent",
+        "name": "Bronze",
+        "tagline": "Cost-effective high-visibility tier with priority lead matching",
+        "feeUgx": 20000,
+        "durationDays": 30,
+        "listingQuantity": 1,
+        "allowedAccountTypes": "all",
+        "isActive": true,
+        "badge": "Bronze",
+        "features": [
+          "1 Bronze-priority product listing",
+          "Highlighted Bronze seller card",
+          "30 days priority lead matching",
+          "Zero sales commission"
+        ]
+      },
+      "business_pro": {
+        "id": "business_pro",
+        "name": "Business Pro Pack",
+        "tagline": "Ideal for established businesses and multi-item suppliers",
+        "feeUgx": 35000,
+        "durationDays": 183,
+        "listingQuantity": 5,
+        "allowedAccountTypes": "business",
+        "isActive": true,
+        "badge": "Business Pro",
+        "features": [
+          "45 days prolonged duration",
+          "Verified Business badge highlight",
+          "Dedicated seller showcase on ad page",
+          "Priority buyer inquiry alerts"
+        ],
+        "isRenewal": false
+      },
+      "business_golden": {
+        "id": "business_golden",
+        "name": "Business Golden",
+        "tagline": "Premium high-volume business tier with homepage & district priority",
+        "feeUgx": 65000,
+        "durationDays": 60,
+        "listingQuantity": 15,
+        "allowedAccountTypes": "business",
+        "isActive": true,
+        "badge": "Business Golden",
+        "features": [
+          "Up to 15 product listings (single-product eligible)",
+          "60 days extended visibility",
+          "Golden business placement across categories",
+          "Priority WhatsApp & call lead alerts"
+        ]
+      },
+      "diamond": {
+        "id": "diamond",
+        "name": "Diamond",
+        "tagline": "Maximum nationwide spotlight for flagship listings & enterprise brands",
+        "feeUgx": 100000,
+        "durationDays": 90,
+        "listingQuantity": 30,
+        "allowedAccountTypes": "business",
+        "isActive": true,
+        "badge": "Diamond",
+        "features": [
+          "Up to 30 listings or flagship single-product Diamond spotlight",
+          "90 days nationwide top-banner priority",
+          "Top placement in search & categories",
+          "Dedicated VIP marketplace visibility"
         ]
       },
       "renew": {
@@ -36,67 +145,17 @@
         "tagline": "Make your expired ad visible again for another 30 days",
         "feeUgx": 1000,
         "durationDays": 30,
+        "listingQuantity": 1,
+        "allowedAccountTypes": "all",
+        "isActive": true,
+        "isRenewal": true,
+        "badge": "Renew",
         "features": [
           "30 days renewed public visibility",
           "Keep all previous views and inquiries",
           "Instant reactivation"
         ]
-      },
-      "featured": {
-        "id": "featured",
-        "name": "Featured Ad",
-        "tagline": "High-visibility placement on homepage and top of category search",
-        "feeUgx": 3000,
-        "durationDays": 30,
-        "badge": "Featured",
-        "features": [
-          "Priority homepage carousel placement",
-          "Top of category search results",
-          "Featured highlight badge",
-          "3x more buyer inquiries on average"
-        ]
-      },
-      "boosted": {
-        "id": "boosted",
-        "name": "Boosted Ad",
-        "tagline": "Accelerate lead discovery in location and related search matching",
-        "feeUgx": 4000,
-        "durationDays": 14,
-        "badge": "Boosted",
-        "features": [
-          "Boosted organic discovery rank",
-          "Recommended on similar listing pages",
-          "14 days accelerated exposure"
-        ]
-      },
-      "urgent": {
-        "id": "urgent",
-        "name": "Urgent Ad",
-        "tagline": "Need a fast deal? Highlight your urgency to serious buyers",
-        "feeUgx": 5000,
-        "durationDays": 14,
-        "badge": "Urgent",
-        "features": [
-          "Prominent red Urgent badge",
-          "Listed in Urgent Deals section",
-          "Special notification to buyers with saved searches"
-        ]
-      },
-      "business": {
-        "id": "business",
-        "name": "Business Pro Pack",
-        "tagline": "Ideal for established businesses and multi-item suppliers",
-        "feeUgx": null,
-        "durationDays": 183,
-        "badge": "Business Pro",
-        "features": [
-          "45 days prolonged duration",
-          "Verified Business badge highlight",
-          "Dedicated seller showcase on ad page",
-          "Priority buyer inquiry alerts"
-        ]
-      },
-      "airtel": {}
+      }
     },
     "updatedAt": "2026-11-21T06:46:57.871Z"
   },
@@ -1227,5 +1286,6 @@
     }
   ],
   "searchLogs": [],
-  "freeRenewalClaims": []
+  "freeRenewalClaims": [],
+  "privacyRequests": []
 }

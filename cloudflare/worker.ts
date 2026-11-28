@@ -148,17 +148,17 @@ const DEFAULT_WORKER_PACKAGES: Record<string, Record<string, any>> = {
   },
   agent: {
     id: 'agent',
-    name: 'Agent',
-    tagline: 'Built for independent agents & brokers selling high-value items',
+    name: 'Bronze',
+    tagline: 'Cost-effective high-visibility tier with priority lead matching',
     feeUgx: 20000,
     durationDays: 30,
     listingQuantity: 1,
     allowedAccountTypes: 'all',
     isActive: true,
-    badge: 'Agent',
+    badge: 'Bronze',
     features: [
-      '1 agent-priority product listing',
-      'Highlighted Agent contact card',
+      '1 Bronze-priority product listing',
+      'Highlighted Bronze seller card',
       '30 days priority lead matching',
       'Zero sales commission',
     ],
@@ -243,12 +243,11 @@ function normalizeWorkerPackagesMap(
   }
   if (rawPackages && typeof rawPackages === 'object') {
     for (const [rawKey, rawVal] of Object.entries(rawPackages)) {
-      if (!rawVal || typeof rawVal !== 'object') continue;
-      if (rawKey === 'urgent') continue;
+      if (rawKey === 'urgent' || rawKey === 'airtel' || rawKey === 'mtn') continue;
       const key = rawKey === 'business' ? 'business_pro' : rawKey;
       const base = merged[key] || {
         id: key,
-        name: String(rawVal.name || key),
+        name: key === 'agent' ? 'Bronze' : String(rawVal.name || key),
         tagline: String(rawVal.tagline || ''),
         feeUgx: Number(rawVal.feeUgx || 5000),
         durationDays: Number(rawVal.durationDays || 30),
@@ -256,15 +255,22 @@ function normalizeWorkerPackagesMap(
         allowedAccountTypes: rawVal.allowedAccountTypes || 'all',
         isActive: rawVal.isActive !== false,
         isRenewal: Boolean(rawVal.isRenewal || key === 'renew'),
-        badge: rawVal.badge || key,
+        badge: key === 'agent' ? 'Bronze' : (rawVal.badge || key),
         features: Array.isArray(rawVal.features) ? rawVal.features.map(String) : [],
       };
       const isBizDefault = key === 'business_pro' || key === 'business_golden' || key === 'diamond';
+      let resolvedName = String(rawVal.name || base.name);
+      let resolvedBadge = rawVal.badge || base.badge;
+      if (key === 'agent' && (resolvedName === 'Agent' || resolvedBadge === 'Agent')) {
+        resolvedName = 'Bronze';
+        resolvedBadge = 'Bronze';
+      }
       merged[key] = {
         ...base,
         ...rawVal,
         id: key,
-        name: String(rawVal.name || base.name),
+        name: resolvedName,
+        badge: resolvedBadge,
         tagline: String(rawVal.tagline ?? base.tagline),
         feeUgx: typeof rawVal.feeUgx === 'number' ? rawVal.feeUgx : base.feeUgx,
         durationDays: typeof rawVal.durationDays === 'number' ? rawVal.durationDays : base.durationDays,

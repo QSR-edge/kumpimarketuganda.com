@@ -140,7 +140,8 @@ export const PostAdWizardModal: React.FC = () => {
       case 'boosted':
         return { icon: Zap, badgeColor: 'bg-slate-900 text-white font-bold' };
       case 'agent':
-        return { icon: Award, badgeColor: 'bg-sky-700 text-white font-bold' };
+      case 'bronze':
+        return { icon: Award, badgeColor: 'bg-amber-800 text-white font-bold' };
       case 'business_pro':
       case 'business':
         return { icon: Briefcase, badgeColor: 'bg-emerald-700 text-white font-extrabold' };

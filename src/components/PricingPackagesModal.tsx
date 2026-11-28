@@ -33,11 +33,12 @@ function getPackageVisuals(pkg: PromotionPackage) {
         btnColor: 'bg-slate-900 hover:bg-slate-800 text-white'
       };
     case 'agent':
+    case 'bronze':
       return {
         icon: Award,
-        badgeColor: 'bg-sky-700 text-white font-bold',
-        accentColor: 'border-slate-300 hover:border-sky-500 bg-white',
-        btnColor: 'bg-sky-700 hover:bg-sky-800 text-white'
+        badgeColor: 'bg-amber-800 text-white font-bold',
+        accentColor: 'border-amber-700 hover:border-amber-800 bg-white',
+        btnColor: 'bg-amber-800 hover:bg-amber-900 text-white font-bold'
       };
     case 'business_pro':
     case 'business':

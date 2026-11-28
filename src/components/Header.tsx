@@ -94,12 +94,11 @@ export const Header: React.FC = () => {
               className="flex items-center gap-2 text-left focus:outline-none group cursor-pointer min-w-0 max-w-full"
             >
               <img
-                src="/assets/aistudio/Kumpi_Market_Uganda_Classifieds_Poster_d5f297fe.png"
+                src="/assets/aistudio/file_00000000e8b88211a5776751f1b5edff__1__fb0cd60b.png"
                 alt="Kumpi Market Uganda"
-                className="w-8 h-8 sm:w-9 sm:h-9 object-contain shrink-0 rounded-md bg-white p-0.5"
+                className="w-8 h-8 sm:w-9 sm:h-9 object-contain shrink-0 rounded-full animate-spin"
                 style={{
-                  backgroundColor: '#ffffff',
-                  borderRadius: '6px',
+                  animationDuration: '5s',
                   imageRendering: '-webkit-optimize-contrast'
                 }}
               />
@@ -108,7 +107,7 @@ export const Header: React.FC = () => {
                   className="text-sm sm:text-[15px] font-extrabold tracking-tight text-white group-hover:text-orange-100 transition-colors truncate"
                   style={{ color: '#ffffff' }}
                 >
-                  Kumpi Market<span className="hidden md:inline text-orange-100"> Uganda</span>
+                  Kumpi Market Uganda
                 </span>
                 <span className="text-[10px] text-orange-100 font-medium tracking-normal -mt-0.5 truncate hidden xl:inline">
                   Buy &amp; Sell. Connect. Grow.

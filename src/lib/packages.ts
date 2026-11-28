@@ -55,17 +55,17 @@ export const DEFAULT_LISTING_PACKAGES: Record<string, PromotionPackage> = {
   },
   agent: {
     id: 'agent',
-    name: 'Agent',
-    tagline: 'Built for independent agents & brokers selling high-value items',
+    name: 'Bronze',
+    tagline: 'Cost-effective high-visibility tier with priority lead matching',
     feeUgx: 20000,
     durationDays: 30,
     listingQuantity: 1,
     allowedAccountTypes: 'all',
     isActive: true,
-    badge: 'Agent',
+    badge: 'Bronze',
     features: [
-      '1 agent-priority product listing',
-      'Highlighted Agent contact card',
+      '1 Bronze-priority product listing',
+      'Highlighted Bronze seller card',
       '30 days priority lead matching',
       'Zero sales commission',
     ],
@@ -155,13 +155,13 @@ export function normalizePackagesMap(
       if (!rawVal || typeof rawVal !== 'object') continue;
       // Migrate legacy keys seamlessly without losing custom admin pricing
       const key = rawKey === 'business' ? 'business_pro' : rawKey;
-      if (rawKey === 'urgent') {
-        // Keep only if explicitly active custom package; otherwise skip deprecated urgent default
+      if (rawKey === 'urgent' || rawKey === 'airtel' || rawKey === 'mtn') {
+        // Exclude deprecated urgent default and accidental non-package keys like airtel/mtn
         continue;
       }
       const base = merged[key] || {
         id: key,
-        name: String(rawVal.name || key),
+        name: key === 'agent' ? 'Bronze' : String(rawVal.name || key),
         tagline: String(rawVal.tagline || ''),
         feeUgx: Number(rawVal.feeUgx || 5000),
         durationDays: Number(rawVal.durationDays || 30),
@@ -169,18 +169,26 @@ export function normalizePackagesMap(
         allowedAccountTypes: (rawVal.allowedAccountTypes as PromotionPackage['allowedAccountTypes']) || 'all',
         isActive: rawVal.isActive !== false,
         isRenewal: Boolean(rawVal.isRenewal || key === 'renew'),
-        badge: rawVal.badge,
+        badge: key === 'agent' ? 'Bronze' : rawVal.badge,
         features: Array.isArray(rawVal.features) ? rawVal.features.map(String) : [],
       };
 
       const isBusinessOnlyDefault =
         key === 'business_pro' || key === 'business_golden' || key === 'diamond';
 
+      let resolvedName = String(rawVal.name || base.name);
+      let resolvedBadge = rawVal.badge || base.badge;
+      if (key === 'agent' && (resolvedName === 'Agent' || resolvedBadge === 'Agent')) {
+        resolvedName = 'Bronze';
+        resolvedBadge = 'Bronze';
+      }
+
       merged[key] = {
         ...base,
         ...rawVal,
         id: key,
-        name: String(rawVal.name || base.name),
+        name: resolvedName,
+        badge: resolvedBadge,
         tagline: String(rawVal.tagline ?? base.tagline),
         feeUgx: typeof rawVal.feeUgx === 'number' ? rawVal.feeUgx : base.feeUgx,
         durationDays: typeof rawVal.durationDays === 'number' ? rawVal.durationDays : base.durationDays,

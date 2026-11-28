@@ -7,6 +7,7 @@ const DEFAULT_PACKAGE_FEES_UGX: Record<string, number> = {
   boosted: 10000,
   featured: 15000,
   agent: 20000,
+  bronze: 20000,
   business_pro: 35000,
   business_golden: 65000,
   diamond: 100000,
