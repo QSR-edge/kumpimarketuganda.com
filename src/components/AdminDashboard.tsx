@@ -1756,7 +1756,7 @@ export const AdminDashboard: React.FC = () => {
             <div className="flex items-center justify-between">
               <div>
                 <h4 className="text-sm font-black text-emerald-950 flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-600 animate-pulse"></span>
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-600"></span>
                   Publishing Fee & Subscription Fee Configuration
                 </h4>
                 <p className="text-xs text-slate-600 mt-0.5">

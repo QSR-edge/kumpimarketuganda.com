@@ -1287,7 +1287,7 @@ export const MyDashboard: React.FC = () => {
                           {/* Pending Payment Status Indicator */}
                           {isPending && (
                             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1 shadow-2xs">
-                              <CreditCard className="w-3 h-3 text-amber-700 animate-pulse" />
+                              <CreditCard className="w-3 h-3 text-amber-700" />
                               Pending Payment • PIN Required
                             </span>
                           )}
@@ -1295,7 +1295,7 @@ export const MyDashboard: React.FC = () => {
                           {/* Active Status Badge */}
                           {ad.status === 'active' && !isExpired && (
                             <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200 flex items-center gap-1">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-pulse"></span>
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
                               Active (Visible)
                             </span>
                           )}

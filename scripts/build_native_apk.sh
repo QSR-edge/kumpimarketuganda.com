@@ -27,7 +27,7 @@ mkdir -p "$BUILD_DIR/res_flat" "$BUILD_DIR/gen" "$BUILD_DIR/classes" "$BUILD_DIR
 
 # 1. Generate APK-only launcher icons from dedicated icon asset + internal header/splash logos
 RES_DIR="$APP_DIR/res"
-APK_ICON_SRC="$ROOT_DIR/public/assets/aistudio/file_00000000e8b88211a5776751f1b5edff_fb0cd60b.png"
+APK_ICON_SRC="$ROOT_DIR/public/assets/aistudio/file_00000000e8b88211a5776751f1b5edff__1__fb0cd60b.png"
 SRC_LOGO="$ROOT_DIR/public/pwa-512x512.png"
 mkdir -p "$RES_DIR/drawable-nodpi"
 rm -rf "$RES_DIR/mipmap-anydpi-v26"

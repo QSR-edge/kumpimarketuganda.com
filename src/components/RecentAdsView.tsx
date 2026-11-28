@@ -235,11 +235,10 @@ export const RecentAdsView: React.FC = () => {
         </div>
       </div>
 
-      {/* Results Grid */}
       {isLoading && paginatedAds.length === 0 ? (
         <div className="listing-grid">
           {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
-            <div key={i} className="bg-white rounded-lg border border-slate-200 p-2 space-y-2 animate-pulse">
+            <div key={i} className="bg-white rounded-lg border border-slate-200 p-2 space-y-2">
               <div className="w-full h-24 bg-slate-200 rounded" />
               <div className="h-3 bg-slate-200 rounded w-3/4" />
               <div className="h-2.5 bg-slate-100 rounded w-1/2" />

@@ -1,18 +1,19 @@
-const DEFAULT_ADMIN_EMAIL = "saviorquest3@gmail.com";
-const DEFAULT_FIREBASE_PROJECT_ID = "deductive-falcon-m3kqt";
-const USERS_D1_DATABASE_ID = "666a90ef-117d-4458-a66e-f6f9ed49b2e7";
-const GOOGLE_JWK_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
-const FIREBASE_ACCOUNTS_LOOKUP_URL = "https://identitytoolkit.googleapis.com/v1/accounts:lookup";
-const MAX_BEARER_TOKEN_CHARS = 16384;
-const MAX_UPLOAD_BODY_BYTES = 6 * 1024 * 1024;
-const MAX_ACCOUNT_JSON_BODY_BYTES = 128 * 1024;
-const MAX_PRIVACY_COMPLAINT_BODY_BYTES = 16 * 1024;
-const MAX_UPLOAD_IMAGE_BYTES = 4 * 1024 * 1024;
-const MIN_IMAGE_DIM = 16;
-const MAX_IMAGE_DIM = 8192;
-const MAX_IMAGE_PIXELS = 32e6;
-const ALLOWED_IMAGE_MIMES = /* @__PURE__ */ new Set(["jpeg", "jpg", "png", "webp", "gif"]);
-const FORBIDDEN_SELF_UPDATE_KEYS = /* @__PURE__ */ new Set([
+// cloudflare/account-worker.ts
+var DEFAULT_ADMIN_EMAIL = "saviorquest3@gmail.com";
+var DEFAULT_FIREBASE_PROJECT_ID = "deductive-falcon-m3kqt";
+var USERS_D1_DATABASE_ID = "666a90ef-117d-4458-a66e-f6f9ed49b2e7";
+var GOOGLE_JWK_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
+var FIREBASE_ACCOUNTS_LOOKUP_URL = "https://identitytoolkit.googleapis.com/v1/accounts:lookup";
+var MAX_BEARER_TOKEN_CHARS = 16384;
+var MAX_UPLOAD_BODY_BYTES = 6 * 1024 * 1024;
+var MAX_ACCOUNT_JSON_BODY_BYTES = 128 * 1024;
+var MAX_PRIVACY_COMPLAINT_BODY_BYTES = 16 * 1024;
+var MAX_UPLOAD_IMAGE_BYTES = 4 * 1024 * 1024;
+var MIN_IMAGE_DIM = 16;
+var MAX_IMAGE_DIM = 8192;
+var MAX_IMAGE_PIXELS = 32e6;
+var ALLOWED_IMAGE_MIMES = /* @__PURE__ */ new Set(["jpeg", "jpg", "png", "webp", "gif"]);
+var FORBIDDEN_SELF_UPDATE_KEYS = /* @__PURE__ */ new Set([
   "id",
   "email",
   "role",
@@ -53,10 +54,10 @@ const FORBIDDEN_SELF_UPDATE_KEYS = /* @__PURE__ */ new Set([
   "avatar_r2_key",
   "password"
 ]);
-let jwkCache = null;
-const initializedDbs = /* @__PURE__ */ new WeakSet();
-const memoryRateLimits = /* @__PURE__ */ new Map();
-const upstreamRevocationCache = /* @__PURE__ */ new Map();
+var jwkCache = null;
+var initializedDbs = /* @__PURE__ */ new WeakSet();
+var memoryRateLimits = /* @__PURE__ */ new Map();
+var upstreamRevocationCache = /* @__PURE__ */ new Map();
 function resolvePrivateUsersD1(env) {
   const candidates = [
     env["user private data"],
@@ -348,7 +349,7 @@ function isTokenRevokedForDbUser(auth, dbUserRaw) {
   }
   return false;
 }
-const USERS_SCHEMA_STATEMENTS = [
+var USERS_SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
     email TEXT DEFAULT '',
@@ -407,7 +408,7 @@ const USERS_SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)`,
   `CREATE INDEX IF NOT EXISTS idx_privacy_user ON privacy_requests(user_id, created_at)`
 ];
-const USER_COLUMN_MIGRATIONS = [
+var USER_COLUMN_MIGRATIONS = [
   `ALTER TABLE users ADD COLUMN account_type TEXT DEFAULT 'regular'`,
   `ALTER TABLE users ADD COLUMN owner_full_name TEXT DEFAULT ''`,
   `ALTER TABLE users ADD COLUMN region TEXT DEFAULT ''`,
@@ -808,9 +809,9 @@ async function sha256Hex(bytes) {
   const hashBuffer = await crypto.subtle.digest("SHA-256", copy.buffer);
   return Array.from(new Uint8Array(hashBuffer)).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-const BLOCKED_PAYLOAD_PATTERNS = [
+var BLOCKED_PAYLOAD_PATTERNS = [
   "<script",
-  "<\/script",
+  "</script",
   "<!doctype",
   "<html",
   "<svg",
