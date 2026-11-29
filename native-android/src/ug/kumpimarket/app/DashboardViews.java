@@ -183,7 +183,7 @@ public class DashboardViews {
             col.addView(pendBox, UiHelper.marginBottom(act, 12));
         }
 
-        // Sub-tab switcher: My Ads | Payments | Buyer Hub | Admin (if admin) | Profile
+        // Sub-tab switcher: My Ads | Messages | Payments | Buyer Hub | Admin (if admin) | Profile
         HorizontalScrollView hsv = new HorizontalScrollView(act);
         hsv.setHorizontalScrollBarEnabled(false);
         LinearLayout subRow = new LinearLayout(act);
@@ -193,9 +193,11 @@ public class DashboardViews {
         List<Integer> ids = new ArrayList<>();
         labels.add("My Ads");
         ids.add(0);
+        labels.add("Messages (" + act.userConversations.size() + ")");
+        ids.add(5);
         labels.add("Payments (" + act.userPayments.size() + ")");
         ids.add(4);
-        labels.add("Buyer Hub & Chats");
+        labels.add("Buyer Hub");
         ids.add(1);
         if (act.currentUser.isAdmin()) {
             labels.add("Admin Console");
@@ -224,6 +226,9 @@ public class DashboardViews {
             tabBtn.setOnClickListener(v -> {
                 act.dashboardSubTab = id;
                 act.renderCurrentTab();
+                if (id == 5 || id == 3 || id == 1) {
+                    act.refreshConversationsFast(id != 3);
+                }
             });
             subRow.addView(tabBtn);
         }
@@ -232,6 +237,8 @@ public class DashboardViews {
 
         if (act.dashboardSubTab == 0) {
             buildMyAdsSection(act, col);
+        } else if (act.dashboardSubTab == 5) {
+            buildMessagesSection(act, col);
         } else if (act.dashboardSubTab == 4) {
             buildPaymentsSection(act, col);
         } else if (act.dashboardSubTab == 1) {
@@ -378,38 +385,114 @@ public class DashboardViews {
         }
     }
 
+    private static void buildConversationCards(final MainActivity act, LinearLayout container, int maxCount) {
+        container.removeAllViews();
+        if (act.userConversations.isEmpty()) {
+            container.addView(UiHelper.emptyCard(act, "No conversations yet",
+                    "Open any listing and tap 'Chat In-App' to message a seller directly.",
+                    "Browse Listings", () -> act.switchTab(1)), UiHelper.marginBottom(act, 10));
+            return;
+        }
+        int limit = maxCount > 0 ? Math.min(maxCount, act.userConversations.size()) : act.userConversations.size();
+        for (int i = 0; i < limit; i++) {
+            final Models.Conversation c = act.userConversations.get(i);
+            LinearLayout card = new LinearLayout(act);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(UiHelper.outlinedBg(act, Color.WHITE, UiHelper.SLATE_200, 12));
+            card.setPadding(UiHelper.dp(act, 12), UiHelper.dp(act, 10), UiHelper.dp(act, 12), UiHelper.dp(act, 10));
+
+            boolean isBuyer = act.currentUser != null && act.currentUser.id.equals(c.buyerId);
+            String otherName = isBuyer ? Models.nonEmpty(c.sellerName, "Seller") : Models.nonEmpty(c.buyerName, "Buyer");
+
+            LinearLayout topRow = new LinearLayout(act);
+            topRow.setOrientation(LinearLayout.HORIZONTAL);
+            topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+            TextView t = new TextView(act);
+            t.setText(otherName + " • " + Models.nonEmpty(c.listingTitle, "Listing Inquiry"));
+            t.setTextColor(UiHelper.SLATE_900);
+            t.setTypeface(null, Typeface.BOLD);
+            t.setTextSize(13.5f);
+            t.setSingleLine(true);
+            t.setEllipsize(TextUtils.TruncateAt.END);
+            t.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            topRow.addView(t);
+
+            topRow.addView(UiHelper.badgeTv(act, isBuyer ? "SELLER" : "BUYER",
+                    UiHelper.EMERALD_LIGHT, UiHelper.EMERALD_DARK));
+            card.addView(topRow, UiHelper.marginBottom(act, 4));
+
+            String lastMsg = c.messages.isEmpty()
+                    ? "Tap to start chatting"
+                    : Models.nonEmpty(c.messages.get(c.messages.size() - 1).text, "");
+            TextView sub = new TextView(act);
+            sub.setText(lastMsg + "  (" + c.messages.size() + " msg" + (c.messages.size() == 1 ? "" : "s") + ")");
+            sub.setTextColor(UiHelper.SLATE_600);
+            sub.setTextSize(12);
+            sub.setMaxLines(2);
+            sub.setEllipsize(TextUtils.TruncateAt.END);
+            card.addView(sub);
+
+            card.setOnClickListener(v -> MarketplaceDialogs.showConversationDialog(act, c));
+            container.addView(card, UiHelper.marginBottom(act, 8));
+        }
+    }
+
+    private static void buildMessagesSection(final MainActivity act, LinearLayout col) {
+        LinearLayout hdrRow = new LinearLayout(act);
+        hdrRow.setOrientation(LinearLayout.HORIZONTAL);
+        hdrRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView hdr = UiHelper.sectionHeader(act, "In-App Messages (" + act.userConversations.size() + ")");
+        hdr.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        hdrRow.addView(hdr);
+
+        Button refreshMsgBtn = UiHelper.smallPillButton(act, "Refresh", UiHelper.EMERALD_LIGHT, UiHelper.EMERALD_DARK);
+        refreshMsgBtn.setOnClickListener(v -> {
+            refreshMsgBtn.setEnabled(false);
+            refreshMsgBtn.setText("Syncing...");
+            new Thread(() -> {
+                List<Models.Conversation> list = FirebaseRestClient.fetchConversationsForUser(act.currentUser.id);
+                MAIN.post(() -> {
+                    act.userConversations = list;
+                    act.renderCurrentTab();
+                });
+            }).start();
+        });
+        hdrRow.addView(refreshMsgBtn);
+        col.addView(hdrRow, UiHelper.marginBottom(act, 6));
+
+        TextView liveNote = new TextView(act);
+        liveNote.setText("Fast instant send & live chat updates every 2 seconds inside conversations.");
+        liveNote.setTextColor(UiHelper.SLATE_600);
+        liveNote.setTextSize(11.5f);
+        col.addView(liveNote, UiHelper.marginBottom(act, 10));
+
+        LinearLayout listWrap = new LinearLayout(act);
+        listWrap.setOrientation(LinearLayout.VERTICAL);
+        buildConversationCards(act, listWrap, 0);
+        col.addView(listWrap, UiHelper.marginBottom(act, 10));
+    }
+
     private static void buildBuyerHubSection(final MainActivity act, LinearLayout col) {
         // 1. In-App Conversations
-        col.addView(UiHelper.sectionHeader(act, "In-App Chats (" + act.userConversations.size() + ")"), UiHelper.marginBottom(act, 8));
-        if (act.userConversations.isEmpty()) {
-            col.addView(UiHelper.emptyCard(act, "No conversations yet",
-                    "Open any listing and tap 'Chat In-App' to message a seller directly.",
-                    null, null), UiHelper.marginBottom(act, 14));
-        } else {
-            for (final Models.Conversation c : act.userConversations) {
-                LinearLayout card = new LinearLayout(act);
-                card.setOrientation(LinearLayout.VERTICAL);
-                card.setBackground(UiHelper.outlinedBg(act, Color.WHITE, UiHelper.SLATE_200, 12));
-                card.setPadding(UiHelper.dp(act, 12), UiHelper.dp(act, 10), UiHelper.dp(act, 12), UiHelper.dp(act, 10));
+        LinearLayout hdrRow = new LinearLayout(act);
+        hdrRow.setOrientation(LinearLayout.HORIZONTAL);
+        hdrRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView chatHdr = UiHelper.sectionHeader(act, "In-App Chats (" + act.userConversations.size() + ")");
+        chatHdr.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        hdrRow.addView(chatHdr);
+        Button openAllBtn = UiHelper.smallPillButton(act, "All Messages", UiHelper.EMERALD_LIGHT, UiHelper.EMERALD_DARK);
+        openAllBtn.setOnClickListener(v -> {
+            act.dashboardSubTab = 5;
+            act.renderCurrentTab();
+        });
+        hdrRow.addView(openAllBtn);
+        col.addView(hdrRow, UiHelper.marginBottom(act, 8));
 
-                TextView t = new TextView(act);
-                t.setText(Models.nonEmpty(c.listingTitle, "Listing Inquiry"));
-                t.setTextColor(UiHelper.SLATE_900);
-                t.setTypeface(null, Typeface.BOLD);
-                t.setTextSize(14);
-                card.addView(t);
-
-                String lastMsg = c.messages.isEmpty() ? "Tap to start chatting" : Models.nonEmpty(c.messages.get(c.messages.size() - 1).text, "");
-                TextView sub = new TextView(act);
-                sub.setText(Models.nonEmpty(c.sellerName, "Seller") + " • " + lastMsg);
-                sub.setTextColor(UiHelper.SLATE_600);
-                sub.setTextSize(12);
-                card.addView(sub);
-
-                card.setOnClickListener(v -> MarketplaceDialogs.showConversationDialog(act, c));
-                col.addView(card, UiHelper.marginBottom(act, 8));
-            }
-        }
+        LinearLayout chatWrap = new LinearLayout(act);
+        chatWrap.setOrientation(LinearLayout.VERTICAL);
+        buildConversationCards(act, chatWrap, 5);
+        col.addView(chatWrap, UiHelper.marginBottom(act, 10));
 
         // 2. Saved Favorites
         List<Models.Advertisement> favAds = new ArrayList<>();
@@ -1323,6 +1406,49 @@ public class DashboardViews {
     }
 
     private static void buildProfileSection(final MainActivity act, LinearLayout col) {
+        // 0. In-App Messages inside Profile
+        LinearLayout msgHdrRow = new LinearLayout(act);
+        msgHdrRow.setOrientation(LinearLayout.HORIZONTAL);
+        msgHdrRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView msgHdr = UiHelper.sectionHeader(act, "Messages (" + act.userConversations.size() + ")");
+        msgHdr.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        msgHdrRow.addView(msgHdr);
+
+        final LinearLayout profMsgWrap = new LinearLayout(act);
+        profMsgWrap.setOrientation(LinearLayout.VERTICAL);
+
+        Button refreshProfMsgBtn = UiHelper.smallPillButton(act, "Refresh", UiHelper.SLATE_100, UiHelper.SLATE_900);
+        LinearLayout.LayoutParams rmLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rmLp.rightMargin = UiHelper.dp(act, 6);
+        refreshProfMsgBtn.setLayoutParams(rmLp);
+        refreshProfMsgBtn.setOnClickListener(v -> {
+            refreshProfMsgBtn.setEnabled(false);
+            refreshProfMsgBtn.setText("...");
+            new Thread(() -> {
+                List<Models.Conversation> list = FirebaseRestClient.fetchConversationsForUser(act.currentUser.id);
+                MAIN.post(() -> {
+                    act.userConversations = list;
+                    refreshProfMsgBtn.setEnabled(true);
+                    refreshProfMsgBtn.setText("Refresh");
+                    msgHdr.setText("Messages (" + act.userConversations.size() + ")");
+                    buildConversationCards(act, profMsgWrap, 5);
+                });
+            }).start();
+        });
+        msgHdrRow.addView(refreshProfMsgBtn);
+
+        Button viewAllMsgBtn = UiHelper.smallPillButton(act, "All Chats", UiHelper.EMERALD_LIGHT, UiHelper.EMERALD_DARK);
+        viewAllMsgBtn.setOnClickListener(v -> {
+            act.dashboardSubTab = 5;
+            act.renderCurrentTab();
+        });
+        msgHdrRow.addView(viewAllMsgBtn);
+        col.addView(msgHdrRow, UiHelper.marginBottom(act, 8));
+
+        buildConversationCards(act, profMsgWrap, 5);
+        col.addView(profMsgWrap, UiHelper.marginBottom(act, 14));
+
         // 1. Account Overview & Optional Seller Verification
         col.addView(UiHelper.sectionHeader(act, "My Account & Optional Verification"), UiHelper.marginBottom(act, 8));
         LinearLayout kycCard = new LinearLayout(act);

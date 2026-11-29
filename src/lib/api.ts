@@ -280,6 +280,19 @@ function invalidateWantedCache() {
   cachedWantedByQuery.clear();
 }
 
+function pruneExpiredMessages(convs: Conversation[]): Conversation[] {
+  const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+  const now = Date.now();
+  return convs.map(c => {
+    if (!c || !Array.isArray(c.messages)) return c;
+    const valid = c.messages.filter(m => {
+      const ts = m?.timestamp ? new Date(m.timestamp).getTime() : now;
+      return isNaN(ts) || (now - ts <= sevenDaysMs);
+    });
+    return { ...c, messages: valid };
+  });
+}
+
 export function invalidateAllCaches() {
   cachedSettings = null;
   cachedSettingsAt = 0;
@@ -2914,39 +2927,95 @@ export const api = {
   // Messaging (Express + Cloudflare D1 scoped strictly per user)
   getConversations: async (user: User): Promise<Conversation[]> => {
     if (!user?.id) return [];
+    let list: Conversation[] = [];
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
-        return await fetchApi<Conversation[]>('/conversations', {}, user);
+        list = await fetchApi<Conversation[]>('/conversations', {}, user);
       } catch {}
     }
+    if (list.length === 0) {
+      try {
+        const res = await fetchD1Json<{ success?: boolean; conversations?: Conversation[] }>('?action=conversations');
+        if (Array.isArray(res?.conversations)) {
+          list = res.conversations;
+        }
+      } catch {}
+    }
+    if (list.length === 0) {
+      try {
+        const stored = localStorage.getItem(`findit_conversations_${user.id}`);
+        if (stored) list = JSON.parse(stored);
+      } catch {}
+    }
+    const pruned = pruneExpiredMessages(list);
     try {
-      const res = await fetchD1Json<{ success?: boolean; conversations?: Conversation[] }>('?action=conversations');
-      if (Array.isArray(res?.conversations)) {
-        try {
-          localStorage.setItem(`findit_conversations_${user.id}`, JSON.stringify(res.conversations));
-        } catch {}
-        return res.conversations;
-      }
+      localStorage.setItem(`findit_conversations_${user.id}`, JSON.stringify(pruned));
     } catch {}
-    try {
-      const stored = localStorage.getItem(`findit_conversations_${user.id}`);
-      if (stored) return JSON.parse(stored);
-    } catch {}
-    return [];
+    return pruned;
   },
 
-  createConversation: async (listingId: string, message: string, user: User): Promise<Conversation> => {
+  getConversationById: async (conversationId: string, user: User): Promise<Conversation | null> => {
+    if (!user?.id || !conversationId) return null;
+    let found: Conversation | null = null;
+    if (!isStaticHosting() && isServerBackendAvailable) {
+      try {
+        const list = await fetchApi<Conversation[]>('/conversations', {}, user);
+        found = list.find(c => c.id === conversationId) || null;
+      } catch {}
+    }
+    if (!found) {
+      try {
+        const res = await fetchD1Json<{ success?: boolean; conversation?: Conversation }>(
+          `?action=conversation&id=${encodeURIComponent(conversationId)}`
+        );
+        if (res?.conversation?.id) {
+          found = res.conversation;
+        }
+      } catch {}
+    }
+    if (!found) {
+      try {
+        const stored = localStorage.getItem(`findit_conversations_${user.id}`);
+        const list: Conversation[] = stored ? JSON.parse(stored) : [];
+        found = list.find(c => c.id === conversationId) || null;
+      } catch {}
+    }
+    if (found && Array.isArray(found.messages)) {
+      const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+      const now = Date.now();
+      found = {
+        ...found,
+        messages: found.messages.filter(m => {
+          const ts = m?.timestamp ? new Date(m.timestamp).getTime() : now;
+          return isNaN(ts) || (now - ts <= sevenDaysMs);
+        })
+      };
+    }
+    return found;
+  },
+
+  createConversation: async (
+    listingId: string,
+    message: string,
+    user: User,
+    listingHint?: Advertisement | null
+  ): Promise<Conversation> => {
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
         return await fetchApi<Conversation>('/conversations', { method: 'POST', body: JSON.stringify({ listingId, message }) }, user);
       } catch {}
     }
-    let listingInfo: Advertisement | null = null;
-    try {
-      listingInfo = await api.getListing(listingId, user);
-    } catch {}
-    const newConv: Conversation = {
-      id: `conv_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+    let listingInfo: Advertisement | null = listingHint || null;
+    if (!listingInfo) {
+      try {
+        listingInfo = await api.getListing(listingId, user);
+      } catch {}
+    }
+    const convId = `conv_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    const msgId = `msg_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    const now = new Date().toISOString();
+    let newConv: Conversation = {
+      id: convId,
       listingId,
       listingTitle: listingInfo?.title || 'Ad Conversation',
       listingPrice: listingInfo?.price || 0,
@@ -2954,21 +3023,42 @@ export const api = {
       sellerName: listingInfo?.sellerName || 'Seller',
       buyerId: user.id,
       buyerName: user.name,
-      updatedAt: new Date().toISOString(),
+      updatedAt: now,
       messages: [
         {
-          id: `msg_${Date.now()}`,
+          id: msgId,
           senderId: user.id,
           senderName: user.name,
           text: message,
-          timestamp: new Date().toISOString()
+          timestamp: now
         }
       ]
     };
-    await fetchD1Json('?action=push-item', {
-      method: 'POST',
-      body: JSON.stringify({ type: 'conversation', data: newConv })
-    }).catch(() => {});
+    try {
+      const fastRes = await fetchD1Json<{ success?: boolean; conversation?: Conversation }>('?action=send-message', {
+        method: 'POST',
+        body: JSON.stringify({
+          conversationId: convId,
+          messageId: msgId,
+          text: message,
+          listingId,
+          listingTitle: newConv.listingTitle,
+          listingPrice: newConv.listingPrice,
+          sellerId: newConv.sellerId,
+          sellerName: newConv.sellerName,
+          buyerId: user.id,
+          buyerName: user.name
+        })
+      });
+      if (fastRes?.conversation?.id) {
+        newConv = fastRes.conversation;
+      }
+    } catch {
+      await fetchD1Json('?action=push-item', {
+        method: 'POST',
+        body: JSON.stringify({ type: 'conversation', data: newConv })
+      }).catch(() => {});
+    }
     try {
       const stored = localStorage.getItem(`findit_conversations_${user.id}`);
       const list: Conversation[] = stored ? JSON.parse(stored) : [];
@@ -2978,31 +3068,83 @@ export const api = {
     return newConv;
   },
 
-  sendMessage: async (conversationId: string, text: string, user: User): Promise<Conversation> => {
+  sendMessage: async (
+    conversationId: string,
+    text: string,
+    user: User,
+    contextConv?: Partial<Conversation> | null,
+    clientMessageId?: string
+  ): Promise<Conversation> => {
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
         return await fetchApi<Conversation>(`/conversations/${conversationId}/messages`, { method: 'POST', body: JSON.stringify({ text }) }, user);
       } catch {}
     }
+    const cleanText = text.trim();
+    const msgId = clientMessageId || `msg_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+    const now = new Date().toISOString();
     const msg = {
-      id: `msg_${Date.now()}`,
+      id: msgId,
       senderId: user.id,
-      senderName: user.name,
-      text,
-      timestamp: new Date().toISOString()
+      senderName: user.businessName || user.name,
+      text: cleanText,
+      timestamp: now
     };
-    let targetConv: Conversation | null = null;
+
     try {
-      const list = await api.getConversations(user);
-      const existing = list.find(c => c.id === conversationId);
-      if (existing) {
-        targetConv = {
-          ...existing,
-          updatedAt: new Date().toISOString(),
-          messages: [...(existing.messages || []), msg]
-        };
+      const fastRes = await fetchD1Json<{ success?: boolean; conversation?: Conversation }>('?action=send-message', {
+        method: 'POST',
+        body: JSON.stringify({
+          conversationId,
+          messageId: msgId,
+          text: cleanText,
+          listingId: contextConv?.listingId || '',
+          listingTitle: contextConv?.listingTitle || 'Listing Inquiry',
+          listingPrice: contextConv?.listingPrice || 0,
+          buyerId: contextConv?.buyerId || user.id,
+          buyerName: contextConv?.buyerName || user.name,
+          sellerId: contextConv?.sellerId || '',
+          sellerName: contextConv?.sellerName || 'Seller'
+        })
+      });
+      if (fastRes?.conversation?.id) {
+        try {
+          const stored = localStorage.getItem(`findit_conversations_${user.id}`);
+          const list: Conversation[] = stored ? JSON.parse(stored) : [];
+          const next = [fastRes.conversation, ...list.filter(c => c.id !== conversationId)];
+          localStorage.setItem(`findit_conversations_${user.id}`, JSON.stringify(next));
+        } catch {}
+        return fastRes.conversation;
       }
     } catch {}
+
+    let targetConv: Conversation | null = null;
+    if (contextConv?.id === conversationId) {
+      targetConv = {
+        id: conversationId,
+        listingId: contextConv.listingId || '',
+        listingTitle: contextConv.listingTitle || 'Listing Inquiry',
+        listingPrice: contextConv.listingPrice || 0,
+        sellerId: contextConv.sellerId || 'seller',
+        sellerName: contextConv.sellerName || 'Seller',
+        buyerId: contextConv.buyerId || user.id,
+        buyerName: contextConv.buyerName || user.name,
+        updatedAt: now,
+        messages: [...(contextConv.messages || []).filter(m => m.id !== msgId), msg]
+      };
+    } else {
+      try {
+        const list = await api.getConversations(user);
+        const existing = list.find(c => c.id === conversationId);
+        if (existing) {
+          targetConv = {
+            ...existing,
+            updatedAt: now,
+            messages: [...(existing.messages || []).filter(m => m.id !== msgId), msg]
+          };
+        }
+      } catch {}
+    }
     if (!targetConv) {
       targetConv = {
         id: conversationId,
@@ -3013,7 +3155,7 @@ export const api = {
         sellerName: 'Seller',
         buyerId: user.id,
         buyerName: user.name,
-        updatedAt: new Date().toISOString(),
+        updatedAt: now,
         messages: [msg]
       };
     }

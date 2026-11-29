@@ -62,6 +62,8 @@ export const MyDashboard: React.FC = () => {
     openRegisterModal,
     setAuthModalMode,
     setIsAuthModalOpen,
+    dashboardTab,
+    setDashboardTab,
     settings
   } = useApp();
 
@@ -72,13 +74,15 @@ export const MyDashboard: React.FC = () => {
   const [listings, setListings] = useState<Advertisement[]>([]);
   const [payments, setPayments] = useState<PaymentTransaction[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [activeTab, setActiveTab] = useState<'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile'>('listings');
+  const activeTab = dashboardTab;
+  const setActiveTab = setDashboardTab;
   const [listingFilter, setListingFilter] = useState<'all' | 'active' | 'pending' | 'expired'>('all');
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
   const [replyText, setReplyText] = useState('');
   const [isSendingReply, setIsSendingReply] = useState(false);
   const [selectedReceipt, setSelectedReceipt] = useState<PaymentTransaction | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const chatScrollRef = React.useRef<HTMLDivElement | null>(null);
 
   // Pending Payment Verification Modal & PIN Auto-detection State
   const [verifyingPendingAd, setVerifyingPendingAd] = useState<Advertisement | null>(null);
@@ -251,6 +255,76 @@ export const MyDashboard: React.FC = () => {
   useEffect(() => {
     void loadDashboardData();
   }, [currentUser?.id, refreshDataCounter, settings?.freeRenewalEnabled, settings?.freeRenewalLimitPerUser, settings?.freeRenewalPromoId]);
+
+  useEffect(() => {
+    if (chatScrollRef.current) {
+      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+    }
+  }, [selectedConversation?.id, selectedConversation?.messages?.length]);
+
+  // Fast live polling while user is in Messages or Profile tab
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    if (activeTab !== 'inquiries' && activeTab !== 'profile') return;
+    let cancelled = false;
+
+    const refreshThreadFast = async () => {
+      if (cancelled || document.visibilityState !== 'visible') return;
+      if (activeTab === 'inquiries' && selectedConversation?.id) {
+        const latest = await api.getConversationById(selectedConversation.id, currentUser);
+        if (!cancelled && latest) {
+          setSelectedConversation((prev) => {
+            if (!prev || prev.id !== latest.id) return prev;
+            const map = new Map<string, typeof latest.messages[number]>();
+            for (const m of prev.messages || []) map.set(m.id, m);
+            for (const m of latest.messages || []) map.set(m.id, m);
+            const merged = Array.from(map.values()).sort(
+              (a, b) => (Date.parse(a.timestamp) || 0) - (Date.parse(b.timestamp) || 0)
+            );
+            if (merged.length === prev.messages.length && prev.updatedAt === latest.updatedAt) {
+              return prev;
+            }
+            return { ...latest, messages: merged };
+          });
+          setConversations((prev) =>
+            prev.map((c) => {
+              if (c.id !== latest.id) return c;
+              const map = new Map<string, typeof latest.messages[number]>();
+              for (const m of c.messages || []) map.set(m.id, m);
+              for (const m of latest.messages || []) map.set(m.id, m);
+              const merged = Array.from(map.values()).sort(
+                (a, b) => (Date.parse(a.timestamp) || 0) - (Date.parse(b.timestamp) || 0)
+              );
+              return { ...latest, messages: merged };
+            })
+          );
+        }
+      }
+    };
+
+    const refreshListFast = async () => {
+      if (cancelled || document.visibilityState !== 'visible') return;
+      try {
+        const list = await api.getConversations(currentUser);
+        if (!cancelled && Array.isArray(list)) {
+          setConversations(list);
+        }
+      } catch {}
+    };
+
+    const threadTimer = window.setInterval(() => {
+      void refreshThreadFast();
+    }, 2000);
+    const listTimer = window.setInterval(() => {
+      void refreshListFast();
+    }, 6000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(threadTimer);
+      clearInterval(listTimer);
+    };
+  }, [currentUser?.id, activeTab, selectedConversation?.id]);
 
   // Auto-detect payment completion for pending payment draft using its real Jjuma TXN/reference
   useEffect(() => {
@@ -527,15 +601,51 @@ export const MyDashboard: React.FC = () => {
 
   const handleSendReply = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedConversation || !replyText.trim() || !currentUser) return;
+    const cleanText = replyText.trim();
+    if (!selectedConversation || !cleanText || !currentUser) return;
+
+    const targetConvId = selectedConversation.id;
+    const convSnapshot = selectedConversation;
+    const clientMsgId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const optimisticMsg = {
+      id: clientMsgId,
+      senderId: currentUser.id,
+      senderName: currentUser.businessName || currentUser.name || 'You',
+      text: cleanText,
+      timestamp: new Date().toISOString()
+    };
+
+    // Instant optimistic UI update (0ms delivery feel)
+    setReplyText('');
+    setSelectedConversation((prev) =>
+      prev && prev.id === targetConvId
+        ? { ...prev, updatedAt: optimisticMsg.timestamp, messages: [...(prev.messages || []), optimisticMsg] }
+        : prev
+    );
+    setConversations((prev) => {
+      const target = prev.find((c) => c.id === targetConvId) || convSnapshot;
+      const updatedLocal: Conversation = {
+        ...target,
+        updatedAt: optimisticMsg.timestamp,
+        messages: [...(target.messages || []), optimisticMsg]
+      };
+      return [updatedLocal, ...prev.filter((c) => c.id !== targetConvId)];
+    });
 
     setIsSendingReply(true);
     try {
-      const updated = await api.sendMessage(selectedConversation.id, replyText.trim(), currentUser);
-      setSelectedConversation(updated);
-      setReplyText('');
-      addToast('Reply sent to buyer!', 'success');
-      loadDashboardData();
+      const updated = await api.sendMessage(targetConvId, cleanText, currentUser, convSnapshot, clientMsgId);
+      setSelectedConversation((prev) => {
+        if (!prev || prev.id !== updated.id) return prev;
+        const map = new Map<string, typeof updated.messages[number]>();
+        for (const m of prev.messages || []) map.set(m.id, m);
+        for (const m of updated.messages || []) map.set(m.id, m);
+        const merged = Array.from(map.values()).sort(
+          (a, b) => (Date.parse(a.timestamp) || 0) - (Date.parse(b.timestamp) || 0)
+        );
+        return { ...updated, messages: merged };
+      });
+      setConversations((prev) => [updated, ...prev.filter((c) => c.id !== updated.id)]);
     } catch (err: any) {
       addToast(err.message || 'Failed to send reply', 'error');
     } finally {
@@ -929,9 +1039,9 @@ export const MyDashboard: React.FC = () => {
                 {currentUser.accountType === 'business' ? 'Business Account' : 'Regular Account'}
               </span>
               {currentUser.isVerified && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                  <BadgeCheck className="w-3.5 h-3.5 text-emerald-700" />
-                  Verified
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-black bg-blue-50 text-blue-900 border border-blue-200">
+                  <img src="/assets/aistudio/image_4af1c5f2.png" alt="Verified" className="w-3.5 h-3.5 object-contain" />
+                  <span>Verified Badge</span>
                 </span>
               )}
             </div>
@@ -1040,7 +1150,7 @@ export const MyDashboard: React.FC = () => {
             }`}
           >
             <MessageCircle className="w-3.5 h-3.5" />
-            <span>Direct Messages</span>
+            <span>Messages</span>
             {conversations.length > 0 && (
               <span className="px-1.5 py-0.2 bg-emerald-600 text-white rounded-full text-[10px]">
                 {conversations.length}
@@ -1547,32 +1657,53 @@ export const MyDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* 5. Tab Content: Direct Messages / Inquiries */}
+      {/* 5. Tab Content: Fast In-App Messages */}
       {activeTab === 'inquiries' && currentUser && (
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs grid grid-cols-1 md:grid-cols-3 min-h-[460px]">
           {/* Sidebar */}
-          <div className="border-b md:border-b-0 md:border-r border-slate-200 p-4 space-y-2">
-            <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">
-              Buyer Conversations ({conversations.length})
-            </h3>
+          <div className="border-b md:border-b-0 md:border-r border-slate-200 p-4 space-y-2 max-h-[460px] overflow-y-auto">
+            <div className="flex items-center justify-between mb-2">
+              <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                Conversations ({conversations.length})
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  api.getConversations(currentUser).then(setConversations).catch(() => {});
+                }}
+                className="text-[11px] font-bold text-emerald-700 hover:text-emerald-800 cursor-pointer"
+              >
+                Refresh
+              </button>
+            </div>
             {conversations.length === 0 ? (
               <p className="text-xs text-slate-400 py-6 text-center">No messages yet.</p>
             ) : (
-              conversations.map((conv) => (
-                <button
-                  key={conv.id}
-                  onClick={() => setSelectedConversation(conv)}
-                  className={`w-full text-left p-3 rounded-xl transition-colors cursor-pointer ${
-                    selectedConversation?.id === conv.id ? 'bg-emerald-50 border border-emerald-200' : 'hover:bg-slate-50'
-                  }`}
-                >
-                  <p className="font-bold text-xs text-slate-900 truncate">{conv.buyerName}</p>
-                  <p className="text-[11px] text-emerald-700 font-semibold truncate">{conv.listingTitle}</p>
-                  <p className="text-[10px] text-slate-400 truncate mt-1">
-                    {conv.messages[conv.messages.length - 1]?.text || 'No message yet'}
-                  </p>
-                </button>
-              ))
+              conversations.map((conv) => {
+                const isBuyer = conv.buyerId === currentUser.id;
+                const otherName = isBuyer ? (conv.sellerName || 'Seller') : (conv.buyerName || 'Buyer');
+                const lastMsg = conv.messages[conv.messages.length - 1];
+                return (
+                  <button
+                    key={conv.id}
+                    onClick={() => setSelectedConversation(conv)}
+                    className={`w-full text-left p-3 rounded-xl transition-colors cursor-pointer ${
+                      selectedConversation?.id === conv.id ? 'bg-emerald-50 border border-emerald-200' : 'hover:bg-slate-50 border border-transparent'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-bold text-xs text-slate-900 truncate">{otherName}</p>
+                      <span className="text-[9.5px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">
+                        {isBuyer ? 'Seller' : 'Buyer'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-emerald-700 font-semibold truncate">{conv.listingTitle}</p>
+                    <p className="text-[10px] text-slate-500 truncate mt-1">
+                      {lastMsg?.text || 'No message yet'}
+                    </p>
+                  </button>
+                );
+              })
             )}
           </div>
 
@@ -1580,12 +1711,22 @@ export const MyDashboard: React.FC = () => {
           <div className="md:col-span-2 flex flex-col justify-between p-4 sm:p-5">
             {selectedConversation ? (
               <>
-                <div className="border-b border-slate-100 pb-3 mb-3">
-                  <h4 className="font-bold text-sm text-slate-900">{selectedConversation.buyerName}</h4>
-                  <p className="text-xs text-slate-500">Regarding: {selectedConversation.listingTitle}</p>
+                <div className="border-b border-slate-100 pb-3 mb-3 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <h4 className="font-bold text-sm text-slate-900 truncate">
+                      {selectedConversation.buyerId === currentUser.id
+                        ? (selectedConversation.sellerName || 'Seller')
+                        : (selectedConversation.buyerName || 'Buyer')}
+                    </h4>
+                    <p className="text-xs text-slate-500 truncate">Regarding: {selectedConversation.listingTitle}</p>
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-1 rounded-full shrink-0">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    <span>Live</span>
+                  </span>
                 </div>
 
-                <div className="flex-1 overflow-y-auto space-y-3 pr-2 mb-4 max-h-[300px]">
+                <div ref={chatScrollRef} className="flex-1 overflow-y-auto space-y-3 pr-2 mb-4 max-h-[300px]">
                   {selectedConversation.messages.map((m) => {
                     const isMe = m.senderId === currentUser.id;
                     return (
@@ -1610,22 +1751,22 @@ export const MyDashboard: React.FC = () => {
                     type="text"
                     value={replyText}
                     onChange={(e) => setReplyText(e.target.value)}
-                    placeholder="Type your reply to buyer..."
+                    placeholder="Type a message..."
                     className="flex-1 min-h-[42px] px-4 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
                   />
                   <button
                     type="submit"
-                    disabled={isSendingReply || !replyText.trim()}
+                    disabled={!replyText.trim()}
                     className="px-4 py-2 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
                   >
                     <Send className="w-3.5 h-3.5" />
-                    <span>Send</span>
+                    <span>{isSendingReply ? 'Sending' : 'Send'}</span>
                   </button>
                 </form>
               </>
             ) : (
               <div className="flex-1 flex items-center justify-center text-xs text-slate-400">
-                Select a buyer conversation from the left to read and reply.
+                Select a conversation from the left to read and reply.
               </div>
             )}
           </div>
@@ -1719,6 +1860,63 @@ export const MyDashboard: React.FC = () => {
 
         return (
           <div className="space-y-6">
+            {/* In-App Messages Shortcut & Inbox inside Profile */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                    <MessageCircle className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-sm font-black text-slate-900">Messages ({conversations.length})</h3>
+                    <p className="text-xs text-slate-500">Fast in-app buyer &amp; seller chats</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('inquiries')}
+                  className="px-3.5 py-2 min-h-[38px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>Open Messages</span>
+                </button>
+              </div>
+
+              {conversations.length === 0 ? (
+                <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                  No conversations yet. Open any listing and send an inquiry to start chatting.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {conversations.slice(0, 6).map((conv) => {
+                    const isBuyer = conv.buyerId === currentUser.id;
+                    const otherName = isBuyer ? (conv.sellerName || 'Seller') : (conv.buyerName || 'Buyer');
+                    const lastMsg = conv.messages[conv.messages.length - 1];
+                    return (
+                      <button
+                        key={conv.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedConversation(conv);
+                          setActiveTab('inquiries');
+                        }}
+                        className="text-left p-3 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-emerald-50/60 hover:border-emerald-300 transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="text-xs font-bold text-slate-900 truncate">{otherName}</span>
+                          <span className="text-[10px] text-slate-400 shrink-0">
+                            {new Date(conv.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          </span>
+                        </div>
+                        <p className="text-[11px] font-semibold text-emerald-700 truncate">{conv.listingTitle}</p>
+                        <p className="text-[11px] text-slate-600 truncate mt-0.5">{lastMsg?.text || 'Tap to chat'}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               {/* Changeable Account Details */}
               <form onSubmit={handleSaveProfileChanges} className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">

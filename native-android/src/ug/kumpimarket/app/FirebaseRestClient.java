@@ -1348,6 +1348,7 @@ public class FirebaseRestClient {
                 p.name = safeOptString(rawVal, "name", Models.nonEmpty(base.name, key));
                 p.tagline = safeOptString(rawVal, "tagline", Models.nonEmpty(base.tagline, ""));
                 p.feeUgx = safeOptLong(rawVal, base.feeUgx > 0 ? base.feeUgx : 5000L, "feeUgx", "fee_ugx");
+                p.renewalFeeUgx = safeOptLong(rawVal, base.renewalFeeUgx > 0 ? base.renewalFeeUgx : 2000L, "renewalFeeUgx", "renewal_fee_ugx");
                 p.durationDays = (int) safeOptLong(rawVal, base.durationDays > 0 ? base.durationDays : 30, "durationDays", "duration_days");
                 p.listingQuantity = Math.max(1, (int) safeOptLong(rawVal, base.listingQuantity > 0 ? base.listingQuantity : 1, "listingQuantity", "listing_quantity"));
                 boolean isBizDef = "business_pro".equals(key) || "business_golden".equals(key) || "diamond".equals(key);
@@ -1365,7 +1366,7 @@ public class FirebaseRestClient {
             ps.standardListingFeeUgx = merged.get("standard").feeUgx;
         }
         if (merged.containsKey("renew")) {
-            ps.renewalFeeUgx = merged.get("renew").feeUgx;
+            ps.renewalFeeUgx = merged.get("renew").feeUgx > 0 ? merged.get("renew").feeUgx : merged.get("renew").renewalFeeUgx;
         }
         if (merged.containsKey("featured")) {
             ps.featuredListingFeeUgx = merged.get("featured").feeUgx;
@@ -1397,27 +1398,43 @@ public class FirebaseRestClient {
         }
         if (ps.packages.containsKey("renew")) {
             ps.packages.get("renew").feeUgx = ps.renewalFeeUgx;
+            ps.packages.get("renew").renewalFeeUgx = ps.renewalFeeUgx;
         }
         if (ps.packages.containsKey("featured")) {
             ps.packages.get("featured").feeUgx = ps.featuredListingFeeUgx;
         }
-
-        JSONObject s = new JSONObject();
-        s.put("siteName", Models.nonEmpty(ps.siteName, "Kumpi Market Uganda"));
-        s.put("standardListingFeeUgx", ps.standardListingFeeUgx);
-        s.put("renewalFeeUgx", ps.renewalFeeUgx);
-        s.put("standardDurationDays", ps.standardDurationDays);
-        s.put("freePostingEnabled", ps.freePostingEnabled);
-        s.put("freeRenewalEnabled", ps.freeRenewalEnabled);
-        s.put("heroNotice", Models.nonEmpty(ps.heroNotice, ""));
-        s.put("updatedAt", Models.formatIsoNow());
 
         JSONObject pkgs = new JSONObject();
         for (Models.ListingPackage p : ps.packages.values()) {
             if (p == null || Models.nonEmpty(p.id, "").isEmpty()) continue;
             pkgs.put(p.id, pkgToJson(p));
         }
+
+        JSONObject s = new JSONObject();
+        s.put("siteName", Models.nonEmpty(ps.siteName, "Kumpi Market Uganda"));
+        s.put("site_name", Models.nonEmpty(ps.siteName, "Kumpi Market Uganda"));
+        s.put("standardListingFeeUgx", ps.standardListingFeeUgx);
+        s.put("standard_listing_fee_ugx", ps.standardListingFeeUgx);
+        s.put("renewalFeeUgx", ps.renewalFeeUgx);
+        s.put("renewal_fee_ugx", ps.renewalFeeUgx);
+        s.put("featuredListingFeeUgx", ps.featuredListingFeeUgx);
+        s.put("featured_listing_fee_ugx", ps.featuredListingFeeUgx);
+        s.put("boostedListingFeeUgx", ps.boostedListingFeeUgx);
+        s.put("agentListingFeeUgx", ps.agentListingFeeUgx);
+        s.put("businessListingFeeUgx", ps.businessListingFeeUgx);
+        s.put("businessGoldenFeeUgx", ps.businessGoldenFeeUgx);
+        s.put("diamondListingFeeUgx", ps.diamondListingFeeUgx);
+        s.put("standardDurationDays", ps.standardDurationDays);
+        s.put("standard_duration_days", ps.standardDurationDays);
+        s.put("freePostingEnabled", ps.freePostingEnabled);
+        s.put("free_posting_enabled", ps.freePostingEnabled);
+        s.put("freeRenewalEnabled", ps.freeRenewalEnabled);
+        s.put("free_renewal_enabled", ps.freeRenewalEnabled);
+        s.put("heroNotice", Models.nonEmpty(ps.heroNotice, ""));
+        s.put("hero_notice", Models.nonEmpty(ps.heroNotice, ""));
         s.put("packages", pkgs);
+        s.put("packages_json", pkgs.toString());
+        s.put("updatedAt", Models.formatIsoNow());
 
         JSONObject body = new JSONObject();
         body.put("type", "settings");
@@ -1436,11 +1453,19 @@ public class FirebaseRestClient {
         f.put("name", Models.nonEmpty(p.name, p.id));
         f.put("tagline", Models.nonEmpty(p.tagline, ""));
         f.put("feeUgx", p.feeUgx);
+        f.put("fee_ugx", p.feeUgx);
+        f.put("renewalFeeUgx", p.renewalFeeUgx > 0 ? p.renewalFeeUgx : 2000L);
+        f.put("renewal_fee_ugx", p.renewalFeeUgx > 0 ? p.renewalFeeUgx : 2000L);
         f.put("durationDays", p.durationDays);
+        f.put("duration_days", p.durationDays);
         f.put("listingQuantity", Math.max(1, p.listingQuantity));
+        f.put("listing_quantity", Math.max(1, p.listingQuantity));
         f.put("allowedAccountTypes", Models.nonEmpty(p.allowedAccountTypes, "all"));
+        f.put("allowed_account_types", Models.nonEmpty(p.allowedAccountTypes, "all"));
         f.put("isActive", p.isActive);
+        f.put("is_active", p.isActive);
         f.put("isRenewal", p.isRenewal);
+        f.put("is_renewal", p.isRenewal);
         f.put("badge", Models.nonEmpty(p.badge, p.name));
         JSONArray featArr = new JSONArray();
         if (p.features != null) {
@@ -2441,7 +2466,7 @@ public class FirebaseRestClient {
         String cleanUid = userId.trim();
         try {
             String encUid = URLEncoder.encode(cleanUid, "UTF-8");
-            JSONObject res = requestD1Json("GET", "?action=conversations&userId=" + encUid, null, 5000, 7000);
+            JSONObject res = requestD1Json("GET", "?action=conversations&userId=" + encUid, null, 3500, 5500);
             JSONArray arr = res.optJSONArray("conversations");
             if (arr != null) {
                 parseConversationsArray(arr, cleanUid, out);
@@ -2466,47 +2491,106 @@ public class FirebaseRestClient {
         return out;
     }
 
+    public static Models.Conversation fetchSingleConversation(String convId, String userId) {
+        if (convId == null || convId.trim().isEmpty()) return null;
+        try {
+            String encId = URLEncoder.encode(convId.trim(), "UTF-8");
+            JSONObject res = requestD1Json("GET", "?action=conversation&id=" + encId, null, 3000, 4500);
+            JSONObject convObj = res.optJSONObject("conversation");
+            if (convObj != null) {
+                return parseConversationObject(convObj, userId);
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    private static Models.Conversation parseConversationObject(JSONObject o, String userId) {
+        if (o == null) return null;
+        Models.Conversation c = new Models.Conversation();
+        c.id = safeOptString(o, "id", "");
+        if (c.id.isEmpty()) return null;
+        c.listingId = safeOptStringMulti(o, "", "listingId", "listing_id");
+        c.listingTitle = safeOptStringMulti(o, "Listing Chat", "listingTitle", "listing_title");
+        c.listingPrice = safeOptLong(o, 0L, "listingPrice", "listing_price");
+        c.buyerId = safeOptStringMulti(o, "", "buyerId", "buyer_id");
+        c.buyerName = safeOptStringMulti(o, "Buyer", "buyerName", "buyer_name");
+        c.sellerId = safeOptStringMulti(o, "", "sellerId", "seller_id");
+        c.sellerName = safeOptStringMulti(o, "Seller", "sellerName", "seller_name");
+        c.updatedAt = safeOptStringMulti(o, "", "updatedAt", "updated_at");
+        if (userId != null && !userId.isEmpty() && !userId.equals(c.buyerId) && !userId.equals(c.sellerId)) {
+            return null;
+        }
+        JSONArray msgArr = o.optJSONArray("messages");
+        if (msgArr == null) {
+            String ms = safeOptString(o, "messages_json", "");
+            if (ms.startsWith("[")) {
+                try { msgArr = new JSONArray(ms); } catch (Exception ignored) {}
+            }
+        }
+        if (msgArr != null) {
+            for (int j = 0; j < msgArr.length(); j++) {
+                JSONObject mo = msgArr.optJSONObject(j);
+                if (mo == null) continue;
+                Models.ChatMessage m = new Models.ChatMessage();
+                m.id = safeOptString(mo, "id", "msg-" + j);
+                m.senderId = safeOptString(mo, "senderId", "");
+                m.senderName = safeOptString(mo, "senderName", "User");
+                m.text = safeOptString(mo, "text", "");
+                m.timestamp = safeOptString(mo, "timestamp", "");
+                if (!m.text.isEmpty()) c.messages.add(m);
+            }
+        }
+        return c;
+    }
+
     private static void parseConversationsArray(JSONArray arr, String userId, List<Models.Conversation> out) {
         if (arr == null) return;
         for (int i = 0; i < arr.length(); i++) {
-            JSONObject o = arr.optJSONObject(i);
-            if (o == null) continue;
-            Models.Conversation c = new Models.Conversation();
-            c.id = safeOptString(o, "id", "");
-            if (c.id.isEmpty()) continue;
-            c.listingId = safeOptStringMulti(o, "", "listingId", "listing_id");
-            c.listingTitle = safeOptStringMulti(o, "Listing Chat", "listingTitle", "listing_title");
-            c.listingPrice = safeOptLong(o, 0L, "listingPrice", "listing_price");
-            c.buyerId = safeOptStringMulti(o, "", "buyerId", "buyer_id");
-            c.buyerName = safeOptStringMulti(o, "Buyer", "buyerName", "buyer_name");
-            c.sellerId = safeOptStringMulti(o, "", "sellerId", "seller_id");
-            c.sellerName = safeOptStringMulti(o, "Seller", "sellerName", "seller_name");
-            c.updatedAt = safeOptStringMulti(o, "", "updatedAt", "updated_at");
-            if (userId != null && !userId.equals(c.buyerId) && !userId.equals(c.sellerId)) {
-                continue;
-            }
-            JSONArray msgArr = o.optJSONArray("messages");
-            if (msgArr == null) {
-                String ms = safeOptString(o, "messages_json", "");
-                if (ms.startsWith("[")) {
-                    try { msgArr = new JSONArray(ms); } catch (Exception ignored) {}
-                }
-            }
-            if (msgArr != null) {
-                for (int j = 0; j < msgArr.length(); j++) {
-                    JSONObject mo = msgArr.optJSONObject(j);
-                    if (mo == null) continue;
-                    Models.ChatMessage m = new Models.ChatMessage();
-                    m.id = safeOptString(mo, "id", "msg-" + j);
-                    m.senderId = safeOptString(mo, "senderId", "");
-                    m.senderName = safeOptString(mo, "senderName", "User");
-                    m.text = safeOptString(mo, "text", "");
-                    m.timestamp = safeOptString(mo, "timestamp", "");
-                    if (!m.text.isEmpty()) c.messages.add(m);
-                }
-            }
-            out.add(c);
+            Models.Conversation c = parseConversationObject(arr.optJSONObject(i), userId);
+            if (c != null) out.add(c);
         }
+    }
+
+    public static Models.Conversation findOrCreateLocalConversation(
+            List<Models.Conversation> inMemory,
+            Models.Advertisement ad,
+            Models.UserProfile buyer
+    ) {
+        if (inMemory != null && ad != null && buyer != null) {
+            for (Models.Conversation c : inMemory) {
+                if (ad.id.equals(c.listingId) && buyer.id.equals(c.buyerId)) {
+                    return c;
+                }
+            }
+        }
+        if (appContext != null && ad != null && buyer != null) {
+            try {
+                String cached = appContext.getSharedPreferences(CACHE_PREFS, Context.MODE_PRIVATE)
+                        .getString("d1_convs_" + buyer.id.trim(), null);
+                if (cached != null && cached.startsWith("[")) {
+                    List<Models.Conversation> list = new ArrayList<>();
+                    parseConversationsArray(new JSONArray(cached), buyer.id.trim(), list);
+                    for (Models.Conversation c : list) {
+                        if (ad.id.equals(c.listingId) && buyer.id.equals(c.buyerId)) {
+                            return c;
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+        Models.Conversation c = new Models.Conversation();
+        c.id = "conv-" + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 5);
+        c.listingId = Models.nonEmpty(ad != null ? ad.id : "", "");
+        c.listingTitle = Models.nonEmpty(ad != null ? ad.title : "", "Listing Inquiry");
+        c.listingPrice = ad != null ? ad.price : 0L;
+        c.buyerId = Models.nonEmpty(buyer != null ? buyer.id : "", "");
+        c.buyerName = Models.nonEmpty(buyer != null ? buyer.displayLabel() : "", "Buyer");
+        c.sellerId = Models.nonEmpty(ad != null ? ad.sellerId : "", "");
+        c.sellerName = Models.nonEmpty(ad != null ? ad.sellerName : "", "Seller");
+        c.updatedAt = Models.formatIsoNow();
+        c.messages = new ArrayList<>();
+        return c;
     }
 
     public static Models.Conversation startOrGetConversation(Models.Advertisement ad, Models.UserProfile buyer) throws Exception {
@@ -2516,32 +2600,55 @@ public class FirebaseRestClient {
                 return c;
             }
         }
-        Models.Conversation c = new Models.Conversation();
-        c.id = "conv-" + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 5);
-        c.listingId = Models.nonEmpty(ad.id, "");
-        c.listingTitle = Models.nonEmpty(ad.title, "Listing Inquiry");
-        c.listingPrice = ad.price;
-        c.buyerId = Models.nonEmpty(buyer.id, "");
-        c.buyerName = Models.nonEmpty(buyer.name, "Buyer");
-        c.sellerId = Models.nonEmpty(ad.sellerId, "");
-        c.sellerName = Models.nonEmpty(ad.sellerName, "Seller");
-        c.updatedAt = Models.formatIsoNow();
-        c.messages = new ArrayList<>();
+        Models.Conversation c = findOrCreateLocalConversation(null, ad, buyer);
         saveConversation(c);
         return c;
     }
 
     public static Models.Conversation sendMessage(Models.Conversation conv, Models.UserProfile sender, String text) throws Exception {
         Models.ChatMessage msg = new Models.ChatMessage();
-        msg.id = "msg-" + System.currentTimeMillis();
+        msg.id = "msg-" + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 5);
         msg.senderId = Models.nonEmpty(sender.id, "");
-        msg.senderName = Models.nonEmpty(sender.name, "User");
+        msg.senderName = Models.nonEmpty(sender.displayLabel(), "User");
         msg.text = text.trim();
         msg.timestamp = Models.formatIsoNow();
         conv.messages.add(msg);
         conv.updatedAt = msg.timestamp;
-        saveConversation(conv);
-        return conv;
+        return sendMessageFast(conv, sender, msg);
+    }
+
+    public static Models.Conversation sendMessageFast(
+            Models.Conversation conv,
+            Models.UserProfile sender,
+            Models.ChatMessage msg
+    ) throws Exception {
+        try {
+            JSONObject body = new JSONObject();
+            body.put("conversationId", Models.nonEmpty(conv.id, ""));
+            body.put("messageId", Models.nonEmpty(msg.id, ""));
+            body.put("text", Models.nonEmpty(msg.text, ""));
+            body.put("listingId", Models.nonEmpty(conv.listingId, ""));
+            body.put("listingTitle", Models.nonEmpty(conv.listingTitle, "Listing Inquiry"));
+            body.put("listingPrice", conv.listingPrice);
+            body.put("buyerId", Models.nonEmpty(conv.buyerId, ""));
+            body.put("buyerName", Models.nonEmpty(conv.buyerName, "Buyer"));
+            body.put("sellerId", Models.nonEmpty(conv.sellerId, ""));
+            body.put("sellerName", Models.nonEmpty(conv.sellerName, "Seller"));
+            body.put("senderName", Models.nonEmpty(sender != null ? sender.displayLabel() : msg.senderName, "User"));
+
+            JSONObject res = requestD1Json("POST", "?action=send-message", body.toString(), 4000, 6000);
+            JSONObject serverConvObj = res.optJSONObject("conversation");
+            if (serverConvObj != null) {
+                Models.Conversation parsed = parseConversationObject(serverConvObj, sender != null ? sender.id : null);
+                if (parsed != null) {
+                    return parsed;
+                }
+            }
+            return conv;
+        } catch (Exception primaryErr) {
+            saveConversation(conv);
+            return conv;
+        }
     }
 
     private static void saveConversation(Models.Conversation c) throws Exception {
@@ -2577,7 +2684,7 @@ public class FirebaseRestClient {
         body.put("type", "conversation");
         body.put("data", obj);
 
-        requestD1Json("POST", "?action=push-item", body.toString());
+        requestD1Json("POST", "?action=push-item", body.toString(), 4000, 6500);
     }
 
     // ==================== USER-SCOPED FAVORITES & SAVED SEARCHES ====================

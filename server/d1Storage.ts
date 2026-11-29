@@ -547,8 +547,53 @@ function buildListingMutation(ad: Advertisement | Record<string, any>): { sql: s
 }
 
 function buildSettingsMutation(s: PlatformSettings | Record<string, any>, docId = 'platform'): { sql: string; params: unknown[] }[] {
-  const raw = JSON.stringify(s);
-  const ts = String((s as any).updatedAt || nowIso());
+  const normalizedPkgs = normalizePackagesMap(s.packages, s);
+  const stdFee = Number(s.standardListingFeeUgx ?? (s as any).standard_listing_fee_ugx ?? normalizedPkgs.standard?.feeUgx ?? 5000);
+  const renFee = Number(s.renewalFeeUgx ?? (s as any).renewal_fee_ugx ?? normalizedPkgs.renew?.feeUgx ?? normalizedPkgs.renew?.renewalFeeUgx ?? 2000);
+  const featFee = Number((s as any).featuredListingFeeUgx ?? (s as any).featured_listing_fee_ugx ?? normalizedPkgs.featured?.feeUgx ?? 15000);
+  const boostFee = Number((s as any).boostedListingFeeUgx ?? normalizedPkgs.boosted?.feeUgx ?? 10000);
+  const agentFee = Number((s as any).agentListingFeeUgx ?? normalizedPkgs.agent?.feeUgx ?? 20000);
+  const bizFee = Number((s as any).businessListingFeeUgx ?? normalizedPkgs.business_pro?.feeUgx ?? 35000);
+  const bizGoldFee = Number((s as any).businessGoldenFeeUgx ?? normalizedPkgs.business_golden?.feeUgx ?? 65000);
+  const diamFee = Number((s as any).diamondListingFeeUgx ?? normalizedPkgs.diamond?.feeUgx ?? 100000);
+  const durationDays = Number(s.standardDurationDays ?? (s as any).standard_duration_days ?? 30);
+  const freePost = Boolean(s.freePostingEnabled ?? (s as any).free_posting_enabled ?? false);
+  const freeRen = Boolean(s.freeRenewalEnabled ?? (s as any).free_renewal_enabled ?? false);
+  const heroNotice = String(s.heroNotice ?? (s as any).hero_notice ?? '');
+
+  const enriched = {
+    ...s,
+    siteName: String(s.siteName || (s as any).site_name || 'Kumpi Market Uganda'),
+    site_name: String(s.siteName || (s as any).site_name || 'Kumpi Market Uganda'),
+    tagline: String(s.tagline || ''),
+    defaultCurrency: 'UGX',
+    default_currency: 'UGX',
+    standardListingFeeUgx: stdFee,
+    standard_listing_fee_ugx: stdFee,
+    renewalFeeUgx: renFee,
+    renewal_fee_ugx: renFee,
+    featuredListingFeeUgx: featFee,
+    featured_listing_fee_ugx: featFee,
+    boostedListingFeeUgx: boostFee,
+    agentListingFeeUgx: agentFee,
+    businessListingFeeUgx: bizFee,
+    businessGoldenFeeUgx: bizGoldFee,
+    diamondListingFeeUgx: diamFee,
+    standardDurationDays: durationDays,
+    standard_duration_days: durationDays,
+    freePostingEnabled: freePost,
+    free_posting_enabled: freePost,
+    freeRenewalEnabled: freeRen,
+    free_renewal_enabled: freeRen,
+    heroNotice: heroNotice,
+    hero_notice: heroNotice,
+    packages: normalizedPkgs,
+    packages_json: JSON.stringify(normalizedPkgs),
+    updatedAt: String((s as any).updatedAt || nowIso()),
+  };
+
+  const raw = JSON.stringify(enriched);
+  const ts = enriched.updatedAt;
   return [
     {
       sql: `INSERT INTO settings (
@@ -569,15 +614,15 @@ function buildSettingsMutation(s: PlatformSettings | Record<string, any>, docId 
               updated_at = excluded.updated_at`,
       params: [
         docId,
-        String(s.siteName || 'Kumpi Market Uganda'),
-        String(s.tagline || ''),
-        String(s.defaultCurrency || 'UGX'),
-        Number(s.standardListingFeeUgx || 0),
-        Number(s.renewalFeeUgx || 0),
-        Number(s.standardDurationDays || 30),
-        s.freePostingEnabled ? 1 : 0,
-        s.freeRenewalEnabled ? 1 : 0,
-        JSON.stringify(s.packages && typeof s.packages === 'object' ? s.packages : {}),
+        enriched.siteName,
+        enriched.tagline,
+        'UGX',
+        stdFee,
+        renFee,
+        durationDays,
+        freePost ? 1 : 0,
+        freeRen ? 1 : 0,
+        enriched.packages_json,
         raw,
         ts,
       ],
@@ -1277,11 +1322,50 @@ export async function getSettingsFromD1(): Promise<PlatformSettings | null> {
   const res = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM settings WHERE id = 'platform' LIMIT 1`);
   if (!res.success || !res.results[0]?.raw_json) return null;
   try {
-    const parsed = JSON.parse(res.results[0].raw_json) as PlatformSettings;
+    const parsed = JSON.parse(res.results[0].raw_json) as any;
+    const normalizedPkgs = normalizePackagesMap(parsed.packages, parsed);
+    const stdFee = Number(parsed.standardListingFeeUgx ?? parsed.standard_listing_fee_ugx ?? normalizedPkgs.standard?.feeUgx ?? 5000);
+    const renFee = Number(parsed.renewalFeeUgx ?? parsed.renewal_fee_ugx ?? normalizedPkgs.renew?.feeUgx ?? normalizedPkgs.renew?.renewalFeeUgx ?? 2000);
+    const featFee = Number(parsed.featuredListingFeeUgx ?? parsed.featured_listing_fee_ugx ?? normalizedPkgs.featured?.feeUgx ?? 15000);
+    const boostFee = Number(parsed.boostedListingFeeUgx ?? normalizedPkgs.boosted?.feeUgx ?? 10000);
+    const agentFee = Number(parsed.agentListingFeeUgx ?? normalizedPkgs.agent?.feeUgx ?? 20000);
+    const bizFee = Number(parsed.businessListingFeeUgx ?? normalizedPkgs.business_pro?.feeUgx ?? 35000);
+    const bizGoldFee = Number(parsed.businessGoldenFeeUgx ?? normalizedPkgs.business_golden?.feeUgx ?? 65000);
+    const diamFee = Number(parsed.diamondListingFeeUgx ?? normalizedPkgs.diamond?.feeUgx ?? 100000);
+    const durationDays = Number(parsed.standardDurationDays ?? parsed.standard_duration_days ?? 30);
+    const freePost = Boolean(parsed.freePostingEnabled ?? parsed.free_posting_enabled ?? false);
+    const freeRen = Boolean(parsed.freeRenewalEnabled ?? parsed.free_renewal_enabled ?? false);
+    const heroNotice = String(parsed.heroNotice ?? parsed.hero_notice ?? '');
+
     return {
       ...parsed,
-      packages: normalizePackagesMap(parsed.packages, parsed),
-    };
+      siteName: String(parsed.siteName || parsed.site_name || 'Kumpi Market Uganda'),
+      site_name: String(parsed.siteName || parsed.site_name || 'Kumpi Market Uganda'),
+      tagline: String(parsed.tagline || ''),
+      defaultCurrency: 'UGX',
+      default_currency: 'UGX',
+      standardListingFeeUgx: stdFee,
+      standard_listing_fee_ugx: stdFee,
+      renewalFeeUgx: renFee,
+      renewal_fee_ugx: renFee,
+      featuredListingFeeUgx: featFee,
+      featured_listing_fee_ugx: featFee,
+      boostedListingFeeUgx: boostFee,
+      agentListingFeeUgx: agentFee,
+      businessListingFeeUgx: bizFee,
+      businessGoldenFeeUgx: bizGoldFee,
+      diamondListingFeeUgx: diamFee,
+      standardDurationDays: durationDays,
+      standard_duration_days: durationDays,
+      freePostingEnabled: freePost,
+      free_posting_enabled: freePost,
+      freeRenewalEnabled: freeRen,
+      free_renewal_enabled: freeRen,
+      heroNotice: heroNotice,
+      hero_notice: heroNotice,
+      packages: normalizedPkgs,
+      packages_json: JSON.stringify(normalizedPkgs),
+    } as PlatformSettings;
   } catch {
     return null;
   }

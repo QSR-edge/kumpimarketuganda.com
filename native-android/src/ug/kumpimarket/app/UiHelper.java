@@ -249,6 +249,12 @@ public class UiHelper {
             c.drawLine(4 * u, 12 * u, 14 * u, 12 * u, p);
             c.drawLine(10.5f * u, 8.5f * u, 14 * u, 12 * u, p);
             c.drawLine(10.5f * u, 15.5f * u, 14 * u, 12 * u, p);
+        } else if ("profile".equals(kind)) {
+            c.drawCircle(12 * u, 8 * u, 4 * u, p);
+            Path shoulders = new Path();
+            shoulders.moveTo(4.5f * u, 20.5f * u);
+            shoulders.arcTo(new RectF(4.5f * u, 14.5f * u, 19.5f * u, 26.5f * u), 180, 180, false);
+            c.drawPath(shoulders, p);
         } else if ("trash".equals(kind)) {
             c.drawLine(4 * u, 6.5f * u, 20 * u, 6.5f * u, p);
             c.drawLine(9 * u, 6.5f * u, 9 * u, 4 * u, p);

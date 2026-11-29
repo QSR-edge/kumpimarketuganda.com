@@ -100,6 +100,7 @@ const DEFAULT_WORKER_PACKAGES: Record<string, Record<string, any>> = {
     name: 'Standard',
     tagline: 'Single-product visibility in search & district listings',
     feeUgx: 5000,
+    renewalFeeUgx: 2000,
     durationDays: 30,
     listingQuantity: 1,
     allowedAccountTypes: 'all',
@@ -117,6 +118,7 @@ const DEFAULT_WORKER_PACKAGES: Record<string, Record<string, any>> = {
     name: 'Featured',
     tagline: 'Priority homepage showcase and top of category search',
     feeUgx: 15000,
+    renewalFeeUgx: 5000,
     durationDays: 30,
     listingQuantity: 1,
     allowedAccountTypes: 'all',
@@ -134,6 +136,7 @@ const DEFAULT_WORKER_PACKAGES: Record<string, Record<string, any>> = {
     name: 'Boosted',
     tagline: 'Accelerated discovery in location and related search matching',
     feeUgx: 10000,
+    renewalFeeUgx: 4000,
     durationDays: 14,
     listingQuantity: 1,
     allowedAccountTypes: 'all',
@@ -151,6 +154,7 @@ const DEFAULT_WORKER_PACKAGES: Record<string, Record<string, any>> = {
     name: 'Bronze',
     tagline: 'Cost-effective high-visibility tier with priority lead matching',
     feeUgx: 20000,
+    renewalFeeUgx: 7000,
     durationDays: 30,
     listingQuantity: 1,
     allowedAccountTypes: 'all',
@@ -168,6 +172,7 @@ const DEFAULT_WORKER_PACKAGES: Record<string, Record<string, any>> = {
     name: 'Business Pro',
     tagline: 'Multi-item or single-product promotion for verified Uganda shops',
     feeUgx: 35000,
+    renewalFeeUgx: 12000,
     durationDays: 45,
     listingQuantity: 5,
     allowedAccountTypes: 'business',
@@ -185,6 +190,7 @@ const DEFAULT_WORKER_PACKAGES: Record<string, Record<string, any>> = {
     name: 'Business Golden',
     tagline: 'Premium high-volume business tier with homepage & district priority',
     feeUgx: 65000,
+    renewalFeeUgx: 25000,
     durationDays: 60,
     listingQuantity: 15,
     allowedAccountTypes: 'business',
@@ -202,6 +208,7 @@ const DEFAULT_WORKER_PACKAGES: Record<string, Record<string, any>> = {
     name: 'Diamond',
     tagline: 'Maximum nationwide spotlight for flagship listings & enterprise brands',
     feeUgx: 100000,
+    renewalFeeUgx: 40000,
     durationDays: 90,
     listingQuantity: 30,
     allowedAccountTypes: 'business',
@@ -219,6 +226,7 @@ const DEFAULT_WORKER_PACKAGES: Record<string, Record<string, any>> = {
     name: 'Ad Re-subscription',
     tagline: 'Reactivate an expired advertisement for another 30 days',
     feeUgx: 2000,
+    renewalFeeUgx: 2000,
     durationDays: 30,
     listingQuantity: 1,
     allowedAccountTypes: 'all',
@@ -250,6 +258,7 @@ function normalizeWorkerPackagesMap(
         name: key === 'agent' ? 'Bronze' : String(rawVal.name || key),
         tagline: String(rawVal.tagline || ''),
         feeUgx: Number(rawVal.feeUgx || 5000),
+        renewalFeeUgx: Number(rawVal.renewalFeeUgx || 2000),
         durationDays: Number(rawVal.durationDays || 30),
         listingQuantity: Number(rawVal.listingQuantity || 1),
         allowedAccountTypes: rawVal.allowedAccountTypes || 'all',
@@ -265,6 +274,26 @@ function normalizeWorkerPackagesMap(
         resolvedName = 'Bronze';
         resolvedBadge = 'Bronze';
       }
+      const rawFee = typeof rawVal.feeUgx === 'number'
+        ? rawVal.feeUgx
+        : (typeof rawVal.fee_ugx === 'number' ? rawVal.fee_ugx : base.feeUgx);
+      const rawRenFee = typeof rawVal.renewalFeeUgx === 'number'
+        ? rawVal.renewalFeeUgx
+        : (typeof rawVal.renewal_fee_ugx === 'number'
+            ? rawVal.renewal_fee_ugx
+            : (base.renewalFeeUgx ?? (key === 'renew' ? rawFee : 2000)));
+      const rawDuration = typeof rawVal.durationDays === 'number'
+        ? rawVal.durationDays
+        : (typeof rawVal.duration_days === 'number' ? rawVal.duration_days : base.durationDays);
+      const rawQuantity = typeof rawVal.listingQuantity === 'number' && rawVal.listingQuantity > 0
+        ? rawVal.listingQuantity
+        : (typeof rawVal.listing_quantity === 'number' && rawVal.listing_quantity > 0 ? rawVal.listing_quantity : (base.listingQuantity || 1));
+      const rawScope = rawVal.allowedAccountTypes || rawVal.allowed_account_types || (isBizDefault ? 'business' : base.allowedAccountTypes || 'all');
+      const rawActive = rawVal.isActive !== undefined
+        ? Boolean(rawVal.isActive)
+        : (rawVal.is_active !== undefined ? Boolean(rawVal.is_active) : base.isActive !== false);
+      const rawIsRenewal = Boolean(rawVal.isRenewal ?? rawVal.is_renewal ?? base.isRenewal ?? key === 'renew');
+
       merged[key] = {
         ...base,
         ...rawVal,
@@ -272,24 +301,39 @@ function normalizeWorkerPackagesMap(
         name: resolvedName,
         badge: resolvedBadge,
         tagline: String(rawVal.tagline ?? base.tagline),
-        feeUgx: typeof rawVal.feeUgx === 'number' ? rawVal.feeUgx : base.feeUgx,
-        durationDays: typeof rawVal.durationDays === 'number' ? rawVal.durationDays : base.durationDays,
-        listingQuantity:
-          typeof rawVal.listingQuantity === 'number' && rawVal.listingQuantity > 0
-            ? rawVal.listingQuantity
-            : (base.listingQuantity || 1),
-        allowedAccountTypes: rawVal.allowedAccountTypes || (isBizDefault ? 'business' : base.allowedAccountTypes || 'all'),
-        isActive: rawVal.isActive !== undefined ? Boolean(rawVal.isActive) : base.isActive !== false,
-        isRenewal: Boolean(rawVal.isRenewal ?? base.isRenewal ?? key === 'renew'),
+        feeUgx: rawFee,
+        fee_ugx: rawFee,
+        renewalFeeUgx: rawRenFee,
+        renewal_fee_ugx: rawRenFee,
+        durationDays: rawDuration,
+        duration_days: rawDuration,
+        listingQuantity: rawQuantity,
+        listing_quantity: rawQuantity,
+        allowedAccountTypes: rawScope,
+        allowed_account_types: rawScope,
+        isActive: rawActive,
+        is_active: rawActive,
+        isRenewal: rawIsRenewal,
+        is_renewal: rawIsRenewal,
         features: Array.isArray(rawVal.features) && rawVal.features.length > 0 ? rawVal.features.map(String) : base.features,
       };
     }
   }
-  if (settings && typeof settings.standardListingFeeUgx === 'number' && merged.standard && !rawPackages?.standard?.feeUgx) {
-    merged.standard.feeUgx = settings.standardListingFeeUgx;
+  const topStdFee = typeof settings?.standardListingFeeUgx === 'number'
+    ? settings.standardListingFeeUgx
+    : (typeof settings?.standard_listing_fee_ugx === 'number' ? settings.standard_listing_fee_ugx : null);
+  if (topStdFee !== null && merged.standard && !rawPackages?.standard?.feeUgx && !rawPackages?.standard?.fee_ugx) {
+    merged.standard.feeUgx = topStdFee;
+    merged.standard.fee_ugx = topStdFee;
   }
-  if (settings && typeof settings.renewalFeeUgx === 'number' && merged.renew && !rawPackages?.renew?.feeUgx) {
-    merged.renew.feeUgx = settings.renewalFeeUgx;
+  const topRenFee = typeof settings?.renewalFeeUgx === 'number'
+    ? settings.renewalFeeUgx
+    : (typeof settings?.renewal_fee_ugx === 'number' ? settings.renewal_fee_ugx : null);
+  if (topRenFee !== null && merged.renew && !rawPackages?.renew?.feeUgx && !rawPackages?.renew?.fee_ugx) {
+    merged.renew.feeUgx = topRenFee;
+    merged.renew.fee_ugx = topRenFee;
+    merged.renew.renewalFeeUgx = topRenFee;
+    merged.renew.renewal_fee_ugx = topRenFee;
   }
   return merged;
 }
@@ -831,18 +875,91 @@ function resolveR2ObjectUrl(objectKey: string, env: Env, origin: string, forcePr
 
 function extractR2KeyFromUrl(rawUrl: string, env: Env): string | null {
   if (!rawUrl || typeof rawUrl !== 'string') return null;
+  const trimmed = rawUrl.trim();
+  if (isSafeStorageKey(trimmed)) return trimmed;
   try {
-    const qIdx = rawUrl.indexOf('/api/uploads?key=');
+    const qIdx = trimmed.indexOf('/api/uploads?key=');
     if (qIdx !== -1) {
-      const val = rawUrl.slice(qIdx + '/api/uploads?key='.length).split('&')[0];
+      const val = trimmed.slice(qIdx + '/api/uploads?key='.length).split('&')[0];
       return decodeURIComponent(val);
     }
     const pubUrl = getR2PublicUrl(env);
-    if (pubUrl && rawUrl.startsWith(pubUrl)) {
-      return rawUrl.slice(pubUrl.length).replace(/^\/+/, '');
+    if (pubUrl && trimmed.startsWith(pubUrl)) {
+      return trimmed.slice(pubUrl.length).replace(/^\/+/, '');
+    }
+    for (const prefix of ['listings/', 'avatars/', 'kyc/']) {
+      const idx = trimmed.indexOf(prefix);
+      if (idx !== -1) {
+        const candidate = trimmed.slice(idx).split('?')[0];
+        if (isSafeStorageKey(candidate)) return candidate;
+      }
     }
   } catch {}
   return null;
+}
+
+async function deleteListingCascade(
+  db: WorkerD1Database,
+  bucket: WorkerR2Bucket | undefined,
+  env: Env,
+  id: string
+): Promise<boolean> {
+  try {
+    const row = await db.prepare(`SELECT raw_json FROM listings WHERE id = ? LIMIT 1`).bind(id).first<{ raw_json: string }>();
+    if (row?.raw_json) {
+      try {
+        const existing = JSON.parse(row.raw_json);
+        const images = Array.isArray(existing?.images) ? existing.images : [];
+        const keysToDelete: string[] = [];
+        for (const imgUrl of images) {
+          const k = extractR2KeyFromUrl(String(imgUrl || ''), env);
+          if (k && isSafeStorageKey(k)) keysToDelete.push(k);
+        }
+        if (bucket && keysToDelete.length > 0) {
+          await bucket.delete(Array.from(new Set(keysToDelete)));
+        }
+      } catch {}
+    }
+    const ok = await runBatchMutations(db, [
+      { sql: 'DELETE FROM listings WHERE id = ?', params: [id] },
+      { sql: "DELETE FROM firestore_documents WHERE collection_name = 'listings' AND doc_id = ?", params: [id] },
+    ]);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+async function purgeExpiredListingsInWorker(
+  db: WorkerD1Database,
+  bucket: WorkerR2Bucket | undefined,
+  env: Env
+): Promise<number> {
+  try {
+    await ensureD1Schema(db);
+    const qRes = await db.prepare(`SELECT id, raw_json FROM listings`).all<{ id: string; raw_json: string }>();
+    if (!qRes.success || !qRes.results) return 0;
+    const now = Date.now();
+    const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+    let purgedCount = 0;
+    for (const row of qRes.results) {
+      try {
+        const ad = JSON.parse(row.raw_json);
+        if (!ad || !ad.id) continue;
+        const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
+        const isPastGrace = !isNaN(expMs) && now >= expMs + threeDaysMs;
+        const isLegitFree = Boolean(ad.isFreeListing) || ad.paymentProvider === 'free_posting';
+        const isUnpaidFake = ad.status === 'awaiting_payment' || ((!ad.feePaidUgx || Number(ad.feePaidUgx) <= 0) && !isLegitFree);
+        if (isPastGrace || isUnpaidFake) {
+          await deleteListingCascade(db, bucket, env, ad.id);
+          purgedCount++;
+        }
+      } catch {}
+    }
+    return purgedCount;
+  } catch {
+    return 0;
+  }
 }
 
 function decodeBase64Bytes(b64: string): Uint8Array {
@@ -1418,8 +1535,53 @@ function buildListingMutation(ad: Record<string, any>): SqlMutation[] {
 }
 
 function buildSettingsMutation(s: Record<string, any>, docId = 'platform'): SqlMutation[] {
-  const raw = JSON.stringify(s);
-  const ts = String(s.updatedAt || nowIso());
+  const normalizedPkgs = normalizeWorkerPackagesMap(s.packages, s);
+  const stdFee = Number(s.standardListingFeeUgx ?? s.standard_listing_fee_ugx ?? normalizedPkgs.standard?.feeUgx ?? 5000);
+  const renFee = Number(s.renewalFeeUgx ?? s.renewal_fee_ugx ?? normalizedPkgs.renew?.feeUgx ?? normalizedPkgs.renew?.renewalFeeUgx ?? 2000);
+  const featFee = Number(s.featuredListingFeeUgx ?? s.featured_listing_fee_ugx ?? normalizedPkgs.featured?.feeUgx ?? 15000);
+  const boostFee = Number(s.boostedListingFeeUgx ?? normalizedPkgs.boosted?.feeUgx ?? 10000);
+  const agentFee = Number(s.agentListingFeeUgx ?? normalizedPkgs.agent?.feeUgx ?? 20000);
+  const bizFee = Number(s.businessListingFeeUgx ?? normalizedPkgs.business_pro?.feeUgx ?? 35000);
+  const bizGoldFee = Number(s.businessGoldenFeeUgx ?? normalizedPkgs.business_golden?.feeUgx ?? 65000);
+  const diamFee = Number(s.diamondListingFeeUgx ?? normalizedPkgs.diamond?.feeUgx ?? 100000);
+  const durationDays = Number(s.standardDurationDays ?? s.standard_duration_days ?? 30);
+  const freePost = Boolean(s.freePostingEnabled ?? s.free_posting_enabled ?? false);
+  const freeRen = Boolean(s.freeRenewalEnabled ?? s.free_renewal_enabled ?? false);
+  const heroNotice = String(s.heroNotice ?? s.hero_notice ?? '');
+
+  const enriched = {
+    ...s,
+    siteName: String(s.siteName || s.site_name || 'Kumpi Market Uganda'),
+    site_name: String(s.siteName || s.site_name || 'Kumpi Market Uganda'),
+    tagline: String(s.tagline || ''),
+    defaultCurrency: 'UGX',
+    default_currency: 'UGX',
+    standardListingFeeUgx: stdFee,
+    standard_listing_fee_ugx: stdFee,
+    renewalFeeUgx: renFee,
+    renewal_fee_ugx: renFee,
+    featuredListingFeeUgx: featFee,
+    featured_listing_fee_ugx: featFee,
+    boostedListingFeeUgx: boostFee,
+    agentListingFeeUgx: agentFee,
+    businessListingFeeUgx: bizFee,
+    businessGoldenFeeUgx: bizGoldFee,
+    diamondListingFeeUgx: diamFee,
+    standardDurationDays: durationDays,
+    standard_duration_days: durationDays,
+    freePostingEnabled: freePost,
+    free_posting_enabled: freePost,
+    freeRenewalEnabled: freeRen,
+    free_renewal_enabled: freeRen,
+    heroNotice: heroNotice,
+    hero_notice: heroNotice,
+    packages: normalizedPkgs,
+    packages_json: JSON.stringify(normalizedPkgs),
+    updatedAt: String(s.updatedAt || nowIso()),
+  };
+
+  const raw = JSON.stringify(enriched);
+  const ts = enriched.updatedAt;
   return [
     {
       sql: `INSERT INTO settings (
@@ -1440,15 +1602,15 @@ function buildSettingsMutation(s: Record<string, any>, docId = 'platform'): SqlM
               updated_at = excluded.updated_at`,
       params: [
         docId,
-        String(s.siteName || 'Kumpi Market Uganda'),
-        String(s.tagline || ''),
-        String(s.defaultCurrency || 'UGX'),
-        Number(s.standardListingFeeUgx || 0),
-        Number(s.renewalFeeUgx || 0),
-        Number(s.standardDurationDays || 30),
-        s.freePostingEnabled ? 1 : 0,
-        s.freeRenewalEnabled ? 1 : 0,
-        JSON.stringify(s.packages && typeof s.packages === 'object' ? s.packages : {}),
+        enriched.siteName,
+        enriched.tagline,
+        'UGX',
+        stdFee,
+        renFee,
+        durationDays,
+        freePost ? 1 : 0,
+        freeRen ? 1 : 0,
+        enriched.packages_json,
         raw,
         ts,
       ],
@@ -1731,6 +1893,33 @@ function buildReportMutation(r: Record<string, any>): SqlMutation[] {
       params: [String(r.id), raw, ts],
     },
   ];
+}
+
+function mergeConversationMessages(
+  existingMsgs: unknown,
+  incomingMsgs: unknown
+): Record<string, any>[] {
+  const map = new Map<string, Record<string, any>>();
+  const addList = (list: unknown) => {
+    if (!Array.isArray(list)) return;
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const m = item as Record<string, any>;
+      const text = String(m.text || '').trim();
+      if (!text) continue;
+      const id = String(m.id || `${m.senderId || ''}_${m.timestamp || ''}_${text.slice(0, 24)}`);
+      if (!map.has(id)) {
+        map.set(id, { ...m, id, text });
+      }
+    }
+  };
+  addList(existingMsgs);
+  addList(incomingMsgs);
+  return Array.from(map.values()).sort((a, b) => {
+    const ta = Date.parse(String(a.timestamp || '')) || 0;
+    const tb = Date.parse(String(b.timestamp || '')) || 0;
+    return ta - tb;
+  });
 }
 
 function buildConversationMutation(c: Record<string, any>): SqlMutation[] {
@@ -2207,9 +2396,48 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       if (row?.raw_json) {
         try {
           const parsed = JSON.parse(row.raw_json);
+          const normalizedPkgs = normalizeWorkerPackagesMap(parsed?.packages, parsed);
+          const stdFee = Number(parsed.standardListingFeeUgx ?? parsed.standard_listing_fee_ugx ?? normalizedPkgs.standard?.feeUgx ?? 5000);
+          const renFee = Number(parsed.renewalFeeUgx ?? parsed.renewal_fee_ugx ?? normalizedPkgs.renew?.feeUgx ?? normalizedPkgs.renew?.renewalFeeUgx ?? 2000);
+          const featFee = Number(parsed.featuredListingFeeUgx ?? parsed.featured_listing_fee_ugx ?? normalizedPkgs.featured?.feeUgx ?? 15000);
+          const boostFee = Number(parsed.boostedListingFeeUgx ?? normalizedPkgs.boosted?.feeUgx ?? 10000);
+          const agentFee = Number(parsed.agentListingFeeUgx ?? normalizedPkgs.agent?.feeUgx ?? 20000);
+          const bizFee = Number(parsed.businessListingFeeUgx ?? normalizedPkgs.business_pro?.feeUgx ?? 35000);
+          const bizGoldFee = Number(parsed.businessGoldenFeeUgx ?? normalizedPkgs.business_golden?.feeUgx ?? 65000);
+          const diamFee = Number(parsed.diamondListingFeeUgx ?? normalizedPkgs.diamond?.feeUgx ?? 100000);
+          const durationDays = Number(parsed.standardDurationDays ?? parsed.standard_duration_days ?? 30);
+          const freePost = Boolean(parsed.freePostingEnabled ?? parsed.free_posting_enabled ?? false);
+          const freeRen = Boolean(parsed.freeRenewalEnabled ?? parsed.free_renewal_enabled ?? false);
+          const heroNotice = String(parsed.heroNotice ?? parsed.hero_notice ?? '');
+
           settings = {
             ...parsed,
-            packages: normalizeWorkerPackagesMap(parsed?.packages, parsed),
+            siteName: String(parsed.siteName || parsed.site_name || 'Kumpi Market Uganda'),
+            site_name: String(parsed.siteName || parsed.site_name || 'Kumpi Market Uganda'),
+            tagline: String(parsed.tagline || ''),
+            defaultCurrency: 'UGX',
+            default_currency: 'UGX',
+            standardListingFeeUgx: stdFee,
+            standard_listing_fee_ugx: stdFee,
+            renewalFeeUgx: renFee,
+            renewal_fee_ugx: renFee,
+            featuredListingFeeUgx: featFee,
+            featured_listing_fee_ugx: featFee,
+            boostedListingFeeUgx: boostFee,
+            agentListingFeeUgx: agentFee,
+            businessListingFeeUgx: bizFee,
+            businessGoldenFeeUgx: bizGoldFee,
+            diamondListingFeeUgx: diamFee,
+            standardDurationDays: durationDays,
+            standard_duration_days: durationDays,
+            freePostingEnabled: freePost,
+            free_posting_enabled: freePost,
+            freeRenewalEnabled: freeRen,
+            free_renewal_enabled: freeRen,
+            heroNotice: heroNotice,
+            hero_notice: heroNotice,
+            packages: normalizedPkgs,
+            packages_json: JSON.stringify(normalizedPkgs),
           };
         } catch {}
       }
@@ -2494,6 +2722,32 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       });
     }
 
+    if (action === 'conversation') {
+      if (!db) return jsonResponse({ success: false, configured: false, error: 'D1 not configured' }, 503);
+      if (!auth) return jsonResponse({ success: false, error: 'Authentication required' }, 401);
+      const convId = String(url.searchParams.get('id') || url.searchParams.get('conversationId') || '').trim();
+      if (!convId) return jsonResponse({ success: false, error: 'conversation id is required' }, 400);
+      await ensureD1Schema(db);
+      const row = await db
+        .prepare(`SELECT raw_json FROM conversations WHERE id = ? LIMIT 1`)
+        .bind(convId)
+        .first<{ raw_json: string }>();
+      if (!row?.raw_json) {
+        return jsonResponse({ success: false, configured: true, error: 'Conversation not found' }, 404);
+      }
+      let c: Record<string, any> | null = null;
+      try { c = JSON.parse(row.raw_json); } catch {}
+      if (!c?.id) return jsonResponse({ success: false, error: 'Invalid conversation record' }, 404);
+      const isParticipant =
+        callerIsAdmin ||
+        isOwnerOfRecord(auth, callerUser, String(c.buyerId || '')) ||
+        isOwnerOfRecord(auth, callerUser, String(c.sellerId || ''));
+      if (!isParticipant) {
+        return jsonResponse({ success: false, error: 'Access denied to this conversation.' }, 403);
+      }
+      return jsonResponse({ success: true, configured: true, conversation: c });
+    }
+
     if (action === 'conversations') {
       if (!db) return jsonResponse({ success: false, configured: false, error: 'D1 not configured' }, 503);
       if (!auth) return jsonResponse({ success: false, error: 'Authentication required' }, 401);
@@ -2505,11 +2759,21 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
             .prepare(`SELECT raw_json FROM conversations WHERE buyer_id = ? OR seller_id = ? OR buyer_id = ? OR seller_id = ? ORDER BY updated_at DESC`)
             .bind(targetId, targetId, auth.uid, auth.uid)
             .all<{ raw_json: string }>();
+      const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+      const now = Date.now();
       const conversations: Record<string, any>[] = [];
       for (const row of qRes.results || []) {
         try {
           const c = JSON.parse(row.raw_json);
-          if (c?.id) conversations.push(c);
+          if (c?.id) {
+            if (Array.isArray(c.messages)) {
+              c.messages = c.messages.filter((m: any) => {
+                const ts = m?.timestamp ? new Date(m.timestamp).getTime() : now;
+                return isNaN(ts) || (now - ts <= sevenDaysMs);
+              });
+            }
+            conversations.push(c);
+          }
         } catch {}
       }
       return jsonResponse({ success: true, configured: true, conversations });
@@ -2569,6 +2833,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
     if (!auth) return jsonResponse({ success: false, error: 'Authentication required' }, 401);
 
     let deleted = false;
+    const bucket = resolveR2Binding(env);
     if (type === 'listing') {
       const row = await db.prepare(`SELECT raw_json FROM listings WHERE id = ? LIMIT 1`).bind(id).first<{ raw_json: string }>();
       if (row?.raw_json) {
@@ -2579,10 +2844,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       } else if (!callerIsAdmin) {
         return jsonResponse({ success: false, error: 'Listing not found' }, 404);
       }
-      deleted = await runBatchMutations(db, [
-        { sql: 'DELETE FROM listings WHERE id = ?', params: [id] },
-        { sql: "DELETE FROM firestore_documents WHERE collection_name = 'listings' AND doc_id = ?", params: [id] },
-      ]);
+      deleted = await deleteListingCascade(db, bucket, env, id);
     } else if (type === 'category') {
       if (!callerIsAdmin) return jsonResponse({ success: false, error: 'Admin permission required' }, 403);
       deleted = await runBatchMutations(db, [
@@ -3399,9 +3661,11 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
             nextPatch.status = 'active';
             nextPatch.freeRenewalCount = Number(existing.freeRenewalCount || 0) + 1;
           } else {
+            const baseRenewalFee = Math.max(100, Number(pkgMap.renew?.renewalFeeUgx ?? pkgMap.renew?.feeUgx ?? liveSettings?.renewalFeeUgx ?? 2000));
+            const pkgRenewalFee = Number(chosenPkg?.renewalFeeUgx || 0);
             const requiredFee = activatingDraft || changingPackage
               ? Math.max(100, Number(chosenPkg?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000))
-              : Math.max(100, Number(pkgMap.renew?.feeUgx ?? liveSettings?.renewalFeeUgx ?? 2000));
+              : Math.min(pkgRenewalFee > 0 ? pkgRenewalFee : baseRenewalFee, baseRenewalFee);
             const payCheck = await verifyJjumaPaymentServerSide(db, env, {
               identifiers: [
                 String(nextPatch.jjumaTransactionId || body.jjumaTransactionId || ''),
@@ -3486,11 +3750,107 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
           return jsonResponse({ success: false, error: 'You can only delete your own advertisements.' }, 403);
         }
       }
-      const ok = await runBatchMutations(db, [
-        { sql: 'DELETE FROM listings WHERE id = ?', params: [id] },
-        { sql: "DELETE FROM firestore_documents WHERE collection_name = 'listings' AND doc_id = ?", params: [id] },
-      ]);
+      const bucket = resolveR2Binding(env);
+      const ok = await deleteListingCascade(db, bucket, env, id);
       return jsonResponse({ success: ok, configured: true });
+    }
+
+    if (postAction === 'purge-expired' || postAction === 'purge') {
+      const bucket = resolveR2Binding(env);
+      const purgedCount = await purgeExpiredListingsInWorker(db, bucket, env);
+      return jsonResponse({ success: true, purgedCount, purgedDb: purgedCount });
+    }
+
+    if (postAction === 'send-message') {
+      if (!callerIsAdmin && (callerUser?.accountStatus === 'suspended' || callerUser?.permissions?.canMessage === false)) {
+        return jsonResponse({ success: false, error: 'Messaging is currently disabled for your account.' }, 403);
+      }
+      const conversationId = String(body.conversationId || body.id || '').trim();
+      const text = String(body.text || '').trim();
+      if (!conversationId || !text) {
+        return jsonResponse({ success: false, error: 'conversationId and text are required.' }, 400);
+      }
+      await ensureD1Schema(db);
+      const row = await db
+        .prepare(`SELECT raw_json FROM conversations WHERE id = ? LIMIT 1`)
+        .bind(conversationId)
+        .first<{ raw_json: string }>();
+      let existing: Record<string, any> | null = null;
+      if (row?.raw_json) {
+        try { existing = JSON.parse(row.raw_json); } catch {}
+      }
+
+      const senderId = callerUser?.id || auth.uid;
+      const senderName = String(callerUser?.businessName || callerUser?.name || body.senderName || 'User').trim() || 'User';
+      const now = nowIso();
+      const msgId = String(body.messageId || body.clientMessageId || `msg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`).trim();
+      const newMsg = {
+        id: msgId,
+        senderId,
+        senderName,
+        text,
+        timestamp: now,
+      };
+
+      let targetConv: Record<string, any>;
+      if (existing?.id) {
+        const isParticipant =
+          callerIsAdmin ||
+          isOwnerOfRecord(auth, callerUser, String(existing.buyerId || '')) ||
+          isOwnerOfRecord(auth, callerUser, String(existing.sellerId || ''));
+        if (!isParticipant) {
+          return jsonResponse({ success: false, error: 'Access denied to this conversation.' }, 403);
+        }
+        const mergedMessages = mergeConversationMessages(existing.messages, [newMsg]);
+        targetConv = {
+          ...existing,
+          updatedAt: now,
+          messages: mergedMessages,
+        };
+      } else {
+        const listingId = String(body.listingId || '').trim();
+        let listingTitle = String(body.listingTitle || 'Listing Inquiry').trim() || 'Listing Inquiry';
+        let listingPrice = Number(body.listingPrice || 0);
+        let sellerId = String(body.sellerId || '').trim();
+        let sellerName = String(body.sellerName || 'Seller').trim() || 'Seller';
+        if (listingId) {
+          const lRow = await db.prepare(`SELECT raw_json FROM listings WHERE id = ? LIMIT 1`).bind(listingId).first<{ raw_json: string }>().catch(() => null);
+          if (lRow?.raw_json) {
+            try {
+              const lObj = JSON.parse(lRow.raw_json);
+              if (lObj?.title) listingTitle = String(lObj.title);
+              if (typeof lObj?.price === 'number') listingPrice = Number(lObj.price);
+              if (lObj?.sellerId) sellerId = String(lObj.sellerId);
+              if (lObj?.sellerName) sellerName = String(lObj.sellerName);
+            } catch {}
+          }
+        }
+        const buyerId = String(body.buyerId || senderId).trim() || senderId;
+        const buyerName = String(body.buyerName || senderName).trim() || senderName;
+        const isParticipant =
+          callerIsAdmin ||
+          isOwnerOfRecord(auth, callerUser, buyerId) ||
+          isOwnerOfRecord(auth, callerUser, sellerId);
+        if (!isParticipant) {
+          return jsonResponse({ success: false, error: 'Access denied to create this conversation.' }, 403);
+        }
+        targetConv = {
+          id: conversationId,
+          listingId,
+          listingTitle,
+          listingPrice,
+          buyerId,
+          buyerName,
+          sellerId: sellerId || 'seller',
+          sellerName,
+          participants: [buyerId, sellerId || 'seller'],
+          updatedAt: now,
+          messages: [newMsg],
+        };
+      }
+
+      const ok = await runBatchMutations(db, buildConversationMutation(targetConv));
+      return jsonResponse({ success: ok, configured: true, conversation: targetConv, message: newMsg }, ok ? 200 : 503);
     }
 
     if (postAction === 'push-item') {
@@ -3548,7 +3908,26 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         if (!isParticipant) {
           return jsonResponse({ success: false, error: 'Access denied to this conversation.' }, 403);
         }
-        ok = await runBatchMutations(db, buildConversationMutation(data));
+        await ensureD1Schema(db);
+        const existingRow = await db
+          .prepare(`SELECT raw_json FROM conversations WHERE id = ? LIMIT 1`)
+          .bind(String(data.id))
+          .first<{ raw_json: string }>()
+          .catch(() => null);
+        let mergedConv = data;
+        if (existingRow?.raw_json) {
+          try {
+            const prevConv = JSON.parse(existingRow.raw_json);
+            if (prevConv?.id) {
+              mergedConv = {
+                ...prevConv,
+                ...data,
+                messages: mergeConversationMessages(prevConv.messages, data.messages),
+              };
+            }
+          } catch {}
+        }
+        ok = await runBatchMutations(db, buildConversationMutation(mergedConv));
       } else if (type === 'payment' && data.id) {
         if (!callerIsAdmin) {
           const payCheck = await verifyJjumaPaymentServerSide(db, env, {
@@ -3857,7 +4236,8 @@ async function resolveAuthoritativeFeeUgx(
   packageId: unknown,
   type: unknown,
   requestedAmount: number,
-  callerIsAdmin: boolean
+  callerIsAdmin: boolean,
+  bodyPkgId?: unknown
 ): Promise<number> {
   if (callerIsAdmin && Number.isFinite(requestedAmount) && requestedAmount > 0) {
     return Math.round(requestedAmount);
@@ -3871,12 +4251,16 @@ async function resolveAuthoritativeFeeUgx(
     }
   }
   const pkgMap = normalizeWorkerPackagesMap(liveSettings?.packages, liveSettings);
-  const isRenewal = String(type || '').toLowerCase() === 'renewal' || String(packageId || '').toLowerCase() === 'renew';
-  if (isRenewal) {
-    return Math.max(100, Number(pkgMap.renew?.feeUgx ?? liveSettings?.renewalFeeUgx ?? 2000));
-  }
-  const rawPkg = String(packageId || '').trim();
+  const rawPkg = String(packageId || bodyPkgId || '').trim();
   const normalizedPkg = rawPkg === 'business' ? 'business_pro' : rawPkg;
+  const isRenewal = String(type || '').toLowerCase() === 'renewal' || String(packageId || '').toLowerCase() === 'renew';
+
+  if (isRenewal) {
+    if (normalizedPkg && normalizedPkg !== 'renew' && pkgMap[normalizedPkg] && typeof pkgMap[normalizedPkg].renewalFeeUgx === 'number') {
+      return Math.max(100, Number(pkgMap[normalizedPkg].renewalFeeUgx));
+    }
+    return Math.max(100, Number(pkgMap.renew?.renewalFeeUgx ?? pkgMap.renew?.feeUgx ?? liveSettings?.renewalFeeUgx ?? 2000));
+  }
   if (normalizedPkg && pkgMap[normalizedPkg]) {
     return Math.max(100, Number(pkgMap[normalizedPkg].feeUgx));
   }
@@ -4040,12 +4424,13 @@ async function handleJjuma(request: Request, url: URL, env: Env): Promise<Respon
       };
 
       const submitPay = async (quoteSnapshot: any) => {
+        const sessionAmount = Number(quoteSnapshot?.amount ?? amount);
         const displayAmount = Number(
           quoteSnapshot?.display_total_to_pay ??
             quoteSnapshot?.total_to_pay ??
             quoteSnapshot?.customer_pays ??
             body.displayAmount ??
-            amount
+            sessionAmount
         );
         const payPayload: Record<string, any> = {
           sender_name: senderName,
@@ -4053,8 +4438,8 @@ async function handleJjuma(request: Request, url: URL, env: Env): Promise<Respon
           sender_phone: senderPhone,
           message: '',
           anonymous_donation: false,
-          amount,
-          source_amount: amount,
+          amount: sessionAmount,
+          source_amount: sessionAmount,
           source_currency: 'UGX',
           currency: 'UGX',
           display_amount: displayAmount,
@@ -4609,7 +4994,18 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: { waitUntil(p: Promise<any>): void }): Promise<Response> {
+    const db = resolveD1Binding(env);
+    const bucket = resolveR2Binding(env);
+    if (db) {
+      const p = purgeExpiredListingsInWorker(db, bucket, env).catch(() => {});
+      if (ctx && typeof ctx.waitUntil === 'function') {
+        ctx.waitUntil(p);
+      } else {
+        void p;
+      }
+    }
+
     const apiRes = await handleApiRequest(request, env);
     if (apiRes) return apiRes;
 
@@ -4620,5 +5016,12 @@ export default {
     }
 
     return workerJsonResponse(request, env, { error: 'Not found' }, 404);
+  },
+  async scheduled(_event: any, env: Env, ctx: { waitUntil(p: Promise<any>): void }): Promise<void> {
+    const db = resolveD1Binding(env);
+    const bucket = resolveR2Binding(env);
+    if (db) {
+      ctx.waitUntil(purgeExpiredListingsInWorker(db, bucket, env).catch(() => {}));
+    }
   },
 };

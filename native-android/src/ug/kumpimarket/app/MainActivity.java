@@ -56,7 +56,7 @@ public class MainActivity extends Activity {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     public int activeTab = 0; // 0=Home, 1=Browse, 2=PostAd, 3=Wanted, 4=Dashboard, 5=RecentAds
-    public int dashboardSubTab = 0; // 0=MyAds, 1=BuyerHub, 2=Admin, 3=Profile, 4=Payments
+    public int dashboardSubTab = 0; // 0=MyAds, 1=BuyerHub, 2=Admin, 3=Profile, 4=Payments, 5=Messages
     private String recentTimeRange = "all"; // all | 24h | 7d | 30d
 
     public Models.UserProfile currentUser = null;
@@ -151,6 +151,7 @@ public class MainActivity extends Activity {
     private LinearLayout headerWrapper;
     private LinearLayout topBarRow;
     private Button topAuthBtn;
+    private FrameLayout topProfileBtn;
     private final LinearLayout[] navButtons = new LinearLayout[5];
     private final TextView[] navLabels = new TextView[5];
     private final ImageView[] navIcons = new ImageView[5];
@@ -201,10 +202,16 @@ public class MainActivity extends Activity {
 
         refreshAllData(true);
         if (currentUser != null) {
+            isDetectingLocation = false;
+            if (!Models.nonEmpty(currentUser.district, "").isEmpty()) {
+                userLocation = currentUser.district;
+                districtFilterSelection = userLocation;
+            }
             loadUserBackgroundData();
+        } else {
+            requestLocationPermissionIfNeeded();
+            runAutoDeviceLocation(false, false);
         }
-        requestLocationPermissionIfNeeded();
-        runAutoDeviceLocation(false, false);
     }
 
     @Override
@@ -232,6 +239,7 @@ public class MainActivity extends Activity {
                 updateNavHighlight();
             } else if (g.user != null) {
                 currentUser = g.user;
+                isDetectingLocation = false;
                 favoriteIds = FirebaseRestClient.getFavoriteIds(this);
                 savedSearches = FirebaseRestClient.getSavedSearches(this);
                 if (!g.needsOnboarding && !g.user.needsOnboarding()) {
@@ -268,6 +276,9 @@ public class MainActivity extends Activity {
     }
 
     private void requestLocationPermissionIfNeeded() {
+        if (currentUser != null) {
+            return;
+        }
         if (!LocationHelper.hasLocationPermission(this) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             try {
                 requestPermissions(
@@ -292,13 +303,17 @@ public class MainActivity extends Activity {
                     }
                 }
             }
-            if (granted) {
+            if (granted && currentUser == null) {
                 runAutoDeviceLocation(false, true);
             }
         }
     }
 
     public void runAutoDeviceLocation(final boolean showToast, final boolean refreshUi) {
+        if (currentUser != null) {
+            isDetectingLocation = false;
+            return;
+        }
         isDetectingLocation = true;
         if (refreshUi && activeTab == 4 && currentUser == null) {
             renderCurrentTab();
@@ -364,6 +379,33 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    private String buildConvSignature(List<Models.Conversation> list) {
+        if (list == null || list.isEmpty()) return "0";
+        StringBuilder sb = new StringBuilder();
+        sb.append(list.size());
+        for (Models.Conversation c : list) {
+            if (c == null) continue;
+            sb.append('|').append(c.id).append(':').append(c.messages != null ? c.messages.size() : 0).append(':').append(c.updatedAt);
+        }
+        return sb.toString();
+    }
+
+    public void refreshConversationsFast(final boolean renderOnChange) {
+        if (currentUser == null) return;
+        final String uid = currentUser.id;
+        new Thread(() -> {
+            List<Models.Conversation> fresh = FirebaseRestClient.fetchConversationsForUser(uid);
+            mainHandler.post(() -> {
+                String oldSig = buildConvSignature(userConversations);
+                String newSig = buildConvSignature(fresh);
+                userConversations = fresh;
+                if (renderOnChange && !oldSig.equals(newSig) && activeTab == 4 && dashboardSubTab != 3) {
+                    renderCurrentTab();
+                }
+            });
+        }).start();
+    }
+
     private void loadUserBackgroundData() {
         if (currentUser == null) return;
         final String uid = currentUser.id;
@@ -392,7 +434,7 @@ public class MainActivity extends Activity {
                 allReports = reps;
                 adminUsers = finalUsers;
                 privacyRequests = finalPrivReqs;
-                if (activeTab == 4) {
+                if (activeTab == 4 && dashboardSubTab != 3) {
                     renderCurrentTab();
                 }
             });
@@ -417,6 +459,8 @@ public class MainActivity extends Activity {
         loginStage = 0;
         authNoticeMsg = "";
         renderCurrentTab();
+        requestLocationPermissionIfNeeded();
+        runAutoDeviceLocation(false, true);
     }
 
     public void pickProfileAvatarForEdit() {
@@ -578,6 +622,24 @@ public class MainActivity extends Activity {
         topAuthBtn.setOnClickListener(v -> switchTab(4));
         bar.addView(topAuthBtn);
 
+        topProfileBtn = new FrameLayout(this);
+        topProfileBtn.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#26FFFFFF"), Color.parseColor("#66FFFFFF"), 8));
+        LinearLayout.LayoutParams profLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 42), UiHelper.dp(this, 42));
+        profLp.leftMargin = UiHelper.dp(this, 4);
+        topProfileBtn.setLayoutParams(profLp);
+        topProfileBtn.setContentDescription("Profile & Dashboard");
+        ImageView profIcon = new ImageView(this);
+        profIcon.setImageBitmap(UiHelper.drawVectorIcon(this, "profile", Color.WHITE, 21));
+        FrameLayout.LayoutParams piLp = new FrameLayout.LayoutParams(UiHelper.dp(this, 21), UiHelper.dp(this, 21), Gravity.CENTER);
+        profIcon.setLayoutParams(piLp);
+        topProfileBtn.addView(profIcon);
+        topProfileBtn.setOnClickListener(v -> {
+            dashboardSubTab = 0;
+            switchTab(4);
+        });
+        topProfileBtn.setVisibility(View.GONE);
+        bar.addView(topProfileBtn);
+
         FrameLayout menuBtn = new FrameLayout(this);
         menuBtn.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#1AFFFFFF"), Color.parseColor("#66FFFFFF"), 8));
         LinearLayout.LayoutParams menuLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 42), UiHelper.dp(this, 42));
@@ -611,14 +673,15 @@ public class MainActivity extends Activity {
 
         if (topAuthBtn == null) return;
         if (currentUser != null) {
-            topAuthBtn.setText("My Dashboard");
-            topAuthBtn.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#26FFFFFF"), Color.parseColor("#66FFFFFF"), 8));
-            topAuthBtn.setCompoundDrawables(null, null, null, null);
-            topAuthBtn.setOnClickListener(v -> {
-                dashboardSubTab = 0;
-                switchTab(4);
-            });
+            topAuthBtn.setVisibility(View.GONE);
+            if (topProfileBtn != null) {
+                topProfileBtn.setVisibility(View.VISIBLE);
+            }
         } else {
+            if (topProfileBtn != null) {
+                topProfileBtn.setVisibility(View.GONE);
+            }
+            topAuthBtn.setVisibility(View.VISIBLE);
             topAuthBtn.setText("Log In");
             topAuthBtn.setBackgroundColor(Color.TRANSPARENT);
             android.graphics.drawable.BitmapDrawable d = new android.graphics.drawable.BitmapDrawable(
@@ -637,6 +700,9 @@ public class MainActivity extends Activity {
         items.add("+ Post an Advertisement");
         items.add("Buyer Wanted Requests");
         items.add(currentUser == null ? "Sign In / Create Account" : "My Dashboard (" + Models.nonEmpty(currentUser.name, "Account") + ")");
+        if (currentUser != null) {
+            items.add("Messages (" + userConversations.size() + ")");
+        }
         items.add("Saved Ads & Alerts (" + favoriteIds.size() + ")");
         if (currentUser != null && currentUser.isAdmin()) {
             items.add("Platform Admin Console");
@@ -646,7 +712,9 @@ public class MainActivity extends Activity {
         items.add("Privacy, Terms & Data");
         items.add("Contact Official Support");
         
-        items.add("Refresh Location (" + userLocation + ")");
+        if (currentUser == null) {
+            items.add("Refresh Location (" + userLocation + ")");
+        }
         items.add("Refresh Live Data");
 
         new AlertDialog.Builder(this)
@@ -664,6 +732,10 @@ public class MainActivity extends Activity {
                             dashboardSubTab = 0;
                             switchTab(4);
                         }
+                    } else if (choice.startsWith("Messages")) {
+                        dashboardSubTab = 5;
+                        switchTab(4);
+                        refreshConversationsFast(true);
                     } else if (choice.startsWith("Saved Ads")) {
                         dashboardSubTab = 1;
                         switchTab(4);
@@ -784,6 +856,9 @@ public class MainActivity extends Activity {
         activeTab = idx;
         updateNavHighlight();
         renderCurrentTab();
+        if (idx == 4 && currentUser != null) {
+            refreshConversationsFast(dashboardSubTab != 3);
+        }
     }
 
     public void refreshAllData() {
@@ -918,10 +993,20 @@ public class MainActivity extends Activity {
                     categories = loadedCats;
                     wantedRequests = loadedWanted;
                     isLoading = false;
+                    boolean wasSignedIn = currentUser != null;
                     if (!stillHasAuth) {
                         currentUser = null;
+                        if (wasSignedIn) {
+                            requestLocationPermissionIfNeeded();
+                            runAutoDeviceLocation(false, false);
+                        }
                     } else if (restoredUser != null) {
                         currentUser = restoredUser;
+                        isDetectingLocation = false;
+                        if (!Models.nonEmpty(restoredUser.district, "").isEmpty()) {
+                            userLocation = restoredUser.district;
+                            districtFilterSelection = userLocation;
+                        }
                         favoriteIds = FirebaseRestClient.getFavoriteIds(MainActivity.this);
                         savedSearches = FirebaseRestClient.getSavedSearches(MainActivity.this);
                     }
@@ -3302,6 +3387,11 @@ public class MainActivity extends Activity {
                         Models.UserProfile prof = FirebaseRestClient.signIn(MainActivity.this, ident, pw, userLocation);
                         mainHandler.post(() -> {
                             currentUser = prof;
+                            isDetectingLocation = false;
+                            if (!Models.nonEmpty(prof.district, "").isEmpty()) {
+                                userLocation = prof.district;
+                                districtFilterSelection = userLocation;
+                            }
                             dashboardSubTab = 0;
                             authStep = 1;
                             loginStage = 0;
@@ -3546,6 +3636,11 @@ public class MainActivity extends Activity {
                         );
                         mainHandler.post(() -> {
                             currentUser = prof;
+                            isDetectingLocation = false;
+                            if (!Models.nonEmpty(prof.district, "").isEmpty()) {
+                                userLocation = prof.district;
+                                districtFilterSelection = userLocation;
+                            }
                             regAvatarDataUri = "";
                             regBizName = "";
                             regOwnerName = "";

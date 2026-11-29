@@ -2033,7 +2033,7 @@ export const AdminDashboard: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200/70">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-200/70">
                       <div>
                         <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Fee (UGX)</label>
                         <input
@@ -2051,6 +2051,24 @@ export const AdminDashboard: React.FC = () => {
                             if (key === 'renew') setRenewalFeeUgx(val);
                           }}
                           className="w-full min-h-[36px] bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-emerald-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Renewal (UGX)</label>
+                        <input
+                          type="number"
+                          step="500"
+                          min="0"
+                          value={pkg.renewalFeeUgx ?? 2000}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            setEditedPackages((prev: any) => ({
+                              ...prev,
+                              [key]: { ...prev[key], renewalFeeUgx: val }
+                            }));
+                            if (key === 'renew') setRenewalFeeUgx(val);
+                          }}
+                          className="w-full min-h-[36px] bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-black text-emerald-800 tabular-nums focus:ring-2 focus:ring-emerald-500"
                         />
                       </div>
                       <div>

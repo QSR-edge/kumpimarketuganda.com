@@ -25,9 +25,10 @@ export const DownloadAndroidSection: React.FC = () => {
           {/* Left: App Icon & Direct Download */}
           <div className="flex items-start gap-3.5 min-w-0 flex-1">
             <img
-              src="/pwa-192x192.png"
+              src="/brand-emblem.png"
               alt="Kumpi Market Uganda Android App Icon"
-              className="w-12 h-12 sm:w-14 sm:h-14 rounded-full object-cover border border-slate-700 bg-transparent shrink-0"
+              className="w-14 h-14 sm:w-16 sm:h-16 aspect-square rounded-full object-contain bg-transparent shrink-0"
+              style={{ imageRendering: '-webkit-optimize-contrast' }}
             />
             <div className="min-w-0 flex-1 space-y-1.5">
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">

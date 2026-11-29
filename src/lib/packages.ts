@@ -7,6 +7,7 @@ export const DEFAULT_LISTING_PACKAGES: Record<string, PromotionPackage> = {
     name: 'Standard',
     tagline: 'Single-product visibility in search & district listings',
     feeUgx: 5000,
+    renewalFeeUgx: 2000,
     durationDays: 30,
     listingQuantity: 1,
     allowedAccountTypes: 'all',
@@ -24,6 +25,7 @@ export const DEFAULT_LISTING_PACKAGES: Record<string, PromotionPackage> = {
     name: 'Featured',
     tagline: 'Priority homepage showcase and top of category search',
     feeUgx: 15000,
+    renewalFeeUgx: 5000,
     durationDays: 30,
     listingQuantity: 1,
     allowedAccountTypes: 'all',
@@ -41,6 +43,7 @@ export const DEFAULT_LISTING_PACKAGES: Record<string, PromotionPackage> = {
     name: 'Boosted',
     tagline: 'Accelerated discovery in location and related search matching',
     feeUgx: 10000,
+    renewalFeeUgx: 4000,
     durationDays: 14,
     listingQuantity: 1,
     allowedAccountTypes: 'all',
@@ -58,6 +61,7 @@ export const DEFAULT_LISTING_PACKAGES: Record<string, PromotionPackage> = {
     name: 'Bronze',
     tagline: 'Cost-effective high-visibility tier with priority lead matching',
     feeUgx: 20000,
+    renewalFeeUgx: 7000,
     durationDays: 30,
     listingQuantity: 1,
     allowedAccountTypes: 'all',
@@ -75,6 +79,7 @@ export const DEFAULT_LISTING_PACKAGES: Record<string, PromotionPackage> = {
     name: 'Business Pro',
     tagline: 'Multi-item or single-product promotion for verified Uganda shops',
     feeUgx: 35000,
+    renewalFeeUgx: 12000,
     durationDays: 45,
     listingQuantity: 5,
     allowedAccountTypes: 'business',
@@ -92,6 +97,7 @@ export const DEFAULT_LISTING_PACKAGES: Record<string, PromotionPackage> = {
     name: 'Business Golden',
     tagline: 'Premium high-volume business tier with homepage & district priority',
     feeUgx: 65000,
+    renewalFeeUgx: 25000,
     durationDays: 60,
     listingQuantity: 15,
     allowedAccountTypes: 'business',
@@ -109,6 +115,7 @@ export const DEFAULT_LISTING_PACKAGES: Record<string, PromotionPackage> = {
     name: 'Diamond',
     tagline: 'Maximum nationwide spotlight for flagship listings & enterprise brands',
     feeUgx: 100000,
+    renewalFeeUgx: 40000,
     durationDays: 90,
     listingQuantity: 30,
     allowedAccountTypes: 'business',
@@ -126,6 +133,7 @@ export const DEFAULT_LISTING_PACKAGES: Record<string, PromotionPackage> = {
     name: 'Ad Re-subscription',
     tagline: 'Reactivate an expired advertisement for another 30 days',
     feeUgx: 2000,
+    renewalFeeUgx: 2000,
     durationDays: 30,
     listingQuantity: 1,
     allowedAccountTypes: 'all',
@@ -191,6 +199,7 @@ export function normalizePackagesMap(
         badge: resolvedBadge,
         tagline: String(rawVal.tagline ?? base.tagline),
         feeUgx: typeof rawVal.feeUgx === 'number' ? rawVal.feeUgx : base.feeUgx,
+        renewalFeeUgx: typeof rawVal.renewalFeeUgx === 'number' ? rawVal.renewalFeeUgx : (base.renewalFeeUgx ?? 2000),
         durationDays: typeof rawVal.durationDays === 'number' ? rawVal.durationDays : base.durationDays,
         listingQuantity:
           typeof rawVal.listingQuantity === 'number' && rawVal.listingQuantity > 0
@@ -217,6 +226,9 @@ export function normalizePackagesMap(
   if (settings && typeof settings.renewalFeeUgx === 'number' && merged.renew) {
     if (!rawPackages?.renew?.feeUgx) {
       merged.renew.feeUgx = settings.renewalFeeUgx;
+    }
+    if (!rawPackages?.renew?.renewalFeeUgx) {
+      merged.renew.renewalFeeUgx = settings.renewalFeeUgx;
     }
   }
 

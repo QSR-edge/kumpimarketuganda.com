@@ -244,7 +244,7 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
             </span>
             {listing.sellerVerified && (
               <span title="Verified Seller" className="inline-flex shrink-0">
-                <CheckCircle2 className="w-3 h-3 text-emerald-700" />
+                <img src="/assets/aistudio/image_4af1c5f2.png" alt="Verified" className="w-3.5 h-3.5 object-contain" />
               </span>
             )}
           </div>

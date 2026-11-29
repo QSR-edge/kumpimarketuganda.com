@@ -33,6 +33,13 @@ export const BuyerDashboard: React.FC = () => {
   const [selectedConv, setSelectedConv] = useState<Conversation | null>(null);
   const [replyText, setReplyText] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const chatScrollRef = React.useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (chatScrollRef.current) {
+      chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
+    }
+  }, [selectedConv?.id, selectedConv?.messages?.length]);
 
   useEffect(() => {
     // Load favorites
@@ -64,6 +71,45 @@ export const BuyerDashboard: React.FC = () => {
     }
   }, [currentUser, favorites]);
 
+  useEffect(() => {
+    if (!currentUser?.id || activeTab !== 'messages') return;
+    let cancelled = false;
+
+    const pollSelected = async () => {
+      if (cancelled || document.visibilityState !== 'visible' || !selectedConv?.id) return;
+      const latest = await api.getConversationById(selectedConv.id, currentUser);
+      if (!cancelled && latest) {
+        setSelectedConv((prev) => {
+          if (!prev || prev.id !== latest.id) return prev;
+          const map = new Map<string, typeof latest.messages[number]>();
+          for (const m of prev.messages || []) map.set(m.id, m);
+          for (const m of latest.messages || []) map.set(m.id, m);
+          const merged = Array.from(map.values()).sort(
+            (a, b) => (Date.parse(a.timestamp) || 0) - (Date.parse(b.timestamp) || 0)
+          );
+          if (merged.length === prev.messages.length && prev.updatedAt === latest.updatedAt) return prev;
+          return { ...latest, messages: merged };
+        });
+      }
+    };
+
+    const pollList = async () => {
+      if (cancelled || document.visibilityState !== 'visible') return;
+      try {
+        const list = await api.getConversations(currentUser);
+        if (!cancelled && Array.isArray(list)) setConversations(list);
+      } catch {}
+    };
+
+    const t1 = window.setInterval(() => { void pollSelected(); }, 2000);
+    const t2 = window.setInterval(() => { void pollList(); }, 6000);
+    return () => {
+      cancelled = true;
+      clearInterval(t1);
+      clearInterval(t2);
+    };
+  }, [currentUser?.id, activeTab, selectedConv?.id]);
+
   const handleRunSavedSearch = (s: typeof savedSearches[0]) => {
     setSearchState(prev => ({
       ...prev,
@@ -76,7 +122,8 @@ export const BuyerDashboard: React.FC = () => {
 
   const handleSendReply = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedConv || !replyText.trim() || !currentUser) return;
+    const cleanText = replyText.trim();
+    if (!selectedConv || !cleanText || !currentUser) return;
     if (currentUser.accountStatus === 'suspended') {
       addToast('Your account is currently suspended and cannot send messages.', 'error');
       return;
@@ -85,12 +132,42 @@ export const BuyerDashboard: React.FC = () => {
       addToast('Messaging permission has been restricted on your account.', 'error');
       return;
     }
+    const targetId = selectedConv.id;
+    const snap = selectedConv;
+    const clientMsgId = `msg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const optimisticMsg = {
+      id: clientMsgId,
+      senderId: currentUser.id,
+      senderName: currentUser.businessName || currentUser.name || 'You',
+      text: cleanText,
+      timestamp: new Date().toISOString()
+    };
+
+    setReplyText('');
+    setSelectedConv((prev) =>
+      prev && prev.id === targetId
+        ? { ...prev, updatedAt: optimisticMsg.timestamp, messages: [...(prev.messages || []), optimisticMsg] }
+        : prev
+    );
+    setConversations((prev) => {
+      const target = prev.find((c) => c.id === targetId) || snap;
+      return [{ ...target, updatedAt: optimisticMsg.timestamp, messages: [...(target.messages || []), optimisticMsg] }, ...prev.filter((c) => c.id !== targetId)];
+    });
+
     setIsSending(true);
     try {
-      const updated = await api.sendMessage(selectedConv.id, replyText.trim(), currentUser);
-      setSelectedConv(updated);
-      setReplyText('');
-      addToast('Message sent to seller!', 'success');
+      const updated = await api.sendMessage(targetId, cleanText, currentUser, snap, clientMsgId);
+      setSelectedConv((prev) => {
+        if (!prev || prev.id !== updated.id) return prev;
+        const map = new Map<string, typeof updated.messages[number]>();
+        for (const m of prev.messages || []) map.set(m.id, m);
+        for (const m of updated.messages || []) map.set(m.id, m);
+        const merged = Array.from(map.values()).sort(
+          (a, b) => (Date.parse(a.timestamp) || 0) - (Date.parse(b.timestamp) || 0)
+        );
+        return { ...updated, messages: merged };
+      });
+      setConversations((prev) => [updated, ...prev.filter((c) => c.id !== updated.id)]);
     } catch (err: any) {
       addToast(err.message || 'Failed to send message', 'error');
     } finally {
@@ -324,7 +401,7 @@ export const BuyerDashboard: React.FC = () => {
                   </p>
                 </div>
 
-                <div className="my-4 space-y-3 overflow-y-auto max-h-72">
+                <div ref={chatScrollRef} className="my-4 space-y-3 overflow-y-auto max-h-72">
                   {selectedConv.messages.map((m) => {
                     const isMe = m.senderId === currentUser?.id;
                     return (
@@ -352,11 +429,11 @@ export const BuyerDashboard: React.FC = () => {
                   />
                   <button
                     type="submit"
-                    disabled={isSending || !replyText.trim()}
+                    disabled={!replyText.trim()}
                     className="px-4 sm:px-5 py-2.5 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
                   >
                     <Send className="w-3.5 h-3.5" />
-                    <span>Send</span>
+                    <span>{isSending ? 'Sending' : 'Send'}</span>
                   </button>
                 </form>
               </>

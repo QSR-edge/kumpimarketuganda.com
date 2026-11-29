@@ -501,8 +501,19 @@ async function startServer() {
   });
 
   // --- Settings ---
-  app.get('/api/settings', (_req: Request, res: Response) => {
-    res.json(db.getSettings());
+  app.get('/api/settings', async (_req: Request, res: Response) => {
+    const d1Set = getD1Config().configured ? await getSettingsFromD1().catch(() => null) : null;
+    const base = d1Set || db.getSettings();
+    const pkgs = normalizePackagesMap(base?.packages, base);
+    res.json({
+      ...base,
+      packages: pkgs,
+      packages_json: JSON.stringify(pkgs),
+      standardListingFeeUgx: Number(base.standardListingFeeUgx ?? pkgs.standard?.feeUgx ?? 5000),
+      standard_listing_fee_ugx: Number(base.standardListingFeeUgx ?? pkgs.standard?.feeUgx ?? 5000),
+      renewalFeeUgx: Number(base.renewalFeeUgx ?? pkgs.renew?.feeUgx ?? 2000),
+      renewal_fee_ugx: Number(base.renewalFeeUgx ?? pkgs.renew?.feeUgx ?? 2000),
+    });
   });
 
   app.put('/api/settings', async (req: Request, res: Response) => {
@@ -1029,6 +1040,19 @@ async function startServer() {
     });
   });
 
+  async function deleteListingImagesAndRecord(existing: any) {
+    if (!existing) return;
+    const images = Array.isArray(existing.images) ? existing.images : [];
+    for (const imgUrl of images) {
+      const k = extractR2KeyFromUrl(String(imgUrl || ''));
+      if (k) {
+        try {
+          await deleteObjectFromR2(k);
+        } catch {}
+      }
+    }
+  }
+
   app.delete('/api/listings/:id', async (req: Request, res: Response) => {
     const actor = getActor(req);
     const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
@@ -1052,6 +1076,7 @@ async function startServer() {
       return;
     }
 
+    await deleteListingImagesAndRecord(existing);
     if (existingLocal) {
       db.deleteListing(id, actor);
     }
@@ -1069,6 +1094,8 @@ async function startServer() {
 
     if (combinedPurgedIds.length > 0) {
       for (const id of combinedPurgedIds) {
+        const ex = db.getListing(id) || (await getListingByIdFromD1(id));
+        await deleteListingImagesAndRecord(ex);
         void deleteListingFromD1(id);
       }
     }
@@ -1675,14 +1702,16 @@ async function startServer() {
     const pkgMap = normalizePackagesMap(currentSettings.packages, currentSettings);
 
     const isRenewal = type === 'renewal';
-    const resolvedPackageId = isRenewal ? 'renew' : (String(packageId || draftListing?.packageId || 'standard') === 'business' ? 'business_pro' : String(packageId || draftListing?.packageId || 'standard'));
-    const matchedPkg = pkgMap[resolvedPackageId];
+    const targetPkgKey = String(packageId || draftListing?.packageId || (isRenewal && listingId ? (db.getListing(listingId)?.packageId) : '') || 'standard');
+    const resolvedPackageId = targetPkgKey === 'business' ? 'business_pro' : targetPkgKey;
+    const matchedPkg = pkgMap[resolvedPackageId] || pkgMap.standard;
     const pkgFee = Number(matchedPkg?.feeUgx) > 0 ? Number(matchedPkg.feeUgx) : postingFeeUgx;
+    const pkgRenewalFee = Number(matchedPkg?.renewalFeeUgx) > 0 ? Number(matchedPkg.renewalFeeUgx) : (pkgMap.renew?.renewalFeeUgx ?? pkgMap.renew?.feeUgx ?? renewalFeeUgx);
     const resolvedPackageName = String(
       packageName || matchedPkg?.name || (isRenewal ? 'Ad Renewal (30 Days)' : 'Standard Ad')
     );
     const parsedRequested = Number(requestedAmount);
-    const authoritativeFee = isRenewal ? renewalFeeUgx : pkgFee;
+    const authoritativeFee = isRenewal ? pkgRenewalFee : pkgFee;
     const amountUgx = callerIsAdmin && Number.isFinite(parsedRequested) && parsedRequested > 0
       ? Math.round(parsedRequested)
       : authoritativeFee;
@@ -2637,9 +2666,49 @@ async function startServer() {
 
     if (action === 'settings') {
       const settings = (cfg.configured ? await getSettingsFromD1() : null) || db.getSettings();
-      const normalizedSettings = settings
-        ? { ...settings, packages: normalizePackagesMap(settings.packages, settings) }
-        : settings;
+      let normalizedSettings = settings;
+      if (settings) {
+        const normalizedPkgs = normalizePackagesMap(settings.packages, settings);
+        const stdFee = Number(settings.standardListingFeeUgx ?? (settings as any).standard_listing_fee_ugx ?? normalizedPkgs.standard?.feeUgx ?? 5000);
+        const renFee = Number(settings.renewalFeeUgx ?? (settings as any).renewal_fee_ugx ?? normalizedPkgs.renew?.feeUgx ?? normalizedPkgs.renew?.renewalFeeUgx ?? 2000);
+        const featFee = Number((settings as any).featuredListingFeeUgx ?? (settings as any).featured_listing_fee_ugx ?? normalizedPkgs.featured?.feeUgx ?? 15000);
+        const boostFee = Number((settings as any).boostedListingFeeUgx ?? normalizedPkgs.boosted?.feeUgx ?? 10000);
+        const agentFee = Number((settings as any).agentListingFeeUgx ?? normalizedPkgs.agent?.feeUgx ?? 20000);
+        const bizFee = Number((settings as any).businessListingFeeUgx ?? normalizedPkgs.business_pro?.feeUgx ?? 35000);
+        const bizGoldFee = Number((settings as any).businessGoldenFeeUgx ?? normalizedPkgs.business_golden?.feeUgx ?? 65000);
+        const diamFee = Number((settings as any).diamondListingFeeUgx ?? normalizedPkgs.diamond?.feeUgx ?? 100000);
+        const durationDays = Number(settings.standardDurationDays ?? (settings as any).standard_duration_days ?? 30);
+        const freePost = Boolean(settings.freePostingEnabled ?? (settings as any).free_posting_enabled ?? false);
+        const freeRen = Boolean(settings.freeRenewalEnabled ?? (settings as any).free_renewal_enabled ?? false);
+        const heroNotice = String(settings.heroNotice ?? (settings as any).hero_notice ?? '');
+
+        normalizedSettings = {
+          ...settings,
+          siteName: String(settings.siteName || (settings as any).site_name || 'Kumpi Market Uganda'),
+          site_name: String(settings.siteName || (settings as any).site_name || 'Kumpi Market Uganda'),
+          standardListingFeeUgx: stdFee,
+          standard_listing_fee_ugx: stdFee,
+          renewalFeeUgx: renFee,
+          renewal_fee_ugx: renFee,
+          featuredListingFeeUgx: featFee,
+          featured_listing_fee_ugx: featFee,
+          boostedListingFeeUgx: boostFee,
+          agentListingFeeUgx: agentFee,
+          businessListingFeeUgx: bizFee,
+          businessGoldenFeeUgx: bizGoldFee,
+          diamondListingFeeUgx: diamFee,
+          standardDurationDays: durationDays,
+          standard_duration_days: durationDays,
+          freePostingEnabled: freePost,
+          free_posting_enabled: freePost,
+          freeRenewalEnabled: freeRen,
+          free_renewal_enabled: freeRen,
+          heroNotice: heroNotice,
+          hero_notice: heroNotice,
+          packages: normalizedPkgs,
+          packages_json: JSON.stringify(normalizedPkgs),
+        } as PlatformSettings;
+      }
       res.json({ success: true, configured: cfg.configured, settings: normalizedSettings });
       return;
     }
@@ -2814,6 +2883,27 @@ async function startServer() {
         conversations: myConvs,
         privacyRequests: myPrivacy,
       });
+      return;
+    }
+
+    if (action === 'conversation') {
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required' });
+        return;
+      }
+      const convId = String(req.query.id || req.query.conversationId || '').trim();
+      if (!convId) {
+        res.status(400).json({ success: false, error: 'conversation id is required' });
+        return;
+      }
+      const d1Convs = cfg.configured ? await getConversationsFromD1(callerIsAdmin ? '' : actor.id) : [];
+      const localConvs = callerIsAdmin ? db.getConversations('') : db.getConversations(actor.id);
+      const found = d1Convs.find(c => c.id === convId) || localConvs.find(c => c.id === convId);
+      if (!found) {
+        res.status(404).json({ success: false, configured: cfg.configured, error: 'Conversation not found' });
+        return;
+      }
+      res.json({ success: true, configured: cfg.configured, conversation: found });
       return;
     }
 
@@ -3561,9 +3651,11 @@ async function startServer() {
             nextPatch.status = 'active';
             nextPatch.freeRenewalCount = Number(existing.freeRenewalCount || 0) + 1;
           } else {
+            const baseRenewalFee = Math.max(100, Number(pkgMap.renew?.renewalFeeUgx ?? pkgMap.renew?.feeUgx ?? liveSettings?.renewalFeeUgx ?? 2000));
+            const pkgRenewalFee = Number(chosenPkg?.renewalFeeUgx || 0);
             const requiredFee = activatingDraft || changingPackage
               ? Math.max(100, Number(chosenPkg?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000))
-              : Math.max(100, Number(pkgMap.renew?.feeUgx ?? liveSettings?.renewalFeeUgx ?? 2000));
+              : Math.min(pkgRenewalFee > 0 ? pkgRenewalFee : baseRenewalFee, baseRenewalFee);
             const payCheck = await verifyJjumaUpstreamExpress(
               [String(nextPatch.jjumaTransactionId || body.jjumaTransactionId || ''), String(nextPatch.jjumaReference || body.jjumaReference || ''), String(nextPatch.transactionId || '')],
               requiredFee,
@@ -3704,6 +3796,64 @@ async function startServer() {
         }
       }
       res.json({ success: true, synced: ok, configured: cfg.configured });
+      return;
+    }
+
+    if (action === 'send-message') {
+      if (!callerIsAdmin && (actor.accountStatus === 'suspended' || actor.permissions?.canMessage === false)) {
+        res.status(403).json({ success: false, error: 'Messaging is currently disabled for your account.' });
+        return;
+      }
+      const conversationId = String(body.conversationId || body.id || '').trim();
+      const text = String(body.text || '').trim();
+      if (!conversationId || !text) {
+        res.status(400).json({ success: false, error: 'conversationId and text are required.' });
+        return;
+      }
+      const existingLocal = db.getConversations('').find(c => c.id === conversationId);
+      const d1List = cfg.configured ? await getConversationsFromD1(callerIsAdmin ? '' : actor.id) : [];
+      const existing = d1List.find(c => c.id === conversationId) || existingLocal;
+      const now = new Date().toISOString();
+      const msgId = String(body.messageId || body.clientMessageId || `msg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`).trim();
+      const newMsg = {
+        id: msgId,
+        senderId: actor.id,
+        senderName: actor.businessName || actor.name || 'User',
+        text,
+        timestamp: now,
+      };
+      let targetConv: any;
+      if (existing) {
+        if (!callerIsAdmin && existing.buyerId !== actor.id && existing.sellerId !== actor.id && existing.buyerId !== auth.uid && existing.sellerId !== auth.uid) {
+          res.status(403).json({ success: false, error: 'Access denied to this conversation.' });
+          return;
+        }
+        const prevMsgs = Array.isArray(existing.messages) ? existing.messages : [];
+        const hasMsg = prevMsgs.some((m: any) => m?.id === msgId);
+        targetConv = {
+          ...existing,
+          updatedAt: now,
+          messages: hasMsg ? prevMsgs : [...prevMsgs, newMsg],
+        };
+      } else {
+        targetConv = {
+          id: conversationId,
+          listingId: String(body.listingId || ''),
+          listingTitle: String(body.listingTitle || 'Listing Inquiry'),
+          listingPrice: Number(body.listingPrice || 0),
+          buyerId: String(body.buyerId || actor.id),
+          buyerName: String(body.buyerName || actor.name || 'Buyer'),
+          sellerId: String(body.sellerId || 'seller'),
+          sellerName: String(body.sellerName || 'Seller'),
+          updatedAt: now,
+          messages: [newMsg],
+        };
+      }
+      db.addMessage(conversationId, actor, text);
+      if (cfg.configured) {
+        await syncConversationToD1(targetConv);
+      }
+      res.json({ success: true, configured: cfg.configured, conversation: targetConv, message: newMsg });
       return;
     }
 

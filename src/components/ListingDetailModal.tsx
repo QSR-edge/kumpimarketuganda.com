@@ -234,12 +234,14 @@ export const ListingDetailModal: React.FC = () => {
       return;
     }
 
+    const textToSend = inquiryText.trim();
+    setInquiryText('');
     setIsSendingMessage(true);
     try {
-      await api.createConversation(listing.id, inquiryText.trim(), currentUser);
-      addToast('Inquiry sent to seller! Check your dashboard for replies.', 'success');
-      setInquiryText('');
+      await api.createConversation(listing.id, textToSend, currentUser, listing);
+      addToast('Message sent! Open Messages in your Profile to view replies.', 'success');
     } catch (err: any) {
+      setInquiryText(textToSend);
       addToast(err.message || 'Failed to send inquiry', 'error');
     } finally {
       setIsSendingMessage(false);
@@ -479,7 +481,7 @@ export const ListingDetailModal: React.FC = () => {
                           <span className="font-bold text-slate-900 text-xs sm:text-sm">{listing.sellerName}</span>
                           {listing.sellerVerified && (
                             <span title="Verified Seller">
-                              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                              <img src="/assets/aistudio/image_4af1c5f2.png" alt="Verified" className="w-4 h-4 object-contain inline-block" />
                             </span>
                           )}
                         </div>

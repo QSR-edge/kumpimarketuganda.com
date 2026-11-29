@@ -19,7 +19,8 @@ import {
   Smartphone,
   Download,
   Clock,
-  Shield
+  Shield,
+  MessageCircle
 } from 'lucide-react';
 
 export const Header: React.FC = () => {
@@ -28,6 +29,7 @@ export const Header: React.FC = () => {
     needsOnboarding,
     currentView,
     setCurrentView,
+    openDashboardTab,
     setIsPostingAd,
     setIsHowItWorksOpen,
     setIsPricingOpen,
@@ -94,9 +96,9 @@ export const Header: React.FC = () => {
               className="flex items-center gap-2 text-left focus:outline-none group cursor-pointer min-w-0 max-w-full"
             >
               <img
-                src="/assets/aistudio/Gradient_Circular_Commerce_Emblem_8bbda444.png"
+                src="/brand-emblem.png"
                 alt="Kumpi Market Uganda"
-                className="w-8 h-8 sm:w-9 sm:h-9 object-contain shrink-0 rounded-full animate-spin"
+                className="w-8 h-8 sm:w-9 sm:h-9 aspect-square object-contain shrink-0 rounded-full bg-transparent animate-spin"
                 style={{
                   animationDuration: '5s',
                   imageRendering: '-webkit-optimize-contrast'
@@ -260,7 +262,7 @@ export const Header: React.FC = () => {
                       {/* Universal My Dashboard for all users */}
                       <button
                         onClick={() => {
-                          handleNav('my_dashboard');
+                          openDashboardTab('listings');
                           setIsUserMenuOpen(false);
                         }}
                         className={`w-full text-left px-4 py-2.5 text-xs font-bold flex items-center gap-2.5 transition-colors cursor-pointer ${
@@ -273,6 +275,20 @@ export const Header: React.FC = () => {
                         <div className="flex flex-col">
                           <span>My Dashboard</span>
                           <span className="text-[10px] text-slate-400 font-normal">Manage your ads, validity & inquiries</span>
+                        </div>
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          openDashboardTab('inquiries');
+                          setIsUserMenuOpen(false);
+                        }}
+                        className="w-full text-left px-4 py-2.5 text-xs font-bold text-slate-800 hover:bg-emerald-50/70 flex items-center gap-2.5 transition-colors cursor-pointer"
+                      >
+                        <MessageCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+                        <div className="flex flex-col">
+                          <span>Messages</span>
+                          <span className="text-[10px] text-slate-400 font-normal">Fast in-app buyer &amp; seller chats</span>
                         </div>
                       </button>
 

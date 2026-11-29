@@ -85,6 +85,7 @@ public class Models {
         public String name = "Standard";
         public String tagline = "";
         public long feeUgx = 5000L;
+        public long renewalFeeUgx = 2000L;
         public int durationDays = 30;
         public int listingQuantity = 1;
         public String allowedAccountTypes = "all"; // all | regular | business
@@ -100,6 +101,7 @@ public class Models {
                 String name,
                 String tagline,
                 long feeUgx,
+                long renewalFeeUgx,
                 int durationDays,
                 int listingQuantity,
                 String allowedAccountTypes,
@@ -112,6 +114,7 @@ public class Models {
             this.name = name;
             this.tagline = tagline;
             this.feeUgx = feeUgx;
+            this.renewalFeeUgx = renewalFeeUgx;
             this.durationDays = durationDays;
             this.listingQuantity = listingQuantity;
             this.allowedAccountTypes = allowedAccountTypes;
@@ -119,6 +122,22 @@ public class Models {
             this.isRenewal = isRenewal;
             this.badge = badge;
             this.features = features != null ? new ArrayList<>(features) : new ArrayList<>();
+        }
+
+        public ListingPackage(
+                String id,
+                String name,
+                String tagline,
+                long feeUgx,
+                int durationDays,
+                int listingQuantity,
+                String allowedAccountTypes,
+                boolean isActive,
+                boolean isRenewal,
+                String badge,
+                List<String> features
+        ) {
+            this(id, name, tagline, feeUgx, 2000L, durationDays, listingQuantity, allowedAccountTypes, isActive, isRenewal, badge, features);
         }
     }
 
@@ -208,49 +227,49 @@ public class Models {
         map.put("standard", new ListingPackage(
                 "standard", "Standard",
                 "Single-product visibility in search & district listings",
-                5000L, 30, 1, "all", true, false, "Standard",
+                5000L, 2000L, 30, 1, "all", true, false, "Standard",
                 Arrays.asList("1 active product listing", "30 days public visibility", "Direct phone & WhatsApp buyer contact")
         ));
         map.put("featured", new ListingPackage(
                 "featured", "Featured",
                 "Priority homepage showcase and top of category search",
-                15000L, 30, 1, "all", true, false, "Featured",
+                15000L, 5000L, 30, 1, "all", true, false, "Featured",
                 Arrays.asList("1 featured product listing", "Homepage priority showcase", "Top of category search results")
         ));
         map.put("boosted", new ListingPackage(
                 "boosted", "Boosted",
                 "Accelerated discovery in location and related search matching",
-                10000L, 14, 1, "all", true, false, "Boosted",
+                10000L, 4000L, 14, 1, "all", true, false, "Boosted",
                 Arrays.asList("1 boosted product listing", "Accelerated local search ranking", "14 days high-speed buyer exposure")
         ));
         map.put("agent", new ListingPackage(
-                "agent", "Agent",
+                "agent", "Bronze",
                 "Built for independent agents & brokers selling high-value items",
-                20000L, 30, 1, "all", true, false, "Agent",
-                Arrays.asList("1 agent-priority product listing", "Highlighted Agent contact card", "30 days priority lead matching")
+                20000L, 7000L, 30, 1, "all", true, false, "Bronze",
+                Arrays.asList("1 Bronze-priority product listing", "Highlighted Bronze contact card", "30 days priority lead matching")
         ));
         map.put("business_pro", new ListingPackage(
                 "business_pro", "Business Pro",
                 "Multi-item or single-product promotion for verified Uganda shops",
-                35000L, 45, 5, "business", true, false, "Business Pro",
+                35000L, 12000L, 45, 5, "business", true, false, "Business Pro",
                 Arrays.asList("Up to 5 product listings (or single-product boost)", "45 days extended marketplace duration", "Business storefront highlight")
         ));
         map.put("business_golden", new ListingPackage(
                 "business_golden", "Business Golden",
                 "Premium high-volume business tier with homepage & district priority",
-                65000L, 60, 15, "business", true, false, "Business Golden",
+                65000L, 25000L, 60, 15, "business", true, false, "Business Golden",
                 Arrays.asList("Up to 15 product listings (single-product eligible)", "60 days extended visibility", "Golden business placement")
         ));
         map.put("diamond", new ListingPackage(
                 "diamond", "Diamond",
                 "Maximum nationwide spotlight for flagship listings & enterprise brands",
-                100000L, 90, 30, "business", true, false, "Diamond",
+                100000L, 40000L, 90, 30, "business", true, false, "Diamond",
                 Arrays.asList("Up to 30 listings or flagship single-product spotlight", "90 days nationwide top-banner priority", "Top placement in search & categories")
         ));
         map.put("renew", new ListingPackage(
                 "renew", "Ad Re-subscription",
                 "Reactivate an expired advertisement for another 30 days",
-                2000L, 30, 1, "all", true, true, "Renew",
+                2000L, 2000L, 30, 1, "all", true, true, "Renew",
                 Arrays.asList("30 days renewed public visibility", "Keep all previous views & inquiries", "Instant reactivation via Mobile Money")
         ));
         return map;

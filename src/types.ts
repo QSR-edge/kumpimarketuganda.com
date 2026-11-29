@@ -79,6 +79,7 @@ export interface PromotionPackage {
   name: string;
   tagline: string;
   feeUgx: number;
+  renewalFeeUgx?: number;
   durationDays: number;
   listingQuantity?: number;
   allowedAccountTypes?: 'all' | 'regular' | 'business';

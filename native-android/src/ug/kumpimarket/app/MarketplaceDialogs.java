@@ -28,8 +28,11 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
 
 public class MarketplaceDialogs {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -247,23 +250,13 @@ public class MarketplaceDialogs {
                 Toast.makeText(act, "Messaging permission is disabled for your account.", Toast.LENGTH_LONG).show();
                 return;
             }
-            chatBtn.setEnabled(false);
-            chatBtn.setText("Opening...");
-            new Thread(() -> {
-                try {
-                    Models.Conversation conv = FirebaseRestClient.startOrGetConversation(ad, act.currentUser);
-                    MAIN.post(() -> {
-                        dlg.dismiss();
-                        showConversationDialog(act, conv);
-                    });
-                } catch (Exception e) {
-                    MAIN.post(() -> {
-                        chatBtn.setEnabled(true);
-                        chatBtn.setText("Chat In-App");
-                        Toast.makeText(act, FirebaseRestClient.formatNetworkError(e, null), Toast.LENGTH_LONG).show();
-                    });
-                }
-            }).start();
+            Models.Conversation conv = FirebaseRestClient.findOrCreateLocalConversation(
+                    act.userConversations, ad, act.currentUser);
+            if (!act.userConversations.contains(conv)) {
+                act.userConversations.add(0, conv);
+            }
+            dlg.dismiss();
+            showConversationDialog(act, conv);
         });
 
         favBtn.setOnClickListener(v -> {
@@ -351,23 +344,78 @@ public class MarketplaceDialogs {
         dlg.show();
     }
 
+    private static boolean mergeServerConversationMessages(
+            Models.Conversation conv,
+            Models.Conversation serverConv
+    ) {
+        if (conv == null || serverConv == null || serverConv.messages == null) return false;
+        int beforeCount = conv.messages.size();
+        Map<String, Models.ChatMessage> map = new LinkedHashMap<>();
+        for (Models.ChatMessage m : conv.messages) {
+            if (m != null && !Models.nonEmpty(m.id, "").isEmpty()) {
+                map.put(m.id, m);
+            }
+        }
+        boolean addedNew = false;
+        for (Models.ChatMessage m : serverConv.messages) {
+            if (m != null && !Models.nonEmpty(m.id, "").isEmpty()) {
+                if (!map.containsKey(m.id)) {
+                    addedNew = true;
+                }
+                map.put(m.id, m);
+            }
+        }
+        if (!addedNew && map.size() == beforeCount) {
+            return false;
+        }
+        List<Models.ChatMessage> merged = new ArrayList<>(map.values());
+        java.util.Collections.sort(merged, (a, b) ->
+                Long.compare(Models.parseIsoMillis(a.timestamp), Models.parseIsoMillis(b.timestamp)));
+        conv.messages.clear();
+        conv.messages.addAll(merged);
+        if (!Models.nonEmpty(serverConv.updatedAt, "").isEmpty()) {
+            conv.updatedAt = serverConv.updatedAt;
+        }
+        return true;
+    }
+
+    private static String formatShortChatTime(String iso) {
+        if (iso == null || iso.trim().isEmpty()) return "";
+        int tIdx = iso.indexOf('T');
+        if (tIdx >= 0 && iso.length() >= tIdx + 6) {
+            return iso.substring(tIdx + 1, tIdx + 6);
+        }
+        return "";
+    }
+
     public static void showConversationDialog(final MainActivity act, final Models.Conversation conv) {
         LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
         int p = UiHelper.dp(act, 14);
         root.setPadding(p, p, p, p);
 
+        LinearLayout hdrRow = new LinearLayout(act);
+        hdrRow.setOrientation(LinearLayout.HORIZONTAL);
+        hdrRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView head = UiHelper.sectionHeader(act, Models.nonEmpty(conv.listingTitle, "Listing Inquiry"));
-        root.addView(head);
+        head.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        hdrRow.addView(head);
+        hdrRow.addView(UiHelper.badgeTv(act, "LIVE", UiHelper.EMERALD_LIGHT, UiHelper.EMERALD_DARK));
+        root.addView(hdrRow);
+
+        boolean isBuyer = act.currentUser != null && act.currentUser.id.equals(conv.buyerId);
+        String otherParty = isBuyer
+                ? ("Seller: " + Models.nonEmpty(conv.sellerName, "Seller"))
+                : ("Buyer: " + Models.nonEmpty(conv.buyerName, "Buyer"));
         TextView sub = new TextView(act);
-        sub.setText(Models.formatUgx(conv.listingPrice) + " • Buyer: " + Models.nonEmpty(conv.buyerName, "Buyer") + " • Seller: " + Models.nonEmpty(conv.sellerName, "Seller"));
+        sub.setText(Models.formatUgx(conv.listingPrice) + " • " + otherParty);
         sub.setTextColor(UiHelper.SLATE_600);
         sub.setTextSize(12);
         root.addView(sub, UiHelper.marginBottom(act, 10));
 
         ScrollView msgScroll = new ScrollView(act);
         LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, UiHelper.dp(act, 250));
+                ViewGroup.LayoutParams.MATCH_PARENT, UiHelper.dp(act, 270));
         scLp.bottomMargin = UiHelper.dp(act, 10);
         msgScroll.setLayoutParams(scLp);
         msgScroll.setBackground(UiHelper.outlinedBg(act, UiHelper.SLATE_100, UiHelper.SLATE_200, 10));
@@ -378,11 +426,11 @@ public class MarketplaceDialogs {
         msgScroll.addView(msgList);
         root.addView(msgScroll);
 
-        Runnable renderMessages = () -> {
+        final Runnable renderMessages = () -> {
             msgList.removeAllViews();
             if (conv.messages.isEmpty()) {
                 TextView empty = new TextView(act);
-                empty.setText("No messages yet. Say hello to start the negotiation!");
+                empty.setText("No messages yet. Say hello to start chatting!");
                 empty.setTextColor(UiHelper.SLATE_600);
                 empty.setTextSize(12);
                 msgList.addView(empty);
@@ -394,8 +442,9 @@ public class MarketplaceDialogs {
                     bubble.setBackground(UiHelper.roundedBg(act, isMe ? UiHelper.EMERALD : Color.WHITE, 10));
                     bubble.setPadding(UiHelper.dp(act, 10), UiHelper.dp(act, 8), UiHelper.dp(act, 10), UiHelper.dp(act, 8));
 
+                    String timeLabel = formatShortChatTime(m.timestamp);
                     TextView who = new TextView(act);
-                    who.setText(Models.nonEmpty(m.senderName, "User"));
+                    who.setText(Models.nonEmpty(m.senderName, "User") + (timeLabel.isEmpty() ? "" : (" • " + timeLabel)));
                     who.setTextColor(isMe ? Color.parseColor("#D1FAE5") : UiHelper.SLATE_600);
                     who.setTextSize(10);
                     who.setTypeface(null, Typeface.BOLD);
@@ -404,7 +453,7 @@ public class MarketplaceDialogs {
                     TextView txt = new TextView(act);
                     txt.setText(Models.nonEmpty(m.text, ""));
                     txt.setTextColor(isMe ? Color.WHITE : UiHelper.SLATE_900);
-                    txt.setTextSize(13);
+                    txt.setTextSize(13.5f);
                     bubble.addView(txt);
 
                     LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
@@ -431,6 +480,9 @@ public class MarketplaceDialogs {
         inputRow.addView(sendBtn);
         root.addView(inputRow);
 
+        final boolean[] dialogOpen = new boolean[]{true};
+        final boolean[] hasUpdatesOnClose = new boolean[]{false};
+
         sendBtn.setOnClickListener(v -> {
             if (act.currentUser == null) return;
             if (act.currentUser.needsOnboarding()) {
@@ -443,32 +495,71 @@ public class MarketplaceDialogs {
             }
             String txt = msgInput.getText().toString().trim();
             if (txt.isEmpty()) return;
-            sendBtn.setEnabled(false);
+
+            // Instant 0ms optimistic local send & UI clear
+            Models.ChatMessage msg = new Models.ChatMessage();
+            msg.id = "msg-" + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 5);
+            msg.senderId = Models.nonEmpty(act.currentUser.id, "");
+            msg.senderName = Models.nonEmpty(act.currentUser.displayLabel(), "User");
+            msg.text = txt;
+            msg.timestamp = Models.formatIsoNow();
+
+            conv.messages.add(msg);
+            conv.updatedAt = msg.timestamp;
+            act.userConversations.remove(conv);
+            act.userConversations.add(0, conv);
+            hasUpdatesOnClose[0] = true;
+
+            msgInput.setText("");
+            renderMessages.run();
+
             new Thread(() -> {
                 try {
-                    FirebaseRestClient.sendMessage(conv, act.currentUser, txt);
+                    Models.Conversation serverConv = FirebaseRestClient.sendMessageFast(conv, act.currentUser, msg);
                     MAIN.post(() -> {
-                        msgInput.setText("");
-                        sendBtn.setEnabled(true);
-                        renderMessages.run();
-                        if (!act.userConversations.contains(conv)) {
-                            act.userConversations.add(0, conv);
+                        if (!dialogOpen[0]) return;
+                        if (mergeServerConversationMessages(conv, serverConv)) {
+                            renderMessages.run();
                         }
-                        act.renderCurrentTab();
                     });
                 } catch (Exception e) {
-                    MAIN.post(() -> {
-                        sendBtn.setEnabled(true);
-                        Toast.makeText(act, FirebaseRestClient.formatNetworkError(e, null), Toast.LENGTH_LONG).show();
-                    });
+                    MAIN.post(() -> Toast.makeText(act, FirebaseRestClient.formatNetworkError(e, null), Toast.LENGTH_SHORT).show());
                 }
             }).start();
         });
 
-        new AlertDialog.Builder(act)
+        final Runnable[] pollHolder = new Runnable[1];
+        pollHolder[0] = () -> {
+            if (!dialogOpen[0] || act.currentUser == null) return;
+            final String uid = act.currentUser.id;
+            new Thread(() -> {
+                Models.Conversation remote = FirebaseRestClient.fetchSingleConversation(conv.id, uid);
+                MAIN.post(() -> {
+                    if (!dialogOpen[0]) return;
+                    if (remote != null && mergeServerConversationMessages(conv, remote)) {
+                        hasUpdatesOnClose[0] = true;
+                        renderMessages.run();
+                    }
+                    if (dialogOpen[0]) {
+                        MAIN.postDelayed(pollHolder[0], 2000L);
+                    }
+                });
+            }).start();
+        };
+        MAIN.postDelayed(pollHolder[0], 1200L);
+
+        AlertDialog dlg = new AlertDialog.Builder(act)
                 .setView(root)
                 .setNegativeButton("Close", null)
-                .show();
+                .create();
+        dlg.setOnDismissListener(d -> {
+            dialogOpen[0] = false;
+            MAIN.removeCallbacks(pollHolder[0]);
+            if (hasUpdatesOnClose[0] && act.activeTab == 4 && act.dashboardSubTab != 3) {
+                act.renderCurrentTab();
+            }
+        });
+        dlg.show();
     }
 
     public static void showEditListingDialog(final MainActivity act, final Models.Advertisement ad) {

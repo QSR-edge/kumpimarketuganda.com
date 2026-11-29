@@ -83,6 +83,9 @@ interface AppContextType {
 
   currentView: 'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard';
   setCurrentView: (view: 'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard') => void;
+  dashboardTab: 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile';
+  setDashboardTab: (tab: 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile') => void;
+  openDashboardTab: (tab?: 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile') => void;
 
   selectedListingId: string | null;
   setSelectedListingId: (id: string | null) => void;
@@ -452,6 +455,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [currentView, setCurrentView] = useState<
     'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard'
   >('home');
+  const [dashboardTab, setDashboardTab] = useState<'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile'>('listings');
+  const openDashboardTab = (tab: 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' = 'listings') => {
+    setDashboardTab(tab);
+    setCurrentView('my_dashboard');
+  };
   const [selectedListingId, setSelectedListingId] = useState<string | null>(() => {
     try {
       if (typeof window !== 'undefined') {
@@ -1250,6 +1258,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         removeSavedSearch,
         currentView,
         setCurrentView,
+        dashboardTab,
+        setDashboardTab,
+        openDashboardTab,
         selectedListingId,
         setSelectedListingId,
         isPostingAd,
