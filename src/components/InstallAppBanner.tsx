@@ -61,7 +61,7 @@ export const InstallAppBanner: React.FC<InstallAppBannerProps> = ({ onOpenModal 
           <img
             src="/pwa-192x192.png"
             alt="Kumpi Market App"
-            className="w-9 h-9 rounded-lg bg-white p-0.5 object-contain shrink-0 shadow-xs border border-emerald-300"
+            className="w-9 h-9 rounded-full bg-white p-0.5 object-contain shrink-0 shadow-xs border border-emerald-300"
           />
           <div className="min-w-0 flex flex-col">
             <div className="flex items-center gap-1.5">

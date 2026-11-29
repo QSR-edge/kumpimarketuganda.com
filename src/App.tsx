@@ -84,9 +84,9 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
         <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-6 text-center">
           <div className="max-w-md w-full bg-white rounded-2xl shadow-xl border border-slate-200 p-6 flex flex-col items-center">
             <img
-              src="/assets/aistudio/Kumpi_Market_Uganda_Classifieds_Poster_d5f297fe.png"
+              src="/assets/aistudio/Gradient_Circular_Commerce_Emblem_8bbda444.png"
               alt="Kumpi Market Uganda"
-              className="w-16 h-16 rounded-xl object-contain mb-4 shadow-xs"
+              className="w-16 h-16 rounded-full object-contain mb-4 shadow-xs"
             />
             <h2 className="text-base font-black text-slate-900 mb-1">Kumpi Market Uganda</h2>
             <p className="text-xs text-slate-600 mb-4">

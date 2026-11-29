@@ -31,9 +31,9 @@ export const Footer: React.FC = () => {
           <div className="col-span-2 md:col-span-1 space-y-2">
             <div className="flex items-center gap-2.5">
               <img
-                src="/assets/aistudio/Kumpi_Market_Uganda_Classifieds_Poster_d5f297fe.png"
+                src="/assets/aistudio/Gradient_Circular_Commerce_Emblem_8bbda444.png"
                 alt="Kumpi Market Uganda"
-                className="w-9 h-9 object-contain rounded-lg bg-white p-0.5 border border-slate-700 shadow-xs shrink-0"
+                className="w-9 h-9 object-contain rounded-full shrink-0"
                 style={{ imageRendering: '-webkit-optimize-contrast' }}
               />
               <div className="leading-tight min-w-0">

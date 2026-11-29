@@ -27,8 +27,8 @@ mkdir -p "$BUILD_DIR/res_flat" "$BUILD_DIR/gen" "$BUILD_DIR/classes" "$BUILD_DIR
 
 # 1. Generate APK-only launcher icons from dedicated icon asset + internal header/splash logos
 RES_DIR="$APP_DIR/res"
-APK_ICON_SRC="$ROOT_DIR/public/assets/aistudio/file_00000000e8b88211a5776751f1b5edff__1__fb0cd60b.png"
-SRC_LOGO="$ROOT_DIR/public/pwa-512x512.png"
+APK_ICON_SRC="$ROOT_DIR/public/assets/aistudio/Gradient_Circular_Commerce_Emblem_8bbda444.png"
+SRC_LOGO="$ROOT_DIR/public/assets/aistudio/Gradient_Circular_Commerce_Emblem_8bbda444.png"
 mkdir -p "$RES_DIR/drawable-nodpi"
 rm -rf "$RES_DIR/mipmap-anydpi-v26"
 
@@ -51,7 +51,7 @@ for spec in "mipmap-mdpi:48" "mipmap-hdpi:72" "mipmap-xhdpi:96" "mipmap-xxhdpi:1
 done
 
 convert -size 256x256 xc:white \
-  \( "$SRC_LOGO" -filter Lanczos -resize 210x210 \) -gravity center -composite \
+  \( "$SRC_LOGO" -filter Lanczos -resize 240x240 \) -gravity center -composite \
   \( -size 256x256 xc:none -fill white -draw "circle 128,128 128,2" \) \
   -alpha off -compose CopyOpacity -composite \
   "PNG32:$RES_DIR/drawable-nodpi/app_logo.png"
@@ -59,7 +59,7 @@ convert -size 256x256 xc:white \
 rm -f "$RES_DIR/drawable-nodpi/ic_launcher_foreground.png"
 
 # Square white-backed logo for top header bar & hero badge
-convert "$SRC_LOGO" -filter Lanczos -resize 224x224 -gravity center -background white -extent 256x256 \
+convert "$SRC_LOGO" -filter Lanczos -resize 236x236 -gravity center -background white -extent 256x256 \
   "$RES_DIR/drawable-nodpi/app_logo_square.png"
 echo "Generated crisp APK launcher icons & internal header logo OK"
 

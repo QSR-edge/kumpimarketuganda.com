@@ -94,7 +94,7 @@ export const Header: React.FC = () => {
               className="flex items-center gap-2 text-left focus:outline-none group cursor-pointer min-w-0 max-w-full"
             >
               <img
-                src="/assets/aistudio/file_00000000e8b88211a5776751f1b5edff__1__fb0cd60b.png"
+                src="/assets/aistudio/Gradient_Circular_Commerce_Emblem_8bbda444.png"
                 alt="Kumpi Market Uganda"
                 className="w-8 h-8 sm:w-9 sm:h-9 object-contain shrink-0 rounded-full animate-spin"
                 style={{

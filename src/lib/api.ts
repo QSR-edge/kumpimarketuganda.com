@@ -265,11 +265,11 @@ const cachedListingsByQuery = new Map<string, { data: Advertisement[]; timestamp
 const cachedWantedByQuery = new Map<string, { data: WantedRequest[]; timestamp: number }>();
 let lastFirestoreListingsFetchMs = 0;
 
-const SETTINGS_CACHE_TTL = 5 * 60 * 1000;
-const CATEGORIES_CACHE_TTL = 5 * 60 * 1000;
-const LISTINGS_CACHE_TTL = 60 * 1000;
-const WANTED_CACHE_TTL = 60 * 1000;
-const FIRESTORE_FALLBACK_TTL = 2 * 60 * 1000;
+const SETTINGS_CACHE_TTL = 15 * 60 * 1000;
+const CATEGORIES_CACHE_TTL = 15 * 60 * 1000;
+const LISTINGS_CACHE_TTL = 10 * 60 * 1000;
+const WANTED_CACHE_TTL = 10 * 60 * 1000;
+const FIRESTORE_FALLBACK_TTL = 10 * 60 * 1000;
 
 function invalidateListingsCache() {
   cachedListingsByQuery.clear();

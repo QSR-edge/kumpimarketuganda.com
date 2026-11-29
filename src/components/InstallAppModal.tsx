@@ -53,7 +53,7 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({ isOpen, onClos
             <img
               src="/pwa-192x192.png"
               alt="Kumpi Market App Icon"
-              className="w-11 h-11 rounded-lg border border-white/25 object-cover bg-white shrink-0"
+              className="w-11 h-11 rounded-full border border-white/25 object-cover bg-white shrink-0"
             />
             <div className="min-w-0">
               <div className="flex items-center gap-2">
