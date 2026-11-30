@@ -127,21 +127,24 @@ export const AuthModal: React.FC = () => {
       setRegError(null);
       setRedirectNotice(null);
       setRegAlreadyExistsEmail(null);
-      if (authModalMode === 'complete_onboarding' && currentUser) {
-        if (currentUser.email) setRegEmail(currentUser.email);
-        if (currentUser.name && !regName) setRegName(currentUser.name);
-        if (currentUser.name && !regOwnerFullName) setRegOwnerFullName(currentUser.name);
-        if (currentUser.businessName && !regBusinessName) setRegBusinessName(currentUser.businessName);
-        if (currentUser.accountType === 'business') setAccountType('business');
-        if (currentUser.phone && (regPhone === '+256 ' || !regPhone)) setRegPhone(currentUser.phone);
-        if (currentUser.district) {
-          setRegDistrict(currentUser.district);
-          setRegRegion(currentUser.region || inferRegionFromDistrict(currentUser.district));
-        }
-      }
       void runAutoDeviceLocation(false);
     }
   }, [isAuthModalOpen, authModalMode]);
+
+  useEffect(() => {
+    if (isAuthModalOpen && authModalMode === 'complete_onboarding' && currentUser) {
+      if (currentUser.email) setRegEmail(currentUser.email);
+      if (currentUser.name && !regName) setRegName(currentUser.name);
+      if (currentUser.name && !regOwnerFullName) setRegOwnerFullName(currentUser.name);
+      if (currentUser.businessName && !regBusinessName) setRegBusinessName(currentUser.businessName);
+      if (currentUser.accountType === 'business') setAccountType('business');
+      if (currentUser.phone && (regPhone === '+256 ' || !regPhone)) setRegPhone(currentUser.phone);
+      if (currentUser.district) {
+        setRegDistrict(currentUser.district);
+        setRegRegion(currentUser.region || inferRegionFromDistrict(currentUser.district));
+      }
+    }
+  }, [isAuthModalOpen, authModalMode, currentUser?.id, currentUser?.email]);
 
   useEffect(() => {
     if (detectedDistrict && !currentUser?.district) {

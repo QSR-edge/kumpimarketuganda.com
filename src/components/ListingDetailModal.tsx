@@ -134,6 +134,38 @@ export const ListingDetailModal: React.FC = () => {
       .finally(() => setIsLoading(false));
   }, [selectedListingId]);
 
+  useEffect(() => {
+    if (listing) {
+      const priceDisplay = listing.price ? Number(listing.price).toLocaleString() : 'Negotiable';
+      const title = `${listing.title} - UGX ${priceDisplay} | Kumpi Market Uganda`;
+      const description = `Buy ${listing.title} for UGX ${priceDisplay} (${listing.priceType || 'negotiable'}) in ${listing.district || 'Uganda'}. Connect directly with verified sellers on Kumpi Market Uganda.`;
+      const image = (listing.images && listing.images[0]) ? listing.images[0] : 'https://www.kumpimarketuganda.com/assets/aistudio/Gradient_Circular_Commerce_Emblem_8bbda444.png';
+      const url = typeof window !== 'undefined' ? window.location.href : 'https://www.kumpimarketuganda.com/';
+
+      document.title = title;
+      const setMeta = (property: string, content: string, isName = false) => {
+        const attr = isName ? `name="${property}"` : `property="${property}"`;
+        let el = document.querySelector(`meta[${attr}]`);
+        if (!el) {
+          el = document.createElement('meta');
+          if (isName) el.setAttribute('name', property);
+          else el.setAttribute('property', property);
+          document.head.appendChild(el);
+        }
+        el.setAttribute('content', content);
+      };
+
+      setMeta('description', description, true);
+      setMeta('og:title', title);
+      setMeta('og:description', description);
+      setMeta('og:image', image);
+      setMeta('og:url', url);
+      setMeta('twitter:title', title);
+      setMeta('twitter:description', description);
+      setMeta('twitter:image', image);
+    }
+  }, [listing]);
+
   if (!selectedListingId) return null;
 
   const favorite = listing ? isFavorite(listing.id) : false;

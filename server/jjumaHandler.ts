@@ -63,8 +63,45 @@ async function resolvePackageFeeFromD1OrDefault(packageId: unknown, type: unknow
 
 function sanitizeMessage(msg: unknown, fallback = ''): string {
   if (typeof msg !== 'string') return fallback;
-  const cleaned = msg.replace(/haggai\s*tidol\s*ebong/gi, 'Kumpi Market Uganda').trim();
+  const cleaned = msg
+    .replace(/[\u0000-\u001F\u007F-\u009F]/g, ' ')
+    .replace(/haggai\s*tidol\s*ebong/gi, 'Kumpi Market Uganda')
+    .replace(/\s+/g, ' ')
+    .trim();
   return cleaned || fallback;
+}
+
+function sanitizePaymentText(raw: unknown, maxLength: number, fallback = ''): string {
+  if (typeof raw !== 'string') return fallback;
+  const cleaned = raw
+    .replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200D\uFEFF]/g, '')
+    .replace(/[<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLength);
+  return cleaned || fallback;
+}
+
+function isValidJjumaSlug(slug: string): boolean {
+  return Boolean(slug) && /^[A-Za-z0-9_.-]{2,120}$/.test(slug);
+}
+
+function sanitizeRedirectUrl(raw: unknown): string {
+  const fallback = 'https://www.kumpimarketuganda.com/';
+  if (typeof raw !== 'string' || !raw.trim()) return fallback;
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol !== 'https:') return fallback;
+    const host = u.hostname.toLowerCase();
+    if (
+      host === 'kumpimarketuganda.com' ||
+      host.endsWith('.kumpimarketuganda.com') ||
+      host.endsWith('.pages.dev')
+    ) {
+      return u.toString();
+    }
+  } catch {}
+  return fallback;
 }
 
 function normalizeUgandaPhone(raw: unknown): string {
@@ -135,16 +172,18 @@ export default async function jjumaHandler(req: any, res: any) {
         return;
       }
 
-      const customerName = String(body.customerName || auth.name || 'Kumpi Market Seller').trim() || 'Kumpi Market Seller';
+      const customerName = sanitizePaymentText(body.customerName || auth.name, 100, 'Kumpi Market Seller');
       const customerPhone = normalizeUgandaPhone(body.customerPhone || '');
-      const rawEmail = String(auth.email || body.customerEmail || '').trim();
+      const rawEmail = String(auth.email || body.customerEmail || '').trim().slice(0, 150);
       const customerEmail =
         rawEmail && !rawEmail.includes('guest@')
           ? rawEmail
           : `seller_${customerPhone.replace(/[^0-9]/g, '') || Date.now()}@kumpimarketuganda.com`;
-      const description = String(body.description || 'Kumpi Market Uganda Ad Checkout').slice(0, 120);
-      const reference = String(
-        body.reference || `KMU-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`
+      const description = sanitizePaymentText(body.description, 120, 'Kumpi Market Uganda Ad Checkout');
+      const reference = sanitizePaymentText(
+        body.reference,
+        80,
+        `KMU-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`
       );
 
       const reqHost = req.headers?.['x-forwarded-host'] || req.headers?.host;
@@ -199,8 +238,8 @@ export default async function jjumaHandler(req: any, res: any) {
     if (action === 'quote') {
       const slug = String(query.slug || body.slug || '').trim();
       const amount = Number(query.amount || body.amount || 0);
-      if (!slug || !Number.isFinite(amount) || amount <= 0) {
-        res.status(400).json({ error: 'slug and positive amount are required' });
+      if (!isValidJjumaSlug(slug) || !Number.isFinite(amount) || amount <= 0) {
+        res.status(400).json({ error: 'Valid slug and positive amount are required' });
         return;
       }
 
@@ -250,14 +289,14 @@ export default async function jjumaHandler(req: any, res: any) {
       }
 
       const slug = String(body.slug || body.transactionId || '').trim();
-      const senderName = String(body.senderName || body.customerName || auth.name || '').trim();
-      const senderEmail = String(auth.email || body.senderEmail || body.customerEmail || '').trim();
+      const senderName = sanitizePaymentText(body.senderName || body.customerName || auth.name, 100);
+      const senderEmail = String(auth.email || body.senderEmail || body.customerEmail || '').trim().slice(0, 150);
       const senderPhone = normalizeUgandaPhone(body.senderPhone || body.customerPhone || '');
       const amount = Number(body.amount || body.amountUgx || 0);
-      const clientRequestId = String(body.clientRequestId || `kmu-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
-      const redirectUrl = String(body.redirectUrl || 'https://www.kumpimarketuganda.com/');
+      const clientRequestId = sanitizePaymentText(body.clientRequestId, 80, `kmu-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+      const redirectUrl = sanitizeRedirectUrl(body.redirectUrl);
 
-      if (!slug || !senderName || !senderPhone || !Number.isFinite(amount) || amount <= 0) {
+      if (!isValidJjumaSlug(slug) || !senderName || !senderPhone || !Number.isFinite(amount) || amount <= 0) {
         res.status(400).json({ error: 'Locked checkout details are incomplete. Go back to verify form details.' });
         return;
       }
@@ -496,10 +535,10 @@ export default async function jjumaHandler(req: any, res: any) {
     }
 
     res.status(400).json({ error: 'Unknown action. Expected create, quote, pay, or status.' });
-  } catch (err: any) {
+  } catch {
     res.status(500).json({
       success: false,
-      error: sanitizeMessage(err?.message, 'Payment service temporarily unavailable.')
+      error: 'Payment service temporarily unavailable.'
     });
   }
 }

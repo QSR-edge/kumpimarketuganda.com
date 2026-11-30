@@ -47,6 +47,51 @@ public class FirebaseRestClient {
     private static final String CACHE_PREFS = "kumpi_listings_cache";
     private static final String SERVER_PREFS = "kumpi_server_config";
 
+    private static volatile String adminUnlockToken = null;
+    private static volatile long adminUnlockExpiresAtMs = 0L;
+
+    public static boolean isAdminPanelUnlocked() {
+        if (adminUnlockToken == null || adminUnlockToken.trim().isEmpty()) {
+            return false;
+        }
+        if (adminUnlockExpiresAtMs > 0L && System.currentTimeMillis() >= adminUnlockExpiresAtMs - 5000L) {
+            adminUnlockToken = null;
+            adminUnlockExpiresAtMs = 0L;
+            return false;
+        }
+        return true;
+    }
+
+    public static void clearAdminUnlockToken() {
+        adminUnlockToken = null;
+        adminUnlockExpiresAtMs = 0L;
+    }
+
+    private static void setAdminUnlockToken(String token, String expiresAtIso) {
+        if (token == null || token.trim().isEmpty()) {
+            clearAdminUnlockToken();
+            return;
+        }
+        adminUnlockToken = token.trim();
+        long expMs = Models.parseIsoMillis(expiresAtIso);
+        adminUnlockExpiresAtMs = expMs > 0L ? expMs : (System.currentTimeMillis() + 12L * 60L * 60L * 1000L);
+    }
+
+    private static String getAdminUnlockTokenIfValid() {
+        return isAdminPanelUnlocked() ? adminUnlockToken : null;
+    }
+
+    private static class ApiStatusException extends Exception {
+        public final int status;
+        public final String code;
+
+        ApiStatusException(int status, String code, String message) {
+            super(message);
+            this.status = status;
+            this.code = code != null ? code : "";
+        }
+    }
+
     private static final String PRIMARY_WEB_BASE = "https://www.kumpimarketuganda.com";
     private static final String ALT_WEB_BASE = "https://kumpimarketuganda.com";
     public static final String DEFAULT_ACCOUNT_WORKER_BASE = "https://kumpimarketaccountworker.saviorquest3.workers.dev";
@@ -385,6 +430,7 @@ public class FirebaseRestClient {
     }
 
     public static void signOut(Context ctx) {
+        clearAdminUnlockToken();
         ImageLoader.clearCache();
         if (ctx == null) ctx = appContext;
         if (ctx == null) return;
@@ -934,9 +980,6 @@ public class FirebaseRestClient {
         }
 
         saveAuthTokens(ctx, uid, cleanEmail, cleanIdToken, cleanRefreshToken);
-        if ((cleanIdToken.isEmpty() || isJwtExpiredOrSoon(cleanIdToken, 30L)) && !cleanRefreshToken.isEmpty()) {
-            forceRefreshIdToken(ctx);
-        }
 
         boolean isAdm = Models.ADMIN_EMAIL.equalsIgnoreCase(cleanEmail);
         Models.UserProfile u = new Models.UserProfile();
@@ -974,7 +1017,11 @@ public class FirebaseRestClient {
     }
 
     public static String resolveApkGoogleAuthBaseUrl() {
-        return getPrimaryWebBase(null);
+        return getPrimaryWebBase(appContext);
+    }
+
+    public static String resolveApkGoogleAuthBaseUrl(Context ctx) {
+        return getPrimaryWebBase(ctx != null ? ctx : appContext);
     }
 
     public static void sendPasswordReset(String email) throws Exception {
@@ -1270,6 +1317,144 @@ public class FirebaseRestClient {
         return privacyRequestFromJson(prObj);
     }
 
+    // ==================== ADMIN PANEL PASSCODE SECURITY ====================
+
+    private static JSONObject requestAdminPasscodeJson(
+            Context ctx,
+            String method,
+            String pathAndQuery,
+            String jsonBody
+    ) throws Exception {
+        String token = ensureFreshIdToken(ctx);
+        if (token == null || token.isEmpty()) {
+            throw new AuthRequiredException("Admin sign-in session required.");
+        }
+        String passcodeToken = getAdminUnlockTokenIfValid();
+        try {
+            return requestWorkerD1JsonWithToken(
+                    new String[]{getAccountWorkerBase(ctx)},
+                    method,
+                    pathAndQuery,
+                    jsonBody,
+                    token,
+                    passcodeToken,
+                    7000,
+                    12000,
+                    false
+            );
+        } catch (AuthRequiredException authErr) {
+            throw authErr;
+        } catch (ApiStatusException apiErr) {
+            String msg = apiErr.getMessage() != null ? apiErr.getMessage().toLowerCase(Locale.US) : "";
+            boolean isPasscodeOrLimitError =
+                    apiErr.status == 429
+                            || apiErr.status == 400
+                            || "INVALID_PASSCODE".equals(apiErr.code)
+                            || "PASSCODE_REQUIRED".equals(apiErr.code)
+                            || "RATE_LIMITED".equals(apiErr.code);
+            if (isPasscodeOrLimitError) {
+                throw apiErr;
+            }
+            boolean isRouteUnsupported =
+                    apiErr.status == 404
+                            || (apiErr.status == 403 && (msg.contains("not permitted") || msg.contains("only serves")));
+            if (!isRouteUnsupported) {
+                throw apiErr;
+            }
+        } catch (Exception ignored) {
+            // Fall back to main worker / Pages /api/d1 when account worker cannot be reached or lacks route
+        }
+        return requestWorkerD1JsonWithToken(
+                getWebBases(ctx),
+                method,
+                pathAndQuery,
+                jsonBody,
+                token,
+                passcodeToken,
+                7000,
+                12000,
+                false
+        );
+    }
+
+    private static Models.AdminPasscodeInfo parseAdminPasscodeJson(JSONObject o) {
+        Models.AdminPasscodeInfo info = new Models.AdminPasscodeInfo();
+        if (o == null) return info;
+        info.id = safeOptString(o, "id", "");
+        info.label = safeOptString(o, "label", "Admin Passcode");
+        info.isActive = o.optBoolean("isActive", true);
+        info.createdAt = safeOptStringMulti(o, "", "createdAt", "created_at");
+        info.updatedAt = safeOptStringMulti(o, "", "updatedAt", "updated_at");
+        info.lastUsedAt = safeOptStringMulti(o, "", "lastUsedAt", "last_used_at");
+        info.createdBy = safeOptStringMulti(o, "", "createdBy", "created_by");
+        return info;
+    }
+
+    public static Models.AdminPasscodeStatus fetchAdminPasscodeStatus(Context ctx) throws Exception {
+        JSONObject res = requestAdminPasscodeJson(ctx, "GET", "?action=admin-passcode-status", null);
+        Models.AdminPasscodeStatus st = new Models.AdminPasscodeStatus();
+        st.hasPasscode = res.optBoolean("hasPasscode", true);
+        st.passcodeCount = res.optInt("passcodeCount", 0);
+        st.activeCount = res.optInt("activeCount", st.passcodeCount);
+        st.envPasscodeConfigured = res.optBoolean("envPasscodeConfigured", false);
+        st.unlocked = res.optBoolean("unlocked", false);
+        if (!st.unlocked && adminUnlockToken != null) {
+            clearAdminUnlockToken();
+        }
+        return st;
+    }
+
+    public static void verifyAdminPasscode(Context ctx, String passcode) throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("passcode", passcode == null ? "" : passcode.trim());
+        JSONObject res = requestAdminPasscodeJson(ctx, "POST", "?action=admin-passcode-verify", body.toString());
+        String unlockToken = safeOptString(res, "unlockToken", "");
+        if (unlockToken.isEmpty()) {
+            throw new Exception(safeOptString(res, "error", "Could not verify admin passcode."));
+        }
+        setAdminUnlockToken(unlockToken, safeOptString(res, "expiresAt", ""));
+    }
+
+    public static List<Models.AdminPasscodeInfo> fetchAdminPasscodes(Context ctx) throws Exception {
+        JSONObject res = requestAdminPasscodeJson(ctx, "GET", "?action=admin-passcodes", null);
+        JSONArray arr = res.optJSONArray("passcodes");
+        List<Models.AdminPasscodeInfo> out = new ArrayList<>();
+        if (arr != null) {
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                Models.AdminPasscodeInfo item = parseAdminPasscodeJson(o);
+                if (!item.id.isEmpty()) out.add(item);
+            }
+        }
+        return out;
+    }
+
+    public static Models.AdminPasscodeInfo createAdminPasscode(Context ctx, String label, String passcode) throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("label", label == null ? "" : label.trim());
+        body.put("passcode", passcode == null ? "" : passcode.trim());
+        JSONObject res = requestAdminPasscodeJson(ctx, "POST", "?action=admin-passcode-create", body.toString());
+        String unlockToken = safeOptString(res, "unlockToken", "");
+        if (!unlockToken.isEmpty()) {
+            setAdminUnlockToken(unlockToken, safeOptString(res, "expiresAt", ""));
+        }
+        return parseAdminPasscodeJson(res.optJSONObject("passcode"));
+    }
+
+    public static Models.AdminPasscodeInfo toggleAdminPasscode(Context ctx, String id, boolean isActive) throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("id", id);
+        body.put("isActive", isActive);
+        JSONObject res = requestAdminPasscodeJson(ctx, "POST", "?action=admin-passcode-toggle", body.toString());
+        return parseAdminPasscodeJson(res.optJSONObject("passcode"));
+    }
+
+    public static void deleteAdminPasscode(Context ctx, String id) throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("id", id);
+        requestAdminPasscodeJson(ctx, "POST", "?action=admin-passcode-delete", body.toString());
+    }
+
     // ==================== SETTINGS & CATEGORIES (CLOUDFLARE D1) ====================
 
     public static Models.PlatformSettings loadCachedSettings(Context ctx) {
@@ -1338,7 +1523,7 @@ public class FirebaseRestClient {
             java.util.Iterator<String> keys = pkgs.keys();
             while (keys.hasNext()) {
                 String rawKey = keys.next();
-                if ("urgent".equals(rawKey)) continue;
+                if ("urgent".equals(rawKey) || "boosted".equals(rawKey)) continue;
                 String key = "business".equals(rawKey) ? "business_pro" : rawKey;
                 JSONObject rawVal = pkgs.optJSONObject(rawKey);
                 if (rawVal == null) continue;
@@ -1357,6 +1542,8 @@ public class FirebaseRestClient {
                 p.isActive = safeOptBool(rawVal, base.isActive, "isActive", "is_active");
                 p.isRenewal = safeOptBool(rawVal, base.isRenewal || "renew".equals(key), "isRenewal", "is_renewal");
                 p.badge = safeOptString(rawVal, "badge", Models.nonEmpty(base.badge, p.name));
+                p.boostPriceUgx = safeOptLong(rawVal, base.boostPriceUgx > 0 ? base.boostPriceUgx : 5000L, "boostPriceUgx", "boost_price_ugx");
+                p.featuredPriceUgx = safeOptLong(rawVal, base.featuredPriceUgx > 0 ? base.featuredPriceUgx : 10000L, "featuredPriceUgx", "featured_price_ugx");
                 List<String> parsedFeat = safeOptStringArray(rawVal, "features");
                 p.features = !parsedFeat.isEmpty() ? parsedFeat : new ArrayList<>(base.features);
                 merged.put(key, p);
@@ -1467,6 +1654,10 @@ public class FirebaseRestClient {
         f.put("isRenewal", p.isRenewal);
         f.put("is_renewal", p.isRenewal);
         f.put("badge", Models.nonEmpty(p.badge, p.name));
+        f.put("boostPriceUgx", p.boostPriceUgx > 0 ? p.boostPriceUgx : 5000L);
+        f.put("boost_price_ugx", p.boostPriceUgx > 0 ? p.boostPriceUgx : 5000L);
+        f.put("featuredPriceUgx", p.featuredPriceUgx > 0 ? p.featuredPriceUgx : 10000L);
+        f.put("featured_price_ugx", p.featuredPriceUgx > 0 ? p.featuredPriceUgx : 10000L);
         JSONArray featArr = new JSONArray();
         if (p.features != null) {
             for (String feat : p.features) featArr.put(feat);
@@ -1601,6 +1792,30 @@ public class FirebaseRestClient {
             int readMs,
             boolean returnOnConflictUser
     ) throws Exception {
+        return requestWorkerD1JsonWithToken(
+                bases,
+                method,
+                pathAndQuery,
+                jsonBody,
+                bearerToken,
+                null,
+                connectMs,
+                readMs,
+                returnOnConflictUser
+        );
+    }
+
+    private static JSONObject requestWorkerD1JsonWithToken(
+            String[] bases,
+            String method,
+            String pathAndQuery,
+            String jsonBody,
+            String bearerToken,
+            String adminPasscodeToken,
+            int connectMs,
+            int readMs,
+            boolean returnOnConflictUser
+    ) throws Exception {
         Exception lastErr = null;
         String activeToken = bearerToken;
         boolean attemptedTokenRefresh = false;
@@ -1616,6 +1831,7 @@ public class FirebaseRestClient {
                             "application/json; charset=UTF-8",
                             activeToken,
                             null,
+                            adminPasscodeToken,
                             connectMs,
                             readMs
                     );
@@ -1656,15 +1872,18 @@ public class FirebaseRestClient {
                             lastErr = new Exception("Cloudflare D1 is not configured on the server yet.");
                         } else {
                             String errMsg = safeOptString(json, "error", "Cloudflare D1 HTTP " + hr.code);
-                            if (hr.code == 400 || hr.code == 402 || hr.code == 403 || hr.code == 404 || hr.code == 409) {
-                                throw new Exception(errMsg);
+                            String errCode = safeOptString(json, "code", "");
+                            if (hr.code == 400 || hr.code == 402 || hr.code == 403 || hr.code == 404 || hr.code == 409 || hr.code == 429) {
+                                throw new ApiStatusException(hr.code, errCode, errMsg);
                             }
-                            lastErr = new Exception(errMsg);
+                            lastErr = new ApiStatusException(hr.code, errCode, errMsg);
                         }
                     }
                 }
             } catch (AuthRequiredException authErr) {
                 throw authErr;
+            } catch (ApiStatusException apiErr) {
+                throw apiErr;
             } catch (Exception e) {
                 if (e instanceof java.net.UnknownHostException) {
                     lastErr = new Exception(formatNetworkError(e, base));
@@ -2036,7 +2255,7 @@ public class FirebaseRestClient {
         String expIso = Models.formatIsoNowPlusDays(durationDays);
         String cleanPhone = JjumaPayClient.normalizeUgandaPhone(sellerPhone);
         String cleanPayPhone = JjumaPayClient.normalizeUgandaPhone(paymentPhone);
-        boolean isPromoted = !"standard".equalsIgnoreCase(packageId) && !"renew".equalsIgnoreCase(packageId);
+        boolean isPromoted = true;
 
         Models.Advertisement ad = new Models.Advertisement();
         ad.id = adId;
@@ -2930,8 +3149,12 @@ public class FirebaseRestClient {
     }
 
     private static HttpResp rawRequestWithTimeouts(String method, String urlString, String body, String contentType, String bearerToken, String methodOverride, int connectMs, int readMs) throws Exception {
+        return rawRequestWithTimeouts(method, urlString, body, contentType, bearerToken, methodOverride, null, connectMs, readMs);
+    }
+
+    private static HttpResp rawRequestWithTimeouts(String method, String urlString, String body, String contentType, String bearerToken, String methodOverride, String adminPasscodeToken, int connectMs, int readMs) throws Exception {
         String targetUrl = appendApiKeyIfGoogle(urlString, API_KEY);
-        HttpResp hr = executeSingleHttp(method, targetUrl, body, contentType, bearerToken, methodOverride, connectMs, readMs);
+        HttpResp hr = executeSingleHttp(method, targetUrl, body, contentType, bearerToken, methodOverride, adminPasscodeToken, connectMs, readMs);
         boolean isCredentialErr = hr.body != null && (hr.body.contains("INVALID_LOGIN_CREDENTIALS")
                 || hr.body.contains("INVALID_PASSWORD")
                 || hr.body.contains("EMAIL_NOT_FOUND")
@@ -2943,7 +3166,7 @@ public class FirebaseRestClient {
                 && !API_KEY.equals(FALLBACK_WEB_API_KEY)
                 && !isCredentialErr) {
             String fallbackUrl = replaceApiKeyInUrl(targetUrl, FALLBACK_WEB_API_KEY);
-            HttpResp retry = executeSingleHttp(method, fallbackUrl, body, contentType, bearerToken, methodOverride, connectMs, readMs);
+            HttpResp retry = executeSingleHttp(method, fallbackUrl, body, contentType, bearerToken, methodOverride, adminPasscodeToken, connectMs, readMs);
             if (retry.code >= 200 && retry.code < 300) {
                 API_KEY = FALLBACK_WEB_API_KEY;
             }
@@ -2953,6 +3176,10 @@ public class FirebaseRestClient {
     }
 
     private static HttpResp executeSingleHttp(String method, String urlString, String body, String contentType, String bearerToken, String methodOverride, int connectMs, int readMs) throws Exception {
+        return executeSingleHttp(method, urlString, body, contentType, bearerToken, methodOverride, null, connectMs, readMs);
+    }
+
+    private static HttpResp executeSingleHttp(String method, String urlString, String body, String contentType, String bearerToken, String methodOverride, String adminPasscodeToken, int connectMs, int readMs) throws Exception {
         String currentUrl = urlString;
         String currentMethod = method;
         for (int hops = 0; hops < 5; hops++) {
@@ -2975,6 +3202,9 @@ public class FirebaseRestClient {
             }
             if (bearerToken != null && !bearerToken.isEmpty()) {
                 conn.setRequestProperty("Authorization", "Bearer " + bearerToken);
+            }
+            if (adminPasscodeToken != null && !adminPasscodeToken.isEmpty()) {
+                conn.setRequestProperty("X-Admin-Passcode-Token", adminPasscodeToken);
             }
             if (methodOverride != null && !methodOverride.isEmpty()) {
                 conn.setRequestProperty("X-HTTP-Method-Override", methodOverride);

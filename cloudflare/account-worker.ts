@@ -58,6 +58,8 @@ export interface AccountWorkerEnv {
   BUCKET?: WorkerR2Bucket;
   IMAGES?: CloudflareImagesBinding;
   ADMIN_EMAIL?: string;
+  ADMIN_PANEL_PASSCODE?: string;
+  ADMIN_PANEL_TOKEN_SECRET?: string;
   ADMIN_EMAILS?: string;
   FIREBASE_PROJECT_ID?: string;
   FIREBASE_WEB_API_KEY?: string;
@@ -245,7 +247,7 @@ function buildPrivateCorsHeaders(
   const origin = (request.headers.get('origin') || '').trim();
   const headers: Record<string, string> = {
     'Access-Control-Allow-Methods': methods,
-    'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization, Cache-Control',
+    'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization, Cache-Control, X-Admin-Passcode-Token',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
     'Cache-Control': 'private, no-store, no-cache, must-revalidate, max-age=0',
@@ -253,6 +255,8 @@ function buildPrivateCorsHeaders(
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'no-referrer',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=()',
+    'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
   };
   if (isAllowedBrowserOrigin(origin, env)) {
     headers['Access-Control-Allow-Origin'] = origin;
@@ -599,8 +603,25 @@ const USERS_SCHEMA_STATEMENTS: string[] = [
     dedupe_key TEXT PRIMARY KEY,
     expires_at INTEGER NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS admin_passcodes (
+    id TEXT PRIMARY KEY,
+    label TEXT NOT NULL DEFAULT '',
+    passcode_hash TEXT NOT NULL,
+    salt TEXT NOT NULL,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    last_used_at TEXT DEFAULT '',
+    created_by TEXT DEFAULT ''
+  )`,
+  `CREATE TABLE IF NOT EXISTS admin_security_meta (
+    meta_key TEXT PRIMARY KEY,
+    meta_value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
   `CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)`,
   `CREATE INDEX IF NOT EXISTS idx_privacy_user ON privacy_requests(user_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_admin_passcodes_active ON admin_passcodes(is_active, created_at)`,
 ];
 
 const USER_COLUMN_MIGRATIONS: string[] = [
@@ -848,6 +869,231 @@ function buildPrivacyRequestMutation(reqRec: Record<string, any>): SqlMutation[]
   ];
 }
 
+const ADMIN_PASSCODE_PBKDF2_ITERATIONS = 100_000;
+const ADMIN_UNLOCK_TOKEN_TTL_SEC = 12 * 60 * 60;
+let ephemeralWorkerHmacSecret: string | null = null;
+
+function bytesToHex(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) {
+    out += bytes[i].toString(16).padStart(2, '0');
+  }
+  return out;
+}
+
+function hexToBytes(hex: string): Uint8Array {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+function constantTimeEqualBytes(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a[i] ^ b[i];
+  }
+  return diff === 0;
+}
+
+function encodeBase64UrlBytes(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function decodeBase64UrlToBytes(segment: string): Uint8Array {
+  const padded = segment.replace(/-/g, '+').replace(/_/g, '/');
+  const padLen = (4 - (padded.length % 4)) % 4;
+  const bin = atob(padded + '='.repeat(padLen));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes;
+}
+
+async function constantTimeEqualStrings(a: string, b: string): Promise<boolean> {
+  if (!a || !b) return false;
+  const enc = new TextEncoder();
+  const [da, db] = await Promise.all([
+    crypto.subtle.digest('SHA-256', enc.encode(a)),
+    crypto.subtle.digest('SHA-256', enc.encode(b)),
+  ]);
+  return constantTimeEqualBytes(new Uint8Array(da), new Uint8Array(db));
+}
+
+async function hashAdminPasscodeWorker(passcode: string): Promise<{ passcodeHash: string; salt: string }> {
+  const saltBytes = crypto.getRandomValues(new Uint8Array(16));
+  const saltHex = bytesToHex(saltBytes);
+  const keyMat = await crypto.subtle.importKey('raw', new TextEncoder().encode(passcode), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: saltBytes, iterations: ADMIN_PASSCODE_PBKDF2_ITERATIONS, hash: 'SHA-256' },
+    keyMat,
+    256
+  );
+  const hashHex = bytesToHex(new Uint8Array(bits));
+  return {
+    salt: saltHex,
+    passcodeHash: `pbkdf2_sha256$${ADMIN_PASSCODE_PBKDF2_ITERATIONS}$${saltHex}$${hashHex}`,
+  };
+}
+
+async function verifyAdminPasscodeHashWorker(passcode: string, storedHash: string): Promise<boolean> {
+  if (!passcode || !storedHash || typeof storedHash !== 'string') return false;
+  const parts = storedHash.split('$');
+  if (parts.length !== 4 || parts[0] !== 'pbkdf2_sha256') return false;
+  const iterations = Number(parts[1]);
+  const saltHex = parts[2];
+  const expectedHex = parts[3];
+  if (!Number.isFinite(iterations) || iterations < 10000 || iterations > 500000) return false;
+  if (!/^[0-9a-f]{32}$/i.test(saltHex) || !/^[0-9a-f]{64}$/i.test(expectedHex)) return false;
+  try {
+    const saltBytes = hexToBytes(saltHex);
+    const expectedBytes = hexToBytes(expectedHex);
+    const keyMat = await crypto.subtle.importKey('raw', new TextEncoder().encode(passcode), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits(
+      { name: 'PBKDF2', salt: saltBytes as any, iterations, hash: 'SHA-256' },
+      keyMat,
+      256
+    );
+    return constantTimeEqualBytes(new Uint8Array(bits), expectedBytes);
+  } catch {
+    return false;
+  }
+}
+
+async function resolveAdminHmacSecretWorker(db: WorkerD1Database | undefined, env: AccountWorkerEnv): Promise<string> {
+  const envSecret = String(env.ADMIN_PANEL_TOKEN_SECRET || '').trim();
+  if (envSecret.length >= 16) return envSecret;
+  if (db) {
+    try {
+      await ensureUsersSchema(db);
+      const row = await db
+        .prepare(`SELECT meta_value FROM admin_security_meta WHERE meta_key = 'panel_hmac_secret' LIMIT 1`)
+        .first<{ meta_value: string }>();
+      if (row?.meta_value && row.meta_value.length >= 32) {
+        return row.meta_value;
+      }
+      const generated = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
+      await db
+        .prepare(`INSERT OR IGNORE INTO admin_security_meta (meta_key, meta_value, updated_at) VALUES ('panel_hmac_secret', ?, ?)`)
+        .bind(generated, nowIso())
+        .run();
+      const reread = await db
+        .prepare(`SELECT meta_value FROM admin_security_meta WHERE meta_key = 'panel_hmac_secret' LIMIT 1`)
+        .first<{ meta_value: string }>();
+      if (reread?.meta_value && reread.meta_value.length >= 32) {
+        return reread.meta_value;
+      }
+      return generated;
+    } catch {}
+  }
+  if (!ephemeralWorkerHmacSecret) {
+    ephemeralWorkerHmacSecret = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
+  }
+  return ephemeralWorkerHmacSecret;
+}
+
+async function signAdminUnlockTokenWorker(
+  auth: { uid: string; email: string },
+  hmacSecret: string
+): Promise<{ unlockToken: string; expiresAt: string }> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const expSec = nowSec + ADMIN_UNLOCK_TOKEN_TTL_SEC;
+  const payload = {
+    uid: auth.uid,
+    email: auth.email.toLowerCase(),
+    scope: 'admin_panel',
+    iat: nowSec,
+    exp: expSec,
+  };
+  const encodedPayload = encodeBase64UrlBytes(new TextEncoder().encode(JSON.stringify(payload)));
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(hmacSecret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sigBuf = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(encodedPayload));
+  return {
+    unlockToken: `${encodedPayload}.${encodeBase64UrlBytes(new Uint8Array(sigBuf))}`,
+    expiresAt: new Date(expSec * 1000).toISOString(),
+  };
+}
+
+async function verifyAdminUnlockTokenWorker(
+  request: Request,
+  auth: { uid: string; email: string } | null,
+  callerIsAdmin: boolean,
+  hmacSecret: string
+): Promise<boolean> {
+  if (!auth || !callerIsAdmin || !hmacSecret) return false;
+  const raw = (request.headers.get('X-Admin-Passcode-Token') || request.headers.get('x-admin-passcode-token') || '').trim();
+  if (!raw || raw.length > 2048) return false;
+  const parts = raw.split('.');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return false;
+  try {
+    const key = await crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(hmacSecret),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign']
+    );
+    const expectedSig = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(parts[0])));
+    const actualSig = decodeBase64UrlToBytes(parts[1]);
+    if (!constantTimeEqualBytes(expectedSig, actualSig)) return false;
+    const payloadJson = new TextDecoder().decode(decodeBase64UrlToBytes(parts[0]));
+    const payload = JSON.parse(payloadJson) as Record<string, any>;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (payload.scope !== 'admin_panel') return false;
+    if (payload.uid !== auth.uid) return false;
+    if (String(payload.email || '').toLowerCase() !== auth.email.toLowerCase()) return false;
+    if (typeof payload.exp !== 'number' || payload.exp <= nowSec) return false;
+    if (typeof payload.iat !== 'number' || payload.iat > nowSec + 60) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function readAdminPasscodesFromWorkerDb(usersDb: WorkerD1Database) {
+  const qRes = await usersDb
+    .prepare(
+      `SELECT id, label, passcode_hash, salt, is_active, created_at, updated_at, last_used_at, created_by
+       FROM admin_passcodes
+       ORDER BY created_at DESC`
+    )
+    .all<{
+      id: string;
+      label: string;
+      passcode_hash: string;
+      salt: string;
+      is_active: number;
+      created_at: string;
+      updated_at: string;
+      last_used_at: string;
+      created_by: string;
+    }>();
+  return (qRes.results || []).map((r) => ({
+    id: String(r.id),
+    label: String(r.label || ''),
+    passcodeHash: String(r.passcode_hash || ''),
+    salt: String(r.salt || ''),
+    isActive: Number(r.is_active) === 1,
+    createdAt: String(r.created_at || ''),
+    updatedAt: String(r.updated_at || ''),
+    lastUsedAt: r.last_used_at ? String(r.last_used_at) : undefined,
+    createdBy: r.created_by ? String(r.created_by) : undefined,
+  }));
+}
+
 async function readJsonBodyWithLimit(
   request: Request,
   maxBytes: number,
@@ -1092,6 +1338,16 @@ const BLOCKED_PAYLOAD_PATTERNS = [
 function containsDangerousMarkup(text: string): boolean {
   const lower = text.toLowerCase();
   return BLOCKED_PAYLOAD_PATTERNS.some((p) => lower.includes(p));
+}
+
+function sanitizePlainTextInput(raw: unknown, maxLength: number): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200D\uFEFF]/g, ' ')
+    .replace(/[<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLength);
 }
 
 function parsePngDimensionsAndClean(
@@ -2086,6 +2342,67 @@ async function handlePrivateAccountApi(
       );
     }
 
+    if (action === 'admin-passcode-status') {
+      if (!callerIsAdmin) {
+        return jsonResponse(request, { success: false, error: 'Administrator permission required.' }, 403, 'GET, OPTIONS', undefined, env);
+      }
+      const envPasscodeConfigured = String(env.ADMIN_PANEL_PASSCODE || '').trim().length > 0;
+      const list = await readAdminPasscodesFromWorkerDb(usersDb);
+      const activeCount = list.filter((p) => p.isActive).length;
+      const hmacSecret = await resolveAdminHmacSecretWorker(usersDb, env);
+      const unlocked = await verifyAdminUnlockTokenWorker(request, auth, callerIsAdmin, hmacSecret);
+      return jsonResponse(
+        request,
+        {
+          success: true,
+          configured: true,
+          hasPasscode: envPasscodeConfigured || list.length > 0,
+          passcodeCount: list.length,
+          activeCount,
+          envPasscodeConfigured,
+          unlocked,
+        },
+        200,
+        'GET, OPTIONS',
+        undefined,
+        env
+      );
+    }
+
+    if (action === 'admin-passcodes') {
+      if (!callerIsAdmin) {
+        return jsonResponse(request, { success: false, error: 'Administrator permission required.' }, 403, 'GET, OPTIONS', undefined, env);
+      }
+      const hmacSecret = await resolveAdminHmacSecretWorker(usersDb, env);
+      const unlocked = await verifyAdminUnlockTokenWorker(request, auth, callerIsAdmin, hmacSecret);
+      if (!unlocked) {
+        return jsonResponse(
+          request,
+          { success: false, code: 'PASSCODE_REQUIRED', error: 'Admin panel passcode verification required.' },
+          403,
+          'GET, OPTIONS',
+          undefined,
+          env
+        );
+      }
+      const list = await readAdminPasscodesFromWorkerDb(usersDb);
+      const safePasscodes = list.map(({ passcodeHash: _h, salt: _s, ...safe }) => safe);
+      const envPasscodeConfigured = String(env.ADMIN_PANEL_PASSCODE || '').trim().length > 0;
+      return jsonResponse(
+        request,
+        {
+          success: true,
+          configured: true,
+          passcodes: safePasscodes,
+          envPasscodeConfigured,
+        },
+        200,
+        'GET, OPTIONS',
+        undefined,
+        env
+      );
+    }
+
     return jsonResponse(
       request,
       {
@@ -2226,15 +2543,19 @@ async function handlePrivateAccountApi(
       }
 
       const accountType = String(body.accountType || '').toLowerCase() === 'business' ? 'business' : 'regular';
-      const businessName = String(body.businessName || '').trim().slice(0, 150);
-      const fullName = String(body.name || body.ownerFullName || auth.name || '').trim().slice(0, 120);
-      const phone = String(body.phone || '').trim().slice(0, 50);
-      const whatsapp = String(body.whatsapp || '').trim().slice(0, 50);
-      const region = String(body.region || '').trim().slice(0, 80);
-      const district = String(body.district || '').trim().slice(0, 100);
-      const locationDetails = String(body.locationDetails || '').trim().slice(0, 200);
+      const businessName = sanitizePlainTextInput(body.businessName, 150);
+      const fullName = sanitizePlainTextInput(body.name || body.ownerFullName || auth.name || '', 120);
+      const phone = sanitizePlainTextInput(body.phone, 50);
+      const whatsapp = sanitizePlainTextInput(body.whatsapp, 50);
+      const region = sanitizePlainTextInput(body.region, 80);
+      const district = sanitizePlainTextInput(body.district, 100);
+      const locationDetails = sanitizePlainTextInput(body.locationDetails, 200);
       const rawAvatar = String(body.avatarUrl || auth.picture || '').trim();
       const email = (auth.email || String(body.email || '')).trim().toLowerCase();
+
+      if (containsDangerousMarkup(`${fullName} ${businessName} ${locationDetails} ${region} ${district}`)) {
+        return jsonResponse(request, { success: false, error: 'Invalid markup content rejected.' }, 400, 'POST, OPTIONS', undefined, env);
+      }
 
       if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         return jsonResponse(request, { success: false, error: 'A valid registered email address is required.' }, 400, 'POST, OPTIONS', undefined, env);
@@ -2575,14 +2896,17 @@ async function handlePrivateAccountApi(
       }
 
       const nextPhone =
-        typeof body.phone === 'string' && body.phone.trim() ? body.phone.trim().slice(0, 50) : existing.phone;
+        typeof body.phone === 'string' && body.phone.trim() ? sanitizePlainTextInput(body.phone, 50) : existing.phone;
       if (nextPhone && nextPhone.replace(/\D/g, '').length < 8) {
         return jsonResponse(request, { success: false, error: 'Valid phone number is required.' }, 400, 'POST, OPTIONS', undefined, env);
       }
       const nextName =
-        typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 120) : existing.name;
+        typeof body.name === 'string' && body.name.trim() ? sanitizePlainTextInput(body.name, 120) : existing.name;
       if (!nextName || nextName.length < 2) {
         return jsonResponse(request, { success: false, error: 'Valid full name is required.' }, 400, 'POST, OPTIONS', undefined, env);
+      }
+      if (containsDangerousMarkup(`${body.name || ''} ${body.ownerFullName || ''} ${body.businessName || ''} ${body.locationDetails || ''}`)) {
+        return jsonResponse(request, { success: false, error: 'Invalid markup content rejected.' }, 400, 'POST, OPTIONS', undefined, env);
       }
 
       // Strict allowlist: immutable/privileged fields are preserved exclusively from server-side D1 record
@@ -2593,27 +2917,27 @@ async function handlePrivateAccountApi(
         role: isAllowlistedAdminEmail(existing.email, env) ? 'admin' : (existing.role === 'buyer' ? 'buyer' : 'seller'),
         accountType: nextAccountType,
         phone: nextPhone,
-        whatsapp: typeof body.whatsapp === 'string' ? body.whatsapp.trim().slice(0, 50) : existing.whatsapp,
+        whatsapp: typeof body.whatsapp === 'string' ? sanitizePlainTextInput(body.whatsapp, 50) : existing.whatsapp,
         region:
-          typeof body.region === 'string' && body.region.trim() ? body.region.trim().slice(0, 80) : existing.region || '',
+          typeof body.region === 'string' && body.region.trim() ? sanitizePlainTextInput(body.region, 80) : existing.region || '',
         district:
           typeof body.district === 'string' && body.district.trim()
-            ? body.district.trim().slice(0, 100)
+            ? sanitizePlainTextInput(body.district, 100)
             : existing.district,
         locationDetails:
           typeof body.locationDetails === 'string'
-            ? body.locationDetails.trim().slice(0, 200)
+            ? sanitizePlainTextInput(body.locationDetails, 200)
             : existing.locationDetails || '',
         businessName:
           nextAccountType === 'business' && typeof body.businessName === 'string'
-            ? body.businessName.trim().slice(0, 150)
+            ? sanitizePlainTextInput(body.businessName, 150)
             : nextAccountType === 'regular'
             ? ''
             : existing.businessName,
         name: nextName,
         ownerFullName:
           typeof body.ownerFullName === 'string' && body.ownerFullName.trim()
-            ? body.ownerFullName.trim().slice(0, 120)
+            ? sanitizePlainTextInput(body.ownerFullName, 120)
             : existing.ownerFullName || existing.name,
         avatarUrl: nextAvatarUrl,
         avatarR2Key: nextAvatarKey,
@@ -3054,6 +3378,221 @@ async function handlePrivateAccountApi(
         undefined,
         env
       );
+    }
+
+    if (action === 'admin-passcode-verify') {
+      if (!callerIsAdmin) {
+        return jsonResponse(request, { success: false, error: 'Administrator permission required.' }, 403, 'POST, OPTIONS', undefined, env);
+      }
+      const ip = getClientIp(request);
+      const rl = await enforceRateLimit(usersDb, `admpass:${auth.uid}:${ip}`, 5, 300);
+      if (!rl.allowed) {
+        return jsonResponse(
+          request,
+          {
+            success: false,
+            code: 'RATE_LIMITED',
+            retryAfterSec: rl.retryAfterSec,
+            error: `Too many incorrect passcode attempts. Please wait ${rl.retryAfterSec} seconds before trying again.`,
+          },
+          429,
+          'POST, OPTIONS',
+          { 'Retry-After': String(rl.retryAfterSec) },
+          env
+        );
+      }
+      const candidate = typeof body.passcode === 'string' ? body.passcode.trim() : '';
+      if (!candidate || candidate.length > 128) {
+        return jsonResponse(request, { success: false, error: 'Passcode is required.' }, 400, 'POST, OPTIONS', undefined, env);
+      }
+      const envPasscode = String(env.ADMIN_PANEL_PASSCODE || '').trim();
+      const list = await readAdminPasscodesFromWorkerDb(usersDb);
+      let matchedId: string | null = null;
+      let matched = false;
+      if (envPasscode && (await constantTimeEqualStrings(candidate, envPasscode))) {
+        matched = true;
+      } else {
+        for (const rec of list) {
+          if (!rec.isActive) continue;
+          if (await verifyAdminPasscodeHashWorker(candidate, rec.passcodeHash)) {
+            matched = true;
+            matchedId = rec.id;
+            break;
+          }
+        }
+      }
+      if (!matched) {
+        return jsonResponse(
+          request,
+          { success: false, code: 'INVALID_PASSCODE', error: 'Incorrect admin passcode. Please try again.' },
+          403,
+          'POST, OPTIONS',
+          undefined,
+          env
+        );
+      }
+      if (matchedId) {
+        const now = nowIso();
+        await usersDb
+          .prepare(`UPDATE admin_passcodes SET last_used_at = ?, updated_at = ? WHERE id = ?`)
+          .bind(now, now, matchedId)
+          .run()
+          .catch(() => {});
+      }
+      const hmacSecret = await resolveAdminHmacSecretWorker(usersDb, env);
+      const issued = await signAdminUnlockTokenWorker(auth, hmacSecret);
+      return jsonResponse(
+        request,
+        {
+          success: true,
+          configured: true,
+          unlockToken: issued.unlockToken,
+          expiresAt: issued.expiresAt,
+        },
+        200,
+        'POST, OPTIONS',
+        undefined,
+        env
+      );
+    }
+
+    if (action === 'admin-passcode-create') {
+      if (!callerIsAdmin) {
+        return jsonResponse(request, { success: false, error: 'Administrator permission required.' }, 403, 'POST, OPTIONS', undefined, env);
+      }
+      const envPasscodeConfigured = String(env.ADMIN_PANEL_PASSCODE || '').trim().length > 0;
+      const existingList = await readAdminPasscodesFromWorkerDb(usersDb);
+      const isBootstrap = existingList.length === 0 && !envPasscodeConfigured;
+      const hmacSecret = await resolveAdminHmacSecretWorker(usersDb, env);
+      if (!isBootstrap) {
+        const unlocked = await verifyAdminUnlockTokenWorker(request, auth, callerIsAdmin, hmacSecret);
+        if (!unlocked) {
+          return jsonResponse(
+            request,
+            {
+              success: false,
+              code: 'PASSCODE_REQUIRED',
+              error: 'Unlock the Admin Console with an active passcode before creating additional passcodes.',
+            },
+            403,
+            'POST, OPTIONS',
+            undefined,
+            env
+          );
+        }
+      }
+      const label = sanitizePlainTextInput(body.label || 'Primary Admin Passcode', 60);
+      const passcode = typeof body.passcode === 'string' ? body.passcode.trim() : '';
+      if (!label || containsDangerousMarkup(label)) {
+        return jsonResponse(request, { success: false, error: 'Valid passcode label (1-60 characters) is required.' }, 400, 'POST, OPTIONS', undefined, env);
+      }
+      if (passcode.length < 4 || passcode.length > 128) {
+        return jsonResponse(request, { success: false, error: 'Passcode must be between 4 and 128 characters.' }, 400, 'POST, OPTIONS', undefined, env);
+      }
+      const { passcodeHash, salt } = await hashAdminPasscodeWorker(passcode);
+      const id = `apc_${Date.now()}_${bytesToHex(crypto.getRandomValues(new Uint8Array(4)))}`;
+      const now = nowIso();
+      const ins = await usersDb
+        .prepare(
+          `INSERT INTO admin_passcodes (id, label, passcode_hash, salt, is_active, created_at, updated_at, last_used_at, created_by)
+           VALUES (?, ?, ?, ?, 1, ?, ?, '', ?)`
+        )
+        .bind(id, label, passcodeHash, salt, now, now, auth.email)
+        .run();
+      if (!ins.success) {
+        return jsonResponse(request, { success: false, error: 'Failed to store admin passcode in D1.' }, 502, 'POST, OPTIONS', undefined, env);
+      }
+      const safeRecord = {
+        id,
+        label,
+        isActive: true,
+        createdAt: now,
+        updatedAt: now,
+        createdBy: auth.email,
+      };
+      const issued = isBootstrap ? await signAdminUnlockTokenWorker(auth, hmacSecret) : null;
+      return jsonResponse(
+        request,
+        {
+          success: true,
+          configured: true,
+          passcode: safeRecord,
+          ...(issued ? { unlockToken: issued.unlockToken, expiresAt: issued.expiresAt } : {}),
+        },
+        201,
+        'POST, OPTIONS',
+        undefined,
+        env
+      );
+    }
+
+    if (action === 'admin-passcode-toggle') {
+      if (!callerIsAdmin) {
+        return jsonResponse(request, { success: false, error: 'Administrator permission required.' }, 403, 'POST, OPTIONS', undefined, env);
+      }
+      const hmacSecret = await resolveAdminHmacSecretWorker(usersDb, env);
+      const unlocked = await verifyAdminUnlockTokenWorker(request, auth, callerIsAdmin, hmacSecret);
+      if (!unlocked) {
+        return jsonResponse(request, { success: false, code: 'PASSCODE_REQUIRED', error: 'Admin panel unlock session expired or invalid.' }, 403, 'POST, OPTIONS', undefined, env);
+      }
+      const id = String(body.id || '').trim();
+      if (!id || typeof body.isActive !== 'boolean') {
+        return jsonResponse(request, { success: false, error: 'Valid passcode id and isActive flag are required.' }, 400, 'POST, OPTIONS', undefined, env);
+      }
+      const list = await readAdminPasscodesFromWorkerDb(usersDb);
+      const target = list.find((p) => p.id === id);
+      if (!target) {
+        return jsonResponse(request, { success: false, error: 'Passcode not found.' }, 404, 'POST, OPTIONS', undefined, env);
+      }
+      const envPasscodeConfigured = String(env.ADMIN_PANEL_PASSCODE || '').trim().length > 0;
+      const activeCount = list.filter((p) => p.isActive).length;
+      if (!body.isActive && target.isActive && activeCount <= 1 && !envPasscodeConfigured) {
+        return jsonResponse(
+          request,
+          { success: false, error: 'Cannot disable the only active passcode. Create another passcode first or delete this one.' },
+          400,
+          'POST, OPTIONS',
+          undefined,
+          env
+        );
+      }
+      const now = nowIso();
+      const upd = await usersDb
+        .prepare(`UPDATE admin_passcodes SET is_active = ?, updated_at = ? WHERE id = ?`)
+        .bind(body.isActive ? 1 : 0, now, id)
+        .run();
+      if (!upd.success) {
+        return jsonResponse(request, { success: false, error: 'Failed to update passcode in D1.' }, 502, 'POST, OPTIONS', undefined, env);
+      }
+      const { passcodeHash: _h, salt: _s, ...safe } = target;
+      return jsonResponse(
+        request,
+        { success: true, configured: true, passcode: { ...safe, isActive: body.isActive, updatedAt: now } },
+        200,
+        'POST, OPTIONS',
+        undefined,
+        env
+      );
+    }
+
+    if (action === 'admin-passcode-delete') {
+      if (!callerIsAdmin) {
+        return jsonResponse(request, { success: false, error: 'Administrator permission required.' }, 403, 'POST, OPTIONS', undefined, env);
+      }
+      const hmacSecret = await resolveAdminHmacSecretWorker(usersDb, env);
+      const unlocked = await verifyAdminUnlockTokenWorker(request, auth, callerIsAdmin, hmacSecret);
+      if (!unlocked) {
+        return jsonResponse(request, { success: false, code: 'PASSCODE_REQUIRED', error: 'Admin panel unlock session expired or invalid.' }, 403, 'POST, OPTIONS', undefined, env);
+      }
+      const id = String(body.id || url.searchParams.get('id') || '').trim();
+      if (!id) {
+        return jsonResponse(request, { success: false, error: 'Passcode id is required.' }, 400, 'POST, OPTIONS', undefined, env);
+      }
+      const del = await usersDb.prepare(`DELETE FROM admin_passcodes WHERE id = ?`).bind(id).run();
+      if (!del.success) {
+        return jsonResponse(request, { success: false, error: 'Failed to delete passcode from D1.' }, 502, 'POST, OPTIONS', undefined, env);
+      }
+      return jsonResponse(request, { success: true, configured: true, deletedId: id }, 200, 'POST, OPTIONS', undefined, env);
     }
 
     return jsonResponse(

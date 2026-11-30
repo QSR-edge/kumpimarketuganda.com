@@ -658,7 +658,7 @@ public class MarketplaceDialogs {
             return;
         }
 
-        final long fee = act.settings.freeRenewalEnabled ? 0L : act.settings.renewalFeeUgx;
+        final long fee = Models.resolvePackageRenewalFee(act.settings, ad.packageId);
         LinearLayout box = new LinearLayout(act);
         box.setOrientation(LinearLayout.VERTICAL);
         int p = UiHelper.dp(act, 18);

@@ -86,6 +86,8 @@ export interface PromotionPackage {
   isActive?: boolean;
   isRenewal?: boolean;
   badge?: string;
+  boostPriceUgx?: number;
+  featuredPriceUgx?: number;
   features: string[];
 }
 
@@ -272,3 +274,20 @@ export interface PrivacyRequest {
   updatedAt?: string;
 }
 
+export interface AdminPasscodeInfo {
+  id: string;
+  label: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt?: string;
+  lastUsedAt?: string;
+  createdBy?: string;
+}
+
+export interface AdminPasscodeStatus {
+  hasPasscode: boolean;
+  passcodeCount: number;
+  activeCount?: number;
+  envPasscodeConfigured: boolean;
+  unlocked: boolean;
+}

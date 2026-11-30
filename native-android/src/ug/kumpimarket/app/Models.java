@@ -92,6 +92,8 @@ public class Models {
         public boolean isActive = true;
         public boolean isRenewal = false;
         public String badge = "Standard";
+        public long boostPriceUgx = 5000L;
+        public long featuredPriceUgx = 10000L;
         public List<String> features = new ArrayList<>();
 
         public ListingPackage() {}
@@ -236,12 +238,6 @@ public class Models {
                 15000L, 5000L, 30, 1, "all", true, false, "Featured",
                 Arrays.asList("1 featured product listing", "Homepage priority showcase", "Top of category search results")
         ));
-        map.put("boosted", new ListingPackage(
-                "boosted", "Boosted",
-                "Accelerated discovery in location and related search matching",
-                10000L, 4000L, 14, 1, "all", true, false, "Boosted",
-                Arrays.asList("1 boosted product listing", "Accelerated local search ranking", "14 days high-speed buyer exposure")
-        ));
         map.put("agent", new ListingPackage(
                 "agent", "Bronze",
                 "Built for independent agents & brokers selling high-value items",
@@ -296,6 +292,25 @@ public class Models {
             out.add(p);
         }
         return out;
+    }
+
+    public static long resolvePackageRenewalFee(PlatformSettings settings, String packageId) {
+        if (settings != null && settings.freeRenewalEnabled) {
+            return 0L;
+        }
+        String key = "business".equals(packageId) ? "business_pro" : nonEmpty(packageId, "standard");
+        if (settings != null && settings.packages != null) {
+            ListingPackage pkg = settings.packages.get(key);
+            if (pkg != null && pkg.renewalFeeUgx > 0L) {
+                return pkg.renewalFeeUgx;
+            }
+            ListingPackage renewPkg = settings.packages.get("renew");
+            if (renewPkg != null) {
+                if (renewPkg.feeUgx > 0L) return renewPkg.feeUgx;
+                if (renewPkg.renewalFeeUgx > 0L) return renewPkg.renewalFeeUgx;
+            }
+        }
+        return settings != null && settings.renewalFeeUgx > 0L ? settings.renewalFeeUgx : 2000L;
     }
 
     public static class CategoryOption {
@@ -605,4 +620,23 @@ public class Models {
         }
         return trimmed;
     }
+
+    public static class AdminPasscodeInfo {
+        public String id = "";
+        public String label = "";
+        public boolean isActive = true;
+        public String createdAt = "";
+        public String updatedAt = "";
+        public String lastUsedAt = "";
+        public String createdBy = "";
+    }
+
+    public static class AdminPasscodeStatus {
+        public boolean hasPasscode = true;
+        public int passcodeCount = 0;
+        public int activeCount = 0;
+        public boolean envPasscodeConfigured = false;
+        public boolean unlocked = false;
+    }
 }
+

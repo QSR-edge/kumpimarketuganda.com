@@ -98,7 +98,7 @@ export function getCorsHeaders(
   const origin = (Array.isArray(originHeader) ? originHeader[0] : originHeader || '').trim();
   const headers: Record<string, string> = {
     'Access-Control-Allow-Methods': methods,
-    'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization, Cache-Control',
+    'Access-Control-Allow-Headers': 'Content-Type, Accept, Authorization, Cache-Control, X-Admin-Passcode-Token',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin',
   };
@@ -175,3 +175,101 @@ export function extractBearerToken(authHeader: string | string[] | undefined): s
 export function isAdminToken(auth: VerifiedFirebaseToken | null): boolean {
   return Boolean(auth && auth.emailVerified && auth.email && auth.email.toLowerCase() === ADMIN_EMAIL);
 }
+
+const ADMIN_PASSCODE_PBKDF2_ITERATIONS = 100_000;
+const ADMIN_UNLOCK_TOKEN_TTL_SEC = 12 * 60 * 60;
+
+function encodeBase64Url(buf: Buffer): string {
+  return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+export function hashAdminPasscode(passcode: string): { passcodeHash: string; salt: string } {
+  const saltBytes = crypto.randomBytes(16);
+  const saltHex = saltBytes.toString('hex');
+  const dk = crypto.pbkdf2Sync(passcode, saltBytes, ADMIN_PASSCODE_PBKDF2_ITERATIONS, 32, 'sha256');
+  const hashHex = dk.toString('hex');
+  return {
+    salt: saltHex,
+    passcodeHash: `pbkdf2_sha256$${ADMIN_PASSCODE_PBKDF2_ITERATIONS}$${saltHex}$${hashHex}`,
+  };
+}
+
+export function verifyAdminPasscodeHash(passcode: string, storedHash: string): boolean {
+  if (!passcode || !storedHash || typeof storedHash !== 'string') return false;
+  const parts = storedHash.split('$');
+  if (parts.length !== 4 || parts[0] !== 'pbkdf2_sha256') return false;
+  const iterations = Number(parts[1]);
+  const saltHex = parts[2];
+  const expectedHex = parts[3];
+  if (!Number.isFinite(iterations) || iterations < 10000 || iterations > 500000) return false;
+  if (!/^[0-9a-f]{32}$/i.test(saltHex) || !/^[0-9a-f]{64}$/i.test(expectedHex)) return false;
+  try {
+    const saltBytes = Buffer.from(saltHex, 'hex');
+    const expectedBytes = Buffer.from(expectedHex, 'hex');
+    const actualBytes = crypto.pbkdf2Sync(passcode, saltBytes, iterations, 32, 'sha256');
+    if (actualBytes.length !== expectedBytes.length) return false;
+    return crypto.timingSafeEqual(actualBytes, expectedBytes);
+  } catch {
+    return false;
+  }
+}
+
+export function constantTimeCompareStrings(a: string, b: string): boolean {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
+  const ha = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const hb = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(ha, hb);
+}
+
+export function signAdminUnlockToken(
+  auth: VerifiedFirebaseToken,
+  hmacSecret: string,
+  ttlSec = ADMIN_UNLOCK_TOKEN_TTL_SEC
+): { unlockToken: string; expiresAt: string } {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const expSec = nowSec + Math.max(60, ttlSec);
+  const payload = {
+    uid: auth.uid,
+    email: auth.email.toLowerCase(),
+    scope: 'admin_panel',
+    iat: nowSec,
+    exp: expSec,
+  };
+  const encodedPayload = encodeBase64Url(Buffer.from(JSON.stringify(payload), 'utf8'));
+  const sig = crypto.createHmac('sha256', hmacSecret).update(encodedPayload, 'utf8').digest();
+  const unlockToken = `${encodedPayload}.${encodeBase64Url(sig)}`;
+  return {
+    unlockToken,
+    expiresAt: new Date(expSec * 1000).toISOString(),
+  };
+}
+
+export function verifyAdminUnlockToken(
+  tokenHeader: string | string[] | undefined,
+  auth: VerifiedFirebaseToken | null,
+  hmacSecret: string
+): boolean {
+  if (!auth || !isAdminToken(auth) || !hmacSecret || !tokenHeader) return false;
+  const raw = (Array.isArray(tokenHeader) ? tokenHeader[0] : tokenHeader).trim();
+  if (!raw || raw.length > 2048) return false;
+  const parts = raw.split('.');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return false;
+  try {
+    const expectedSig = crypto.createHmac('sha256', hmacSecret).update(parts[0], 'utf8').digest();
+    const actualSig = decodeBase64UrlToBuffer(parts[1]);
+    if (expectedSig.length !== actualSig.length || !crypto.timingSafeEqual(expectedSig, actualSig)) {
+      return false;
+    }
+    const payload = JSON.parse(decodeBase64UrlToBuffer(parts[0]).toString('utf8')) as Record<string, any>;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (payload.scope !== 'admin_panel') return false;
+    if (payload.uid !== auth.uid) return false;
+    if (String(payload.email || '').toLowerCase() !== auth.email.toLowerCase()) return false;
+    if (typeof payload.exp !== 'number' || payload.exp <= nowSec) return false;
+    if (typeof payload.iat !== 'number' || payload.iat > nowSec + 60) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+

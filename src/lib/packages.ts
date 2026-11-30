@@ -31,29 +31,13 @@ export const DEFAULT_LISTING_PACKAGES: Record<string, PromotionPackage> = {
     allowedAccountTypes: 'all',
     isActive: true,
     badge: 'Featured',
+    boostPriceUgx: 5000,
+    featuredPriceUgx: 10000,
     features: [
       '1 featured product listing',
       'Homepage priority showcase',
       'Top of category search results',
       'Featured highlight badge for 30 days',
-    ],
-  },
-  boosted: {
-    id: 'boosted',
-    name: 'Boosted',
-    tagline: 'Accelerated discovery in location and related search matching',
-    feeUgx: 10000,
-    renewalFeeUgx: 4000,
-    durationDays: 14,
-    listingQuantity: 1,
-    allowedAccountTypes: 'all',
-    isActive: true,
-    badge: 'Boosted',
-    features: [
-      '1 boosted product listing',
-      'Accelerated local search ranking',
-      'Recommended on similar product pages',
-      '14 days high-speed buyer exposure',
     ],
   },
   agent: {
@@ -163,8 +147,8 @@ export function normalizePackagesMap(
       if (!rawVal || typeof rawVal !== 'object') continue;
       // Migrate legacy keys seamlessly without losing custom admin pricing
       const key = rawKey === 'business' ? 'business_pro' : rawKey;
-      if (rawKey === 'urgent' || rawKey === 'airtel' || rawKey === 'mtn') {
-        // Exclude deprecated urgent default and accidental non-package keys like airtel/mtn
+      if (rawKey === 'urgent' || rawKey === 'airtel' || rawKey === 'mtn' || rawKey === 'boosted') {
+        // Exclude deprecated urgent default, boosted, and accidental non-package keys like airtel/mtn
         continue;
       }
       const base = merged[key] || {
@@ -178,6 +162,8 @@ export function normalizePackagesMap(
         isActive: rawVal.isActive !== false,
         isRenewal: Boolean(rawVal.isRenewal || key === 'renew'),
         badge: key === 'agent' ? 'Bronze' : rawVal.badge,
+        boostPriceUgx: Number(rawVal.boostPriceUgx || 5000),
+        featuredPriceUgx: Number(rawVal.featuredPriceUgx || 10000),
         features: Array.isArray(rawVal.features) ? rawVal.features.map(String) : [],
       };
 
@@ -210,6 +196,8 @@ export function normalizePackagesMap(
           (isBusinessOnlyDefault ? 'business' : base.allowedAccountTypes || 'all'),
         isActive: rawVal.isActive !== undefined ? Boolean(rawVal.isActive) : base.isActive !== false,
         isRenewal: Boolean(rawVal.isRenewal ?? base.isRenewal ?? key === 'renew'),
+        boostPriceUgx: typeof rawVal.boostPriceUgx === 'number' ? rawVal.boostPriceUgx : (base.boostPriceUgx ?? 5000),
+        featuredPriceUgx: typeof rawVal.featuredPriceUgx === 'number' ? rawVal.featuredPriceUgx : (base.featuredPriceUgx ?? 10000),
         features:
           Array.isArray(rawVal.features) && rawVal.features.length > 0
             ? rawVal.features.map(String)

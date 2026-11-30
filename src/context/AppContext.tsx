@@ -7,6 +7,7 @@ import {
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   getRedirectResult,
   firebaseSignOut,
   sendPasswordResetEmail,
@@ -540,6 +541,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {}
     return currentUser?.district || 'Kampala Capital City';
   });
+  const userLocationRef = useRef<string>(userLocation);
+  userLocationRef.current = userLocation;
 
   const [locationSource, setLocationSource] = useState<'gps' | 'manual' | 'default'>(() => {
     try {
@@ -901,12 +904,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     fbUser: FirebaseUser,
     preferredDistrict?: string
   ): Promise<AuthActionResult> => {
+    try {
+      localStorage.removeItem(EXPLICIT_LOGOUT_KEY);
+    } catch {}
+
+    const activeLoc = preferredDistrict?.trim() || userLocationRef.current || 'Kampala Capital City';
     const emailLower = (fbUser.email || '').trim().toLowerCase();
     const isAdminEmail = emailLower === ADMIN_EMAIL;
 
     let profile = await api.getMyProfile().catch(() => null);
     if (!profile && isAdminEmail) {
-      profile = buildAdminBootstrap(fbUser, preferredDistrict || userLocation);
+      profile = buildAdminBootstrap(fbUser, activeLoc);
       await saveUserToD1(profile).catch(() => {});
     }
 
@@ -926,7 +934,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // First-time Google account -> complete quick profile registration (name, email, phone, region/district, account type)
     const pendingUser = profile
       ? (normalizeSessionUser(profile) || profile)
-      : buildPendingOnboardingUser(fbUser, preferredDistrict || userLocation);
+      : buildPendingOnboardingUser(fbUser, activeLoc);
     setCurrentUser(pendingUser);
     writePersistentSession(pendingUser, fbUser.uid);
     setAuthModalMode('complete_onboarding');
@@ -941,26 +949,52 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const loginWithGoogle = async (
-    preferredDistrict?: string
+    preferredDistrict?: string,
+    mode: 'login' | 'register' = 'login'
   ): Promise<AuthActionResult> => {
-    const detectedLoc = preferredDistrict?.trim() || userLocation || 'Kampala Capital City';
+    const detectedLoc = preferredDistrict?.trim() || userLocationRef.current || 'Kampala Capital City';
     isVerifyingAuthRef.current = true;
     try {
-      await ensureAuthPersistence();
+      // CRITICAL: Call signInWithPopup synchronously with ZERO awaits before it so the browser's
+      // transient user activation (click gesture) is never dropped across Chrome/Safari/Firefox.
       const userCredential = await signInWithPopup(auth, googleProvider);
+      try {
+        localStorage.removeItem(EXPLICIT_LOGOUT_KEY);
+      } catch {}
+      void ensureAuthPersistence();
       return await finalizeGoogleFirebaseUser(userCredential.user, detectedLoc);
     } catch (err: any) {
       if (err?.code === 'auth/popup-closed-by-user' || err?.code === 'auth/cancelled-popup-request') {
         addToast('Google sign-in was cancelled.', 'info');
         return { success: false, error: 'Google sign-in was cancelled.' };
       }
-      if (err?.code === 'auth/popup-blocked') {
-        const msg = 'Your browser blocked the Google sign-in popup. Please allow popups for this site or sign in with Email & Password below.';
-        addToast(msg, 'error');
-        return { success: false, error: msg };
+      if (
+        err?.code === 'auth/popup-blocked' ||
+        err?.code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        try {
+          localStorage.removeItem(EXPLICIT_LOGOUT_KEY);
+          sessionStorage.setItem(
+            'kmu_google_redirect_pending',
+            JSON.stringify({ district: detectedLoc, mode, ts: Date.now() })
+          );
+          addToast('Redirecting to Google account selector...', 'info');
+          await signInWithRedirect(auth, googleProvider);
+          return { success: true };
+        } catch (redirErr: any) {
+          try {
+            sessionStorage.removeItem('kmu_google_redirect_pending');
+          } catch {}
+          const msg =
+            redirErr?.message ||
+            'Your browser blocked Google sign-in. Please allow popups or sign in with Email & Password below.';
+          addToast(msg, 'error');
+          return { success: false, error: msg };
+        }
       }
-      if (err?.code === 'auth/operation-not-supported-in-this-environment') {
-        const msg = 'Google popup sign-in is blocked in this embedded view. Open the site directly in Chrome/Safari or sign in with Email & Password below.';
+      if (err?.code === 'auth/account-exists-with-different-credential') {
+        const msg =
+          'An account already exists with this email using Email & Password. Sign in with your Email & Password below.';
         addToast(msg, 'error');
         return { success: false, error: msg };
       }
@@ -990,6 +1024,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const logout = () => {
+    api.lockAdminPanel();
     clearPersistentSession(true);
     firebaseSignOut(auth).catch(() => {});
     setCurrentUser(null);
@@ -1007,6 +1042,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (user) {
       writePersistentSession(user, user.id);
     } else {
+      api.lockAdminPanel();
       clearPersistentSession(true);
     }
   };
@@ -1050,18 +1086,94 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     refreshSettings();
     refreshCategories();
 
-    const completeRedirectIfPresent = async () => {
+    const isApkBridgeUrl =
+      typeof window !== 'undefined' &&
+      new URLSearchParams(window.location.search).get('apk_google_auth') === '1';
+
+    let pendingRedirectInfo: { district?: string; mode?: string; ts?: number } | null = null;
+    if (!isApkBridgeUrl) {
       try {
-        if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('apk_google_auth') === '1') {
-          return;
-        }
-        const res = await getRedirectResult(auth);
-        if (res?.user) {
-          isVerifyingAuthRef.current = true;
-          await finalizeGoogleFirebaseUser(res.user, userLocation);
-          isVerifyingAuthRef.current = false;
+        const rawPending = sessionStorage.getItem('kmu_google_redirect_pending');
+        if (rawPending) {
+          const parsed = JSON.parse(rawPending);
+          if (parsed && typeof parsed.ts === 'number' && Date.now() - parsed.ts < 10 * 60 * 1000) {
+            pendingRedirectInfo = parsed;
+            // Clear logout flag synchronously BEFORE onFirebaseAuthChanged can fire and sign the user out
+            localStorage.removeItem(EXPLICIT_LOGOUT_KEY);
+            isVerifyingAuthRef.current = true;
+          } else {
+            sessionStorage.removeItem('kmu_google_redirect_pending');
+          }
         }
       } catch {}
+    }
+
+    const completeRedirectIfPresent = async () => {
+      if (isApkBridgeUrl) return;
+      try {
+        await ensureAuthPersistence();
+        const res = await getRedirectResult(auth);
+        if (res?.user) {
+          try {
+            sessionStorage.removeItem('kmu_google_redirect_pending');
+            localStorage.removeItem(EXPLICIT_LOGOUT_KEY);
+          } catch {}
+          isVerifyingAuthRef.current = true;
+          await finalizeGoogleFirebaseUser(res.user, pendingRedirectInfo?.district || userLocationRef.current);
+          return;
+        }
+
+        if (pendingRedirectInfo) {
+          // Some browsers populate auth.currentUser cleanly via onAuthStateChanged without returning getRedirectResult
+          const settledUser = await new Promise<FirebaseUser | null>((resolve) => {
+            if (auth.currentUser) {
+              resolve(auth.currentUser);
+              return;
+            }
+            let finished = false;
+            const unsubCheck = onFirebaseAuthChanged(auth, (u) => {
+              if (finished) return;
+              if (u) {
+                finished = true;
+                unsubCheck();
+                resolve(u);
+              }
+            });
+            setTimeout(() => {
+              if (finished) return;
+              finished = true;
+              unsubCheck();
+              resolve(auth.currentUser);
+            }, 1400);
+          });
+
+          try {
+            sessionStorage.removeItem('kmu_google_redirect_pending');
+          } catch {}
+
+          if (settledUser) {
+            await finalizeGoogleFirebaseUser(settledUser, pendingRedirectInfo.district || userLocationRef.current);
+          } else {
+            addToast(
+              'Google redirect sign-in did not complete in this browser. Please tap Continue with Google again or use Email & Password.',
+              'error'
+            );
+            setAuthModalMode(pendingRedirectInfo.mode === 'register' ? 'register' : 'login');
+            setIsAuthModalOpen(true);
+          }
+        }
+      } catch (err: any) {
+        try {
+          sessionStorage.removeItem('kmu_google_redirect_pending');
+        } catch {}
+        if (pendingRedirectInfo || err?.code) {
+          addToast(err?.message || 'Google sign-in could not complete. Please try again.', 'error');
+        }
+      } finally {
+        if (pendingRedirectInfo) {
+          isVerifyingAuthRef.current = false;
+        }
+      }
     };
     void completeRedirectIfPresent();
 
@@ -1172,11 +1284,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         const emailLower = (fbUser.email || '').trim().toLowerCase();
         const isAdminEmail = emailLower === ADMIN_EMAIL;
+        const activeLoc = userLocationRef.current || 'Kampala Capital City';
 
         // Always sync latest permanent profile from D1 when Firebase auth initializes
         let resolved = await api.getMyProfile().catch(() => null);
         if (!resolved && isAdminEmail) {
-          resolved = buildAdminBootstrap(fbUser, userLocation);
+          resolved = buildAdminBootstrap(fbUser, activeLoc);
           await saveUserToD1(resolved).catch(() => {});
         }
 
@@ -1204,7 +1317,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         // Signed-in Firebase user who hasn't completed one-time registration yet
-        const pendingUser = buildPendingOnboardingUser(fbUser, userLocation);
+        const pendingUser = buildPendingOnboardingUser(fbUser, activeLoc);
         setCurrentUser(pendingUser);
         writePersistentSession(pendingUser, fbUser.uid);
         setAuthModalMode('complete_onboarding');

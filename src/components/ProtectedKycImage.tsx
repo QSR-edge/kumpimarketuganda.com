@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../lib/api';
+import { isSafeMediaUrl } from '../lib/sanitize';
 import { ShieldCheck, Lock } from 'lucide-react';
 
 interface ProtectedKycImageProps {
@@ -41,6 +42,13 @@ export const ProtectedKycImage: React.FC<ProtectedKycImageProps> = ({
     if (!clean) {
       setResolvedUrl('');
       setError(null);
+      setLoading(false);
+      return;
+    }
+
+    if (!isProtectedPrivateSrc(clean) && !isSafeMediaUrl(clean)) {
+      setResolvedUrl('');
+      setError('Blocked unsafe media URL');
       setLoading(false);
       return;
     }

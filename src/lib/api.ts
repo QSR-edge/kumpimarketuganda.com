@@ -11,11 +11,14 @@ import {
   AdminStats,
   User,
   PromotionPackage,
-  PrivacyRequest
+  PrivacyRequest,
+  AdminPasscodeInfo,
+  AdminPasscodeStatus
 } from '../types';
 import { INITIAL_LISTINGS, INITIAL_SETTINGS, INITIAL_CATEGORIES, INITIAL_WANTED_REQUESTS } from '../data/initialData';
 import { getFirebaseIdToken } from './firebase';
 import { normalizePackagesMap } from './packages';
+import { isSafeMediaUrl, sanitizeAttributesRecord, sanitizePhoneInput, sanitizePlainText } from './sanitize';
 
 export const ACCOUNT_WORKER_BASE = (
   import.meta.env.VITE_ACCOUNT_WORKER_URL || 'https://kumpimarketaccountworker.saviorquest3.workers.dev'
@@ -25,7 +28,7 @@ export const ACCOUNT_WORKER_BASE = (
 
 export function normalizeImageUrl(url: string | undefined): string {
   const clean = typeof url === 'string' ? url.trim() : '';
-  if (!clean || clean === 'null' || clean === 'undefined') {
+  if (!clean || clean === 'null' || clean === 'undefined' || !isSafeMediaUrl(clean)) {
     return '/assets/images/hero_marketplace_uganda_1792597314940.jpg';
   }
   if (clean.startsWith('data:image/') || clean.startsWith('blob:')) {
@@ -351,22 +354,32 @@ async function fetchAccountWorkerJson<T = any>(pathAndQuery: string, options: Re
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 11000);
   try {
-    const headers = new Headers(options.headers || {});
-    headers.set('Content-Type', 'application/json');
-    headers.set('Accept', 'application/json');
-    if (!headers.has('Authorization')) {
-      const token = await getFirebaseIdToken();
-      if (token) {
-        headers.set('Authorization', `Bearer ${token}`);
+    const providedHeaders = new Headers(options.headers || {});
+    const hadExplicitAuth = providedHeaders.has('Authorization');
+
+    const executeRequest = async (forceRefreshToken: boolean) => {
+      const headers = new Headers(options.headers || {});
+      headers.set('Content-Type', 'application/json');
+      headers.set('Accept', 'application/json');
+      if (!hadExplicitAuth || forceRefreshToken) {
+        const token = await getFirebaseIdToken(forceRefreshToken);
+        if (token) {
+          headers.set('Authorization', `Bearer ${token}`);
+        }
       }
+      return fetch(`${ACCOUNT_WORKER_BASE}/api/d1${pathAndQuery}`, {
+        ...options,
+        headers,
+        cache: 'no-store',
+        signal: options.signal || controller.signal
+      });
+    };
+
+    let res = await executeRequest(false);
+    if (res.status === 401 && !hadExplicitAuth) {
+      res = await executeRequest(true);
     }
 
-    const res = await fetch(`${ACCOUNT_WORKER_BASE}/api/d1${pathAndQuery}`, {
-      ...options,
-      headers,
-      cache: 'no-store',
-      signal: options.signal || controller.signal
-    });
     const ct = res.headers.get('content-type') || '';
     const json = ct.includes('application/json') ? await res.json().catch(() => null) : null;
     if (!res.ok || !json) {
@@ -424,6 +437,67 @@ async function fetchD1Json<T = any>(pathAndQuery: string, options: RequestInit =
     return json as T;
   } finally {
     clearTimeout(timer);
+  }
+}
+
+let inMemoryAdminUnlockToken: string | null = null;
+let inMemoryAdminUnlockExpiresAt = 0;
+
+function getInMemoryAdminUnlockToken(): string | null {
+  if (!inMemoryAdminUnlockToken) return null;
+  if (inMemoryAdminUnlockExpiresAt > 0 && Date.now() >= inMemoryAdminUnlockExpiresAt - 5000) {
+    inMemoryAdminUnlockToken = null;
+    inMemoryAdminUnlockExpiresAt = 0;
+    return null;
+  }
+  return inMemoryAdminUnlockToken;
+}
+
+function setInMemoryAdminUnlockSession(token: string | null, expiresAt?: string): void {
+  if (!token) {
+    inMemoryAdminUnlockToken = null;
+    inMemoryAdminUnlockExpiresAt = 0;
+    return;
+  }
+  inMemoryAdminUnlockToken = token;
+  const parsedExp = expiresAt ? Date.parse(expiresAt) : NaN;
+  inMemoryAdminUnlockExpiresAt = Number.isFinite(parsedExp) ? parsedExp : Date.now() + 12 * 60 * 60 * 1000;
+}
+
+async function fetchAdminPasscodeEndpoint<T = any>(pathAndQuery: string, options: RequestInit = {}): Promise<T> {
+  const headers = new Headers(options.headers || {});
+  const unlockToken = getInMemoryAdminUnlockToken();
+  if (unlockToken) {
+    headers.set('X-Admin-Passcode-Token', unlockToken);
+  }
+  const reqInit: RequestInit = { ...options, headers };
+
+  if (!isStaticHosting() && isServerBackendAvailable) {
+    return await fetchD1Json<T>(pathAndQuery, reqInit);
+  }
+
+  try {
+    return await fetchAccountWorkerJson<T>(pathAndQuery, reqInit);
+  } catch (err: any) {
+    const code = String(err?.code || '');
+    const msg = String(err?.message || '').toLowerCase();
+    const isPasscodeOrRateErr =
+      err?.status === 429 ||
+      err?.status === 400 ||
+      code === 'INVALID_PASSCODE' ||
+      code === 'PASSCODE_REQUIRED' ||
+      code === 'RATE_LIMITED';
+    if (isPasscodeOrRateErr) {
+      throw err;
+    }
+    const isRouteUnavailable =
+      err?.status === 404 ||
+      (err?.status === 403 && (msg.includes('not permitted') || msg.includes('only serves'))) ||
+      !err?.status;
+    if (isRouteUnavailable) {
+      return await fetchD1Json<T>(pathAndQuery, reqInit);
+    }
+    throw err;
   }
 }
 
@@ -754,14 +828,28 @@ export const api = {
   },
 
   getMyProfile: async (): Promise<User | null> => {
-    const token = await getFirebaseIdToken();
+    let token = await getFirebaseIdToken(false);
+    if (!token) {
+      token = await getFirebaseIdToken(true);
+    }
     if (!token) return null;
     try {
       const res = await fetchAccountWorkerJson<{ success?: boolean; user?: User | null }>('?action=user');
       if (res?.success && res.user && res.user.id) {
         return res.user;
       }
-    } catch {}
+    } catch {
+      try {
+        const refreshed = await getFirebaseIdToken(true);
+        if (!refreshed) return null;
+        const retryRes = await fetchAccountWorkerJson<{ success?: boolean; user?: User | null }>('?action=user', {
+          headers: { Authorization: `Bearer ${refreshed}` }
+        });
+        if (retryRes?.success && retryRes.user && retryRes.user.id) {
+          return retryRes.user;
+        }
+      } catch {}
+    }
     return null;
   },
 
@@ -782,10 +870,23 @@ export const api = {
     if (!token) {
       throw new Error('Please verify your Google or Email login first before submitting registration details.');
     }
+    const cleanPayload = {
+      ...payload,
+      businessName: payload.businessName ? sanitizePlainText(payload.businessName, 150) : undefined,
+      ownerFullName: payload.ownerFullName ? sanitizePlainText(payload.ownerFullName, 120) : undefined,
+      name: sanitizePlainText(payload.name, 120),
+      phone: sanitizePhoneInput(payload.phone, 40),
+      whatsapp: payload.whatsapp ? sanitizePhoneInput(payload.whatsapp, 40) : undefined,
+      region: sanitizePlainText(payload.region, 80),
+      district: sanitizePlainText(payload.district, 100),
+      locationDetails: payload.locationDetails ? sanitizePlainText(payload.locationDetails, 200) : undefined,
+      avatarUrl: payload.avatarUrl && isSafeMediaUrl(payload.avatarUrl) ? payload.avatarUrl.trim() : undefined,
+      email: payload.email ? sanitizePlainText(payload.email, 150).toLowerCase() : undefined,
+    };
     const res = await fetchAccountWorkerJson<{ success: boolean; user: User }>('?action=register-profile', {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(cleanPayload)
     });
     if (!res?.user) {
       throw new Error('Failed to save registration profile.');
@@ -830,9 +931,21 @@ export const api = {
     name?: string;
     avatarUrl?: string;
   }): Promise<User> => {
+    const cleanPayload = {
+      ...payload,
+      phone: payload.phone ? sanitizePhoneInput(payload.phone, 40) : undefined,
+      whatsapp: payload.whatsapp !== undefined ? sanitizePhoneInput(payload.whatsapp, 40) : undefined,
+      region: payload.region ? sanitizePlainText(payload.region, 80) : undefined,
+      district: payload.district ? sanitizePlainText(payload.district, 100) : undefined,
+      locationDetails: payload.locationDetails !== undefined ? sanitizePlainText(payload.locationDetails, 200) : undefined,
+      businessName: payload.businessName !== undefined ? sanitizePlainText(payload.businessName, 150) : undefined,
+      ownerFullName: payload.ownerFullName !== undefined ? sanitizePlainText(payload.ownerFullName, 120) : undefined,
+      name: payload.name ? sanitizePlainText(payload.name, 120) : undefined,
+      avatarUrl: payload.avatarUrl && isSafeMediaUrl(payload.avatarUrl) ? payload.avatarUrl.trim() : undefined,
+    };
     const res = await fetchAccountWorkerJson<{ success: boolean; user: User }>('?action=update-profile', {
       method: 'POST',
-      body: JSON.stringify(payload)
+      body: JSON.stringify(cleanPayload)
     });
     if (!res?.user) {
       throw new Error('Failed to update profile.');
@@ -935,13 +1048,21 @@ export const api = {
     email?: string;
     phone?: string;
   }): Promise<{ success: boolean; request: PrivacyRequest }> => {
+    const cleanPayload = {
+      ...payload,
+      subject: sanitizePlainText(payload.subject, 160),
+      message: sanitizePlainText(payload.message, 2000),
+      name: payload.name ? sanitizePlainText(payload.name, 120) : undefined,
+      email: payload.email ? sanitizePlainText(payload.email, 150).toLowerCase() : undefined,
+      phone: payload.phone ? sanitizePhoneInput(payload.phone, 40) : undefined,
+    };
     const res = await fetchAccountWorkerJson<{
       success: boolean;
       request?: PrivacyRequest;
       privacyRequest?: PrivacyRequest;
     }>('?action=privacy-complaint', {
       method: 'POST',
-      body: JSON.stringify(payload)
+      body: JSON.stringify(cleanPayload)
     });
     const reqObj = res?.request || res?.privacyRequest;
     if (!reqObj) {
@@ -1180,7 +1301,12 @@ export const api = {
     const query = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => {
       if (v !== undefined && v !== null && v !== '') {
-        query.append(k, String(v));
+        const strVal = String(v).trim();
+        const lowerVal = strVal.toLowerCase();
+        if (k === 'category' && lowerVal === 'all') return;
+        if (k === 'district' && (lowerVal === 'all' || lowerVal === 'all districts' || lowerVal.includes('all'))) return;
+        if (k === 'condition' && lowerVal === 'all') return;
+        query.append(k, strVal);
       }
     });
     const qs = query.toString() ? `?${query.toString()}` : '';
@@ -1270,12 +1396,17 @@ export const api = {
     } catch {}
 
     if (Object.keys(params).length > 0) {
-      if (params.category) {
-        all = all.filter(l => l.categoryId === params.category);
+      if (params.category && String(params.category).toLowerCase() !== 'all') {
+        const catQ = String(params.category).toLowerCase().trim();
+        all = all.filter(l => l.categoryId === params.category || (l.categoryName || '').toLowerCase() === catQ);
       }
-      if (params.district) {
-        const targetDist = String(params.district).toLowerCase();
-        all = all.filter(l => (l.district || '').toLowerCase() === targetDist);
+      if (params.district && String(params.district).toLowerCase() !== 'all' && !String(params.district).toLowerCase().includes('all')) {
+        const targetDist = String(params.district).toLowerCase().trim();
+        all = all.filter(l => {
+          const adDist = (l.district || '').toLowerCase();
+          const adTown = (l.town || '').toLowerCase();
+          return adDist === targetDist || adDist.includes(targetDist) || targetDist.includes(adDist) || adTown.includes(targetDist);
+        });
       }
       if (params.sellerId) {
         all = all.filter(l => l.sellerId === params.sellerId);
@@ -1284,20 +1415,23 @@ export const api = {
         const targetPhone = String(params.phone).replace(/[^0-9]/g, '');
         all = all.filter(l => (l.sellerPhone || '').replace(/[^0-9]/g, '').includes(targetPhone));
       }
-      if (params.search) {
-        const q = String(params.search).toLowerCase();
-        all = all.filter(l => (l.title || '').toLowerCase().includes(q) || (l.description || '').toLowerCase().includes(q));
+      if (params.search && String(params.search).trim()) {
+        const rawTokens = String(params.search).toLowerCase().trim().split(/\s+/).filter(Boolean);
+        all = all.filter(l => {
+          const haystack = `${l.title || ''} ${l.description || ''} ${l.categoryName || ''} ${l.subcategory || ''} ${l.district || ''} ${l.town || ''} ${Object.values(l.attributes || {}).join(' ')}`.toLowerCase();
+          return rawTokens.every(tok => haystack.includes(tok));
+        });
       }
       if (params.status) {
         all = all.filter(l => l.status === params.status);
       }
-      if (params.condition) {
+      if (params.condition && String(params.condition).toLowerCase() !== 'all') {
         all = all.filter(l => l.condition === params.condition);
       }
-      if (params.minPrice) {
+      if (params.minPrice !== undefined && !isNaN(Number(params.minPrice))) {
         all = all.filter(l => l.price >= Number(params.minPrice));
       }
-      if (params.maxPrice) {
+      if (params.maxPrice !== undefined && !isNaN(Number(params.maxPrice))) {
         all = all.filter(l => l.price <= Number(params.maxPrice));
       }
       if (params.verifiedOnly === 'true' || params.verifiedOnly === true) {
@@ -1410,10 +1544,25 @@ export const api = {
   },
 
   createListing: async (data: Partial<Advertisement> & { paymentProvider?: string; paymentPhone?: string; transactionId?: string; paymentReference?: string }, user: User): Promise<Advertisement> => {
-    const uploadedImgs = Array.isArray(data.images) && data.images.length > 0
-      ? await api.uploadImagesToStorage(data.images, 'ad')
+    const sanitizedImages = Array.isArray(data.images)
+      ? data.images.filter((img) => isSafeMediaUrl(img))
       : data.images;
-    const payloadData = { ...data, images: uploadedImgs };
+    const uploadedImgs = Array.isArray(sanitizedImages) && sanitizedImages.length > 0
+      ? await api.uploadImagesToStorage(sanitizedImages, 'ad')
+      : sanitizedImages;
+    const payloadData = {
+      ...data,
+      title: data.title !== undefined ? sanitizePlainText(data.title, 160) : data.title,
+      description: data.description !== undefined ? sanitizePlainText(data.description, 4000) : data.description,
+      district: data.district !== undefined ? sanitizePlainText(data.district, 100) : data.district,
+      town: data.town !== undefined ? sanitizePlainText(data.town, 100) : data.town,
+      subcategory: data.subcategory !== undefined ? sanitizePlainText(data.subcategory, 100) : data.subcategory,
+      sellerName: data.sellerName !== undefined ? sanitizePlainText(data.sellerName, 120) : data.sellerName,
+      sellerPhone: data.sellerPhone !== undefined ? sanitizePhoneInput(data.sellerPhone, 40) : data.sellerPhone,
+      sellerWhatsapp: data.sellerWhatsapp !== undefined ? sanitizePhoneInput(data.sellerWhatsapp, 40) : data.sellerWhatsapp,
+      attributes: data.attributes ? sanitizeAttributesRecord(data.attributes) : data.attributes,
+      images: uploadedImgs
+    };
     let createdAd: Advertisement | null = null;
     let savedOnBackend = false;
     try {
@@ -1506,9 +1655,20 @@ export const api = {
 
   updateListing: async (id: string, data: Partial<Advertisement>, user: User): Promise<Advertisement> => {
     invalidateListingsCache();
-    const patchData = Array.isArray(data.images) && data.images.length > 0
-      ? { ...data, images: await api.uploadImagesToStorage(data.images, `ad_${id}`) }
-      : data;
+    const rawPatch: Partial<Advertisement> = {
+      ...data,
+      ...(data.title !== undefined ? { title: sanitizePlainText(data.title, 160) } : {}),
+      ...(data.description !== undefined ? { description: sanitizePlainText(data.description, 4000) } : {}),
+      ...(data.district !== undefined ? { district: sanitizePlainText(data.district, 100) } : {}),
+      ...(data.town !== undefined ? { town: sanitizePlainText(data.town, 100) } : {}),
+      ...(data.sellerPhone !== undefined ? { sellerPhone: sanitizePhoneInput(data.sellerPhone, 40) } : {}),
+      ...(data.sellerWhatsapp !== undefined ? { sellerWhatsapp: sanitizePhoneInput(data.sellerWhatsapp, 40) } : {}),
+      ...(data.attributes !== undefined ? { attributes: sanitizeAttributesRecord(data.attributes) } : {}),
+    };
+    const safePatchImgs = Array.isArray(rawPatch.images) ? rawPatch.images.filter((img) => isSafeMediaUrl(img)) : rawPatch.images;
+    const patchData = Array.isArray(safePatchImgs) && safePatchImgs.length > 0
+      ? { ...rawPatch, images: await api.uploadImagesToStorage(safePatchImgs, `ad_${id}`) }
+      : rawPatch;
     let updatedAd: Advertisement | null = null;
     let savedOnBackend = false;
     try {
@@ -2865,15 +3025,15 @@ export const api = {
     const newReq: WantedRequest = {
       id: `wnt_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       buyerId: user?.id || `usr_${Date.now()}`,
-      buyerName: user?.name || 'Buyer',
-      buyerPhone: data.buyerPhone || user?.phone || user?.whatsapp || '',
-      buyerWhatsapp: data.buyerWhatsapp || user?.whatsapp || user?.phone || '',
-      title: (data.title || '').trim(),
-      description: (data.description || '').trim(),
-      categoryId: data.categoryId || 'cat_general',
-      categoryName: catName || 'General Goods & Services',
-      district: data.district || user?.district || 'Kampala Capital City',
-      budgetUgx: data.budgetUgx ? Number(data.budgetUgx) : undefined,
+      buyerName: sanitizePlainText(user?.name || 'Buyer', 120),
+      buyerPhone: sanitizePhoneInput(data.buyerPhone || user?.phone || user?.whatsapp || '', 40),
+      buyerWhatsapp: sanitizePhoneInput(data.buyerWhatsapp || user?.whatsapp || user?.phone || '', 40),
+      title: sanitizePlainText(data.title || '', 160),
+      description: sanitizePlainText(data.description || '', 2000),
+      categoryId: sanitizePlainText(data.categoryId || 'cat_general', 64),
+      categoryName: sanitizePlainText(catName || 'General Goods & Services', 100),
+      district: sanitizePlainText(data.district || user?.district || 'Kampala Capital City', 100),
+      budgetUgx: data.budgetUgx ? Math.max(0, Number(data.budgetUgx) || 0) : undefined,
       status: 'active',
       createdAt: new Date().toISOString(),
       responsesCount: 0
@@ -3000,9 +3160,10 @@ export const api = {
     user: User,
     listingHint?: Advertisement | null
   ): Promise<Conversation> => {
+    const safeMessage = sanitizePlainText(message, 2000);
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
-        return await fetchApi<Conversation>('/conversations', { method: 'POST', body: JSON.stringify({ listingId, message }) }, user);
+        return await fetchApi<Conversation>('/conversations', { method: 'POST', body: JSON.stringify({ listingId, message: safeMessage }) }, user);
       } catch {}
     }
     let listingInfo: Advertisement | null = listingHint || null;
@@ -3017,19 +3178,19 @@ export const api = {
     let newConv: Conversation = {
       id: convId,
       listingId,
-      listingTitle: listingInfo?.title || 'Ad Conversation',
+      listingTitle: sanitizePlainText(listingInfo?.title || 'Ad Conversation', 160),
       listingPrice: listingInfo?.price || 0,
       sellerId: listingInfo?.sellerId || 'seller',
-      sellerName: listingInfo?.sellerName || 'Seller',
+      sellerName: sanitizePlainText(listingInfo?.sellerName || 'Seller', 120),
       buyerId: user.id,
-      buyerName: user.name,
+      buyerName: sanitizePlainText(user.name, 120),
       updatedAt: now,
       messages: [
         {
           id: msgId,
           senderId: user.id,
-          senderName: user.name,
-          text: message,
+          senderName: sanitizePlainText(user.name, 120),
+          text: safeMessage,
           timestamp: now
         }
       ]
@@ -3040,14 +3201,14 @@ export const api = {
         body: JSON.stringify({
           conversationId: convId,
           messageId: msgId,
-          text: message,
+          text: safeMessage,
           listingId,
           listingTitle: newConv.listingTitle,
           listingPrice: newConv.listingPrice,
           sellerId: newConv.sellerId,
           sellerName: newConv.sellerName,
           buyerId: user.id,
-          buyerName: user.name
+          buyerName: newConv.buyerName
         })
       });
       if (fastRes?.conversation?.id) {
@@ -3075,12 +3236,12 @@ export const api = {
     contextConv?: Partial<Conversation> | null,
     clientMessageId?: string
   ): Promise<Conversation> => {
+    const cleanText = sanitizePlainText(text, 2000);
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
-        return await fetchApi<Conversation>(`/conversations/${conversationId}/messages`, { method: 'POST', body: JSON.stringify({ text }) }, user);
+        return await fetchApi<Conversation>(`/conversations/${conversationId}/messages`, { method: 'POST', body: JSON.stringify({ text: cleanText }) }, user);
       } catch {}
     }
-    const cleanText = text.trim();
     const msgId = clientMessageId || `msg_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
     const now = new Date().toISOString();
     const msg = {
@@ -3187,9 +3348,10 @@ export const api = {
   },
 
   createReport: async (listingId: string, reason: string, details: string, user: User): Promise<ListingReport> => {
+    const cleanDetails = sanitizePlainText(details, 1000);
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
-        return await fetchApi<ListingReport>('/reports', { method: 'POST', body: JSON.stringify({ listingId, reason, details }) }, user);
+        return await fetchApi<ListingReport>('/reports', { method: 'POST', body: JSON.stringify({ listingId, reason, details: cleanDetails }) }, user);
       } catch {}
     }
     const validReasons = ['fraud', 'prohibited', 'misleading_price', 'spam_duplicate', 'inappropriate', 'other'] as const;
@@ -3199,12 +3361,12 @@ export const api = {
 
     const newReport: ListingReport = {
       id: `rep_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-      listingId,
+      listingId: sanitizePlainText(listingId, 80),
       listingTitle: 'Reported Listing',
       reporterId: user.id,
-      reporterName: user.name,
+      reporterName: sanitizePlainText(user.name, 120),
       reason: validatedReason,
-      details,
+      details: cleanDetails,
       status: 'pending',
       createdAt: new Date().toISOString()
     };
@@ -3278,5 +3440,111 @@ export const api = {
       if (Array.isArray(res?.auditLogs)) return res.auditLogs;
     } catch {}
     return [];
-  }
+  },
+
+  // Admin Panel Passcode Security (in-memory unlock token only; never stored in localStorage/sessionStorage)
+  hasInMemoryAdminUnlock: (): boolean => Boolean(getInMemoryAdminUnlockToken()),
+
+  lockAdminPanel: (): void => {
+    setInMemoryAdminUnlockSession(null);
+  },
+
+  getAdminPasscodeStatus: async (): Promise<AdminPasscodeStatus> => {
+    const res = await fetchAdminPasscodeEndpoint<{
+      success?: boolean;
+      hasPasscode?: boolean;
+      passcodeCount?: number;
+      activeCount?: number;
+      envPasscodeConfigured?: boolean;
+      unlocked?: boolean;
+    }>('?action=admin-passcode-status', { method: 'GET' });
+    const unlocked = Boolean(res?.unlocked);
+    if (!unlocked && getInMemoryAdminUnlockToken()) {
+      setInMemoryAdminUnlockSession(null);
+    }
+    return {
+      hasPasscode: Boolean(res?.hasPasscode),
+      passcodeCount: Number(res?.passcodeCount || 0),
+      activeCount: typeof res?.activeCount === 'number' ? res.activeCount : undefined,
+      envPasscodeConfigured: Boolean(res?.envPasscodeConfigured),
+      unlocked,
+    };
+  },
+
+  verifyAdminPasscode: async (passcode: string): Promise<{ unlockToken: string; expiresAt?: string }> => {
+    const res = await fetchAdminPasscodeEndpoint<{
+      success?: boolean;
+      unlockToken?: string;
+      expiresAt?: string;
+      error?: string;
+    }>('?action=admin-passcode-verify', {
+      method: 'POST',
+      body: JSON.stringify({ passcode }),
+    });
+    if (!res?.unlockToken) {
+      throw new Error(res?.error || 'Could not verify admin passcode.');
+    }
+    setInMemoryAdminUnlockSession(res.unlockToken, res.expiresAt);
+    return { unlockToken: res.unlockToken, expiresAt: res.expiresAt };
+  },
+
+  listAdminPasscodes: async (): Promise<{ passcodes: AdminPasscodeInfo[]; envPasscodeConfigured: boolean }> => {
+    const res = await fetchAdminPasscodeEndpoint<{
+      success?: boolean;
+      passcodes?: AdminPasscodeInfo[];
+      envPasscodeConfigured?: boolean;
+    }>('?action=admin-passcodes', { method: 'GET' });
+    return {
+      passcodes: Array.isArray(res?.passcodes) ? res.passcodes : [],
+      envPasscodeConfigured: Boolean(res?.envPasscodeConfigured),
+    };
+  },
+
+  createAdminPasscode: async (
+    label: string,
+    passcode: string
+  ): Promise<{ passcode: AdminPasscodeInfo; unlocked?: boolean }> => {
+    const res = await fetchAdminPasscodeEndpoint<{
+      success?: boolean;
+      passcode?: AdminPasscodeInfo;
+      unlockToken?: string;
+      expiresAt?: string;
+      error?: string;
+    }>('?action=admin-passcode-create', {
+      method: 'POST',
+      body: JSON.stringify({ label, passcode }),
+    });
+    if (!res?.passcode) {
+      throw new Error(res?.error || 'Failed to create admin passcode.');
+    }
+    if (res.unlockToken) {
+      setInMemoryAdminUnlockSession(res.unlockToken, res.expiresAt);
+    }
+    return {
+      passcode: res.passcode,
+      unlocked: Boolean(res.unlockToken || getInMemoryAdminUnlockToken()),
+    };
+  },
+
+  toggleAdminPasscode: async (id: string, isActive: boolean): Promise<AdminPasscodeInfo> => {
+    const res = await fetchAdminPasscodeEndpoint<{
+      success?: boolean;
+      passcode?: AdminPasscodeInfo;
+      error?: string;
+    }>('?action=admin-passcode-toggle', {
+      method: 'POST',
+      body: JSON.stringify({ id, isActive }),
+    });
+    if (!res?.passcode) {
+      throw new Error(res?.error || 'Failed to update passcode status.');
+    }
+    return res.passcode;
+  },
+
+  deleteAdminPasscode: async (id: string): Promise<void> => {
+    await fetchAdminPasscodeEndpoint('?action=admin-passcode-delete', {
+      method: 'POST',
+      body: JSON.stringify({ id }),
+    });
+  },
 };

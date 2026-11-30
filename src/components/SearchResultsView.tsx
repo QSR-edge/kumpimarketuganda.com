@@ -75,11 +75,11 @@ export const SearchResultsView: React.FC = () => {
     }
     try {
       const data = await api.getListings({
-        search: searchState.query,
-        category: searchState.category,
-        district: searchState.district,
+        search: searchState.query?.trim() || undefined,
+        category: searchState.category && searchState.category !== 'all' ? searchState.category : undefined,
+        district: searchState.district && searchState.district !== 'all' && !searchState.district.toLowerCase().includes('all') ? searchState.district : undefined,
         nearDistrict: userLocation,
-        condition: searchState.condition,
+        condition: searchState.condition && searchState.condition !== 'all' ? searchState.condition : undefined,
         minPrice: searchState.minPrice,
         maxPrice: searchState.maxPrice,
         verifiedOnly: searchState.verifiedOnly,

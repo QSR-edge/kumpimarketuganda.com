@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import type {
   Advertisement,
   Category,
@@ -7,6 +8,7 @@ import type {
   User,
   WantedRequest,
 } from '../src/types';
+import type { AdminPasscodeRecord } from './db';
 import { normalizePackagesMap } from '../src/lib/packages';
 
 export interface D1Config {
@@ -264,12 +266,29 @@ export const D1_SCHEMA_STATEMENTS: string[] = [
     synced_at TEXT NOT NULL,
     PRIMARY KEY (collection_name, doc_id)
   )`,
+  `CREATE TABLE IF NOT EXISTS admin_passcodes (
+    id TEXT PRIMARY KEY,
+    label TEXT NOT NULL DEFAULT '',
+    passcode_hash TEXT NOT NULL,
+    salt TEXT NOT NULL,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    last_used_at TEXT DEFAULT '',
+    created_by TEXT DEFAULT ''
+  )`,
+  `CREATE TABLE IF NOT EXISTS admin_security_meta (
+    meta_key TEXT PRIMARY KEY,
+    meta_value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
   `CREATE INDEX IF NOT EXISTS idx_listings_status_district ON listings(status, district)`,
   `CREATE INDEX IF NOT EXISTS idx_listings_category ON listings(category_id)`,
   `CREATE INDEX IF NOT EXISTS idx_wanted_status ON wanted_requests(status)`,
   `CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)`,
   `CREATE INDEX IF NOT EXISTS idx_payments_seller ON payments(seller_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON audit_logs(timestamp)`,
+  `CREATE INDEX IF NOT EXISTS idx_admin_passcodes_active ON admin_passcodes(is_active, created_at)`,
 ];
 
 const USER_COLUMN_MIGRATIONS: string[] = [
@@ -296,8 +315,25 @@ const USER_COLUMN_MIGRATIONS: string[] = [
 const USERS_ONLY_SCHEMA_STATEMENTS: string[] = [
   D1_SCHEMA_STATEMENTS[3],
   D1_SCHEMA_STATEMENTS[4],
+  `CREATE TABLE IF NOT EXISTS admin_passcodes (
+    id TEXT PRIMARY KEY,
+    label TEXT NOT NULL DEFAULT '',
+    passcode_hash TEXT NOT NULL,
+    salt TEXT NOT NULL,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    last_used_at TEXT DEFAULT '',
+    created_by TEXT DEFAULT ''
+  )`,
+  `CREATE TABLE IF NOT EXISTS admin_security_meta (
+    meta_key TEXT PRIMARY KEY,
+    meta_value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
   `CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)`,
   `CREATE INDEX IF NOT EXISTS idx_privacy_user ON privacy_requests(user_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_admin_passcodes_active ON admin_passcodes(is_active, created_at)`,
 ];
 
 let schemaInitializedForDb = '';
@@ -1566,3 +1602,116 @@ export function exportSnapshotAsSqliteDump(snapshot: D1SyncSnapshot): string {
 
   return `${lines.join('\n')}\n`;
 }
+
+export async function getOrCreateAdminHmacSecretFromD1(): Promise<string | null> {
+  const ucfg = getUsersD1Config();
+  if (!ucfg.configured) return null;
+  await ensureUsersD1Schema().catch(() => {});
+  const res = await usersD1Query<{ meta_value: string }>(
+    `SELECT meta_value FROM admin_security_meta WHERE meta_key = 'panel_hmac_secret' LIMIT 1`
+  );
+  if (res.success && res.results[0]?.meta_value && res.results[0].meta_value.length >= 32) {
+    return res.results[0].meta_value;
+  }
+  const secret = crypto.randomBytes(32).toString('hex');
+  const ins = await usersD1Query(
+    `INSERT OR IGNORE INTO admin_security_meta (meta_key, meta_value, updated_at) VALUES ('panel_hmac_secret', ?, ?)`,
+    [secret, nowIso()]
+  );
+  if (ins.success) {
+    const reread = await usersD1Query<{ meta_value: string }>(
+      `SELECT meta_value FROM admin_security_meta WHERE meta_key = 'panel_hmac_secret' LIMIT 1`
+    );
+    if (reread.success && reread.results[0]?.meta_value) {
+      return reread.results[0].meta_value;
+    }
+    return secret;
+  }
+  return null;
+}
+
+export async function getAdminPasscodesFromD1(): Promise<AdminPasscodeRecord[] | null> {
+  const ucfg = getUsersD1Config();
+  if (!ucfg.configured) return null;
+  await ensureUsersD1Schema().catch(() => {});
+  const res = await usersD1Query<{
+    id: string;
+    label: string;
+    passcode_hash: string;
+    salt: string;
+    is_active: number;
+    created_at: string;
+    updated_at: string;
+    last_used_at: string;
+    created_by: string;
+  }>(
+    `SELECT id, label, passcode_hash, salt, is_active, created_at, updated_at, last_used_at, created_by
+     FROM admin_passcodes
+     ORDER BY created_at DESC`
+  );
+  if (!res.success) return null;
+  return res.results.map((r) => ({
+    id: String(r.id),
+    label: String(r.label || ''),
+    passcodeHash: String(r.passcode_hash || ''),
+    salt: String(r.salt || ''),
+    isActive: Number(r.is_active) === 1,
+    createdAt: String(r.created_at || ''),
+    updatedAt: String(r.updated_at || ''),
+    lastUsedAt: r.last_used_at ? String(r.last_used_at) : undefined,
+    createdBy: r.created_by ? String(r.created_by) : undefined,
+  }));
+}
+
+export async function insertAdminPasscodeToD1(record: AdminPasscodeRecord): Promise<boolean> {
+  const ucfg = getUsersD1Config();
+  if (!ucfg.configured) return false;
+  await ensureUsersD1Schema().catch(() => {});
+  const res = await usersD1Query(
+    `INSERT INTO admin_passcodes (id, label, passcode_hash, salt, is_active, created_at, updated_at, last_used_at, created_by)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      record.id,
+      record.label,
+      record.passcodeHash,
+      record.salt,
+      record.isActive ? 1 : 0,
+      record.createdAt,
+      record.updatedAt,
+      record.lastUsedAt || '',
+      record.createdBy || '',
+    ]
+  );
+  return res.success;
+}
+
+export async function toggleAdminPasscodeInD1(id: string, isActive: boolean): Promise<boolean> {
+  const ucfg = getUsersD1Config();
+  if (!ucfg.configured) return false;
+  await ensureUsersD1Schema().catch(() => {});
+  const res = await usersD1Query(
+    `UPDATE admin_passcodes SET is_active = ?, updated_at = ? WHERE id = ?`,
+    [isActive ? 1 : 0, nowIso(), id]
+  );
+  return res.success;
+}
+
+export async function touchAdminPasscodeUsedInD1(id: string): Promise<boolean> {
+  const ucfg = getUsersD1Config();
+  if (!ucfg.configured) return false;
+  const now = nowIso();
+  const res = await usersD1Query(
+    `UPDATE admin_passcodes SET last_used_at = ?, updated_at = ? WHERE id = ?`,
+    [now, now, id]
+  );
+  return res.success;
+}
+
+export async function deleteAdminPasscodeFromD1(id: string): Promise<boolean> {
+  const ucfg = getUsersD1Config();
+  if (!ucfg.configured) return false;
+  await ensureUsersD1Schema().catch(() => {});
+  const res = await usersD1Query(`DELETE FROM admin_passcodes WHERE id = ?`, [id]);
+  return res.success;
+}
+

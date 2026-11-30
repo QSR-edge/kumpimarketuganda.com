@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import {
@@ -33,6 +34,28 @@ export interface PrivacyRequest {
   updatedAt: string;
 }
 
+export interface AdminPasscodeRecord {
+  id: string;
+  label: string;
+  passcodeHash: string;
+  salt: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  lastUsedAt?: string;
+  createdBy?: string;
+}
+
+export interface SafeAdminPasscodeInfo {
+  id: string;
+  label: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  lastUsedAt?: string;
+  createdBy?: string;
+}
+
 export interface DatabaseSchema {
   settings: PlatformSettings;
   users: User[];
@@ -46,6 +69,8 @@ export interface DatabaseSchema {
   searchLogs: { query: string; resultsCount: number; timestamp: string }[];
   freeRenewalClaims?: FreeRenewalClaim[];
   privacyRequests?: PrivacyRequest[];
+  adminPasscodes?: AdminPasscodeRecord[];
+  adminPanelHmacSecret?: string;
 }
 
 const defaultSettings: PlatformSettings = {
@@ -382,6 +407,10 @@ class Database {
           (raw as any).privacyRequests = [];
           modified = true;
         }
+        if (!Array.isArray((raw as any).adminPasscodes)) {
+          (raw as any).adminPasscodes = [];
+          modified = true;
+        }
         raw.settings = {
           ...defaultSettings,
           ...(raw.settings || {}),
@@ -408,7 +437,8 @@ class Database {
       auditLogs: defaultAuditLogs,
       searchLogs: [],
       freeRenewalClaims: [],
-      privacyRequests: []
+      privacyRequests: [],
+      adminPasscodes: []
     };
     this.saveData(initialData);
     return initialData;
@@ -669,18 +699,19 @@ class Database {
       });
     }
 
-    if (filters?.category) {
-      const catFilter = filters.category.toLowerCase();
+    if (filters?.category && filters.category.toLowerCase() !== 'all') {
+      const catFilter = filters.category.toLowerCase().trim();
       results = results.filter(
         a => a.categoryId === filters.category || a.categoryName.toLowerCase().includes(catFilter)
       );
     }
 
-    if (filters?.district && filters.district !== 'all') {
+    if (filters?.district && filters.district.toLowerCase().trim() !== 'all' && !filters.district.toLowerCase().includes('all')) {
       const distFilter = filters.district.toLowerCase().trim();
       results = results.filter(a => {
-        const adDist = a.district.toLowerCase();
-        return adDist === distFilter || adDist.includes(distFilter) || distFilter.includes(adDist);
+        const adDist = (a.district || '').toLowerCase();
+        const adTown = (a.town || '').toLowerCase();
+        return adDist === distFilter || adDist.includes(distFilter) || distFilter.includes(adDist) || adTown.includes(distFilter);
       });
     }
 
@@ -704,8 +735,8 @@ class Database {
       const q = filters.search.toLowerCase().trim();
       const tokens = q.split(/\s+/).filter(Boolean);
       results = results.filter(a => {
-        const text = `${a.title} ${a.description} ${a.categoryName} ${a.subcategory} ${a.district} ${Object.values(a.attributes).join(' ')}`.toLowerCase();
-        return tokens.some(token => text.includes(token));
+        const text = `${a.title || ''} ${a.description || ''} ${a.categoryName || ''} ${a.subcategory || ''} ${a.district || ''} ${a.town || ''} ${Object.values(a.attributes || {}).join(' ')}`.toLowerCase();
+        return tokens.every(token => text.includes(token));
       });
 
       // Record search query for analytics
@@ -811,7 +842,7 @@ class Database {
       sharesCount: 0,
       createdAt: now.toISOString(),
       expiresAt: expires.toISOString(),
-      isPromoted: draft.packageId === 'featured' || draft.packageId === 'boosted' || draft.packageId === 'business'
+      isPromoted: true
     };
 
     this.data.listings.unshift(newAd);
@@ -1107,7 +1138,7 @@ class Database {
       ad.feePaidUgx = (ad.feePaidUgx || 0) + txn.amountUgx;
       if (txn.packageId !== 'renew') {
         ad.packageId = txn.packageId;
-        ad.isPromoted = txn.packageId === 'featured' || txn.packageId === 'boosted' || txn.packageId === 'business';
+        ad.isPromoted = true;
       }
 
       // Re-calculate expiration: 30 days of visibility from payment confirmation date
@@ -1564,6 +1595,103 @@ class Database {
     };
     this.persist();
     return this.data.privacyRequests[idx];
+  }
+
+  getOrCreateAdminPanelHmacSecret(): string {
+    if (!this.data.adminPanelHmacSecret || this.data.adminPanelHmacSecret.length < 32) {
+      this.data.adminPanelHmacSecret = crypto.randomBytes(32).toString('hex');
+      this.persist();
+    }
+    return this.data.adminPanelHmacSecret;
+  }
+
+  getAdminPasscodesRaw(): AdminPasscodeRecord[] {
+    if (!Array.isArray(this.data.adminPasscodes)) {
+      this.data.adminPasscodes = [];
+    }
+    return [...this.data.adminPasscodes].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }
+
+  getAdminPasscodesSafe(): SafeAdminPasscodeInfo[] {
+    return this.getAdminPasscodesRaw().map(({ passcodeHash: _h, salt: _s, ...safe }) => safe);
+  }
+
+  createAdminPasscode(input: {
+    id?: string;
+    label: string;
+    passcodeHash: string;
+    salt: string;
+    createdBy?: string;
+  }): AdminPasscodeRecord {
+    if (!Array.isArray(this.data.adminPasscodes)) {
+      this.data.adminPasscodes = [];
+    }
+    const now = new Date().toISOString();
+    const record: AdminPasscodeRecord = {
+      id: input.id || `apc_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
+      label: input.label,
+      passcodeHash: input.passcodeHash,
+      salt: input.salt,
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+      createdBy: input.createdBy || '',
+    };
+    this.data.adminPasscodes.unshift(record);
+    this.persist();
+    return record;
+  }
+
+  upsertAdminPasscodeFromD1(record: AdminPasscodeRecord): void {
+    if (!Array.isArray(this.data.adminPasscodes)) {
+      this.data.adminPasscodes = [];
+    }
+    const idx = this.data.adminPasscodes.findIndex(p => p.id === record.id);
+    if (idx === -1) {
+      this.data.adminPasscodes.unshift(record);
+    } else {
+      this.data.adminPasscodes[idx] = record;
+    }
+    this.persist();
+  }
+
+  toggleAdminPasscode(id: string, isActive: boolean): AdminPasscodeRecord | undefined {
+    if (!Array.isArray(this.data.adminPasscodes)) return undefined;
+    const idx = this.data.adminPasscodes.findIndex(p => p.id === id);
+    if (idx === -1) return undefined;
+    this.data.adminPasscodes[idx] = {
+      ...this.data.adminPasscodes[idx],
+      isActive: Boolean(isActive),
+      updatedAt: new Date().toISOString(),
+    };
+    this.persist();
+    return this.data.adminPasscodes[idx];
+  }
+
+  touchAdminPasscodeUsed(id: string): void {
+    if (!Array.isArray(this.data.adminPasscodes)) return;
+    const idx = this.data.adminPasscodes.findIndex(p => p.id === id);
+    if (idx === -1) return;
+    const now = new Date().toISOString();
+    this.data.adminPasscodes[idx] = {
+      ...this.data.adminPasscodes[idx],
+      lastUsedAt: now,
+      updatedAt: now,
+    };
+    this.persist();
+  }
+
+  deleteAdminPasscode(id: string): boolean {
+    if (!Array.isArray(this.data.adminPasscodes)) return false;
+    const before = this.data.adminPasscodes.length;
+    this.data.adminPasscodes = this.data.adminPasscodes.filter(p => p.id !== id);
+    if (this.data.adminPasscodes.length !== before) {
+      this.persist();
+      return true;
+    }
+    return false;
   }
 }
 

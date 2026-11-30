@@ -4,12 +4,17 @@ import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
-import { db } from './server/db.ts';
+import { db, type AdminPasscodeRecord } from './server/db.ts';
 import {
   ADMIN_EMAIL,
+  constantTimeCompareStrings,
   extractBearerToken,
   getCorsHeaders,
+  hashAdminPasscode,
   isAdminToken,
+  signAdminUnlockToken,
+  verifyAdminPasscodeHash,
+  verifyAdminUnlockToken,
   verifyFirebaseIdToken,
   type VerifiedFirebaseToken,
 } from './server/firebaseJwt.ts';
@@ -23,10 +28,12 @@ import {
   getR2Config,
 } from './server/r2Storage.ts';
 import {
+  deleteAdminPasscodeFromD1,
   deleteCategoryFromD1,
   deleteListingFromD1,
   deleteWantedFromD1,
   exportSnapshotAsSqliteDump,
+  getAdminPasscodesFromD1,
   getAllUsersFromD1,
   getAuditLogsFromD1,
   getCategoriesFromD1,
@@ -36,6 +43,7 @@ import {
   getD1TableCounts,
   getListingByIdFromD1,
   getListingsFromD1,
+  getOrCreateAdminHmacSecretFromD1,
   getPaymentsFromD1,
   getPrivacyRequestsFromD1,
   getReportsFromD1,
@@ -43,6 +51,7 @@ import {
   getUserFromD1,
   getWantedRequestsFromD1,
   incrementListingMetricInD1,
+  insertAdminPasscodeToD1,
   syncAuditLogToD1,
   syncCategoryToD1,
   syncConversationToD1,
@@ -54,13 +63,15 @@ import {
   syncSnapshotToD1,
   syncUserToD1,
   syncWantedToD1,
+  toggleAdminPasscodeInD1,
+  touchAdminPasscodeUsedInD1,
   updateListingFieldsInD1,
   updateListingsSellerVerifiedInD1,
   updateReportStatusInD1,
   updateWantedStatusInD1,
 } from './server/d1Storage.ts';
 import { normalizePackagesMap } from './src/lib/packages.ts';
-import { User, Advertisement } from './src/types.ts';
+import { User, Advertisement, PlatformSettings } from './src/types.ts';
 import jjumaHandler from './server/jjumaHandler.ts';
 
 const syncStats = {
@@ -81,8 +92,115 @@ function isLegitimateServerListing(listing: Partial<Advertisement> | undefined |
 
 function sanitizeUserForResponse(u: Partial<User> | undefined | null): Record<string, any> | null {
   if (!u) return null;
-  const { password: _pw, ...safe } = u as any;
+  const {
+    password: _pw,
+    tokensValidAfterSec: _tva,
+    avatarR2Key: _ak,
+    nationalIdR2Key: _nk,
+    ...safe
+  } = u as any;
   return safe;
+}
+
+function sanitizeServerText(raw: unknown, maxLen = 500): string {
+  if (typeof raw !== 'string') return '';
+  return raw
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function containsDangerousServerMarkup(raw: unknown): boolean {
+  if (typeof raw !== 'string' || !raw) return false;
+  return (
+    /<\s*(script|iframe|object|embed|meta|link|base|form)\b/i.test(raw) ||
+    /<\s*svg\b[^>]*\bon\w+\s*=/i.test(raw) ||
+    /\bon(?:error|load|click|mouseover|focus|blur|submit)\s*=/i.test(raw) ||
+    /\b(?:javascript|vbscript)\s*:/i.test(raw) ||
+    /data\s*:\s*text\/html/i.test(raw)
+  );
+}
+
+function isSafeServerMediaUrl(raw: unknown): boolean {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/')) return !trimmed.startsWith('//');
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(trimmed)) return true;
+  if (/^(?:javascript|vbscript|data):/i.test(trimmed)) return false;
+  try {
+    const u = new URL(trimmed);
+    return u.protocol === 'https:' || u.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function maskServerNin(raw: unknown): string {
+  const clean = typeof raw === 'string' ? raw.trim() : '';
+  if (!clean) return '';
+  if (clean.length <= 4) return '****';
+  return `${clean.slice(0, 2)}${'*'.repeat(Math.max(4, clean.length - 6))}${clean.slice(-4)}`;
+}
+
+function sanitizeServerAttributes(attrs: unknown): Record<string, string | number | boolean> {
+  if (!attrs || typeof attrs !== 'object' || Array.isArray(attrs)) return {};
+  const out: Record<string, string | number | boolean> = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(attrs as Record<string, unknown>)) {
+    if (count >= 30) break;
+    const key = sanitizeServerText(k, 60);
+    if (!key || containsDangerousServerMarkup(key)) continue;
+    if (typeof v === 'string') {
+      const val = sanitizeServerText(v, 300);
+      if (containsDangerousServerMarkup(val)) continue;
+      out[key] = val;
+      count++;
+    } else if (typeof v === 'number' && Number.isFinite(v)) {
+      out[key] = v;
+      count++;
+    } else if (typeof v === 'boolean') {
+      out[key] = v;
+      count++;
+    }
+  }
+  return out;
+}
+
+const serverRateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function checkServerRateLimit(bucketKey: string, maxRequests: number, windowMs: number): boolean {
+  const now = Date.now();
+  const prev = serverRateBuckets.get(bucketKey);
+  if (prev && prev.resetAt > now) {
+    if (prev.count >= maxRequests) return false;
+    prev.count += 1;
+    return true;
+  }
+  if (serverRateBuckets.size > 5000) {
+    for (const [k, v] of serverRateBuckets.entries()) {
+      if (v.resetAt <= now) serverRateBuckets.delete(k);
+    }
+  }
+  serverRateBuckets.set(bucketKey, { count: 1, resetAt: now + windowMs });
+  return true;
+}
+
+function createServerRateLimiter(prefix: string, maxRequests: number, windowMs: number) {
+  return (req: Request, res: Response, next: express.NextFunction) => {
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    const ip =
+      (req.headers['cf-connecting-ip'] as string) ||
+      (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
+      req.ip ||
+      'unknown';
+    const key = `${prefix}:${auth?.uid || ip}`;
+    if (!checkServerRateLimit(key, maxRequests, windowMs)) {
+      res.status(429).json({ success: false, error: 'Too many requests. Please slow down and try again shortly.' });
+      return;
+    }
+    next();
+  };
 }
 
 async function pushListingToFirestore(listing: Advertisement | undefined | null): Promise<boolean> {
@@ -147,7 +265,20 @@ function extractAndStoreImagesOnBackend(images: string[] | undefined, prefix = '
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
   const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
+
+  // Baseline HTTP security headers across static, SPA, and API responses
+  app.use((_req: Request, res: Response, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self), payment=()');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    if (process.env.NODE_ENV === 'production') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+  });
 
   app.use(express.json({
     limit: '10mb',
@@ -190,6 +321,14 @@ async function startServer() {
     }
     next();
   });
+
+  // Apply targeted rate limiting on write-heavy and payment routes
+  app.post('/api/uploads', createServerRateLimiter('uploads', 40, 10 * 60 * 1000));
+  app.post('/api/payments/*', createServerRateLimiter('payments', 20, 10 * 60 * 1000));
+  app.post('/api/jjuma', createServerRateLimiter('jjuma', 20, 10 * 60 * 1000));
+  app.post('/api/reports', createServerRateLimiter('reports', 15, 10 * 60 * 1000));
+  app.post('/api/conversations*', createServerRateLimiter('conversations', 60, 60 * 1000));
+  app.post('/api/wanted-requests', createServerRateLimiter('wanted', 20, 10 * 60 * 1000));
 
   // Serve uploaded public ad/avatar photos from backend disk with long-term browser caching
   // NOTE: Private KYC National ID images live in data/private_kyc and are NEVER served statically!
@@ -775,11 +914,40 @@ async function startServer() {
       res.status(403).json({ error: 'Your account is currently suspended from posting ads.' });
       return;
     }
-    const body = req.body;
+    const body = req.body || {};
 
-    if (!body.title || !body.categoryId || body.price === undefined || !body.district) {
-      res.status(400).json({ error: 'Missing required listing fields (title, category, price, district)' });
+    const cleanTitle = sanitizeServerText(body.title, 180);
+    const cleanDesc = sanitizeServerText(body.description, 5000);
+    const cleanDistrict = sanitizeServerText(body.district, 100);
+    const cleanTown = sanitizeServerText(body.town, 120);
+    const cleanSellerName = sanitizeServerText(body.sellerName || actor.name, 120);
+    const parsedPrice = Number(body.price);
+
+    if (!cleanTitle || cleanTitle.length < 3 || !body.categoryId || !Number.isFinite(parsedPrice) || parsedPrice < 0 || !cleanDistrict) {
+      res.status(400).json({ error: 'Valid listing fields (title, category, non-negative price, district) are required' });
       return;
+    }
+    if (
+      containsDangerousServerMarkup(cleanTitle) ||
+      containsDangerousServerMarkup(cleanDesc) ||
+      containsDangerousServerMarkup(cleanDistrict) ||
+      containsDangerousServerMarkup(cleanTown) ||
+      containsDangerousServerMarkup(cleanSellerName)
+    ) {
+      res.status(400).json({ error: 'Invalid characters or markup detected in listing fields.' });
+      return;
+    }
+    if (Array.isArray(body.images)) {
+      if (body.images.length > 15) {
+        res.status(400).json({ error: 'Maximum 15 images allowed per listing.' });
+        return;
+      }
+      for (const img of body.images) {
+        if (typeof img !== 'string' || !isSafeServerMediaUrl(img)) {
+          res.status(400).json({ error: 'Invalid listing image reference.' });
+          return;
+        }
+      }
     }
 
     const currentSettings = db.getSettings();
@@ -849,22 +1017,22 @@ async function startServer() {
 
     const newAd = db.createListing({
       sellerId: callerIsAdmin ? (body.sellerId || actor.id) : actor.id,
-      sellerName: body.sellerName || actor.name,
-      sellerPhone: body.sellerPhone || actor.phone,
-      sellerWhatsapp: body.sellerWhatsapp || actor.whatsapp || '',
+      sellerName: cleanSellerName,
+      sellerPhone: sanitizeServerText(body.sellerPhone || actor.phone, 40),
+      sellerWhatsapp: sanitizeServerText(body.sellerWhatsapp || actor.whatsapp || '', 40),
       sellerVerified: actor.isVerified || false,
-      categoryId: body.categoryId,
-      categoryName,
-      subcategory: body.subcategory || 'General',
-      title: body.title,
-      description: body.description || '',
-      price: Number(body.price),
+      categoryId: String(body.categoryId),
+      categoryName: sanitizeServerText(categoryName, 80) || 'General',
+      subcategory: sanitizeServerText(body.subcategory || 'General', 80) || 'General',
+      title: cleanTitle,
+      description: cleanDesc,
+      price: parsedPrice,
       priceType: body.priceType || 'fixed',
       condition: body.condition || 'used_good',
-      district: body.district,
-      town: body.town || '',
+      district: cleanDistrict,
+      town: cleanTown,
       images: storedImages,
-      attributes: body.attributes || {},
+      attributes: sanitizeServerAttributes(body.attributes),
       status,
       packageId: requestedPkgId as any,
       feePaidUgx,
@@ -930,6 +1098,29 @@ async function startServer() {
     }
 
     const patchBody = { ...req.body };
+    if (typeof patchBody.title === 'string') patchBody.title = sanitizeServerText(patchBody.title, 180);
+    if (typeof patchBody.description === 'string') patchBody.description = sanitizeServerText(patchBody.description, 5000);
+    if (typeof patchBody.district === 'string') patchBody.district = sanitizeServerText(patchBody.district, 100);
+    if (typeof patchBody.town === 'string') patchBody.town = sanitizeServerText(patchBody.town, 120);
+    if (typeof patchBody.sellerName === 'string') patchBody.sellerName = sanitizeServerText(patchBody.sellerName, 120);
+    if (patchBody.attributes !== undefined) patchBody.attributes = sanitizeServerAttributes(patchBody.attributes);
+    if (patchBody.price !== undefined) {
+      const pNum = Number(patchBody.price);
+      if (!Number.isFinite(pNum) || pNum < 0) {
+        res.status(400).json({ error: 'Valid non-negative price is required.' });
+        return;
+      }
+      patchBody.price = pNum;
+    }
+    if (
+      containsDangerousServerMarkup(patchBody.title) ||
+      containsDangerousServerMarkup(patchBody.description) ||
+      containsDangerousServerMarkup(patchBody.district) ||
+      containsDangerousServerMarkup(patchBody.town)
+    ) {
+      res.status(400).json({ error: 'Invalid characters or markup detected in listing fields.' });
+      return;
+    }
     if (!callerIsAdmin) {
       delete patchBody.sellerId;
       delete patchBody.sellerVerified;
@@ -948,6 +1139,13 @@ async function startServer() {
     }
 
     if (Array.isArray(patchBody.images)) {
+      patchBody.images = patchBody.images.slice(0, 15);
+      for (const img of patchBody.images) {
+        if (typeof img !== 'string' || !isSafeServerMediaUrl(img)) {
+          res.status(400).json({ error: 'Invalid listing image reference.' });
+          return;
+        }
+      }
       const up = await storeImagesCloudflareOrFallback(patchBody.images, 'ad', { allowLocalDiskFallback: true, ownerUid: auth.uid });
       if (up.error) {
         res.status(400).json({ error: up.error });
@@ -1374,7 +1572,7 @@ async function startServer() {
       const categoryName = cat ? cat.name : (d.categoryName || 'General');
 
       const storedImages = Array.isArray(d.images) && d.images.length > 0
-        ? (await storeImagesCloudflareOrFallback(d.images, 'ad', { allowLocalDiskFallback: true })).urls
+        ? (await storeImagesCloudflareOrFallback(d.images, 'ad', { allowLocalDiskFallback: true, ownerUid: effectiveActor.id })).urls
         : ['/assets/images/hero_marketplace_uganda_1792597314940.jpg'];
 
       // CRITICAL: Now and only now upon verified payment, write to persistent database!
@@ -2177,7 +2375,7 @@ async function startServer() {
     const txnId = eventData?.transaction_id || eventData?.id;
     const ref = eventData?.reference || event?.reference;
 
-    if (status === 'success' || status === 'completed' || status === 'paid') {
+    if (status === 'success' || status === 'successful' || status === 'completed' || status === 'paid') {
       const payments = db.getPayments();
       const match = payments.find(p =>
         (txnId && (p.id === txnId || p.notes?.includes(txnId))) ||
@@ -2185,13 +2383,25 @@ async function startServer() {
       );
 
       if (match) {
-        void finalizePaidAd(match.id, match).then(() => {
-          console.log('[Jjuma Webhook] Verified payment processed. Ad activated for 30 days.');
-        }).catch(() => {});
+        void finalizePaidAd(match.id, match)
+          .then(() => syncPaymentToD1({ ...match, status: 'successful' }).catch(() => false))
+          .catch(() => {});
+      } else if (txnId && getD1Config().configured) {
+        const payAmt = Number(eventData?.source_amount ?? eventData?.amount ?? 0);
+        void syncPaymentToD1({
+          id: `webhook_${String(txnId)}`,
+          reference: String(ref || txnId),
+          amountUgx: Number.isFinite(payAmt) && payAmt > 0 ? payAmt : 0,
+          currency: 'UGX',
+          provider: 'jjuma_pay',
+          status: 'successful',
+          webhookVerified: true,
+          createdAt: new Date().toISOString(),
+        }).catch(() => false);
       }
     }
 
-    res.status(200).json({ status: 'ok', received: true });
+    res.status(200).json({ status: 'ok', received: true, signatureVerified: true });
   });
 
   app.get('/api/payments', async (req: Request, res: Response) => {
@@ -2237,10 +2447,17 @@ async function startServer() {
       res.status(401).json({ error: 'Authentication required' });
       return;
     }
-    const { title, description, categoryId, district, budgetUgx } = req.body;
+    const { title, description, categoryId, district, budgetUgx } = req.body || {};
+    const cleanTitle = sanitizeServerText(title, 180);
+    const cleanDesc = sanitizeServerText(description, 2000);
+    const cleanDistrict = sanitizeServerText(district, 100);
 
-    if (!title || !categoryId || !district) {
+    if (!cleanTitle || !categoryId || !cleanDistrict) {
       res.status(400).json({ error: 'Title, category, and district are required' });
+      return;
+    }
+    if (containsDangerousServerMarkup(cleanTitle) || containsDangerousServerMarkup(cleanDesc)) {
+      res.status(400).json({ error: 'Invalid characters or markup detected in wanted request.' });
       return;
     }
 
@@ -2250,12 +2467,12 @@ async function startServer() {
       buyerName: actor.name,
       buyerPhone: actor.phone,
       buyerWhatsapp: actor.whatsapp,
-      title,
-      description: description || '',
+      title: cleanTitle,
+      description: cleanDesc,
       categoryId,
       categoryName: cat ? cat.name : 'General',
-      district,
-      budgetUgx: budgetUgx ? Number(budgetUgx) : undefined,
+      district: cleanDistrict,
+      budgetUgx: budgetUgx && Number.isFinite(Number(budgetUgx)) ? Math.max(0, Number(budgetUgx)) : undefined,
       status: 'active'
     });
 
@@ -2292,18 +2509,23 @@ async function startServer() {
       res.status(401).json({ error: 'Authentication required' });
       return;
     }
-    const { listingId, message } = req.body;
+    const listingId = String(req.body?.listingId || '').trim();
+    const message = sanitizeServerText(req.body?.message, 2000);
 
     if (!listingId || !message) {
       res.status(400).json({ error: 'listingId and message are required' });
+      return;
+    }
+    if (containsDangerousServerMarkup(message)) {
+      res.status(400).json({ error: 'Invalid characters or markup detected in message.' });
       return;
     }
 
     try {
       const conv = db.createConversation(listingId, actor, message);
       res.status(201).json(conv);
-    } catch (e: any) {
-      res.status(400).json({ error: e.message });
+    } catch {
+      res.status(400).json({ error: 'Unable to start conversation for this listing.' });
     }
   });
 
@@ -2315,10 +2537,14 @@ async function startServer() {
       return;
     }
     const { id } = req.params;
-    const { text } = req.body;
+    const text = sanitizeServerText(req.body?.text, 2000);
 
     if (!text) {
       res.status(400).json({ error: 'Text is required' });
+      return;
+    }
+    if (containsDangerousServerMarkup(text)) {
+      res.status(400).json({ error: 'Invalid characters or markup detected in message.' });
       return;
     }
 
@@ -2358,7 +2584,25 @@ async function startServer() {
       res.status(401).json({ error: 'Authentication required' });
       return;
     }
-    const { listingId, reason, details } = req.body;
+    const listingId = String(req.body?.listingId || '').trim();
+    const rawReason = sanitizeServerText(req.body?.reason, 120) || 'other';
+    const ALLOWED_REPORT_REASONS = [
+      'fraud',
+      'inappropriate',
+      'misleading_price',
+      'other',
+      'prohibited',
+      'spam_duplicate',
+    ] as const;
+    type AllowedReportReason = (typeof ALLOWED_REPORT_REASONS)[number];
+    const reason: AllowedReportReason = (ALLOWED_REPORT_REASONS as readonly string[]).includes(rawReason)
+      ? (rawReason as AllowedReportReason)
+      : 'other';
+    const details = sanitizeServerText(req.body?.details, 1500) || 'Flagged for moderation';
+    if (containsDangerousServerMarkup(rawReason) || containsDangerousServerMarkup(details)) {
+      res.status(400).json({ error: 'Invalid characters or markup detected in report.' });
+      return;
+    }
 
     const listing = db.getListing(listingId);
     if (!listing) {
@@ -2371,8 +2615,8 @@ async function startServer() {
       listingTitle: listing.title,
       reporterId: actor.id,
       reporterName: actor.name,
-      reason: reason || 'other',
-      details: details || 'Flagged for moderation'
+      reason,
+      details
     });
 
     await pushReportToFirestore(report);
@@ -2572,13 +2816,36 @@ async function startServer() {
       pushedToD1 = await syncSettingsToD1(data);
     } else if (type === 'user' && (callerIsAdmin || data.id === actor.id || data.id === auth.uid)) {
       const existing = db.getUser(String(data.id));
+      const nextName = sanitizeServerText(data.name, 120);
+      const nextOwnerName = sanitizeServerText(data.ownerFullName, 120);
+      const nextBusinessName = sanitizeServerText(data.businessName, 150);
+      const nextLocationDetails = sanitizeServerText(data.locationDetails, 200);
+      if (
+        containsDangerousServerMarkup(nextName) ||
+        containsDangerousServerMarkup(nextOwnerName) ||
+        containsDangerousServerMarkup(nextBusinessName) ||
+        containsDangerousServerMarkup(nextLocationDetails)
+      ) {
+        res.status(400).json({ error: 'Invalid characters or markup detected in profile fields.' });
+        return;
+      }
+      const rawAv = typeof data.avatarUrl === 'string' ? data.avatarUrl.trim() : '';
+      const safeAv = rawAv && isSafeServerMediaUrl(rawAv) ? rawAv : (existing?.avatarUrl || '');
       const safeUser = callerIsAdmin
         ? data
         : {
             ...(existing || {}),
-            ...data,
             id: existing?.id || auth.uid,
             email: existing?.email || auth.email || '',
+            name: nextName || existing?.name || '',
+            ownerFullName: nextOwnerName || existing?.ownerFullName || '',
+            phone: sanitizeServerText(data.phone, 50) || existing?.phone || '',
+            whatsapp: sanitizeServerText(data.whatsapp, 50) || existing?.whatsapp || '',
+            region: sanitizeServerText(data.region, 80) || existing?.region || '',
+            district: sanitizeServerText(data.district, 100) || existing?.district || '',
+            locationDetails: nextLocationDetails || existing?.locationDetails || '',
+            businessName: existing?.accountType === 'business' ? (nextBusinessName || existing?.businessName || '') : '',
+            avatarUrl: safeAv,
             role: existing?.role || 'seller',
             accountType: existing?.accountType || 'regular',
             isVerified: existing ? Boolean(existing.isVerified) : false,
@@ -2600,6 +2867,24 @@ async function startServer() {
     syncStats.lastSyncedAt = new Date().toISOString();
     res.json({ success: true, storedInBackend: stored, syncedToD1: pushedToD1 });
   });
+
+  async function resolveServerAdminHmacSecret(): Promise<string> {
+    const envSecret = String(process.env.ADMIN_PANEL_TOKEN_SECRET || '').trim();
+    if (envSecret.length >= 16) return envSecret;
+    const d1Secret = await getOrCreateAdminHmacSecretFromD1().catch(() => null);
+    if (d1Secret && d1Secret.length >= 32) return d1Secret;
+    return db.getOrCreateAdminPanelHmacSecret();
+  }
+
+  async function loadServerAdminPasscodes(): Promise<AdminPasscodeRecord[]> {
+    const d1List = await getAdminPasscodesFromD1().catch(() => null);
+    if (Array.isArray(d1List)) return d1List;
+    return db.getAdminPasscodesRaw();
+  }
+
+  function toSafeAdminPasscodeList(records: AdminPasscodeRecord[]) {
+    return records.map(({ passcodeHash: _h, salt: _s, ...safe }) => safe);
+  }
 
   // --- Cloudflare D1 SQLite Primary Storage, Sync & Export Endpoints ---
   app.get('/api/d1', async (req: Request, res: Response) => {
@@ -2848,6 +3133,10 @@ async function startServer() {
         res.status(401).json({ success: false, error: 'Authentication required' });
         return;
       }
+      if (req.query.all === '1' && !callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Admin permission required' });
+        return;
+      }
       const targetUid = callerIsAdmin && req.query.all === '1' ? undefined : actor.id;
       const localList = db.getPrivacyRequests(targetUid);
       const d1List = cfg.configured ? await getPrivacyRequestsFromD1(targetUid).catch(() => []) : [];
@@ -2864,8 +3153,10 @@ async function startServer() {
         return;
       }
       const targetUid = actor.id;
+      const rawUserRec =
+        db.getUser(targetUid) || (cfg.configured ? await getUserFromD1({ id: auth.uid, email: auth.email }) : null) || actor;
       const userRec = sanitizeUserForResponse(
-        db.getUser(targetUid) || (cfg.configured ? await getUserFromD1({ id: auth.uid, email: auth.email }) : null) || actor
+        rawUserRec ? { ...rawUserRec, nationalIdNumber: maskServerNin((rawUserRec as any).nationalIdNumber) } : null
       );
       const myListings = db.getAllListingsRaw().filter((l) => l.sellerId === targetUid || l.sellerId === auth.uid);
       const myWanted = db.getAllWantedRequestsRaw().filter((w) => w.buyerId === targetUid || w.buyerId === auth.uid);
@@ -2903,6 +3194,16 @@ async function startServer() {
         res.status(404).json({ success: false, configured: cfg.configured, error: 'Conversation not found' });
         return;
       }
+      const isParticipant =
+        callerIsAdmin ||
+        found.buyerId === actor.id ||
+        found.buyerId === auth.uid ||
+        found.sellerId === actor.id ||
+        found.sellerId === auth.uid;
+      if (!isParticipant) {
+        res.status(403).json({ success: false, error: 'Access denied to this conversation.' });
+        return;
+      }
       res.json({ success: true, configured: cfg.configured, conversation: found });
       return;
     }
@@ -2922,6 +3223,59 @@ async function startServer() {
       for (const c of localConvs) map.set(c.id, c);
       for (const c of d1Convs) map.set(c.id, c);
       res.json({ success: true, configured: cfg.configured, conversations: Array.from(map.values()) });
+      return;
+    }
+
+    if (action === 'admin-passcode-status') {
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required' });
+        return;
+      }
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Administrator permission required' });
+        return;
+      }
+      const envPasscode = String(process.env.ADMIN_PANEL_PASSCODE || '').trim();
+      const envPasscodeConfigured = envPasscode.length > 0;
+      const list = await loadServerAdminPasscodes();
+      const activeCount = list.filter((p) => p.isActive).length;
+      const hasPasscode = envPasscodeConfigured || list.length > 0;
+      const hmacSecret = await resolveServerAdminHmacSecret();
+      const unlocked = verifyAdminUnlockToken(req.headers['x-admin-passcode-token'], auth, hmacSecret);
+      res.json({
+        success: true,
+        configured: true,
+        hasPasscode,
+        passcodeCount: list.length,
+        activeCount,
+        envPasscodeConfigured,
+        unlocked,
+      });
+      return;
+    }
+
+    if (action === 'admin-passcodes') {
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required' });
+        return;
+      }
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Administrator permission required' });
+        return;
+      }
+      const hmacSecret = await resolveServerAdminHmacSecret();
+      if (!verifyAdminUnlockToken(req.headers['x-admin-passcode-token'], auth, hmacSecret)) {
+        res.status(403).json({ success: false, code: 'PASSCODE_REQUIRED', error: 'Admin panel passcode verification required.' });
+        return;
+      }
+      const list = await loadServerAdminPasscodes();
+      const envPasscodeConfigured = String(process.env.ADMIN_PANEL_PASSCODE || '').trim().length > 0;
+      res.json({
+        success: true,
+        configured: true,
+        passcodes: toSafeAdminPasscodeList(list),
+        envPasscodeConfigured,
+      });
       return;
     }
 
@@ -3014,7 +3368,17 @@ async function startServer() {
     const actor = getActor(req);
     const callerIsAdmin = isAdminToken(auth);
 
+    const callerIp =
+      (req.headers['cf-connecting-ip'] as string) ||
+      (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
+      req.ip ||
+      'unknown';
+
     if (action === 'increment-metric') {
+      if (!checkServerRateLimit(`metric:${callerIp}`, 60, 60 * 1000)) {
+        res.status(429).json({ success: false, error: 'Too many requests. Please slow down.' });
+        return;
+      }
       const id = String(body.id || '').trim();
       const field = String(body.field || '') as any;
       const allowed = ['viewsCount', 'impressionsCount', 'phoneClicksCount', 'whatsappClicksCount', 'inquiriesCount', 'favoritesCount', 'sharesCount'];
@@ -3022,7 +3386,8 @@ async function startServer() {
         res.status(400).json({ success: false, error: 'Valid id and metric field required' });
         return;
       }
-      const updated = (cfg.configured ? await incrementListingMetricInD1(id, field, Number(body.delta || 1)) : null)
+      const delta = Math.max(0, Math.min(5, Number(body.delta || 1)));
+      const updated = (cfg.configured ? await incrementListingMetricInD1(id, field, delta) : null)
         || db.updateListing(id, {});
       if (updated) db.upsertListingFromSync(updated);
       res.json({ success: Boolean(updated), configured: cfg.configured, listing: updated });
@@ -3035,19 +3400,35 @@ async function startServer() {
     }
 
     if (action === 'privacy-complaint') {
+      if (!checkServerRateLimit(`priv:${auth.uid}:${callerIp}`, 5, 10 * 60 * 1000)) {
+        res.status(429).json({ success: false, error: 'Too many privacy requests submitted recently. Please wait.' });
+        return;
+      }
       const reqType = ['account_deletion', 'data_request', 'complaint', 'contact'].includes(String(body.type || ''))
         ? (String(body.type) as any)
         : 'complaint';
-      const subject = String(body.subject || '').trim().slice(0, 160);
-      const message = String(body.message || '').trim().slice(0, 2000);
-      const contactEmail = (auth?.email || String(body.email || actor.email || '')).trim().toLowerCase().slice(0, 150);
-      const contactName = String(body.name || actor.name || auth?.name || 'Member').trim().slice(0, 120);
+      const subject = sanitizeServerText(body.subject, 160);
+      const message = sanitizeServerText(body.message, 2000);
+      const contactEmail = sanitizeServerText(auth.email || body.email || actor.email || '', 150).toLowerCase();
+      const contactName = sanitizeServerText(body.name || actor.name || auth.name || 'Member', 120) || 'Member';
       if (!subject || !message) {
         res.status(400).json({ success: false, error: 'Subject and message are required.' });
         return;
       }
+      if (
+        containsDangerousServerMarkup(subject) ||
+        containsDangerousServerMarkup(message) ||
+        containsDangerousServerMarkup(contactName)
+      ) {
+        res.status(400).json({ success: false, error: 'Invalid characters or markup detected in request.' });
+        return;
+      }
+      if (contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) {
+        res.status(400).json({ success: false, error: 'Valid email address is required.' });
+        return;
+      }
       const rec = db.createPrivacyRequest({
-        userId: auth ? actor.id : '',
+        userId: actor.id,
         name: contactName,
         email: contactEmail,
         type: reqType,
@@ -3059,24 +3440,33 @@ async function startServer() {
       return;
     }
 
-    if (!auth) {
-      res.status(401).json({ success: false, error: 'Authentication required. Please sign in.' });
-      return;
-    }
-
     if (action === 'register-profile') {
+      if (!checkServerRateLimit(`reg:${auth.uid}:${callerIp}`, 15, 10 * 60 * 1000)) {
+        res.status(429).json({ success: false, error: 'Too many registration attempts. Please try again later.' });
+        return;
+      }
       const accountType = String(body.accountType || '').toLowerCase() === 'business' ? 'business' : 'regular';
-      const businessName = String(body.businessName || '').trim().slice(0, 150);
-      const fullName = String(body.name || body.ownerFullName || auth.name || '').trim().slice(0, 120);
-      const phone = String(body.phone || '').trim().slice(0, 50);
-      const whatsapp = String(body.whatsapp || '').trim().slice(0, 50);
-      const region = String(body.region || '').trim().slice(0, 80);
-      const district = String(body.district || '').trim().slice(0, 100);
-      const locationDetails = String(body.locationDetails || '').trim().slice(0, 200);
+      const businessName = sanitizeServerText(body.businessName, 150);
+      const fullName = sanitizeServerText(body.name || body.ownerFullName || auth.name, 120);
+      const ownerFullName = sanitizeServerText(body.ownerFullName || fullName, 120);
+      const phone = sanitizeServerText(body.phone, 50);
+      const whatsapp = sanitizeServerText(body.whatsapp, 50);
+      const region = sanitizeServerText(body.region, 80);
+      const district = sanitizeServerText(body.district, 100);
+      const locationDetails = sanitizeServerText(body.locationDetails, 200);
       const rawAvatar = String(body.avatarUrl || auth.picture || '').trim();
       const email = (auth.email || String(body.email || '')).trim().toLowerCase();
 
-      if (!email || !email.includes('@')) {
+      if (
+        containsDangerousServerMarkup(fullName) ||
+        containsDangerousServerMarkup(ownerFullName) ||
+        containsDangerousServerMarkup(businessName) ||
+        containsDangerousServerMarkup(locationDetails)
+      ) {
+        res.status(400).json({ success: false, error: 'Invalid characters or markup detected in profile fields.' });
+        return;
+      }
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         res.status(400).json({ success: false, error: 'A valid registered email address is required.' });
         return;
       }
@@ -3098,7 +3488,9 @@ async function startServer() {
       }
 
       const existingByUid = db.getUser(auth.uid) || (cfg.configured ? await getUserFromD1({ id: auth.uid }) : null);
-      const existingByEmail = db.getUserByEmail(email) || (cfg.configured ? await getUserFromD1({ email }) : null);
+      const existingByEmail = auth.emailVerified
+        ? db.getUserByEmail(email) || (cfg.configured ? await getUserFromD1({ email }) : null)
+        : null;
       if (existingByEmail && existingByUid && existingByEmail.id !== existingByUid.id) {
         res.status(409).json({
           success: false,
@@ -3120,7 +3512,14 @@ async function startServer() {
 
       let avatarUrl = rawAvatar;
       if (avatarUrl.startsWith('data:')) {
-        avatarUrl = (await storeImagesCloudflareOrFallback([avatarUrl], 'avatar', { allowLocalDiskFallback: true, ownerUid: auth.uid })).urls[0] || avatarUrl;
+        const up = await storeImagesCloudflareOrFallback([avatarUrl], 'avatar', { allowLocalDiskFallback: true, ownerUid: auth.uid });
+        if (up.error) {
+          res.status(400).json({ success: false, error: up.error });
+          return;
+        }
+        avatarUrl = up.urls[0] || '';
+      } else if (avatarUrl && !isSafeServerMediaUrl(avatarUrl)) {
+        avatarUrl = '';
       }
 
       const now = new Date().toISOString();
@@ -3129,7 +3528,7 @@ async function startServer() {
         id: existing?.id || auth.uid,
         email,
         name: fullName,
-        ownerFullName: String(body.ownerFullName || fullName).trim().slice(0, 120),
+        ownerFullName: ownerFullName || fullName,
         role: adminFlag ? 'admin' : 'seller',
         accountType,
         phone,
@@ -3373,14 +3772,22 @@ async function startServer() {
         updated.verificationNote = body.verificationNote.trim().slice(0, 400);
       }
       if (typeof body.accountStatus === 'string' && ['active', 'suspended', 'pending_onboarding'].includes(body.accountStatus)) {
+        if ((updated.email || '').toLowerCase() === ADMIN_EMAIL && body.accountStatus === 'suspended') {
+          res.status(403).json({ success: false, error: 'Protected administrator account cannot be suspended.' });
+          return;
+        }
         if ((updated.email || '').toLowerCase() !== ADMIN_EMAIL) {
           updated.accountStatus = body.accountStatus;
         }
       }
       if (typeof body.suspensionReason === 'string') {
-        updated.suspensionReason = body.suspensionReason.trim().slice(0, 300);
+        updated.suspensionReason = sanitizeServerText(body.suspensionReason, 300);
       }
       if (typeof body.role === 'string' && ['buyer', 'seller', 'admin'].includes(body.role)) {
+        if (body.role === 'admin' && (updated.email || '').toLowerCase() !== ADMIN_EMAIL) {
+          res.status(403).json({ success: false, error: 'Administrator role can only be assigned to allowlisted administrator emails.' });
+          return;
+        }
         if ((updated.email || '').toLowerCase() !== ADMIN_EMAIL) {
           updated.role = body.role;
         }
@@ -3460,6 +3867,10 @@ async function startServer() {
     }
 
     if (action === 'create-listing' || (action === 'push-item' && String(body.type || '').toLowerCase() === 'listing')) {
+      if (!checkServerRateLimit(`ad:${auth.uid}`, 25, 10 * 60 * 1000)) {
+        res.status(429).json({ success: false, error: 'Too many listing submissions. Please wait a few minutes.' });
+        return;
+      }
       const raw = body.data || body.listing || body;
       if (!raw || !raw.id) {
         res.status(400).json({ success: false, error: 'listing with id is required' });
@@ -3472,6 +3883,33 @@ async function startServer() {
       if (!callerIsAdmin && actor.permissions?.canPostAds === false) {
         res.status(403).json({ success: false, error: 'Posting permission is currently disabled for your account.' });
         return;
+      }
+      const cleanTitle = sanitizeServerText(raw.title, 180);
+      const cleanDesc = sanitizeServerText(raw.description, 5000);
+      const cleanDistrict = sanitizeServerText(raw.district, 100);
+      const cleanTown = sanitizeServerText(raw.town, 120);
+      const cleanSellerName = sanitizeServerText(raw.sellerName || actor.name, 120);
+      const parsedPrice = Number(raw.price);
+      if (!cleanTitle || cleanTitle.length < 3 || !Number.isFinite(parsedPrice) || parsedPrice < 0 || !cleanDistrict) {
+        res.status(400).json({ success: false, error: 'Valid title, non-negative price, and district are required.' });
+        return;
+      }
+      if (
+        containsDangerousServerMarkup(cleanTitle) ||
+        containsDangerousServerMarkup(cleanDesc) ||
+        containsDangerousServerMarkup(cleanDistrict) ||
+        containsDangerousServerMarkup(cleanTown) ||
+        containsDangerousServerMarkup(cleanSellerName)
+      ) {
+        res.status(400).json({ success: false, error: 'Invalid characters or markup detected in listing fields.' });
+        return;
+      }
+      const rawImages = Array.isArray(raw.images) ? raw.images.slice(0, 15) : [];
+      for (const img of rawImages) {
+        if (typeof img !== 'string' || !isSafeServerMediaUrl(img)) {
+          res.status(400).json({ success: false, error: 'Invalid listing image reference.' });
+          return;
+        }
       }
 
       const requestedPkgId = String(raw.packageId || 'standard') === 'business' ? 'business_pro' : String(raw.packageId || 'standard');
@@ -3497,7 +3935,19 @@ async function startServer() {
       }
 
       const sellerId = callerIsAdmin ? String(raw.sellerId || auth.uid) : actor.id;
-      const listing = { ...(raw as any), packageId: requestedPkgId, sellerId };
+      const listing = {
+        ...(raw as any),
+        title: cleanTitle,
+        description: cleanDesc,
+        district: cleanDistrict,
+        town: cleanTown,
+        sellerName: cleanSellerName,
+        price: parsedPrice,
+        images: rawImages,
+        attributes: sanitizeServerAttributes(raw.attributes),
+        packageId: requestedPkgId,
+        sellerId,
+      };
       const isPromotedTier = ['featured', 'boosted', 'agent', 'business_pro', 'business_golden', 'diamond'].includes(requestedPkgId);
       const durationDays = Math.max(1, Number(chosenPkg?.durationDays || liveSettings?.standardDurationDays || 30));
 
@@ -3599,6 +4049,38 @@ async function startServer() {
         return;
       }
       const nextPatch: Record<string, any> = { ...patch };
+      if (typeof nextPatch.title === 'string') nextPatch.title = sanitizeServerText(nextPatch.title, 180);
+      if (typeof nextPatch.description === 'string') nextPatch.description = sanitizeServerText(nextPatch.description, 5000);
+      if (typeof nextPatch.district === 'string') nextPatch.district = sanitizeServerText(nextPatch.district, 100);
+      if (typeof nextPatch.town === 'string') nextPatch.town = sanitizeServerText(nextPatch.town, 120);
+      if (typeof nextPatch.sellerName === 'string') nextPatch.sellerName = sanitizeServerText(nextPatch.sellerName, 120);
+      if (nextPatch.attributes !== undefined) nextPatch.attributes = sanitizeServerAttributes(nextPatch.attributes);
+      if (nextPatch.price !== undefined) {
+        const pNum = Number(nextPatch.price);
+        if (!Number.isFinite(pNum) || pNum < 0) {
+          res.status(400).json({ success: false, error: 'Valid non-negative price is required.' });
+          return;
+        }
+        nextPatch.price = pNum;
+      }
+      if (
+        containsDangerousServerMarkup(nextPatch.title) ||
+        containsDangerousServerMarkup(nextPatch.description) ||
+        containsDangerousServerMarkup(nextPatch.district) ||
+        containsDangerousServerMarkup(nextPatch.town)
+      ) {
+        res.status(400).json({ success: false, error: 'Invalid characters or markup detected in listing fields.' });
+        return;
+      }
+      if (Array.isArray(nextPatch.images)) {
+        nextPatch.images = nextPatch.images.slice(0, 15);
+        for (const img of nextPatch.images) {
+          if (typeof img !== 'string' || !isSafeServerMediaUrl(img)) {
+            res.status(400).json({ success: false, error: 'Invalid listing image reference.' });
+            return;
+          }
+        }
+      }
       if (!callerIsAdmin) {
         delete nextPatch.sellerId;
         delete nextPatch.sellerVerified;
@@ -3741,13 +4223,59 @@ async function startServer() {
           return;
         }
         const existing = db.getUser(String(data.id));
+        if (!callerIsAdmin) {
+          const forbiddenSelfKeys = [
+            'role',
+            'isVerified',
+            'verificationStatus',
+            'verificationNote',
+            'accountStatus',
+            'suspensionReason',
+            'permissions',
+            'tokensValidAfterSec',
+            'avatarR2Key',
+            'nationalIdR2Key',
+            'allowDocumentUpdate',
+            'accountType',
+          ];
+          const attemptedForbidden = forbiddenSelfKeys.find(
+            (k) => data[k] !== undefined && JSON.stringify(data[k]) !== JSON.stringify((existing as any)?.[k])
+          );
+          if (attemptedForbidden) {
+            res.status(403).json({ success: false, error: `Forbidden profile field modification: ${attemptedForbidden}` });
+            return;
+          }
+        }
+        const nextName = sanitizeServerText(data.name, 120);
+        const nextOwnerName = sanitizeServerText(data.ownerFullName, 120);
+        const nextBusinessName = sanitizeServerText(data.businessName, 150);
+        const nextLocationDetails = sanitizeServerText(data.locationDetails, 200);
+        if (
+          containsDangerousServerMarkup(nextName) ||
+          containsDangerousServerMarkup(nextOwnerName) ||
+          containsDangerousServerMarkup(nextBusinessName) ||
+          containsDangerousServerMarkup(nextLocationDetails)
+        ) {
+          res.status(400).json({ success: false, error: 'Invalid characters or markup detected in profile fields.' });
+          return;
+        }
+        const rawPushAvatar = typeof data.avatarUrl === 'string' ? data.avatarUrl.trim() : '';
+        const safePushAvatar = rawPushAvatar && isSafeServerMediaUrl(rawPushAvatar) ? rawPushAvatar : (existing?.avatarUrl || '');
         const safeUser = callerIsAdmin
           ? data
           : {
               ...(existing || {}),
-              ...data,
               id: existing?.id || auth.uid,
               email: existing?.email || auth.email || '',
+              name: nextName || existing?.name || '',
+              ownerFullName: nextOwnerName || existing?.ownerFullName || '',
+              phone: sanitizeServerText(data.phone, 50) || existing?.phone || '',
+              whatsapp: sanitizeServerText(data.whatsapp, 50) || existing?.whatsapp || '',
+              region: sanitizeServerText(data.region, 80) || existing?.region || '',
+              district: sanitizeServerText(data.district, 100) || existing?.district || '',
+              locationDetails: nextLocationDetails || existing?.locationDetails || '',
+              businessName: existing?.accountType === 'business' ? (nextBusinessName || existing?.businessName || '') : '',
+              avatarUrl: safePushAvatar,
               role: existing?.role || 'seller',
               accountType: existing?.accountType || 'regular',
               isVerified: existing ? Boolean(existing.isVerified) : false,
@@ -3761,11 +4289,36 @@ async function startServer() {
           res.status(403).json({ success: false, error: 'Account cannot post wanted requests right now.' });
           return;
         }
-        const w = callerIsAdmin ? data : { ...data, buyerId: actor.id };
+        const wTitle = sanitizeServerText(data.title, 180);
+        const wDesc = sanitizeServerText(data.description, 2000);
+        if (!wTitle || containsDangerousServerMarkup(wTitle) || containsDangerousServerMarkup(wDesc)) {
+          res.status(400).json({ success: false, error: 'Valid wanted request title and safe text are required.' });
+          return;
+        }
+        const w = {
+          ...data,
+          title: wTitle,
+          description: wDesc,
+          district: sanitizeServerText(data.district, 100),
+          buyerName: sanitizeServerText(data.buyerName || actor.name, 120),
+          buyerId: callerIsAdmin ? String(data.buyerId || actor.id) : actor.id,
+        };
         db.upsertWantedRequestFromSync(w);
         ok = await syncWantedToD1(w);
       } else if (type === 'report') {
-        const r = { ...data, reporterId: actor.id };
+        const repReason = sanitizeServerText(data.reason, 120) || 'other';
+        const repDetails = sanitizeServerText(data.details, 1500);
+        if (containsDangerousServerMarkup(repReason) || containsDangerousServerMarkup(repDetails)) {
+          res.status(400).json({ success: false, error: 'Invalid characters detected in report.' });
+          return;
+        }
+        const r = {
+          ...data,
+          reason: repReason,
+          details: repDetails,
+          reporterName: sanitizeServerText(data.reporterName || actor.name, 120),
+          reporterId: actor.id,
+        };
         db.upsertReportFromSync(r);
         ok = await syncReportToD1(r);
       } else if (type === 'conversation') {
@@ -3804,10 +4357,18 @@ async function startServer() {
         res.status(403).json({ success: false, error: 'Messaging is currently disabled for your account.' });
         return;
       }
-      const conversationId = String(body.conversationId || body.id || '').trim();
-      const text = String(body.text || '').trim();
+      if (!checkServerRateLimit(`msg:${auth.uid}`, 60, 60 * 1000)) {
+        res.status(429).json({ success: false, error: 'Message rate limit exceeded. Please slow down.' });
+        return;
+      }
+      const conversationId = String(body.conversationId || body.id || '').trim().slice(0, 128);
+      const text = sanitizeServerText(body.text, 2000);
       if (!conversationId || !text) {
         res.status(400).json({ success: false, error: 'conversationId and text are required.' });
+        return;
+      }
+      if (containsDangerousServerMarkup(text)) {
+        res.status(400).json({ success: false, error: 'Invalid characters or markup detected in message.' });
         return;
       }
       const existingLocal = db.getConversations('').find(c => c.id === conversationId);
@@ -3836,15 +4397,41 @@ async function startServer() {
           messages: hasMsg ? prevMsgs : [...prevMsgs, newMsg],
         };
       } else {
+        const listingId = String(body.listingId || '').trim();
+        let listingTitle = sanitizeServerText(body.listingTitle, 180) || 'Listing Inquiry';
+        let listingPrice = Number(body.listingPrice || 0);
+        let sellerId = String(body.sellerId || '').trim();
+        let sellerName = sanitizeServerText(body.sellerName, 120) || 'Seller';
+        if (listingId) {
+          const listingObj = db.getListing(listingId) || (cfg.configured ? await getListingByIdFromD1(listingId) : null);
+          if (listingObj) {
+            if (listingObj.title) listingTitle = String(listingObj.title);
+            if (typeof listingObj.price === 'number') listingPrice = Number(listingObj.price);
+            if (listingObj.sellerId) sellerId = String(listingObj.sellerId);
+            if (listingObj.sellerName) sellerName = String(listingObj.sellerName);
+          }
+        }
+        const buyerId = String(body.buyerId || actor.id).trim() || actor.id;
+        const buyerName = sanitizeServerText(body.buyerName || actor.name, 120) || 'Buyer';
+        const isParticipant =
+          callerIsAdmin ||
+          buyerId === actor.id ||
+          buyerId === auth.uid ||
+          sellerId === actor.id ||
+          sellerId === auth.uid;
+        if (!isParticipant) {
+          res.status(403).json({ success: false, error: 'Access denied to create this conversation.' });
+          return;
+        }
         targetConv = {
           id: conversationId,
-          listingId: String(body.listingId || ''),
-          listingTitle: String(body.listingTitle || 'Listing Inquiry'),
-          listingPrice: Number(body.listingPrice || 0),
-          buyerId: String(body.buyerId || actor.id),
-          buyerName: String(body.buyerName || actor.name || 'Buyer'),
-          sellerId: String(body.sellerId || 'seller'),
-          sellerName: String(body.sellerName || 'Seller'),
+          listingId,
+          listingTitle,
+          listingPrice,
+          buyerId,
+          buyerName,
+          sellerId: sellerId || 'seller',
+          sellerName,
           updatedAt: now,
           messages: [newMsg],
         };
@@ -3864,8 +4451,18 @@ async function startServer() {
         res.status(400).json({ success: false, error: 'Valid id and status required' });
         return;
       }
-      const updated = cfg.configured ? await updateWantedStatusInD1(id, status) : null;
-      res.json({ success: Boolean(updated || !cfg.configured), configured: cfg.configured, wantedRequest: updated });
+      const wantedList = cfg.configured ? await getWantedRequestsFromD1().catch(() => []) : db.getAllWantedRequestsRaw();
+      const existingWanted = wantedList.find((w: any) => w?.id === id) || db.getAllWantedRequestsRaw().find((w) => w.id === id);
+      if (!existingWanted) {
+        res.status(404).json({ success: false, error: 'Wanted request not found' });
+        return;
+      }
+      if (!callerIsAdmin && existingWanted.buyerId !== actor.id && existingWanted.buyerId !== auth.uid) {
+        res.status(403).json({ success: false, error: 'You can only update your own wanted request.' });
+        return;
+      }
+      const updated = (cfg.configured ? await updateWantedStatusInD1(id, status) : null) || { ...existingWanted, status };
+      res.json({ success: true, configured: cfg.configured, wantedRequest: updated });
       return;
     }
 
@@ -3882,6 +4479,219 @@ async function startServer() {
       }
       const updated = cfg.configured ? await updateReportStatusInD1(id, status) : null;
       res.json({ success: Boolean(updated || !cfg.configured), configured: cfg.configured, report: updated });
+      return;
+    }
+
+    if (action === 'admin-passcode-verify') {
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Administrator permission required.' });
+        return;
+      }
+      if (!checkServerRateLimit(`admpass:${auth.uid}:${callerIp}`, 5, 300_000)) {
+        res.status(429).json({
+          success: false,
+          code: 'RATE_LIMITED',
+          retryAfterSec: 300,
+          error: 'Too many incorrect passcode attempts. Please wait 5 minutes before trying again.',
+        });
+        return;
+      }
+      const candidate = typeof body.passcode === 'string' ? body.passcode.trim() : '';
+      if (!candidate || candidate.length > 128) {
+        res.status(400).json({ success: false, error: 'Passcode is required.' });
+        return;
+      }
+      const envPasscode = String(process.env.ADMIN_PANEL_PASSCODE || '').trim();
+      const list = await loadServerAdminPasscodes();
+      let matchedId: string | null = null;
+      let matched = false;
+      if (envPasscode && constantTimeCompareStrings(candidate, envPasscode)) {
+        matched = true;
+      } else {
+        for (const rec of list) {
+          if (!rec.isActive) continue;
+          if (verifyAdminPasscodeHash(candidate, rec.passcodeHash)) {
+            matched = true;
+            matchedId = rec.id;
+            break;
+          }
+        }
+      }
+      if (!matched) {
+        res.status(403).json({ success: false, code: 'INVALID_PASSCODE', error: 'Incorrect admin passcode. Please try again.' });
+        return;
+      }
+      if (matchedId) {
+        db.touchAdminPasscodeUsed(matchedId);
+        void touchAdminPasscodeUsedInD1(matchedId).catch(() => {});
+      }
+      const hmacSecret = await resolveServerAdminHmacSecret();
+      const issued = signAdminUnlockToken(auth, hmacSecret);
+      const logEntry = db.addAuditLog({
+        actorId: auth.uid,
+        actorName: actor.name || auth.email,
+        actorRole: 'admin',
+        action: 'ADMIN_PANEL_UNLOCKED',
+        targetType: 'setting',
+        targetId: matchedId || 'env_master',
+        details: matchedId ? `Unlocked Admin Console using passcode ID ${matchedId}` : 'Unlocked Admin Console using environment passcode',
+      });
+      void syncAuditLogToD1(logEntry).catch(() => {});
+      res.json({
+        success: true,
+        configured: true,
+        unlockToken: issued.unlockToken,
+        expiresAt: issued.expiresAt,
+      });
+      return;
+    }
+
+    if (action === 'admin-passcode-create') {
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Administrator permission required.' });
+        return;
+      }
+      const envPasscodeConfigured = String(process.env.ADMIN_PANEL_PASSCODE || '').trim().length > 0;
+      const existingList = await loadServerAdminPasscodes();
+      const isBootstrap = existingList.length === 0 && !envPasscodeConfigured;
+      const hmacSecret = await resolveServerAdminHmacSecret();
+      if (!isBootstrap && !verifyAdminUnlockToken(req.headers['x-admin-passcode-token'], auth, hmacSecret)) {
+        res.status(403).json({ success: false, code: 'PASSCODE_REQUIRED', error: 'Unlock the Admin Console with an active passcode before creating additional passcodes.' });
+        return;
+      }
+      const label = sanitizeServerText(body.label || 'Primary Admin Passcode', 60);
+      const passcode = typeof body.passcode === 'string' ? body.passcode.trim() : '';
+      if (!label || containsDangerousServerMarkup(label)) {
+        res.status(400).json({ success: false, error: 'Valid passcode label (1-60 characters) is required.' });
+        return;
+      }
+      if (passcode.length < 4 || passcode.length > 128) {
+        res.status(400).json({ success: false, error: 'Passcode must be between 4 and 128 characters.' });
+        return;
+      }
+      const { passcodeHash, salt } = hashAdminPasscode(passcode);
+      const now = new Date().toISOString();
+      const record: AdminPasscodeRecord = {
+        id: `apc_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
+        label,
+        passcodeHash,
+        salt,
+        isActive: true,
+        createdAt: now,
+        updatedAt: now,
+        createdBy: auth.email,
+      };
+      const ucfg = getUsersD1Config();
+      if (ucfg.configured) {
+        const d1Ok = await insertAdminPasscodeToD1(record);
+        if (!d1Ok) {
+          res.status(502).json({ success: false, error: 'Failed to save admin passcode to Cloudflare D1.' });
+          return;
+        }
+        db.upsertAdminPasscodeFromD1(record);
+      } else {
+        db.createAdminPasscode(record);
+      }
+      const logEntry = db.addAuditLog({
+        actorId: auth.uid,
+        actorName: actor.name || auth.email,
+        actorRole: 'admin',
+        action: 'ADMIN_PASSCODE_CREATED',
+        targetType: 'setting',
+        targetId: record.id,
+        details: `Created admin passcode "${label}"`,
+      });
+      void syncAuditLogToD1(logEntry).catch(() => {});
+      const { passcodeHash: _h, salt: _s, ...safeRecord } = record;
+      const issued = isBootstrap ? signAdminUnlockToken(auth, hmacSecret) : null;
+      res.status(201).json({
+        success: true,
+        configured: true,
+        passcode: safeRecord,
+        ...(issued ? { unlockToken: issued.unlockToken, expiresAt: issued.expiresAt } : {}),
+      });
+      return;
+    }
+
+    if (action === 'admin-passcode-toggle') {
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Administrator permission required.' });
+        return;
+      }
+      const hmacSecret = await resolveServerAdminHmacSecret();
+      if (!verifyAdminUnlockToken(req.headers['x-admin-passcode-token'], auth, hmacSecret)) {
+        res.status(403).json({ success: false, code: 'PASSCODE_REQUIRED', error: 'Admin panel unlock session expired or invalid.' });
+        return;
+      }
+      const id = String(body.id || '').trim();
+      if (!id || typeof body.isActive !== 'boolean') {
+        res.status(400).json({ success: false, error: 'Valid passcode id and isActive flag are required.' });
+        return;
+      }
+      const list = await loadServerAdminPasscodes();
+      const target = list.find((p) => p.id === id);
+      if (!target) {
+        res.status(404).json({ success: false, error: 'Passcode not found.' });
+        return;
+      }
+      const envPasscodeConfigured = String(process.env.ADMIN_PANEL_PASSCODE || '').trim().length > 0;
+      const activeCount = list.filter((p) => p.isActive).length;
+      if (!body.isActive && target.isActive && activeCount <= 1 && !envPasscodeConfigured) {
+        res.status(400).json({
+          success: false,
+          error: 'Cannot disable the only active passcode. Create another passcode first or delete this one.',
+        });
+        return;
+      }
+      const ucfg = getUsersD1Config();
+      if (ucfg.configured) {
+        const ok = await toggleAdminPasscodeInD1(id, body.isActive);
+        if (!ok) {
+          res.status(502).json({ success: false, error: 'Failed to update passcode in Cloudflare D1.' });
+          return;
+        }
+      }
+      const updated = db.toggleAdminPasscode(id, body.isActive) || { ...target, isActive: body.isActive, updatedAt: new Date().toISOString() };
+      const { passcodeHash: _h, salt: _s, ...safe } = updated;
+      res.json({ success: true, configured: true, passcode: safe });
+      return;
+    }
+
+    if (action === 'admin-passcode-delete') {
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Administrator permission required.' });
+        return;
+      }
+      const hmacSecret = await resolveServerAdminHmacSecret();
+      if (!verifyAdminUnlockToken(req.headers['x-admin-passcode-token'], auth, hmacSecret)) {
+        res.status(403).json({ success: false, code: 'PASSCODE_REQUIRED', error: 'Admin panel unlock session expired or invalid.' });
+        return;
+      }
+      const id = String(body.id || req.query.id || '').trim();
+      if (!id) {
+        res.status(400).json({ success: false, error: 'Passcode id is required.' });
+        return;
+      }
+      const ucfg = getUsersD1Config();
+      if (ucfg.configured) {
+        const ok = await deleteAdminPasscodeFromD1(id);
+        if (!ok) {
+          res.status(502).json({ success: false, error: 'Failed to delete passcode from Cloudflare D1.' });
+          return;
+        }
+      }
+      db.deleteAdminPasscode(id);
+      const logEntry = db.addAuditLog({
+        actorId: auth.uid,
+        actorName: actor.name || auth.email,
+        actorRole: 'admin',
+        action: 'ADMIN_PASSCODE_DELETED',
+        targetType: 'setting',
+        targetId: id,
+        details: `Deleted admin passcode ${id}`,
+      });
+      void syncAuditLogToD1(logEntry).catch(() => {});
+      res.json({ success: true, configured: true, deletedId: id });
       return;
     }
 
@@ -3988,11 +4798,50 @@ async function startServer() {
         }
       }
     }));
-    app.get('*', (_req, res) => {
+    app.get('*', async (req, res) => {
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
       res.setHeader('Pragma', 'no-cache');
       res.setHeader('Expires', '0');
-      res.sendFile(path.join(distPath, 'index.html'));
+
+      const adId = typeof req.query.ad === 'string' ? req.query.ad.trim() : '';
+      let htmlPath = path.join(distPath, 'index.html');
+      if (!fs.existsSync(htmlPath)) {
+        htmlPath = path.resolve(process.cwd(), 'index.html');
+      }
+
+      try {
+        let html = fs.readFileSync(htmlPath, 'utf8');
+        if (adId) {
+          let listing: any = null;
+          try {
+            listing = await getListingByIdFromD1(adId);
+          } catch {}
+          if (listing) {
+            const priceDisplay = listing.price ? Number(listing.price).toLocaleString() : 'Negotiable';
+            const title = `${listing.title} - UGX ${priceDisplay} | Kumpi Market Uganda`;
+            const description = `Buy ${listing.title} for UGX ${priceDisplay} (${listing.priceType || 'negotiable'}) in ${listing.district || 'Uganda'}. Connect directly with verified sellers on Kumpi Market Uganda.`;
+            const images = listing.images || [];
+            const image = (images.length > 0 && images[0]) ? images[0] : 'https://www.kumpimarketuganda.com/assets/aistudio/Gradient_Circular_Commerce_Emblem_8bbda444.png';
+            const url = `https://www.kumpimarketuganda.com/?ad=${encodeURIComponent(adId)}`;
+
+            const esc = (s: string) => s.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+            html = html
+              .replace(/<title>.*?<\/title>/i, `<title>${esc(title)}</title>`)
+              .replace(/<meta name="description" content=".*?"\s*\/?>/i, `<meta name="description" content="${esc(description)}" />`)
+              .replace(/<meta property="og:title" content=".*?"\s*\/?>/i, `<meta property="og:title" content="${esc(title)}" />`)
+              .replace(/<meta property="og:description" content=".*?"\s*\/?>/i, `<meta property="og:description" content="${esc(description)}" />`)
+              .replace(/<meta property="og:image" content=".*?"\s*\/?>/i, `<meta property="og:image" content="${esc(image)}" />`)
+              .replace(/<meta property="og:url" content=".*?"\s*\/?>/i, `<meta property="og:url" content="${esc(url)}" />`)
+              .replace(/<meta name="twitter:title" content=".*?"\s*\/?>/i, `<meta name="twitter:title" content="${esc(title)}" />`)
+              .replace(/<meta name="twitter:description" content=".*?"\s*\/?>/i, `<meta name="twitter:description" content="${esc(description)}" />`)
+              .replace(/<meta name="twitter:image" content=".*?"\s*\/?>/i, `<meta name="twitter:image" content="${esc(image)}" />`);
+          }
+        }
+        res.send(html);
+      } catch {
+        res.sendFile(htmlPath);
+      }
     });
   }
 
@@ -4004,6 +4853,19 @@ async function startServer() {
       console.error('Scheduled purge error:', e);
     }
   }, 5 * 60 * 1000);
+
+  // Global error handler — prevents stack trace or internal path leakage
+  app.use((err: any, _req: Request, res: Response, _next: any) => {
+    if (err?.type === 'entity.too.large') {
+      res.status(413).json({ success: false, error: 'Request payload too large.' });
+      return;
+    }
+    if (err?.type === 'entity.parse.failed' || err instanceof SyntaxError) {
+      res.status(400).json({ success: false, error: 'Malformed JSON request body.' });
+      return;
+    }
+    res.status(500).json({ success: false, error: 'Internal server error.' });
+  });
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`FindIt Market Server running on port ${PORT}`);

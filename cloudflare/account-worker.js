@@ -11,9 +11,9 @@ var MAX_PRIVACY_COMPLAINT_BODY_BYTES = 16 * 1024;
 var MAX_UPLOAD_IMAGE_BYTES = 4 * 1024 * 1024;
 var MIN_IMAGE_DIM = 16;
 var MAX_IMAGE_DIM = 8192;
-var MAX_IMAGE_PIXELS = 32e6;
-var ALLOWED_IMAGE_MIMES = /* @__PURE__ */ new Set(["jpeg", "jpg", "png", "webp", "gif"]);
-var FORBIDDEN_SELF_UPDATE_KEYS = /* @__PURE__ */ new Set([
+var MAX_IMAGE_PIXELS = 32000000;
+var ALLOWED_IMAGE_MIMES = new Set(["jpeg", "jpg", "png", "webp", "gif"]);
+var FORBIDDEN_SELF_UPDATE_KEYS = new Set([
   "id",
   "email",
   "role",
@@ -55,9 +55,9 @@ var FORBIDDEN_SELF_UPDATE_KEYS = /* @__PURE__ */ new Set([
   "password"
 ]);
 var jwkCache = null;
-var initializedDbs = /* @__PURE__ */ new WeakSet();
-var memoryRateLimits = /* @__PURE__ */ new Map();
-var upstreamRevocationCache = /* @__PURE__ */ new Map();
+var initializedDbs = new WeakSet;
+var memoryRateLimits = new Map;
+var upstreamRevocationCache = new Map;
 function resolvePrivateUsersD1(env) {
   const candidates = [
     env["user private data"],
@@ -76,7 +76,7 @@ function resolvePrivateUsersD1(env) {
       return val;
     }
   }
-  return void 0;
+  return;
 }
 function resolvePrivateFilesR2(env) {
   const candidates = [
@@ -97,19 +97,24 @@ function resolvePrivateFilesR2(env) {
       return val;
     }
   }
-  return void 0;
+  return;
 }
 function isAllowedBrowserOrigin(origin, env) {
-  if (!origin) return false;
+  if (!origin)
+    return false;
   try {
     const u = new URL(origin);
     const host = u.hostname.toLowerCase();
-    if (u.protocol === "capacitor:" || u.protocol === "ionic:") return true;
-    if (u.protocol === "http:" && (host === "localhost" || host === "127.0.0.1")) return true;
-    if (u.protocol !== "https:") return false;
+    if (u.protocol === "capacitor:" || u.protocol === "ionic:")
+      return true;
+    if (u.protocol === "http:" && (host === "localhost" || host === "127.0.0.1"))
+      return true;
+    if (u.protocol !== "https:")
+      return false;
     if (env?.ALLOWED_ORIGINS) {
       const extra = String(env.ALLOWED_ORIGINS).split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
-      if (extra.includes(origin.toLowerCase()) || extra.includes(host)) return true;
+      if (extra.includes(origin.toLowerCase()) || extra.includes(host))
+        return true;
     }
     return host === "kumpimarketuganda.com" || host === "www.kumpimarketuganda.com" || host.endsWith(".kumpimarketuganda.com") || host === "kumpimarketaccountworker.saviorquest3.workers.dev" || host.endsWith(".pages.dev") || host.endsWith(".run.app");
   } catch {
@@ -120,14 +125,16 @@ function buildPrivateCorsHeaders(request, methods = "GET, POST, DELETE, OPTIONS"
   const origin = (request.headers.get("origin") || "").trim();
   const headers = {
     "Access-Control-Allow-Methods": methods,
-    "Access-Control-Allow-Headers": "Content-Type, Accept, Authorization, Cache-Control",
+    "Access-Control-Allow-Headers": "Content-Type, Accept, Authorization, Cache-Control, X-Admin-Passcode-Token",
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
     "Cache-Control": "private, no-store, no-cache, must-revalidate, max-age=0",
     Pragma: "no-cache",
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
-    "Referrer-Policy": "no-referrer"
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains"
   };
   if (isAllowedBrowserOrigin(origin, env)) {
     headers["Access-Control-Allow-Origin"] = origin;
@@ -145,42 +152,53 @@ function jsonResponse(request, data, status = 200, methods = "GET, POST, DELETE,
   });
 }
 function nowIso() {
-  return (/* @__PURE__ */ new Date()).toISOString();
+  return new Date().toISOString();
 }
 function getClientIp(request) {
   const cfIp = (request.headers.get("CF-Connecting-IP") || "").trim();
-  if (cfIp) return cfIp.slice(0, 64);
+  if (cfIp)
+    return cfIp.slice(0, 64);
   const xff = (request.headers.get("X-Forwarded-For") || "").split(",")[0]?.trim();
   return xff ? xff.slice(0, 64) : "unknown";
 }
 function getAdminEmailAllowlist(env) {
-  const list = /* @__PURE__ */ new Set();
+  const list = new Set;
   const primary = String(env.ADMIN_EMAIL || DEFAULT_ADMIN_EMAIL).trim().toLowerCase();
-  if (primary) list.add(primary);
+  if (primary)
+    list.add(primary);
   const extras = String(env.ADMIN_EMAILS || "").split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
-  for (const e of extras) list.add(e);
+  for (const e of extras)
+    list.add(e);
   return list;
 }
 function isAllowlistedAdminEmail(email, env) {
-  if (!email) return false;
+  if (!email)
+    return false;
   const normalized = email.trim().toLowerCase();
-  if (!normalized) return false;
+  if (!normalized)
+    return false;
   return getAdminEmailAllowlist(env).has(normalized);
 }
 function isVerifiedAdminAuth(auth, env) {
-  if (!auth) return false;
-  if (auth.emailVerified !== true) return false;
+  if (!auth)
+    return false;
+  if (auth.emailVerified !== true)
+    return false;
   return isAllowlistedAdminEmail(auth.email, env);
 }
 function isCallerAdmin(auth, dbUser, env) {
-  if (!isVerifiedAdminAuth(auth, env)) return false;
-  if (dbUser && dbUser.accountStatus === "suspended") return false;
+  if (!isVerifiedAdminAuth(auth, env))
+    return false;
+  if (dbUser && dbUser.accountStatus === "suspended")
+    return false;
   return true;
 }
 function maskNationalIdNumber(nin) {
   const clean = String(nin || "").trim();
-  if (!clean) return "";
-  if (clean.length <= 4) return "****";
+  if (!clean)
+    return "";
+  if (clean.length <= 4)
+    return "****";
   return `${"*".repeat(clean.length - 4)}${clean.slice(-4)}`;
 }
 function sanitizeUserRecord(u, options = {}) {
@@ -204,7 +222,8 @@ function decodeBase64UrlBytes(segment) {
   const padLen = (4 - b64.length % 4) % 4;
   const bin = atob(b64 + "=".repeat(padLen));
   const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  for (let i = 0;i < bin.length; i++)
+    out[i] = bin.charCodeAt(i);
   return out;
 }
 async function loadFirebaseJwks(force = false) {
@@ -214,16 +233,18 @@ async function loadFirebaseJwks(force = false) {
   }
   const res = await fetch(GOOGLE_JWK_URL, { headers: { Accept: "application/json" } });
   if (!res.ok) {
-    if (jwkCache?.keys) return jwkCache.keys;
+    if (jwkCache?.keys)
+      return jwkCache.keys;
     throw new Error("Unable to load Firebase JWKs");
   }
   const cc = res.headers.get("cache-control") || "";
   const m = cc.match(/max-age=(\d+)/i);
-  const ttl = m ? Math.max(60, Math.min(21600, Number(m[1]))) * 1e3 : 3600 * 1e3;
+  const ttl = m ? Math.max(60, Math.min(21600, Number(m[1]))) * 1000 : 3600 * 1000;
   const body = await res.json();
   const keys = {};
   for (const k of body.keys || []) {
-    if (k?.kid) keys[k.kid] = k;
+    if (k?.kid)
+      keys[k.kid] = k;
   }
   jwkCache = { keys, expiresAt: now + ttl };
   return keys;
@@ -232,20 +253,27 @@ async function verifyFirebaseRequestToken(request, env) {
   const authHeader = request.headers.get("authorization") || request.headers.get("Authorization") || "";
   const match = authHeader.match(/^Bearer\s+(.+)$/i);
   const token = match ? match[1].trim() : "";
-  if (!token || token.length > MAX_BEARER_TOKEN_CHARS) return null;
+  if (!token || token.length > MAX_BEARER_TOKEN_CHARS)
+    return null;
   const parts = token.split(".");
-  if (parts.length !== 3) return null;
+  if (parts.length !== 3)
+    return null;
   const projectId = String(env.FIREBASE_PROJECT_ID || DEFAULT_FIREBASE_PROJECT_ID).trim();
   try {
     const headerJson = JSON.parse(new TextDecoder().decode(decodeBase64UrlBytes(parts[0])));
-    if (headerJson.alg !== "RS256" || typeof headerJson.kid !== "string" || !headerJson.kid) return null;
-    if (headerJson.typ !== void 0 && headerJson.typ !== "JWT") return null;
+    if (headerJson.alg !== "RS256" || typeof headerJson.kid !== "string" || !headerJson.kid)
+      return null;
+    if (headerJson.typ !== undefined && headerJson.typ !== "JWT")
+      return null;
     const payloadJson = JSON.parse(new TextDecoder().decode(decodeBase64UrlBytes(parts[1])));
-    const nowSec = Math.floor(Date.now() / 1e3);
+    const nowSec = Math.floor(Date.now() / 1000);
     const expectedIss = `https://securetoken.google.com/${projectId}`;
-    if (payloadJson.aud !== projectId || payloadJson.iss !== expectedIss) return null;
-    if (typeof payloadJson.sub !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(payloadJson.sub)) return null;
-    if (payloadJson.user_id !== void 0 && payloadJson.user_id !== payloadJson.sub) return null;
+    if (payloadJson.aud !== projectId || payloadJson.iss !== expectedIss)
+      return null;
+    if (typeof payloadJson.sub !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(payloadJson.sub))
+      return null;
+    if (payloadJson.user_id !== undefined && payloadJson.user_id !== payloadJson.sub)
+      return null;
     if (typeof payloadJson.exp !== "number" || !Number.isFinite(payloadJson.exp) || payloadJson.exp <= nowSec) {
       return null;
     }
@@ -261,14 +289,9 @@ async function verifyFirebaseRequestToken(request, env) {
       keys = await loadFirebaseJwks(true);
       jwk = keys[headerJson.kid];
     }
-    if (!jwk) return null;
-    const cryptoKey = await crypto.subtle.importKey(
-      "jwk",
-      jwk,
-      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
-      false,
-      ["verify"]
-    );
+    if (!jwk)
+      return null;
+    const cryptoKey = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
     const sigBytes = decodeBase64UrlBytes(parts[2]);
     const dataBytes = new TextEncoder().encode(`${parts[0]}.${parts[1]}`);
     const sigBuf = new Uint8Array(sigBytes.byteLength);
@@ -276,15 +299,16 @@ async function verifyFirebaseRequestToken(request, env) {
     const dataBuf = new Uint8Array(dataBytes.byteLength);
     dataBuf.set(dataBytes);
     const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", cryptoKey, sigBuf.buffer, dataBuf.buffer);
-    if (!valid) return null;
+    if (!valid)
+      return null;
     return {
       uid: payloadJson.sub,
       email: typeof payloadJson.email === "string" ? payloadJson.email.trim().toLowerCase() : "",
       emailVerified: payloadJson.email_verified === true,
       authTime: Math.floor(payloadJson.auth_time),
       iat: Math.floor(payloadJson.iat),
-      name: typeof payloadJson.name === "string" ? payloadJson.name.trim() : void 0,
-      picture: typeof payloadJson.picture === "string" ? payloadJson.picture.trim() : void 0,
+      name: typeof payloadJson.name === "string" ? payloadJson.name.trim() : undefined,
+      picture: typeof payloadJson.picture === "string" ? payloadJson.picture.trim() : undefined,
       rawToken: token
     };
   } catch {
@@ -293,12 +317,14 @@ async function verifyFirebaseRequestToken(request, env) {
 }
 async function checkUpstreamFirebaseRevocation(auth, env) {
   const apiKey = typeof env.FIREBASE_WEB_API_KEY === "string" ? env.FIREBASE_WEB_API_KEY.trim() : "";
-  if (!apiKey) return { ok: true };
+  if (!apiKey)
+    return { ok: true };
   const tokenHash = await sha256Hex(new TextEncoder().encode(auth.rawToken));
   const nowMs = Date.now();
   const cached = upstreamRevocationCache.get(tokenHash);
   if (cached && nowMs < cached.expiresAt) {
-    if (!cached.valid) return { ok: false, reason: "Firebase session revoked or disabled." };
+    if (!cached.valid)
+      return { ok: false, reason: "Firebase session revoked or disabled." };
     if (cached.validSinceSec > 0 && auth.authTime < cached.validSinceSec) {
       return { ok: false, validSinceSec: cached.validSinceSec, reason: "Firebase token revoked." };
     }
@@ -314,7 +340,7 @@ async function checkUpstreamFirebaseRevocation(auth, env) {
     if (!res.ok) {
       const msg = String(data?.error?.message || "");
       if (msg.includes("INVALID_ID_TOKEN") || msg.includes("TOKEN_EXPIRED") || msg.includes("USER_DISABLED") || msg.includes("USER_NOT_FOUND")) {
-        upstreamRevocationCache.set(tokenHash, { valid: false, validSinceSec: 0, expiresAt: nowMs + 6e4 });
+        upstreamRevocationCache.set(tokenHash, { valid: false, validSinceSec: 0, expiresAt: nowMs + 60000 });
         return { ok: false, reason: "Firebase session is revoked, disabled, or expired." };
       }
       if (String(env.STRICT_FIREBASE_REVOCATION || "").toLowerCase() === "true") {
@@ -324,15 +350,15 @@ async function checkUpstreamFirebaseRevocation(auth, env) {
     }
     const fbUser = Array.isArray(data?.users) ? data.users[0] : null;
     if (!fbUser || fbUser.disabled === true) {
-      upstreamRevocationCache.set(tokenHash, { valid: false, validSinceSec: 0, expiresAt: nowMs + 6e4 });
+      upstreamRevocationCache.set(tokenHash, { valid: false, validSinceSec: 0, expiresAt: nowMs + 60000 });
       return { ok: false, reason: "User account is disabled in Firebase." };
     }
     const validSinceSec = fbUser.validSince ? Number(fbUser.validSince) || 0 : 0;
     if (validSinceSec > 0 && auth.authTime < validSinceSec) {
-      upstreamRevocationCache.set(tokenHash, { valid: false, validSinceSec, expiresAt: nowMs + 6e4 });
+      upstreamRevocationCache.set(tokenHash, { valid: false, validSinceSec, expiresAt: nowMs + 60000 });
       return { ok: false, validSinceSec, reason: "Firebase session has been revoked." };
     }
-    upstreamRevocationCache.set(tokenHash, { valid: true, validSinceSec, expiresAt: nowMs + 6e4 });
+    upstreamRevocationCache.set(tokenHash, { valid: true, validSinceSec, expiresAt: nowMs + 60000 });
     return { ok: true, validSinceSec };
   } catch {
     if (String(env.STRICT_FIREBASE_REVOCATION || "").toLowerCase() === "true") {
@@ -342,7 +368,8 @@ async function checkUpstreamFirebaseRevocation(auth, env) {
   }
 }
 function isTokenRevokedForDbUser(auth, dbUserRaw) {
-  if (!dbUserRaw) return false;
+  if (!dbUserRaw)
+    return false;
   const validAfter = Number(dbUserRaw.tokensValidAfterSec || 0);
   if (validAfter > 0 && (auth.authTime < validAfter || auth.iat < validAfter)) {
     return true;
@@ -405,8 +432,25 @@ var USERS_SCHEMA_STATEMENTS = [
     dedupe_key TEXT PRIMARY KEY,
     expires_at INTEGER NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS admin_passcodes (
+    id TEXT PRIMARY KEY,
+    label TEXT NOT NULL DEFAULT '',
+    passcode_hash TEXT NOT NULL,
+    salt TEXT NOT NULL,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    last_used_at TEXT DEFAULT '',
+    created_by TEXT DEFAULT ''
+  )`,
+  `CREATE TABLE IF NOT EXISTS admin_security_meta (
+    meta_key TEXT PRIMARY KEY,
+    meta_value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
   `CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)`,
-  `CREATE INDEX IF NOT EXISTS idx_privacy_user ON privacy_requests(user_id, created_at)`
+  `CREATE INDEX IF NOT EXISTS idx_privacy_user ON privacy_requests(user_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_admin_passcodes_active ON admin_passcodes(is_active, created_at)`
 ];
 var USER_COLUMN_MIGRATIONS = [
   `ALTER TABLE users ADD COLUMN account_type TEXT DEFAULT 'regular'`,
@@ -430,7 +474,8 @@ var USER_COLUMN_MIGRATIONS = [
   `ALTER TABLE users ADD COLUMN tokens_valid_after_sec INTEGER DEFAULT 0`
 ];
 async function ensureUsersSchema(db, force = false) {
-  if (!force && initializedDbs.has(db)) return true;
+  if (!force && initializedDbs.has(db))
+    return true;
   try {
     const stmts = USERS_SCHEMA_STATEMENTS.map((sql) => db.prepare(sql));
     const results = await db.batch(stmts);
@@ -439,8 +484,7 @@ async function ensureUsersSchema(db, force = false) {
       for (const alterSql of USER_COLUMN_MIGRATIONS) {
         try {
           await db.prepare(alterSql).run();
-        } catch {
-        }
+        } catch {}
       }
       initializedDbs.add(db);
     }
@@ -450,7 +494,7 @@ async function ensureUsersSchema(db, force = false) {
   }
 }
 async function enforceRateLimit(db, bucketKey, maxRequests, windowSeconds) {
-  const nowSec = Math.floor(Date.now() / 1e3);
+  const nowSec = Math.floor(Date.now() / 1000);
   if (db) {
     try {
       await ensureUsersSchema(db);
@@ -464,8 +508,7 @@ async function enforceRateLimit(db, bucketKey, maxRequests, windowSeconds) {
       }
       await db.prepare(`UPDATE rate_limits SET count = count + 1 WHERE bucket_key = ?`).bind(bucketKey).run();
       return { allowed: true, retryAfterSec: 0 };
-    } catch {
-    }
+    } catch {}
   }
   const mem = memoryRateLimits.get(bucketKey);
   if (!mem || mem.resetAt <= nowSec) {
@@ -479,7 +522,7 @@ async function enforceRateLimit(db, bucketKey, maxRequests, windowSeconds) {
   return { allowed: true, retryAfterSec: 0 };
 }
 async function checkAndMarkComplaintDedupe(db, dedupeKey, ttlSeconds) {
-  const nowSec = Math.floor(Date.now() / 1e3);
+  const nowSec = Math.floor(Date.now() / 1000);
   try {
     const existing = await db.prepare(`SELECT expires_at FROM privacy_dedupe WHERE dedupe_key = ? LIMIT 1`).bind(dedupeKey).first();
     if (existing && Number(existing.expires_at) > nowSec) {
@@ -492,9 +535,11 @@ async function checkAndMarkComplaintDedupe(db, dedupeKey, ttlSeconds) {
   }
 }
 async function runUserBatchMutations(db, mutations) {
-  if (mutations.length === 0) return true;
+  if (mutations.length === 0)
+    return true;
   const ok = await ensureUsersSchema(db);
-  if (!ok) return false;
+  if (!ok)
+    return false;
   try {
     const stmts = mutations.map((m) => db.prepare(m.sql).bind(...m.params));
     const res = await db.batch(stmts);
@@ -507,9 +552,7 @@ function buildUserMutation(user) {
   const { password: _pw, ...persistable } = user || {};
   const raw = JSON.stringify(persistable);
   const ts = nowIso();
-  const permsJson = JSON.stringify(
-    persistable.permissions && typeof persistable.permissions === "object" ? persistable.permissions : { canPostAds: true, canMessage: true, canPostWanted: true }
-  );
+  const permsJson = JSON.stringify(persistable.permissions && typeof persistable.permissions === "object" ? persistable.permissions : { canPostAds: true, canMessage: true, canPostWanted: true });
   return [
     {
       sql: `INSERT INTO users (
@@ -616,20 +659,192 @@ function buildPrivacyRequestMutation(reqRec) {
     }
   ];
 }
+var ADMIN_PASSCODE_PBKDF2_ITERATIONS = 1e5;
+var ADMIN_UNLOCK_TOKEN_TTL_SEC = 12 * 60 * 60;
+var ephemeralWorkerHmacSecret = null;
+function bytesToHex(bytes) {
+  let out = "";
+  for (let i = 0;i < bytes.length; i++) {
+    out += bytes[i].toString(16).padStart(2, "0");
+  }
+  return out;
+}
+function hexToBytes(hex) {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0;i < out.length; i++) {
+    out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+function constantTimeEqualBytes(a, b) {
+  if (a.length !== b.length)
+    return false;
+  let diff = 0;
+  for (let i = 0;i < a.length; i++) {
+    diff |= a[i] ^ b[i];
+  }
+  return diff === 0;
+}
+function encodeBase64UrlBytes(bytes) {
+  let bin = "";
+  for (let i = 0;i < bytes.length; i++) {
+    bin += String.fromCharCode(bytes[i]);
+  }
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+function decodeBase64UrlToBytes(segment) {
+  const padded = segment.replace(/-/g, "+").replace(/_/g, "/");
+  const padLen = (4 - padded.length % 4) % 4;
+  const bin = atob(padded + "=".repeat(padLen));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0;i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes;
+}
+async function constantTimeEqualStrings(a, b) {
+  if (!a || !b)
+    return false;
+  const enc = new TextEncoder;
+  const [da, db] = await Promise.all([
+    crypto.subtle.digest("SHA-256", enc.encode(a)),
+    crypto.subtle.digest("SHA-256", enc.encode(b))
+  ]);
+  return constantTimeEqualBytes(new Uint8Array(da), new Uint8Array(db));
+}
+async function hashAdminPasscodeWorker(passcode) {
+  const saltBytes = crypto.getRandomValues(new Uint8Array(16));
+  const saltHex = bytesToHex(saltBytes);
+  const keyMat = await crypto.subtle.importKey("raw", new TextEncoder().encode(passcode), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: saltBytes, iterations: ADMIN_PASSCODE_PBKDF2_ITERATIONS, hash: "SHA-256" }, keyMat, 256);
+  const hashHex = bytesToHex(new Uint8Array(bits));
+  return {
+    salt: saltHex,
+    passcodeHash: `pbkdf2_sha256$${ADMIN_PASSCODE_PBKDF2_ITERATIONS}$${saltHex}$${hashHex}`
+  };
+}
+async function verifyAdminPasscodeHashWorker(passcode, storedHash) {
+  if (!passcode || !storedHash || typeof storedHash !== "string")
+    return false;
+  const parts = storedHash.split("$");
+  if (parts.length !== 4 || parts[0] !== "pbkdf2_sha256")
+    return false;
+  const iterations = Number(parts[1]);
+  const saltHex = parts[2];
+  const expectedHex = parts[3];
+  if (!Number.isFinite(iterations) || iterations < 1e4 || iterations > 500000)
+    return false;
+  if (!/^[0-9a-f]{32}$/i.test(saltHex) || !/^[0-9a-f]{64}$/i.test(expectedHex))
+    return false;
+  try {
+    const saltBytes = hexToBytes(saltHex);
+    const expectedBytes = hexToBytes(expectedHex);
+    const keyMat = await crypto.subtle.importKey("raw", new TextEncoder().encode(passcode), "PBKDF2", false, ["deriveBits"]);
+    const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: saltBytes, iterations, hash: "SHA-256" }, keyMat, 256);
+    return constantTimeEqualBytes(new Uint8Array(bits), expectedBytes);
+  } catch {
+    return false;
+  }
+}
+async function resolveAdminHmacSecretWorker(db, env) {
+  const envSecret = String(env.ADMIN_PANEL_TOKEN_SECRET || "").trim();
+  if (envSecret.length >= 16)
+    return envSecret;
+  if (db) {
+    try {
+      await ensureUsersSchema(db);
+      const row = await db.prepare(`SELECT meta_value FROM admin_security_meta WHERE meta_key = 'panel_hmac_secret' LIMIT 1`).first();
+      if (row?.meta_value && row.meta_value.length >= 32) {
+        return row.meta_value;
+      }
+      const generated = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
+      await db.prepare(`INSERT OR IGNORE INTO admin_security_meta (meta_key, meta_value, updated_at) VALUES ('panel_hmac_secret', ?, ?)`).bind(generated, nowIso()).run();
+      const reread = await db.prepare(`SELECT meta_value FROM admin_security_meta WHERE meta_key = 'panel_hmac_secret' LIMIT 1`).first();
+      if (reread?.meta_value && reread.meta_value.length >= 32) {
+        return reread.meta_value;
+      }
+      return generated;
+    } catch {}
+  }
+  if (!ephemeralWorkerHmacSecret) {
+    ephemeralWorkerHmacSecret = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
+  }
+  return ephemeralWorkerHmacSecret;
+}
+async function signAdminUnlockTokenWorker(auth, hmacSecret) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const expSec = nowSec + ADMIN_UNLOCK_TOKEN_TTL_SEC;
+  const payload = {
+    uid: auth.uid,
+    email: auth.email.toLowerCase(),
+    scope: "admin_panel",
+    iat: nowSec,
+    exp: expSec
+  };
+  const encodedPayload = encodeBase64UrlBytes(new TextEncoder().encode(JSON.stringify(payload)));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(hmacSecret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sigBuf = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(encodedPayload));
+  return {
+    unlockToken: `${encodedPayload}.${encodeBase64UrlBytes(new Uint8Array(sigBuf))}`,
+    expiresAt: new Date(expSec * 1000).toISOString()
+  };
+}
+async function verifyAdminUnlockTokenWorker(request, auth, callerIsAdmin, hmacSecret) {
+  if (!auth || !callerIsAdmin || !hmacSecret)
+    return false;
+  const raw = (request.headers.get("X-Admin-Passcode-Token") || request.headers.get("x-admin-passcode-token") || "").trim();
+  if (!raw || raw.length > 2048)
+    return false;
+  const parts = raw.split(".");
+  if (parts.length !== 2 || !parts[0] || !parts[1])
+    return false;
+  try {
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(hmacSecret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const expectedSig = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(parts[0])));
+    const actualSig = decodeBase64UrlToBytes(parts[1]);
+    if (!constantTimeEqualBytes(expectedSig, actualSig))
+      return false;
+    const payloadJson = new TextDecoder().decode(decodeBase64UrlToBytes(parts[0]));
+    const payload = JSON.parse(payloadJson);
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (payload.scope !== "admin_panel")
+      return false;
+    if (payload.uid !== auth.uid)
+      return false;
+    if (String(payload.email || "").toLowerCase() !== auth.email.toLowerCase())
+      return false;
+    if (typeof payload.exp !== "number" || payload.exp <= nowSec)
+      return false;
+    if (typeof payload.iat !== "number" || payload.iat > nowSec + 60)
+      return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function readAdminPasscodesFromWorkerDb(usersDb) {
+  const qRes = await usersDb.prepare(`SELECT id, label, passcode_hash, salt, is_active, created_at, updated_at, last_used_at, created_by
+       FROM admin_passcodes
+       ORDER BY created_at DESC`).all();
+  return (qRes.results || []).map((r) => ({
+    id: String(r.id),
+    label: String(r.label || ""),
+    passcodeHash: String(r.passcode_hash || ""),
+    salt: String(r.salt || ""),
+    isActive: Number(r.is_active) === 1,
+    createdAt: String(r.created_at || ""),
+    updatedAt: String(r.updated_at || ""),
+    lastUsedAt: r.last_used_at ? String(r.last_used_at) : undefined,
+    createdBy: r.created_by ? String(r.created_by) : undefined
+  }));
+}
 async function readJsonBodyWithLimit(request, maxBytes, env) {
   const contentLengthHeader = request.headers.get("content-length");
   if (contentLengthHeader !== null) {
     const cl = Number(contentLengthHeader);
     if (Number.isFinite(cl) && cl > maxBytes) {
       return {
-        errorResponse: jsonResponse(
-          request,
-          { success: false, error: `Request payload exceeds ${Math.round(maxBytes / 1024)}KB limit.` },
-          413,
-          "GET, POST, DELETE, OPTIONS",
-          void 0,
-          env
-        )
+        errorResponse: jsonResponse(request, { success: false, error: `Request payload exceeds ${Math.round(maxBytes / 1024)}KB limit.` }, 413, "GET, POST, DELETE, OPTIONS", undefined, env)
       };
     }
   }
@@ -641,23 +856,16 @@ async function readJsonBodyWithLimit(request, maxBytes, env) {
       let total = 0;
       while (true) {
         const { done, value } = await reader.read();
-        if (done) break;
+        if (done)
+          break;
         if (value) {
           total += value.byteLength;
           if (total > maxBytes) {
             try {
               await reader.cancel();
-            } catch {
-            }
+            } catch {}
             return {
-              errorResponse: jsonResponse(
-                request,
-                { success: false, error: `Request payload exceeds ${Math.round(maxBytes / 1024)}KB limit.` },
-                413,
-                "GET, POST, DELETE, OPTIONS",
-                void 0,
-                env
-              )
+              errorResponse: jsonResponse(request, { success: false, error: `Request payload exceeds ${Math.round(maxBytes / 1024)}KB limit.` }, 413, "GET, POST, DELETE, OPTIONS", undefined, env)
             };
           }
           chunks.push(value);
@@ -673,44 +881,24 @@ async function readJsonBodyWithLimit(request, maxBytes, env) {
       const buf = new Uint8Array(await request.arrayBuffer());
       if (buf.byteLength > maxBytes) {
         return {
-          errorResponse: jsonResponse(
-            request,
-            { success: false, error: `Request payload exceeds ${Math.round(maxBytes / 1024)}KB limit.` },
-            413,
-            "GET, POST, DELETE, OPTIONS",
-            void 0,
-            env
-          )
+          errorResponse: jsonResponse(request, { success: false, error: `Request payload exceeds ${Math.round(maxBytes / 1024)}KB limit.` }, 413, "GET, POST, DELETE, OPTIONS", undefined, env)
         };
       }
       bytes = buf;
     }
     const text = new TextDecoder().decode(bytes).trim();
-    if (!text) return { body: {} };
+    if (!text)
+      return { body: {} };
     const parsed = JSON.parse(text);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return {
-        errorResponse: jsonResponse(
-          request,
-          { success: false, error: "JSON object payload is required." },
-          400,
-          "GET, POST, DELETE, OPTIONS",
-          void 0,
-          env
-        )
+        errorResponse: jsonResponse(request, { success: false, error: "JSON object payload is required." }, 400, "GET, POST, DELETE, OPTIONS", undefined, env)
       };
     }
     return { body: parsed };
   } catch {
     return {
-      errorResponse: jsonResponse(
-        request,
-        { success: false, error: "Malformed JSON payload." },
-        400,
-        "GET, POST, DELETE, OPTIONS",
-        void 0,
-        env
-      )
+      errorResponse: jsonResponse(request, { success: false, error: "Malformed JSON payload." }, 400, "GET, POST, DELETE, OPTIONS", undefined, env)
     };
   }
 }
@@ -721,9 +909,9 @@ async function findRawUserForAuth(db, auth, explicitId, explicitEmail, allowUnve
     if (row?.raw_json) {
       try {
         const parsed = JSON.parse(row.raw_json);
-        if (parsed && typeof parsed === "object") return parsed;
-      } catch {
-      }
+        if (parsed && typeof parsed === "object")
+          return parsed;
+      } catch {}
     }
   }
   const email = String(explicitEmail || auth?.email || "").trim().toLowerCase();
@@ -733,24 +921,28 @@ async function findRawUserForAuth(db, auth, explicitId, explicitEmail, allowUnve
     if (row?.raw_json) {
       try {
         const parsed = JSON.parse(row.raw_json);
-        if (parsed && typeof parsed === "object") return parsed;
-      } catch {
-      }
+        if (parsed && typeof parsed === "object")
+          return parsed;
+      } catch {}
     }
   }
   return null;
 }
 function isOwnerOfRecord(auth, dbUser, ownerId) {
-  if (!ownerId) return false;
-  if (auth.uid === ownerId) return true;
-  if (auth.emailVerified === true && dbUser?.id && dbUser.id === ownerId) return true;
+  if (!ownerId)
+    return false;
+  if (auth.uid === ownerId)
+    return true;
+  if (auth.emailVerified === true && dbUser?.id && dbUser.id === ownerId)
+    return true;
   return false;
 }
 function isSafePrivateKey(key) {
   return Boolean(key) && /^(kyc|avatars)\/[a-zA-Z0-9_-]{1,64}\/[a-zA-Z0-9._-]+$/.test(key) && !key.includes("..");
 }
 function extractPrivateR2KeyFromUrl(rawUrl) {
-  if (!rawUrl || typeof rawUrl !== "string") return null;
+  if (!rawUrl || typeof rawUrl !== "string")
+    return null;
   const trimmed = rawUrl.trim();
   try {
     if (trimmed.startsWith("kyc/") || trimmed.startsWith("avatars/")) {
@@ -761,12 +953,12 @@ function extractPrivateR2KeyFromUrl(rawUrl) {
       const val = decodeURIComponent(trimmed.slice(qIdx + "/api/uploads?key=".length).split("&")[0]);
       return isSafePrivateKey(val) ? val : null;
     }
-  } catch {
-  }
+  } catch {}
   return null;
 }
 async function verifyR2ObjectExists(bucket, key) {
-  if (!bucket || !isSafePrivateKey(key)) return false;
+  if (!bucket || !isSafePrivateKey(key))
+    return false;
   try {
     if (typeof bucket.head === "function") {
       const head = await bucket.head(key);
@@ -781,7 +973,8 @@ async function verifyR2ObjectExists(bucket, key) {
 function isAllowedGoogleAvatarHost(rawUrl) {
   try {
     const u = new URL(rawUrl);
-    if (u.protocol !== "https:") return false;
+    if (u.protocol !== "https:")
+      return false;
     const h = u.hostname.toLowerCase();
     return h === "lh3.googleusercontent.com" || h.endsWith(".googleusercontent.com") || h.endsWith(".ggpht.com");
   } catch {
@@ -795,7 +988,7 @@ function decodeBase64Bytes(b64) {
     }
     const binary = atob(b64);
     const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) {
+    for (let i = 0;i < binary.length; i++) {
       bytes[i] = binary.charCodeAt(i);
     }
     return bytes;
@@ -827,8 +1020,14 @@ function containsDangerousMarkup(text) {
   const lower = text.toLowerCase();
   return BLOCKED_PAYLOAD_PATTERNS.some((p) => lower.includes(p));
 }
+function sanitizePlainTextInput(raw, maxLength) {
+  if (typeof raw !== "string")
+    return "";
+  return raw.replace(/[\u0000-\u001F\u007F-\u009F\u200B-\u200D\uFEFF]/g, " ").replace(/[<>]/g, "").replace(/\s+/g, " ").trim().slice(0, maxLength);
+}
 function parsePngDimensionsAndClean(bytes) {
-  if (bytes.length < 33) return { ok: false, reason: "Corrupted PNG image header." };
+  if (bytes.length < 33)
+    return { ok: false, reason: "Corrupted PNG image header." };
   const ihdrLen = (bytes[8] << 24 | bytes[9] << 16 | bytes[10] << 8 | bytes[11]) >>> 0;
   const ihdrType = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
   if (ihdrType !== "IHDR" || ihdrLen !== 13) {
@@ -839,7 +1038,7 @@ function parsePngDimensionsAndClean(bytes) {
   let pos = 8;
   let sawIend = false;
   const safeChunks = [bytes.slice(0, 8)];
-  const safeTypes = /* @__PURE__ */ new Set(["IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "cHRM", "sRGB", "iCCP", "pHYs", "bKGD"]);
+  const safeTypes = new Set(["IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "cHRM", "sRGB", "iCCP", "pHYs", "bKGD"]);
   while (pos + 12 <= bytes.length) {
     const len = (bytes[pos] << 24 | bytes[pos + 1] << 16 | bytes[pos + 2] << 8 | bytes[pos + 3]) >>> 0;
     const type = String.fromCharCode(bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7]);
@@ -863,7 +1062,8 @@ function parsePngDimensionsAndClean(bytes) {
     return { ok: false, reason: "Rejected PNG containing suspicious trailing data after IEND." };
   }
   let totalLen = 0;
-  for (const c of safeChunks) totalLen += c.length;
+  for (const c of safeChunks)
+    totalLen += c.length;
   const cleaned = new Uint8Array(totalLen);
   let off = 0;
   for (const c of safeChunks) {
@@ -873,11 +1073,12 @@ function parsePngDimensionsAndClean(bytes) {
   return { ok: true, width, height, cleaned };
 }
 function parseGifDimensions(bytes) {
-  if (bytes.length < 14) return { ok: false, reason: "Corrupted GIF header." };
+  if (bytes.length < 14)
+    return { ok: false, reason: "Corrupted GIF header." };
   const width = bytes[6] | bytes[7] << 8;
   const height = bytes[8] | bytes[9] << 8;
   let hasTrailer = false;
-  for (let i = Math.max(10, bytes.length - 16); i < bytes.length; i++) {
+  for (let i = Math.max(10, bytes.length - 16);i < bytes.length; i++) {
     if (bytes[i] === 59) {
       hasTrailer = true;
       break;
@@ -889,7 +1090,8 @@ function parseGifDimensions(bytes) {
   return { ok: true, width, height };
 }
 function parseWebpDimensions(bytes) {
-  if (bytes.length < 30) return { ok: false, reason: "Corrupted WebP image." };
+  if (bytes.length < 30)
+    return { ok: false, reason: "Corrupted WebP image." };
   const riffSize = (bytes[4] | bytes[5] << 8 | bytes[6] << 16 | bytes[7] << 24) >>> 0;
   if (riffSize + 8 > bytes.length || bytes.length - (riffSize + 8) > 16) {
     return { ok: false, reason: "Invalid WebP RIFF container size." };
@@ -935,8 +1137,10 @@ function parseJpegDimensionsAndStripMetadata(bytes) {
     if (bytes[pos] !== 255) {
       return { ok: false, reason: "Malformed JPEG marker stream." };
     }
-    while (pos < bytes.length && bytes[pos] === 255) pos++;
-    if (pos >= bytes.length) break;
+    while (pos < bytes.length && bytes[pos] === 255)
+      pos++;
+    if (pos >= bytes.length)
+      break;
     const marker = bytes[pos++];
     if (marker === 0 || marker === 1 || marker >= 208 && marker <= 215) {
       keptSegments.push(new Uint8Array([255, marker]));
@@ -955,7 +1159,8 @@ function parseJpegDimensionsAndStripMetadata(bytes) {
     }
     const isSof = marker >= 192 && marker <= 195 || marker >= 197 && marker <= 199 || marker >= 201 && marker <= 203 || marker >= 205 && marker <= 207;
     if (isSof) {
-      if (segLen < 7) return { ok: false, reason: "Corrupted JPEG frame header." };
+      if (segLen < 7)
+        return { ok: false, reason: "Corrupted JPEG frame header." };
       height = bytes[pos + 3] << 8 | bytes[pos + 4];
       width = bytes[pos + 5] << 8 | bytes[pos + 6];
     }
@@ -977,7 +1182,7 @@ function parseJpegDimensionsAndStripMetadata(bytes) {
     return { ok: false, reason: "JPEG image is missing frame dimensions or scan data." };
   }
   let eoiEnd = -1;
-  for (let i = bytes.length - 2; i >= sosOffset; i--) {
+  for (let i = bytes.length - 2;i >= sosOffset; i--) {
     if (bytes[i] === 255 && bytes[i + 1] === 217) {
       eoiEnd = i + 2;
       break;
@@ -991,7 +1196,8 @@ function parseJpegDimensionsAndStripMetadata(bytes) {
   }
   const scanSlice = bytes.slice(sosOffset, eoiEnd);
   let total = scanSlice.length;
-  for (const seg of keptSegments) total += seg.length;
+  for (const seg of keptSegments)
+    total += seg.length;
   const cleaned = new Uint8Array(total);
   let outOff = 0;
   for (const seg of keptSegments) {
@@ -1051,24 +1257,28 @@ function scanUploadedImageBytes(bytes, declaredSubtype) {
   let sanitizedBytes = bytes;
   if (detected.ext === "png") {
     const parsed = parsePngDimensionsAndClean(bytes);
-    if (!parsed.ok) return parsed;
+    if (!parsed.ok)
+      return parsed;
     width = parsed.width;
     height = parsed.height;
     sanitizedBytes = parsed.cleaned;
   } else if (detected.ext === "jpg") {
     const parsed = parseJpegDimensionsAndStripMetadata(bytes);
-    if (!parsed.ok) return parsed;
+    if (!parsed.ok)
+      return parsed;
     width = parsed.width;
     height = parsed.height;
     sanitizedBytes = parsed.cleaned;
   } else if (detected.ext === "webp") {
     const parsed = parseWebpDimensions(bytes);
-    if (!parsed.ok) return parsed;
+    if (!parsed.ok)
+      return parsed;
     width = parsed.width;
     height = parsed.height;
   } else if (detected.ext === "gif") {
     const parsed = parseGifDimensions(bytes);
-    if (!parsed.ok) return parsed;
+    if (!parsed.ok)
+      return parsed;
     width = parsed.width;
     height = parsed.height;
   }
@@ -1092,8 +1302,7 @@ async function reencodeWithCloudflareImagesIfAvailable(bytes, contentType, env) 
         }
       }
     }
-  } catch {
-  }
+  } catch {}
   return { bytes, contentType };
 }
 async function uploadPrivateFileToR2(dataUrl, kind, env, origin, ownerUid) {
@@ -1157,7 +1366,8 @@ async function resolveValidatedAvatarInput(rawAvatar, auth, existingUser, env, o
   }
   if (trimmed.startsWith("data:")) {
     const up = await uploadPrivateFileToR2(trimmed, "avatar", env, origin, auth.uid);
-    if (up.error) return { ok: false, status: 400, error: up.error };
+    if (up.error)
+      return { ok: false, status: 400, error: up.error };
     return { ok: true, avatarUrl: up.url, avatarR2Key: up.key };
   }
   const r2Key = extractPrivateR2KeyFromUrl(trimmed);
@@ -1229,21 +1439,15 @@ async function handlePrivateUploads(request, url, env) {
     return new Response(null, { status: 204, headers: buildPrivateCorsHeaders(request, "GET, POST, DELETE, OPTIONS", env) });
   }
   const usersDb = resolvePrivateUsersD1(env);
-  if (usersDb) await ensureUsersSchema(usersDb);
+  if (usersDb)
+    await ensureUsersSchema(usersDb);
   const caller = await resolveAuthenticatedCaller(request, usersDb, env);
   if (!caller.auth) {
-    return jsonResponse(
-      request,
-      {
-        success: false,
-        code: caller.revokedError ? "TOKEN_REVOKED" : "AUTH_REQUIRED",
-        error: caller.revokedError || "Authentication required to access private user files."
-      },
-      401,
-      "GET, POST, DELETE, OPTIONS",
-      void 0,
-      env
-    );
+    return jsonResponse(request, {
+      success: false,
+      code: caller.revokedError ? "TOKEN_REVOKED" : "AUTH_REQUIRED",
+      error: caller.revokedError || "Authentication required to access private user files."
+    }, 401, "GET, POST, DELETE, OPTIONS", undefined, env);
   }
   const auth = caller.auth;
   const bucket = resolvePrivateFilesR2(env);
@@ -1251,39 +1455,25 @@ async function handlePrivateUploads(request, url, env) {
   if (request.method === "GET") {
     const key = String(url.searchParams.get("key") || "").trim();
     if (!key) {
-      return jsonResponse(
-        request,
-        {
-          success: true,
-          service: "kumpi-account-files",
-          configured: Boolean(bucket)
-        },
-        200,
-        "GET, POST, DELETE, OPTIONS",
-        void 0,
-        env
-      );
+      return jsonResponse(request, {
+        success: true,
+        service: "kumpi-account-files",
+        configured: Boolean(bucket)
+      }, 200, "GET, POST, DELETE, OPTIONS", undefined, env);
     }
     if (!isSafePrivateKey(key)) {
-      return jsonResponse(request, { success: false, error: "Invalid private user file key." }, 400, "GET, OPTIONS", void 0, env);
+      return jsonResponse(request, { success: false, error: "Invalid private user file key." }, 400, "GET, OPTIONS", undefined, env);
     }
     const ownerUid = key.split("/")[1] || "";
     if (!callerIsAdmin && auth.uid !== ownerUid) {
-      return jsonResponse(
-        request,
-        { success: false, error: "Access denied. Only the account owner or administrator can view this private file." },
-        403,
-        "GET, OPTIONS",
-        void 0,
-        env
-      );
+      return jsonResponse(request, { success: false, error: "Access denied. Only the account owner or administrator can view this private file." }, 403, "GET, OPTIONS", undefined, env);
     }
     if (!bucket) {
-      return jsonResponse(request, { success: false, error: "Private R2 bucket not configured." }, 503, "GET, OPTIONS", void 0, env);
+      return jsonResponse(request, { success: false, error: "Private R2 bucket not configured." }, 503, "GET, OPTIONS", undefined, env);
     }
     const obj = await bucket.get(key);
     if (!obj) {
-      return jsonResponse(request, { success: false, error: "Private file not found in R2." }, 404, "GET, OPTIONS", void 0, env);
+      return jsonResponse(request, { success: false, error: "Private file not found in R2." }, 404, "GET, OPTIONS", undefined, env);
     }
     return new Response(obj.body, {
       status: 200,
@@ -1300,155 +1490,111 @@ async function handlePrivateUploads(request, url, env) {
     const ip = getClientIp(request);
     const rlUid = await enforceRateLimit(usersDb, `upload:uid:${auth.uid}`, 20, 600);
     if (!rlUid.allowed) {
-      return jsonResponse(
-        request,
-        { success: false, code: "RATE_LIMITED", error: "Too many file uploads. Please wait a few minutes." },
-        429,
-        "POST, OPTIONS",
-        { "Retry-After": String(rlUid.retryAfterSec) },
-        env
-      );
+      return jsonResponse(request, { success: false, code: "RATE_LIMITED", error: "Too many file uploads. Please wait a few minutes." }, 429, "POST, OPTIONS", { "Retry-After": String(rlUid.retryAfterSec) }, env);
     }
     const rlIp = await enforceRateLimit(usersDb, `upload:ip:${ip}`, 40, 600);
     if (!rlIp.allowed) {
-      return jsonResponse(
-        request,
-        { success: false, code: "RATE_LIMITED", error: "Upload rate limit exceeded for this network." },
-        429,
-        "POST, OPTIONS",
-        { "Retry-After": String(rlIp.retryAfterSec) },
-        env
-      );
+      return jsonResponse(request, { success: false, code: "RATE_LIMITED", error: "Upload rate limit exceeded for this network." }, 429, "POST, OPTIONS", { "Retry-After": String(rlIp.retryAfterSec) }, env);
     }
     const parsed = await readJsonBodyWithLimit(request, MAX_UPLOAD_BODY_BYTES, env);
-    if (parsed.errorResponse) return parsed.errorResponse;
+    if (parsed.errorResponse)
+      return parsed.errorResponse;
     const body = parsed.body || {};
     const { images, prefix } = body;
     if (!Array.isArray(images) || images.length === 0) {
-      return jsonResponse(request, { success: false, error: "images array is required." }, 400, "POST, OPTIONS", void 0, env);
+      return jsonResponse(request, { success: false, error: "images array is required." }, 400, "POST, OPTIONS", undefined, env);
     }
     if (images.length > 2) {
-      return jsonResponse(request, { success: false, error: "Only private identity or profile photos can be uploaded here." }, 400, "POST, OPTIONS", void 0, env);
+      return jsonResponse(request, { success: false, error: "Only private identity or profile photos can be uploaded here." }, 400, "POST, OPTIONS", undefined, env);
     }
     const cleanPrefix = typeof prefix === "string" ? prefix.trim().toLowerCase() : "";
     const isKyc = cleanPrefix === "kyc" || cleanPrefix.startsWith("kyc_");
     const isAvatar = cleanPrefix === "avatar" || cleanPrefix.startsWith("avatar_");
     if (!isKyc && !isAvatar) {
-      return jsonResponse(
-        request,
-        {
-          success: false,
-          error: "Public listing photos are not stored in the Private Accounts bucket."
-        },
-        403,
-        "POST, OPTIONS",
-        void 0,
-        env
-      );
+      return jsonResponse(request, {
+        success: false,
+        error: "Public listing photos are not stored in the Private Accounts bucket."
+      }, 403, "POST, OPTIONS", undefined, env);
     }
     const urls = [];
     for (const img of images) {
       if (typeof img !== "string" || !img.trim()) {
-        return jsonResponse(request, { success: false, error: "Empty image entry is not allowed." }, 400, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "Empty image entry is not allowed." }, 400, "POST, OPTIONS", undefined, env);
       }
       if (!img.trim().startsWith("data:image/")) {
-        return jsonResponse(
-          request,
-          {
-            success: false,
-            error: "External URLs and raw strings are rejected. Upload an encoded image file."
-          },
-          400,
-          "POST, OPTIONS",
-          void 0,
-          env
-        );
+        return jsonResponse(request, {
+          success: false,
+          error: "External URLs and raw strings are rejected. Upload an encoded image file."
+        }, 400, "POST, OPTIONS", undefined, env);
       }
       const up = await uploadPrivateFileToR2(img.trim(), isKyc ? "kyc" : "avatar", env, url.origin, auth.uid);
       if (up.error) {
-        return jsonResponse(request, { success: false, error: up.error }, 400, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: up.error }, 400, "POST, OPTIONS", undefined, env);
       }
       urls.push(up.url);
     }
     if (urls.length === 0) {
-      return jsonResponse(request, { success: false, error: "At least one valid image upload is required." }, 400, "POST, OPTIONS", void 0, env);
+      return jsonResponse(request, { success: false, error: "At least one valid image upload is required." }, 400, "POST, OPTIONS", undefined, env);
     }
-    return jsonResponse(
-      request,
-      {
-        success: true,
-        scanned: true,
-        privateBucket: "usersprivatefileskumpimarketuganda",
-        urls,
-        provider: "cloudflare_r2"
-      },
-      200,
-      "POST, OPTIONS",
-      void 0,
-      env
-    );
+    return jsonResponse(request, {
+      success: true,
+      scanned: true,
+      privateBucket: "usersprivatefileskumpimarketuganda",
+      urls,
+      provider: "cloudflare_r2"
+    }, 200, "POST, OPTIONS", undefined, env);
   }
   if (request.method === "DELETE") {
     if (!bucket) {
-      return jsonResponse(request, { success: false, deleted: 0, error: "Private R2 bucket not configured." }, 503, "DELETE, OPTIONS", void 0, env);
+      return jsonResponse(request, { success: false, deleted: 0, error: "Private R2 bucket not configured." }, 503, "DELETE, OPTIONS", undefined, env);
     }
     const parsed = await readJsonBodyWithLimit(request, MAX_ACCOUNT_JSON_BODY_BYTES, env);
-    if (parsed.errorResponse) return parsed.errorResponse;
+    if (parsed.errorResponse)
+      return parsed.errorResponse;
     const body = parsed.body || {};
     const rawCandidates = [];
     const qKey = url.searchParams.get("key");
     if (qKey !== null) {
       const k = extractPrivateR2KeyFromUrl(qKey) || (isSafePrivateKey(qKey.trim()) ? qKey.trim() : null);
-      if (!k) return jsonResponse(request, { success: false, error: "Invalid private object key." }, 400, "DELETE, OPTIONS", void 0, env);
+      if (!k)
+        return jsonResponse(request, { success: false, error: "Invalid private object key." }, 400, "DELETE, OPTIONS", undefined, env);
       rawCandidates.push(k);
     }
     if (typeof body.key === "string" && body.key.trim()) {
       const k = extractPrivateR2KeyFromUrl(body.key) || (isSafePrivateKey(body.key.trim()) ? body.key.trim() : null);
-      if (!k) return jsonResponse(request, { success: false, error: "Invalid private object key." }, 400, "DELETE, OPTIONS", void 0, env);
+      if (!k)
+        return jsonResponse(request, { success: false, error: "Invalid private object key." }, 400, "DELETE, OPTIONS", undefined, env);
       rawCandidates.push(k);
     }
     if (Array.isArray(body.urls)) {
       if (body.urls.length > 10) {
-        return jsonResponse(request, { success: false, error: "Maximum 10 keys per deletion request." }, 400, "DELETE, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "Maximum 10 keys per deletion request." }, 400, "DELETE, OPTIONS", undefined, env);
       }
       for (const u of body.urls) {
         const k = extractPrivateR2KeyFromUrl(String(u || ""));
-        if (!k) return jsonResponse(request, { success: false, error: "Invalid private object URL." }, 400, "DELETE, OPTIONS", void 0, env);
+        if (!k)
+          return jsonResponse(request, { success: false, error: "Invalid private object URL." }, 400, "DELETE, OPTIONS", undefined, env);
         rawCandidates.push(k);
       }
     }
     const uniqueKeys = Array.from(new Set(rawCandidates)).slice(0, 10);
     if (uniqueKeys.length === 0) {
-      return jsonResponse(request, { success: false, deleted: 0, error: "At least one valid object key or URL is required." }, 400, "DELETE, OPTIONS", void 0, env);
+      return jsonResponse(request, { success: false, deleted: 0, error: "At least one valid object key or URL is required." }, 400, "DELETE, OPTIONS", undefined, env);
     }
     if (!callerIsAdmin) {
       for (const k of uniqueKeys) {
         if (k.startsWith("kyc/")) {
-          return jsonResponse(
-            request,
-            { success: false, deleted: 0, error: "Only authorized administrators can delete private KYC documents." },
-            403,
-            "DELETE, OPTIONS",
-            void 0,
-            env
-          );
+          return jsonResponse(request, { success: false, deleted: 0, error: "Only authorized administrators can delete private KYC documents." }, 403, "DELETE, OPTIONS", undefined, env);
         }
         if (!k.startsWith(`avatars/${auth.uid}/`)) {
-          return jsonResponse(
-            request,
-            { success: false, deleted: 0, error: "Access denied. You can only delete your own avatar files." },
-            403,
-            "DELETE, OPTIONS",
-            void 0,
-            env
-          );
+          return jsonResponse(request, { success: false, deleted: 0, error: "Access denied. You can only delete your own avatar files." }, 403, "DELETE, OPTIONS", undefined, env);
         }
       }
     }
     await bucket.delete(uniqueKeys);
-    return jsonResponse(request, { success: true, deleted: uniqueKeys.length }, 200, "DELETE, OPTIONS", void 0, env);
+    return jsonResponse(request, { success: true, deleted: uniqueKeys.length }, 200, "DELETE, OPTIONS", undefined, env);
   }
-  return jsonResponse(request, { success: false, error: "Method not allowed" }, 405, "GET, POST, DELETE, OPTIONS", void 0, env);
+  return jsonResponse(request, { success: false, error: "Method not allowed" }, 405, "GET, POST, DELETE, OPTIONS", undefined, env);
 }
 async function handlePrivateAccountApi(request, url, env) {
   if (request.method === "OPTIONS") {
@@ -1456,32 +1602,18 @@ async function handlePrivateAccountApi(request, url, env) {
   }
   const usersDb = resolvePrivateUsersD1(env);
   if (!usersDb) {
-    return jsonResponse(
-      request,
-      {
-        success: false,
-        configured: false,
-        error: 'Private Users D1 database ("user private data") is not bound.'
-      },
-      503,
-      "GET, POST, OPTIONS",
-      void 0,
-      env
-    );
+    return jsonResponse(request, {
+      success: false,
+      configured: false,
+      error: 'Private Users D1 database ("user private data") is not bound.'
+    }, 503, "GET, POST, OPTIONS", undefined, env);
   }
   await ensureUsersSchema(usersDb);
   const bucket = resolvePrivateFilesR2(env);
   const ip = getClientIp(request);
   const generalRl = await enforceRateLimit(usersDb, `api:ip:${ip}`, 120, 60);
   if (!generalRl.allowed) {
-    return jsonResponse(
-      request,
-      { success: false, code: "RATE_LIMITED", error: "Too many requests. Please slow down." },
-      429,
-      "GET, POST, OPTIONS",
-      { "Retry-After": String(generalRl.retryAfterSec) },
-      env
-    );
+    return jsonResponse(request, { success: false, code: "RATE_LIMITED", error: "Too many requests. Please slow down." }, 429, "GET, POST, OPTIONS", { "Retry-After": String(generalRl.retryAfterSec) }, env);
   }
   const caller = await resolveAuthenticatedCaller(request, usersDb, env);
   const auth = caller.auth;
@@ -1491,57 +1623,37 @@ async function handlePrivateAccountApi(request, url, env) {
   const action = String(url.searchParams.get("action") || "").trim().toLowerCase();
   if (request.method === "GET") {
     if (!auth) {
-      return jsonResponse(
-        request,
-        {
-          success: false,
-          code: caller.revokedError ? "TOKEN_REVOKED" : "AUTH_REQUIRED",
-          error: caller.revokedError || "Authentication required. Private account information can only be viewed by the account owner or administrator."
-        },
-        401,
-        "GET, OPTIONS",
-        void 0,
-        env
-      );
+      return jsonResponse(request, {
+        success: false,
+        code: caller.revokedError ? "TOKEN_REVOKED" : "AUTH_REQUIRED",
+        error: caller.revokedError || "Authentication required. Private account information can only be viewed by the account owner or administrator."
+      }, 401, "GET, OPTIONS", undefined, env);
     }
     if (action === "user") {
       const reqId = String(url.searchParams.get("id") || "").trim();
       const reqEmail = String(url.searchParams.get("email") || "").trim().toLowerCase();
       if (!callerIsAdmin) {
         if (reqId && reqId !== auth.uid && (!callerUser || callerUser.id !== reqId)) {
-          return jsonResponse(request, { success: false, error: "Access denied to another user account." }, 403, "GET, OPTIONS", void 0, env);
+          return jsonResponse(request, { success: false, error: "Access denied to another user account." }, 403, "GET, OPTIONS", undefined, env);
         }
         if (reqEmail && (!auth.emailVerified || !auth.email || reqEmail !== auth.email.toLowerCase())) {
-          return jsonResponse(request, { success: false, error: "Access denied to another user account." }, 403, "GET, OPTIONS", void 0, env);
+          return jsonResponse(request, { success: false, error: "Access denied to another user account." }, 403, "GET, OPTIONS", undefined, env);
         }
       }
-      const foundRaw = await findRawUserForAuth(
-        usersDb,
-        auth,
-        callerIsAdmin ? reqId || auth.uid : callerUser?.id || auth.uid,
-        callerIsAdmin ? reqEmail || void 0 : auth.emailVerified ? auth.email : void 0,
-        callerIsAdmin
-      );
+      const foundRaw = await findRawUserForAuth(usersDb, auth, callerIsAdmin ? reqId || auth.uid : callerUser?.id || auth.uid, callerIsAdmin ? reqEmail || undefined : auth.emailVerified ? auth.email : undefined, callerIsAdmin);
       const found = foundRaw ? sanitizeUserRecord(foundRaw, { adminAllowlistEnv: env }) : null;
       if (found && isAllowlistedAdminEmail(found.email, env)) {
         found.role = "admin";
       }
-      return jsonResponse(request, { success: Boolean(found), configured: true, user: found }, found ? 200 : 404, "GET, OPTIONS", void 0, env);
+      return jsonResponse(request, { success: Boolean(found), configured: true, user: found }, found ? 200 : 404, "GET, OPTIONS", undefined, env);
     }
     if (action === "users") {
       if (!callerIsAdmin) {
-        return jsonResponse(request, { success: false, error: "Administrator permission required." }, 403, "GET, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "Administrator permission required." }, 403, "GET, OPTIONS", undefined, env);
       }
       const adminRl = await enforceRateLimit(usersDb, `admin-users:${auth.uid}`, 30, 60);
       if (!adminRl.allowed) {
-        return jsonResponse(
-          request,
-          { success: false, code: "RATE_LIMITED", error: "Administrator directory query limit reached." },
-          429,
-          "GET, OPTIONS",
-          { "Retry-After": String(adminRl.retryAfterSec) },
-          env
-        );
+        return jsonResponse(request, { success: false, code: "RATE_LIMITED", error: "Administrator directory query limit reached." }, 429, "GET, OPTIONS", { "Retry-After": String(adminRl.retryAfterSec) }, env);
       }
       const rawLimit = Number(url.searchParams.get("limit") || 200);
       const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(500, Math.floor(rawLimit))) : 200;
@@ -1552,16 +1664,16 @@ async function handlePrivateAccountApi(request, url, env) {
       for (const row of qRes.results || []) {
         try {
           const u = JSON.parse(row.raw_json);
-          if (u?.id) users.push(sanitizeUserRecord(u, { adminAllowlistEnv: env }));
-        } catch {
-        }
+          if (u?.id)
+            users.push(sanitizeUserRecord(u, { adminAllowlistEnv: env }));
+        } catch {}
       }
-      return jsonResponse(request, { success: true, configured: true, users }, 200, "GET, OPTIONS", void 0, env);
+      return jsonResponse(request, { success: true, configured: true, users }, 200, "GET, OPTIONS", undefined, env);
     }
     if (action === "privacy-requests") {
       const wantsAll = url.searchParams.get("all") === "1";
       if (wantsAll && !callerIsAdmin) {
-        return jsonResponse(request, { success: false, error: "Administrator permission required." }, 403, "GET, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "Administrator permission required." }, 403, "GET, OPTIONS", undefined, env);
       }
       const targetId = callerUser?.id || auth.uid;
       const qRes = wantsAll ? await usersDb.prepare(`SELECT raw_json FROM privacy_requests ORDER BY created_at DESC LIMIT 500`).all() : await usersDb.prepare(`SELECT raw_json FROM privacy_requests WHERE user_id = ? OR user_id = ? ORDER BY created_at DESC LIMIT 200`).bind(targetId, auth.uid).all();
@@ -1569,36 +1681,22 @@ async function handlePrivateAccountApi(request, url, env) {
       for (const row of qRes.results || []) {
         try {
           const item = JSON.parse(row.raw_json);
-          if (item?.id) privacyRequests.push(item);
-        } catch {
-        }
+          if (item?.id)
+            privacyRequests.push(item);
+        } catch {}
       }
-      return jsonResponse(
-        request,
-        {
-          success: true,
-          configured: true,
-          privacyRequests,
-          requests: privacyRequests
-        },
-        200,
-        "GET, OPTIONS",
-        void 0,
-        env
-      );
+      return jsonResponse(request, {
+        success: true,
+        configured: true,
+        privacyRequests,
+        requests: privacyRequests
+      }, 200, "GET, OPTIONS", undefined, env);
     }
     if (action === "export-my-data") {
       const reqId = String(url.searchParams.get("id") || url.searchParams.get("userId") || "").trim();
       const wantsAll = url.searchParams.get("all") === "1";
       if (wantsAll || reqId && reqId !== auth.uid && (!callerUser || callerUser.id !== reqId)) {
-        return jsonResponse(
-          request,
-          { success: false, error: "Data export is strictly restricted to your own authenticated account." },
-          403,
-          "GET, OPTIONS",
-          void 0,
-          env
-        );
+        return jsonResponse(request, { success: false, error: "Data export is strictly restricted to your own authenticated account." }, 403, "GET, OPTIONS", undefined, env);
       }
       const targetUid = callerUser?.id || auth.uid;
       const [userRaw, privRes] = await Promise.all([
@@ -1620,90 +1718,94 @@ async function handlePrivateAccountApi(request, url, env) {
         user: userRec,
         privacyRequests
       };
-      return jsonResponse(
-        request,
-        {
-          success: true,
-          configured: true,
-          ...exportPayload,
-          data: exportPayload
-        },
-        200,
-        "GET, OPTIONS",
-        void 0,
-        env
-      );
+      return jsonResponse(request, {
+        success: true,
+        configured: true,
+        ...exportPayload,
+        data: exportPayload
+      }, 200, "GET, OPTIONS", undefined, env);
     }
-    return jsonResponse(
-      request,
-      {
-        success: false,
-        error: "Private Account Worker only serves authenticated account endpoints."
-      },
-      403,
-      "GET, OPTIONS",
-      void 0,
-      env
-    );
+    if (action === "admin-passcode-status") {
+      if (!callerIsAdmin) {
+        return jsonResponse(request, { success: false, error: "Administrator permission required." }, 403, "GET, OPTIONS", undefined, env);
+      }
+      const envPasscodeConfigured = String(env.ADMIN_PANEL_PASSCODE || "").trim().length > 0;
+      const list = await readAdminPasscodesFromWorkerDb(usersDb);
+      const activeCount = list.filter((p) => p.isActive).length;
+      const hmacSecret = await resolveAdminHmacSecretWorker(usersDb, env);
+      const unlocked = await verifyAdminUnlockTokenWorker(request, auth, callerIsAdmin, hmacSecret);
+      return jsonResponse(request, {
+        success: true,
+        configured: true,
+        hasPasscode: envPasscodeConfigured || list.length > 0,
+        passcodeCount: list.length,
+        activeCount,
+        envPasscodeConfigured,
+        unlocked
+      }, 200, "GET, OPTIONS", undefined, env);
+    }
+    if (action === "admin-passcodes") {
+      if (!callerIsAdmin) {
+        return jsonResponse(request, { success: false, error: "Administrator permission required." }, 403, "GET, OPTIONS", undefined, env);
+      }
+      const hmacSecret = await resolveAdminHmacSecretWorker(usersDb, env);
+      const unlocked = await verifyAdminUnlockTokenWorker(request, auth, callerIsAdmin, hmacSecret);
+      if (!unlocked) {
+        return jsonResponse(request, { success: false, code: "PASSCODE_REQUIRED", error: "Admin panel passcode verification required." }, 403, "GET, OPTIONS", undefined, env);
+      }
+      const list = await readAdminPasscodesFromWorkerDb(usersDb);
+      const safePasscodes = list.map(({ passcodeHash: _h, salt: _s, ...safe }) => safe);
+      const envPasscodeConfigured = String(env.ADMIN_PANEL_PASSCODE || "").trim().length > 0;
+      return jsonResponse(request, {
+        success: true,
+        configured: true,
+        passcodes: safePasscodes,
+        envPasscodeConfigured
+      }, 200, "GET, OPTIONS", undefined, env);
+    }
+    return jsonResponse(request, {
+      success: false,
+      error: "Private Account Worker only serves authenticated account endpoints."
+    }, 403, "GET, OPTIONS", undefined, env);
   }
   if (request.method === "POST") {
     const isComplaintRoute = action === "privacy-complaint";
     const maxBytes = isComplaintRoute ? MAX_PRIVACY_COMPLAINT_BODY_BYTES : MAX_ACCOUNT_JSON_BODY_BYTES;
     const parsed = await readJsonBodyWithLimit(request, maxBytes, env);
-    if (parsed.errorResponse) return parsed.errorResponse;
+    if (parsed.errorResponse)
+      return parsed.errorResponse;
     const body = parsed.body || {};
     const postAction = String(url.searchParams.get("action") || body.action || "").trim().toLowerCase();
     if (postAction === "privacy-complaint") {
       const rlIp = await enforceRateLimit(usersDb, `complaint:ip:${ip}`, 5, 600);
       if (!rlIp.allowed) {
-        return jsonResponse(
-          request,
-          { success: false, code: "RATE_LIMITED", error: "Too many submissions. Please try again later." },
-          429,
-          "POST, OPTIONS",
-          { "Retry-After": String(rlIp.retryAfterSec) },
-          env
-        );
+        return jsonResponse(request, { success: false, code: "RATE_LIMITED", error: "Too many submissions. Please try again later." }, 429, "POST, OPTIONS", { "Retry-After": String(rlIp.retryAfterSec) }, env);
       }
       if (auth) {
         const rlUid = await enforceRateLimit(usersDb, `complaint:uid:${auth.uid}`, 5, 600);
         if (!rlUid.allowed) {
-          return jsonResponse(
-            request,
-            { success: false, code: "RATE_LIMITED", error: "Too many submissions from your account. Please wait." },
-            429,
-            "POST, OPTIONS",
-            { "Retry-After": String(rlUid.retryAfterSec) },
-            env
-          );
+          return jsonResponse(request, { success: false, code: "RATE_LIMITED", error: "Too many submissions from your account. Please wait." }, 429, "POST, OPTIONS", { "Retry-After": String(rlUid.retryAfterSec) }, env);
         }
       }
       const rawType = String(body.type || "").toLowerCase();
       const reqType = ["account_deletion", "deletion", "data_request", "privacy", "complaint", "contact"].includes(rawType) ? rawType : "complaint";
       const subject = String(body.subject || "").trim().slice(0, 160);
-      const message = String(body.message || "").trim().slice(0, 2e3);
+      const message = String(body.message || "").trim().slice(0, 2000);
       const contactEmail = (auth?.email || String(body.email || callerUser?.email || "")).trim().toLowerCase().slice(0, 150);
       const contactName = String(body.name || callerUser?.name || auth?.name || "Member").trim().slice(0, 120);
       if (subject.length < 3 || message.length < 5) {
-        return jsonResponse(request, { success: false, error: "Valid subject (3+ chars) and message (5+ chars) are required." }, 400, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "Valid subject (3+ chars) and message (5+ chars) are required." }, 400, "POST, OPTIONS", undefined, env);
       }
       if (!contactEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) {
-        return jsonResponse(request, { success: false, error: "A valid contact email address is required." }, 400, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "A valid contact email address is required." }, 400, "POST, OPTIONS", undefined, env);
       }
       if (containsDangerousMarkup(subject) || containsDangerousMarkup(message) || containsDangerousMarkup(contactName)) {
-        return jsonResponse(request, { success: false, error: "Invalid markup content rejected." }, 400, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "Invalid markup content rejected." }, 400, "POST, OPTIONS", undefined, env);
       }
       const dedupeHash = (await sha256Hex(new TextEncoder().encode(`${contactEmail}|${subject}|${message}`))).slice(0, 32);
       const notDuplicate = await checkAndMarkComplaintDedupe(usersDb, `comp:${dedupeHash}`, 600);
       if (!notDuplicate) {
-        return jsonResponse(
-          request,
-          { success: false, code: "DUPLICATE_SUBMISSION", error: "This request was already received recently. Please wait before submitting again." },
-          429,
-          "POST, OPTIONS",
-          { "Retry-After": "600" },
-          env
-        );
+        return jsonResponse(request, { success: false, code: "DUPLICATE_SUBMISSION", error: "This request was already received recently. Please wait before submitting again." }, 429, "POST, OPTIONS", { "Retry-After": "600" }, env);
       }
       const now = nowIso();
       const rec = {
@@ -1720,126 +1822,86 @@ async function handlePrivateAccountApi(request, url, env) {
         updatedAt: now
       };
       const ok = await runUserBatchMutations(usersDb, buildPrivacyRequestMutation(rec));
-      return jsonResponse(
-        request,
-        {
-          success: ok,
-          persisted: ok,
-          configured: true,
-          privacyRequest: rec,
-          request: rec
-        },
-        ok ? 201 : 502,
-        "POST, OPTIONS",
-        void 0,
-        env
-      );
+      return jsonResponse(request, {
+        success: ok,
+        persisted: ok,
+        configured: true,
+        privacyRequest: rec,
+        request: rec
+      }, ok ? 201 : 502, "POST, OPTIONS", undefined, env);
     }
     if (!auth) {
-      return jsonResponse(
-        request,
-        {
-          success: false,
-          code: caller.revokedError ? "TOKEN_REVOKED" : "AUTH_REQUIRED",
-          error: caller.revokedError || "Authentication required. Please sign in."
-        },
-        401,
-        "POST, OPTIONS",
-        void 0,
-        env
-      );
+      return jsonResponse(request, {
+        success: false,
+        code: caller.revokedError ? "TOKEN_REVOKED" : "AUTH_REQUIRED",
+        error: caller.revokedError || "Authentication required. Please sign in."
+      }, 401, "POST, OPTIONS", undefined, env);
     }
     if (postAction === "register-profile") {
       const regRl = await enforceRateLimit(usersDb, `register:${auth.uid}`, 10, 600);
       if (!regRl.allowed) {
-        return jsonResponse(
-          request,
-          { success: false, code: "RATE_LIMITED", error: "Too many registration attempts. Please wait." },
-          429,
-          "POST, OPTIONS",
-          { "Retry-After": String(regRl.retryAfterSec) },
-          env
-        );
+        return jsonResponse(request, { success: false, code: "RATE_LIMITED", error: "Too many registration attempts. Please wait." }, 429, "POST, OPTIONS", { "Retry-After": String(regRl.retryAfterSec) }, env);
       }
       const accountType = String(body.accountType || "").toLowerCase() === "business" ? "business" : "regular";
-      const businessName = String(body.businessName || "").trim().slice(0, 150);
-      const fullName = String(body.name || body.ownerFullName || auth.name || "").trim().slice(0, 120);
-      const phone = String(body.phone || "").trim().slice(0, 50);
-      const whatsapp = String(body.whatsapp || "").trim().slice(0, 50);
-      const region = String(body.region || "").trim().slice(0, 80);
-      const district = String(body.district || "").trim().slice(0, 100);
-      const locationDetails = String(body.locationDetails || "").trim().slice(0, 200);
+      const businessName = sanitizePlainTextInput(body.businessName, 150);
+      const fullName = sanitizePlainTextInput(body.name || body.ownerFullName || auth.name || "", 120);
+      const phone = sanitizePlainTextInput(body.phone, 50);
+      const whatsapp = sanitizePlainTextInput(body.whatsapp, 50);
+      const region = sanitizePlainTextInput(body.region, 80);
+      const district = sanitizePlainTextInput(body.district, 100);
+      const locationDetails = sanitizePlainTextInput(body.locationDetails, 200);
       const rawAvatar = String(body.avatarUrl || auth.picture || "").trim();
       const email = (auth.email || String(body.email || "")).trim().toLowerCase();
+      if (containsDangerousMarkup(`${fullName} ${businessName} ${locationDetails} ${region} ${district}`)) {
+        return jsonResponse(request, { success: false, error: "Invalid markup content rejected." }, 400, "POST, OPTIONS", undefined, env);
+      }
       if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        return jsonResponse(request, { success: false, error: "A valid registered email address is required." }, 400, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "A valid registered email address is required." }, 400, "POST, OPTIONS", undefined, env);
       }
       if (isAllowlistedAdminEmail(email, env) && auth.emailVerified !== true) {
-        return jsonResponse(
-          request,
-          { success: false, error: "Email verification is required for administrator accounts." },
-          403,
-          "POST, OPTIONS",
-          void 0,
-          env
-        );
+        return jsonResponse(request, { success: false, error: "Email verification is required for administrator accounts." }, 403, "POST, OPTIONS", undefined, env);
       }
       if (!fullName || fullName.length < 2) {
-        return jsonResponse(request, { success: false, error: "Full name is required." }, 400, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "Full name is required." }, 400, "POST, OPTIONS", undefined, env);
       }
       if (phone.replace(/\D/g, "").length < 8) {
-        return jsonResponse(request, { success: false, error: "Valid phone number is required." }, 400, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "Valid phone number is required." }, 400, "POST, OPTIONS", undefined, env);
       }
       if (!region) {
-        return jsonResponse(request, { success: false, error: "Region is required." }, 400, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "Region is required." }, 400, "POST, OPTIONS", undefined, env);
       }
       if (!district) {
-        return jsonResponse(request, { success: false, error: "District is required." }, 400, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "District is required." }, 400, "POST, OPTIONS", undefined, env);
       }
-      const existingByUid = await findRawUserForAuth(usersDb, auth, auth.uid, void 0, false);
+      const existingByUid = await findRawUserForAuth(usersDb, auth, auth.uid, undefined, false);
       const emailRow = await usersDb.prepare(`SELECT raw_json FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1`).bind(email).first();
       let existingByEmail = null;
       if (emailRow?.raw_json) {
         try {
           existingByEmail = JSON.parse(emailRow.raw_json);
-        } catch {
-        }
+        } catch {}
       }
       if (existingByEmail && existingByEmail.id !== auth.uid) {
         if (existingByUid || !auth.emailVerified || email !== auth.email) {
-          return jsonResponse(
-            request,
-            {
-              success: false,
-              code: "DUPLICATE_EMAIL",
-              error: "An account with this registered email already exists."
-            },
-            409,
-            "POST, OPTIONS",
-            void 0,
-            env
-          );
+          return jsonResponse(request, {
+            success: false,
+            code: "DUPLICATE_EMAIL",
+            error: "An account with this registered email already exists."
+          }, 409, "POST, OPTIONS", undefined, env);
         }
       }
       const existing = existingByUid || (auth.emailVerified && email === auth.email ? existingByEmail : null);
       if (existing && existing.onboardingCompleted && existing.phone && existing.district) {
-        return jsonResponse(
-          request,
-          {
-            success: false,
-            code: "ALREADY_ONBOARDED",
-            error: "This account is already registered. Returning you to your existing account.",
-            user: sanitizeUserRecord(existing, { adminAllowlistEnv: env })
-          },
-          409,
-          "POST, OPTIONS",
-          void 0,
-          env
-        );
+        return jsonResponse(request, {
+          success: false,
+          code: "ALREADY_ONBOARDED",
+          error: "This account is already registered. Returning you to your existing account.",
+          user: sanitizeUserRecord(existing, { adminAllowlistEnv: env })
+        }, 409, "POST, OPTIONS", undefined, env);
       }
       const avatarRes = await resolveValidatedAvatarInput(rawAvatar, auth, existing, env, url.origin, bucket);
       if (!avatarRes.ok) {
-        return jsonResponse(request, { success: false, error: avatarRes.error }, avatarRes.status, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: avatarRes.error }, avatarRes.status, "POST, OPTIONS", undefined, env);
       }
       const now = nowIso();
       const verifiedAdminFlag = isVerifiedAdminAuth(auth, env);
@@ -1873,130 +1935,75 @@ async function handlePrivateAccountApi(request, url, env) {
       };
       const ok = await runUserBatchMutations(usersDb, buildUserMutation(newProfile));
       if (!ok) {
-        return jsonResponse(request, { success: false, error: "Failed to save account in private D1 database." }, 502, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "Failed to save account in private D1 database." }, 502, "POST, OPTIONS", undefined, env);
       }
-      return jsonResponse(
-        request,
-        { success: true, configured: true, user: sanitizeUserRecord(newProfile, { adminAllowlistEnv: env }) },
-        201,
-        "POST, OPTIONS",
-        void 0,
-        env
-      );
+      return jsonResponse(request, { success: true, configured: true, user: sanitizeUserRecord(newProfile, { adminAllowlistEnv: env }) }, 201, "POST, OPTIONS", undefined, env);
     }
     if (postAction === "submit-verification") {
       const kycRl = await enforceRateLimit(usersDb, `kyc:${auth.uid}`, 10, 600);
       if (!kycRl.allowed) {
-        return jsonResponse(
-          request,
-          { success: false, code: "RATE_LIMITED", error: "Too many verification attempts. Please wait." },
-          429,
-          "POST, OPTIONS",
-          { "Retry-After": String(kycRl.retryAfterSec) },
-          env
-        );
+        return jsonResponse(request, { success: false, code: "RATE_LIMITED", error: "Too many verification attempts. Please wait." }, 429, "POST, OPTIONS", { "Retry-After": String(kycRl.retryAfterSec) }, env);
       }
       const existing = rawCallerUser || await findRawUserForAuth(usersDb, auth);
       if (!existing) {
-        return jsonResponse(request, { success: false, error: "Account not found. Complete registration first." }, 404, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "Account not found. Complete registration first." }, 404, "POST, OPTIONS", undefined, env);
       }
       if (existing.accountStatus === "suspended" && !callerIsAdmin) {
-        return jsonResponse(request, { success: false, error: "Suspended accounts cannot submit verification documents." }, 403, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "Suspended accounts cannot submit verification documents." }, 403, "POST, OPTIONS", undefined, env);
       }
       const canResubmit = !existing.nationalIdUrl || existing.verificationStatus === "rejected" || existing.verificationStatus === "unsubmitted" || existing.allowDocumentUpdate === true;
       if (!canResubmit && !callerIsAdmin) {
-        return jsonResponse(
-          request,
-          {
-            success: false,
-            error: "Your National ID verification was already submitted. Contact an administrator if you need to update it."
-          },
-          409,
-          "POST, OPTIONS",
-          void 0,
-          env
-        );
+        return jsonResponse(request, {
+          success: false,
+          error: "Your National ID verification was already submitted. Contact an administrator if you need to update it."
+        }, 409, "POST, OPTIONS", undefined, env);
       }
       const rawNationalId = String(body.nationalIdUrl || "").trim();
       const nationalIdNumber = String(body.nationalIdNumber || existing.nationalIdNumber || "").trim().slice(0, 40);
       if (!rawNationalId) {
-        return jsonResponse(request, { success: false, error: "Please select a National ID photo to upload for seller verification." }, 400, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "Please select a National ID photo to upload for seller verification." }, 400, "POST, OPTIONS", undefined, env);
       }
       let nationalIdUrl = "";
       let nationalIdR2Key = "";
       const targetOwnerUid = existing.id || auth.uid;
       if (rawNationalId.startsWith("data:")) {
         const up = await uploadPrivateFileToR2(rawNationalId, "kyc", env, url.origin, auth.uid);
-        if (up.error) return jsonResponse(request, { success: false, error: up.error }, 400, "POST, OPTIONS", void 0, env);
+        if (up.error)
+          return jsonResponse(request, { success: false, error: up.error }, 400, "POST, OPTIONS", undefined, env);
         nationalIdUrl = up.url;
         nationalIdR2Key = up.key;
       } else {
         const extractedKey = extractPrivateR2KeyFromUrl(rawNationalId);
         if (!extractedKey) {
-          return jsonResponse(
-            request,
-            {
-              success: false,
-              error: "External URLs are not accepted as National ID documents. Please upload a genuine ID photo."
-            },
-            400,
-            "POST, OPTIONS",
-            void 0,
-            env
-          );
+          return jsonResponse(request, {
+            success: false,
+            error: "External URLs are not accepted as National ID documents. Please upload a genuine ID photo."
+          }, 400, "POST, OPTIONS", undefined, env);
         }
         if (extractedKey.startsWith("avatars/")) {
-          return jsonResponse(
-            request,
-            {
-              success: false,
-              error: "Profile avatars cannot be submitted as National ID documents. Upload a KYC document photo."
-            },
-            400,
-            "POST, OPTIONS",
-            void 0,
-            env
-          );
+          return jsonResponse(request, {
+            success: false,
+            error: "Profile avatars cannot be submitted as National ID documents. Upload a KYC document photo."
+          }, 400, "POST, OPTIONS", undefined, env);
         }
         if (!extractedKey.startsWith(`kyc/${auth.uid}/`) && !extractedKey.startsWith(`kyc/${targetOwnerUid}/`)) {
-          return jsonResponse(
-            request,
-            {
-              success: false,
-              error: "Access denied. Verification document must belong to your authenticated UID."
-            },
-            403,
-            "POST, OPTIONS",
-            void 0,
-            env
-          );
+          return jsonResponse(request, {
+            success: false,
+            error: "Access denied. Verification document must belong to your authenticated UID."
+          }, 403, "POST, OPTIONS", undefined, env);
         }
         if (!callerIsAdmin && !extractedKey.startsWith(`kyc/${auth.uid}/`)) {
-          return jsonResponse(
-            request,
-            {
-              success: false,
-              error: "Access denied. Verification document must belong to your authenticated UID."
-            },
-            403,
-            "POST, OPTIONS",
-            void 0,
-            env
-          );
+          return jsonResponse(request, {
+            success: false,
+            error: "Access denied. Verification document must belong to your authenticated UID."
+          }, 403, "POST, OPTIONS", undefined, env);
         }
         const existsInR2 = await verifyR2ObjectExists(bucket, extractedKey);
         if (!existsInR2) {
-          return jsonResponse(
-            request,
-            {
-              success: false,
-              error: "Referenced National ID file was not found in private R2 storage. Please upload the image again."
-            },
-            400,
-            "POST, OPTIONS",
-            void 0,
-            env
-          );
+          return jsonResponse(request, {
+            success: false,
+            error: "Referenced National ID file was not found in private R2 storage. Please upload the image again."
+          }, 400, "POST, OPTIONS", undefined, env);
         }
         const base = url.origin.replace(/\/+$/, "");
         nationalIdR2Key = extractedKey;
@@ -2015,60 +2022,39 @@ async function handlePrivateAccountApi(request, url, env) {
         allowDocumentUpdate: false
       };
       const ok = await runUserBatchMutations(usersDb, buildUserMutation(updatedUser));
-      return jsonResponse(
-        request,
-        { success: ok, configured: true, user: sanitizeUserRecord(updatedUser, { adminAllowlistEnv: env }) },
-        ok ? 200 : 502,
-        "POST, OPTIONS",
-        void 0,
-        env
-      );
+      return jsonResponse(request, { success: ok, configured: true, user: sanitizeUserRecord(updatedUser, { adminAllowlistEnv: env }) }, ok ? 200 : 502, "POST, OPTIONS", undefined, env);
     }
     if (postAction === "update-profile") {
       const existing = rawCallerUser || await findRawUserForAuth(usersDb, auth);
       if (!existing) {
-        return jsonResponse(request, { success: false, error: "Account not found. Complete registration first." }, 404, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "Account not found. Complete registration first." }, 404, "POST, OPTIONS", undefined, env);
       }
       if (existing.accountStatus === "suspended" && !callerIsAdmin) {
-        return jsonResponse(request, { success: false, error: "Suspended accounts cannot modify profile settings." }, 403, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "Suspended accounts cannot modify profile settings." }, 403, "POST, OPTIONS", undefined, env);
       }
       if (!callerIsAdmin) {
         for (const key of Object.keys(body)) {
           if (FORBIDDEN_SELF_UPDATE_KEYS.has(key)) {
-            return jsonResponse(
-              request,
-              {
-                success: false,
-                code: "PRIVILEGE_ESCALATION_BLOCKED",
-                error: `Protected account field "${key}" cannot be modified.`
-              },
-              403,
-              "POST, OPTIONS",
-              void 0,
-              env
-            );
+            return jsonResponse(request, {
+              success: false,
+              code: "PRIVILEGE_ESCALATION_BLOCKED",
+              error: `Protected account field "${key}" cannot be modified.`
+            }, 403, "POST, OPTIONS", undefined, env);
           }
         }
       }
       const existingAccountType = existing.accountType === "business" ? "business" : "regular";
-      if (body.accountType !== void 0) {
+      if (body.accountType !== undefined) {
         const requestedAccountType = String(body.accountType).toLowerCase();
         if (requestedAccountType !== "regular" && requestedAccountType !== "business") {
-          return jsonResponse(request, { success: false, error: "Invalid accountType value." }, 400, "POST, OPTIONS", void 0, env);
+          return jsonResponse(request, { success: false, error: "Invalid accountType value." }, 400, "POST, OPTIONS", undefined, env);
         }
         if (!callerIsAdmin && requestedAccountType !== existingAccountType) {
-          return jsonResponse(
-            request,
-            {
-              success: false,
-              code: "BUSINESS_APPROVAL_REQUIRED",
-              error: "Changing account type requires administrator approval."
-            },
-            403,
-            "POST, OPTIONS",
-            void 0,
-            env
-          );
+          return jsonResponse(request, {
+            success: false,
+            code: "BUSINESS_APPROVAL_REQUIRED",
+            error: "Changing account type requires administrator approval."
+          }, 403, "POST, OPTIONS", undefined, env);
         }
       }
       const nextAccountType = callerIsAdmin && (body.accountType === "business" || body.accountType === "regular") ? body.accountType : existingAccountType;
@@ -2077,18 +2063,21 @@ async function handlePrivateAccountApi(request, url, env) {
       if (typeof body.avatarUrl === "string" && body.avatarUrl.trim()) {
         const avatarRes = await resolveValidatedAvatarInput(body.avatarUrl, auth, existing, env, url.origin, bucket);
         if (!avatarRes.ok) {
-          return jsonResponse(request, { success: false, error: avatarRes.error }, avatarRes.status, "POST, OPTIONS", void 0, env);
+          return jsonResponse(request, { success: false, error: avatarRes.error }, avatarRes.status, "POST, OPTIONS", undefined, env);
         }
         nextAvatarUrl = avatarRes.avatarUrl;
         nextAvatarKey = avatarRes.avatarR2Key;
       }
-      const nextPhone = typeof body.phone === "string" && body.phone.trim() ? body.phone.trim().slice(0, 50) : existing.phone;
+      const nextPhone = typeof body.phone === "string" && body.phone.trim() ? sanitizePlainTextInput(body.phone, 50) : existing.phone;
       if (nextPhone && nextPhone.replace(/\D/g, "").length < 8) {
-        return jsonResponse(request, { success: false, error: "Valid phone number is required." }, 400, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "Valid phone number is required." }, 400, "POST, OPTIONS", undefined, env);
       }
-      const nextName = typeof body.name === "string" && body.name.trim() ? body.name.trim().slice(0, 120) : existing.name;
+      const nextName = typeof body.name === "string" && body.name.trim() ? sanitizePlainTextInput(body.name, 120) : existing.name;
       if (!nextName || nextName.length < 2) {
-        return jsonResponse(request, { success: false, error: "Valid full name is required." }, 400, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "Valid full name is required." }, 400, "POST, OPTIONS", undefined, env);
+      }
+      if (containsDangerousMarkup(`${body.name || ""} ${body.ownerFullName || ""} ${body.businessName || ""} ${body.locationDetails || ""}`)) {
+        return jsonResponse(request, { success: false, error: "Invalid markup content rejected." }, 400, "POST, OPTIONS", undefined, env);
       }
       const updatedUser = {
         ...existing,
@@ -2097,44 +2086,30 @@ async function handlePrivateAccountApi(request, url, env) {
         role: isAllowlistedAdminEmail(existing.email, env) ? "admin" : existing.role === "buyer" ? "buyer" : "seller",
         accountType: nextAccountType,
         phone: nextPhone,
-        whatsapp: typeof body.whatsapp === "string" ? body.whatsapp.trim().slice(0, 50) : existing.whatsapp,
-        region: typeof body.region === "string" && body.region.trim() ? body.region.trim().slice(0, 80) : existing.region || "",
-        district: typeof body.district === "string" && body.district.trim() ? body.district.trim().slice(0, 100) : existing.district,
-        locationDetails: typeof body.locationDetails === "string" ? body.locationDetails.trim().slice(0, 200) : existing.locationDetails || "",
-        businessName: nextAccountType === "business" && typeof body.businessName === "string" ? body.businessName.trim().slice(0, 150) : nextAccountType === "regular" ? "" : existing.businessName,
+        whatsapp: typeof body.whatsapp === "string" ? sanitizePlainTextInput(body.whatsapp, 50) : existing.whatsapp,
+        region: typeof body.region === "string" && body.region.trim() ? sanitizePlainTextInput(body.region, 80) : existing.region || "",
+        district: typeof body.district === "string" && body.district.trim() ? sanitizePlainTextInput(body.district, 100) : existing.district,
+        locationDetails: typeof body.locationDetails === "string" ? sanitizePlainTextInput(body.locationDetails, 200) : existing.locationDetails || "",
+        businessName: nextAccountType === "business" && typeof body.businessName === "string" ? sanitizePlainTextInput(body.businessName, 150) : nextAccountType === "regular" ? "" : existing.businessName,
         name: nextName,
-        ownerFullName: typeof body.ownerFullName === "string" && body.ownerFullName.trim() ? body.ownerFullName.trim().slice(0, 120) : existing.ownerFullName || existing.name,
+        ownerFullName: typeof body.ownerFullName === "string" && body.ownerFullName.trim() ? sanitizePlainTextInput(body.ownerFullName, 120) : existing.ownerFullName || existing.name,
         avatarUrl: nextAvatarUrl,
         avatarR2Key: nextAvatarKey
       };
       const ok = await runUserBatchMutations(usersDb, buildUserMutation(updatedUser));
-      return jsonResponse(
-        request,
-        { success: ok, configured: true, user: sanitizeUserRecord(updatedUser, { adminAllowlistEnv: env }) },
-        ok ? 200 : 502,
-        "POST, OPTIONS",
-        void 0,
-        env
-      );
+      return jsonResponse(request, { success: ok, configured: true, user: sanitizeUserRecord(updatedUser, { adminAllowlistEnv: env }) }, ok ? 200 : 502, "POST, OPTIONS", undefined, env);
     }
     if (postAction === "request-account-deletion") {
       const delRl = await enforceRateLimit(usersDb, `deletion:${auth.uid}`, 3, 3600);
       if (!delRl.allowed) {
-        return jsonResponse(
-          request,
-          { success: false, code: "RATE_LIMITED", error: "Account deletion request limit reached." },
-          429,
-          "POST, OPTIONS",
-          { "Retry-After": String(delRl.retryAfterSec) },
-          env
-        );
+        return jsonResponse(request, { success: false, code: "RATE_LIMITED", error: "Account deletion request limit reached." }, 429, "POST, OPTIONS", { "Retry-After": String(delRl.retryAfterSec) }, env);
       }
       const existing = rawCallerUser || await findRawUserForAuth(usersDb, auth);
       if (!existing) {
-        return jsonResponse(request, { success: false, error: "Account not found." }, 404, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "Account not found." }, 404, "POST, OPTIONS", undefined, env);
       }
       if (isAllowlistedAdminEmail(existing.email, env)) {
-        return jsonResponse(request, { success: false, error: "Protected administrator accounts cannot be self-deleted here." }, 403, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "Protected administrator accounts cannot be self-deleted here." }, 403, "POST, OPTIONS", undefined, env);
       }
       const reason = String(body.reason || "User requested account & personal data deletion").trim().slice(0, 600);
       const now = nowIso();
@@ -2159,33 +2134,26 @@ async function handlePrivateAccountApi(request, url, env) {
         ...buildUserMutation(updatedUser),
         ...buildPrivacyRequestMutation(reqRec)
       ]);
-      return jsonResponse(
-        request,
-        {
-          success: ok,
-          configured: true,
-          user: sanitizeUserRecord(updatedUser, { adminAllowlistEnv: env }),
-          privacyRequest: reqRec,
-          request: reqRec
-        },
-        ok ? 200 : 502,
-        "POST, OPTIONS",
-        void 0,
-        env
-      );
+      return jsonResponse(request, {
+        success: ok,
+        configured: true,
+        user: sanitizeUserRecord(updatedUser, { adminAllowlistEnv: env }),
+        privacyRequest: reqRec,
+        request: reqRec
+      }, ok ? 200 : 502, "POST, OPTIONS", undefined, env);
     }
     if (postAction === "admin-update-privacy-request") {
       if (!callerIsAdmin) {
-        return jsonResponse(request, { success: false, error: "Administrator permission required." }, 403, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "Administrator permission required." }, 403, "POST, OPTIONS", undefined, env);
       }
       const id = String(body.id || "").trim();
       const status = String(body.status || "").trim();
       if (!id || !["pending", "in_review", "completed", "dismissed", "resolved", "rejected"].includes(status)) {
-        return jsonResponse(request, { success: false, error: "Valid id and status required." }, 400, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "Valid id and status required." }, 400, "POST, OPTIONS", undefined, env);
       }
       const row = await usersDb.prepare(`SELECT raw_json FROM privacy_requests WHERE id = ? LIMIT 1`).bind(id).first();
       if (!row?.raw_json) {
-        return jsonResponse(request, { success: false, error: "Privacy request not found." }, 404, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "Privacy request not found." }, 404, "POST, OPTIONS", undefined, env);
       }
       const existing = JSON.parse(row.raw_json);
       const adminNoteVal = typeof body.adminNotes === "string" ? body.adminNotes.trim().slice(0, 400) : typeof body.adminNote === "string" ? body.adminNote.trim().slice(0, 400) : existing.adminNote || existing.adminNotes;
@@ -2197,50 +2165,38 @@ async function handlePrivateAccountApi(request, url, env) {
         updatedAt: nowIso()
       };
       const ok = await runUserBatchMutations(usersDb, buildPrivacyRequestMutation(updated));
-      return jsonResponse(
-        request,
-        {
-          success: ok,
-          configured: true,
-          privacyRequest: updated,
-          request: updated
-        },
-        ok ? 200 : 502,
-        "POST, OPTIONS",
-        void 0,
-        env
-      );
+      return jsonResponse(request, {
+        success: ok,
+        configured: true,
+        privacyRequest: updated,
+        request: updated
+      }, ok ? 200 : 502, "POST, OPTIONS", undefined, env);
     }
     if (postAction === "admin-update-user") {
       if (!callerIsAdmin) {
-        return jsonResponse(request, { success: false, error: "Administrator permission required." }, 403, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "Administrator permission required." }, 403, "POST, OPTIONS", undefined, env);
       }
       const targetId = String(body.userId || body.id || "").trim();
       if (!targetId) {
-        return jsonResponse(request, { success: false, error: "userId is required." }, 400, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "userId is required." }, 400, "POST, OPTIONS", undefined, env);
       }
       const row = await usersDb.prepare(`SELECT raw_json FROM users WHERE id = ? LIMIT 1`).bind(targetId).first();
       if (!row?.raw_json) {
-        return jsonResponse(request, { success: false, error: "User not found." }, 404, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "User not found." }, 404, "POST, OPTIONS", undefined, env);
       }
       const target = JSON.parse(row.raw_json);
       const targetIsProtectedAdmin = isAllowlistedAdminEmail(target.email, env);
       if (targetIsProtectedAdmin && target.id !== auth.uid) {
-        return jsonResponse(
-          request,
-          { success: false, error: "Protected administrator account cannot be modified by another user." },
-          403,
-          "POST, OPTIONS",
-          void 0,
-          env
-        );
+        return jsonResponse(request, { success: false, error: "Protected administrator account cannot be modified by another user." }, 403, "POST, OPTIONS", undefined, env);
       }
       const updated = { ...target };
       if (typeof body.verificationStatus === "string" && ["unsubmitted", "pending", "approved", "rejected"].includes(body.verificationStatus)) {
         if (!targetIsProtectedAdmin) {
           updated.verificationStatus = body.verificationStatus;
-          if (body.verificationStatus === "approved") updated.isVerified = true;
-          if (body.verificationStatus === "rejected") updated.isVerified = false;
+          if (body.verificationStatus === "approved")
+            updated.isVerified = true;
+          if (body.verificationStatus === "rejected")
+            updated.isVerified = false;
         }
       }
       if (typeof body.isVerified === "boolean" && !targetIsProtectedAdmin) {
@@ -2259,46 +2215,25 @@ async function handlePrivateAccountApi(request, url, env) {
       }
       if (typeof body.accountStatus === "string" && ["active", "suspended", "pending_onboarding"].includes(body.accountStatus)) {
         if (targetIsProtectedAdmin && body.accountStatus !== "active") {
-          return jsonResponse(
-            request,
-            { success: false, error: "Protected administrator account cannot be suspended or deactivated." },
-            403,
-            "POST, OPTIONS",
-            void 0,
-            env
-          );
+          return jsonResponse(request, { success: false, error: "Protected administrator account cannot be suspended or deactivated." }, 403, "POST, OPTIONS", undefined, env);
         }
         updated.accountStatus = body.accountStatus;
         if (body.accountStatus === "suspended") {
-          updated.tokensValidAfterSec = Math.floor(Date.now() / 1e3);
+          updated.tokensValidAfterSec = Math.floor(Date.now() / 1000);
         }
       }
       if (body.revokeTokens === true && !targetIsProtectedAdmin) {
-        updated.tokensValidAfterSec = Math.floor(Date.now() / 1e3);
+        updated.tokensValidAfterSec = Math.floor(Date.now() / 1000);
       }
       if (typeof body.suspensionReason === "string") {
         updated.suspensionReason = body.suspensionReason.trim().slice(0, 300);
       }
       if (typeof body.role === "string") {
         if (targetIsProtectedAdmin && body.role !== "admin") {
-          return jsonResponse(
-            request,
-            { success: false, error: "Protected administrator role cannot be revoked via API." },
-            403,
-            "POST, OPTIONS",
-            void 0,
-            env
-          );
+          return jsonResponse(request, { success: false, error: "Protected administrator role cannot be revoked via API." }, 403, "POST, OPTIONS", undefined, env);
         }
         if (body.role === "admin" && !targetIsProtectedAdmin) {
-          return jsonResponse(
-            request,
-            { success: false, error: "Administrator role is restricted to the server-configured admin allowlist." },
-            403,
-            "POST, OPTIONS",
-            void 0,
-            env
-          );
+          return jsonResponse(request, { success: false, error: "Administrator role is restricted to the server-configured admin allowlist." }, 403, "POST, OPTIONS", undefined, env);
         }
         if (["buyer", "seller"].includes(body.role)) {
           updated.role = body.role;
@@ -2315,112 +2250,64 @@ async function handlePrivateAccountApi(request, url, env) {
         };
       }
       const ok = await runUserBatchMutations(usersDb, buildUserMutation(updated));
-      return jsonResponse(
-        request,
-        { success: ok, configured: true, user: sanitizeUserRecord(updated, { adminAllowlistEnv: env }) },
-        ok ? 200 : 502,
-        "POST, OPTIONS",
-        void 0,
-        env
-      );
+      return jsonResponse(request, { success: ok, configured: true, user: sanitizeUserRecord(updated, { adminAllowlistEnv: env }) }, ok ? 200 : 502, "POST, OPTIONS", undefined, env);
     }
     if (postAction === "push-item") {
       const type = String(body.type || "").toLowerCase();
       if (type !== "user") {
-        return jsonResponse(
-          request,
-          {
-            success: false,
-            error: "Private Account Worker only accepts private user records."
-          },
-          403,
-          "POST, OPTIONS",
-          void 0,
-          env
-        );
+        return jsonResponse(request, {
+          success: false,
+          error: "Private Account Worker only accepts private user records."
+        }, 403, "POST, OPTIONS", undefined, env);
       }
       const data = body.data;
       if (!data || typeof data !== "object" || Array.isArray(data) || !data.id) {
-        return jsonResponse(request, { success: false, error: "User payload with id is required." }, 400, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "User payload with id is required." }, 400, "POST, OPTIONS", undefined, env);
       }
       const targetId = String(data.id).trim();
       if (!callerIsAdmin && !isOwnerOfRecord(auth, callerUser, targetId)) {
-        return jsonResponse(request, { success: false, error: "Access denied to modify another user account." }, 403, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "Access denied to modify another user account." }, 403, "POST, OPTIONS", undefined, env);
       }
-      const existing = await findRawUserForAuth(
-        usersDb,
-        auth,
-        targetId,
-        callerIsAdmin ? data.email : void 0,
-        callerIsAdmin
-      );
+      const existing = await findRawUserForAuth(usersDb, auth, targetId, callerIsAdmin ? data.email : undefined, callerIsAdmin);
       if (!callerIsAdmin) {
         if (!existing) {
-          return jsonResponse(
-            request,
-            { success: false, error: "Account not found. Complete registration via register-profile first." },
-            404,
-            "POST, OPTIONS",
-            void 0,
-            env
-          );
+          return jsonResponse(request, { success: false, error: "Account not found. Complete registration via register-profile first." }, 404, "POST, OPTIONS", undefined, env);
         }
         if (existing.accountStatus === "suspended") {
-          return jsonResponse(
-            request,
-            { success: false, error: "Suspended accounts cannot modify profile settings." },
-            403,
-            "POST, OPTIONS",
-            void 0,
-            env
-          );
+          return jsonResponse(request, { success: false, error: "Suspended accounts cannot modify profile settings." }, 403, "POST, OPTIONS", undefined, env);
         }
         for (const k of Object.keys(data)) {
           if (k === "id" || k === "email") {
             if (k === "id" && String(data.id) !== existing.id) {
-              return jsonResponse(request, { success: false, error: "Cannot change account ID." }, 403, "POST, OPTIONS", void 0, env);
+              return jsonResponse(request, { success: false, error: "Cannot change account ID." }, 403, "POST, OPTIONS", undefined, env);
             }
             if (k === "email" && String(data.email || "").trim().toLowerCase() !== String(existing.email || "").toLowerCase()) {
-              return jsonResponse(request, { success: false, error: "Cannot change account email." }, 403, "POST, OPTIONS", void 0, env);
+              return jsonResponse(request, { success: false, error: "Cannot change account email." }, 403, "POST, OPTIONS", undefined, env);
             }
             continue;
           }
           if (FORBIDDEN_SELF_UPDATE_KEYS.has(k)) {
-            return jsonResponse(
-              request,
-              {
-                success: false,
-                code: "MASS_ASSIGNMENT_BLOCKED",
-                error: `Protected account field "${k}" cannot be modified via push-item.`
-              },
-              403,
-              "POST, OPTIONS",
-              void 0,
-              env
-            );
+            return jsonResponse(request, {
+              success: false,
+              code: "MASS_ASSIGNMENT_BLOCKED",
+              error: `Protected account field "${k}" cannot be modified via push-item.`
+            }, 403, "POST, OPTIONS", undefined, env);
           }
         }
         const existingAcctType = existing.accountType === "business" ? "business" : "regular";
-        if (data.accountType !== void 0 && String(data.accountType).toLowerCase() !== existingAcctType) {
-          return jsonResponse(
-            request,
-            {
-              success: false,
-              code: "BUSINESS_APPROVAL_REQUIRED",
-              error: "Changing account type requires administrator approval."
-            },
-            403,
-            "POST, OPTIONS",
-            void 0,
-            env
-          );
+        if (data.accountType !== undefined && String(data.accountType).toLowerCase() !== existingAcctType) {
+          return jsonResponse(request, {
+            success: false,
+            code: "BUSINESS_APPROVAL_REQUIRED",
+            error: "Changing account type requires administrator approval."
+          }, 403, "POST, OPTIONS", undefined, env);
         }
         let nextAvatarUrl = existing.avatarUrl || "";
         let nextAvatarKey = existing.avatarR2Key || "";
         if (typeof data.avatarUrl === "string" && data.avatarUrl.trim() && data.avatarUrl.trim() !== existing.avatarUrl) {
           const avRes = await resolveValidatedAvatarInput(data.avatarUrl, auth, existing, env, url.origin, bucket);
           if (!avRes.ok) {
-            return jsonResponse(request, { success: false, error: avRes.error }, avRes.status, "POST, OPTIONS", void 0, env);
+            return jsonResponse(request, { success: false, error: avRes.error }, avRes.status, "POST, OPTIONS", undefined, env);
           }
           nextAvatarUrl = avRes.avatarUrl;
           nextAvatarKey = avRes.avatarR2Key;
@@ -2442,31 +2329,17 @@ async function handlePrivateAccountApi(request, url, env) {
           avatarUrl: nextAvatarUrl,
           avatarR2Key: nextAvatarKey
         };
-        const ok2 = await runUserBatchMutations(usersDb, buildUserMutation(merged));
-        return jsonResponse(
-          request,
-          { success: ok2, synced: ok2, configured: true, user: sanitizeUserRecord(merged, { adminAllowlistEnv: env }) },
-          ok2 ? 200 : 502,
-          "POST, OPTIONS",
-          void 0,
-          env
-        );
+        const ok = await runUserBatchMutations(usersDb, buildUserMutation(merged));
+        return jsonResponse(request, { success: ok, synced: ok, configured: true, user: sanitizeUserRecord(merged, { adminAllowlistEnv: env }) }, ok ? 200 : 502, "POST, OPTIONS", undefined, env);
       }
       const targetEmail = String(existing?.email || data.email || auth.email || "").trim().toLowerCase();
       if (isAllowlistedAdminEmail(targetEmail, env) && targetId !== auth.uid && (!existing || existing.id !== auth.uid)) {
-        return jsonResponse(request, { success: false, error: "Cannot overwrite another administrator account." }, 403, "POST, OPTIONS", void 0, env);
+        return jsonResponse(request, { success: false, error: "Cannot overwrite another administrator account." }, 403, "POST, OPTIONS", undefined, env);
       }
       const isTargetAllowlistedAdmin = isAllowlistedAdminEmail(targetEmail, env);
       const requestedRole = String(data.role || existing?.role || "seller");
       if (requestedRole === "admin" && !isTargetAllowlistedAdmin) {
-        return jsonResponse(
-          request,
-          { success: false, error: "Administrator role is restricted to the server-configured allowlist." },
-          403,
-          "POST, OPTIONS",
-          void 0,
-          env
-        );
+        return jsonResponse(request, { success: false, error: "Administrator role is restricted to the server-configured allowlist." }, 403, "POST, OPTIONS", undefined, env);
       }
       const safeAdminMerged = {
         ...existing || {},
@@ -2498,28 +2371,165 @@ async function handlePrivateAccountApi(request, url, env) {
         tokensValidAfterSec: Number(existing?.tokensValidAfterSec || 0)
       };
       const ok = await runUserBatchMutations(usersDb, buildUserMutation(safeAdminMerged));
-      return jsonResponse(
-        request,
-        { success: ok, synced: ok, configured: true, user: sanitizeUserRecord(safeAdminMerged, { adminAllowlistEnv: env }) },
-        ok ? 200 : 502,
-        "POST, OPTIONS",
-        void 0,
-        env
-      );
+      return jsonResponse(request, { success: ok, synced: ok, configured: true, user: sanitizeUserRecord(safeAdminMerged, { adminAllowlistEnv: env }) }, ok ? 200 : 502, "POST, OPTIONS", undefined, env);
     }
-    return jsonResponse(
-      request,
-      {
-        success: false,
-        error: "Action not permitted on Private Account Worker."
-      },
-      403,
-      "POST, OPTIONS",
-      void 0,
-      env
-    );
+    if (action === "admin-passcode-verify") {
+      if (!callerIsAdmin) {
+        return jsonResponse(request, { success: false, error: "Administrator permission required." }, 403, "POST, OPTIONS", undefined, env);
+      }
+      const ip = getClientIp(request);
+      const rl = await enforceRateLimit(usersDb, `admpass:${auth.uid}:${ip}`, 5, 300);
+      if (!rl.allowed) {
+        return jsonResponse(request, {
+          success: false,
+          code: "RATE_LIMITED",
+          retryAfterSec: rl.retryAfterSec,
+          error: `Too many incorrect passcode attempts. Please wait ${rl.retryAfterSec} seconds before trying again.`
+        }, 429, "POST, OPTIONS", { "Retry-After": String(rl.retryAfterSec) }, env);
+      }
+      const candidate = typeof body.passcode === "string" ? body.passcode.trim() : "";
+      if (!candidate || candidate.length > 128) {
+        return jsonResponse(request, { success: false, error: "Passcode is required." }, 400, "POST, OPTIONS", undefined, env);
+      }
+      const envPasscode = String(env.ADMIN_PANEL_PASSCODE || "").trim();
+      const list = await readAdminPasscodesFromWorkerDb(usersDb);
+      let matchedId = null;
+      let matched = false;
+      if (envPasscode && await constantTimeEqualStrings(candidate, envPasscode)) {
+        matched = true;
+      } else {
+        for (const rec of list) {
+          if (!rec.isActive)
+            continue;
+          if (await verifyAdminPasscodeHashWorker(candidate, rec.passcodeHash)) {
+            matched = true;
+            matchedId = rec.id;
+            break;
+          }
+        }
+      }
+      if (!matched) {
+        return jsonResponse(request, { success: false, code: "INVALID_PASSCODE", error: "Incorrect admin passcode. Please try again." }, 403, "POST, OPTIONS", undefined, env);
+      }
+      if (matchedId) {
+        const now = nowIso();
+        await usersDb.prepare(`UPDATE admin_passcodes SET last_used_at = ?, updated_at = ? WHERE id = ?`).bind(now, now, matchedId).run().catch(() => {});
+      }
+      const hmacSecret = await resolveAdminHmacSecretWorker(usersDb, env);
+      const issued = await signAdminUnlockTokenWorker(auth, hmacSecret);
+      return jsonResponse(request, {
+        success: true,
+        configured: true,
+        unlockToken: issued.unlockToken,
+        expiresAt: issued.expiresAt
+      }, 200, "POST, OPTIONS", undefined, env);
+    }
+    if (action === "admin-passcode-create") {
+      if (!callerIsAdmin) {
+        return jsonResponse(request, { success: false, error: "Administrator permission required." }, 403, "POST, OPTIONS", undefined, env);
+      }
+      const envPasscodeConfigured = String(env.ADMIN_PANEL_PASSCODE || "").trim().length > 0;
+      const existingList = await readAdminPasscodesFromWorkerDb(usersDb);
+      const isBootstrap = existingList.length === 0 && !envPasscodeConfigured;
+      const hmacSecret = await resolveAdminHmacSecretWorker(usersDb, env);
+      if (!isBootstrap) {
+        const unlocked = await verifyAdminUnlockTokenWorker(request, auth, callerIsAdmin, hmacSecret);
+        if (!unlocked) {
+          return jsonResponse(request, {
+            success: false,
+            code: "PASSCODE_REQUIRED",
+            error: "Unlock the Admin Console with an active passcode before creating additional passcodes."
+          }, 403, "POST, OPTIONS", undefined, env);
+        }
+      }
+      const label = sanitizePlainTextInput(body.label || "Primary Admin Passcode", 60);
+      const passcode = typeof body.passcode === "string" ? body.passcode.trim() : "";
+      if (!label || containsDangerousMarkup(label)) {
+        return jsonResponse(request, { success: false, error: "Valid passcode label (1-60 characters) is required." }, 400, "POST, OPTIONS", undefined, env);
+      }
+      if (passcode.length < 4 || passcode.length > 128) {
+        return jsonResponse(request, { success: false, error: "Passcode must be between 4 and 128 characters." }, 400, "POST, OPTIONS", undefined, env);
+      }
+      const { passcodeHash, salt } = await hashAdminPasscodeWorker(passcode);
+      const id = `apc_${Date.now()}_${bytesToHex(crypto.getRandomValues(new Uint8Array(4)))}`;
+      const now = nowIso();
+      const ins = await usersDb.prepare(`INSERT INTO admin_passcodes (id, label, passcode_hash, salt, is_active, created_at, updated_at, last_used_at, created_by)
+           VALUES (?, ?, ?, ?, 1, ?, ?, '', ?)`).bind(id, label, passcodeHash, salt, now, now, auth.email).run();
+      if (!ins.success) {
+        return jsonResponse(request, { success: false, error: "Failed to store admin passcode in D1." }, 502, "POST, OPTIONS", undefined, env);
+      }
+      const safeRecord = {
+        id,
+        label,
+        isActive: true,
+        createdAt: now,
+        updatedAt: now,
+        createdBy: auth.email
+      };
+      const issued = isBootstrap ? await signAdminUnlockTokenWorker(auth, hmacSecret) : null;
+      return jsonResponse(request, {
+        success: true,
+        configured: true,
+        passcode: safeRecord,
+        ...issued ? { unlockToken: issued.unlockToken, expiresAt: issued.expiresAt } : {}
+      }, 201, "POST, OPTIONS", undefined, env);
+    }
+    if (action === "admin-passcode-toggle") {
+      if (!callerIsAdmin) {
+        return jsonResponse(request, { success: false, error: "Administrator permission required." }, 403, "POST, OPTIONS", undefined, env);
+      }
+      const hmacSecret = await resolveAdminHmacSecretWorker(usersDb, env);
+      const unlocked = await verifyAdminUnlockTokenWorker(request, auth, callerIsAdmin, hmacSecret);
+      if (!unlocked) {
+        return jsonResponse(request, { success: false, code: "PASSCODE_REQUIRED", error: "Admin panel unlock session expired or invalid." }, 403, "POST, OPTIONS", undefined, env);
+      }
+      const id = String(body.id || "").trim();
+      if (!id || typeof body.isActive !== "boolean") {
+        return jsonResponse(request, { success: false, error: "Valid passcode id and isActive flag are required." }, 400, "POST, OPTIONS", undefined, env);
+      }
+      const list = await readAdminPasscodesFromWorkerDb(usersDb);
+      const target = list.find((p) => p.id === id);
+      if (!target) {
+        return jsonResponse(request, { success: false, error: "Passcode not found." }, 404, "POST, OPTIONS", undefined, env);
+      }
+      const envPasscodeConfigured = String(env.ADMIN_PANEL_PASSCODE || "").trim().length > 0;
+      const activeCount = list.filter((p) => p.isActive).length;
+      if (!body.isActive && target.isActive && activeCount <= 1 && !envPasscodeConfigured) {
+        return jsonResponse(request, { success: false, error: "Cannot disable the only active passcode. Create another passcode first or delete this one." }, 400, "POST, OPTIONS", undefined, env);
+      }
+      const now = nowIso();
+      const upd = await usersDb.prepare(`UPDATE admin_passcodes SET is_active = ?, updated_at = ? WHERE id = ?`).bind(body.isActive ? 1 : 0, now, id).run();
+      if (!upd.success) {
+        return jsonResponse(request, { success: false, error: "Failed to update passcode in D1." }, 502, "POST, OPTIONS", undefined, env);
+      }
+      const { passcodeHash: _h, salt: _s, ...safe } = target;
+      return jsonResponse(request, { success: true, configured: true, passcode: { ...safe, isActive: body.isActive, updatedAt: now } }, 200, "POST, OPTIONS", undefined, env);
+    }
+    if (action === "admin-passcode-delete") {
+      if (!callerIsAdmin) {
+        return jsonResponse(request, { success: false, error: "Administrator permission required." }, 403, "POST, OPTIONS", undefined, env);
+      }
+      const hmacSecret = await resolveAdminHmacSecretWorker(usersDb, env);
+      const unlocked = await verifyAdminUnlockTokenWorker(request, auth, callerIsAdmin, hmacSecret);
+      if (!unlocked) {
+        return jsonResponse(request, { success: false, code: "PASSCODE_REQUIRED", error: "Admin panel unlock session expired or invalid." }, 403, "POST, OPTIONS", undefined, env);
+      }
+      const id = String(body.id || url.searchParams.get("id") || "").trim();
+      if (!id) {
+        return jsonResponse(request, { success: false, error: "Passcode id is required." }, 400, "POST, OPTIONS", undefined, env);
+      }
+      const del = await usersDb.prepare(`DELETE FROM admin_passcodes WHERE id = ?`).bind(id).run();
+      if (!del.success) {
+        return jsonResponse(request, { success: false, error: "Failed to delete passcode from D1." }, 502, "POST, OPTIONS", undefined, env);
+      }
+      return jsonResponse(request, { success: true, configured: true, deletedId: id }, 200, "POST, OPTIONS", undefined, env);
+    }
+    return jsonResponse(request, {
+      success: false,
+      error: "Action not permitted on Private Account Worker."
+    }, 403, "POST, OPTIONS", undefined, env);
   }
-  return jsonResponse(request, { success: false, error: "Method not allowed" }, 405, "GET, POST, OPTIONS", void 0, env);
+  return jsonResponse(request, { success: false, error: "Method not allowed" }, 405, "GET, POST, OPTIONS", undefined, env);
 }
 var account_worker_default = {
   async fetch(request, env) {
@@ -2529,20 +2539,13 @@ var account_worker_default = {
     const url = new URL(request.url);
     const pathname = url.pathname;
     if (pathname === "/api/health" || pathname === "/health") {
-      return jsonResponse(
-        request,
-        {
-          ok: true,
-          service: "kumpi-account-worker",
-          usersD1Configured: Boolean(resolvePrivateUsersD1(env)),
-          usersDatabaseId: String(env.CLOUDFLARE_USERS_D1_DATABASE_ID || USERS_D1_DATABASE_ID),
-          privateR2Configured: Boolean(resolvePrivateFilesR2(env))
-        },
-        200,
-        "GET, OPTIONS",
-        void 0,
-        env
-      );
+      return jsonResponse(request, {
+        ok: true,
+        service: "kumpi-account-worker",
+        usersD1Configured: Boolean(resolvePrivateUsersD1(env)),
+        usersDatabaseId: String(env.CLOUDFLARE_USERS_D1_DATABASE_ID || USERS_D1_DATABASE_ID),
+        privateR2Configured: Boolean(resolvePrivateFilesR2(env))
+      }, 200, "GET, OPTIONS", undefined, env);
     }
     if (pathname === "/api/uploads" || pathname === "/api/uploads/") {
       return handlePrivateUploads(request, url, env);
@@ -2551,20 +2554,13 @@ var account_worker_default = {
       if (url.searchParams.has("action") || request.method === "POST") {
         return handlePrivateAccountApi(request, url, env);
       }
-      return jsonResponse(
-        request,
-        {
-          ok: true,
-          service: "kumpi-account-worker",
-          notice: "Private User Accounts & Private Identity Files Worker (Owner & Admin Access Only)."
-        },
-        200,
-        "GET, POST, OPTIONS",
-        void 0,
-        env
-      );
+      return jsonResponse(request, {
+        ok: true,
+        service: "kumpi-account-worker",
+        notice: "Private User Accounts & Private Identity Files Worker (Owner & Admin Access Only)."
+      }, 200, "GET, POST, OPTIONS", undefined, env);
     }
-    return jsonResponse(request, { success: false, error: "Endpoint not found on Private Account Worker." }, 404, "GET, POST, DELETE, OPTIONS", void 0, env);
+    return jsonResponse(request, { success: false, error: "Endpoint not found on Private Account Worker." }, 404, "GET, POST, DELETE, OPTIONS", undefined, env);
   }
 };
 export {

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
-import { AdminStats, Advertisement, ListingReport, PaymentTransaction, AuditLog, Category, User, PrivacyRequest } from '../types';
+import { AdminStats, Advertisement, ListingReport, PaymentTransaction, AuditLog, Category, User, PrivacyRequest, AdminPasscodeInfo } from '../types';
 import { api } from '../lib/api';
 import { normalizePackagesMap } from '../lib/packages';
 import { ProtectedKycImage } from './ProtectedKycImage';
@@ -18,6 +18,7 @@ import {
   XCircle,
   Search,
   Eye,
+  EyeOff,
   Save,
   Plus,
   Pencil,
@@ -36,7 +37,10 @@ import {
   UserCheck,
   ShieldAlert,
   Building2,
-  User as UserIcon
+  User as UserIcon,
+  Lock,
+  Unlock,
+  KeyRound
 } from 'lucide-react';
 
 export const AdminDashboard: React.FC = () => {
@@ -62,7 +66,30 @@ export const AdminDashboard: React.FC = () => {
   const [privacyNotesMap, setPrivacyNotesMap] = useState<Record<string, string>>({});
   const [isUpdatingPrivacyId, setIsUpdatingPrivacyId] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'moderation' | 'pricing' | 'categories' | 'payments' | 'privacy' | 'audit'>('overview');
+  // Admin Panel Passcode Gate & Multi-Passcode Management State (session token kept in memory only)
+  const [passcodeStatusLoading, setPasscodeStatusLoading] = useState<boolean>(true);
+  const [hasPasscode, setHasPasscode] = useState<boolean>(true);
+  const [envPasscodeConfigured, setEnvPasscodeConfigured] = useState<boolean>(false);
+  const [isPanelUnlocked, setIsPanelUnlocked] = useState<boolean>(false);
+  const [passcodeInput, setPasscodeInput] = useState<string>('');
+  const [showPasscodeText, setShowPasscodeText] = useState<boolean>(false);
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [isUnlocking, setIsUnlocking] = useState<boolean>(false);
+  const [setupLabel, setSetupLabel] = useState<string>('Primary Admin Passcode');
+  const [setupPasscode, setSetupPasscode] = useState<string>('');
+  const [setupConfirm, setSetupConfirm] = useState<string>('');
+  const [passcodesList, setPasscodesList] = useState<AdminPasscodeInfo[]>([]);
+  const [isLoadingPasscodes, setIsLoadingPasscodes] = useState<boolean>(false);
+  const [newPasscodeLabel, setNewPasscodeLabel] = useState<string>('');
+  const [newPasscodeSecret, setNewPasscodeSecret] = useState<string>('');
+  const [newPasscodeConfirm, setNewPasscodeConfirm] = useState<string>('');
+  const [showNewPasscodeText, setShowNewPasscodeText] = useState<boolean>(false);
+  const [isCreatingPasscode, setIsCreatingPasscode] = useState<boolean>(false);
+  const [togglingPasscodeId, setTogglingPasscodeId] = useState<string | null>(null);
+  const [deletePasscodeTarget, setDeletePasscodeTarget] = useState<AdminPasscodeInfo | null>(null);
+  const [isDeletingPasscodeId, setIsDeletingPasscodeId] = useState<string | null>(null);
+
+  const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'moderation' | 'pricing' | 'categories' | 'payments' | 'privacy' | 'audit' | 'security'>('overview');
 
   // Accounts & KYC Management State
   const [userFilter, setUserFilter] = useState<'all' | 'pending' | 'approved' | 'rejected' | 'suspended' | 'business' | 'regular'>('all');
@@ -260,8 +287,25 @@ export const AdminDashboard: React.FC = () => {
   const [newCatFee, setNewCatFee] = useState('5000');
   const [newCatDesc, setNewCatDesc] = useState('');
 
+  const loadAdminPasscodes = async () => {
+    setIsLoadingPasscodes(true);
+    try {
+      const res = await api.listAdminPasscodes();
+      setPasscodesList(res.passcodes);
+      setEnvPasscodeConfigured(res.envPasscodeConfigured);
+      setHasPasscode(res.envPasscodeConfigured || res.passcodes.length > 0);
+    } catch (err: any) {
+      if (err?.code === 'PASSCODE_REQUIRED') {
+        api.lockAdminPanel();
+        setIsPanelUnlocked(false);
+      }
+    } finally {
+      setIsLoadingPasscodes(false);
+    }
+  };
+
   const loadAdminData = async () => {
-    if (!currentUser || currentUser.role !== 'admin') return;
+    if (!currentUser || currentUser.role !== 'admin' || !isPanelUnlocked) return;
     try {
       const [s, fetchedUsers, allListings, reps, pays, logs, freeElig, privReqs] = await Promise.all([
         api.getAdminStats(currentUser),
@@ -288,9 +332,38 @@ export const AdminDashboard: React.FC = () => {
     }
   };
 
+  const checkAdminPasscodeGate = async () => {
+    if (!currentUser || currentUser.email?.toLowerCase().trim() !== 'saviorquest3@gmail.com') {
+      setIsPanelUnlocked(false);
+      setPasscodeStatusLoading(false);
+      return;
+    }
+    setPasscodeStatusLoading(true);
+    setUnlockError(null);
+    try {
+      const status = await api.getAdminPasscodeStatus();
+      setHasPasscode(status.hasPasscode);
+      setEnvPasscodeConfigured(status.envPasscodeConfigured);
+      setIsPanelUnlocked(status.unlocked);
+    } catch (err: any) {
+      setIsPanelUnlocked(false);
+      setHasPasscode(true);
+      setUnlockError(err?.message || 'Unable to verify Admin Console passcode status. Please retry.');
+    } finally {
+      setPasscodeStatusLoading(false);
+    }
+  };
+
   useEffect(() => {
-    loadAdminData();
-  }, [currentUser, refreshDataCounter]);
+    void checkAdminPasscodeGate();
+  }, [currentUser?.id, currentUser?.email]);
+
+  useEffect(() => {
+    if (isPanelUnlocked) {
+      void loadAdminData();
+      void loadAdminPasscodes();
+    }
+  }, [isPanelUnlocked, currentUser?.id, refreshDataCounter]);
 
   const openUserReview = (u: User) => {
     setReviewingUser(u);
@@ -700,6 +773,152 @@ export const AdminDashboard: React.FC = () => {
     }
   };
 
+  const handleUnlockSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const candidate = passcodeInput.trim();
+    if (!candidate) {
+      setUnlockError('Please enter an admin passcode.');
+      return;
+    }
+    setIsUnlocking(true);
+    setUnlockError(null);
+    try {
+      await api.verifyAdminPasscode(candidate);
+      setPasscodeInput('');
+      setShowPasscodeText(false);
+      setIsPanelUnlocked(true);
+      addToast('Admin Console unlocked.', 'success');
+    } catch (err: any) {
+      setUnlockError(err?.message || 'Incorrect admin passcode.');
+    } finally {
+      setIsUnlocking(false);
+    }
+  };
+
+  const handleInitialSetupSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const label = setupLabel.trim() || 'Primary Admin Passcode';
+    const pass = setupPasscode.trim();
+    const conf = setupConfirm.trim();
+    if (pass.length < 4) {
+      setUnlockError('Passcode must be at least 4 characters.');
+      return;
+    }
+    if (pass !== conf) {
+      setUnlockError('Passcodes do not match. Please re-enter.');
+      return;
+    }
+    setIsUnlocking(true);
+    setUnlockError(null);
+    try {
+      const res = await api.createAdminPasscode(label, pass);
+      setSetupPasscode('');
+      setSetupConfirm('');
+      setHasPasscode(true);
+      if (res.unlocked) {
+        setIsPanelUnlocked(true);
+      }
+      addToast('Initial Admin Passcode created and Console unlocked.', 'success');
+    } catch (err: any) {
+      setUnlockError(err?.message || 'Could not create admin passcode.');
+    } finally {
+      setIsUnlocking(false);
+    }
+  };
+
+  const handleLockAdminPanel = () => {
+    api.lockAdminPanel();
+    setIsPanelUnlocked(false);
+    setPasscodeInput('');
+    setStats(null);
+    setUsers([]);
+    setListings([]);
+    setReports([]);
+    setPayments([]);
+    setAuditLogs([]);
+    setPrivacyRequests([]);
+    setPasscodesList([]);
+    addToast('Admin Console locked.', 'info');
+    void checkAdminPasscodeGate();
+  };
+
+  const handleCreateAdditionalPasscode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const label = newPasscodeLabel.trim();
+    const pass = newPasscodeSecret.trim();
+    const conf = newPasscodeConfirm.trim();
+    if (!label) {
+      addToast('Enter a descriptive label for this passcode.', 'error');
+      return;
+    }
+    if (pass.length < 4) {
+      addToast('Passcode must be at least 4 characters.', 'error');
+      return;
+    }
+    if (pass !== conf) {
+      addToast('New passcode and confirmation do not match.', 'error');
+      return;
+    }
+    setIsCreatingPasscode(true);
+    try {
+      await api.createAdminPasscode(label, pass);
+      setNewPasscodeLabel('');
+      setNewPasscodeSecret('');
+      setNewPasscodeConfirm('');
+      setShowNewPasscodeText(false);
+      await loadAdminPasscodes();
+      addToast(`Admin passcode "${label}" added.`, 'success');
+    } catch (err: any) {
+      if (err?.code === 'PASSCODE_REQUIRED') {
+        handleLockAdminPanel();
+      }
+      addToast(err?.message || 'Failed to add passcode.', 'error');
+    } finally {
+      setIsCreatingPasscode(false);
+    }
+  };
+
+  const handleTogglePasscode = async (item: AdminPasscodeInfo) => {
+    setTogglingPasscodeId(item.id);
+    try {
+      const updated = await api.toggleAdminPasscode(item.id, !item.isActive);
+      setPasscodesList((prev) => prev.map((p) => (p.id === item.id ? updated : p)));
+      addToast(`Passcode "${item.label}" ${updated.isActive ? 'enabled' : 'disabled'}.`, 'success');
+    } catch (err: any) {
+      if (err?.code === 'PASSCODE_REQUIRED') {
+        handleLockAdminPanel();
+      }
+      addToast(err?.message || 'Could not update passcode.', 'error');
+    } finally {
+      setTogglingPasscodeId(null);
+    }
+  };
+
+  const handleConfirmDeletePasscode = async () => {
+    if (!deletePasscodeTarget) return;
+    const target = deletePasscodeTarget;
+    setIsDeletingPasscodeId(target.id);
+    try {
+      await api.deleteAdminPasscode(target.id);
+      const remaining = passcodesList.filter((p) => p.id !== target.id);
+      setPasscodesList(remaining);
+      setDeletePasscodeTarget(null);
+      addToast(`Passcode "${target.label}" deleted.`, 'success');
+      if (remaining.length === 0 && !envPasscodeConfigured) {
+        setHasPasscode(false);
+        api.lockAdminPanel();
+        setIsPanelUnlocked(false);
+      }
+    } catch (err: any) {
+      if (err?.code === 'PASSCODE_REQUIRED') {
+        handleLockAdminPanel();
+      }
+      addToast(err?.message || 'Failed to delete passcode.', 'error');
+    } finally {
+      setIsDeletingPasscodeId(null);
+    }
+  };
+
   const ADMIN_EMAIL = 'saviorquest3@gmail.com';
   const isAdmin = Boolean(currentUser && currentUser.email?.toLowerCase().trim() === ADMIN_EMAIL);
   if (!isAdmin) {
@@ -710,6 +929,154 @@ export const AdminDashboard: React.FC = () => {
         <p className="text-xs text-slate-500 mt-1 mb-4">
           This portal is restricted to authorized platform administrators. Please sign in with an administrator account.
         </p>
+      </div>
+    );
+  }
+
+  if (passcodeStatusLoading) {
+    return (
+      <div className="max-w-md mx-auto my-16 p-8 bg-white rounded-2xl border border-slate-200 shadow-xs text-center space-y-3">
+        <div className="w-11 h-11 rounded-xl bg-slate-900 text-white flex items-center justify-center mx-auto">
+          <Lock className="w-5 h-5 animate-pulse" />
+        </div>
+        <h2 className="text-base font-bold text-slate-900">Verifying Admin Console Security</h2>
+        <p className="text-xs text-slate-500">Checking server-enforced passcode lock status...</p>
+      </div>
+    );
+  }
+
+  if (!isPanelUnlocked) {
+    return (
+      <div className="max-w-md mx-auto my-10 sm:my-16 px-3">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="bg-slate-900 text-white p-5 flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+              {hasPasscode ? <Lock className="w-5 h-5" /> : <KeyRound className="w-5 h-5" />}
+            </div>
+            <div>
+              <h1 className="text-base font-bold text-white">
+                {hasPasscode ? 'Admin Console Locked' : 'Create Initial Admin Passcode'}
+              </h1>
+              <p className="text-[11px] text-slate-300">
+                {hasPasscode
+                  ? 'Enter an active admin passcode to unlock platform controls.'
+                  : 'Protect your Admin Console with a server-verified passcode. You can add unlimited passcodes later.'}
+              </p>
+            </div>
+          </div>
+
+          <div className="p-5 space-y-4">
+            <div className="flex items-center justify-between text-[11px] bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+              <span className="text-slate-500 font-medium">Signed-in Admin</span>
+              <span className="font-mono font-bold text-slate-800 truncate max-w-[220px]">{currentUser?.email}</span>
+            </div>
+
+            {unlockError && (
+              <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <div className="flex-1">
+                  <p>{unlockError}</p>
+                </div>
+              </div>
+            )}
+
+            {hasPasscode ? (
+              <form onSubmit={handleUnlockSubmit} className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Admin Passcode</label>
+                  <div className="relative">
+                    <input
+                      type={showPasscodeText ? 'text' : 'password'}
+                      value={passcodeInput}
+                      onChange={(e) => setPasscodeInput(e.target.value)}
+                      autoComplete="off"
+                      autoFocus
+                      placeholder="Enter any active admin passcode"
+                      className="w-full min-h-[42px] bg-white border border-slate-300 rounded-xl pl-3 pr-10 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPasscodeText((v) => !v)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-800 cursor-pointer"
+                      aria-label={showPasscodeText ? 'Hide passcode' : 'Show passcode'}
+                    >
+                      {showPasscodeText ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  disabled={isUnlocking}
+                  className="w-full min-h-[42px] rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  <Unlock className="w-4 h-4 text-emerald-400" />
+                  <span>{isUnlocking ? 'Verifying...' : 'Unlock Admin Console'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void checkAdminPasscodeGate()}
+                  disabled={isUnlocking}
+                  className="w-full min-h-[36px] rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-[11px] font-semibold cursor-pointer"
+                >
+                  Refresh Lock Status
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={handleInitialSetupSubmit} className="space-y-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Passcode Label</label>
+                  <input
+                    type="text"
+                    value={setupLabel}
+                    onChange={(e) => setSetupLabel(e.target.value)}
+                    maxLength={60}
+                    placeholder="e.g. Primary Admin Passcode"
+                    className="w-full min-h-[40px] bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">New Passcode (min 4 chars)</label>
+                  <div className="relative">
+                    <input
+                      type={showPasscodeText ? 'text' : 'password'}
+                      value={setupPasscode}
+                      onChange={(e) => setSetupPasscode(e.target.value)}
+                      autoComplete="new-password"
+                      placeholder="Enter new passcode"
+                      className="w-full min-h-[40px] bg-white border border-slate-300 rounded-xl pl-3 pr-10 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPasscodeText((v) => !v)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-800 cursor-pointer"
+                    >
+                      {showPasscodeText ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Confirm Passcode</label>
+                  <input
+                    type={showPasscodeText ? 'text' : 'password'}
+                    value={setupConfirm}
+                    onChange={(e) => setSetupConfirm(e.target.value)}
+                    autoComplete="new-password"
+                    placeholder="Re-enter passcode"
+                    className="w-full min-h-[40px] bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={isUnlocking}
+                  className="w-full min-h-[42px] rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  <KeyRound className="w-4 h-4" />
+                  <span>{isUnlocking ? 'Saving...' : 'Create Passcode & Unlock Console'}</span>
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
       </div>
     );
   }
@@ -725,7 +1092,7 @@ export const AdminDashboard: React.FC = () => {
           <div>
             <h1 className="text-base sm:text-lg font-bold text-white">Kumpi Market Uganda - Admin Console</h1>
             <p className="text-[11px] text-slate-400">
-              Moderation, dynamic fee configurations, financial ledger, and audit logs.
+              Moderation, dynamic fee configurations, financial ledger, passcodes, and audit logs.
             </p>
           </div>
         </div>
@@ -743,6 +1110,14 @@ export const AdminDashboard: React.FC = () => {
           <span className="text-[11px] px-2.5 py-1 rounded bg-slate-800 text-slate-300 font-mono">
             {settings?.sandboxMode ? 'MoMo Sandbox' : 'Live Production'}
           </span>
+          <button
+            type="button"
+            onClick={handleLockAdminPanel}
+            className="text-[11px] px-3 py-1.5 min-h-[34px] rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 font-bold flex items-center gap-1.5 border border-amber-400/30 transition-colors cursor-pointer"
+          >
+            <Lock className="w-3.5 h-3.5" />
+            <span>Lock Panel</span>
+          </button>
         </div>
       </div>
 
@@ -875,6 +1250,20 @@ export const AdminDashboard: React.FC = () => {
         >
           <ClipboardList className="w-3.5 h-3.5" />
           <span>Audit Logs</span>
+        </button>
+        <button
+          onClick={() => setActiveTab('security')}
+          className={`px-3.5 py-2 min-h-[40px] text-xs font-bold rounded-lg whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 cursor-pointer ${
+            activeTab === 'security' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <KeyRound className="w-3.5 h-3.5" />
+          <span>Panel Passcodes</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-bold ${
+            activeTab === 'security' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-800'
+          }`}>
+            {passcodesList.length}
+          </span>
         </button>
       </div>
 
@@ -2102,6 +2491,42 @@ export const AdminDashboard: React.FC = () => {
                         />
                       </div>
                     </div>
+                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200/70">
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Boost Add-on (UGX)</label>
+                        <input
+                          type="number"
+                          step="500"
+                          min="0"
+                          value={pkg.boostPriceUgx ?? 5000}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            setEditedPackages((prev: any) => ({
+                              ...prev,
+                              [key]: { ...prev[key], boostPriceUgx: val }
+                            }));
+                          }}
+                          className="w-full min-h-[36px] bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-black text-amber-800 tabular-nums focus:ring-2 focus:ring-emerald-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Featured Add-on (UGX)</label>
+                        <input
+                          type="number"
+                          step="500"
+                          min="0"
+                          value={pkg.featuredPriceUgx ?? 10000}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            setEditedPackages((prev: any) => ({
+                              ...prev,
+                              [key]: { ...prev[key], featuredPriceUgx: val }
+                            }));
+                          }}
+                          className="w-full min-h-[36px] bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-black text-emerald-800 tabular-nums focus:ring-2 focus:ring-emerald-500"
+                        />
+                      </div>
+                    </div>
                   </div>
                 ))}
             </div>
@@ -2462,6 +2887,169 @@ export const AdminDashboard: React.FC = () => {
                 </span>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 7: ADMIN PANEL PASSCODES (UNLIMITED) */}
+      {activeTab === 'security' && (
+        <div className="space-y-5">
+          <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <KeyRound className="w-4 h-4 text-emerald-700" />
+                  <span>Create New Admin Panel Passcode</span>
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Create as many passcodes as you need across your Website &amp; Android APK. Passcodes are salted &amp; PBKDF2-hashed on the server and never stored in plain text.
+                </p>
+              </div>
+              {envPasscodeConfigured && (
+                <span className="text-[11px] px-2.5 py-1 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold shrink-0">
+                  Master Env Passcode Active
+                </span>
+              )}
+            </div>
+
+            <form onSubmit={handleCreateAdditionalPasscode} className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">Label / Device Name</label>
+                <input
+                  type="text"
+                  value={newPasscodeLabel}
+                  onChange={(e) => setNewPasscodeLabel(e.target.value)}
+                  maxLength={60}
+                  placeholder="e.g. Office Laptop, Backup Phone"
+                  className="w-full min-h-[40px] bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">Passcode (min 4 chars)</label>
+                <div className="relative">
+                  <input
+                    type={showNewPasscodeText ? 'text' : 'password'}
+                    value={newPasscodeSecret}
+                    onChange={(e) => setNewPasscodeSecret(e.target.value)}
+                    autoComplete="new-password"
+                    placeholder="Enter passcode"
+                    className="w-full min-h-[40px] bg-white border border-slate-300 rounded-xl pl-3 pr-9 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPasscodeText((v) => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-800 cursor-pointer"
+                  >
+                    {showNewPasscodeText ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 mb-1">Confirm Passcode</label>
+                <input
+                  type={showNewPasscodeText ? 'text' : 'password'}
+                  value={newPasscodeConfirm}
+                  onChange={(e) => setNewPasscodeConfirm(e.target.value)}
+                  autoComplete="new-password"
+                  placeholder="Re-enter passcode"
+                  className="w-full min-h-[40px] bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={isCreatingPasscode}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+              >
+                <Plus className="w-4 h-4" />
+                <span>{isCreatingPasscode ? 'Saving...' : 'Add Passcode'}</span>
+              </button>
+            </form>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+            <div className="p-4 border-b border-slate-200 flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Saved Admin Passcodes ({passcodesList.length})
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Any enabled passcode unlocks the Admin Console on both Website and Android APK.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadAdminPasscodes()}
+                disabled={isLoadingPasscodes}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RotateCw className={`w-3.5 h-3.5 ${isLoadingPasscodes ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </button>
+            </div>
+
+            {isLoadingPasscodes && passcodesList.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">Loading saved passcodes...</div>
+            ) : passcodesList.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">
+                No database passcodes saved yet. Use the form above to add one or more passcodes.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {passcodesList.map((item) => {
+                  const toggling = togglingPasscodeId === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-bold text-slate-900">{item.label}</span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              item.isActive
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : 'bg-slate-200 text-slate-600'
+                            }`}
+                          >
+                            {item.isActive ? 'Active' : 'Disabled'}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums">
+                          <span>Created: {new Date(item.createdAt).toLocaleString()}</span>
+                          <span>
+                            Last Used: {item.lastUsedAt ? new Date(item.lastUsedAt).toLocaleString() : 'Never used'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={toggling}
+                          onClick={() => void handleTogglePasscode(item)}
+                          className={`px-3 py-1.5 min-h-[34px] rounded-lg border text-xs font-bold cursor-pointer disabled:opacity-50 ${
+                            item.isActive
+                              ? 'border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800'
+                              : 'border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          {toggling ? 'Updating...' : item.isActive ? 'Disable' : 'Enable'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeletePasscodeTarget(item)}
+                          className="px-3 py-1.5 min-h-[34px] rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -2918,6 +3506,51 @@ export const AdminDashboard: React.FC = () => {
                     <span>Permanently Delete</span>
                   </>
                 )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* In-App Confirmation Modal for Passcode Deletion */}
+      {deletePasscodeTarget && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200">
+            <div className="flex items-center gap-3 text-rose-600 mb-3">
+              <div className="w-10 h-10 rounded-full bg-rose-100 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5 text-rose-600" />
+              </div>
+              <div>
+                <h3 className="text-sm font-black text-slate-900">Delete Admin Passcode</h3>
+                <p className="text-[11px] text-slate-500 font-medium">Admin Console Security</p>
+              </div>
+            </div>
+            <p className="text-xs text-slate-700 leading-relaxed mb-4">
+              Are you sure you want to permanently delete passcode <strong className="text-slate-900">"{deletePasscodeTarget.label}"</strong>?
+              {passcodesList.length <= 1 && !envPasscodeConfigured && (
+                <>
+                  <br /><br />
+                  This is your last saved passcode. Deleting it will lock the Admin Console and require creating a new initial passcode on next visit.
+                </>
+              )}
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setDeletePasscodeTarget(null)}
+                disabled={Boolean(isDeletingPasscodeId)}
+                className="px-4 py-2 min-h-[40px] rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 font-bold text-xs cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmDeletePasscode()}
+                disabled={Boolean(isDeletingPasscodeId)}
+                className="px-4 py-2 min-h-[40px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{isDeletingPasscodeId ? 'Deleting...' : 'Delete Passcode'}</span>
               </button>
             </div>
           </div>

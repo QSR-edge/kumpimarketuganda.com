@@ -68,6 +68,12 @@ public class MainActivity extends Activity {
     public List<Models.PaymentRecord> userPayments = new ArrayList<>();
     public List<Models.UserProfile> adminUsers = new ArrayList<>();
     public List<Models.PrivacyRequest> privacyRequests = new ArrayList<>();
+    public List<Models.AdminPasscodeInfo> adminPasscodes = new ArrayList<>();
+    public boolean adminPasscodeChecking = false;
+    public boolean adminPasscodeChecked = false;
+    public boolean adminHasPasscode = true;
+    public boolean adminEnvPasscodeConfigured = false;
+    public String adminPasscodeGateError = "";
     public String adminUserFilter = "all";
     public String adminUserSearch = "";
     public String profileDraftAvatarDataUri = "";
@@ -408,33 +414,116 @@ public class MainActivity extends Activity {
 
     private void loadUserBackgroundData() {
         if (currentUser == null) return;
-        final String uid = currentUser.id;
-        final boolean admin = currentUser.isAdmin();
+        final String initialUid = currentUser.id;
+        final boolean initialAdmin = currentUser.isAdmin();
         favoriteIds = FirebaseRestClient.getFavoriteIds(this);
         savedSearches = FirebaseRestClient.getSavedSearches(this);
         new Thread(() -> {
-            List<Models.Conversation> convs = FirebaseRestClient.fetchConversationsForUser(uid);
+            Models.UserProfile syncedProfile = null;
+            try {
+                if (FirebaseRestClient.hasValidOrRefreshableAuth(MainActivity.this)) {
+                    syncedProfile = FirebaseRestClient.restoreSavedSession(MainActivity.this);
+                }
+            } catch (Exception ignored) {
+            }
+            final String resolvedUid = (syncedProfile != null && !Models.nonEmpty(syncedProfile.id, "").isEmpty())
+                    ? syncedProfile.id
+                    : initialUid;
+            final boolean resolvedAdmin = (syncedProfile != null && syncedProfile.isAdmin()) || initialAdmin;
+            final boolean resolvedAdminUnlocked = resolvedAdmin && FirebaseRestClient.isAdminPanelUnlocked();
+            List<Models.Conversation> convs = FirebaseRestClient.fetchConversationsForUser(resolvedUid);
             List<Models.PaymentRecord> pays = FirebaseRestClient.fetchMyPayments(MainActivity.this);
-            List<Models.ListingReport> reps = admin ? FirebaseRestClient.fetchReports() : new ArrayList<>();
+            List<Models.ListingReport> reps = resolvedAdminUnlocked ? FirebaseRestClient.fetchReports() : new ArrayList<>();
             List<Models.UserProfile> users = new ArrayList<>();
-            if (admin) {
+            if (resolvedAdminUnlocked) {
                 try {
                     users = FirebaseRestClient.fetchAllUsersForAdmin(MainActivity.this);
                 } catch (Exception ignored) {
                 }
             }
-            List<Models.PrivacyRequest> privReqs = admin
+            List<Models.PrivacyRequest> privReqs = resolvedAdminUnlocked
                     ? FirebaseRestClient.fetchPrivacyRequests(MainActivity.this, true)
                     : new ArrayList<>();
+            List<Models.AdminPasscodeInfo> passcodes = new ArrayList<>();
+            if (resolvedAdminUnlocked) {
+                try {
+                    passcodes = FirebaseRestClient.fetchAdminPasscodes(MainActivity.this);
+                } catch (Exception ignored) {
+                }
+            }
+            final Models.UserProfile finalSyncedProfile = syncedProfile;
             final List<Models.UserProfile> finalUsers = users;
             final List<Models.PrivacyRequest> finalPrivReqs = privReqs;
+            final List<Models.AdminPasscodeInfo> finalPasscodes = passcodes;
             mainHandler.post(() -> {
+                boolean profileUpdated = false;
+                if (finalSyncedProfile != null && currentUser != null
+                        && Models.nonEmpty(finalSyncedProfile.id, "").equals(Models.nonEmpty(currentUser.id, ""))) {
+                    boolean changed = finalSyncedProfile.onboardingCompleted != currentUser.onboardingCompleted
+                            || finalSyncedProfile.isVerified != currentUser.isVerified
+                            || !Models.nonEmpty(finalSyncedProfile.role, "").equals(Models.nonEmpty(currentUser.role, ""))
+                            || !Models.nonEmpty(finalSyncedProfile.phone, "").equals(Models.nonEmpty(currentUser.phone, ""))
+                            || !Models.nonEmpty(finalSyncedProfile.district, "").equals(Models.nonEmpty(currentUser.district, ""))
+                            || !Models.nonEmpty(finalSyncedProfile.verificationStatus, "").equals(Models.nonEmpty(currentUser.verificationStatus, ""));
+                    currentUser = finalSyncedProfile;
+                    if (!finalSyncedProfile.needsOnboarding() && !Models.nonEmpty(finalSyncedProfile.district, "").isEmpty()) {
+                        userLocation = finalSyncedProfile.district;
+                        districtFilterSelection = userLocation;
+                    }
+                    profileUpdated = changed;
+                }
                 userConversations = convs;
                 userPayments = pays;
                 allReports = reps;
                 adminUsers = finalUsers;
                 privacyRequests = finalPrivReqs;
-                if (activeTab == 4 && dashboardSubTab != 3) {
+                adminPasscodes = finalPasscodes;
+                if ((profileUpdated || activeTab == 4) && dashboardSubTab != 3 && !shouldDeferBackgroundRender()) {
+                    renderCurrentTab();
+                }
+            });
+        }).start();
+    }
+
+    public void lockAdminPanel() {
+        FirebaseRestClient.clearAdminUnlockToken();
+        adminUsers.clear();
+        allReports.clear();
+        privacyRequests.clear();
+        adminPasscodes.clear();
+        adminPasscodeGateError = "";
+        adminPasscodeChecked = false;
+        adminPasscodeChecking = false;
+        renderCurrentTab();
+    }
+
+    public void loadAdminUnlockedDataAsync() {
+        if (currentUser == null || !currentUser.isAdmin() || !FirebaseRestClient.isAdminPanelUnlocked()) {
+            return;
+        }
+        new Thread(() -> {
+            List<Models.ListingReport> reps = FirebaseRestClient.fetchReports();
+            List<Models.UserProfile> users = new ArrayList<>();
+            try {
+                users = FirebaseRestClient.fetchAllUsersForAdmin(MainActivity.this);
+            } catch (Exception ignored) {
+            }
+            List<Models.PrivacyRequest> privReqs = FirebaseRestClient.fetchPrivacyRequests(MainActivity.this, true);
+            List<Models.AdminPasscodeInfo> passcodes = new ArrayList<>();
+            try {
+                passcodes = FirebaseRestClient.fetchAdminPasscodes(MainActivity.this);
+            } catch (Exception ignored) {
+            }
+            final List<Models.UserProfile> finalUsers = users;
+            final List<Models.PrivacyRequest> finalPrivReqs = privReqs;
+            final List<Models.AdminPasscodeInfo> finalPasscodes = passcodes;
+            mainHandler.post(() -> {
+                if (!FirebaseRestClient.isAdminPanelUnlocked()) return;
+                allReports = reps;
+                adminUsers = finalUsers;
+                privacyRequests = finalPrivReqs;
+                adminPasscodes = finalPasscodes;
+                if (activeTab == 4 && dashboardSubTab == 2 && !shouldDeferBackgroundRender()) {
                     renderCurrentTab();
                 }
             });
@@ -449,6 +538,12 @@ public class MainActivity extends Activity {
         allReports.clear();
         adminUsers.clear();
         privacyRequests.clear();
+        adminPasscodes.clear();
+        adminPasscodeChecking = false;
+        adminPasscodeChecked = false;
+        adminHasPasscode = true;
+        adminEnvPasscodeConfigured = false;
+        adminPasscodeGateError = "";
         profileDraftAvatarDataUri = "";
         verifyNationalIdDataUri = "";
         onboardingAvatarDataUri = "";
@@ -916,6 +1011,7 @@ public class MainActivity extends Activity {
         View focus = getCurrentFocus();
         if (focus instanceof EditText) return true;
         if (activeTab == 2) return true;
+        if (activeTab == 4 && dashboardSubTab == 2 && !FirebaseRestClient.isAdminPanelUnlocked()) return true;
         if (activeTab == 4 && (currentUser == null || currentUser.needsOnboarding())) return true;
         return false;
     }
@@ -971,21 +1067,30 @@ public class MainActivity extends Activity {
                         : new ArrayList<>();
                 boolean isAdminUser = (restoredUser != null && restoredUser.isAdmin())
                         || (stillHasAuth && currentUser != null && currentUser.isAdmin());
-                List<Models.ListingReport> loadedReports = isAdminUser
+                boolean isAdminUnlocked = isAdminUser && FirebaseRestClient.isAdminPanelUnlocked();
+                List<Models.ListingReport> loadedReports = isAdminUnlocked
                         ? FirebaseRestClient.fetchReports()
                         : new ArrayList<>();
                 List<Models.UserProfile> loadedAdminUsers = new ArrayList<>();
-                if (isAdminUser) {
+                if (isAdminUnlocked) {
                     try {
                         loadedAdminUsers = FirebaseRestClient.fetchAllUsersForAdmin(MainActivity.this);
                     } catch (Exception ignored) {
                     }
                 }
-                List<Models.PrivacyRequest> loadedPrivacyReqs = isAdminUser
+                List<Models.PrivacyRequest> loadedPrivacyReqs = isAdminUnlocked
                         ? FirebaseRestClient.fetchPrivacyRequests(MainActivity.this, true)
                         : new ArrayList<>();
+                List<Models.AdminPasscodeInfo> loadedAdminPasscodes = new ArrayList<>();
+                if (isAdminUnlocked) {
+                    try {
+                        loadedAdminPasscodes = FirebaseRestClient.fetchAdminPasscodes(MainActivity.this);
+                    } catch (Exception ignored) {
+                    }
+                }
                 final List<Models.UserProfile> finalAdminUsers = loadedAdminUsers;
                 final List<Models.PrivacyRequest> finalPrivacyReqs = loadedPrivacyReqs;
+                final List<Models.AdminPasscodeInfo> finalAdminPasscodes = loadedAdminPasscodes;
 
                 mainHandler.post(() -> {
                     allListings = loadedAds;
@@ -1015,6 +1120,7 @@ public class MainActivity extends Activity {
                     allReports = loadedReports;
                     adminUsers = finalAdminUsers;
                     privacyRequests = finalPrivacyReqs;
+                    adminPasscodes = finalAdminPasscodes;
 
                     String newSig = computeDataSignature();
                     boolean dataChanged = !newSig.equals(lastDataSignature);
@@ -2184,16 +2290,36 @@ public class MainActivity extends Activity {
         Runnable applyFilter = () -> {
             resultsContainer.removeAllViews();
             String q = searchQuery.trim().toLowerCase();
+            String[] tokens = q.isEmpty() ? new String[0] : q.split("\\s+");
             List<Models.Advertisement> matches = new ArrayList<>();
             for (Models.Advertisement ad : activeAds) {
-                boolean matchQ = q.isEmpty()
-                        || Models.nonEmpty(ad.title, "").toLowerCase().contains(q)
-                        || Models.nonEmpty(ad.description, "").toLowerCase().contains(q)
-                        || Models.nonEmpty(ad.categoryName, "").toLowerCase().contains(q)
-                        || Models.nonEmpty(ad.subcategory, "").toLowerCase().contains(q)
-                        || Models.nonEmpty(ad.district, "").toLowerCase().contains(q);
-                boolean matchCat = "all".equals(selectedCategoryId) || selectedCategoryId.equals(ad.categoryId);
-                boolean matchDist = "All Districts".equals(selectedDistrict) || selectedDistrict.equalsIgnoreCase(Models.nonEmpty(ad.district, ""));
+                boolean matchQ = true;
+                if (tokens.length > 0) {
+                    String fullText = (Models.nonEmpty(ad.title, "") + " "
+                            + Models.nonEmpty(ad.description, "") + " "
+                            + Models.nonEmpty(ad.categoryName, "") + " "
+                            + Models.nonEmpty(ad.subcategory, "") + " "
+                            + Models.nonEmpty(ad.district, "") + " "
+                            + Models.nonEmpty(ad.town, "")).toLowerCase();
+                    for (String token : tokens) {
+                        if (!token.isEmpty() && !fullText.contains(token)) {
+                            matchQ = false;
+                            break;
+                        }
+                    }
+                }
+                boolean matchCat = selectedCategoryId == null
+                        || "all".equalsIgnoreCase(selectedCategoryId)
+                        || selectedCategoryId.trim().isEmpty()
+                        || selectedCategoryId.equalsIgnoreCase(ad.categoryId)
+                        || Models.nonEmpty(ad.categoryName, "").equalsIgnoreCase(selectedCategoryId);
+                boolean matchDist = selectedDistrict == null
+                        || "All Districts".equalsIgnoreCase(selectedDistrict)
+                        || "all".equalsIgnoreCase(selectedDistrict)
+                        || selectedDistrict.toLowerCase().contains("all")
+                        || selectedDistrict.trim().isEmpty()
+                        || selectedDistrict.equalsIgnoreCase(Models.nonEmpty(ad.district, ""))
+                        || Models.nonEmpty(ad.district, "").toLowerCase().contains(selectedDistrict.toLowerCase().trim());
                 if (matchQ && matchCat && matchDist) {
                     matches.add(ad);
                 }
@@ -2549,7 +2675,7 @@ public class MainActivity extends Activity {
         boolean isBizAccount = currentUser != null && (currentUser.isBusinessAccount() || currentUser.isAdmin());
         pkgNoteTv.setText(isBizAccount
                 ? "Business Account: Regular + Business Pro, Business Golden & Diamond unlocked."
-                : "Regular Account: Standard, Featured, Boosted & Agent single-product packages.");
+                : "Regular Account: Standard, Featured & Bronze single-product packages.");
         pkgNoteTv.setTextColor(UiHelper.SLATE_600);
         pkgNoteTv.setTextSize(11.5f);
 
@@ -2564,6 +2690,30 @@ public class MainActivity extends Activity {
         pkgListContainer.setOrientation(LinearLayout.VERTICAL);
         final LinearLayout[] pkgCardViews = new LinearLayout[eligiblePkgs.size()];
         final ImageView[] pkgCheckViews = new ImageView[eligiblePkgs.size()];
+
+        final CheckBox boostAddonCb = new CheckBox(this);
+        boostAddonCb.setText("Add Boosting Priority (+UGX 5,000)");
+        boostAddonCb.setTextSize(12.5f);
+        boostAddonCb.setTextColor(UiHelper.SLATE_900);
+
+        final CheckBox featAddonCb = new CheckBox(this);
+        featAddonCb.setText("Add Featured Spotlight (+UGX 10,000)");
+        featAddonCb.setTextSize(12.5f);
+        featAddonCb.setTextColor(UiHelper.SLATE_900);
+
+        LinearLayout bizAddonBox = new LinearLayout(this);
+        bizAddonBox.setOrientation(LinearLayout.VERTICAL);
+        bizAddonBox.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#FFFBEB"), Color.parseColor("#FDE68A"), 8));
+        bizAddonBox.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 8), UiHelper.dp(this, 10), UiHelper.dp(this, 8));
+        TextView bizAddonTitle = new TextView(this);
+        bizAddonTitle.setText("Business Account Promotion Add-ons");
+        bizAddonTitle.setTextSize(12f);
+        bizAddonTitle.setTypeface(null, Typeface.BOLD);
+        bizAddonTitle.setTextColor(Color.parseColor("#92400E"));
+        bizAddonBox.addView(bizAddonTitle, UiHelper.marginBottom(this, 4));
+        bizAddonBox.addView(boostAddonCb, UiHelper.marginBottom(this, 2));
+        bizAddonBox.addView(featAddonCb);
+        bizAddonBox.setVisibility(isBizAccount ? View.VISIBLE : View.GONE);
 
         EditText momoInput = UiHelper.makeInput(this, "MTN MoMo or Airtel Money Number to Pay *");
         momoInput.setInputType(InputType.TYPE_CLASS_PHONE);
@@ -2607,10 +2757,22 @@ public class MainActivity extends Activity {
             }
             Models.ListingPackage activePkg = eligiblePkgs.get(cur);
             selectedPackageForPost = activePkg.id;
-            long effFee = settings.freePostingEnabled ? 0L : activePkg.feeUgx;
+            long bPrice = activePkg.boostPriceUgx > 0 ? activePkg.boostPriceUgx : 5000L;
+            long fPrice = activePkg.featuredPriceUgx > 0 ? activePkg.featuredPriceUgx : 10000L;
+            boostAddonCb.setText("Add Boosting Priority (+" + Models.formatUgx(bPrice) + ")");
+            featAddonCb.setText("Add Featured Spotlight (+" + Models.formatUgx(fPrice) + ")");
+            long extra = 0L;
+            if (isBizAccount) {
+                if (boostAddonCb.isChecked()) extra += bPrice;
+                if (featAddonCb.isChecked()) extra += fPrice;
+            }
+            long effFee = settings.freePostingEnabled ? 0L : (activePkg.feeUgx + extra);
             momoInput.setVisibility(effFee == 0L ? View.GONE : View.VISIBLE);
             submitBtn.setText(effFee == 0L ? "Publish Ad Free" : ("Pay " + Models.formatUgx(effFee) + " & Publish"));
         };
+
+        boostAddonCb.setOnCheckedChangeListener((btn, isChecked) -> updatePackageCardsUi.run());
+        featAddonCb.setOnCheckedChangeListener((btn, isChecked) -> updatePackageCardsUi.run());
 
         for (int i = 0; i < eligiblePkgs.size(); i++) {
             final int idx = i;
@@ -3322,7 +3484,7 @@ public class MainActivity extends Activity {
             final String modeParam = isAuthRegisterMode ? "register" : "login";
             final String distParam = userLocation != null ? userLocation : "Kampala Capital City";
             new Thread(() -> {
-                String baseUrl = FirebaseRestClient.resolveApkGoogleAuthBaseUrl();
+                String baseUrl = FirebaseRestClient.resolveApkGoogleAuthBaseUrl(MainActivity.this);
                 String encodedDist = "Kampala%20Capital%20City";
                 try {
                     encodedDist = URLEncoder.encode(distParam, "UTF-8");
@@ -4095,8 +4257,11 @@ public class MainActivity extends Activity {
             dashBtns.addView(editBtn);
 
             if (expired) {
+                long packageRenewFee = Models.resolvePackageRenewalFee(settings, ad.packageId);
                 Button renBtn = UiHelper.smallPillButton(this,
-                        settings.freeRenewalEnabled ? "Renew Free" : ("Renew (" + Models.formatUgx(settings.renewalFeeUgx) + ")"),
+                        (settings.freeRenewalEnabled || packageRenewFee == 0L)
+                                ? "Renew Free"
+                                : ("Renew (" + Models.formatUgx(packageRenewFee) + ")"),
                         UiHelper.EMERALD, Color.WHITE);
                 LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 rLp.leftMargin = UiHelper.dp(this, 8);

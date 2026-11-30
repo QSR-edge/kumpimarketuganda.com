@@ -555,6 +555,12 @@ public class DashboardViews {
     }
 
     private static void buildAdminSection(final MainActivity act, LinearLayout col) {
+        if (act.currentUser == null || !act.currentUser.isAdmin()) return;
+        if (!FirebaseRestClient.isAdminPanelUnlocked()) {
+            buildAdminPasscodeGate(act, col);
+            return;
+        }
+
         long revenue = 0L;
         int activeCnt = 0;
         int expiredCnt = 0;
@@ -564,17 +570,30 @@ public class DashboardViews {
             else if ("active".equals(ad.status)) activeCnt++;
         }
 
-        // KPI Summary Card (crisp emerald deep + hairline border)
+        // KPI Summary Card (crisp emerald deep + hairline border + Lock Panel action)
         LinearLayout kpi = new LinearLayout(act);
         kpi.setOrientation(LinearLayout.VERTICAL);
         kpi.setBackground(UiHelper.outlinedBg(act, UiHelper.EMERALD_DEEP, UiHelper.EMERALD_HERO, 10));
         kpi.setPadding(UiHelper.dp(act, 12), UiHelper.dp(act, 12), UiHelper.dp(act, 12), UiHelper.dp(act, 12));
+
+        LinearLayout kpiTop = new LinearLayout(act);
+        kpiTop.setOrientation(LinearLayout.HORIZONTAL);
+        kpiTop.setGravity(Gravity.CENTER_VERTICAL);
         TextView kpiTitle = new TextView(act);
         kpiTitle.setText("Admin Platform Overview");
         kpiTitle.setTextColor(Color.WHITE);
         kpiTitle.setTypeface(null, Typeface.BOLD);
         kpiTitle.setTextSize(14.5f);
-        kpi.addView(kpiTitle);
+        kpiTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        kpiTop.addView(kpiTitle);
+
+        Button lockBtn = UiHelper.smallPillButton(act, "Lock Panel", UiHelper.RED_BG, UiHelper.RED);
+        lockBtn.setOnClickListener(v -> {
+            act.lockAdminPanel();
+            Toast.makeText(act, "Admin Console locked.", Toast.LENGTH_SHORT).show();
+        });
+        kpiTop.addView(lockBtn);
+        kpi.addView(kpiTop);
 
         TextView kpiStats = new TextView(act);
         kpiStats.setText("Accounts: " + act.adminUsers.size()
@@ -583,9 +602,12 @@ public class DashboardViews {
                 + "\nTracked Fees: " + Models.formatUgx(revenue));
         kpiStats.setTextColor(Color.parseColor("#D1FAE5"));
         kpiStats.setTextSize(12f);
-        kpiStats.setPadding(0, UiHelper.dp(act, 4), 0, 0);
+        kpiStats.setPadding(0, UiHelper.dp(act, 6), 0, 0);
         kpi.addView(kpiStats);
         col.addView(kpi, UiHelper.marginBottom(act, 12));
+
+        // 0. Admin Console Passcodes Management (Unlimited passcodes)
+        buildAdminPasscodesSection(act, col);
 
         // 1. Accounts & National ID KYC Management
         LinearLayout uHdr = new LinearLayout(act);
@@ -1095,6 +1117,14 @@ public class DashboardViews {
         qtyEt.setInputType(InputType.TYPE_CLASS_NUMBER);
         qtyEt.setText(String.valueOf(isNew ? 1 : existing.listingQuantity));
 
+        EditText boostPriceEt = UiHelper.makeInput(act, "Boost Add-on Fee (UGX)");
+        boostPriceEt.setInputType(InputType.TYPE_CLASS_NUMBER);
+        boostPriceEt.setText(String.valueOf(isNew ? 5000L : existing.boostPriceUgx));
+
+        EditText featuredPriceEt = UiHelper.makeInput(act, "Featured Add-on Fee (UGX)");
+        featuredPriceEt.setInputType(InputType.TYPE_CLASS_NUMBER);
+        featuredPriceEt.setText(String.valueOf(isNew ? 10000L : existing.featuredPriceUgx));
+
         final String[] scopes = new String[]{"all", "regular", "business"};
         Spinner scopeSp = new Spinner(act);
         scopeSp.setAdapter(new ArrayAdapter<>(act, android.R.layout.simple_spinner_dropdown_item,
@@ -1109,7 +1139,7 @@ public class DashboardViews {
 
         TextView fb = new TextView(act);
         fb.setVisibility(View.GONE);
-        Button saveBtn = UiHelper.primaryButton(act, "Save Package to Cloudflare D1");
+        Button saveBtn = UiHelper.primaryButton(act, "Save Package");
 
         if (isNew) {
             box.addView(UiHelper.labelText(act, "Package Key"), UiHelper.marginBottom(act, 4));
@@ -1125,6 +1155,10 @@ public class DashboardViews {
         box.addView(daysEt, UiHelper.marginBottom(act, 8));
         box.addView(UiHelper.labelText(act, "Allowed Listings Count"), UiHelper.marginBottom(act, 4));
         box.addView(qtyEt, UiHelper.marginBottom(act, 8));
+        box.addView(UiHelper.labelText(act, "Boost Add-on Fee (UGX)"), UiHelper.marginBottom(act, 4));
+        box.addView(boostPriceEt, UiHelper.marginBottom(act, 8));
+        box.addView(UiHelper.labelText(act, "Featured Add-on Fee (UGX)"), UiHelper.marginBottom(act, 4));
+        box.addView(featuredPriceEt, UiHelper.marginBottom(act, 8));
         box.addView(UiHelper.labelText(act, "Account Eligibility"), UiHelper.marginBottom(act, 4));
         box.addView(scopeSp, UiHelper.marginBottom(act, 8));
         box.addView(activeCb, UiHelper.marginBottom(act, 8));
@@ -1154,6 +1188,8 @@ public class DashboardViews {
             target.feeUgx = act.parseLongSafe(feeEt.getText().toString());
             target.durationDays = Math.max(1, (int) act.parseLongSafe(daysEt.getText().toString()));
             target.listingQuantity = Math.max(1, (int) act.parseLongSafe(qtyEt.getText().toString()));
+            target.boostPriceUgx = act.parseLongSafe(boostPriceEt.getText().toString());
+            target.featuredPriceUgx = act.parseLongSafe(featuredPriceEt.getText().toString());
             target.allowedAccountTypes = scopes[Math.max(0, scopeSp.getSelectedItemPosition())];
             target.isActive = activeCb.isChecked();
             if (target.features == null || target.features.isEmpty()) {
@@ -1771,5 +1807,512 @@ public class DashboardViews {
         compBtn.setOnClickListener(v -> MarketplaceDialogs.showPrivacySafetyDialog(act, 3));
         privBox.addView(compBtn, UiHelper.fullWidthParams());
         col.addView(privBox, UiHelper.fullWidthParams());
+    }
+
+    private static String formatShortPasscodeTime(String iso) {
+        if (iso == null || iso.trim().isEmpty()) return "Never";
+        long ms = Models.parseIsoMillis(iso);
+        if (ms <= 0L) {
+            return iso.length() >= 10 ? iso.substring(0, 10) : iso;
+        }
+        java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.US);
+        return sdf.format(new java.util.Date(ms));
+    }
+
+    private static void setPasscodeMask(EditText et, boolean visible) {
+        int curPos = Math.max(0, et.getSelectionStart());
+        et.setInputType(InputType.TYPE_CLASS_TEXT | (visible
+                ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                : InputType.TYPE_TEXT_VARIATION_PASSWORD));
+        if (et.getText() != null) {
+            et.setSelection(Math.min(curPos, et.getText().length()));
+        }
+    }
+
+    private static void buildAdminPasscodeGate(final MainActivity act, LinearLayout col) {
+        if (!act.adminPasscodeChecked && !act.adminPasscodeChecking) {
+            act.adminPasscodeChecking = true;
+            act.adminPasscodeGateError = "";
+            new Thread(() -> {
+                try {
+                    Models.AdminPasscodeStatus st = FirebaseRestClient.fetchAdminPasscodeStatus(act);
+                    MAIN.post(() -> {
+                        act.adminPasscodeChecking = false;
+                        act.adminPasscodeChecked = true;
+                        act.adminHasPasscode = st.hasPasscode;
+                        act.adminEnvPasscodeConfigured = st.envPasscodeConfigured;
+                        act.adminPasscodeGateError = "";
+                        if (st.unlocked && FirebaseRestClient.isAdminPanelUnlocked()) {
+                            act.loadAdminUnlockedDataAsync();
+                        }
+                        act.renderCurrentTab();
+                    });
+                } catch (Exception e) {
+                    MAIN.post(() -> {
+                        act.adminPasscodeChecking = false;
+                        act.adminPasscodeChecked = true;
+                        act.adminHasPasscode = true;
+                        act.adminPasscodeGateError = FirebaseRestClient.formatNetworkError(e, null);
+                        act.renderCurrentTab();
+                    });
+                }
+            }).start();
+        }
+
+        if (act.adminPasscodeChecking) {
+            LinearLayout loadCard = new LinearLayout(act);
+            loadCard.setOrientation(LinearLayout.VERTICAL);
+            loadCard.setBackground(UiHelper.outlinedBg(act, Color.WHITE, UiHelper.SLATE_200, 12));
+            loadCard.addView(UiHelper.loadingSpinner(act, "Checking Admin Console security status..."));
+            col.addView(loadCard, UiHelper.marginBottom(act, 14));
+            return;
+        }
+
+        LinearLayout card = new LinearLayout(act);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(UiHelper.outlinedBg(act, Color.WHITE, UiHelper.SLATE_200, 14));
+        int p = UiHelper.dp(act, 16);
+        card.setPadding(p, p, p, p);
+
+        if (!act.adminHasPasscode) {
+            TextView badge = UiHelper.badgeBoxTv(act, "FIRST-TIME PASSCODE SETUP", UiHelper.AMBER_BG, UiHelper.AMBER);
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            bLp.bottomMargin = UiHelper.dp(act, 8);
+            card.addView(badge, bLp);
+
+            TextView title = UiHelper.sectionHeader(act, "Create Initial Admin Passcode");
+            card.addView(title, UiHelper.marginBottom(act, 4));
+
+            TextView sub = new TextView(act);
+            sub.setText("Set your first Admin Console passcode to lock administrative tools. Once unlocked, you can create as many passcodes as you want.");
+            sub.setTextColor(UiHelper.SLATE_600);
+            sub.setTextSize(12.5f);
+            card.addView(sub, UiHelper.marginBottom(act, 12));
+
+            EditText labelEt = UiHelper.makeInput(act, "Passcode Label (e.g. Primary Admin)");
+            labelEt.setText("Primary Admin Passcode");
+
+            EditText passEt = UiHelper.makeInput(act, "New Passcode (min 4 characters)");
+            setPasscodeMask(passEt, false);
+
+            EditText confirmEt = UiHelper.makeInput(act, "Confirm Passcode");
+            setPasscodeMask(confirmEt, false);
+
+            CheckBox showCb = new CheckBox(act);
+            showCb.setText("Show passcodes");
+            showCb.setTextSize(12.5f);
+            showCb.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                setPasscodeMask(passEt, isChecked);
+                setPasscodeMask(confirmEt, isChecked);
+            });
+
+            TextView fb = new TextView(act);
+            fb.setPadding(UiHelper.dp(act, 10), UiHelper.dp(act, 8), UiHelper.dp(act, 10), UiHelper.dp(act, 8));
+            fb.setTextSize(12.5f);
+            if (!Models.nonEmpty(act.adminPasscodeGateError, "").isEmpty()) {
+                UiHelper.showFeedback(act, fb, act.adminPasscodeGateError, true);
+            } else {
+                fb.setVisibility(View.GONE);
+            }
+
+            Button createBtn = UiHelper.primaryButton(act, "Create Passcode & Unlock");
+            createBtn.setOnClickListener(v -> {
+                String label = labelEt.getText().toString().trim();
+                String pass = passEt.getText().toString().trim();
+                String confirm = confirmEt.getText().toString().trim();
+                if (label.isEmpty()) {
+                    UiHelper.showFeedback(act, fb, "Please enter a label for this passcode.", true);
+                    return;
+                }
+                if (pass.length() < 4) {
+                    UiHelper.showFeedback(act, fb, "Passcode must be at least 4 characters long.", true);
+                    return;
+                }
+                if (!pass.equals(confirm)) {
+                    UiHelper.showFeedback(act, fb, "Passcodes do not match.", true);
+                    return;
+                }
+                createBtn.setEnabled(false);
+                createBtn.setText("Securing...");
+                UiHelper.showFeedback(act, fb, "Creating passcode on server...", false);
+                new Thread(() -> {
+                    try {
+                        FirebaseRestClient.createAdminPasscode(act, label, pass);
+                        MAIN.post(() -> {
+                            act.adminHasPasscode = true;
+                            act.adminPasscodeChecked = true;
+                            act.adminPasscodeGateError = "";
+                            Toast.makeText(act, "Admin passcode created and Console unlocked.", Toast.LENGTH_SHORT).show();
+                            act.loadAdminUnlockedDataAsync();
+                            act.renderCurrentTab();
+                        });
+                    } catch (Exception e) {
+                        MAIN.post(() -> {
+                            createBtn.setEnabled(true);
+                            createBtn.setText("Create Passcode & Unlock");
+                            String msg = FirebaseRestClient.formatNetworkError(e, null);
+                            act.adminPasscodeGateError = msg;
+                            UiHelper.showFeedback(act, fb, msg, true);
+                        });
+                    }
+                }).start();
+            });
+
+            card.addView(UiHelper.labelText(act, "Passcode Label"), UiHelper.marginBottom(act, 4));
+            card.addView(labelEt, UiHelper.marginBottom(act, 10));
+            card.addView(UiHelper.labelText(act, "Passcode (4+ chars)"), UiHelper.marginBottom(act, 4));
+            card.addView(passEt, UiHelper.marginBottom(act, 10));
+            card.addView(UiHelper.labelText(act, "Confirm Passcode"), UiHelper.marginBottom(act, 4));
+            card.addView(confirmEt, UiHelper.marginBottom(act, 6));
+            card.addView(showCb, UiHelper.marginBottom(act, 8));
+            card.addView(fb, UiHelper.marginBottom(act, 10));
+            card.addView(createBtn, UiHelper.marginBottom(act, 8));
+        } else {
+            TextView badge = UiHelper.badgeBoxTv(act, "ADMIN SECURITY GATE", UiHelper.EMERALD_DEEP, Color.WHITE);
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            bLp.bottomMargin = UiHelper.dp(act, 8);
+            card.addView(badge, bLp);
+
+            TextView title = UiHelper.sectionHeader(act, "Admin Console Locked");
+            card.addView(title, UiHelper.marginBottom(act, 4));
+
+            TextView sub = new TextView(act);
+            sub.setText("Signed in as " + Models.nonEmpty(act.currentUser.email, "admin")
+                    + "\nEnter an active Admin Console passcode to unlock moderation, pricing, and account tools.");
+            sub.setTextColor(UiHelper.SLATE_600);
+            sub.setTextSize(12.5f);
+            card.addView(sub, UiHelper.marginBottom(act, 12));
+
+            EditText passEt = UiHelper.makeInput(act, "Enter Admin Passcode");
+            setPasscodeMask(passEt, false);
+
+            CheckBox showCb = new CheckBox(act);
+            showCb.setText("Show passcode");
+            showCb.setTextSize(12.5f);
+            showCb.setOnCheckedChangeListener((buttonView, isChecked) -> setPasscodeMask(passEt, isChecked));
+
+            TextView fb = new TextView(act);
+            fb.setPadding(UiHelper.dp(act, 10), UiHelper.dp(act, 8), UiHelper.dp(act, 10), UiHelper.dp(act, 8));
+            fb.setTextSize(12.5f);
+            if (!Models.nonEmpty(act.adminPasscodeGateError, "").isEmpty()) {
+                UiHelper.showFeedback(act, fb, act.adminPasscodeGateError, true);
+            } else {
+                fb.setVisibility(View.GONE);
+            }
+
+            Button unlockBtn = UiHelper.primaryButton(act, "Unlock Admin Console");
+            unlockBtn.setOnClickListener(v -> {
+                String pass = passEt.getText().toString().trim();
+                if (pass.isEmpty()) {
+                    UiHelper.showFeedback(act, fb, "Please enter your Admin Console passcode.", true);
+                    return;
+                }
+                unlockBtn.setEnabled(false);
+                unlockBtn.setText("Verifying...");
+                UiHelper.showFeedback(act, fb, "Verifying passcode with server...", false);
+                new Thread(() -> {
+                    try {
+                        FirebaseRestClient.verifyAdminPasscode(act, pass);
+                        MAIN.post(() -> {
+                            act.adminPasscodeGateError = "";
+                            Toast.makeText(act, "Admin Console unlocked.", Toast.LENGTH_SHORT).show();
+                            act.loadAdminUnlockedDataAsync();
+                            act.renderCurrentTab();
+                        });
+                    } catch (Exception e) {
+                        MAIN.post(() -> {
+                            unlockBtn.setEnabled(true);
+                            unlockBtn.setText("Unlock Admin Console");
+                            String msg = FirebaseRestClient.formatNetworkError(e, null);
+                            act.adminPasscodeGateError = msg;
+                            UiHelper.showFeedback(act, fb, msg, true);
+                        });
+                    }
+                }).start();
+            });
+
+            card.addView(UiHelper.labelText(act, "Admin Passcode"), UiHelper.marginBottom(act, 4));
+            card.addView(passEt, UiHelper.marginBottom(act, 6));
+            card.addView(showCb, UiHelper.marginBottom(act, 8));
+            card.addView(fb, UiHelper.marginBottom(act, 10));
+            card.addView(unlockBtn, UiHelper.marginBottom(act, 8));
+        }
+
+        Button refreshBtn = UiHelper.secondaryButton(act, "Refresh Lock Status");
+        refreshBtn.setOnClickListener(v -> {
+            act.adminPasscodeChecked = false;
+            act.adminPasscodeChecking = false;
+            act.adminPasscodeGateError = "";
+            act.renderCurrentTab();
+        });
+        card.addView(refreshBtn, UiHelper.fullWidthParams());
+        col.addView(card, UiHelper.marginBottom(act, 14));
+    }
+
+    private static void buildAdminPasscodesSection(final MainActivity act, LinearLayout col) {
+        LinearLayout pcHdr = new LinearLayout(act);
+        pcHdr.setOrientation(LinearLayout.HORIZONTAL);
+        pcHdr.setGravity(Gravity.CENTER_VERTICAL);
+        TextView pcTitle = UiHelper.sectionHeader(act, "Panel Passcodes (" + act.adminPasscodes.size() + ")");
+        pcTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        pcHdr.addView(pcTitle);
+
+        Button refreshPcBtn = UiHelper.smallPillButton(act, "Refresh", UiHelper.SLATE_100, UiHelper.SLATE_900);
+        refreshPcBtn.setOnClickListener(v -> {
+            refreshPcBtn.setEnabled(false);
+            refreshPcBtn.setText("...");
+            new Thread(() -> {
+                try {
+                    List<Models.AdminPasscodeInfo> list = FirebaseRestClient.fetchAdminPasscodes(act);
+                    MAIN.post(() -> {
+                        act.adminPasscodes = list;
+                        act.renderCurrentTab();
+                    });
+                } catch (Exception e) {
+                    MAIN.post(() -> {
+                        refreshPcBtn.setEnabled(true);
+                        refreshPcBtn.setText("Refresh");
+                        String msg = FirebaseRestClient.formatNetworkError(e, null);
+                        if (msg.toLowerCase(Locale.US).contains("passcode") && msg.toLowerCase(Locale.US).contains("required")) {
+                            act.lockAdminPanel();
+                        } else {
+                            Toast.makeText(act, msg, Toast.LENGTH_LONG).show();
+                        }
+                    });
+                }
+            }).start();
+        });
+        pcHdr.addView(refreshPcBtn);
+
+        Button addPcBtn = UiHelper.smallPillButton(act, "+ Add Passcode", UiHelper.EMERALD, Color.WHITE);
+        LinearLayout.LayoutParams addLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        addLp.leftMargin = UiHelper.dp(act, 6);
+        addPcBtn.setLayoutParams(addLp);
+        addPcBtn.setOnClickListener(v -> showCreateAdminPasscodeDialog(act));
+        pcHdr.addView(addPcBtn);
+        col.addView(pcHdr, UiHelper.marginBottom(act, 4));
+
+        TextView pcSub = new TextView(act);
+        pcSub.setText("Create as many passcodes as needed. All passcodes are securely hashed on the server and work across both web and Android APK.");
+        pcSub.setTextColor(UiHelper.SLATE_600);
+        pcSub.setTextSize(11.5f);
+        col.addView(pcSub, UiHelper.marginBottom(act, 8));
+
+        if (act.adminEnvPasscodeConfigured) {
+            TextView envBadge = UiHelper.badgeBoxTv(act, "MASTER SERVER ENV PASSCODE ACTIVE", UiHelper.AMBER_BG, UiHelper.AMBER);
+            LinearLayout.LayoutParams eLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            eLp.bottomMargin = UiHelper.dp(act, 8);
+            col.addView(envBadge, eLp);
+        }
+
+        if (act.adminPasscodes.isEmpty()) {
+            col.addView(UiHelper.emptyCard(act, "No saved passcodes loaded",
+                    "Tap + Add Passcode to create a new passcode, or tap Refresh to reload saved passcodes.",
+                    null, null), UiHelper.marginBottom(act, 14));
+            return;
+        }
+
+        for (final Models.AdminPasscodeInfo pc : act.adminPasscodes) {
+            LinearLayout row = new LinearLayout(act);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setBackground(UiHelper.outlinedBg(act, Color.WHITE, UiHelper.SLATE_200, 10));
+            row.setPadding(UiHelper.dp(act, 12), UiHelper.dp(act, 10), UiHelper.dp(act, 12), UiHelper.dp(act, 10));
+
+            LinearLayout top = new LinearLayout(act);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+
+            TextView lbl = new TextView(act);
+            lbl.setText(Models.nonEmpty(pc.label, "Admin Passcode"));
+            lbl.setTextColor(UiHelper.SLATE_900);
+            lbl.setTypeface(null, Typeface.BOLD);
+            lbl.setTextSize(13.5f);
+            lbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            top.addView(lbl);
+
+            TextView stBadge = UiHelper.badgeBoxTv(act,
+                    pc.isActive ? "ACTIVE" : "DISABLED",
+                    pc.isActive ? UiHelper.EMERALD_LIGHT : UiHelper.SLATE_100,
+                    pc.isActive ? UiHelper.EMERALD_DARK : UiHelper.SLATE_600);
+            top.addView(stBadge);
+            row.addView(top);
+
+            TextView meta = new TextView(act);
+            meta.setText("Created: " + formatShortPasscodeTime(pc.createdAt)
+                    + (Models.nonEmpty(pc.lastUsedAt, "").isEmpty()
+                    ? " · Never used"
+                    : " · Last used: " + formatShortPasscodeTime(pc.lastUsedAt)));
+            meta.setTextColor(UiHelper.SLATE_600);
+            meta.setTextSize(11.5f);
+            meta.setPadding(0, UiHelper.dp(act, 3), 0, UiHelper.dp(act, 8));
+            row.addView(meta);
+
+            LinearLayout btns = new LinearLayout(act);
+            btns.setOrientation(LinearLayout.HORIZONTAL);
+            Button toggleBtn = UiHelper.smallPillButton(act,
+                    pc.isActive ? "Disable" : "Enable",
+                    pc.isActive ? UiHelper.AMBER_BG : UiHelper.EMERALD_LIGHT,
+                    pc.isActive ? UiHelper.AMBER : UiHelper.EMERALD_DARK);
+            toggleBtn.setOnClickListener(v -> {
+                toggleBtn.setEnabled(false);
+                new Thread(() -> {
+                    try {
+                        FirebaseRestClient.toggleAdminPasscode(act, pc.id, !pc.isActive);
+                        List<Models.AdminPasscodeInfo> fresh = FirebaseRestClient.fetchAdminPasscodes(act);
+                        MAIN.post(() -> {
+                            act.adminPasscodes = fresh;
+                            Toast.makeText(act, !pc.isActive ? "Passcode enabled." : "Passcode disabled.", Toast.LENGTH_SHORT).show();
+                            act.renderCurrentTab();
+                        });
+                    } catch (Exception e) {
+                        MAIN.post(() -> {
+                            toggleBtn.setEnabled(true);
+                            Toast.makeText(act, FirebaseRestClient.formatNetworkError(e, null), Toast.LENGTH_LONG).show();
+                        });
+                    }
+                }).start();
+            });
+            btns.addView(toggleBtn);
+
+            Button delBtn = UiHelper.smallPillButton(act, "Delete", UiHelper.RED_BG, UiHelper.RED);
+            LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            dLp.leftMargin = UiHelper.dp(act, 8);
+            delBtn.setLayoutParams(dLp);
+            delBtn.setOnClickListener(v -> new AlertDialog.Builder(act)
+                    .setTitle("Delete Admin Passcode")
+                    .setMessage("Delete \"" + Models.nonEmpty(pc.label, "Admin Passcode") + "\"? Any admin using it later will no longer be able to unlock.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Delete", (d, w) -> {
+                        delBtn.setEnabled(false);
+                        new Thread(() -> {
+                            try {
+                                FirebaseRestClient.deleteAdminPasscode(act, pc.id);
+                                List<Models.AdminPasscodeInfo> fresh = new ArrayList<>();
+                                try {
+                                    fresh = FirebaseRestClient.fetchAdminPasscodes(act);
+                                } catch (Exception ignored) {
+                                }
+                                final List<Models.AdminPasscodeInfo> finalFresh = fresh;
+                                MAIN.post(() -> {
+                                    act.adminPasscodes = finalFresh;
+                                    Toast.makeText(act, "Passcode deleted.", Toast.LENGTH_SHORT).show();
+                                    if (finalFresh.isEmpty() && !act.adminEnvPasscodeConfigured) {
+                                        FirebaseRestClient.clearAdminUnlockToken();
+                                        act.adminHasPasscode = false;
+                                        act.adminPasscodeChecked = true;
+                                    }
+                                    act.renderCurrentTab();
+                                });
+                            } catch (Exception e) {
+                                MAIN.post(() -> {
+                                    delBtn.setEnabled(true);
+                                    Toast.makeText(act, FirebaseRestClient.formatNetworkError(e, null), Toast.LENGTH_LONG).show();
+                                });
+                            }
+                        }).start();
+                    })
+                    .show());
+            btns.addView(delBtn);
+
+            row.addView(btns);
+            col.addView(row, UiHelper.marginBottom(act, 8));
+        }
+
+        View bottomGap = new View(act);
+        bottomGap.setLayoutParams(new LinearLayout.LayoutParams(1, UiHelper.dp(act, 6)));
+        col.addView(bottomGap);
+    }
+
+    private static void showCreateAdminPasscodeDialog(final MainActivity act) {
+        ScrollView sv = new ScrollView(act);
+        sv.setFillViewport(true);
+        LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int p = UiHelper.dp(act, 16);
+        box.setPadding(p, p, p, p);
+
+        box.addView(UiHelper.sectionHeader(act, "Add New Admin Passcode"), UiHelper.marginBottom(act, 4));
+        TextView hint = new TextView(act);
+        hint.setText("You can create unlimited passcodes (e.g. for your phone, laptop, or backup device).");
+        hint.setTextColor(UiHelper.SLATE_600);
+        hint.setTextSize(12f);
+        box.addView(hint, UiHelper.marginBottom(act, 10));
+
+        EditText labelEt = UiHelper.makeInput(act, "Label (e.g. Phone Backup Code) *");
+        EditText passEt = UiHelper.makeInput(act, "Passcode (min 4 characters) *");
+        setPasscodeMask(passEt, false);
+        EditText confirmEt = UiHelper.makeInput(act, "Confirm Passcode *");
+        setPasscodeMask(confirmEt, false);
+
+        CheckBox showCb = new CheckBox(act);
+        showCb.setText("Show passcodes");
+        showCb.setTextSize(12.5f);
+        showCb.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            setPasscodeMask(passEt, isChecked);
+            setPasscodeMask(confirmEt, isChecked);
+        });
+
+        TextView fb = new TextView(act);
+        fb.setVisibility(View.GONE);
+        fb.setPadding(UiHelper.dp(act, 10), UiHelper.dp(act, 8), UiHelper.dp(act, 10), UiHelper.dp(act, 8));
+        fb.setTextSize(12.5f);
+
+        Button saveBtn = UiHelper.primaryButton(act, "Create Passcode");
+
+        box.addView(UiHelper.labelText(act, "Passcode Label"), UiHelper.marginBottom(act, 4));
+        box.addView(labelEt, UiHelper.marginBottom(act, 10));
+        box.addView(UiHelper.labelText(act, "New Passcode"), UiHelper.marginBottom(act, 4));
+        box.addView(passEt, UiHelper.marginBottom(act, 10));
+        box.addView(UiHelper.labelText(act, "Confirm Passcode"), UiHelper.marginBottom(act, 4));
+        box.addView(confirmEt, UiHelper.marginBottom(act, 6));
+        box.addView(showCb, UiHelper.marginBottom(act, 8));
+        box.addView(fb, UiHelper.marginBottom(act, 8));
+        box.addView(saveBtn, UiHelper.fullWidthParams());
+
+        sv.addView(box, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        final AlertDialog dlg = new AlertDialog.Builder(act)
+                .setView(sv)
+                .setNegativeButton("Cancel", null)
+                .create();
+
+        saveBtn.setOnClickListener(v -> {
+            String label = labelEt.getText().toString().trim();
+            String pass = passEt.getText().toString().trim();
+            String confirm = confirmEt.getText().toString().trim();
+            if (label.isEmpty()) {
+                UiHelper.showFeedback(act, fb, "Please enter a label for this passcode.", true);
+                return;
+            }
+            if (pass.length() < 4) {
+                UiHelper.showFeedback(act, fb, "Passcode must be at least 4 characters long.", true);
+                return;
+            }
+            if (!pass.equals(confirm)) {
+                UiHelper.showFeedback(act, fb, "Passcodes do not match.", true);
+                return;
+            }
+            saveBtn.setEnabled(false);
+            saveBtn.setText("Saving...");
+            UiHelper.showFeedback(act, fb, "Creating passcode on server...", false);
+            new Thread(() -> {
+                try {
+                    FirebaseRestClient.createAdminPasscode(act, label, pass);
+                    List<Models.AdminPasscodeInfo> fresh = FirebaseRestClient.fetchAdminPasscodes(act);
+                    MAIN.post(() -> {
+                        act.adminPasscodes = fresh;
+                        dlg.dismiss();
+                        Toast.makeText(act, "Passcode \"" + label + "\" created.", Toast.LENGTH_SHORT).show();
+                        act.renderCurrentTab();
+                    });
+                } catch (Exception e) {
+                    MAIN.post(() -> {
+                        saveBtn.setEnabled(true);
+                        saveBtn.setText("Create Passcode");
+                        UiHelper.showFeedback(act, fb, FirebaseRestClient.formatNetworkError(e, null), true);
+                    });
+                }
+            }).start();
+        });
+        dlg.show();
     }
 }

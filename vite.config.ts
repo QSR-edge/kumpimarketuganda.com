@@ -325,7 +325,17 @@ export default defineConfig(() => {
     build: {
       target: ['es2020', 'chrome67', 'safari14', 'firefox68', 'edge79'],
       cssTarget: ['chrome60', 'safari12', 'firefox60', 'edge79'],
+      sourcemap: false,
       minify: 'terser' as const,
+      terserOptions: {
+        compress: {
+          drop_console: true,
+          drop_debugger: true,
+        },
+        format: {
+          comments: false,
+        },
+      },
       cssMinify: true,
       assetsInlineLimit: 4096,
       chunkSizeWarningLimit: 2000,

@@ -35,7 +35,8 @@ import {
   Briefcase,
   Layers,
   Clipboard,
-  Gem
+  Gem,
+  Sparkles
 } from 'lucide-react';
 
 export const PostAdWizardModal: React.FC = () => {
@@ -59,6 +60,8 @@ export const PostAdWizardModal: React.FC = () => {
 
   // Selected visibility & promotion package
   const [selectedPackageId, setSelectedPackageId] = useState<string>(selectedPackageForPost || 'standard');
+  const [isAddOnBoost, setIsAddOnBoost] = useState<boolean>(false);
+  const [isAddOnFeatured, setIsAddOnFeatured] = useState<boolean>(false);
 
   // Sync preselected package and account info when wizard modal opens or user updates
   useEffect(() => {
@@ -181,7 +184,16 @@ export const PostAdWizardModal: React.FC = () => {
 
   const isFreePosting = Boolean(settings?.freePostingEnabled);
   const currentPkg = publishablePackageList.find(p => p.id === selectedPackageId) || publishablePackageList[0];
-  const PUBLISHING_FEE_UGX = isFreePosting ? 0 : (currentPkg?.feeUgx ?? 5000);
+  const rawPkgObj = settings?.packages?.[selectedPackageId];
+  const boostPrice = rawPkgObj?.boostPriceUgx ?? 5000;
+  const featuredPrice = rawPkgObj?.featuredPriceUgx ?? 10000;
+  const isBusinessUser = currentUser?.accountType === 'business' || currentUser?.role === 'admin';
+
+  const PUBLISHING_FEE_UGX = isFreePosting ? 0 : (
+    (currentPkg?.feeUgx ?? 5000)
+    + (isBusinessUser && isAddOnBoost ? boostPrice : 0)
+    + (isBusinessUser && isAddOnFeatured ? featuredPrice : 0)
+  );
   const VISIBILITY_DAYS = currentPkg?.durationDays || settings?.standardDurationDays || 30;
   const RENEWAL_FEE_UGX = settings?.renewalFeeUgx || settings?.packages?.renew?.feeUgx || 2000;
 
@@ -584,6 +596,7 @@ export const PostAdWizardModal: React.FC = () => {
             packageId: selectedPackageId,
             status: settings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active',
             feePaidUgx: 0,
+            isPromoted: true,
             isFreeListing: true,
             paymentProvider: 'free_posting'
           },
@@ -626,7 +639,7 @@ export const PostAdWizardModal: React.FC = () => {
         packageId: selectedPackageId,
         status: 'awaiting_payment' as const, // PENDING PAYMENT: Not published publicly until PIN is confirmed
         feePaidUgx: 0,
-        isPromoted: selectedPackageId !== 'standard',
+        isPromoted: true,
         createdAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + VISIBILITY_DAYS * 24 * 60 * 60 * 1000).toISOString(),
         viewsCount: 0,
@@ -1421,6 +1434,62 @@ export const PostAdWizardModal: React.FC = () => {
                   );
                 })}
               </div>
+
+              {/* Optional Business Add-ons (Boosting and Featured) - Applies strictly to Business Accounts / Business Packages */}
+              {isBusinessUser && !isFreePosting && (
+                <div className="p-3 bg-amber-50/70 rounded-xl border border-amber-200/90 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      Business Promotion Add-ons
+                    </span>
+                    <span className="text-[10px] uppercase font-extrabold tracking-wider bg-amber-200/80 text-amber-900 px-2 py-0.5 rounded">
+                      Business Special
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <label className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer transition-colors ${
+                      isAddOnBoost ? 'bg-white border-amber-500 ring-1 ring-amber-500 shadow-sm' : 'bg-white/70 border-slate-200 hover:border-slate-300'
+                    }`}>
+                      <input
+                        type="checkbox"
+                        checked={isAddOnBoost}
+                        onChange={(e) => setIsAddOnBoost(e.target.checked)}
+                        className="mt-0.5 w-4 h-4 text-amber-600 rounded border-slate-300 focus:ring-amber-500"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-bold text-slate-900">Add Boosting</span>
+                          <span className="text-xs font-black text-amber-700 tabular-nums">+UGX {boostPrice.toLocaleString()}</span>
+                        </div>
+                        <p className="text-[10.5px] text-slate-500 mt-0.5 leading-snug">
+                          Accelerated discovery in location and related search matching
+                        </p>
+                      </div>
+                    </label>
+
+                    <label className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer transition-colors ${
+                      isAddOnFeatured ? 'bg-white border-amber-500 ring-1 ring-amber-500 shadow-sm' : 'bg-white/70 border-slate-200 hover:border-slate-300'
+                    }`}>
+                      <input
+                        type="checkbox"
+                        checked={isAddOnFeatured}
+                        onChange={(e) => setIsAddOnFeatured(e.target.checked)}
+                        className="mt-0.5 w-4 h-4 text-amber-600 rounded border-slate-300 focus:ring-amber-500"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-xs font-bold text-slate-900">Add Featured</span>
+                          <span className="text-xs font-black text-amber-700 tabular-nums">+UGX {featuredPrice.toLocaleString()}</span>
+                        </div>
+                        <p className="text-[10.5px] text-slate-500 mt-0.5 leading-snug">
+                          Homepage priority showcase and top of category search
+                        </p>
+                      </div>
+                    </label>
+                  </div>
+                </div>
+              )}
 
               {/* Active Selection Summary */}
               <div className="px-3 py-2 bg-emerald-50 rounded-lg border border-emerald-300 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs">
