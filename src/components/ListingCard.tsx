@@ -2,7 +2,7 @@ import React from 'react';
 import { Advertisement } from '../types';
 import { useApp } from '../context/AppContext';
 import { Phone, MessageCircle, Heart, CheckCircle2, MapPin, Share2, Trash2, ImageOff } from 'lucide-react';
-import { api, normalizeImageUrl } from '../lib/api';
+import { api, getAlternateImageUrl, normalizeImageUrl } from '../lib/api';
 import { isSameDistrict } from '../lib/location';
 
 export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }> = ({ listing }) => {
@@ -11,15 +11,36 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
   const isNearUser = userLocation ? isSameDistrict(listing.district, userLocation) : false;
   const [isDeleting, setIsDeleting] = React.useState(false);
   const [isConfirmingDelete, setIsConfirmingDelete] = React.useState(false);
+  const [candidateIdx, setCandidateIdx] = React.useState(0);
   const [imgFailed, setImgFailed] = React.useState(false);
   const confirmTimeoutRef = React.useRef<any>(null);
 
-  const primaryImageSrc =
-    listing.images && listing.images.length > 0 ? normalizeImageUrl(listing.images[0]) : '';
+  const imageCandidates = React.useMemo(() => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    const rawList = Array.isArray(listing.images) ? listing.images : [];
+    for (const raw of rawList) {
+      if (!raw) continue;
+      const norm = normalizeImageUrl(raw);
+      if (norm && !seen.has(norm)) {
+        seen.add(norm);
+        out.push(norm);
+      }
+      const alt = getAlternateImageUrl(norm);
+      if (alt && !seen.has(alt)) {
+        seen.add(alt);
+        out.push(alt);
+      }
+    }
+    return out;
+  }, [listing.images]);
+
+  const primaryImageSrc = imageCandidates[candidateIdx] || '';
 
   React.useEffect(() => {
+    setCandidateIdx(0);
     setImgFailed(false);
-  }, [listing.id, primaryImageSrc]);
+  }, [listing.id, imageCandidates]);
 
   const isAdmin = Boolean(currentUser && (currentUser.role === 'admin' || currentUser.email?.toLowerCase().trim() === 'saviorquest3@gmail.com'));
   const isOwner = Boolean(currentUser && listing.sellerId && currentUser.id === listing.sellerId);
@@ -104,19 +125,17 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
   };
 
   const badgeLabel =
-    listing.packageId === 'featured'
+    listing.packageId === 'featured' || Boolean(listing.isFeatured)
       ? { text: 'Featured', cls: 'bg-amber-400 text-slate-950' }
       : listing.packageId === 'urgent'
         ? { text: 'Urgent', cls: 'bg-rose-600 text-white' }
-        : listing.packageId === 'boosted'
-          ? { text: 'Boosted', cls: 'bg-slate-900 text-white' }
-          : listing.packageId === 'business' || listing.packageId === 'business_pro'
-            ? { text: 'Business', cls: 'bg-emerald-700 text-white' }
-            : listing.packageId === 'business_golden'
-              ? { text: 'Golden', cls: 'bg-amber-500 text-slate-950' }
-              : listing.packageId === 'diamond'
-                ? { text: 'Diamond', cls: 'bg-emerald-900 text-amber-300' }
-                : null;
+        : listing.packageId === 'business' || listing.packageId === 'business_pro'
+          ? { text: 'Business', cls: 'bg-emerald-700 text-white' }
+          : listing.packageId === 'business_golden'
+            ? { text: 'Golden', cls: 'bg-amber-500 text-slate-950' }
+            : listing.packageId === 'diamond'
+              ? { text: 'Diamond', cls: 'bg-emerald-900 text-amber-300' }
+              : null;
 
   return (
     <div
@@ -134,7 +153,11 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
             referrerPolicy="no-referrer"
             className="w-full h-full object-contain"
             onError={() => {
-              setImgFailed(true);
+              if (candidateIdx + 1 < imageCandidates.length) {
+                setCandidateIdx((prev) => prev + 1);
+              } else {
+                setImgFailed(true);
+              }
             }}
           />
         ) : (

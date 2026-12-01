@@ -1,7 +1,7 @@
 {
   "settings": {
     "siteName": "Kumpi Market Uganda",
-    "tagline": "Buy & Sell. Connect. Grow. Anyone can post \u2022 Buyers connect directly with sellers",
+    "tagline": "Buy & Sell. Connect. Grow. Anyone can post • Buyers connect directly with sellers",
     "defaultCurrency": "UGX",
     "standardListingFeeUgx": 2000,
     "renewalFeeUgx": 1000,
@@ -22,6 +22,7 @@
         "name": "Standard Ad",
         "tagline": "Standard public search visibility and direct customer contact",
         "feeUgx": 2000,
+        "renewalFeeUgx": 2000,
         "durationDays": 30,
         "listingQuantity": 1,
         "allowedAccountTypes": "all",
@@ -33,18 +34,23 @@
           "Search & category placement",
           "Option to renew for UGX 2,000 after 30 days"
         ],
-        "isRenewal": false
+        "isRenewal": false,
+        "boostPriceUgx": 5000,
+        "featuredPriceUgx": 10000
       },
       "featured": {
         "id": "featured",
         "name": "Featured Ad",
         "tagline": "High-visibility placement on homepage and top of category search",
         "feeUgx": 3000,
+        "renewalFeeUgx": 5000,
         "durationDays": 30,
         "listingQuantity": 1,
         "allowedAccountTypes": "all",
         "isActive": true,
         "badge": "Featured",
+        "boostPriceUgx": 5000,
+        "featuredPriceUgx": 10000,
         "features": [
           "Priority homepage carousel placement",
           "Top of category search results",
@@ -53,28 +59,12 @@
         ],
         "isRenewal": false
       },
-      "boosted": {
-        "id": "boosted",
-        "name": "Boosted Ad",
-        "tagline": "Accelerate lead discovery in location and related search matching",
-        "feeUgx": 4000,
-        "durationDays": 14,
-        "listingQuantity": 1,
-        "allowedAccountTypes": "all",
-        "isActive": true,
-        "badge": "Boosted",
-        "features": [
-          "Boosted organic discovery rank",
-          "Recommended on similar listing pages",
-          "14 days accelerated exposure"
-        ],
-        "isRenewal": false
-      },
       "agent": {
         "id": "agent",
         "name": "Bronze",
         "tagline": "Cost-effective high-visibility tier with priority lead matching",
         "feeUgx": 20000,
+        "renewalFeeUgx": 7000,
         "durationDays": 30,
         "listingQuantity": 1,
         "allowedAccountTypes": "all",
@@ -85,13 +75,17 @@
           "Highlighted Bronze seller card",
           "30 days priority lead matching",
           "Zero sales commission"
-        ]
+        ],
+        "isRenewal": false,
+        "boostPriceUgx": 5000,
+        "featuredPriceUgx": 10000
       },
       "business_pro": {
         "id": "business_pro",
         "name": "Business Pro Pack",
         "tagline": "Ideal for established businesses and multi-item suppliers",
         "feeUgx": 35000,
+        "renewalFeeUgx": 12000,
         "durationDays": 183,
         "listingQuantity": 5,
         "allowedAccountTypes": "business",
@@ -103,13 +97,16 @@
           "Dedicated seller showcase on ad page",
           "Priority buyer inquiry alerts"
         ],
-        "isRenewal": false
+        "isRenewal": false,
+        "boostPriceUgx": 5000,
+        "featuredPriceUgx": 10000
       },
       "business_golden": {
         "id": "business_golden",
         "name": "Business Golden",
         "tagline": "Premium high-volume business tier with homepage & district priority",
         "feeUgx": 65000,
+        "renewalFeeUgx": 25000,
         "durationDays": 60,
         "listingQuantity": 15,
         "allowedAccountTypes": "business",
@@ -120,13 +117,17 @@
           "60 days extended visibility",
           "Golden business placement across categories",
           "Priority WhatsApp & call lead alerts"
-        ]
+        ],
+        "isRenewal": false,
+        "boostPriceUgx": 5000,
+        "featuredPriceUgx": 10000
       },
       "diamond": {
         "id": "diamond",
         "name": "Diamond",
         "tagline": "Maximum nationwide spotlight for flagship listings & enterprise brands",
         "feeUgx": 100000,
+        "renewalFeeUgx": 40000,
         "durationDays": 90,
         "listingQuantity": 30,
         "allowedAccountTypes": "business",
@@ -137,13 +138,17 @@
           "90 days nationwide top-banner priority",
           "Top placement in search & categories",
           "Dedicated VIP marketplace visibility"
-        ]
+        ],
+        "isRenewal": false,
+        "boostPriceUgx": 5000,
+        "featuredPriceUgx": 10000
       },
       "renew": {
         "id": "renew",
         "name": "Ad Re-subscription",
         "tagline": "Make your expired ad visible again for another 30 days",
         "feeUgx": 1000,
+        "renewalFeeUgx": 1000,
         "durationDays": 30,
         "listingQuantity": 1,
         "allowedAccountTypes": "all",
@@ -154,7 +159,9 @@
           "30 days renewed public visibility",
           "Keep all previous views and inquiries",
           "Instant reactivation"
-        ]
+        ],
+        "boostPriceUgx": 5000,
+        "featuredPriceUgx": 10000
       }
     },
     "updatedAt": "2026-11-21T06:46:57.871Z"
@@ -807,46 +814,7 @@
       "slug": "phone-accessories-"
     }
   ],
-  "listings": [
-    {
-      "id": "ad_1795040967439_wzj41",
-      "sellerName": "Quest Savior",
-      "description": "Used, clean as new",
-      "phoneClicksCount": 0,
-      "createdAt": "2026-11-18T22:29:27.439Z",
-      "condition": "used_good",
-      "isPromoted": false,
-      "sellerId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
-      "images": [
-        "/api/uploads?key=listings%2F2026-11%2Fad_90e463d0460cd9fffeec.jpg"
-      ],
-      "impressionsCount": 5,
-      "sellerWhatsapp": "",
-      "feePaidUgx": 0,
-      "title": "TECNO CAMON 20 USED SCREEN",
-      "categoryName": "Phone accessories",
-      "priceType": "fixed",
-      "sharesCount": 0,
-      "sellerVerified": true,
-      "price": 60000,
-      "sellerPhone": "0794364548",
-      "inquiriesCount": 0,
-      "subcategory": "General",
-      "district": "Kampala Capital City",
-      "updatedAt": "2026-11-18T22:29:27.443Z",
-      "whatsappClicksCount": 0,
-      "categoryId": "cat_1795040814303",
-      "status": "active",
-      "paymentProvider": "free_posting",
-      "town": "Kiwempe complex",
-      "packageId": "standard",
-      "isFreeListing": true,
-      "expiresAt": "2026-12-18T22:29:27.439Z",
-      "attributes": {},
-      "favoritesCount": 0,
-      "viewsCount": 12
-    }
-  ],
+  "listings": [],
   "payments": [
     {
       "reference": "MOMO-UG-7736581",
@@ -1287,5 +1255,6 @@
   ],
   "searchLogs": [],
   "freeRenewalClaims": [],
-  "privacyRequests": []
+  "privacyRequests": [],
+  "adminPasscodes": []
 }

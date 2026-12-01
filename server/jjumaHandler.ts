@@ -4,7 +4,6 @@ const JJUMA_API_BASE = 'https://api.jjuma.com';
 
 const DEFAULT_PACKAGE_FEES_UGX: Record<string, number> = {
   standard: 5000,
-  boosted: 10000,
   featured: 15000,
   agent: 20000,
   bronze: 20000,
@@ -26,6 +25,7 @@ async function resolvePackageFeeFromD1OrDefault(packageId: unknown, type: unknow
   const rawPkg = String(packageId || '').trim();
   const normPkg = isRenewal ? 'renew' : (rawPkg === 'business' ? 'business_pro' : rawPkg || 'standard');
 
+  let settings: any = null;
   const accountId = (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
   const apiToken = (process.env.CLOUDFLARE_API_TOKEN || '').trim();
   const dbId = (process.env.CLOUDFLARE_D1_DATABASE_ID || '').trim();
@@ -40,25 +40,41 @@ async function resolvePackageFeeFromD1OrDefault(packageId: unknown, type: unknow
         const j: any = await r.json().catch(() => null);
         const rawJson = j?.result?.[0]?.results?.[0]?.raw_json;
         if (rawJson) {
-          const settings = JSON.parse(rawJson);
-          if (isRenewal && typeof settings?.packages?.renew?.feeUgx === 'number') {
-            return Math.max(100, Number(settings.packages.renew.feeUgx));
-          }
-          if (isRenewal && typeof settings?.renewalFeeUgx === 'number') {
-            return Math.max(100, Number(settings.renewalFeeUgx));
-          }
-          if (settings?.packages?.[normPkg]?.feeUgx) {
-            return Math.max(100, Number(settings.packages[normPkg].feeUgx));
-          }
-          if (normPkg === 'standard' && typeof settings?.standardListingFeeUgx === 'number') {
-            return Math.max(100, Number(settings.standardListingFeeUgx));
-          }
+          settings = JSON.parse(rawJson);
         }
       }
     } catch {}
   }
 
-  return DEFAULT_PACKAGE_FEES_UGX[normPkg] ?? DEFAULT_PACKAGE_FEES_UGX.standard;
+  if (isRenewal) {
+    if (typeof settings?.packages?.renew?.feeUgx === 'number') {
+      return Math.max(100, Number(settings.packages.renew.feeUgx));
+    }
+    if (typeof settings?.renewalFeeUgx === 'number') {
+      return Math.max(100, Number(settings.renewalFeeUgx));
+    }
+    return DEFAULT_PACKAGE_FEES_UGX.renew;
+  }
+
+  const pkgObj = settings?.packages?.[normPkg];
+  const baseFee = pkgObj?.feeUgx
+    ? Math.max(100, Number(pkgObj.feeUgx))
+    : (normPkg === 'standard' && typeof settings?.standardListingFeeUgx === 'number')
+      ? Math.max(100, Number(settings.standardListingFeeUgx))
+      : (DEFAULT_PACKAGE_FEES_UGX[normPkg] ?? DEFAULT_PACKAGE_FEES_UGX.standard);
+
+  const boostAddon = Math.max(0, Number(pkgObj?.boostPriceUgx ?? 5000));
+  const featAddon = Math.max(0, Number(pkgObj?.featuredPriceUgx ?? 10000));
+  const roundedReq = Number.isFinite(requestedAmount) ? Math.round(requestedAmount) : 0;
+  if (
+    roundedReq > baseFee &&
+    (roundedReq === baseFee + boostAddon ||
+      roundedReq === baseFee + featAddon ||
+      roundedReq === baseFee + boostAddon + featAddon)
+  ) {
+    return roundedReq;
+  }
+  return baseFee;
 }
 
 function sanitizeMessage(msg: unknown, fallback = ''): string {

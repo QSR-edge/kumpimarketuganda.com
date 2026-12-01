@@ -602,7 +602,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const toggleFavorite = (listingId: string) => {
     if (!currentUser?.id) {
-      addToast('Sign in to save listings to your private account.', 'info');
+      addToast('Sign in to save listings.', 'info');
       openLoginModal();
       return;
     }
@@ -613,7 +613,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         addToast('Removed from saved items', 'info');
       } else {
         next = [...prev, listingId];
-        addToast('Saved to your account', 'success');
+        addToast('Listing saved', 'success');
         api.trackContact(listingId, 'favorite').catch(() => {});
       }
       try {
@@ -627,7 +627,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const addSavedSearch = (search: Omit<SavedSearchItem, 'id' | 'createdAt'>) => {
     if (!currentUser?.id) {
-      addToast('Sign in to save searches to your account.', 'info');
+      addToast('Sign in to save searches.', 'info');
       openLoginModal();
       return;
     }
@@ -641,7 +641,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       localStorage.setItem(`findit_searches_${currentUser.id}`, JSON.stringify(next));
     } catch {}
-    addToast('Search alert saved to your account.', 'success');
+    addToast('Search alert saved.', 'success');
   };
 
   const removeSavedSearch = (id: string) => {

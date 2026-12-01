@@ -20,7 +20,7 @@ const getTime = (d: any): number => {
 export function calculateListingScore(listing: Advertisement, userDistrict?: string): number {
   if (!listing) return 0;
   const isLocal = userDistrict && listing.district ? isSameDistrict(listing.district, userDistrict) : false;
-  const isFeatured = listing.packageId === 'featured';
+  const isFeatured = listing.packageId === 'featured' || Boolean(listing.isFeatured);
 
   // Tier 1: Featured (10,000+) - Stays first at the top
   if (isFeatured) {
@@ -88,13 +88,13 @@ export function segmentListingsForHomeFeed(listings: Advertisement[], userDistri
 
   // 1. Featured listings (stay first)
   const featured = sortListingsByRecommendation(
-    valid.filter(a => a.packageId === 'featured'),
+    valid.filter(a => a.packageId === 'featured' || Boolean(a.isFeatured)),
     userDistrict
   );
 
   // 2. Nearest products to user (appear right below featured)
   const nearest = userDistrict
-    ? valid.filter(a => isSameDistrict(a.district, userDistrict) && a.packageId !== 'featured')
+    ? valid.filter(a => isSameDistrict(a.district, userDistrict) && a.packageId !== 'featured' && !a.isFeatured)
     : [];
 
   return {

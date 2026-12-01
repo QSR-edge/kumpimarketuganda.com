@@ -202,6 +202,7 @@ public class Models {
         public String createdAt = "";
         public String expiresAt = "";
         public boolean isPromoted = false;
+        public boolean isFeatured = false;
         public String paymentPhone = "";
         public String paymentProvider = "";
         public boolean isFreeListing = false;

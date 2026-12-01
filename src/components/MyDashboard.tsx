@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Advertisement, PaymentTransaction, Conversation } from '../types';
-import { api, normalizeImageUrl, setActiveCheckoutContext } from '../lib/api';
+import { api, getAlternateImageUrl, normalizeImageUrl, setActiveCheckoutContext } from '../lib/api';
 import { ProtectedKycImage } from './ProtectedKycImage';
 import { UGANDA_REGIONS, ALL_DISTRICTS } from '../data/districts';
 import { inferRegionFromDistrict } from '../lib/packages';
@@ -1330,8 +1330,8 @@ export const MyDashboard: React.FC = () => {
               <div className="bg-amber-50/90 border border-amber-200/90 rounded-xl p-3 text-xs text-amber-950 flex items-start gap-2.5">
                 <Clock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                 <div className="leading-relaxed">
-                  <span className="font-bold">Automated Database Cleanup Rule: </span>
-                  Ads remain active for 30 days. When an ad expires, it is immediately hidden from buyers, and the seller has a <strong>3-day renewal grace period</strong> to reactivate it for only UGX {renewalFeeUgx.toLocaleString()} without having to re-create it. Exactly 3 days after expiration, the system <strong>automatically and permanently deletes</strong> the expired ad and its uploaded photos from the marketplace database and storage.
+                  <span className="font-bold">Automated Cleanup Rule: </span>
+                  Ads remain active for 30 days. When an ad expires, it is immediately hidden from buyers, and the seller has a <strong>3-day renewal grace period</strong> to reactivate it for only UGX {renewalFeeUgx.toLocaleString()} without having to re-create it. Exactly 3 days after expiration, the system <strong>automatically and permanently deletes</strong> the expired ad and its uploaded photos.
                 </div>
               </div>
 
@@ -1374,9 +1374,18 @@ export const MyDashboard: React.FC = () => {
                           <img
                             src={normalizeImageUrl(ad.images[0])}
                             alt={ad.title}
+                            referrerPolicy="no-referrer"
                             className="w-full h-full object-contain"
                             onError={(e) => {
                               const target = e.target as HTMLImageElement;
+                              if (!target.dataset.altTried) {
+                                const alt = getAlternateImageUrl(target.src);
+                                if (alt && alt !== target.src) {
+                                  target.dataset.altTried = '1';
+                                  target.src = alt;
+                                  return;
+                                }
+                              }
                               target.style.display = 'none';
                             }}
                           />
@@ -2168,7 +2177,7 @@ export const MyDashboard: React.FC = () => {
                         <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
                         <span>Private National ID Record</span>
                       </span>
-                      <span className="text-[10px] text-slate-400">Encrypted R2 Storage • Admin Only</span>
+                      <span className="text-[10px] text-slate-400">Encrypted • Admin Only</span>
                     </div>
                     <div className="aspect-[4/3] max-h-48 w-full rounded-xl overflow-hidden border border-slate-200 bg-slate-50">
                       <ProtectedKycImage
@@ -2768,7 +2777,7 @@ export const MyDashboard: React.FC = () => {
               <span>Delete Advertisement</span>
             </div>
             <p className="text-xs text-slate-700 leading-relaxed">
-              Are you sure you want to permanently delete <strong>"{listingToDelete.title}"</strong>? This will remove it from all buyer feeds, searches, and the marketplace database.
+              Are you sure you want to permanently delete <strong>"{listingToDelete.title}"</strong>? This will remove it from all buyer feeds and searches.
             </p>
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
               <button

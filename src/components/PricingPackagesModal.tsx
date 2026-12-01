@@ -25,13 +25,6 @@ function getPackageVisuals(pkg: PromotionPackage) {
         accentColor: 'border-amber-400 bg-white',
         btnColor: 'bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold'
       };
-    case 'boosted':
-      return {
-        icon: Zap,
-        badgeColor: 'bg-slate-900 text-white font-bold',
-        accentColor: 'border-slate-300 hover:border-slate-400 bg-white',
-        btnColor: 'bg-slate-900 hover:bg-slate-800 text-white'
-      };
     case 'agent':
     case 'bronze':
       return {
@@ -133,8 +126,8 @@ export const PricingPackagesModal: React.FC = () => {
             </h2>
             <p className="text-xs text-slate-600 font-medium max-w-2xl mt-0.5">
               {isBusinessOrAdmin
-                ? 'Choose any single-product or multi-item business tier including Business Pro, Business Golden, and Diamond.'
-                : 'Select Standard, Featured, Boosted, or Agent for your listing. Business accounts unlock Business Pro, Business Golden, and Diamond.'}
+                ? 'Choose any single-product or multi-item business tier including Business Pro, Business Golden, and Diamond, plus optional Boost & Featured add-ons.'
+                : 'Select Standard, Featured, or Agent for your listing. Business accounts unlock Business Pro, Business Golden, and Diamond.'}
             </p>
           </div>
           <button
@@ -216,6 +209,11 @@ export const PricingPackagesModal: React.FC = () => {
                           {qty > 1 ? `Up to ${qty} listings` : '1 product listing'}
                         </span>
                       </div>
+                      {isBusinessOrAdmin && !isRenewal && !isFreePosting && (
+                        <div className="mt-1.5 text-[10.5px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1">
+                          Optional Add-ons: Boost +UGX {(pkg.boostPriceUgx ?? 5000).toLocaleString()} · Featured +UGX {(pkg.featuredPriceUgx ?? 10000).toLocaleString()}
+                        </div>
+                      )}
                     </div>
 
                     <ul className="space-y-1 text-[11px] text-slate-700 font-medium mb-3">

@@ -176,7 +176,7 @@ public class DashboardViews {
             pt.setTextSize(12.5f);
             pendBox.addView(pt);
             TextView pd = new TextView(act);
-            pd.setText("Your optional National ID document is stored privately in Cloudflare R2 for administrator review.");
+            pd.setText("Your optional National ID document is kept private for administrator review.");
             pd.setTextColor(UiHelper.SLATE_600);
             pd.setTextSize(11.5f);
             pendBox.addView(pd);
@@ -709,7 +709,7 @@ public class DashboardViews {
 
             if (matches.isEmpty()) {
                 userListContainer.addView(UiHelper.emptyCard(act, "No matching accounts",
-                        "Tap Refresh Accounts above to sync the latest registrations from Cloudflare D1.",
+                        "Tap Refresh Accounts above to sync the latest registrations.",
                         null, null));
                 return;
             }
@@ -876,7 +876,7 @@ public class DashboardViews {
                     MAIN.post(() -> {
                         saveSetBtn.setEnabled(true);
                         saveSetBtn.setText("Save Platform Settings");
-                        Toast.makeText(act, "Platform settings saved to Cloudflare D1.", Toast.LENGTH_SHORT).show();
+                        Toast.makeText(act, "Platform settings saved.", Toast.LENGTH_SHORT).show();
                         act.renderCurrentTab();
                     });
                 } catch (Exception e) {
@@ -922,6 +922,7 @@ public class DashboardViews {
 
             TextView ps = new TextView(act);
             ps.setText(Models.formatUgx(pkg.feeUgx) + " • " + pkg.durationDays + "d • Qty " + pkg.listingQuantity
+                    + " • Boost +" + Models.formatUgx(pkg.boostPriceUgx) + " • Feat +" + Models.formatUgx(pkg.featuredPriceUgx)
                     + " • Scope: " + Models.nonEmpty(pkg.allowedAccountTypes, "all").toUpperCase(Locale.US));
             ps.setTextColor(UiHelper.SLATE_600);
             ps.setTextSize(11.5f);
@@ -1249,7 +1250,7 @@ public class DashboardViews {
         box.addView(info, UiHelper.marginBottom(act, 10));
 
         // Protected National ID Preview (if seller opted into verification)
-        box.addView(UiHelper.labelText(act, "Optional Seller National ID Photo (Private R2)"), UiHelper.marginBottom(act, 4));
+        box.addView(UiHelper.labelText(act, "Optional Seller National ID Photo (Private)"), UiHelper.marginBottom(act, 4));
         if (!Models.nonEmpty(targetUser.nationalIdUrl, "").isEmpty()) {
             ImageView nidIv = new ImageView(act);
             nidIv.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -1418,7 +1419,7 @@ public class DashboardViews {
             final TextView fb,
             final AlertDialog dlg
     ) {
-        UiHelper.showFeedback(act, fb, "Updating account in Cloudflare D1...", false);
+        UiHelper.showFeedback(act, fb, "Updating account...", false);
         new Thread(() -> {
             try {
                 Models.UserProfile updated = FirebaseRestClient.adminUpdateUser(act, targetUser.id, patch);
@@ -1516,7 +1517,7 @@ public class DashboardViews {
         kycCard.addView(kycExplain, UiHelper.marginBottom(act, 10));
 
         if (!Models.nonEmpty(act.currentUser.nationalIdUrl, "").isEmpty()) {
-            TextView nidLbl = UiHelper.labelText(act, "Submitted National ID Photo (Private R2)");
+            TextView nidLbl = UiHelper.labelText(act, "Submitted National ID Photo (Private)");
             kycCard.addView(nidLbl, UiHelper.marginBottom(act, 6));
 
             ImageView nidIv = new ImageView(act);
@@ -1576,7 +1577,7 @@ public class DashboardViews {
                     return;
                 }
                 submitIdBtn.setEnabled(false);
-                UiHelper.showFeedback(act, kycFb, "Uploading National ID securely to private R2...", false);
+                UiHelper.showFeedback(act, kycFb, "Uploading National ID securely...", false);
                 final String nin = ninEt.getText().toString().trim();
                 new Thread(() -> {
                     try {
@@ -1640,7 +1641,7 @@ public class DashboardViews {
         final String[] acctKeys = new String[]{"regular", "business"};
         Spinner acctSp = new Spinner(act);
         acctSp.setAdapter(new ArrayAdapter<>(act, android.R.layout.simple_spinner_dropdown_item,
-                new String[]{"Regular Account (Standard, Featured, Boosted, Agent)", "Business Account (+ Business Pro, Golden, Diamond)"}));
+                new String[]{"Regular Account (Standard, Featured, Agent)", "Business Account (+ Business Pro, Golden, Diamond)"}));
         UiHelper.styleSpinner(act, acctSp);
         acctSp.setSelection(act.currentUser.isBusinessAccount() ? 1 : 0);
         if (!canChangeAccountType) {
@@ -1765,7 +1766,7 @@ public class DashboardViews {
             }
 
             saveBtn.setEnabled(false);
-            UiHelper.showFeedback(act, fb, "Saving changes to Cloudflare D1...", false);
+            UiHelper.showFeedback(act, fb, "Saving changes...", false);
             new Thread(() -> {
                 try {
                     Models.UserProfile updated = FirebaseRestClient.updateUserProfile(act, act.currentUser);

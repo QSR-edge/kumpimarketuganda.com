@@ -71,8 +71,6 @@ public class UiHelper {
         String id = pkgId == null ? "standard" : pkgId.trim().toLowerCase(java.util.Locale.US);
         if ("featured".equals(id)) {
             return new PackageVisual("star", AMBER_GOLD, SLATE_950, AMBER_GOLD, AMBER_BRIGHT, SLATE_950);
-        } else if ("boosted".equals(id)) {
-            return new PackageVisual("zap", SLATE_900, Color.WHITE, SLATE_300, SLATE_900, Color.WHITE);
         } else if ("agent".equals(id)) {
             return new PackageVisual("award", SKY_700, Color.WHITE, SLATE_300, SKY_700, Color.WHITE);
         } else if ("business_pro".equals(id) || "business".equals(id)) {

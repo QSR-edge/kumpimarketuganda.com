@@ -37,14 +37,45 @@ export const SearchResultsView: React.FC = () => {
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const normalized = parsed
-            .filter((item: Advertisement) => item && !isMockListingId(item.id))
+          let normalized = parsed
+            .filter((item: Advertisement) => item && !isMockListingId(item.id) && item.status === 'active')
             .map((item: Advertisement) => ({
               ...item,
               images: Array.isArray(item.images) && item.images.length > 0
                 ? item.images.map(normalizeImageUrl)
                 : [normalizeImageUrl(undefined)]
             }));
+          if (searchState.category && searchState.category !== 'all') {
+            const catQ = String(searchState.category).toLowerCase().trim();
+            normalized = normalized.filter((l: Advertisement) => l.categoryId === searchState.category || (l.categoryName || '').toLowerCase() === catQ);
+          }
+          if (searchState.district && searchState.district !== 'all' && !searchState.district.toLowerCase().includes('all')) {
+            const distQ = searchState.district.toLowerCase().trim();
+            normalized = normalized.filter((l: Advertisement) => {
+              const adDist = (l.district || '').toLowerCase();
+              const adTown = (l.town || '').toLowerCase();
+              return adDist === distQ || adDist.includes(distQ) || distQ.includes(adDist) || adTown.includes(distQ);
+            });
+          }
+          if (searchState.condition && searchState.condition !== 'all') {
+            normalized = normalized.filter((l: Advertisement) => l.condition === searchState.condition);
+          }
+          if (searchState.minPrice !== undefined && !isNaN(Number(searchState.minPrice))) {
+            normalized = normalized.filter((l: Advertisement) => l.price >= Number(searchState.minPrice));
+          }
+          if (searchState.maxPrice !== undefined && !isNaN(Number(searchState.maxPrice))) {
+            normalized = normalized.filter((l: Advertisement) => l.price <= Number(searchState.maxPrice));
+          }
+          if (searchState.verifiedOnly) {
+            normalized = normalized.filter((l: Advertisement) => Boolean(l.sellerVerified));
+          }
+          if (searchState.query && searchState.query.trim()) {
+            const tokens = searchState.query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+            normalized = normalized.filter((l: Advertisement) => {
+              const hay = `${l.title || ''} ${l.description || ''} ${l.categoryName || ''} ${l.subcategory || ''} ${l.district || ''} ${l.town || ''} ${l.sellerName || ''} ${Object.values(l.attributes || {}).join(' ')}`.toLowerCase();
+              return tokens.every(tok => hay.includes(tok));
+            });
+          }
           return sortListingsByRecommendation(normalized, userLocation, searchState.sort);
         }
       }

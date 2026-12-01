@@ -52,14 +52,14 @@ export const HomeView: React.FC = () => {
 
   const [featuredListings, setFeaturedListings] = useState<Advertisement[]>(() => {
     const all = getInitialListings();
-    const feat = all.filter(a => a && a.packageId === 'featured');
+    const feat = all.filter(a => a && (a.packageId === 'featured' || Boolean(a.isFeatured)));
     return sortListingsByRecommendation(feat, userLocation || 'Kampala Capital City');
   });
 
   const [nearestListings, setNearestListings] = useState<Advertisement[]>(() => {
     const all = getInitialListings();
     const loc = userLocation || 'Kampala Capital City';
-    const local = all.filter(a => a && isSameDistrict(a.district, loc) && a.packageId !== 'featured');
+    const local = all.filter(a => a && isSameDistrict(a.district, loc) && a.packageId !== 'featured' && !a.isFeatured);
     return local.length > 0 ? local : all.filter(a => a && isSameDistrict(a.district, loc));
   });
 
@@ -107,11 +107,11 @@ export const HomeView: React.FC = () => {
           localStorage.setItem('findit_cached_listings', JSON.stringify(all));
         } catch {}
 
-        const featured = all.filter(a => a && a.packageId === 'featured');
+        const featured = all.filter(a => a && (a.packageId === 'featured' || Boolean(a.isFeatured)));
         const prioritizedFeatured = sortListingsByRecommendation(featured, userLocation);
         setFeaturedListings(prioritizedFeatured);
 
-        const local = all.filter(a => a && isSameDistrict(a.district, userLocation) && a.packageId !== 'featured');
+        const local = all.filter(a => a && isSameDistrict(a.district, userLocation) && a.packageId !== 'featured' && !a.isFeatured);
         const localSorted = [...local].sort((a, b) => getTime(b?.createdAt) - getTime(a?.createdAt));
         setNearestListings(localSorted.length > 0 ? localSorted : all.filter(a => a && isSameDistrict(a.district, userLocation)));
 

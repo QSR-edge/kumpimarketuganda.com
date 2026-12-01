@@ -20,6 +20,7 @@ interface WorkerR2ObjectBody {
 
 interface WorkerR2Bucket {
   get(key: string): Promise<WorkerR2ObjectBody | null>;
+  head?(key: string): Promise<{ httpMetadata?: { contentType?: string } } | null>;
   put(
     key: string,
     value: ArrayBuffer | ArrayBufferView | ReadableStream<Uint8Array> | string,
@@ -1026,6 +1027,26 @@ function resolveR2ObjectUrl(objectKey: string, env: Env, origin: string, forcePr
   }
   const rel = `/api/uploads?key=${encodeURIComponent(cleanKey)}`;
   return origin ? `${origin.replace(/\/+$/, '')}${rel}` : rel;
+}
+
+function canonicalizeWorkerListingImages(images: unknown, env: Env, origin: string): unknown {
+  if (!Array.isArray(images)) return images;
+  return images.map((raw) => {
+    if (typeof raw !== 'string') return raw;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith('data:') || trimmed.startsWith('blob:')) return trimmed;
+    if (trimmed.startsWith('listings/')) {
+      return resolveR2ObjectUrl(trimmed, env, origin, false);
+    }
+    const idx = trimmed.indexOf('/api/uploads?key=');
+    if (idx !== -1 && (trimmed.startsWith('/api/uploads') || trimmed.startsWith('api/uploads'))) {
+      const key = extractR2KeyFromUrl(trimmed, env);
+      if (key && key.startsWith('listings/')) {
+        return resolveR2ObjectUrl(key, env, origin, false);
+      }
+    }
+    return trimmed;
+  });
 }
 
 function extractR2KeyFromUrl(rawUrl: string, env: Env): string | null {
@@ -2777,7 +2798,10 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       await ensureD1Schema(db);
 
       const statusFilter = String(url.searchParams.get('status') || '').trim().toLowerCase();
-      const categoryFilter = String(url.searchParams.get('categoryId') || '').trim();
+      const categoryFilter = String(url.searchParams.get('categoryId') || url.searchParams.get('category') || '').trim();
+      const districtFilter = String(url.searchParams.get('district') || '').trim();
+      const searchFilter = String(url.searchParams.get('search') || url.searchParams.get('q') || '').trim();
+      const conditionFilter = String(url.searchParams.get('condition') || '').trim();
       const sellerFilter = String(url.searchParams.get('sellerId') || '').trim();
 
       const requiresAuthScope =
@@ -2816,6 +2840,10 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       }
       const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
       const now = Date.now();
+      const searchTokens = searchFilter ? searchFilter.toLowerCase().split(/\s+/).filter(Boolean) : [];
+      const catFilterLower = categoryFilter.toLowerCase();
+      const distFilterLower = districtFilter.toLowerCase();
+      const condFilterLower = conditionFilter.toLowerCase();
       const listings: Record<string, any>[] = [];
       for (const row of qRes.results || []) {
         try {
@@ -2830,7 +2858,21 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
           } else {
             if (statusFilter && statusFilter !== 'all' && String(ad.status || '').toLowerCase() !== statusFilter) continue;
           }
-          if (categoryFilter && String(ad.categoryId || '') !== categoryFilter) continue;
+          if (categoryFilter && catFilterLower !== 'all') {
+            if (String(ad.categoryId || '') !== categoryFilter && String(ad.categoryName || '').toLowerCase() !== catFilterLower) continue;
+          }
+          if (districtFilter && distFilterLower !== 'all' && !distFilterLower.includes('all')) {
+            const adDist = String(ad.district || '').toLowerCase();
+            const adTown = String(ad.town || '').toLowerCase();
+            if (adDist !== distFilterLower && !adDist.includes(distFilterLower) && !distFilterLower.includes(adDist) && !adTown.includes(distFilterLower)) {
+              continue;
+            }
+          }
+          if (conditionFilter && condFilterLower !== 'all' && String(ad.condition || '').toLowerCase() !== condFilterLower) continue;
+          if (searchTokens.length > 0) {
+            const hay = `${ad.title || ''} ${ad.description || ''} ${ad.categoryName || ''} ${ad.subcategory || ''} ${ad.district || ''} ${ad.town || ''} ${ad.sellerName || ''} ${Object.values(ad.attributes || {}).join(' ')}`.toLowerCase();
+            if (!searchTokens.every((tok) => hay.includes(tok))) continue;
+          }
           if (sellerFilter && String(ad.sellerId || '') !== sellerFilter) continue;
           listings.push(ad);
         } catch {}
@@ -4098,6 +4140,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         sellerId,
       };
       const isPromotedTier = true;
+      const isBusinessAccount = callerIsAdmin || String(callerUser?.accountType || '').toLowerCase() === 'business';
       const durationDays = Math.max(1, Number(chosenPkg?.durationDays || liveSettings?.standardDurationDays || 30));
       let verifiedPaymentRecord: Record<string, any> | null = null;
 
@@ -4112,6 +4155,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
           listing.feePaidUgx = 0;
           listing.isFreeListing = false;
           listing.isPromoted = false;
+          listing.isFeatured = requestedPkgId === 'featured' || (isBusinessAccount && Boolean(raw.isFeatured));
         } else {
           const wantsFree =
             raw.isFreeListing === true ||
@@ -4127,17 +4171,18 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
             listing.feePaidUgx = 0;
             listing.isFreeListing = true;
             listing.isPromoted = isPromotedTier;
+            listing.isFeatured = requestedPkgId === 'featured' || (isBusinessAccount && Boolean(raw.isFeatured));
             listing.paymentProvider = 'free_posting';
             listing.status = liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
           } else {
-            const requiredFee = Math.max(100, Number(chosenPkg?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000));
+            const baseFee = Math.max(100, Number(chosenPkg?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000));
             const payCheck = await verifyJjumaPaymentServerSide(db, env, {
               identifiers: [
                 String(raw.jjumaTransactionId || body.jjumaTransactionId || ''),
                 String(raw.jjumaReference || body.jjumaReference || ''),
                 String(raw.paymentReference || raw.transactionId || ''),
               ],
-              expectedMinAmountUgx: requiredFee,
+              expectedMinAmountUgx: baseFee,
               targetListingId: String(raw.id),
               sellerId,
               authUid: auth.uid,
@@ -4146,13 +4191,16 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
             });
             if (!payCheck.verified) {
               return jsonResponse(
-                { success: false, error: payCheck.error || `Verified payment of UGX ${requiredFee.toLocaleString()} is required.` },
+                { success: false, error: payCheck.error || `Verified payment of UGX ${baseFee.toLocaleString()} is required.` },
                 payCheck.replayed ? 409 : 402
               );
             }
+            const featuredAddOnFee = Number(chosenPkg?.featuredPriceUgx ?? 10000);
+            const paidForFeaturedAddOn = isBusinessAccount && Boolean(raw.isFeatured) && payCheck.amountUgx >= baseFee + featuredAddOnFee;
             listing.feePaidUgx = payCheck.amountUgx;
             listing.isFreeListing = false;
             listing.isPromoted = isPromotedTier;
+            listing.isFeatured = requestedPkgId === 'featured' || paidForFeaturedAddOn;
             listing.jjumaTransactionId = payCheck.transactionId;
             listing.jjumaReference = payCheck.reference;
             listing.paymentProvider = String(raw.paymentProvider || 'jjuma_pay');
@@ -4191,6 +4239,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         }
         listing.images = uploaded.urls;
       }
+      listing.images = canonicalizeWorkerListingImages(listing.images, env, origin);
 
       const mutations: SqlMutation[] = [...buildListingMutation(listing)];
       if (verifiedPaymentRecord) {
@@ -4378,6 +4427,13 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
             nextPatch.feePaidUgx = activatingDraft ? payCheck.amountUgx : Number(existing.feePaidUgx || 0) + payCheck.amountUgx;
             nextPatch.isFreeListing = false;
             nextPatch.isPromoted = true;
+            if (activatingDraft) {
+              const isBizUpd = callerIsAdmin || String(callerUser?.accountType || '').toLowerCase() === 'business';
+              const featAddOn = Number(chosenPkg?.featuredPriceUgx ?? 10000);
+              const basePkgFee = Number(chosenPkg?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000);
+              const wantsFeat = Boolean(nextPatch.isFeatured ?? existing.isFeatured);
+              nextPatch.isFeatured = targetPkgId === 'featured' || (isBizUpd && wantsFeat && payCheck.amountUgx >= basePkgFee + featAddOn);
+            }
             nextPatch.jjumaTransactionId = payCheck.transactionId;
             nextPatch.jjumaReference = payCheck.reference;
             nextPatch.status = activatingDraft && liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
@@ -4424,6 +4480,9 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
           return jsonResponse({ success: false, configured: true, error: uploaded.error }, 400);
         }
         nextPatch.images = uploaded.urls;
+      }
+      if (Array.isArray(nextPatch.images)) {
+        nextPatch.images = canonicalizeWorkerListingImages(nextPatch.images, env, origin);
       }
       const merged = { ...existing, ...nextPatch, id: existing.id };
       const ok = await runBatchMutations(db, [...buildListingMutation(merged), ...extraMutations]);
@@ -4997,7 +5056,7 @@ async function handleUploads(request: Request, url: URL, env: Env): Promise<Resp
   const bucket = resolveR2Binding(env);
   const db = resolveD1Binding(env);
 
-  if (request.method === 'GET') {
+  if (request.method === 'GET' || request.method === 'HEAD') {
     const key = String(url.searchParams.get('key') || '').trim();
     if (key) {
       if (!isSafeStorageKey(key)) {
@@ -5025,19 +5084,26 @@ async function handleUploads(request: Request, url: URL, env: Env): Promise<Resp
       if (!targetBucket) {
         return jsonResponse({ error: 'Cloudflare R2 bucket binding not configured' }, 503);
       }
-      const obj = await targetBucket.get(key);
+      const obj =
+        request.method === 'HEAD' && typeof targetBucket.head === 'function'
+          ? await targetBucket.head(key)
+          : await targetBucket.get(key);
       if (!obj) {
         return jsonResponse({ error: 'Object not found in Cloudflare R2' }, 404);
       }
-      return new Response(obj.body, {
+      const responseHeaders: Record<string, string> = {
+        ...corsHeaders('GET, HEAD, OPTIONS'),
+        'Content-Type': obj.httpMetadata?.contentType || 'application/octet-stream',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+        'Cache-Control': isPrivateObject ? 'private, no-store, max-age=0' : 'public, max-age=31536000, immutable',
+      };
+      if (!isPrivateObject) {
+        responseHeaders['Access-Control-Allow-Origin'] = '*';
+      }
+      return new Response(request.method === 'HEAD' ? null : (obj as any).body, {
         status: 200,
-        headers: {
-          ...corsHeaders('GET, OPTIONS'),
-          'Content-Type': obj.httpMetadata?.contentType || 'application/octet-stream',
-          'X-Content-Type-Options': 'nosniff',
-          'Content-Security-Policy': "default-src 'none'; sandbox",
-          'Cache-Control': isPrivateObject ? 'private, no-store, max-age=0' : 'public, max-age=31536000, immutable',
-        },
+        headers: responseHeaders,
       });
     }
 
@@ -5224,10 +5290,20 @@ async function resolveAuthoritativeFeeUgx(
     }
     return Math.max(100, Number(pkgMap.renew?.renewalFeeUgx ?? pkgMap.renew?.feeUgx ?? liveSettings?.renewalFeeUgx ?? 2000));
   }
-  if (normalizedPkg && pkgMap[normalizedPkg]) {
-    return Math.max(100, Number(pkgMap[normalizedPkg].feeUgx));
+  const targetPkg = (normalizedPkg && pkgMap[normalizedPkg]) ? pkgMap[normalizedPkg] : pkgMap.standard;
+  const baseFee = Math.max(100, Number(targetPkg?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000));
+  const boostAddon = Math.max(0, Number(targetPkg?.boostPriceUgx ?? 5000));
+  const featAddon = Math.max(0, Number(targetPkg?.featuredPriceUgx ?? 10000));
+  const roundedReq = Number.isFinite(requestedAmount) ? Math.round(requestedAmount) : 0;
+  if (
+    roundedReq > baseFee &&
+    (roundedReq === baseFee + boostAddon ||
+      roundedReq === baseFee + featAddon ||
+      roundedReq === baseFee + boostAddon + featAddon)
+  ) {
+    return roundedReq;
   }
-  return Math.max(100, Number(pkgMap.standard?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000));
+  return baseFee;
 }
 
 async function handleJjuma(request: Request, url: URL, env: Env): Promise<Response> {

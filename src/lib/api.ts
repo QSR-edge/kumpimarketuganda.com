@@ -26,6 +26,27 @@ export const ACCOUNT_WORKER_BASE = (
   .trim()
   .replace(/\/+$/, '');
 
+export const PUBLIC_MEDIA_ORIGIN = (
+  import.meta.env.VITE_MEDIA_ORIGIN || 'https://www.kumpimarketuganda.com'
+)
+  .trim()
+  .replace(/\/+$/, '');
+
+function shouldPreferRemoteMediaOrigin(): boolean {
+  if (typeof window === 'undefined') return false;
+  const proto = window.location.protocol;
+  const host = window.location.hostname.toLowerCase();
+  return (
+    proto === 'file:' ||
+    proto === 'capacitor:' ||
+    proto === 'ionic:' ||
+    host.endsWith('.pages.dev') ||
+    host.endsWith('.netlify.app') ||
+    host.endsWith('.github.io') ||
+    (typeof navigator !== 'undefined' && navigator.userAgent.includes('KumpiMarketApp'))
+  );
+}
+
 export function normalizeImageUrl(url: string | undefined): string {
   const clean = typeof url === 'string' ? url.trim() : '';
   if (!clean || clean === 'null' || clean === 'undefined' || !isSafeMediaUrl(clean)) {
@@ -50,19 +71,33 @@ export function normalizeImageUrl(url: string | undefined): string {
     if (rawKey.startsWith('kyc/') || rawKey.startsWith('avatars/')) {
       return `${ACCOUNT_WORKER_BASE}${suffix}`;
     }
-    return suffix;
+    if (clean.startsWith('http://') || clean.startsWith('https://')) {
+      try {
+        const parsed = new URL(clean);
+        const host = parsed.hostname.toLowerCase();
+        if (host === 'kumpimarketuganda.com' || host === 'www.kumpimarketuganda.com') {
+          return `${PUBLIC_MEDIA_ORIGIN}${suffix}`;
+        }
+        return parsed.protocol === 'http:' ? `https://${clean.slice('http://'.length)}` : clean;
+      } catch {
+        return `${PUBLIC_MEDIA_ORIGIN}${suffix}`;
+      }
+    }
+    return shouldPreferRemoteMediaOrigin() ? `${PUBLIC_MEDIA_ORIGIN}${suffix}` : suffix;
   }
   if (clean.startsWith('kyc/') || clean.startsWith('avatars/')) {
     return `${ACCOUNT_WORKER_BASE}/api/uploads?key=${encodeURIComponent(clean)}`;
   }
   if (clean.startsWith('api/uploads')) {
-    return `/${clean}`;
+    const rel = `/${clean}`;
+    return shouldPreferRemoteMediaOrigin() ? `${PUBLIC_MEDIA_ORIGIN}${rel}` : rel;
   }
   if (clean.startsWith('/api/uploads')) {
-    return clean;
+    return shouldPreferRemoteMediaOrigin() ? `${PUBLIC_MEDIA_ORIGIN}${clean}` : clean;
   }
   if (clean.startsWith('listings/')) {
-    return `/api/uploads?key=${encodeURIComponent(clean)}`;
+    const rel = `/api/uploads?key=${encodeURIComponent(clean)}`;
+    return shouldPreferRemoteMediaOrigin() ? `${PUBLIC_MEDIA_ORIGIN}${rel}` : rel;
   }
   if (clean.startsWith('http://www.kumpimarketuganda.com')) {
     return `https://www.kumpimarketuganda.com${clean.slice('http://www.kumpimarketuganda.com'.length)}`;
@@ -74,6 +109,32 @@ export function normalizeImageUrl(url: string | undefined): string {
     return `https://${clean.slice('http://'.length)}`;
   }
   return clean;
+}
+
+export function getAlternateImageUrl(url: string | undefined): string | null {
+  const clean = typeof url === 'string' ? url.trim() : '';
+  if (!clean || clean.startsWith('data:') || clean.startsWith('blob:')) return null;
+  const idx = clean.indexOf('/api/uploads?key=');
+  if (idx !== -1) {
+    const suffix = clean.slice(idx);
+    const rawKey = decodeURIComponent(suffix.slice('/api/uploads?key='.length).split('&')[0] || '');
+    if (rawKey.startsWith('kyc/') || rawKey.startsWith('avatars/')) {
+      const acctUrl = `${ACCOUNT_WORKER_BASE}${suffix}`;
+      return acctUrl !== clean ? acctUrl : null;
+    }
+    const remoteUrl = `${PUBLIC_MEDIA_ORIGIN}${suffix}`;
+    if (clean.startsWith('/api/uploads?key=')) {
+      return remoteUrl;
+    }
+    if (clean.startsWith(PUBLIC_MEDIA_ORIGIN)) {
+      return suffix !== clean ? suffix : null;
+    }
+    return remoteUrl !== clean ? remoteUrl : null;
+  }
+  if (clean.startsWith('/uploads/') && !clean.startsWith('http')) {
+    return `${PUBLIC_MEDIA_ORIGIN}${clean}`;
+  }
+  return null;
 }
 
 export interface ActiveCheckoutContext {
@@ -1373,8 +1434,13 @@ export const api = {
     }
 
     const map = new Map<string, Advertisement>();
-    cachedItems.filter(item => item && !isMockListingId(item.id)).forEach(item => map.set(item.id, item));
-    d1Items.filter(item => item && !isMockListingId(item.id)).forEach(item => map.set(item.id, item));
+    if (d1Items.length > 0 && !params.sellerId) {
+      // D1 is authoritative for active marketplace listings; drop deleted ads whose R2 photos were purged
+      d1Items.filter(item => item && !isMockListingId(item.id)).forEach(item => map.set(item.id, item));
+    } else {
+      cachedItems.filter(item => item && !isMockListingId(item.id)).forEach(item => map.set(item.id, item));
+      d1Items.filter(item => item && !isMockListingId(item.id)).forEach(item => map.set(item.id, item));
+    }
 
     let all: Advertisement[] = [];
     Array.from(map.values()).forEach(item => {
@@ -1418,7 +1484,7 @@ export const api = {
       if (params.search && String(params.search).trim()) {
         const rawTokens = String(params.search).toLowerCase().trim().split(/\s+/).filter(Boolean);
         all = all.filter(l => {
-          const haystack = `${l.title || ''} ${l.description || ''} ${l.categoryName || ''} ${l.subcategory || ''} ${l.district || ''} ${l.town || ''} ${Object.values(l.attributes || {}).join(' ')}`.toLowerCase();
+          const haystack = `${l.title || ''} ${l.description || ''} ${l.categoryName || ''} ${l.subcategory || ''} ${l.district || ''} ${l.town || ''} ${l.sellerName || ''} ${Object.values(l.attributes || {}).join(' ')}`.toLowerCase();
           return rawTokens.every(tok => haystack.includes(tok));
         });
       }
@@ -1511,36 +1577,70 @@ export const api = {
     const hasDataUri = images.some((img) => typeof img === 'string' && img.startsWith('data:'));
     if (!hasDataUri) return images.map((img) => normalizeImageUrl(img));
 
-    try {
+    const token = await getFirebaseIdToken();
+    const isPrivateMedia = prefix.startsWith('kyc') || prefix.startsWith('avatar');
+    const postSingleUpload = async (endpoint: string, imgDataUrl: string): Promise<string | null> => {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 12000);
+      const timer = setTimeout(() => controller.abort(), 20000);
       try {
         const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
-        const token = await getFirebaseIdToken();
         if (token) headers.Authorization = `Bearer ${token}`;
-
-        const res = await fetch(`${API_BASE}/uploads`, {
+        const res = await fetch(endpoint, {
           method: 'POST',
           headers,
-          body: JSON.stringify({ images, prefix }),
+          body: JSON.stringify({ images: [imgDataUrl], prefix }),
           signal: controller.signal,
         });
-        const json = await res.json().catch(() => null);
-        if (!res.ok && json?.error) {
-          throw new Error(String(json.error));
+        const ct = res.headers.get('content-type') || '';
+        const json = ct.includes('application/json') ? await res.json().catch(() => null) : null;
+        if (!res.ok) {
+          if (json?.error && res.status >= 400 && res.status < 500 && res.status !== 404 && res.status !== 405) {
+            throw new Error(String(json.error));
+          }
+          return null;
         }
-        if (res.ok && Array.isArray(json?.urls) && json.urls.length === images.length) {
-          return json.urls.map((u: string) => (typeof u === 'string' && u.startsWith('data:') ? u : normalizeImageUrl(u)));
-        }
+        const uploadedUrl = Array.isArray(json?.urls) && typeof json.urls[0] === 'string' ? json.urls[0] : '';
+        if (!uploadedUrl || uploadedUrl.startsWith('data:')) return null;
+        return normalizeImageUrl(uploadedUrl);
       } finally {
         clearTimeout(timer);
       }
-    } catch (err: any) {
-      if (err?.message && !err.message.includes('fetch') && err.name !== 'AbortError') {
-        throw err;
+    };
+
+    const uploadedResults: string[] = [];
+    for (const img of images) {
+      if (typeof img !== 'string' || !img) continue;
+      if (!img.startsWith('data:')) {
+        uploadedResults.push(normalizeImageUrl(img));
+        continue;
       }
+
+      let finalUrl: string | null = null;
+      const primaryEndpoint = `${API_BASE}/uploads`;
+      try {
+        finalUrl = await postSingleUpload(primaryEndpoint, img);
+      } catch (err: any) {
+        if (err?.message && !err.message.includes('fetch') && err.name !== 'AbortError') {
+          throw err;
+        }
+      }
+
+      // If local dev/preview returned an ephemeral /uploads/ path or failed, persist durably to public R2 worker
+      if ((!finalUrl || finalUrl.startsWith('/uploads/')) && !isPrivateMedia && !primaryEndpoint.startsWith(PUBLIC_MEDIA_ORIGIN)) {
+        try {
+          const r2Url = await postSingleUpload(`${PUBLIC_MEDIA_ORIGIN}/api/uploads`, img);
+          if (r2Url && !r2Url.startsWith('/uploads/')) {
+            finalUrl = r2Url;
+          }
+        } catch {
+          // keep local disk URL if remote worker unreachable
+        }
+      }
+
+      uploadedResults.push(finalUrl || img);
     }
-    return images;
+
+    return uploadedResults;
   },
 
   createListing: async (data: Partial<Advertisement> & { paymentProvider?: string; paymentPhone?: string; transactionId?: string; paymentReference?: string }, user: User): Promise<Advertisement> => {
@@ -1613,7 +1713,8 @@ export const api = {
         sellerVerified: user?.isVerified || false,
         packageId: data.packageId || 'standard',
         status: isAuthorizedFreeFallback && cachedSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active',
-        isPromoted: false,
+        isPromoted: true,
+        isFeatured: Boolean((data as any).isFeatured || data.packageId === 'featured'),
         createdAt: now.toISOString(),
         expiresAt,
         viewsCount: 1,
@@ -2884,6 +2985,8 @@ export const api = {
       images: uploadedImages,
       id: liveId,
       status: 'active',
+      isPromoted: true,
+      isFeatured: Boolean(draftAd?.isFeatured || draftAd?.packageId === 'featured'),
       feePaidUgx: paidFee,
       createdAt: publishedAtIso,
       expiresAt: new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString(),

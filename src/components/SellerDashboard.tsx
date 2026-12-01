@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Advertisement, PaymentTransaction, Conversation } from '../types';
-import { api, normalizeImageUrl } from '../lib/api';
+import { api, getAlternateImageUrl, normalizeImageUrl } from '../lib/api';
 import {
   Eye,
   Phone,
@@ -267,9 +267,19 @@ export const SellerDashboard: React.FC = () => {
                           <img
                             src={normalizeImageUrl(ad.images[0])}
                             alt={ad.title || ''}
+                            referrerPolicy="no-referrer"
                             className="w-full h-full object-contain"
                             onError={(e) => {
-                              (e.target as HTMLImageElement).style.display = 'none';
+                              const target = e.target as HTMLImageElement;
+                              if (!target.dataset.altTried) {
+                                const alt = getAlternateImageUrl(target.src);
+                                if (alt && alt !== target.src) {
+                                  target.dataset.altTried = '1';
+                                  target.src = alt;
+                                  return;
+                                }
+                              }
+                              target.style.display = 'none';
                             }}
                           />
                         ) : null}

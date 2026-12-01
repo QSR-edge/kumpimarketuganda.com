@@ -1226,6 +1226,18 @@ public class MarketplaceDialogs {
             durQtyTv.setTypeface(null, Typeface.BOLD);
             priceStrip.addView(durQtyTv);
 
+            if (isBiz && !isRenew && !freePost) {
+                TextView addonTv = new TextView(act);
+                long bP = pkg.boostPriceUgx > 0 ? pkg.boostPriceUgx : 5000L;
+                long fP = pkg.featuredPriceUgx > 0 ? pkg.featuredPriceUgx : 10000L;
+                addonTv.setText("Optional Add-ons: Boost +" + Models.formatUgx(bP) + " · Featured +" + Models.formatUgx(fP));
+                addonTv.setTextColor(Color.parseColor("#92400E"));
+                addonTv.setTextSize(10.5f);
+                addonTv.setTypeface(null, Typeface.BOLD);
+                addonTv.setPadding(0, UiHelper.dp(act, 3), 0, 0);
+                priceStrip.addView(addonTv);
+            }
+
             card.addView(UiHelper.hairlineDivider(act, UiHelper.SLATE_200));
             card.addView(priceStrip, UiHelper.fullWidthParams());
             card.addView(UiHelper.hairlineDivider(act, UiHelper.SLATE_200), UiHelper.marginBottom(act, 8));
@@ -1484,21 +1496,172 @@ public class MarketplaceDialogs {
             if (curTab[0] == 0) {
                 addPolicySection(act, bodyContainer, "1. Minimal Account Information We Collect",
                         "During registration we only collect your Full Name, Email Address (via Google Sign-In or email registration), Phone Number, Region & District in Uganda, and Account Type (Regular or Business). Buyers are never required to upload National ID photos or identity documents.");
-                addPolicySection(act, bodyContainer, "2. Dedicated User Account Storage & Zero Data Selling",
-                        "Your account profile is stored securely in our dedicated User Accounts Cloudflare D1 database, separated from product listings. We never sell, rent, or trade your phone number, email, or personal records to third-party data brokers.");
+                addPolicySection(act, bodyContainer, "2. Dedicated Account Protection & Zero Data Selling",
+                        "Your account profile is protected separately from product listings. We never sell, rent, or trade your phone number, email, or personal records to third-party data brokers.");
                 addPolicySection(act, bodyContainer, "3. Optional Seller Identity Verification",
-                        "Sellers who wish to receive a Verified Badge may optionally upload a National ID photo from their Dashboard Profile. Verification images are stored privately in encrypted Cloudflare R2 storage and reviewed strictly by authorized Marketplace Administrators.");
+                        "Sellers who wish to receive a Verified Badge may optionally upload a National ID photo from their Dashboard Profile. Verification images are kept private and reviewed strictly by authorized Marketplace Administrators.");
                 addPolicySection(act, bodyContainer, "4. Account Recognition & Recovery",
-                        "Because your account lives permanently in our user database linked to your Firebase UID and email, signing in on a new or replaced phone automatically restores your profile, ads, payment history, and verification status without re-registering.");
+                        "Because your account profile stays linked to your sign-in credentials and email, signing in on a new or replaced phone automatically restores your profile, ads, payment history, and verification status without re-registering.");
             } else if (curTab[0] == 1) {
-                addPolicySection(act, bodyContainer, "1. Honest Marketplace Listings",
-                        "All sellers must advertise real, lawful items or services located in Uganda using accurate descriptions, fair UGX pricing, and genuine photographs.");
-                addPolicySection(act, bodyContainer, "2. Packages, Single-Product Eligibility & Mobile Money",
-                        "Regular accounts choose from Standard, Featured, Boosted, and Agent packages. Business accounts have full access to all Regular packages plus Business Pro, Business Golden, and Diamond — and can purchase single-product listings using any available package. All listing fees are paid transparently via MTN MoMo or Airtel Money with 0% buyer commission.");
-                addPolicySection(act, bodyContainer, "3. Safe Direct Transactions",
-                        "Kumpi Market connects buyers and sellers directly via call, WhatsApp, and in-app chat. Always inspect items in person in a safe public place before releasing cash or Mobile Money.");
-                addPolicySection(act, bodyContainer, "4. Moderation & Account Suspension",
-                        "Accounts involved in fraud, impersonation, prohibited items, or harassment may be suspended or permanently removed by Marketplace Administration.");
+                addPolicySection(act, bodyContainer, "TERMS AND CONDITIONS \u2013 KUMPI MARKET UGANDA",
+                        "Effective Date: 1 December 2026\n\n"
+                                + "Welcome to Kumpi Market Uganda. These Terms and Conditions govern your access to and use of our website, https://www.kumpimarketuganda.com/, and any services provided through our platform.\n\n"
+                                + "By registering an account, browsing listings, posting advertisements or using any of our services, you agree to these Terms and Conditions. If you do not agree, please discontinue using our platform.");
+                addPolicySection(act, bodyContainer, "1. ABOUT KUMPI MARKET UGANDA",
+                        "Kumpi Market Uganda is an online classified advertising marketplace that connects buyers and sellers across Uganda.\n\n"
+                                + "Our platform allows individuals, agents and businesses to advertise products and services, discover available listings and communicate directly with potential buyers and sellers.\n\n"
+                                + "Kumpi Market Uganda operates as a marketplace and advertising platform. We do not own, manufacture, stock, sell or deliver products advertised by users.");
+                addPolicySection(act, bodyContainer, "2. ACCOUNT REGISTRATION",
+                        "Users may be required to create an account to access certain platform features.\n\n"
+                                + "When registering, you agree to:\n"
+                                + "\u2022 Provide accurate and truthful personal information.\n"
+                                + "\u2022 Use your own account and not impersonate another person.\n"
+                                + "\u2022 Keep your account credentials secure.\n"
+                                + "\u2022 Avoid creating multiple accounts for fraudulent purposes.\n"
+                                + "\u2022 Notify us if you suspect unauthorised access to your account.\n"
+                                + "\u2022 Take responsibility for activities conducted through your account, subject to applicable law.\n\n"
+                                + "We reserve the right to suspend or terminate accounts involved in fraudulent, abusive or prohibited activities.");
+                addPolicySection(act, bodyContainer, "3. POSTING ADVERTISEMENTS",
+                        "Users may advertise products and services through the listing packages available on Kumpi Market Uganda.\n\n"
+                                + "By submitting an advertisement, you confirm that:\n"
+                                + "\u2022 You have the legal right to advertise the product or service.\n"
+                                + "\u2022 The information provided is accurate and not misleading.\n"
+                                + "\u2022 The photographs represent the actual advertised product reasonably accurately.\n"
+                                + "\u2022 The advertised product is legally available for sale.\n"
+                                + "\u2022 Your advertisement does not violate applicable Ugandan laws.\n\n"
+                                + "Kumpi Market Uganda reserves the right to review, reject, hide or remove advertisements that violate our policies or these Terms and Conditions.\n\n"
+                                + "Submitting an advertisement does not guarantee its approval or publication.");
+                addPolicySection(act, bodyContainer, "4. LISTING PACKAGES AND PAYMENTS",
+                        "Kumpi Market Uganda may provide different advertising packages, including Standard, Featured, Boosted, Agent, Business Pro, Business Golden and Diamond packages.\n\n"
+                                + "Package prices, advertising periods, listing limits and promotional benefits will be displayed on the platform.\n\n"
+                                + "By purchasing a package, you agree that:\n"
+                                + "\u2022 You will pay the displayed package price.\n"
+                                + "\u2022 Payments must be made through the supported payment methods.\n"
+                                + "\u2022 A listing will only be activated after successful payment verification.\n"
+                                + "\u2022 Listing fees are payments for advertising services, not payments for the advertised products.\n"
+                                + "\u2022 Promotional offers may be subject to additional conditions.\n\n"
+                                + "Kumpi Market Uganda does not charge commission on transactions independently completed between buyers and sellers.");
+                addPolicySection(act, bodyContainer, "5. LISTING EXPIRATION AND RENEWAL",
+                        "Unless otherwise stated in a particular package, advertisements remain active for 30 days after activation.\n\n"
+                                + "After expiration, an advertisement may be removed from public search results.\n\n"
+                                + "A renewal grace period of three days may apply. If the advertisement is not renewed within the applicable period, it may be permanently deleted.\n\n"
+                                + "Users are responsible for monitoring their listing expiration dates and renewing their advertisements when necessary.");
+                addPolicySection(act, bodyContainer, "6. PAYMENT ISSUES AND REFUNDS",
+                        "If a payment is deducted but a listing is not activated, users should contact our support team with the relevant transaction reference.\n\n"
+                                + "Duplicate payments, failed transactions and incorrect payment processing will be investigated.\n\n"
+                                + "Refund requests will be reviewed in accordance with applicable law, the circumstances of the transaction and the relevant payment provider's procedures.\n\n"
+                                + "Nothing in these terms removes any refund or consumer rights that users are legally entitled to.");
+                addPolicySection(act, bodyContainer, "7. BUYER RESPONSIBILITIES",
+                        "Buyers are responsible for conducting their own checks before purchasing products advertised on Kumpi Market Uganda.\n\n"
+                                + "We encourage buyers to:\n"
+                                + "\u2022 Verify the seller's identity and contact details.\n"
+                                + "\u2022 Confirm product availability and condition.\n"
+                                + "\u2022 Inspect products before making payment whenever possible.\n"
+                                + "\u2022 Agree on prices and delivery arrangements directly with sellers.\n"
+                                + "\u2022 Avoid sending money to suspicious or unverified individuals.\n"
+                                + "\u2022 Report suspected scams or fraudulent advertisements.\n\n"
+                                + "Buyers should exercise reasonable caution when communicating with sellers or arranging physical meetings.");
+                addPolicySection(act, bodyContainer, "8. SELLER RESPONSIBILITIES",
+                        "Sellers are responsible for the products and services they advertise.\n\n"
+                                + "Sellers agree to:\n"
+                                + "\u2022 Provide honest and accurate product descriptions.\n"
+                                + "\u2022 Advertise genuine products and services.\n"
+                                + "\u2022 Disclose important product defects or limitations.\n"
+                                + "\u2022 Respect agreed prices and transaction arrangements.\n"
+                                + "\u2022 Communicate honestly with potential buyers.\n"
+                                + "\u2022 Comply with applicable laws and regulations.\n\n"
+                                + "Sellers must not advertise stolen, counterfeit, illegal or prohibited products.");
+                addPolicySection(act, bodyContainer, "9. TRANSACTIONS BETWEEN BUYERS AND SELLERS",
+                        "All transactions conducted through connections made on Kumpi Market Uganda are independently arranged between buyers and sellers.\n\n"
+                                + "Kumpi Market Uganda is not a party to these transactions.\n\n"
+                                + "We do not:\n"
+                                + "\u2022 Own or control products advertised by users.\n"
+                                + "\u2022 Guarantee the quality or authenticity of advertised products.\n"
+                                + "\u2022 Guarantee that buyers will make payments.\n"
+                                + "\u2022 Guarantee that sellers will deliver products.\n"
+                                + "\u2022 Arrange or guarantee private deliveries.\n"
+                                + "\u2022 Provide escrow services for private buyer-seller transactions.\n"
+                                + "\u2022 Guarantee the successful completion of transactions.\n\n"
+                                + "Buyers and sellers are responsible for their own agreements, payments, inspections and delivery arrangements.");
+                addPolicySection(act, bodyContainer, "10. PROHIBITED ACTIVITIES",
+                        "Users are strictly prohibited from:\n"
+                                + "\u2022 Advertising stolen or illegally obtained products.\n"
+                                + "\u2022 Posting counterfeit or fraudulent advertisements.\n"
+                                + "\u2022 Impersonating individuals or businesses.\n"
+                                + "\u2022 Uploading misleading product photographs.\n"
+                                + "\u2022 Advertising illegal drugs, prohibited weapons or other unlawful products.\n"
+                                + "\u2022 Using the platform to conduct scams or fraudulent activities.\n"
+                                + "\u2022 Harassing, threatening or abusing other users.\n"
+                                + "\u2022 Attempting to hack, disrupt or damage our systems.\n"
+                                + "\u2022 Accessing another user's account without permission.\n"
+                                + "\u2022 Uploading malicious software or harmful content.\n"
+                                + "\u2022 Using Kumpi Market for money laundering or other unlawful activities.\n\n"
+                                + "We reserve the right to remove prohibited advertisements, restrict accounts and report suspected illegal activities to relevant authorities where appropriate.");
+                addPolicySection(act, bodyContainer, "11. ADVERTISEMENT REMOVAL AND ACCOUNT SUSPENSION",
+                        "Kumpi Market Uganda may remove advertisements, restrict features or suspend accounts where users violate these Terms and Conditions.\n\n"
+                                + "Actions may be taken where we identify:\n"
+                                + "\u2022 Fraudulent or misleading advertisements.\n"
+                                + "\u2022 Repeated violations of platform policies.\n"
+                                + "\u2022 Suspicious account activities.\n"
+                                + "\u2022 Illegal or prohibited products.\n"
+                                + "\u2022 Abuse of other users.\n"
+                                + "\u2022 Attempts to compromise platform security.\n\n"
+                                + "Where reasonably possible, affected users may be informed of the reasons for such actions.");
+                addPolicySection(act, bodyContainer, "12. INTELLECTUAL PROPERTY",
+                        "The Kumpi Market Uganda name, logo, branding, website design, software and other platform materials belong to their respective owners and are protected by applicable intellectual property laws.\n\n"
+                                + "Users retain ownership of content they upload.\n\n"
+                                + "By submitting advertisements, photographs and descriptions, you grant Kumpi Market Uganda permission to host, display, reproduce and use that content as reasonably necessary to operate, promote and improve our marketplace.\n\n"
+                                + "You must not upload content that infringes another person's intellectual property rights.");
+                addPolicySection(act, bodyContainer, "13. PRIVACY AND PERSONAL INFORMATION",
+                        "Kumpi Market Uganda respects the privacy of its users.\n\n"
+                                + "We may collect and process personal information for account registration, authentication, payment verification, customer support, fraud prevention, platform security and other legitimate operational purposes.\n\n"
+                                + "Personal information will be handled in accordance with applicable data protection laws in Uganda.\n\n"
+                                + "Please read our Privacy Policy for further information about how we collect, use, store and protect your personal information.");
+                addPolicySection(act, bodyContainer, "14. THIRD-PARTY SERVICES",
+                        "Our platform may rely on third-party services, including authentication providers, payment processors, hosting providers and other technology services.\n\n"
+                                + "Such services may have their own terms, conditions and privacy policies.\n\n"
+                                + "We are not responsible for independent third-party services beyond our reasonable control, subject to applicable law.");
+                addPolicySection(act, bodyContainer, "15. PLATFORM AVAILABILITY AND SECURITY",
+                        "We make reasonable efforts to keep Kumpi Market Uganda operational, accessible and secure.\n\n"
+                                + "However, we cannot guarantee that the website or application will always be available, uninterrupted or free from technical errors.\n\n"
+                                + "We reserve the right to perform maintenance, updates and improvements or temporarily suspend services when necessary.");
+                addPolicySection(act, bodyContainer, "16. LIMITATION OF LIABILITY",
+                        "To the extent permitted by applicable law, Kumpi Market Uganda shall not be responsible for losses arising from:\n"
+                                + "\u2022 Disputes between buyers and sellers.\n"
+                                + "\u2022 Fraudulent conduct by platform users.\n"
+                                + "\u2022 False or misleading advertisements submitted by users.\n"
+                                + "\u2022 Product defects or misrepresentation.\n"
+                                + "\u2022 Failed private transactions.\n"
+                                + "\u2022 Delivery arrangements made independently by users.\n"
+                                + "\u2022 Temporary technical interruptions.\n"
+                                + "\u2022 Unauthorised actions by third parties beyond our reasonable control.\n\n"
+                                + "Nothing in these Terms and Conditions excludes liability that cannot legally be excluded under Ugandan law.");
+                addPolicySection(act, bodyContainer, "17. CHANGES TO OUR SERVICES",
+                        "We reserve the right to modify, improve, introduce or discontinue features, listing packages, pricing structures and other platform services.\n\n"
+                                + "Where necessary, important changes will be communicated through our website or other appropriate channels.");
+                addPolicySection(act, bodyContainer, "18. CHANGES TO THESE TERMS AND CONDITIONS",
+                        "Kumpi Market Uganda may update these Terms and Conditions from time to time to reflect changes in our services, operations or applicable laws.\n\n"
+                                + "Updated terms will be published on our website with a revised effective date.\n\n"
+                                + "Continued use of our platform after updated terms take effect constitutes acceptance of those changes, to the extent permitted by applicable law.");
+                addPolicySection(act, bodyContainer, "19. COMPLAINTS AND DISPUTE RESOLUTION",
+                        "Users experiencing problems with accounts, advertisements, payments or other platform services may contact our support team.\n\n"
+                                + "We will make reasonable efforts to investigate and address complaints.\n\n"
+                                + "Disputes arising directly between buyers and sellers should initially be addressed between the parties involved.\n\n"
+                                + "Users remain entitled to seek assistance from relevant Ugandan authorities or competent courts.");
+                addPolicySection(act, bodyContainer, "20. GOVERNING LAW",
+                        "These Terms and Conditions shall be governed by and interpreted in accordance with the laws of the Republic of Uganda.\n\n"
+                                + "Any legal disputes relating to these terms shall be handled by the competent courts of Uganda.");
+                addPolicySection(act, bodyContainer, "21. CONTACT US",
+                        "If you have questions, complaints or concerns regarding these Terms and Conditions, please contact us:\n\n"
+                                + "Business Name: Kumpi Market Uganda\n"
+                                + "Website: https://www.kumpimarketuganda.com/\n"
+                                + "Email: support@kumpimarketuganda.com\n"
+                                + "Country: Uganda");
+                addPolicySection(act, bodyContainer, "22. ACCEPTANCE OF TERMS",
+                        "By creating an account, accessing or using Kumpi Market Uganda, you confirm that you have read, understood and agreed to these Terms and Conditions.\n\n"
+                                + "Thank you for choosing Kumpi Market Uganda.\n\n"
+                                + "KUMPI MARKET UGANDA\n"
+                                + "Buy & Sell. Connect. Grow.");
             } else if (curTab[0] == 2) {
                 addPolicySection(act, bodyContainer, "Privacy & Security Controls",
                         "Manage your stored profile, download a full JSON copy of your account data, or request permanent account deletion anytime.");

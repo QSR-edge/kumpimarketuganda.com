@@ -9,7 +9,7 @@ import {
   STANDARD_IMAGE_HEIGHT,
 } from '../lib/imageStandard';
 import { ALL_DISTRICTS } from '../data/districts';
-import { getPackagesForAccount } from '../lib/packages';
+import { getPackagesForAccount, normalizePackagesMap } from '../lib/packages';
 import {
   X,
   CheckCircle2,
@@ -140,8 +140,6 @@ export const PostAdWizardModal: React.FC = () => {
     switch (pkgId) {
       case 'featured':
         return { icon: Star, badgeColor: 'bg-amber-400 text-slate-950 font-extrabold' };
-      case 'boosted':
-        return { icon: Zap, badgeColor: 'bg-slate-900 text-white font-bold' };
       case 'agent':
       case 'bronze':
         return { icon: Award, badgeColor: 'bg-amber-800 text-white font-bold' };
@@ -184,7 +182,8 @@ export const PostAdWizardModal: React.FC = () => {
 
   const isFreePosting = Boolean(settings?.freePostingEnabled);
   const currentPkg = publishablePackageList.find(p => p.id === selectedPackageId) || publishablePackageList[0];
-  const rawPkgObj = settings?.packages?.[selectedPackageId];
+  const normalizedPackages = normalizePackagesMap(settings?.packages, settings);
+  const rawPkgObj = normalizedPackages[selectedPackageId];
   const boostPrice = rawPkgObj?.boostPriceUgx ?? 5000;
   const featuredPrice = rawPkgObj?.featuredPriceUgx ?? 10000;
   const isBusinessUser = currentUser?.accountType === 'business' || currentUser?.role === 'admin';
@@ -198,7 +197,12 @@ export const PostAdWizardModal: React.FC = () => {
   const RENEWAL_FEE_UGX = settings?.renewalFeeUgx || settings?.packages?.renew?.feeUgx || 2000;
 
   useEffect(() => {
-    if (isPostingAd && publishablePackageList.length > 0 && !publishablePackageList.some((p) => p.id === selectedPackageId)) {
+    if (!isPostingAd) {
+      setIsAddOnBoost(false);
+      setIsAddOnFeatured(false);
+      return;
+    }
+    if (publishablePackageList.length > 0 && !publishablePackageList.some((p) => p.id === selectedPackageId)) {
       setSelectedPackageId(publishablePackageList[0].id);
     }
   }, [isPostingAd, publishablePackageList.length, selectedPackageId]);
@@ -597,6 +601,7 @@ export const PostAdWizardModal: React.FC = () => {
             status: settings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active',
             feePaidUgx: 0,
             isPromoted: true,
+            isFeatured: selectedPackageId === 'featured' || (isBusinessUser && isAddOnFeatured),
             isFreeListing: true,
             paymentProvider: 'free_posting'
           },
@@ -640,6 +645,7 @@ export const PostAdWizardModal: React.FC = () => {
         status: 'awaiting_payment' as const, // PENDING PAYMENT: Not published publicly until PIN is confirmed
         feePaidUgx: 0,
         isPromoted: true,
+        isFeatured: selectedPackageId === 'featured' || (isBusinessUser && isAddOnFeatured),
         createdAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + VISIBILITY_DAYS * 24 * 60 * 60 * 1000).toISOString(),
         viewsCount: 0,

@@ -405,14 +405,48 @@ async function startServer() {
             }
           }
         } else {
+          const nestedLocalFile = path.resolve(UPLOADS_DIR, key);
           const fileName = path.basename(key);
-          const localFile = path.resolve(UPLOADS_DIR, fileName);
-          if (localFile.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(localFile)) {
+          const flatLocalFile = path.resolve(UPLOADS_DIR, fileName);
+          const localFile =
+            nestedLocalFile.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(nestedLocalFile)
+              ? nestedLocalFile
+              : flatLocalFile.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(flatLocalFile)
+                ? flatLocalFile
+                : null;
+          if (localFile) {
             res.setHeader('X-Content-Type-Options', 'nosniff');
             res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
             res.setHeader('Cache-Control', isPrivateObject ? 'private, no-store, max-age=0' : 'public, max-age=31536000, immutable');
             res.sendFile(localFile);
             return;
+          }
+
+          if (key.startsWith('listings/')) {
+            const upstreamMediaOrigin = (process.env.VITE_MEDIA_ORIGIN || 'https://www.kumpimarketuganda.com').trim().replace(/\/+$/, '');
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 6000);
+            try {
+              const upstreamRes = await fetch(`${upstreamMediaOrigin}/api/uploads?key=${encodeURIComponent(key)}`, {
+                signal: controller.signal,
+              });
+              const ct = upstreamRes.headers.get('content-type') || '';
+              if (upstreamRes.ok && ct.toLowerCase().startsWith('image/')) {
+                const buf = Buffer.from(await upstreamRes.arrayBuffer());
+                if (buf.length > 0) {
+                  res.setHeader('Content-Type', ct);
+                  res.setHeader('X-Content-Type-Options', 'nosniff');
+                  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+                  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+                  res.send(buf);
+                  return;
+                }
+              }
+            } catch {
+              // fall through to 404
+            } finally {
+              clearTimeout(timer);
+            }
           }
         }
 
@@ -472,6 +506,35 @@ async function startServer() {
       return;
     }
     const cleanPrefix = typeof prefix === 'string' ? prefix : 'ad';
+    const isPrivatePrefix = cleanPrefix.startsWith('kyc') || cleanPrefix.startsWith('avatar');
+    const authHeader = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
+    if (!getR2Config().configured && !isPrivatePrefix && authHeader) {
+      const upstreamMediaOrigin = (process.env.VITE_MEDIA_ORIGIN || 'https://www.kumpimarketuganda.com').trim().replace(/\/+$/, '');
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 15000);
+      try {
+        const upstreamRes = await fetch(`${upstreamMediaOrigin}/api/uploads`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Authorization: authHeader,
+          },
+          body: JSON.stringify({ images, prefix: cleanPrefix }),
+          signal: controller.signal,
+        });
+        const upstreamJson = await upstreamRes.json().catch(() => null);
+        if (upstreamRes.ok && Array.isArray(upstreamJson?.urls) && upstreamJson.urls.length === images.length) {
+          res.json({ success: true, urls: upstreamJson.urls, provider: upstreamJson.provider || 'cloudflare_r2' });
+          return;
+        }
+      } catch {
+        // Fall through to local disk fallback if remote storage is unreachable
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     const result = await storeImagesCloudflareOrFallback(
       images,
       cleanPrefix,
@@ -2662,6 +2725,7 @@ async function startServer() {
     let pulled = 0;
     const pushed = 0;
     try {
+      let authoritativeListingIds: Set<string> | null = null;
       if (getD1Config().configured) {
         const [d1Settings, d1Cats, d1Listings, d1Wanted, d1Reports, d1Users] = await Promise.all([
           getSettingsFromD1().catch(() => null),
@@ -2673,10 +2737,66 @@ async function startServer() {
         ]);
         if (d1Settings && db.upsertSettingsFromSync(d1Settings as any)) pulled++;
         for (const c of d1Cats) if (db.upsertCategoryFromSync(c)) pulled++;
+        if (d1Listings.length > 0) {
+          authoritativeListingIds = new Set(d1Listings.map((a) => a.id));
+        }
         for (const ad of d1Listings) if (db.upsertListingFromSync(ad)) pulled++;
         for (const w of d1Wanted) if (db.upsertWantedRequestFromSync(w)) pulled++;
         for (const r of d1Reports) if (db.upsertReportFromSync(r)) pulled++;
         for (const u of d1Users) db.upsertUserRecord(u as User);
+      } else {
+        const publicWorkerBase = (process.env.VITE_MEDIA_ORIGIN || 'https://www.kumpimarketuganda.com').trim().replace(/\/+$/, '');
+        const fetchPublicJson = async (action: string) => {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 6000);
+          try {
+            const r = await fetch(`${publicWorkerBase}/api/d1?action=${encodeURIComponent(action)}`, {
+              headers: { Accept: 'application/json' },
+              signal: controller.signal,
+            });
+            if (!r.ok) return null;
+            return await r.json().catch(() => null);
+          } catch {
+            return null;
+          } finally {
+            clearTimeout(timer);
+          }
+        };
+        const [pubSettings, pubCats, pubListings, pubWanted] = await Promise.all([
+          fetchPublicJson('settings'),
+          fetchPublicJson('categories'),
+          fetchPublicJson('listings'),
+          fetchPublicJson('wanted-requests'),
+        ]);
+        if (pubSettings?.settings && db.upsertSettingsFromSync(pubSettings.settings)) pulled++;
+        if (Array.isArray(pubCats?.categories)) {
+          for (const c of pubCats.categories) if (db.upsertCategoryFromSync(c)) pulled++;
+        }
+        if (pubListings?.success && Array.isArray(pubListings?.listings)) {
+          authoritativeListingIds = new Set(pubListings.listings.map((a: Advertisement) => a.id));
+          for (const ad of pubListings.listings) if (db.upsertListingFromSync(ad)) pulled++;
+        }
+        if (Array.isArray(pubWanted?.wantedRequests)) {
+          for (const w of pubWanted.wantedRequests) if (db.upsertWantedRequestFromSync(w)) pulled++;
+        }
+      }
+
+      // Prune stale listings removed from D1 whose images are not stored locally on disk
+      if (authoritativeListingIds && authoritativeListingIds.size > 0) {
+        for (const existing of db.getAllListingsRaw()) {
+          if (!existing?.id || authoritativeListingIds.has(existing.id)) continue;
+          const hasLocalFile = Array.isArray(existing.images) && existing.images.some((u) => {
+            if (typeof u !== 'string') return false;
+            if (u.startsWith('/uploads/')) {
+              const p = path.resolve(UPLOADS_DIR, path.basename(u));
+              return p.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(p);
+            }
+            return false;
+          });
+          if (!hasLocalFile) {
+            db.removeListingFromSync(existing.id);
+          }
+        }
       }
 
       syncStats.lastSyncedAt = new Date().toISOString();
@@ -4845,10 +4965,11 @@ async function startServer() {
     });
   }
 
-  // Background job: purge expired ads locally & from D1 every 5 minutes
+  // Background job: purge expired ads and refresh catalog sync every 5 minutes
   setInterval(async () => {
     try {
       await purgeExpiredListingsAll(false);
+      await syncFirebaseAndBackend();
     } catch (e) {
       console.error('Scheduled purge error:', e);
     }

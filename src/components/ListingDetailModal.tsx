@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Advertisement } from '../types';
 import { useApp } from '../context/AppContext';
-import { api, normalizeImageUrl } from '../lib/api';
+import { api, getAlternateImageUrl, normalizeImageUrl } from '../lib/api';
 import {
   X,
   Phone,
@@ -70,7 +70,7 @@ export const ListingDetailModal: React.FC = () => {
     setIsDeleting(true);
     try {
       await api.deleteListing(listing.id, currentUser);
-      addToast(`Listing "${listing.title}" permanently deleted from Firebase!`, 'success');
+      addToast(`Listing "${listing.title}" permanently deleted!`, 'success');
       setSelectedListingId(null);
       setShowDeleteConfirm(false);
       triggerDataRefresh();
@@ -81,6 +81,7 @@ export const ListingDetailModal: React.FC = () => {
   };
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [mainImgFailed, setMainImgFailed] = useState(false);
+  const [mainImgAltTried, setMainImgAltTried] = useState(false);
   const [inquiryText, setInquiryText] = useState('');
   const [isSendingMessage, setIsSendingMessage] = useState(false);
   const [isPhoneRevealed, setIsPhoneRevealed] = useState(false);
@@ -89,6 +90,7 @@ export const ListingDetailModal: React.FC = () => {
 
   useEffect(() => {
     setMainImgFailed(false);
+    setMainImgAltTried(false);
   }, [listing?.id, activeImageIndex]);
 
   // Admin price editing state
@@ -103,7 +105,7 @@ export const ListingDetailModal: React.FC = () => {
       await api.updateListing(listing.id, { price: Number(adminEditPriceVal) }, currentUser);
       setListing(prev => prev ? { ...prev, price: Number(adminEditPriceVal) } : null);
       setIsAdminEditingPrice(false);
-      addToast(`Listing price updated to UGX ${Number(adminEditPriceVal).toLocaleString()} and synced to Firebase!`, 'success');
+      addToast(`Listing price updated to UGX ${Number(adminEditPriceVal).toLocaleString()}!`, 'success');
       triggerDataRefresh();
     } catch (err: any) {
       addToast(err?.message || 'Failed to update listing price', 'error');
@@ -281,10 +283,10 @@ export const ListingDetailModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-start justify-center p-2.5 sm:p-4 animate-in fade-in duration-200">
-      <div className="relative bg-white w-full max-w-2xl rounded-xl shadow-xl border border-slate-300 my-2 sm:my-4 overflow-hidden text-slate-800">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-200">
+      <div className="relative bg-white w-full max-w-2xl rounded-xl shadow-xl border border-slate-300 my-auto max-h-[92vh] flex flex-col overflow-hidden text-slate-800">
         {/* Top Sticky Bar inside modal */}
-        <div className="sticky top-0 z-10 bg-white border-b border-slate-200 px-3.5 py-2 flex items-center justify-between gap-2">
+        <div className="shrink-0 relative z-20 bg-white border-b border-slate-200 px-4 sm:px-5 py-2.5 flex items-center justify-between gap-2 shadow-2xs">
           <div className="flex items-center gap-1.5 text-xs text-slate-700 font-semibold truncate min-w-0">
             <span className="truncate">{listing?.categoryName}</span>
             <span aria-hidden="true">·</span>
@@ -339,28 +341,39 @@ export const ListingDetailModal: React.FC = () => {
         {isLoading || !listing ? (
           <div className="p-8 text-center text-sm text-slate-700 font-bold">Loading advertisement details...</div>
         ) : (
-          <div className="p-4 sm:p-5 space-y-4">
+          <div className="flex-1 min-h-0 overflow-y-auto relative z-0 isolate p-4 sm:p-6 space-y-5">
             {/* Split Top Layout: Images left, Main Details right */}
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-5">
               {/* Left Column: Image Gallery */}
               <div className="md:col-span-6 space-y-2.5">
                 <div className="aspect-[4/3] rounded-xl bg-slate-50 overflow-hidden border border-slate-200 relative flex items-center justify-center">
-                  {listing.images && listing.images.length > 0 && !mainImgFailed ? (
-                    <img
-                      src={normalizeImageUrl(listing.images[activeImageIndex] || listing.images[0])}
-                      alt={listing.title}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-contain"
-                      onError={() => {
-                        setMainImgFailed(true);
-                      }}
-                    />
-                  ) : (
-                    <div className="w-full h-full flex flex-col items-center justify-center text-slate-500 text-xs font-semibold gap-1.5">
-                      <ImageOff className="w-6 h-6 text-slate-400" />
-                      <span>{mainImgFailed ? 'Photo unavailable' : 'No image'}</span>
-                    </div>
-                  )}
+                  {(() => {
+                    const primaryMainUrl = listing.images && listing.images.length > 0
+                      ? normalizeImageUrl(listing.images[activeImageIndex] || listing.images[0])
+                      : '';
+                    const altMainUrl = primaryMainUrl ? getAlternateImageUrl(primaryMainUrl) : null;
+                    const resolvedMainUrl = mainImgAltTried && altMainUrl ? altMainUrl : primaryMainUrl;
+                    return resolvedMainUrl && !mainImgFailed ? (
+                      <img
+                        src={resolvedMainUrl}
+                        alt={listing.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-contain"
+                        onError={() => {
+                          if (!mainImgAltTried && altMainUrl && altMainUrl !== primaryMainUrl) {
+                            setMainImgAltTried(true);
+                          } else {
+                            setMainImgFailed(true);
+                          }
+                        }}
+                      />
+                    ) : (
+                      <div className="w-full h-full flex flex-col items-center justify-center text-slate-500 text-xs font-semibold gap-1.5">
+                        <ImageOff className="w-6 h-6 text-slate-400" />
+                        <span>{mainImgFailed ? 'Photo unavailable' : 'No image'}</span>
+                      </div>
+                    );
+                  })()}
                   {listing.packageId === 'featured' && (
                     <span className="absolute top-2.5 left-2.5 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-950 bg-amber-400 rounded shadow-xs">
                       Featured Ad
@@ -381,9 +394,18 @@ export const ListingDetailModal: React.FC = () => {
                         <img
                           src={normalizeImageUrl(img)}
                           alt=""
+                          referrerPolicy="no-referrer"
                           className="w-full h-full object-contain"
                           onError={(e) => {
                             const target = e.target as HTMLImageElement;
+                            if (!target.dataset.altTried) {
+                              const alt = getAlternateImageUrl(target.src);
+                              if (alt && alt !== target.src) {
+                                target.dataset.altTried = '1';
+                                target.src = alt;
+                                return;
+                              }
+                            }
                             target.style.display = 'none';
                           }}
                         />
@@ -413,7 +435,7 @@ export const ListingDetailModal: React.FC = () => {
                       <MapPin className="w-3.5 h-3.5 text-slate-600 shrink-0" />
                       <span className="truncate">{listing.district}{listing.town ? `, ${listing.town}` : ''}</span>
                     </div>
-                    {listing.packageId === 'featured' && (
+                    {(listing.packageId === 'featured' || Boolean(listing.isFeatured)) && (
                       <span className="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wide bg-amber-400 text-slate-950 shrink-0">
                         Featured
                       </span>
@@ -421,11 +443,6 @@ export const ListingDetailModal: React.FC = () => {
                     {listing.packageId === 'urgent' && (
                       <span className="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wide bg-rose-600 text-white shrink-0">
                         Urgent
-                      </span>
-                    )}
-                    {listing.packageId === 'boosted' && (
-                      <span className="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wide bg-slate-900 text-white shrink-0">
-                        Boosted
                       </span>
                     )}
                     {(listing.packageId === 'business' || listing.packageId === 'business_pro') && (
@@ -474,7 +491,7 @@ export const ListingDetailModal: React.FC = () => {
                           </button>
                         </div>
                         <p className="text-[10px] text-emerald-700 font-semibold">
-                          Admin price override: updates database and Firebase immediately.
+                          Admin price override: updates listing price immediately.
                         </p>
                       </div>
                     ) : (
@@ -666,7 +683,7 @@ export const ListingDetailModal: React.FC = () => {
             </div>
 
             {/* On-Platform Inquiry Form */}
-            <div className="pt-4 border-t border-slate-200 bg-slate-50 -mx-4 sm:-mx-5 p-4 sm:p-5 rounded-b-2xl">
+            <div className="p-4 sm:p-5 rounded-xl border border-slate-200 bg-slate-50">
               <h3 className="text-xs sm:text-sm font-bold text-slate-900 mb-0.5">
                 Send a Message to {listing.sellerName}
               </h3>
@@ -711,7 +728,7 @@ export const ListingDetailModal: React.FC = () => {
                     {isAdmin ? 'Administrator Controls' : 'Author Controls'}
                   </span>
                   <span className="text-[11px] text-rose-700 font-medium block">
-                    Permanently delete this advertisement from the marketplace database
+                    Permanently delete this advertisement
                   </span>
                 </div>
                 <button
@@ -726,53 +743,10 @@ export const ListingDetailModal: React.FC = () => {
               </div>
             )}
 
-            {/* In-App Confirmation Modal Dialog (No window.confirm!) */}
-            {showDeleteConfirm && (
-              <div className="fixed inset-0 z-[60] bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-3 animate-in fade-in duration-150">
-                <div className="bg-white rounded-xl max-w-sm w-full p-4 border border-rose-200 shadow-2xl space-y-3">
-                  <div className="flex items-center gap-2 text-rose-600 font-bold text-sm">
-                    <Trash2 className="w-4 h-4 shrink-0" />
-                    <span>Confirm Permanent Deletion</span>
-                  </div>
-                  <p className="text-xs text-slate-700 leading-relaxed">
-                    Are you sure you want to permanently delete <strong>"{listing.title}"</strong> from the marketplace database? This action is irreversible.
-                  </p>
-                  <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                    <button
-                      type="button"
-                      onClick={() => setShowDeleteConfirm(false)}
-                      disabled={isDeleting}
-                      className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleExecuteDelete}
-                      disabled={isDeleting}
-                      className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-xs"
-                    >
-                      {isDeleting ? (
-                        <>
-                          <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                          <span>Deleting...</span>
-                        </>
-                      ) : (
-                        <>
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Yes, Delete Now</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
             {/* Similar Listings */}
             {similar.length > 0 && (
-              <div className="pt-3">
-                <h3 className="text-xs font-bold text-slate-900 mb-2">
+              <div className="pt-3 border-t border-slate-200">
+                <h3 className="text-xs font-bold text-slate-900 mb-2.5">
                   Similar Listings in {listing.categoryName}
                 </h3>
                 <div className="listing-grid">
@@ -785,6 +759,49 @@ export const ListingDetailModal: React.FC = () => {
           </div>
         )}
       </div>
+
+      {/* In-App Confirmation Modal Dialog (No window.confirm!) */}
+      {showDeleteConfirm && listing && (
+        <div className="fixed inset-0 z-[60] bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-3 animate-in fade-in duration-150">
+          <div className="bg-white rounded-xl max-w-sm w-full p-4 border border-rose-200 shadow-2xl space-y-3">
+            <div className="flex items-center gap-2 text-rose-600 font-bold text-sm">
+              <Trash2 className="w-4 h-4 shrink-0" />
+              <span>Confirm Permanent Deletion</span>
+            </div>
+            <p className="text-xs text-slate-700 leading-relaxed">
+              Are you sure you want to permanently delete <strong>"{listing.title}"</strong>? This action is irreversible.
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setShowDeleteConfirm(false)}
+                disabled={isDeleting}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleExecuteDelete}
+                disabled={isDeleting}
+                className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-xs"
+              >
+                {isDeleting ? (
+                  <>
+                    <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    <span>Deleting...</span>
+                  </>
+                ) : (
+                  <>
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Yes, Delete Now</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

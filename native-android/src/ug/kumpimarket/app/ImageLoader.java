@@ -256,6 +256,21 @@ public class ImageLoader {
                             }
                         }
                         byte[] downloaded = downloadBytesUrl(url, tokenToUse);
+                        if ((downloaded == null || downloaded.length < 16) && !needsAuth) {
+                            int qIdx = url.indexOf("/api/uploads?key=");
+                            if (qIdx != -1) {
+                                String suffix = url.substring(qIdx);
+                                for (String altBase : FirebaseRestClient.getWebBases(safeCtx)) {
+                                    String altUrl = altBase + suffix;
+                                    if (!altUrl.equals(url)) {
+                                        downloaded = downloadBytesUrl(altUrl, null);
+                                        if (downloaded != null && downloaded.length >= 16) {
+                                            break;
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         if (downloaded != null && downloaded.length >= 16) {
                             bmp = decodeSampled(downloaded, 800, 600);
                             if (bmp != null && !needsAuth && safeCtx != null) {

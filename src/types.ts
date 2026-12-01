@@ -124,6 +124,7 @@ export interface Advertisement {
   expiresAt: string;
   rejectionReason?: string;
   isPromoted?: boolean;
+  isFeatured?: boolean;
   paymentPhone?: string;
   paymentProvider?: string;
   isFreeListing?: boolean;

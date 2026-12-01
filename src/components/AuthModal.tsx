@@ -374,7 +374,7 @@ export const AuthModal: React.FC = () => {
               </span>
             </div>
             <span className="text-[11px] text-slate-500 leading-snug">
-              Packages: Standard, Featured, Boosted &amp; Agent.
+              Packages: Standard, Featured &amp; Agent.
             </span>
           </button>
 

@@ -1937,6 +1937,7 @@ public class FirebaseRestClient {
         ad.createdAt = safeOptStringMulti(o, "", "createdAt", "created_at");
         ad.expiresAt = safeOptStringMulti(o, "", "expiresAt", "expires_at");
         ad.isPromoted = safeOptBool(o, false, "isPromoted", "is_promoted");
+        ad.isFeatured = safeOptBool(o, "featured".equalsIgnoreCase(ad.packageId), "isFeatured", "is_featured");
         ad.paymentPhone = safeOptStringMulti(o, "", "paymentPhone", "payment_phone");
         ad.paymentProvider = safeOptStringMulti(o, "", "paymentProvider", "payment_provider");
         ad.isFreeListing = safeOptBool(o, false, "isFreeListing", "is_free_listing");
@@ -1955,6 +1956,11 @@ public class FirebaseRestClient {
         Collections.sort(valid, new Comparator<Models.Advertisement>() {
             @Override
             public int compare(Models.Advertisement a, Models.Advertisement b) {
+                boolean fa = a.isFeatured || "featured".equalsIgnoreCase(a.packageId);
+                boolean fb = b.isFeatured || "featured".equalsIgnoreCase(b.packageId);
+                if (fa != fb) {
+                    return fa ? -1 : 1;
+                }
                 if (a.isPromoted != b.isPromoted) {
                     return a.isPromoted ? -1 : 1;
                 }
@@ -2246,6 +2252,37 @@ public class FirebaseRestClient {
             String jjumaReference,
             String clientRequestId
     ) throws Exception {
+        return publishVerifiedListing(
+                seller, title, description, priceUgx, priceType, condition,
+                category, subcategory, district, sellerPhone, pickedImages,
+                packageId, feePaidUgx, durationDays, paymentPhone, isFree,
+                "featured".equalsIgnoreCase(packageId),
+                jjumaTransactionId, jjumaReference, clientRequestId
+        );
+    }
+
+    public static Models.Advertisement publishVerifiedListing(
+            Models.UserProfile seller,
+            String title,
+            String description,
+            long priceUgx,
+            String priceType,
+            String condition,
+            Models.CategoryOption category,
+            String subcategory,
+            String district,
+            String sellerPhone,
+            List<String> pickedImages,
+            String packageId,
+            long feePaidUgx,
+            int durationDays,
+            String paymentPhone,
+            boolean isFree,
+            boolean isFeatured,
+            String jjumaTransactionId,
+            String jjumaReference,
+            String clientRequestId
+    ) throws Exception {
         String liveToken = ensureFreshIdToken(appContext);
         if (liveToken == null || liveToken.trim().isEmpty()) {
             throw new AuthRequiredException("Your Google sign-in session expired or is missing a security token. Please sign in with Google again to publish.");
@@ -2292,6 +2329,7 @@ public class FirebaseRestClient {
         ad.createdAt = nowIso;
         ad.expiresAt = expIso;
         ad.isPromoted = isPromoted;
+        ad.isFeatured = isFeatured || "featured".equalsIgnoreCase(packageId);
         ad.paymentPhone = cleanPayPhone;
         ad.paymentProvider = isFree ? "free_posting" : "jjuma_pay";
         ad.isFreeListing = isFree;
@@ -2333,6 +2371,7 @@ public class FirebaseRestClient {
         listingObj.put("expiresAt", ad.expiresAt);
         listingObj.put("updatedAt", nowIso);
         listingObj.put("isPromoted", ad.isPromoted);
+        listingObj.put("isFeatured", ad.isFeatured);
         listingObj.put("paymentPhone", ad.paymentPhone);
         listingObj.put("paymentProvider", ad.paymentProvider);
         listingObj.put("isFreeListing", ad.isFreeListing);

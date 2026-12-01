@@ -1479,7 +1479,7 @@ public class MainActivity extends Activity {
             // Flat Unboxed Featured Products Section matching HomeView.tsx
             List<Models.Advertisement> featured = new ArrayList<>();
             for (Models.Advertisement ad : activeAds) {
-                if (ad.isPromoted || "featured".equalsIgnoreCase(ad.packageId)) featured.add(ad);
+                if (ad.isFeatured || "featured".equalsIgnoreCase(ad.packageId)) featured.add(ad);
             }
             if (!featured.isEmpty()) {
                 LinearLayout fHdr = new LinearLayout(this);
@@ -1524,7 +1524,7 @@ public class MainActivity extends Activity {
             for (Models.Advertisement ad : activeAds) {
                 if (LocationHelper.isSameDistrict(ad.district, myDist)) {
                     nearbyAll.add(ad);
-                    if (!"featured".equalsIgnoreCase(ad.packageId) && !ad.isPromoted) {
+                    if (!ad.isFeatured && !"featured".equalsIgnoreCase(ad.packageId)) {
                         nearbyNonFeat.add(ad);
                     }
                 }
@@ -1984,16 +1984,16 @@ public class MainActivity extends Activity {
         imgWrap.addView(thumb);
 
         String pkg = ad.packageId != null ? ad.packageId.toLowerCase(Locale.US) : "";
-        if (ad.isPromoted || "featured".equals(pkg) || "boosted".equals(pkg)
+        if (ad.isFeatured || "featured".equals(pkg)
                 || "agent".equals(pkg) || "business".equals(pkg)
                 || "business_pro".equals(pkg) || "business_golden".equals(pkg)
                 || "diamond".equals(pkg) || "urgent".equals(pkg)) {
-            UiHelper.PackageVisual pv = UiHelper.getPackageVisual(pkg);
+            String visualPkg = (ad.isFeatured && "standard".equals(pkg)) ? "featured" : pkg;
+            UiHelper.PackageVisual pv = UiHelper.getPackageVisual(visualPkg);
             int pBg = "urgent".equals(pkg) ? UiHelper.RED : pv.badgeBg;
             int pFg = "urgent".equals(pkg) ? Color.WHITE : pv.badgeFg;
             String pLbl = "FEATURED";
             if ("urgent".equals(pkg)) pLbl = "URGENT";
-            else if ("boosted".equals(pkg)) pLbl = "BOOSTED";
             else if ("agent".equals(pkg)) pLbl = "AGENT";
             else if ("business_pro".equals(pkg) || "business".equals(pkg)) pLbl = "BIZ PRO";
             else if ("business_golden".equals(pkg)) pLbl = "GOLDEN";
@@ -2278,7 +2278,7 @@ public class MainActivity extends Activity {
         saveAlertBtn.setOnClickListener(v -> {
             FirebaseRestClient.addSavedSearch(MainActivity.this, searchQuery, selectedCategoryId, selectedDistrict);
             savedSearches = FirebaseRestClient.getSavedSearches(MainActivity.this);
-            Toast.makeText(MainActivity.this, "Search alert saved to Buyer Hub.", Toast.LENGTH_SHORT).show();
+            Toast.makeText(MainActivity.this, "Search alert saved.", Toast.LENGTH_SHORT).show();
         });
         metaRow.addView(saveAlertBtn);
         col.addView(metaRow, UiHelper.marginBottom(this, 12));
@@ -2713,7 +2713,7 @@ public class MainActivity extends Activity {
         bizAddonBox.addView(bizAddonTitle, UiHelper.marginBottom(this, 4));
         bizAddonBox.addView(boostAddonCb, UiHelper.marginBottom(this, 2));
         bizAddonBox.addView(featAddonCb);
-        bizAddonBox.setVisibility(isBizAccount ? View.VISIBLE : View.GONE);
+        bizAddonBox.setVisibility(isBizAccount && !settings.freePostingEnabled ? View.VISIBLE : View.GONE);
 
         EditText momoInput = UiHelper.makeInput(this, "MTN MoMo or Airtel Money Number to Pay *");
         momoInput.setInputType(InputType.TYPE_CLASS_PHONE);
@@ -2917,6 +2917,7 @@ public class MainActivity extends Activity {
         col.addView(UiHelper.sectionHeader(this, "Choose Listing Package"), UiHelper.marginBottom(this, 4));
         col.addView(pkgNoteTv, UiHelper.marginBottom(this, 8));
         col.addView(pkgListContainer, UiHelper.marginBottom(this, 6));
+        col.addView(bizAddonBox, UiHelper.marginBottom(this, 8));
         col.addView(momoInput, UiHelper.marginBottom(this, 10));
         col.addView(feedbackTv, UiHelper.marginBottom(this, 10));
         col.addView(verifyManualBtn, UiHelper.marginBottom(this, 10));
@@ -2929,7 +2930,11 @@ public class MainActivity extends Activity {
             int pkgIdx = selectedPkgIdxHolder[0];
             final Models.ListingPackage selPkg = eligiblePkgs.get(pkgIdx);
             final String pId = selPkg.id;
-            final long fee = settings.freePostingEnabled ? 0L : selPkg.feeUgx;
+            long bPrice = selPkg.boostPriceUgx > 0 ? selPkg.boostPriceUgx : 5000L;
+            long fPrice = selPkg.featuredPriceUgx > 0 ? selPkg.featuredPriceUgx : 10000L;
+            long extra = isBizAccount ? ((boostAddonCb.isChecked() ? bPrice : 0L) + (featAddonCb.isChecked() ? fPrice : 0L)) : 0L;
+            final long fee = settings.freePostingEnabled ? 0L : (selPkg.feeUgx + extra);
+            final boolean isFeat = "featured".equalsIgnoreCase(pId) || (isBizAccount && featAddonCb.isChecked());
             final int dur = selPkg.durationDays;
             final Models.CategoryOption cat = (Models.CategoryOption) catSpinner.getSelectedItem();
             final String subCat = subCatSpinner.getSelectedItem() != null ? subCatSpinner.getSelectedItem().toString() : "General";
@@ -2950,7 +2955,7 @@ public class MainActivity extends Activity {
                     try {
                         Models.Advertisement newAd = FirebaseRestClient.publishVerifiedListing(
                                 currentUser, titleTxt, descTxt, priceVal, pType, cond,
-                                cat, subCat, dist, sPhone, imgsSnapshot, pId, fee, dur, mPhone, false,
+                                cat, subCat, dist, sPhone, imgsSnapshot, pId, fee, dur, mPhone, false, isFeat,
                                 pendingPaymentSlug, verifiedRef, pendingPaymentCid
                         );
                         mainHandler.post(() -> {
@@ -2995,7 +3000,11 @@ public class MainActivity extends Activity {
             int pkgIdx = selectedPkgIdxHolder[0];
             final Models.ListingPackage selPkg = eligiblePkgs.get(pkgIdx);
             final String pId = selPkg.id;
-            final long fee = settings.freePostingEnabled ? 0L : selPkg.feeUgx;
+            long bPrice = selPkg.boostPriceUgx > 0 ? selPkg.boostPriceUgx : 5000L;
+            long fPrice = selPkg.featuredPriceUgx > 0 ? selPkg.featuredPriceUgx : 10000L;
+            long extra = isBizAccount ? ((boostAddonCb.isChecked() ? bPrice : 0L) + (featAddonCb.isChecked() ? fPrice : 0L)) : 0L;
+            final long fee = settings.freePostingEnabled ? 0L : (selPkg.feeUgx + extra);
+            final boolean isFeat = "featured".equalsIgnoreCase(pId) || (isBizAccount && featAddonCb.isChecked());
             final int dur = selPkg.durationDays;
             final List<String> imgsSnapshot = new ArrayList<>(postPickedImages);
 
@@ -3021,7 +3030,7 @@ public class MainActivity extends Activity {
                     if (fee == 0) {
                         Models.Advertisement newAd = FirebaseRestClient.publishVerifiedListing(
                                 currentUser, titleTxt, descTxt, priceVal, pType, cond,
-                                cat, subCat, dist, sPhone, imgsSnapshot, pId, 0L, dur, sPhone, true,
+                                cat, subCat, dist, sPhone, imgsSnapshot, pId, 0L, dur, sPhone, true, isFeat,
                                 null, null, null
                         );
                         mainHandler.post(() -> {
@@ -3614,8 +3623,8 @@ public class MainActivity extends Activity {
 
             TextView typeNote = new TextView(this);
             typeNote.setText(isBiz
-                    ? "Business Account unlocks Standard, Featured, Boosted, Agent + Business Pro, Business Golden & Diamond (usable for single items too)."
-                    : "Regular Account includes Standard, Featured, Boosted & Agent single-product packages.");
+                    ? "Business Account unlocks Standard, Featured, Agent + Business Pro, Business Golden & Diamond (usable for single items too)."
+                    : "Regular Account includes Standard, Featured & Agent single-product packages.");
             typeNote.setTextColor(UiHelper.SLATE_600);
             typeNote.setTextSize(11.5f);
             col.addView(typeNote, UiHelper.marginBottom(this, 10));
@@ -3778,7 +3787,7 @@ public class MainActivity extends Activity {
                 }
 
                 regBtn.setEnabled(false);
-                UiHelper.showFeedback(this, errTv, "Creating your account in User Accounts D1...", false);
+                UiHelper.showFeedback(this, errTv, "Creating your account...", false);
                 new Thread(() -> {
                     try {
                         Models.UserProfile prof = FirebaseRestClient.registerWithEmailAndProfile(
@@ -3905,7 +3914,7 @@ public class MainActivity extends Activity {
         TextView typeNote = new TextView(this);
         typeNote.setText(isBiz
                 ? "Business Account: All Regular packages + Business Pro, Business Golden & Diamond."
-                : "Regular Account: Standard, Featured, Boosted & Agent packages.");
+                : "Regular Account: Standard, Featured & Agent packages.");
         typeNote.setTextColor(UiHelper.SLATE_600);
         typeNote.setTextSize(11.5f);
         col.addView(typeNote, UiHelper.marginBottom(this, 10));
@@ -4030,7 +4039,7 @@ public class MainActivity extends Activity {
             }
 
             submitBtn.setEnabled(false);
-            UiHelper.showFeedback(this, errTv, "Activating your account in Cloudflare D1...", false);
+            UiHelper.showFeedback(this, errTv, "Activating your account...", false);
             new Thread(() -> {
                 try {
                     Models.UserProfile saved = FirebaseRestClient.submitOnboardingProfile(
@@ -4290,7 +4299,7 @@ public class MainActivity extends Activity {
         long nextFav = Math.max(0L, ad.favoritesCount + (added ? 1L : -1L));
         ad.favoritesCount = nextFav;
         FirebaseRestClient.incrementListingMetric(ad.id, "favoritesCount", nextFav);
-        Toast.makeText(this, added ? "Saved to Favorites." : "Removed from Favorites.", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, added ? "Listing saved." : "Removed from saved items.", Toast.LENGTH_SHORT).show();
         return added;
     }
 

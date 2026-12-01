@@ -118,6 +118,8 @@ export const AdminDashboard: React.FC = () => {
   const [newPkgFee, setNewPkgFee] = useState('10000');
   const [newPkgDays, setNewPkgDays] = useState('30');
   const [newPkgQty, setNewPkgQty] = useState('1');
+  const [newPkgBoostPrice, setNewPkgBoostPrice] = useState('5000');
+  const [newPkgFeaturedPrice, setNewPkgFeaturedPrice] = useState('10000');
   const [newPkgScope, setNewPkgScope] = useState<'all' | 'regular' | 'business'>('all');
   const [newPkgBadge, setNewPkgBadge] = useState('');
   const [newPkgFeatures, setNewPkgFeatures] = useState('');
@@ -155,7 +157,7 @@ export const AdminDashboard: React.FC = () => {
         setManualFoundListing({ ...manualFoundListing, price: Number(editingAdPriceVal) });
       }
       setEditingAdPriceId(null);
-      addToast(`Listing price successfully updated to UGX ${Number(editingAdPriceVal).toLocaleString()} and saved to database!`, 'success');
+      addToast(`Listing price successfully updated to UGX ${Number(editingAdPriceVal).toLocaleString()}!`, 'success');
       triggerDataRefresh();
     } catch (err: any) {
       addToast(err?.message || 'Failed to update listing price', 'error');
@@ -252,7 +254,7 @@ export const AdminDashboard: React.FC = () => {
       }
 
       addToast(
-        `Successfully updated prices for ${res.updatedCount} listing(s) simultaneously and synced to database!`,
+        `Successfully updated prices for ${res.updatedCount} listing(s) simultaneously!`,
         'success'
       );
       setSelectedListingIds([]);
@@ -470,7 +472,7 @@ export const AdminDashboard: React.FC = () => {
     setIsDeletingId(listingId);
     try {
       await api.deleteListing(listingId, currentUser);
-      addToast(`Listing "${title}" permanently deleted from marketplace storage!`, 'success');
+      addToast(`Listing "${title}" permanently deleted!`, 'success');
       setDeleteTarget(null);
       if (manualFoundListing?.id === listingId) {
         setManualFoundListing(null);
@@ -479,7 +481,7 @@ export const AdminDashboard: React.FC = () => {
       await loadAdminData();
       triggerDataRefresh();
     } catch (err: any) {
-      addToast(err?.message || 'Failed to delete listing from database', 'error');
+      addToast(err?.message || 'Failed to delete listing', 'error');
     } finally {
       setIsDeletingId(null);
     }
@@ -493,8 +495,8 @@ export const AdminDashboard: React.FC = () => {
       const res = await api.purgeExpiredListings();
       addToast(
         res.purgedCount > 0
-          ? `Auto-purge complete! Permanently deleted ${res.purgedCount} expired listing(s) from database.`
-          : 'Auto-purge complete: No expired listings found. Database storage is clean!',
+          ? `Auto-purge complete! Permanently deleted ${res.purgedCount} expired listing(s).`
+          : 'Auto-purge complete: No expired listings found.',
         'success'
       );
       await loadAdminData();
@@ -553,6 +555,8 @@ export const AdminDashboard: React.FC = () => {
         feeUgx: Math.max(0, Number(newPkgFee) || 0),
         durationDays: Math.max(1, Number(newPkgDays) || 30),
         listingQuantity: Math.max(1, Number(newPkgQty) || 1),
+        boostPriceUgx: Math.max(0, Number(newPkgBoostPrice) || 0),
+        featuredPriceUgx: Math.max(0, Number(newPkgFeaturedPrice) || 0),
         allowedAccountTypes: newPkgScope,
         isActive: true,
         badge: newPkgBadge.trim() || cleanName,
@@ -563,8 +567,10 @@ export const AdminDashboard: React.FC = () => {
     setNewPkgTagline('');
     setNewPkgBadge('');
     setNewPkgFeatures('');
+    setNewPkgBoostPrice('5000');
+    setNewPkgFeaturedPrice('10000');
     setShowAddPkgForm(false);
-    addToast(`Added "${cleanName}". Click Save Pricing & Settings to publish to D1.`, 'info');
+    addToast(`Added "${cleanName}". Click Save Pricing & Settings to apply.`, 'info');
   };
 
   const handleSaveSettings = async () => {
@@ -1558,10 +1564,10 @@ export const AdminDashboard: React.FC = () => {
                 </div>
                 <div>
                   <h3 className="text-xs sm:text-sm font-black text-white">
-                    Admin Deletion &amp; Auto-Cleanup Tools (Marketplace Database)
+                    Admin Deletion &amp; Auto-Cleanup Tools
                   </h3>
                   <p className="text-[10px] text-rose-200">
-                    Purge specific posts or sweep all expired ads across the platform database
+                    Purge specific posts or sweep all expired ads
                   </p>
                 </div>
               </div>
@@ -1571,7 +1577,7 @@ export const AdminDashboard: React.FC = () => {
                 onClick={handleRunAutoPurge}
                 disabled={isPurgingExpired}
                 className="px-3.5 py-2 min-h-[40px] bg-rose-600/80 hover:bg-rose-600 text-white rounded-xl text-xs font-bold border border-rose-500/50 cursor-pointer shrink-0 transition-colors flex items-center gap-1.5 shadow-xs disabled:opacity-50"
-                title="Automatically purge all expired ads from marketplace database and storage"
+                title="Automatically purge all expired ads"
               >
                 {isPurgingExpired ? (
                   <>
@@ -1651,7 +1657,7 @@ export const AdminDashboard: React.FC = () => {
                     Bulk Price Editor by Category
                   </h3>
                   <p className="text-[10.5px] text-emerald-200/90">
-                    Filter by category, select multiple listings, and update prices simultaneously in the database.
+                    Filter by category, select multiple listings, and update prices simultaneously.
                   </p>
                 </div>
               </div>
@@ -1975,7 +1981,7 @@ export const AdminDashboard: React.FC = () => {
               Marketplace Fee Configuration & Policy Settings
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Administrators configure the exact publishing and renewal fees. Changes immediately govern all Jjuma Pay checkouts and database uploads.
+              Administrators configure the exact publishing and renewal fees. Changes immediately govern all Jjuma Pay checkouts and new listings.
             </p>
           </div>
 
@@ -2149,7 +2155,7 @@ export const AdminDashboard: React.FC = () => {
                   Publishing Fee & Subscription Fee Configuration
                 </h4>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  The admin sets both fees below. Unpaid ads are prevented from uploading to the database until payment is verified.
+                  The admin sets both fees below. Unpaid ads are prevented from publishing until payment is verified.
                 </p>
               </div>
             </div>
@@ -2314,6 +2320,30 @@ export const AdminDashboard: React.FC = () => {
                       value={newPkgQty}
                       onChange={(e) => setNewPkgQty(e.target.value)}
                       className="w-full min-h-[38px] bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-black tabular-nums"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-600 uppercase block mb-1">Boost Add-on (UGX)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="500"
+                      value={newPkgBoostPrice}
+                      onChange={(e) => setNewPkgBoostPrice(e.target.value)}
+                      className="w-full min-h-[38px] bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-black text-amber-800 tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-600 uppercase block mb-1">Featured Add-on (UGX)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="500"
+                      value={newPkgFeaturedPrice}
+                      onChange={(e) => setNewPkgFeaturedPrice(e.target.value)}
+                      className="w-full min-h-[38px] bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-black text-emerald-800 tabular-nums"
                     />
                   </div>
                 </div>
@@ -2991,7 +3021,7 @@ export const AdminDashboard: React.FC = () => {
               <div className="p-8 text-center text-xs text-slate-500">Loading saved passcodes...</div>
             ) : passcodesList.length === 0 ? (
               <div className="p-8 text-center text-xs text-slate-500">
-                No database passcodes saved yet. Use the form above to add one or more passcodes.
+                No passcodes saved yet. Use the form above to add one or more passcodes.
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
@@ -3164,7 +3194,7 @@ export const AdminDashboard: React.FC = () => {
                         <FileCheck className="w-3.5 h-3.5 text-emerald-700" />
                         <span>Optional Seller National ID</span>
                       </h4>
-                      <span className="text-[10px] font-semibold text-slate-500">Private R2 • Admin Only</span>
+                      <span className="text-[10px] font-semibold text-slate-500">Private • Admin Only</span>
                     </div>
                     {reviewingUser.nationalIdUrl ? (
                       <div className="aspect-[4/3] w-full rounded-xl overflow-hidden border border-slate-300 bg-white">
@@ -3472,13 +3502,13 @@ export const AdminDashboard: React.FC = () => {
               </div>
               <div>
                 <h3 className="text-sm font-black text-slate-900">Confirm Permanent Deletion</h3>
-                <p className="text-[11px] text-slate-500 font-medium">Marketplace Database &amp; Media Storage</p>
+                <p className="text-[11px] text-slate-500 font-medium">Listing &amp; Media Removal</p>
               </div>
             </div>
             <p className="text-xs text-slate-700 leading-relaxed mb-4">
               Are you sure you want to permanently delete <strong className="text-slate-900">"{deleteTarget.title}"</strong> (ID: <code className="text-[10px] bg-slate-100 px-1 py-0.5 rounded text-rose-700 font-mono">{deleteTarget.id}</code>)?
               <br /><br />
-              This will immediately purge the record and its images from the marketplace database and cannot be undone.
+              This will immediately remove the listing and its images and cannot be undone.
             </p>
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
               <button
