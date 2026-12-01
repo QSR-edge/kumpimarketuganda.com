@@ -88,7 +88,7 @@ export const WantedRequestsView: React.FC = () => {
       return;
     }
     if (needsOnboarding && currentUser.role !== 'admin') {
-      addToast('Please complete your one-time registration and National ID submission first.', 'info');
+      addToast('Please complete your one-time registration first.', 'info');
       setAuthModalMode('complete_onboarding');
       setIsAuthModalOpen(true);
       return;

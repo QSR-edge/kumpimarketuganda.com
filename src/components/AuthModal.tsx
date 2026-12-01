@@ -348,7 +348,7 @@ export const AuthModal: React.FC = () => {
       <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] text-emerald-950 flex items-start gap-2 leading-relaxed">
         <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
         <span>
-          <strong>Quick Setup:</strong> Complete these essential details once. No National ID photo is required to register or buy — sellers can optionally verify later in their Dashboard for a Verified Badge.
+          <strong>Quick Setup:</strong> Complete these essential details once to activate your account.
         </span>
       </div>
 

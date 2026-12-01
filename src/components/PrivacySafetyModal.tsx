@@ -193,41 +193,613 @@ export const PrivacySafetyModal: React.FC = () => {
         <div className="p-5 sm:p-6 overflow-y-auto flex-1 min-h-0 space-y-4 text-xs leading-relaxed text-slate-700 relative z-0 isolate">
           {privacySafetyTab === 'privacy' && (
             <div className="space-y-4">
-              <div>
-                <h3 className="text-sm font-black text-slate-900">Kumpi Market Uganda Privacy Policy</h3>
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Effective across kumpimarketuganda.com and the Kumpi Market Uganda Android application.
-                </p>
+              <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-1.5">
+                <h3 className="text-sm font-black text-slate-900">
+                  KUMPI MARKET UGANDA – PRIVACY POLICY
+                </h3>
+                <div className="text-[11px] font-semibold text-emerald-800 space-y-0.5">
+                  <p>Effective Date: 1 December 2026</p>
+                  <p>Last Updated: 1 December 2026</p>
+                </div>
+                <div className="text-[11px] text-slate-700 pt-1 space-y-0.5">
+                  <p>
+                    Website:{' '}
+                    <a
+                      href="https://www.kumpimarketuganda.com/"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-semibold text-emerald-700 hover:underline"
+                    >
+                      https://www.kumpimarketuganda.com/
+                    </a>
+                  </p>
+                  <p>
+                    Email:{' '}
+                    <a
+                      href="mailto:support@kumpimarketuganda.com"
+                      className="font-semibold text-emerald-700 hover:underline"
+                    >
+                      support@kumpimarketuganda.com
+                    </a>
+                  </p>
+                </div>
               </div>
 
               <div className="space-y-3">
-                <section className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                  <h4 className="font-bold text-slate-900 mb-1">1. Information We Collect</h4>
-                  <p>
-                    When you register with Google Sign-In or Email, we collect only the necessary account details: your full name, email address, phone number, region and district in Uganda, and account type (Regular or Business). Buyers never need to upload identity documents.
-                  </p>
-                </section>
+                {[
+                  {
+                    title: '1. INTRODUCTION',
+                    paragraphs: [
+                      'Welcome to Kumpi Market Uganda.',
+                      'Kumpi Market Uganda ("Kumpi", "we", "our", or "us") respects your privacy and is committed to protecting the personal information of everyone who uses our website, services and marketplace platform.',
+                      'This Privacy Policy explains how we collect, receive, use, store, process, protect, share and manage personal information when you visit our website, create an account, publish advertisements, purchase listing packages, communicate with other users or otherwise use our services.',
+                      'Kumpi Market Uganda operates as an online classified marketplace that connects buyers and sellers across Uganda.',
+                      'Our platform allows individuals and businesses to advertise products, discover available goods and services, and communicate directly with other users.',
+                      'By using our website or services, you acknowledge that you have read this Privacy Policy.',
+                      'Where applicable law requires consent, we will request it separately and will not treat general website usage as consent to every type of data processing.'
+                    ]
+                  },
+                  {
+                    title: '2. INFORMATION WE COLLECT',
+                    paragraphs: [
+                      'We collect only the information reasonably necessary to operate, maintain, secure and improve our marketplace, subject to applicable legal requirements.',
+                      'The information we may collect includes:'
+                    ],
+                    subsections: [
+                      {
+                        subtitle: '2.1 Personal and Account Information',
+                        paragraphs: ['When you register or use Kumpi Market Uganda, we may collect:'],
+                        bullets: [
+                          'Full name.',
+                          'Email address.',
+                          'Telephone number.',
+                          'Google account identification information.',
+                          'Account profile information.',
+                          'Account type, such as regular or business.',
+                          'Account registration date.',
+                          'Account status.',
+                          'Login and authentication-related information.'
+                        ]
+                      },
+                      {
+                        subtitle: '2.2 Google Sign-In and Authentication Information',
+                        paragraphs: [
+                          'Kumpi may use Firebase Authentication and Google Sign-In to allow users to create accounts and securely access their accounts.',
+                          'When you sign in using Google, we may receive information made available through the authentication process, such as your email address, display name and profile information, depending on your Google account permissions.',
+                          'We do not receive your Google account password through Google Sign-In.',
+                          'Authentication services are provided through third-party infrastructure, and their processing of information is also subject to their applicable privacy policies.'
+                        ]
+                      },
+                      {
+                        subtitle: '2.3 Location Information',
+                        paragraphs: ['We may collect location information that you voluntarily provide, including:'],
+                        bullets: [
+                          'Country.',
+                          'Region.',
+                          'District.',
+                          'City or town.',
+                          'Area or neighbourhood.',
+                          "Seller's business location.",
+                          'Product collection or delivery location, where provided.'
+                        ],
+                        afterBullets: [
+                          'This information helps buyers discover advertisements relevant to their locations.',
+                          "We do not promise that every location displayed on the platform represents a user's precise physical location."
+                        ]
+                      },
+                      {
+                        subtitle: '2.4 Listing and Advertisement Information',
+                        paragraphs: ['When sellers publish advertisements, we may collect:'],
+                        bullets: [
+                          'Product or service names.',
+                          'Product descriptions.',
+                          'Advertised prices.',
+                          'Product categories.',
+                          'Product photographs.',
+                          'Videos, where supported.',
+                          'Seller contact information.',
+                          'Product condition.',
+                          'Availability information.',
+                          'Location of the advertised item.',
+                          'Listing package information.',
+                          'Advertisement publication and expiry dates.'
+                        ],
+                        afterBullets: [
+                          'Information intentionally published in a public advertisement may be visible to website visitors and other users.',
+                          'Users should avoid publishing confidential or unnecessary personal information in public advertisements.'
+                        ]
+                      },
+                      {
+                        subtitle: '2.5 Payment Information',
+                        paragraphs: [
+                          'Kumpi may collect and process information relating to payments for advertisement packages and other platform services.',
+                          'This may include:'
+                        ],
+                        bullets: [
+                          'Payment transaction references.',
+                          'Payment amounts.',
+                          'Payment dates and times.',
+                          'Payment status.',
+                          'Selected payment method.',
+                          'Transaction confirmation information.',
+                          'Relevant account and listing references.'
+                        ],
+                        afterBullets: [
+                          'Payments may be processed through independent third-party payment providers.',
+                          'Where a payment provider processes your mobile money or card information, that provider is responsible for handling the information within its own payment-processing environment.',
+                          'Kumpi does not intentionally store complete bank card numbers, card security codes, or mobile money PINs.',
+                          'Users should never disclose their mobile money PINs, passwords or authentication codes to Kumpi representatives or other users.'
+                        ]
+                      },
+                      {
+                        subtitle: '2.6 Technical and Device Information',
+                        paragraphs: ['When you access our website, we may collect technical information, including:'],
+                        bullets: [
+                          'IP address.',
+                          'Browser type and version.',
+                          'Device type.',
+                          'Operating system.',
+                          'Website access times.',
+                          'Pages visited.',
+                          'General usage information.',
+                          'Error reports.',
+                          'Security-related logs.',
+                          'Session and authentication information.'
+                        ],
+                        afterBullets: [
+                          'This information helps us maintain website performance, identify technical problems and protect our platform.'
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    title: '3. HOW WE USE YOUR INFORMATION',
+                    paragraphs: [
+                      'Kumpi Market Uganda uses personal information for legitimate business and operational purposes, including:'
+                    ],
+                    orderedBullets: [
+                      'Creating and managing user accounts.',
+                      'Authenticating users and maintaining secure access.',
+                      'Publishing and managing advertisements.',
+                      'Connecting buyers with sellers.',
+                      'Displaying relevant products based on categories and locations.',
+                      'Processing listing package payments.',
+                      'Confirming successful payment transactions.',
+                      'Managing listing subscriptions, renewals and expiry dates.',
+                      'Preventing fraudulent accounts and misleading advertisements.',
+                      'Investigating suspicious activities and reported violations.',
+                      'Responding to customer support requests.',
+                      'Communicating important service announcements.',
+                      'Improving website functionality and user experience.',
+                      'Maintaining platform security.',
+                      'Complying with applicable Ugandan laws and lawful regulatory requests.',
+                      'Enforcing our Terms and Conditions and other applicable platform policies.'
+                    ],
+                    afterBullets: [
+                      'We will not knowingly use personal information for purposes incompatible with the purposes for which it was collected without an appropriate legal basis.'
+                    ]
+                  },
+                  {
+                    title: '4. HOW WE STORE YOUR INFORMATION',
+                    paragraphs: [
+                      'Kumpi Market Uganda uses third-party technology infrastructure to operate its platform.',
+                      'Our infrastructure may include:'
+                    ],
+                    subsections: [
+                      {
+                        subtitle: '4.1 Firebase Authentication',
+                        paragraphs: [
+                          'Firebase Authentication is used to support account registration, authentication and login functionality.',
+                          "Authentication information is processed through Google's Firebase services."
+                        ]
+                      },
+                      {
+                        subtitle: '4.2 Cloudflare D1',
+                        paragraphs: [
+                          'Cloudflare D1 is used as part of our database infrastructure to store and manage application information.',
+                          'Depending on the information required to operate the platform, this may include:'
+                        ],
+                        bullets: [
+                          'User account records.',
+                          'Advertisement information.',
+                          'Listing package records.',
+                          'Transaction references and payment statuses.',
+                          'Account settings.',
+                          'Other operational information.'
+                        ]
+                      },
+                      {
+                        subtitle: '4.3 Cloudflare R2',
+                        paragraphs: [
+                          'Cloudflare R2 is used as part of our file and image storage infrastructure.',
+                          'It may store uploaded files such as:'
+                        ],
+                        bullets: [
+                          'Product photographs.',
+                          'Advertisement images.',
+                          'Other files supported by our platform.'
+                        ],
+                        afterBullets: [
+                          'We take reasonable steps to restrict unauthorized access to stored information.',
+                          'The actual security of stored information also depends on the configuration and access controls implemented within our systems and service providers.'
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    title: '5. HOW WE SHARE YOUR INFORMATION',
+                    paragraphs: [
+                      "Kumpi Market Uganda does not sell users' personal information to third parties.",
+                      'However, we may share or disclose certain information in the following circumstances:'
+                    ],
+                    subsections: [
+                      {
+                        subtitle: '5.1 With Other Marketplace Users',
+                        paragraphs: ['Information that you choose to publish in a public advertisement may be accessible to other users.', 'This may include:'],
+                        bullets: [
+                          'Seller names or business names.',
+                          'Product photographs.',
+                          'Product descriptions.',
+                          'Advertised prices.',
+                          'Advertised locations.',
+                          'Seller contact details, where displayed.'
+                        ],
+                        afterBullets: [
+                          'Buyers and sellers may use this information to contact one another and arrange transactions.'
+                        ]
+                      },
+                      {
+                        subtitle: '5.2 With Service Providers',
+                        paragraphs: [
+                          'We may share relevant information with service providers that help us operate our platform.',
+                          'These may include:'
+                        ],
+                        bullets: [
+                          'Google Firebase for authentication.',
+                          'Cloudflare for database and file storage infrastructure.',
+                          'Payment service providers for transaction processing.',
+                          'Website security and infrastructure providers.',
+                          'Other technical providers necessary to operate our services.'
+                        ],
+                        afterBullets: [
+                          'Such providers should only process personal information for authorized purposes and subject to appropriate contractual, technical and legal safeguards.'
+                        ]
+                      },
+                      {
+                        subtitle: '5.3 For Legal and Regulatory Reasons',
+                        paragraphs: ['We may disclose information where reasonably necessary to:'],
+                        bullets: [
+                          'Comply with applicable Ugandan laws.',
+                          'Respond to valid legal requests.',
+                          'Cooperate with authorized regulatory authorities.',
+                          'Investigate suspected fraud or unlawful activities.',
+                          'Protect users, Kumpi Market Uganda or other parties from serious harm.'
+                        ],
+                        afterBullets: [
+                          'We will assess the legality and appropriateness of disclosure requests before responding.'
+                        ]
+                      },
+                      {
+                        subtitle: '5.4 Business Transfers',
+                        paragraphs: [
+                          'If Kumpi Market Uganda undergoes a merger, restructuring, acquisition or transfer of business ownership, relevant information may be transferred as part of that transaction, subject to applicable privacy laws and appropriate safeguards.'
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    title: '6. PUBLIC INFORMATION AND USER RESPONSIBILITIES',
+                    paragraphs: [
+                      'Kumpi Market Uganda is a classified marketplace.',
+                      'Information included in public advertisements may be visible to anyone accessing the website.',
+                      'When publishing an advertisement, you understand that information you choose to make public may be viewed, copied, saved or shared by other internet users.',
+                      'You are responsible for ensuring that you do not publish:'
+                    ],
+                    bullets: [
+                      'Passwords or authentication codes.',
+                      'Mobile money PINs.',
+                      'Private financial information.',
+                      'Sensitive personal information unrelated to your advertisement.'
+                    ],
+                    afterBullets: [
+                      'We encourage buyers and sellers to communicate carefully and avoid sharing unnecessary personal information.'
+                    ]
+                  },
+                  {
+                    title: '7. DATA SECURITY',
+                    paragraphs: [
+                      'Kumpi Market Uganda takes reasonable technical and organizational measures to protect personal information against unauthorized access, disclosure, alteration, loss, misuse and destruction.',
+                      'Our security measures may include:'
+                    ],
+                    bullets: [
+                      'Authentication and account access controls.',
+                      'Restricted administrative access.',
+                      'Database access restrictions.',
+                      'Secure communication through HTTPS.',
+                      'File storage access controls.',
+                      'Payment verification procedures.',
+                      'Monitoring of suspicious activities.',
+                      'Security updates and maintenance.',
+                      'Backup and recovery procedures, where configured.',
+                      'Investigation and handling of reported security incidents.'
+                    ],
+                    afterBullets: [
+                      'No website, database, internet transmission or electronic storage system can be guaranteed to be completely secure.',
+                      'Although we work to protect your information, we cannot guarantee absolute security against every possible cyberattack, technical failure or unauthorized activity.',
+                      'Users are responsible for keeping their passwords and authentication credentials confidential and reporting suspected unauthorized account access.'
+                    ]
+                  },
+                  {
+                    title: '8. DATA RETENTION',
+                    paragraphs: [
+                      'Kumpi Market Uganda retains personal information only for as long as reasonably necessary for the purposes described in this Privacy Policy, unless a longer retention period is required or permitted by law.',
+                      'Different categories of information may be retained for different periods.',
+                      'For example:'
+                    ],
+                    bullets: [
+                      'Account information may be retained while an account remains active.',
+                      'Advertisement information may be retained while an advertisement is active and for a reasonable period afterwards.',
+                      'Payment records may be retained for accounting, transaction verification and legal compliance.',
+                      'Security logs may be retained for security monitoring and investigation.'
+                    ],
+                    afterBullets: [
+                      'When personal information is no longer necessary, we will take reasonable steps to delete, anonymize or securely dispose of it, subject to applicable legal requirements and legitimate record-retention needs.'
+                    ]
+                  },
+                  {
+                    title: '9. YOUR PRIVACY RIGHTS',
+                    paragraphs: [
+                      "Subject to applicable law, including Uganda's Data Protection and Privacy Act, 2019, users may have rights concerning their personal information.",
+                      'These rights may include:'
+                    ],
+                    subsections: [
+                      {
+                        subtitle: '9.1 Right to Access',
+                        paragraphs: ['You may request information about the personal information Kumpi holds about you.']
+                      },
+                      {
+                        subtitle: '9.2 Right to Correction',
+                        paragraphs: ['You may request correction of inaccurate, incomplete or outdated personal information.']
+                      },
+                      {
+                        subtitle: '9.3 Right to Prevent Unlawful Processing',
+                        paragraphs: ['You may request that we stop processing your personal information where the processing is unlawful or otherwise violates your applicable rights.']
+                      },
+                      {
+                        subtitle: '9.4 Right to Withdraw Consent',
+                        paragraphs: [
+                          'Where processing is based on your consent, you may withdraw that consent.',
+                          'Withdrawal does not affect the lawfulness of processing that occurred before the withdrawal.'
+                        ]
+                      },
+                      {
+                        subtitle: '9.5 Right to Request Deletion',
+                        paragraphs: [
+                          'You may request deletion of personal information where applicable law provides that right.',
+                          'Some information may need to be retained where there is a valid legal obligation or another lawful reason.'
+                        ]
+                      },
+                      {
+                        subtitle: '9.6 Right to Complain',
+                        paragraphs: [
+                          "If you believe your personal information has been handled improperly, you may contact Kumpi Market Uganda or raise a complaint with Uganda's Personal Data Protection Office.",
+                          'To exercise your privacy rights, contact:',
+                          'Email: support@kumpimarketuganda.com',
+                          'We may request reasonable information to verify your identity before responding to a privacy request.'
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    title: '10. ACCOUNT DELETION',
+                    paragraphs: [
+                      'Users may request the deletion of their Kumpi Market Uganda accounts.',
+                      'When a valid account deletion request is received and verified, we will take reasonable steps to delete or anonymize personal information associated with the account, subject to applicable legal retention requirements.',
+                      'Please understand that:'
+                    ],
+                    bullets: [
+                      'Some transaction records may need to be retained.',
+                      'Certain information may remain in security or backup records for limited periods.',
+                      'Public information previously copied or shared by other internet users may not be recoverable.',
+                      'Information that must legally be retained will be handled according to applicable law.'
+                    ],
+                    afterBullets: [
+                      'To request account deletion, contact our support team using the official support email.'
+                    ]
+                  },
+                  {
+                    title: '11. COOKIES AND SIMILAR TECHNOLOGIES',
+                    paragraphs: [
+                      'Kumpi Market Uganda may use cookies and similar technologies to support website functionality, security and user experience.',
+                      'These technologies may be used for:'
+                    ],
+                    bullets: [
+                      'Maintaining login sessions.',
+                      'Remembering user preferences.',
+                      'Supporting website security.',
+                      'Understanding website performance.',
+                      'Improving website functionality.'
+                    ],
+                    afterBullets: [
+                      'Where analytics or advertising technologies are used, we will provide appropriate information and obtain consent where required by law.',
+                      'Users may manage cookies through their browser settings. However, disabling certain essential cookies may affect some website features.'
+                    ]
+                  },
+                  {
+                    title: '12. THIRD-PARTY SERVICES AND WEBSITES',
+                    paragraphs: [
+                      'Kumpi Market Uganda may use or link to third-party services, websites and platforms.',
+                      'These may include Google services, Cloudflare infrastructure and payment service providers.',
+                      'We do not control the privacy practices of independent third-party websites and services.',
+                      'Users should review the relevant third-party privacy policies before providing information directly to those providers.',
+                      'Relevant policies include:'
+                    ],
+                    bullets: [
+                      'Google Privacy Policy: https://policies.google.com/privacy',
+                      'Firebase Privacy and Security Information: https://firebase.google.com/support/privacy',
+                      'Cloudflare Privacy Policy: https://www.cloudflare.com/privacypolicy/'
+                    ]
+                  },
+                  {
+                    title: '13. INTERNATIONAL DATA PROCESSING',
+                    paragraphs: [
+                      'Some of the service providers supporting Kumpi Market Uganda may process or store information in countries outside Uganda.',
+                      'Where personal information is transferred outside Uganda, Kumpi will take reasonable steps to ensure that the transfer complies with applicable Ugandan data protection requirements.',
+                      'This may include assessing the destination, applicable safeguards, service provider arrangements and legal requirements governing international transfers.'
+                    ]
+                  },
+                  {
+                    title: "14. CHILDREN'S PRIVACY",
+                    paragraphs: [
+                      'Kumpi Market Uganda is not intended to encourage children to independently participate in commercial transactions.',
+                      'We do not knowingly collect personal information from children in circumstances where doing so would violate applicable law.',
+                      'Where we become aware that personal information has been collected unlawfully from a child, we will take appropriate steps to investigate and address the situation.',
+                      'Parents or legal guardians who believe that a child has provided personal information without appropriate authorization may contact our support team.'
+                    ]
+                  },
+                  {
+                    title: '15. DATA BREACHES AND SECURITY INCIDENTS',
+                    paragraphs: [
+                      'If Kumpi Market Uganda becomes aware of a personal data breach affecting user information, we will investigate the incident and take reasonable steps to contain, assess and address it.',
+                      'Where notification is required by applicable law, we will notify the relevant authorities and affected individuals within the legally required timeframes.',
+                      'We may also take additional measures to prevent similar incidents from occurring.',
+                      'Users who suspect unauthorized access to their accounts or personal information should report the issue immediately.'
+                    ]
+                  },
+                  {
+                    title: '16. DIRECT COMMUNICATION AND MARKETING',
+                    paragraphs: [
+                      'Kumpi Market Uganda may send users necessary service-related communications, including:'
+                    ],
+                    bullets: [
+                      'Account notifications.',
+                      'Payment confirmations.',
+                      'Listing status updates.',
+                      'Listing expiry reminders.',
+                      'Security alerts.',
+                      'Important policy updates.',
+                      'Customer support responses.'
+                    ],
+                    afterBullets: [
+                      'Where we send promotional or marketing communications, we will respect applicable consent and opt-out requirements.',
+                      'Users may unsubscribe from promotional communications where an unsubscribe option is provided.',
+                      'Essential account, security and transaction-related messages may still be sent when necessary to operate the service.'
+                    ]
+                  },
+                  {
+                    title: '17. CHANGES TO THIS PRIVACY POLICY',
+                    paragraphs: [
+                      'Kumpi Market Uganda reserves the right to update or amend this Privacy Policy when necessary.',
+                      'Changes may be made to reflect:'
+                    ],
+                    bullets: [
+                      'New website features.',
+                      'Changes in technology.',
+                      'New service providers.',
+                      'Changes in data collection practices.',
+                      'Changes in applicable laws and regulations.',
+                      'Improvements to privacy and security practices.'
+                    ],
+                    afterBullets: [
+                      'When significant changes are made, we will take reasonable steps to inform affected users.',
+                      'Where legally required, we will obtain renewed consent before implementing changes that require it.',
+                      'The latest version will be published on our official website with its updated effective date.'
+                    ]
+                  },
+                  {
+                    title: "18. COMPLIANCE WITH UGANDA'S DATA PROTECTION LAWS",
+                    paragraphs: [
+                      'Kumpi Market Uganda aims to handle personal information in accordance with applicable data protection and privacy laws in Uganda, including:'
+                    ],
+                    bullets: [
+                      'The Data Protection and Privacy Act, 2019.',
+                      'The Data Protection and Privacy Regulations, 2021.',
+                      'Other applicable laws and regulatory requirements.'
+                    ],
+                    afterBullets: [
+                      'Users may contact the Personal Data Protection Office (PDPO) in Uganda for information about their rights and available complaint procedures.',
+                      'Official website: https://pdpo.go.ug/'
+                    ]
+                  },
+                  {
+                    title: '19. CONTACT INFORMATION',
+                    paragraphs: [
+                      'If you have questions, concerns, requests or complaints regarding this Privacy Policy or the handling of your personal information, please contact us.',
+                      'KUMPI MARKET UGANDA',
+                      'Website: https://www.kumpimarketuganda.com/',
+                      'Email: support@kumpimarketuganda.com',
+                      'Subject: Privacy Policy / Data Protection Request',
+                      'We will review privacy-related requests and respond within the timeframes required by applicable law.'
+                    ]
+                  },
+                  {
+                    title: '20. FINAL NOTICE',
+                    paragraphs: [
+                      'By accessing or using Kumpi Market Uganda, you acknowledge that you have had the opportunity to read this Privacy Policy.',
+                      'Your personal information will be handled according to the purposes, conditions and legal requirements described in this document.',
+                      'Kumpi Market Uganda is committed to respecting user privacy, maintaining responsible data-handling practices and continuously improving the protection of personal information.'
+                    ]
+                  }
+                ].map((section: {
+                  title: string;
+                  paragraphs?: string[];
+                  bullets?: string[];
+                  orderedBullets?: string[];
+                  afterBullets?: string[];
+                  subsections?: {
+                    subtitle: string;
+                    paragraphs?: string[];
+                    bullets?: string[];
+                    afterBullets?: string[];
+                  }[];
+                }) => (
+                  <section key={section.title} className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                    <h4 className="font-bold text-slate-900">{section.title}</h4>
+                    {section.paragraphs?.map((p, idx) => (
+                      <p key={idx}>{p}</p>
+                    ))}
+                    {section.orderedBullets && (
+                      <ol className="list-decimal pl-5 space-y-1 text-slate-700">
+                        {section.orderedBullets.map((b, idx) => (
+                          <li key={idx}>{b}</li>
+                        ))}
+                      </ol>
+                    )}
+                    {section.bullets && (
+                      <ul className="list-disc pl-5 space-y-1 text-slate-700">
+                        {section.bullets.map((b, idx) => (
+                          <li key={idx}>{b}</li>
+                        ))}
+                      </ul>
+                    )}
+                    {section.subsections?.map((sub) => (
+                      <div key={sub.subtitle} className="pt-1.5 pl-2.5 border-l-2 border-emerald-200 space-y-1.5">
+                        <h5 className="font-bold text-slate-900 text-[11.5px]">{sub.subtitle}</h5>
+                        {sub.paragraphs?.map((p, idx) => (
+                          <p key={idx}>{p}</p>
+                        ))}
+                        {sub.bullets && (
+                          <ul className="list-disc pl-5 space-y-1 text-slate-700">
+                            {sub.bullets.map((b, idx) => (
+                              <li key={idx}>{b}</li>
+                            ))}
+                          </ul>
+                        )}
+                        {sub.afterBullets?.map((p, idx) => (
+                          <p key={idx}>{p}</p>
+                        ))}
+                      </div>
+                    ))}
+                    {section.afterBullets?.map((p, idx) => (
+                      <p key={idx}>{p}</p>
+                    ))}
+                  </section>
+                ))}
 
-                <section className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                  <h4 className="font-bold text-slate-900 mb-1">2. Optional Seller Identity Verification</h4>
-                  <p>
-                    Sellers may optionally submit a National ID photo inside their Dashboard to earn a Verified Seller Badge. Uploaded verification documents are kept private, accessible only to authorized platform administrators for manual review, and are never shown publicly.
-                  </p>
-                </section>
-
-                <section className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                  <h4 className="font-bold text-slate-900 mb-1">3. How We Store &amp; Protect Your Data</h4>
-                  <p>
-                    Authentication is handled securely via Google / Email sign-in. Your account profile is protected separately from public marketplace listings, allowing seamless account recovery across web and Android devices.
-                  </p>
-                </section>
-
-                <section className="p-3.5 rounded-xl bg-slate-50 border border-slate-200">
-                  <h4 className="font-bold text-slate-900 mb-1">4. Your Privacy Rights</h4>
-                  <p>
-                    You may update your phone number, region, district, or business name anytime in your Dashboard, download a full JSON copy of your stored data, or request permanent account deletion.
-                  </p>
-                </section>
+                <div className="p-3.5 rounded-xl bg-slate-900 text-white text-center space-y-0.5">
+                  <p className="font-bold text-[11px] text-slate-200">&copy; 2026 Kumpi Market Uganda. All Rights Reserved.</p>
+                  <p className="text-[11px] text-emerald-300 font-semibold">Buy &amp; Sell. Connect. Grow.</p>
+                </div>
               </div>
             </div>
           )}

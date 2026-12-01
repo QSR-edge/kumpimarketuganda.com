@@ -3864,7 +3864,7 @@ public class MainActivity extends Activity {
         ht.setTypeface(null, Typeface.BOLD);
         hCol.addView(ht);
         TextView hs = new TextView(this);
-        hs.setText(Models.nonEmpty(currentUser.email, "") + "\nConfirm your quick details to activate your account. No National ID required.");
+        hs.setText(Models.nonEmpty(currentUser.email, "") + "\nConfirm your quick details to activate your account.");
         hs.setTextColor(Color.parseColor("#A7F3D0"));
         hs.setTextSize(11.5f);
         hCol.addView(hs);

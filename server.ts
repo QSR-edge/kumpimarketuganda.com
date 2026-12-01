@@ -4,6 +4,7 @@ import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import fs from 'fs';
 import crypto from 'crypto';
+import zlib from 'node:zlib';
 import { db, type AdminPasscodeRecord } from './server/db.ts';
 import {
   ADMIN_EMAIL,
@@ -261,6 +262,50 @@ function extractAndStoreImagesOnBackend(images: string[] | undefined, prefix = '
     }
     return `/uploads/${filename}`;
   });
+}
+
+const publicApiCache = new Map<string, { epoch: number; jsonBuf: Buffer; gzipBuf: Buffer; etag: string; expires: number }>();
+let lastServerPurgeAt = 0;
+
+function sendFastPublicJson(req: Request, res: Response, cacheKey: string, computeFn: () => any) {
+  const currentEpoch = db.getDataVersion();
+  const cached = publicApiCache.get(cacheKey);
+  const now = Date.now();
+  let entry = cached;
+  if (!entry || entry.epoch !== currentEpoch || now >= entry.expires) {
+    const data = computeFn();
+    const jsonStr = JSON.stringify(data);
+    const jsonBuf = Buffer.from(jsonStr, 'utf-8');
+    const gzipBuf = zlib.gzipSync(jsonBuf);
+    const etag = `W/"kmu-${crypto.createHash('sha1').update(jsonBuf).digest('hex').slice(0, 12)}"`;
+    entry = {
+      epoch: currentEpoch,
+      jsonBuf,
+      gzipBuf,
+      etag,
+      expires: now + 15000
+    };
+    publicApiCache.set(cacheKey, entry);
+  }
+
+  res.setHeader('ETag', entry.etag);
+  res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+
+  const ifNoneMatch = req.headers['if-none-match'];
+  if (ifNoneMatch && ifNoneMatch === entry.etag) {
+    res.status(304).end();
+    return;
+  }
+
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  if (acceptEncoding.includes('gzip')) {
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.status(200).send(entry.gzipBuf);
+  } else {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.status(200).send(entry.jsonBuf);
+  }
 }
 
 async function startServer() {
@@ -703,7 +748,26 @@ async function startServer() {
   });
 
   // --- Settings ---
-  app.get('/api/settings', async (_req: Request, res: Response) => {
+  app.get('/api/settings', async (req: Request, res: Response) => {
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    const callerIsAdmin = isAdminToken(auth);
+    if (!callerIsAdmin) {
+      sendFastPublicJson(req, res, 'settings:platform', async () => {
+        const d1Set = getD1Config().configured ? await getSettingsFromD1().catch(() => null) : null;
+        const base = d1Set || db.getSettings();
+        const pkgs = normalizePackagesMap(base?.packages, base);
+        return {
+          ...base,
+          packages: pkgs,
+          packages_json: JSON.stringify(pkgs),
+          standardListingFeeUgx: Number(base.standardListingFeeUgx ?? pkgs.standard?.feeUgx ?? 5000),
+          standard_listing_fee_ugx: Number(base.standardListingFeeUgx ?? pkgs.standard?.feeUgx ?? 5000),
+          renewalFeeUgx: Number(base.renewalFeeUgx ?? pkgs.renew?.feeUgx ?? 2000),
+          renewal_fee_ugx: Number(base.renewalFeeUgx ?? pkgs.renew?.feeUgx ?? 2000),
+        };
+      });
+      return;
+    }
     const d1Set = getD1Config().configured ? await getSettingsFromD1().catch(() => null) : null;
     const base = d1Set || db.getSettings();
     const pkgs = normalizePackagesMap(base?.packages, base);
@@ -714,7 +778,7 @@ async function startServer() {
       standardListingFeeUgx: Number(base.standardListingFeeUgx ?? pkgs.standard?.feeUgx ?? 5000),
       standard_listing_fee_ugx: Number(base.standardListingFeeUgx ?? pkgs.standard?.feeUgx ?? 5000),
       renewalFeeUgx: Number(base.renewalFeeUgx ?? pkgs.renew?.feeUgx ?? 2000),
-      renewal_fee_ugx: Number(base.renewalFeeUgx ?? pkgs.renew?.feeUgx ?? 2000),
+      renewal_fee_ugx: Number(base.renewalFeeUgx ?? pkgs.renewal?.feeUgx ?? 2000),
     });
   });
 
@@ -837,8 +901,8 @@ async function startServer() {
   });
 
   // --- Categories ---
-  app.get('/api/categories', (_req: Request, res: Response) => {
-    res.json(db.getCategories());
+  app.get('/api/categories', (req: Request, res: Response) => {
+    sendFastPublicJson(req, res, 'categories:all', () => db.getCategories());
   });
 
   app.post('/api/categories', async (req: Request, res: Response) => {
@@ -893,34 +957,46 @@ async function startServer() {
     const effectiveStatus = (callerIsAdmin || isOwnerScope) ? (status as string | undefined) : 'active';
     const effectiveNearDistrict = (nearDistrict as string) || (actor.role !== 'guest' ? actor.district : undefined);
 
-    let listings = db.getListings({
-      search: search as string,
-      category: category as string,
-      district: district as string,
-      nearDistrict: effectiveNearDistrict,
-      minPrice: minPrice ? parseFloat(minPrice as string) : undefined,
-      maxPrice: maxPrice ? parseFloat(maxPrice as string) : undefined,
-      condition: condition as string,
-      sellerId: reqSellerId || undefined,
-      phone: phone as string,
-      status: effectiveStatus,
-      verifiedOnly: verifiedOnly === 'true',
-      sort: sort as any
-    });
-
-    if (!callerIsAdmin && !isOwnerScope) {
-      listings = listings.filter((l) => {
-        const s = String(l.status || '').toLowerCase();
-        if (s !== 'active' && !reqStatus) return false;
-        if (s !== 'active' && reqStatus === 'active') return false;
-        const u = l.sellerId ? db.getUser(l.sellerId) : undefined;
-        if ((l as any).sellerSuspended === true || u?.accountStatus === 'suspended') return false;
-        return true;
+    const computeListings = () => {
+      let listings = db.getListings({
+        search: search as string,
+        category: category as string,
+        district: district as string,
+        nearDistrict: effectiveNearDistrict,
+        minPrice: minPrice ? parseFloat(minPrice as string) : undefined,
+        maxPrice: maxPrice ? parseFloat(maxPrice as string) : undefined,
+        condition: condition as string,
+        sellerId: reqSellerId || undefined,
+        phone: phone as string,
+        status: effectiveStatus,
+        verifiedOnly: verifiedOnly === 'true',
+        sort: sort as any
       });
+
+      if (!callerIsAdmin && !isOwnerScope) {
+        listings = listings.filter((l) => {
+          const s = String(l.status || '').toLowerCase();
+          if (s !== 'active' && !reqStatus) return false;
+          if (s !== 'active' && reqStatus === 'active') return false;
+          const u = l.sellerId ? db.getUser(l.sellerId) : undefined;
+          if ((l as any).sellerSuspended === true || u?.accountStatus === 'suspended') return false;
+          return true;
+        });
+      }
+      return listings;
+    };
+
+    if (!callerIsAdmin && !isOwnerScope && (!reqStatus || reqStatus === 'active')) {
+      const cacheKey = `listings:${search || ''}:${category || ''}:${district || ''}:${nearDistrict || ''}:${minPrice || ''}:${maxPrice || ''}:${condition || ''}:${verifiedOnly || ''}:${sort || ''}`;
+      sendFastPublicJson(req, res, cacheKey, computeListings);
+    } else {
+      res.json(computeListings());
     }
 
-    void purgeExpiredListingsAll(false);
-    res.json(listings);
+    if (Date.now() - lastServerPurgeAt > 60000) {
+      lastServerPurgeAt = Date.now();
+      void purgeExpiredListingsAll(false);
+    }
   });
 
   app.get('/api/listings/free-renewal-eligibility', (req: Request, res: Response) => {
@@ -939,6 +1015,7 @@ async function startServer() {
     const actor = getActor(req);
     const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
     const callerIsAdmin = isAdminToken(auth);
+
     const listing = db.getListing(id);
     if (!listing) {
       res.status(404).json({ error: 'Advertisement not found' });
@@ -948,21 +1025,25 @@ async function startServer() {
       res.status(404).json({ error: 'Advertisement not found' });
       return;
     }
-    db.incrementListingViews(id);
 
-    const similar = db.getListings({ category: listing.categoryId })
-      .filter(l => l.id !== listing.id && l.status === 'active')
-      .slice(0, 4);
+    const computeDetail = () => {
+      db.incrementListingViews(id);
+      const similar = db.getListings({ category: listing.categoryId })
+        .filter(l => l.id !== listing.id && l.status === 'active')
+        .slice(0, 4);
 
-    const sellerListings = db.getListings({ sellerId: listing.sellerId })
-      .filter(l => l.id !== listing.id && l.status === 'active')
-      .slice(0, 4);
+      const sellerListings = db.getListings({ sellerId: listing.sellerId })
+        .filter(l => l.id !== listing.id && l.status === 'active')
+        .slice(0, 4);
 
-    res.json({
-      listing,
-      similar,
-      sellerListings
-    });
+      return { listing, similar, sellerListings };
+    };
+
+    if (listing.status === 'active' && !callerIsAdmin) {
+      sendFastPublicJson(req, res, `listing:${id}`, computeDetail);
+    } else {
+      res.json(computeDetail());
+    }
   });
 
   app.post('/api/listings', async (req: Request, res: Response) => {

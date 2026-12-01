@@ -998,7 +998,7 @@ export const MyDashboard: React.FC = () => {
             <div className="text-xs space-y-0.5">
               <p className="font-black text-sm">Complete Your Profile Details</p>
               <p>
-                Add your full name, phone number, region, district, and account type to unlock full posting features. No National ID photo is required.
+                Add your full name, phone number, region, district, and account type to unlock full posting features.
               </p>
             </div>
           </div>
@@ -2111,7 +2111,7 @@ export const MyDashboard: React.FC = () => {
                   <div>
                     <h3 className="text-sm font-black text-slate-900">Optional Seller Identity Verification</h3>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      National ID is NOT required for ordinary registration or buying. Sellers who want a Verified Seller Badge may optionally submit their National ID for private administrator review.
+                      Sellers who want a Verified Seller Badge may optionally submit verification details for private administrator review.
                     </p>
                   </div>
                   <span

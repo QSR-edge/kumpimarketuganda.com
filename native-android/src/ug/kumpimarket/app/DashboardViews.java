@@ -1260,7 +1260,7 @@ public class DashboardViews {
             box.addView(nidIv, UiHelper.marginBottom(act, 10));
         } else {
             TextView noId = new TextView(act);
-            noId.setText("No optional National ID uploaded (standard user registration does not require ID).");
+            noId.setText("No optional National ID uploaded.");
             noId.setTextColor(UiHelper.SLATE_600);
             noId.setTextSize(12);
             box.addView(noId, UiHelper.marginBottom(act, 10));
