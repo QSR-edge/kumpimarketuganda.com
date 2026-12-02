@@ -40,7 +40,13 @@ import {
   User as UserIcon,
   Lock,
   Unlock,
-  KeyRound
+  KeyRound,
+  Flame,
+  Sparkles,
+  Clock,
+  Play,
+  Pause,
+  ArrowUpRight
 } from 'lucide-react';
 
 export const AdminDashboard: React.FC = () => {
@@ -53,7 +59,8 @@ export const AdminDashboard: React.FC = () => {
     addToast,
     refreshDataCounter,
     triggerDataRefresh,
-    openSupportContact
+    openSupportContact,
+    setSelectedListingId
   } = useApp();
 
   const [stats, setStats] = useState<AdminStats | null>(null);
@@ -89,7 +96,15 @@ export const AdminDashboard: React.FC = () => {
   const [deletePasscodeTarget, setDeletePasscodeTarget] = useState<AdminPasscodeInfo | null>(null);
   const [isDeletingPasscodeId, setIsDeletingPasscodeId] = useState<string | null>(null);
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'moderation' | 'pricing' | 'categories' | 'payments' | 'privacy' | 'audit' | 'security'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'moderation' | 'banners' | 'pricing' | 'categories' | 'payments' | 'privacy' | 'audit' | 'security'>('overview');
+
+  // Boosted Promotional Banner Admin State
+  const [bannerFilter, setBannerFilter] = useState<'all' | 'active' | 'paused' | 'expired'>('all');
+  const [bannerSearch, setBannerSearch] = useState('');
+  const [manualBoostListingId, setManualBoostListingId] = useState('');
+  const [manualBoostDays, setManualBoostDays] = useState<number>(settings?.boostBannerDurationDays ?? 14);
+  const [isManagingBannerId, setIsManagingBannerId] = useState<string | null>(null);
+  const [isBoostingManual, setIsBoostingManual] = useState(false);
 
   // Accounts & KYC Management State
   const [userFilter, setUserFilter] = useState<'all' | 'pending' | 'approved' | 'rejected' | 'suspended' | 'business' | 'regular'>('all');
@@ -127,12 +142,22 @@ export const AdminDashboard: React.FC = () => {
   const [sandboxMode, setSandboxMode] = useState(settings?.sandboxMode ?? true);
   const [freePostingEnabled, setFreePostingEnabled] = useState(Boolean(settings?.freePostingEnabled));
   const [isTogglingFreePosting, setIsTogglingFreePosting] = useState(false);
+  const [freeBoostEnabled, setFreeBoostEnabled] = useState(Boolean(settings?.freeBoostEnabled));
+  const [isTogglingFreeBoost, setIsTogglingFreeBoost] = useState(false);
+  const [globalBoostPriceUgx, setGlobalBoostPriceUgx] = useState<number>(
+    typeof settings?.boostPriceUgx === 'number'
+      ? settings.boostPriceUgx
+      : (typeof settings?.packages?.standard?.boostPriceUgx === 'number' ? settings.packages.standard.boostPriceUgx : 5000)
+  );
   const [freeRenewalEnabled, setFreeRenewalEnabled] = useState(Boolean(settings?.freeRenewalEnabled));
   const [freeRenewalLimitPerUser, setFreeRenewalLimitPerUser] = useState<number>(Number(settings?.freeRenewalLimitPerUser ?? 1));
   const [freeRenewalPromoId, setFreeRenewalPromoId] = useState<string>(settings?.freeRenewalPromoId || 'promo_1');
   const [isTogglingFreeRenewal, setIsTogglingFreeRenewal] = useState(false);
   const [freeRenewalCampaignClaims, setFreeRenewalCampaignClaims] = useState<number>(0);
   const [heroNotice, setHeroNotice] = useState(settings?.heroNotice || '');
+  const [boostBannerDurationDays, setBoostBannerDurationDays] = useState<number>(settings?.boostBannerDurationDays ?? 14);
+  const [boostBannerRotationSeconds, setBoostBannerRotationSeconds] = useState<number>(settings?.boostBannerRotationSeconds ?? 5);
+  const [isSavingBannerSettings, setIsSavingBannerSettings] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const settingsInitializedRef = useRef(false);
 
@@ -277,10 +302,21 @@ export const AdminDashboard: React.FC = () => {
       setAutoApprove(settings.autoApprovePaidListings ?? true);
       setSandboxMode(settings.sandboxMode ?? true);
       setFreePostingEnabled(Boolean(settings.freePostingEnabled));
+      setFreeBoostEnabled(Boolean(settings.freeBoostEnabled));
+      setGlobalBoostPriceUgx(
+        typeof settings.boostPriceUgx === 'number'
+          ? settings.boostPriceUgx
+          : (typeof settings.packages?.standard?.boostPriceUgx === 'number' ? settings.packages.standard.boostPriceUgx : 5000)
+      );
       setFreeRenewalEnabled(Boolean(settings.freeRenewalEnabled));
       setFreeRenewalLimitPerUser(Number(settings.freeRenewalLimitPerUser ?? 1));
       setFreeRenewalPromoId(settings.freeRenewalPromoId || 'promo_1');
       setHeroNotice(settings.heroNotice || '');
+      const dur = Math.max(1, Number(settings.boostBannerDurationDays ?? 14));
+      const rot = Math.max(3, Number(settings.boostBannerRotationSeconds ?? 5));
+      setBoostBannerDurationDays(dur);
+      setManualBoostDays(dur);
+      setBoostBannerRotationSeconds(rot);
     }
   }, [settings]);
 
@@ -583,15 +619,12 @@ export const AdminDashboard: React.FC = () => {
           standard: {
             ...(editedPackages?.standard || {}),
             feeUgx: Number(standardListingFeeUgx)
-          },
-          renew: {
-            ...(editedPackages?.renew || {}),
-            feeUgx: Number(renewalFeeUgx)
           }
         },
         settings
       );
 
+      const safeGlobalBoost = Math.max(0, Math.floor(Number(globalBoostPriceUgx) || 0));
       const saved = await api.updateSettings(
         {
           standardListingFeeUgx: Number(standardListingFeeUgx),
@@ -600,10 +633,14 @@ export const AdminDashboard: React.FC = () => {
           autoApprovePaidListings: autoApprove,
           sandboxMode,
           freePostingEnabled,
+          freeBoostEnabled,
+          boostPriceUgx: safeGlobalBoost,
           freeRenewalEnabled,
           freeRenewalLimitPerUser: Math.max(1, Math.floor(Number(freeRenewalLimitPerUser) || 1)),
           freeRenewalPromoId,
-          heroNotice
+          heroNotice,
+          boostBannerDurationDays: Math.max(1, Math.floor(Number(boostBannerDurationDays) || 14)),
+          boostBannerRotationSeconds: Math.max(3, Math.floor(Number(boostBannerRotationSeconds) || 5))
         },
         currentUser
       );
@@ -615,10 +652,14 @@ export const AdminDashboard: React.FC = () => {
         setAutoApprove(saved.autoApprovePaidListings ?? autoApprove);
         setSandboxMode(saved.sandboxMode ?? sandboxMode);
         setFreePostingEnabled(Boolean(saved.freePostingEnabled));
+        setFreeBoostEnabled(Boolean(saved.freeBoostEnabled));
+        if (typeof saved.boostPriceUgx === 'number') setGlobalBoostPriceUgx(saved.boostPriceUgx);
         setFreeRenewalEnabled(Boolean(saved.freeRenewalEnabled));
         setFreeRenewalLimitPerUser(Number(saved.freeRenewalLimitPerUser ?? freeRenewalLimitPerUser));
         setFreeRenewalPromoId(saved.freeRenewalPromoId || freeRenewalPromoId);
         setHeroNotice(saved.heroNotice ?? heroNotice);
+        if (saved.boostBannerDurationDays) setBoostBannerDurationDays(saved.boostBannerDurationDays);
+        if (saved.boostBannerRotationSeconds) setBoostBannerRotationSeconds(saved.boostBannerRotationSeconds);
       }
 
       addToast('Packages, fees, and marketplace settings saved permanently!', 'success');
@@ -628,6 +669,121 @@ export const AdminDashboard: React.FC = () => {
       addToast(err.message || 'Failed to save settings', 'error');
     } finally {
       setIsSaving(false);
+    }
+  };
+
+  const handleToggleFreeBoost = async (nextEnabled: boolean) => {
+    if (!currentUser || isTogglingFreeBoost) return;
+    setFreeBoostEnabled(nextEnabled);
+    setIsTogglingFreeBoost(true);
+    try {
+      const saved = await api.updateSettings({ freeBoostEnabled: nextEnabled }, currentUser);
+      setFreeBoostEnabled(Boolean(saved?.freeBoostEnabled ?? nextEnabled));
+      addToast(
+        nextEnabled
+          ? 'Free Banner Boost ENABLED: Sellers can now boost any product for UGX 0 on both Website and APK.'
+          : `Free Banner Boost DISABLED: Boost fee of UGX ${Math.max(0, Number(globalBoostPriceUgx) || 0).toLocaleString()} applies.`,
+        nextEnabled ? 'success' : 'info'
+      );
+      refreshSettings();
+      triggerDataRefresh();
+    } catch (err: any) {
+      setFreeBoostEnabled(!nextEnabled);
+      addToast(err?.message || 'Failed to update free boost setting', 'error');
+    } finally {
+      setIsTogglingFreeBoost(false);
+    }
+  };
+
+  const handleSaveBannerSettings = async () => {
+    if (!currentUser) return;
+    const safeDays = Math.max(1, Math.floor(Number(boostBannerDurationDays) || 14));
+    const safeRot = Math.max(3, Math.floor(Number(boostBannerRotationSeconds) || 5));
+    const safeBoostPrice = Math.max(0, Math.floor(Number(globalBoostPriceUgx) || 0));
+    setBoostBannerDurationDays(safeDays);
+    setBoostBannerRotationSeconds(safeRot);
+    setGlobalBoostPriceUgx(safeBoostPrice);
+    setIsSavingBannerSettings(true);
+    try {
+      const nextPackages = normalizePackagesMap(editedPackages, settings);
+      Object.keys(nextPackages).forEach((k) => {
+        nextPackages[k] = { ...nextPackages[k], boostPriceUgx: safeBoostPrice };
+      });
+      setEditedPackages(nextPackages);
+      await api.updateSettings(
+        {
+          boostBannerDurationDays: safeDays,
+          boostBannerRotationSeconds: safeRot,
+          freeBoostEnabled,
+          boostPriceUgx: safeBoostPrice,
+          packages: nextPackages
+        },
+        currentUser
+      );
+      addToast(
+        freeBoostEnabled
+          ? `Saved: Free Boost (UGX 0), ${safeDays}d banner duration, ${safeRot}s rotation (Website & APK).`
+          : `Saved: UGX ${safeBoostPrice.toLocaleString()} boost fee, ${safeDays}d banner duration, ${safeRot}s rotation (Website & APK).`,
+        'success'
+      );
+      refreshSettings();
+      triggerDataRefresh();
+    } catch (err: any) {
+      addToast(err?.message || 'Failed to save banner settings', 'error');
+    } finally {
+      setIsSavingBannerSettings(false);
+    }
+  };
+
+  const handleAdminBannerAction = async (
+    listingId: string,
+    payload: { isBannerActive?: boolean; durationDays?: number; removeBoost?: boolean },
+    successMsg: string
+  ) => {
+    if (!currentUser) return;
+    setIsManagingBannerId(listingId);
+    try {
+      const updated = await api.adminToggleBanner(listingId, payload, currentUser);
+      setListings((prev) => prev.map((ad) => (ad.id === listingId ? { ...ad, ...updated } : ad)));
+      addToast(successMsg, 'success');
+      triggerDataRefresh();
+    } catch (err: any) {
+      addToast(err?.message || 'Banner update failed', 'error');
+    } finally {
+      setIsManagingBannerId(null);
+    }
+  };
+
+  const handleManualAdminBoost = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUser || !manualBoostListingId) {
+      addToast('Please select an active listing to boost.', 'error');
+      return;
+    }
+    const targetAd = listings.find((l) => l.id === manualBoostListingId);
+    if (!targetAd) {
+      addToast('Selected listing not found.', 'error');
+      return;
+    }
+    const safeDays = Math.max(1, Math.floor(Number(manualBoostDays) || boostBannerDurationDays || 14));
+    setIsBoostingManual(true);
+    try {
+      const updated = await api.boostListing(
+        targetAd,
+        {
+          feePaidUgx: 0,
+          durationDays: safeDays
+        },
+        currentUser
+      );
+      setListings((prev) => prev.map((ad) => (ad.id === targetAd.id ? { ...ad, ...updated } : ad)));
+      setManualBoostListingId('');
+      addToast(`"${targetAd.title}" boosted to homepage banner for ${safeDays} days!`, 'success');
+      triggerDataRefresh();
+    } catch (err: any) {
+      addToast(err?.message || 'Failed to boost listing', 'error');
+    } finally {
+      setIsBoostingManual(false);
     }
   };
 
@@ -1205,6 +1361,26 @@ export const AdminDashboard: React.FC = () => {
           <span>Moderation</span>
           <span className="px-1.5 py-0.2 bg-slate-200 text-slate-800 rounded-full text-[9px]">
             {listings.length}
+          </span>
+        </button>
+        <button
+          onClick={() => setActiveTab('banners')}
+          className={`px-3.5 py-2 min-h-[40px] text-xs font-bold rounded-lg whitespace-nowrap shrink-0 transition-colors flex items-center gap-1.5 cursor-pointer ${
+            activeTab === 'banners' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Flame className={`w-3.5 h-3.5 ${activeTab === 'banners' ? 'text-amber-400 fill-amber-400' : 'text-amber-600'}`} />
+          <span>Boosted Banners</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[9px] font-bold ${
+            activeTab === 'banners' ? 'bg-amber-500 text-slate-950' : 'bg-amber-100 text-amber-800'
+          }`}>
+            {listings.filter((ad) => {
+              if (!ad.isBoosted || ad.status !== 'active' || ad.isBannerActive === false) return false;
+              const now = Date.now();
+              if (ad.boostExpiresAt && new Date(ad.boostExpiresAt).getTime() <= now) return false;
+              if (ad.expiresAt && new Date(ad.expiresAt).getTime() <= now) return false;
+              return true;
+            }).length}
           </span>
         </button>
         <button
@@ -1973,6 +2149,460 @@ export const AdminDashboard: React.FC = () => {
         </div>
       )}
 
+      {/* TAB 2B: BOOSTED PROMOTIONAL BANNERS MANAGER */}
+      {activeTab === 'banners' && (() => {
+        const now = Date.now();
+        const isExpiredBoost = (ad: Advertisement) => {
+          if (ad.boostExpiresAt && new Date(ad.boostExpiresAt).getTime() <= now) return true;
+          if (ad.expiresAt && new Date(ad.expiresAt).getTime() <= now) return true;
+          return false;
+        };
+        const isLiveOnBanner = (ad: Advertisement) =>
+          Boolean(ad.isBoosted) && ad.status === 'active' && ad.isBannerActive !== false && !isExpiredBoost(ad);
+
+        const allBoosted = listings.filter((ad) => Boolean(ad.isBoosted));
+        const activeBannerCount = allBoosted.filter(isLiveOnBanner).length;
+        const pausedBannerCount = allBoosted.filter((ad) => ad.isBannerActive === false && !isExpiredBoost(ad)).length;
+        const expiredBannerCount = allBoosted.filter((ad) => isExpiredBoost(ad)).length;
+        const totalBannerViews = allBoosted.reduce((sum, ad) => sum + Number(ad.bannerViewCount || 0), 0);
+        const totalBannerClicks = allBoosted.reduce((sum, ad) => sum + Number(ad.bannerClickCount || 0), 0);
+
+        const eligibleNonBoosted = listings.filter(
+          (ad) => ad.status === 'active' && !isLiveOnBanner(ad) && (!ad.expiresAt || new Date(ad.expiresAt).getTime() > now)
+        );
+
+        const q = bannerSearch.trim().toLowerCase();
+        const filteredBoosted = allBoosted.filter((ad) => {
+          const expired = isExpiredBoost(ad);
+          const paused = ad.isBannerActive === false;
+          const live = isLiveOnBanner(ad);
+          if (bannerFilter === 'active' && !live) return false;
+          if (bannerFilter === 'paused' && (!paused || expired)) return false;
+          if (bannerFilter === 'expired' && !expired) return false;
+          if (!q) return true;
+          return (
+            ad.title.toLowerCase().includes(q) ||
+            (ad.sellerName || '').toLowerCase().includes(q) ||
+            (ad.district || '').toLowerCase().includes(q) ||
+            ad.id.toLowerCase().includes(q)
+          );
+        });
+
+        return (
+          <div className="space-y-5">
+            {/* Banner KPI Summary */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              <div className="bg-amber-50/80 p-3.5 rounded-xl border border-amber-200 shadow-2xs">
+                <span className="text-[10px] font-bold text-amber-800 uppercase tracking-wider block">Live on Banner</span>
+                <span className="text-xl font-black text-amber-950 tabular-nums">{activeBannerCount}</span>
+              </div>
+              <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Paused by Admin</span>
+                <span className="text-xl font-black text-slate-800 tabular-nums">{pausedBannerCount}</span>
+              </div>
+              <div className="bg-rose-50/70 p-3.5 rounded-xl border border-rose-200 shadow-2xs">
+                <span className="text-[10px] font-bold text-rose-700 uppercase tracking-wider block">Expired Boosts</span>
+                <span className="text-xl font-black text-rose-900 tabular-nums">{expiredBannerCount}</span>
+              </div>
+              <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs">
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Total Banner Views</span>
+                <span className="text-xl font-black text-slate-900 tabular-nums">{totalBannerViews.toLocaleString()}</span>
+              </div>
+              <div className="bg-emerald-50/70 p-3.5 rounded-xl border border-emerald-200 shadow-2xs">
+                <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider block">Banner Clicks</span>
+                <span className="text-xl font-black text-emerald-900 tabular-nums">{totalBannerClicks.toLocaleString()}</span>
+              </div>
+            </div>
+
+            {/* Banner Configuration & Manual Boost Grid */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              {/* Banner Pricing, Free Toggle & Timing Controls */}
+              <div className="bg-white rounded-2xl border border-amber-200 p-4 sm:p-5 shadow-xs space-y-4">
+                <div className="flex items-center justify-between gap-2.5">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                      <Clock className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="text-xs sm:text-sm font-black text-slate-900">
+                        Boost Pricing, Duration &amp; Rotation Timing
+                      </h3>
+                      <p className="text-[11px] text-slate-500">
+                        Set Boost to Free or any custom UGX price, plus banner duration &amp; slide speed for both Website and APK.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Free Boost Toggle */}
+                <div className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${freeBoostEnabled ? 'bg-emerald-50 border-emerald-300' : 'bg-slate-50 border-slate-200'}`}>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-black text-slate-900">Free Banner Boost (UGX 0)</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${freeBoostEnabled ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'}`}>
+                        {freeBoostEnabled ? 'FREE ACTIVE' : 'PAID'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 mt-0.5">
+                      When enabled, sellers can boost any listing onto the homepage banner for free.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isTogglingFreeBoost}
+                    onClick={() => handleToggleFreeBoost(!freeBoostEnabled)}
+                    className={`px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-black cursor-pointer transition-colors shrink-0 disabled:opacity-50 ${
+                      freeBoostEnabled
+                        ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                        : 'bg-slate-900 hover:bg-slate-800 text-white'
+                    }`}
+                  >
+                    {isTogglingFreeBoost ? 'Updating...' : freeBoostEnabled ? 'Disable Free Boost' : 'Enable Free Boost'}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                      Boost Price (UGX)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="500"
+                      value={globalBoostPriceUgx}
+                      onChange={(e) => setGlobalBoostPriceUgx(Math.max(0, parseInt(e.target.value || '0', 10) || 0))}
+                      className="w-full min-h-[40px] bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-amber-500 focus:bg-white"
+                    />
+                    <span className="text-[10px] text-slate-500 mt-0.5 block">
+                      {freeBoostEnabled ? 'Overridden by Free Boost toggle (UGX 0)' : 'Set 0 for free or any UGX price'}
+                    </span>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                      Boost Stay Duration (Days)
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="365"
+                      value={boostBannerDurationDays}
+                      onChange={(e) => setBoostBannerDurationDays(Math.max(1, parseInt(e.target.value || '14', 10) || 14))}
+                      className="w-full min-h-[40px] bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-amber-500 focus:bg-white"
+                    />
+                    <span className="text-[10px] text-slate-500 mt-0.5 block">Default: 14 days per boost</span>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                      Slide Rotation (Seconds)
+                    </label>
+                    <input
+                      type="number"
+                      min="3"
+                      max="60"
+                      value={boostBannerRotationSeconds}
+                      onChange={(e) => setBoostBannerRotationSeconds(Math.max(3, parseInt(e.target.value || '5', 10) || 5))}
+                      className="w-full min-h-[40px] bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-amber-500 focus:bg-white"
+                    />
+                    <span className="text-[10px] text-slate-500 mt-0.5 block">Default: 5 seconds (min 3s)</span>
+                  </div>
+                </div>
+
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    disabled={isSavingBannerSettings}
+                    onClick={handleSaveBannerSettings}
+                    className="px-4 py-2 min-h-[38px] bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Save className={`w-3.5 h-3.5 text-amber-400 ${isSavingBannerSettings ? 'animate-spin' : ''}`} />
+                    <span>{isSavingBannerSettings ? 'Saving...' : 'Save Boost Pricing & Timing'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Manual Admin Boost Any Active Listing */}
+              <form onSubmit={handleManualAdminBoost} className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-4">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-orange-100 text-orange-700 flex items-center justify-center shrink-0">
+                    <Sparkles className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="text-xs sm:text-sm font-black text-slate-900">
+                      Manually Feature Product on Boosted Banner
+                    </h3>
+                    <p className="text-[11px] text-slate-500">
+                      Add any active marketplace listing directly to the homepage rotating banner (admin override).
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+                  <div className="sm:col-span-8">
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                      Select Active Listing ({eligibleNonBoosted.length} available)
+                    </label>
+                    <select
+                      value={manualBoostListingId}
+                      onChange={(e) => setManualBoostListingId(e.target.value)}
+                      className="w-full min-h-[40px] bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold text-slate-900 focus:ring-2 focus:ring-amber-500"
+                    >
+                      <option value="">-- Choose an active listing to boost --</option>
+                      {eligibleNonBoosted.map((ad) => (
+                        <option key={ad.id} value={ad.id}>
+                          {ad.title} — UGX {Number(ad.price || 0).toLocaleString()} ({ad.sellerName})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="sm:col-span-4">
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                      Days
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max="365"
+                      value={manualBoostDays}
+                      onChange={(e) => setManualBoostDays(Math.max(1, parseInt(e.target.value || '14', 10) || 14))}
+                      className="w-full min-h-[40px] bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-black text-slate-900 tabular-nums"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={isBoostingManual || !manualBoostListingId}
+                    className="px-4 py-2 min-h-[38px] bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 disabled:opacity-50 text-white rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer shadow-xs transition-all"
+                  >
+                    <Flame className={`w-3.5 h-3.5 ${isBoostingManual ? 'animate-spin' : 'fill-white'}`} />
+                    <span>{isBoostingManual ? 'Boosting...' : 'Add to Homepage Banner'}</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            {/* Boosted Banner Advertisements Management List */}
+            <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm">
+              <div className="p-4 border-b border-slate-200 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Boosted Promotional Banner Queue ({filteredBoosted.length} of {allBoosted.length})
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Only verified paid Boosted ads (or admin-boosted items) rotate on the homepage banner. Expired boosts drop off automatically.
+                    </p>
+                  </div>
+                  <div className="relative w-full sm:w-64">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      value={bannerSearch}
+                      onChange={(e) => setBannerSearch(e.target.value)}
+                      placeholder="Search boosted ads..."
+                      className="w-full min-h-[36px] bg-slate-50 border border-slate-300 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {([
+                    { id: 'all', label: `All Boosted (${allBoosted.length})` },
+                    { id: 'active', label: `Live on Banner (${activeBannerCount})` },
+                    { id: 'paused', label: `Paused (${pausedBannerCount})` },
+                    { id: 'expired', label: `Expired (${expiredBannerCount})` }
+                  ] as const).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setBannerFilter(f.id)}
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                        bannerFilter === f.id
+                          ? 'bg-slate-900 text-white'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs min-w-[820px]">
+                  <thead className="bg-slate-50 text-slate-500 uppercase tracking-wider font-semibold border-b border-slate-200">
+                    <tr>
+                      <th className="p-3">Product</th>
+                      <th className="p-3">Seller &amp; Location</th>
+                      <th className="p-3">Price</th>
+                      <th className="p-3">Banner Status</th>
+                      <th className="p-3">Engagement</th>
+                      <th className="p-3">Boost Expiry</th>
+                      <th className="p-3 text-right">Admin Controls</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredBoosted.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="p-8 text-center text-slate-500">
+                          No boosted banner advertisements match your current filter.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredBoosted.map((ad) => {
+                        const expired = isExpiredBoost(ad);
+                        const live = isLiveOnBanner(ad);
+                        const paused = ad.isBannerActive === false;
+                        const busy = isManagingBannerId === ad.id;
+                        const imgSrc = ad.images?.[0] || '/assets/images/hero_marketplace_uganda_1792597314940.jpg';
+
+                        return (
+                          <tr key={ad.id} className="hover:bg-slate-50 transition-colors">
+                            <td className="p-3">
+                              <div className="flex items-center gap-2.5">
+                                <img
+                                  src={imgSrc}
+                                  alt={ad.title}
+                                  className="w-11 h-11 rounded-lg object-cover border border-slate-200 shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <p className="font-bold text-slate-900 truncate max-w-[200px]">{ad.title}</p>
+                                  <span className="text-[10px] font-mono text-slate-500 uppercase">
+                                    {ad.packageId} • {ad.categoryName}
+                                  </span>
+                                </div>
+                              </div>
+                            </td>
+                            <td className="p-3">
+                              <p className="font-semibold text-slate-800 truncate max-w-[140px]">{ad.sellerName}</p>
+                              <p className="text-[10px] text-slate-500">{ad.district}</p>
+                            </td>
+                            <td className="p-3 font-extrabold text-slate-900 tabular-nums whitespace-nowrap">
+                              {ad.priceType === 'contact_for_price'
+                                ? 'Contact'
+                                : `UGX ${Number(ad.price || 0).toLocaleString()}`}
+                            </td>
+                            <td className="p-3 whitespace-nowrap">
+                              {expired ? (
+                                <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold uppercase">
+                                  Expired
+                                </span>
+                              ) : live ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold uppercase">
+                                  <Flame className="w-3 h-3 fill-emerald-700" />
+                                  Live on Banner
+                                </span>
+                              ) : paused ? (
+                                <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold uppercase">
+                                  Paused
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-bold uppercase">
+                                  {ad.status}
+                                </span>
+                              )}
+                            </td>
+                            <td className="p-3 whitespace-nowrap tabular-nums">
+                              <div className="text-[11px] font-semibold text-slate-800">
+                                {Number(ad.bannerViewCount || 0).toLocaleString()} views
+                              </div>
+                              <div className="text-[10px] text-emerald-700 font-bold">
+                                {Number(ad.bannerClickCount || 0).toLocaleString()} clicks
+                              </div>
+                            </td>
+                            <td className="p-3 whitespace-nowrap">
+                              <span className={`text-[11px] font-semibold ${expired ? 'text-rose-700' : 'text-slate-700'}`}>
+                                {ad.boostExpiresAt
+                                  ? new Date(ad.boostExpiresAt).toLocaleDateString()
+                                  : ad.expiresAt
+                                    ? new Date(ad.expiresAt).toLocaleDateString()
+                                    : 'Active'}
+                              </span>
+                            </td>
+                            <td className="p-3 text-right whitespace-nowrap space-x-1">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedListingId(ad.id)}
+                                className="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-800 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                                title="Preview listing"
+                              >
+                                <ArrowUpRight className="w-3 h-3" />
+                                <span>View</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  handleAdminBannerAction(
+                                    ad.id,
+                                    { isBannerActive: !live && paused ? true : ad.isBannerActive === false },
+                                    ad.isBannerActive === false
+                                      ? `"${ad.title}" re-activated on homepage banner.`
+                                      : `"${ad.title}" paused from homepage banner.`
+                                  )
+                                }
+                                className={`px-2 py-1 rounded text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                                  ad.isBannerActive === false
+                                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                    : 'bg-amber-100 hover:bg-amber-200 text-amber-900'
+                                }`}
+                              >
+                                {ad.isBannerActive === false ? (
+                                  <>
+                                    <Play className="w-3 h-3" />
+                                    <span>Activate</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Pause className="w-3 h-3" />
+                                    <span>Deactivate</span>
+                                  </>
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  handleAdminBannerAction(
+                                    ad.id,
+                                    { isBannerActive: true, durationDays: boostBannerDurationDays },
+                                    `Extended "${ad.title}" boost for ${boostBannerDurationDays} days from today.`
+                                  )
+                                }
+                                className="px-2 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-[10px] font-bold cursor-pointer disabled:opacity-50"
+                                title={`Reset/extend boost by ${boostBannerDurationDays} days`}
+                              >
+                                +{boostBannerDurationDays}d
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() =>
+                                  handleAdminBannerAction(
+                                    ad.id,
+                                    { removeBoost: true },
+                                    `Removed "${ad.title}" from boosted promotional banner.`
+                                  )
+                                }
+                                className="px-2 py-1 rounded bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-bold cursor-pointer disabled:opacity-50"
+                              >
+                                Remove
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* TAB 3: PRICING & SETTINGS CONFIGURATION (Admin Publishing & Subscription Controls) */}
       {activeTab === 'pricing' && (
         <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm space-y-6 max-w-4xl">
@@ -2210,12 +2840,8 @@ export const AdminDashboard: React.FC = () => {
                     step="500"
                     value={renewalFeeUgx}
                     onChange={(e) => {
-                      const val = Number(e.target.value);
+                      const val = Math.max(0, Number(e.target.value) || 0);
                       setRenewalFeeUgx(val);
-                      setEditedPackages((prev: any) => ({
-                        ...prev,
-                        renew: { ...(prev?.renew || {}), feeUgx: val }
-                      }));
                     }}
                     className="w-full min-h-[42px] bg-slate-50 border border-slate-300 rounded-lg pl-12 pr-3 py-2 text-base font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-emerald-500 focus:bg-white"
                   />
@@ -2240,7 +2866,7 @@ export const AdminDashboard: React.FC = () => {
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <span className="text-[11px] font-bold text-emerald-800 bg-emerald-100 px-2.5 py-1 rounded-full">
-                  {Object.keys(editedPackages || {}).length} Packages
+                  {Object.entries(editedPackages || {}).filter(([k, p]: [string, any]) => k !== 'renew' && !p?.isRenewal).length} Packages
                 </span>
                 <button
                   type="button"
@@ -2381,7 +3007,9 @@ export const AdminDashboard: React.FC = () => {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {editedPackages &&
-                Object.entries(editedPackages).map(([key, pkg]: [string, any]) => (
+                Object.entries(editedPackages)
+                  .filter(([key, pkg]: [string, any]) => key !== 'renew' && !pkg?.isRenewal)
+                  .map(([key, pkg]: [string, any]) => (
                   <div key={key} className={`p-4 rounded-xl border space-y-3 shadow-2xs flex flex-col justify-between ${pkg.isActive === false ? 'border-slate-200 bg-slate-100/80 opacity-75' : 'border-slate-200 bg-slate-50'}`}>
                     <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2">
@@ -2467,7 +3095,6 @@ export const AdminDashboard: React.FC = () => {
                               [key]: { ...prev[key], feeUgx: val }
                             }));
                             if (key === 'standard') setStandardListingFeeUgx(val);
-                            if (key === 'renew') setRenewalFeeUgx(val);
                           }}
                           className="w-full min-h-[36px] bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-black text-slate-900 tabular-nums focus:ring-2 focus:ring-emerald-500"
                         />
@@ -2480,12 +3107,11 @@ export const AdminDashboard: React.FC = () => {
                           min="0"
                           value={pkg.renewalFeeUgx ?? 2000}
                           onChange={(e) => {
-                            const val = Number(e.target.value);
+                            const val = Math.max(0, Number(e.target.value) || 0);
                             setEditedPackages((prev: any) => ({
                               ...prev,
                               [key]: { ...prev[key], renewalFeeUgx: val }
                             }));
-                            if (key === 'renew') setRenewalFeeUgx(val);
                           }}
                           className="w-full min-h-[36px] bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs font-black text-emerald-800 tabular-nums focus:ring-2 focus:ring-emerald-500"
                         />

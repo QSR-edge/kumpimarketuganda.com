@@ -72,8 +72,8 @@ echo "Generated crisp APK launcher icons & internal header logo OK"
   --java "$BUILD_DIR/gen" \
   --min-sdk-version 21 \
   --target-sdk-version 34 \
-  --version-code 14 \
-  --version-name "3.3.8" \
+  --version-code 16 \
+  --version-name "3.4.1" \
   "$BUILD_DIR/res_compiled.zip"
 
 # 3. Compile native Java sources -> JVM bytecode -> Dalvik classes.dex

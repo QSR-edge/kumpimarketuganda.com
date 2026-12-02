@@ -170,25 +170,48 @@ export const SearchResultsView: React.FC = () => {
         {/* Top Search & Filter Bar */}
         <div className="bg-white rounded-xl border border-slate-300 p-3 sm:p-4 mb-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center w-full min-w-0">
-            {/* Main search text */}
-            <div className="col-span-1 sm:col-span-2 lg:col-span-5 relative min-w-0">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-orange-600" />
-              <input
-                type="text"
-                value={searchState.query}
-                onChange={(e) => setSearchState(prev => ({ ...prev, query: e.target.value }))}
-                placeholder="Search by keywords, brand, model..."
-                className="w-full min-w-0 min-h-[42px] bg-white border border-orange-300 rounded-xl pl-10 pr-9 py-2.5 text-sm font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-orange-500 focus:bg-white"
-              />
-            {searchState.query && (
+            {/* Main search text + responsive Search button */}
+            <div className="col-span-1 sm:col-span-2 lg:col-span-5 flex flex-col xs:flex-row items-stretch xs:items-center gap-2 min-w-0">
+              <div className="relative flex-1 min-w-0">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-orange-600 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchState.query}
+                  onChange={(e) => setSearchState(prev => ({ ...prev, query: e.target.value }))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      setCurrentPage(1);
+                      void fetchResults();
+                    }
+                  }}
+                  placeholder="Search by keywords, brand, model..."
+                  className="w-full min-w-0 min-h-[42px] bg-white border border-orange-300 rounded-xl pl-10 pr-9 py-2.5 text-sm font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-orange-500 focus:bg-white"
+                />
+                {searchState.query && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchState(prev => ({ ...prev, query: '' }))}
+                    aria-label="Clear search query"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 hover:text-slate-900 cursor-pointer p-1"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
               <button
-                onClick={() => setSearchState(prev => ({ ...prev, query: '' }))}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-600 hover:text-slate-900 cursor-pointer p-1"
+                type="button"
+                onClick={() => {
+                  setCurrentPage(1);
+                  void fetchResults();
+                }}
+                className="min-h-[42px] px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors whitespace-nowrap shadow-2xs"
+                style={{ backgroundColor: '#047857', color: '#ffffff' }}
               >
-                <X className="w-4 h-4" />
+                <Search className="w-4 h-4 shrink-0" />
+                <span>Search</span>
               </button>
-            )}
-          </div>
+            </div>
 
           {/* Category Dropdown */}
           <div className="col-span-1 sm:col-span-1 lg:col-span-3 min-w-0">

@@ -90,6 +90,9 @@ const defaultSettings: PlatformSettings = {
   freeRenewalLimitPerUser: 1,
   freeRenewalPromoId: 'promo_1',
   heroNotice: 'Notice: Platform requires small publication fee to stop spam & fraud. Buyers contact sellers directly with zero middleman fees.',
+  freeBoostEnabled: false,
+  boostBannerDurationDays: 14,
+  boostBannerRotationSeconds: 5,
   packages: DEFAULT_LISTING_PACKAGES
 };
 
@@ -822,6 +825,14 @@ class Database {
     if (type === 'whatsapp') ad.whatsappClicksCount = (ad.whatsappClicksCount || 0) + 1;
     if (type === 'favorite') ad.favoritesCount = (ad.favoritesCount || 0) + 1;
     if (type === 'share') ad.sharesCount = (ad.sharesCount || 0) + 1;
+    this.persist();
+  }
+
+  recordBannerInteraction(id: string, type: 'view' | 'click') {
+    const ad = this.getListing(id);
+    if (!ad) return;
+    if (type === 'view') ad.bannerViewCount = (ad.bannerViewCount || 0) + 1;
+    if (type === 'click') ad.bannerClickCount = (ad.bannerClickCount || 0) + 1;
     this.persist();
   }
 

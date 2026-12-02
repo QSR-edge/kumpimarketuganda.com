@@ -78,13 +78,13 @@ export const PricingPackagesModal: React.FC = () => {
     setIsPricingOpen,
     settings,
     currentUser,
-    openPostAdWithPackage,
-    setCurrentView
+    openPostAdWithPackage
   } = useApp();
 
   if (!isPricingOpen) return null;
 
   const isFreePosting = Boolean(settings?.freePostingEnabled);
+  const isFreeBoost = Boolean(settings?.freeBoostEnabled);
   const isFreeRenewal = Boolean(settings?.freeRenewalEnabled);
   const freeRenewalLimit = Number(settings?.freeRenewalLimitPerUser ?? 1);
 
@@ -94,7 +94,7 @@ export const PricingPackagesModal: React.FC = () => {
     : { accountType: 'regular' as const, role: 'buyer' as const };
 
   const packageList = getPackagesForAccount(settings, accountUserForFilter, {
-    includeRenewal: true,
+    includeRenewal: false,
     includeInactive: false
   }).map((pkg) => {
     const isStandard = pkg.id === 'standard';
@@ -103,9 +103,7 @@ export const PricingPackagesModal: React.FC = () => {
         ? 0
         : isStandard && settings?.standardListingFeeUgx !== undefined
           ? Number(pkg.feeUgx ?? settings.standardListingFeeUgx)
-          : pkg.id === 'renew' && settings?.renewalFeeUgx !== undefined
-            ? Number(pkg.feeUgx ?? settings.renewalFeeUgx)
-            : Number(pkg.feeUgx || 0);
+          : Number(pkg.feeUgx || 0);
     return {
       ...pkg,
       feeUgx: effectiveFee
@@ -127,7 +125,7 @@ export const PricingPackagesModal: React.FC = () => {
             <p className="text-xs text-slate-600 font-medium max-w-2xl mt-0.5">
               {isBusinessOrAdmin
                 ? 'Choose any single-product or multi-item business tier including Business Pro, Business Golden, and Diamond, plus optional Boost & Featured add-ons.'
-                : 'Select Standard, Featured, or Agent for your listing. Business accounts unlock Business Pro, Business Golden, and Diamond.'}
+                : 'Select Standard or Bronze for your listing, plus optional banner Boost. Business accounts unlock Business Pro, Business Golden, and Diamond.'}
             </p>
           </div>
           <button
@@ -158,8 +156,10 @@ export const PricingPackagesModal: React.FC = () => {
             {packageList.map((pkg) => {
               const visual = getPackageVisuals(pkg);
               const IconComp = visual.icon;
-              const isRenewal = Boolean(pkg.isRenewal || pkg.id === 'renew');
               const qty = Math.max(1, Number(pkg.listingQuantity || 1));
+              const resolvedBoostFee = isFreeBoost
+                ? 0
+                : Math.max(0, Number(pkg.boostPriceUgx ?? settings?.boostPriceUgx ?? 5000));
 
               return (
                 <div
@@ -184,11 +184,9 @@ export const PricingPackagesModal: React.FC = () => {
                     <div className="my-2.5 py-2 border-y border-slate-200">
                       <div className="flex items-baseline gap-1.5">
                         <span className="text-base font-black text-slate-900 tabular-nums">
-                          {(isFreePosting && !isRenewal) || (isFreeRenewal && isRenewal) ? (
+                          {isFreePosting ? (
                             <span className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-emerald-700">
-                                {isRenewal ? `FREE CLAIM (Up to ${freeRenewalLimit})` : 'FREE (UGX 0)'}
-                              </span>
+                              <span className="text-emerald-700">FREE (UGX 0)</span>
                               {pkg.feeUgx > 0 && (
                                 <span className="text-xs font-medium text-slate-400 line-through">
                                   UGX {pkg.feeUgx.toLocaleString()}
@@ -202,18 +200,18 @@ export const PricingPackagesModal: React.FC = () => {
                       </div>
                       <div className="text-[11px] font-semibold text-slate-700 mt-0.5 flex items-center gap-1.5 flex-wrap">
                         <span className="font-bold text-emerald-800">
-                          {isFreePosting && !isRenewal ? (settings?.standardDurationDays || 30) : pkg.durationDays} Days
+                          {isFreePosting ? (settings?.standardDurationDays || 30) : pkg.durationDays} Days
                         </span>
                         <span aria-hidden="true">·</span>
                         <span>
                           {qty > 1 ? `Up to ${qty} listings` : '1 product listing'}
                         </span>
                       </div>
-                      {isBusinessOrAdmin && !isRenewal && !isFreePosting && (
-                        <div className="mt-1.5 text-[10.5px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1">
-                          Optional Add-ons: Boost +UGX {(pkg.boostPriceUgx ?? 5000).toLocaleString()} · Featured +UGX {(pkg.featuredPriceUgx ?? 10000).toLocaleString()}
-                        </div>
-                      )}
+                      <div className="mt-1.5 text-[10.5px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1">
+                        Boost: {resolvedBoostFee === 0 ? 'FREE' : `+UGX ${resolvedBoostFee.toLocaleString()}`}
+                        {isBusinessOrAdmin && ` · Featured +UGX ${Number(pkg.featuredPriceUgx ?? 10000).toLocaleString()}`}
+                        {typeof pkg.renewalFeeUgx === 'number' && ` · Renew UGX ${pkg.renewalFeeUgx.toLocaleString()}`}
+                      </div>
                     </div>
 
                     <ul className="space-y-1 text-[11px] text-slate-700 font-medium mb-3">
@@ -227,26 +225,13 @@ export const PricingPackagesModal: React.FC = () => {
                   </div>
 
                   <div className="pt-1">
-                    {isRenewal ? (
-                      <button
-                        onClick={() => {
-                          setIsPricingOpen(false);
-                          setCurrentView('my_dashboard');
-                        }}
-                        className={`w-full min-h-[38px] py-2 px-3 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${visual.btnColor}`}
-                      >
-                        <RotateCw className="w-3.5 h-3.5" />
-                        <span>{isFreeRenewal ? 'Claim Free Renewal' : 'Renew Expired Ad'}</span>
-                      </button>
-                    ) : (
-                      <button
-                        onClick={() => openPostAdWithPackage(pkg.id)}
-                        className={`w-full min-h-[38px] py-2 px-3 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${visual.btnColor}`}
-                      >
-                        <span>{isFreePosting ? 'Post Free Ad' : `Choose ${pkg.name}`}</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                    <button
+                      onClick={() => openPostAdWithPackage(pkg.id)}
+                      className={`w-full min-h-[38px] py-2 px-3 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${visual.btnColor}`}
+                    >
+                      <span>{isFreePosting ? 'Post Free Ad' : `Choose ${pkg.name}`}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
               );

@@ -212,6 +212,42 @@ async function pushListingToFirestore(listing: Advertisement | undefined | null)
   return syncListingToD1(listing);
 }
 
+async function resolveListingFromStoreOrRemote(id: string): Promise<Advertisement | null> {
+  const cleanId = String(id || '').trim();
+  if (!cleanId) return null;
+  const local = db.getListing(cleanId);
+  if (local) return local;
+  const cfg = getD1Config();
+  if (cfg.configured) {
+    const remoteD1 = await getListingByIdFromD1(cleanId).catch(() => null);
+    if (remoteD1) {
+      db.upsertListingFromSync(remoteD1);
+      return remoteD1;
+    }
+  }
+  try {
+    const publicWorkerBase = (process.env.VITE_MEDIA_ORIGIN || 'https://www.kumpimarketuganda.com').trim().replace(/\/+$/, '');
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const r = await fetch(`${publicWorkerBase}/api/d1?action=listing&id=${encodeURIComponent(cleanId)}`, {
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+      if (r.ok) {
+        const j: any = await r.json().catch(() => null);
+        if (j?.listing?.id) {
+          db.upsertListingFromSync(j.listing as Advertisement);
+          return j.listing as Advertisement;
+        }
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {}
+  return null;
+}
+
 async function pushCategoryToFirestore(category: any): Promise<boolean> {
   if (!category || !category.id) return false;
   return syncCategoryToD1(category);
@@ -267,13 +303,13 @@ function extractAndStoreImagesOnBackend(images: string[] | undefined, prefix = '
 const publicApiCache = new Map<string, { epoch: number; jsonBuf: Buffer; gzipBuf: Buffer; etag: string; expires: number }>();
 let lastServerPurgeAt = 0;
 
-function sendFastPublicJson(req: Request, res: Response, cacheKey: string, computeFn: () => any) {
+async function sendFastPublicJson(req: Request, res: Response, cacheKey: string, computeFn: () => any | Promise<any>) {
   const currentEpoch = db.getDataVersion();
   const cached = publicApiCache.get(cacheKey);
   const now = Date.now();
   let entry = cached;
   if (!entry || entry.epoch !== currentEpoch || now >= entry.expires) {
-    const data = computeFn();
+    const data = await computeFn();
     const jsonStr = JSON.stringify(data);
     const jsonBuf = Buffer.from(jsonStr, 'utf-8');
     const gzipBuf = zlib.gzipSync(jsonBuf);
@@ -752,7 +788,7 @@ async function startServer() {
     const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
     const callerIsAdmin = isAdminToken(auth);
     if (!callerIsAdmin) {
-      sendFastPublicJson(req, res, 'settings:platform', async () => {
+      await sendFastPublicJson(req, res, 'settings:platform', async () => {
         const d1Set = getD1Config().configured ? await getSettingsFromD1().catch(() => null) : null;
         const base = d1Set || db.getSettings();
         const pkgs = normalizePackagesMap(base?.packages, base);
@@ -791,6 +827,9 @@ async function startServer() {
     const updated = db.updateSettings(req.body, actor);
     if (updated) {
       await pushSettingsToFirestore(updated);
+      if (getD1Config().configured) {
+        await syncSettingsToD1(updated).catch(() => false);
+      }
     }
     res.json(updated);
   });
@@ -901,8 +940,8 @@ async function startServer() {
   });
 
   // --- Categories ---
-  app.get('/api/categories', (req: Request, res: Response) => {
-    sendFastPublicJson(req, res, 'categories:all', () => db.getCategories());
+  app.get('/api/categories', async (req: Request, res: Response) => {
+    await sendFastPublicJson(req, res, 'categories:all', () => db.getCategories());
   });
 
   app.post('/api/categories', async (req: Request, res: Response) => {
@@ -932,7 +971,7 @@ async function startServer() {
   });
 
   // --- Listings ---
-  app.get('/api/listings', (req: Request, res: Response) => {
+  app.get('/api/listings', async (req: Request, res: Response) => {
     const {
       search,
       category,
@@ -988,7 +1027,7 @@ async function startServer() {
 
     if (!callerIsAdmin && !isOwnerScope && (!reqStatus || reqStatus === 'active')) {
       const cacheKey = `listings:${search || ''}:${category || ''}:${district || ''}:${nearDistrict || ''}:${minPrice || ''}:${maxPrice || ''}:${condition || ''}:${verifiedOnly || ''}:${sort || ''}`;
-      sendFastPublicJson(req, res, cacheKey, computeListings);
+      await sendFastPublicJson(req, res, cacheKey, computeListings);
     } else {
       res.json(computeListings());
     }
@@ -1010,13 +1049,13 @@ async function startServer() {
     res.json(db.getFreeRenewalEligibility({ sellerId, phone }));
   });
 
-  app.get('/api/listings/:id', (req: Request, res: Response) => {
+  app.get('/api/listings/:id', async (req: Request, res: Response) => {
     const { id } = req.params;
     const actor = getActor(req);
     const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
     const callerIsAdmin = isAdminToken(auth);
 
-    const listing = db.getListing(id);
+    const listing = await resolveListingFromStoreOrRemote(id);
     if (!listing) {
       res.status(404).json({ error: 'Advertisement not found' });
       return;
@@ -1040,7 +1079,7 @@ async function startServer() {
     };
 
     if (listing.status === 'active' && !callerIsAdmin) {
-      sendFastPublicJson(req, res, `listing:${id}`, computeDetail);
+      await sendFastPublicJson(req, res, `listing:${id}`, computeDetail);
     } else {
       res.json(computeDetail());
     }
@@ -1273,6 +1312,13 @@ async function startServer() {
       delete patchBody.feePaidUgx;
       delete patchBody.isFreeListing;
       delete patchBody.isPromoted;
+      delete patchBody.isBoosted;
+      delete patchBody.boostedAt;
+      delete patchBody.boostExpiresAt;
+      delete patchBody.boostDurationDays;
+      delete patchBody.isBannerActive;
+      delete patchBody.bannerClickCount;
+      delete patchBody.bannerViewCount;
       delete patchBody.packageId;
       delete patchBody.expiresAt;
       if (['rejected', 'pending_moderation', 'awaiting_payment', 'expired'].includes(String(existing.status || '').toLowerCase())) {
@@ -1591,6 +1637,194 @@ async function startServer() {
     } else {
       res.status(400).json({ error: 'Invalid interaction type' });
     }
+  });
+
+  app.post('/api/listings/:id/banner-interaction', (req: Request, res: Response) => {
+    const { id } = req.params;
+    const { type } = req.body;
+    if (type === 'view' || type === 'click') {
+      db.recordBannerInteraction(id, type);
+      res.json({ success: true, tracked: type });
+    } else {
+      res.status(400).json({ error: 'Invalid banner interaction type' });
+    }
+  });
+
+  app.post('/api/listings/:id/boost', async (req: Request, res: Response) => {
+    const actor = getActor(req);
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    const callerIsAdmin = isAdminToken(auth);
+    if (!auth || actor.id === 'usr_guest') {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+    const { id } = req.params;
+    const cfg = getD1Config();
+    const listing = await resolveListingFromStoreOrRemote(id);
+    if (!listing) {
+      res.status(404).json({ error: 'Advertisement not found' });
+      return;
+    }
+    if (!callerIsAdmin && actor.id !== listing.sellerId && auth.uid !== listing.sellerId) {
+      res.status(403).json({ error: 'Unauthorized to boost this advertisement' });
+      return;
+    }
+
+    const currentSettings = (cfg.configured ? await getSettingsFromD1().catch(() => null) : null) || db.getSettings();
+    const pkgMap = normalizePackagesMap(currentSettings?.packages, currentSettings);
+    const chosenPkg = pkgMap[listing.packageId || 'standard'] || pkgMap.standard;
+    const isFreeBoost = Boolean((currentSettings as any)?.freeBoostEnabled);
+    const rawBoostPrice = typeof chosenPkg?.boostPriceUgx === 'number'
+      ? chosenPkg.boostPriceUgx
+      : ((currentSettings as any)?.boostPriceUgx ?? 5000);
+    const boostPriceUgx = isFreeBoost ? 0 : Math.max(0, Number(rawBoostPrice));
+
+    const durationDays = callerIsAdmin && Number(req.body.durationDays) > 0
+      ? Number(req.body.durationDays)
+      : Math.max(1, Number(currentSettings?.boostBannerDurationDays || 14));
+
+    let verifiedFeeUgx = 0;
+    let verifiedTxnId = '';
+    let verifiedRef = '';
+
+    if (!callerIsAdmin && !isFreeBoost && boostPriceUgx > 0) {
+      const identifiers = [
+        String(req.body?.jjumaTransactionId || ''),
+        String(req.body?.jjumaReference || ''),
+        String(req.body?.transactionId || ''),
+        String(req.body?.reference || ''),
+      ].filter(Boolean);
+
+      const payCheck = await verifyJjumaUpstreamExpress(
+        identifiers,
+        boostPriceUgx,
+        String(listing.sellerId || actor.id),
+        listing.id
+      );
+
+      if (!payCheck.verified) {
+        res.status(payCheck.replayed ? 409 : 402).json({
+          error: payCheck.error || `Verified JJuma Pay payment of UGX ${boostPriceUgx.toLocaleString()} required to boost to homepage banner.`
+        });
+        return;
+      }
+      verifiedFeeUgx = payCheck.amountUgx;
+      verifiedTxnId = payCheck.transactionId;
+      verifiedRef = payCheck.reference;
+    } else if (callerIsAdmin) {
+      verifiedFeeUgx = Number(req.body?.feePaidUgx) || 0;
+    }
+
+    const now = new Date();
+    const baseMs = listing.boostExpiresAt && new Date(listing.boostExpiresAt).getTime() > now.getTime()
+      ? new Date(listing.boostExpiresAt).getTime()
+      : now.getTime();
+    const boostExpiresAt = new Date(baseMs + durationDays * 24 * 60 * 60 * 1000).toISOString();
+
+    const patch: Partial<Advertisement> = {
+      isBoosted: true,
+      boostedAt: listing.boostedAt || now.toISOString(),
+      boostDurationDays: durationDays,
+      boostExpiresAt,
+      isBannerActive: true,
+      feePaidUgx: (Number(listing.feePaidUgx) || 0) + verifiedFeeUgx
+    };
+
+    const updated = (cfg.configured ? await updateListingFieldsInD1(id, patch) : null) || db.updateListing(id, patch);
+    if (updated) {
+      db.upsertListingFromSync(updated);
+      if (cfg.configured) await syncListingToD1(updated).catch(() => false);
+      await pushListingToFirestore(updated);
+
+      if (verifiedFeeUgx > 0 && verifiedTxnId) {
+        const payId = `pay_boost_${verifiedTxnId}`;
+        if (!db.getPayments().some((p) => p.id === payId)) {
+          const pay = db.createPayment({
+            reference: verifiedRef || verifiedTxnId,
+            listingId: listing.id,
+            listingTitle: listing.title,
+            sellerId: listing.sellerId,
+            sellerName: listing.sellerName || actor.name,
+            amountUgx: verifiedFeeUgx,
+            currency: 'UGX',
+            provider: 'jjuma_pay',
+            accountOrPhone: listing.paymentPhone || listing.sellerPhone || '',
+            status: 'successful',
+            packageId: listing.packageId || 'standard',
+            packageName: `Banner Boost (${durationDays} Days)`,
+            idempotencyKey: payId,
+            notes: `Banner Boost for ${durationDays} days`
+          });
+          await syncPaymentToD1(pay).catch(() => false);
+        }
+      }
+
+      db.addAuditLog({
+        actorId: actor.id,
+        actorName: actor.name,
+        actorRole: actor.role,
+        action: 'BOOST_LISTING_BANNER',
+        targetType: 'listing',
+        targetId: id,
+        details: `Boosted listing "${listing.title}" for ${durationDays} days on homepage promotional banner`
+      });
+    }
+
+    res.json({ success: true, listing: updated });
+  });
+
+  app.post('/api/admin/banner/toggle', async (req: Request, res: Response) => {
+    const actor = getActor(req);
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!isAdminToken(auth) && actor.role !== 'admin') {
+      res.status(403).json({ error: 'Administrator access required' });
+      return;
+    }
+    const { id, isBannerActive, durationDays, removeBoost } = req.body;
+    const cfg = getD1Config();
+    const listing = await resolveListingFromStoreOrRemote(id);
+    if (!listing) {
+      res.status(404).json({ error: 'Advertisement not found' });
+      return;
+    }
+
+    let patch: Partial<Advertisement> = {};
+    if (removeBoost) {
+      patch = {
+        isBoosted: false,
+        isBannerActive: false,
+        boostExpiresAt: undefined
+      };
+    } else {
+      patch.isBannerActive = isBannerActive !== undefined ? Boolean(isBannerActive) : !listing.isBannerActive;
+      if (Number(durationDays) > 0) {
+        const baseMs = listing.boostExpiresAt && new Date(listing.boostExpiresAt).getTime() > Date.now()
+          ? new Date(listing.boostExpiresAt).getTime()
+          : Date.now();
+        patch.boostExpiresAt = new Date(baseMs + Number(durationDays) * 24 * 60 * 60 * 1000).toISOString();
+        patch.boostedAt = listing.boostedAt || new Date().toISOString();
+        patch.boostDurationDays = Number(durationDays);
+        patch.isBoosted = true;
+      }
+    }
+
+    const updated = (cfg.configured ? await updateListingFieldsInD1(id, patch) : null) || db.updateListing(id, patch);
+    if (updated) {
+      db.upsertListingFromSync(updated);
+      if (cfg.configured) await syncListingToD1(updated).catch(() => false);
+      await pushListingToFirestore(updated);
+      db.addAuditLog({
+        actorId: actor.id,
+        actorName: actor.name,
+        actorRole: actor.role,
+        action: 'ADMIN_MANAGE_BANNER',
+        targetType: 'listing',
+        targetId: id,
+        details: `Admin updated banner status for "${listing.title}": ${JSON.stringify(patch)}`
+      });
+    }
+
+    res.json({ success: true, listing: updated });
   });
 
   // --- Jjuma Pay Hardened API Gateway Configuration & Dynamic Pricing (Env-Only Secrets) ---
@@ -2044,16 +2278,20 @@ async function startServer() {
     const pkgMap = normalizePackagesMap(currentSettings.packages, currentSettings);
 
     const isRenewal = type === 'renewal';
+    const isBoost = type === 'boost';
     const targetPkgKey = String(packageId || draftListing?.packageId || (isRenewal && listingId ? (db.getListing(listingId)?.packageId) : '') || 'standard');
     const resolvedPackageId = targetPkgKey === 'business' ? 'business_pro' : targetPkgKey;
     const matchedPkg = pkgMap[resolvedPackageId] || pkgMap.standard;
-    const pkgFee = Number(matchedPkg?.feeUgx) > 0 ? Number(matchedPkg.feeUgx) : postingFeeUgx;
-    const pkgRenewalFee = Number(matchedPkg?.renewalFeeUgx) > 0 ? Number(matchedPkg.renewalFeeUgx) : (pkgMap.renew?.renewalFeeUgx ?? pkgMap.renew?.feeUgx ?? renewalFeeUgx);
+    const isFreePosting = Boolean(currentSettings?.freePostingEnabled);
+    const isFreeBoost = Boolean((currentSettings as any)?.freeBoostEnabled);
+    const pkgFee = isFreePosting ? 0 : (Number(matchedPkg?.feeUgx) > 0 ? Number(matchedPkg.feeUgx) : postingFeeUgx);
+    const pkgBoostFee = isFreeBoost ? 0 : Math.max(0, Number(matchedPkg?.boostPriceUgx ?? (currentSettings as any)?.boostPriceUgx ?? 5000));
+    const pkgRenewalFee = Number(matchedPkg?.renewalFeeUgx) > 0 ? Number(matchedPkg.renewalFeeUgx) : (currentSettings?.renewalFeeUgx ?? renewalFeeUgx);
     const resolvedPackageName = String(
       packageName || matchedPkg?.name || (isRenewal ? 'Ad Renewal (30 Days)' : 'Standard Ad')
     );
     const parsedRequested = Number(requestedAmount);
-    const authoritativeFee = isRenewal ? pkgRenewalFee : pkgFee;
+    const authoritativeFee = isBoost ? pkgBoostFee : isRenewal ? pkgRenewalFee : pkgFee;
     const amountUgx = callerIsAdmin && Number.isFinite(parsedRequested) && parsedRequested > 0
       ? Math.round(parsedRequested)
       : authoritativeFee;
@@ -2969,15 +3207,33 @@ async function startServer() {
           return;
         }
         const wantsFree = cleanListing.isFreeListing === true || cleanListing.paymentProvider === 'free_posting' || Number(cleanListing.feePaidUgx || 0) === 0;
-        if (wantsFree) {
+        const boostDays = Math.max(1, Number(liveSettings.boostBannerDurationDays || 14));
+        const isFreeBoost = Boolean((liveSettings as any).freeBoostEnabled);
+        const boostAddon = isFreeBoost ? 0 : Math.max(0, Number(chosenPkg.boostPriceUgx ?? (liveSettings as any).boostPriceUgx ?? 5000));
+        const featAddon = liveSettings.freePostingEnabled ? 0 : Math.max(0, Number(chosenPkg.featuredPriceUgx ?? 10000));
+        const wantsBoost = Boolean(cleanListing.isBoosted);
+        const wantsFeat = Boolean(cleanListing.isFeatured);
+        if (wantsFree && (!wantsBoost || boostAddon === 0)) {
           if (!liveSettings.freePostingEnabled) {
             res.status(402).json({ error: 'Free posting is currently disabled by administrator.' });
             return;
           }
           cleanListing.feePaidUgx = 0;
           cleanListing.isFreeListing = true;
+          cleanListing.isBoosted = wantsBoost;
+          cleanListing.isBannerActive = wantsBoost;
+          if (wantsBoost) {
+            cleanListing.boostedAt = cleanListing.boostedAt || new Date().toISOString();
+            cleanListing.boostDurationDays = boostDays;
+            cleanListing.boostExpiresAt = new Date(Date.now() + boostDays * 24 * 60 * 60 * 1000).toISOString();
+          }
         } else {
-          const reqFee = Math.max(100, Number(chosenPkg.feeUgx || liveSettings.standardListingFeeUgx || 5000));
+          if (wantsFree && !liveSettings.freePostingEnabled) {
+            res.status(402).json({ error: 'Free posting is currently disabled by administrator.' });
+            return;
+          }
+          const baseFee = liveSettings.freePostingEnabled ? 0 : Math.max(100, Number(chosenPkg.feeUgx || liveSettings.standardListingFeeUgx || 5000));
+          const reqFee = baseFee + (wantsBoost ? boostAddon : 0) + (wantsFeat && actor.accountType === 'business' ? featAddon : 0);
           const payCheck = await verifyJjumaUpstreamExpress([
             String((cleanListing as any).jjumaTransactionId || ''),
             String((cleanListing as any).jjumaReference || ''),
@@ -2987,6 +3243,13 @@ async function startServer() {
             return;
           }
           cleanListing.feePaidUgx = payCheck.amountUgx;
+          cleanListing.isBoosted = wantsBoost && payCheck.amountUgx >= baseFee + boostAddon;
+          cleanListing.isBannerActive = cleanListing.isBoosted;
+          if (cleanListing.isBoosted) {
+            cleanListing.boostedAt = cleanListing.boostedAt || new Date().toISOString();
+            cleanListing.boostDurationDays = boostDays;
+            cleanListing.boostExpiresAt = new Date(Date.now() + boostDays * 24 * 60 * 60 * 1000).toISOString();
+          }
         }
         cleanListing.sellerId = actor.id;
         cleanListing.sellerVerified = Boolean(actor.isVerified);
@@ -3133,7 +3396,7 @@ async function startServer() {
 
     if (action === 'listing') {
       const id = String(req.query.id || '').trim();
-      const listing = cfg.configured ? await getListingByIdFromD1(id) : (db.getListing(id) || null);
+      const listing = await resolveListingFromStoreOrRemote(id);
       if (listing && listing.status !== 'active') {
         if (!auth || (!callerIsAdmin && listing.sellerId !== actor.id && listing.sellerId !== auth.uid)) {
           res.status(404).json({ success: false, error: 'Listing not publicly available' });
@@ -3166,6 +3429,9 @@ async function startServer() {
         const durationDays = Number(settings.standardDurationDays ?? (settings as any).standard_duration_days ?? 30);
         const freePost = Boolean(settings.freePostingEnabled ?? (settings as any).free_posting_enabled ?? false);
         const freeRen = Boolean(settings.freeRenewalEnabled ?? (settings as any).free_renewal_enabled ?? false);
+        const freeBoost = Boolean((settings as any).freeBoostEnabled ?? (settings as any).free_boost_enabled ?? false);
+        const rawBoostPrice = (settings as any).boostPriceUgx ?? (settings as any).boost_price_ugx;
+        const boostPriceUgx = typeof rawBoostPrice === 'number' && Number.isFinite(rawBoostPrice) ? Math.max(0, rawBoostPrice) : undefined;
         const heroNotice = String(settings.heroNotice ?? (settings as any).hero_notice ?? '');
 
         normalizedSettings = {
@@ -3189,8 +3455,13 @@ async function startServer() {
           free_posting_enabled: freePost,
           freeRenewalEnabled: freeRen,
           free_renewal_enabled: freeRen,
+          freeBoostEnabled: freeBoost,
+          free_boost_enabled: freeBoost,
+          ...(boostPriceUgx !== undefined ? { boostPriceUgx, boost_price_ugx: boostPriceUgx } : {}),
           heroNotice: heroNotice,
           hero_notice: heroNotice,
+          boostBannerDurationDays: Number(settings.boostBannerDurationDays ?? 14),
+          boostBannerRotationSeconds: Number(settings.boostBannerRotationSeconds ?? 5),
           packages: normalizedPkgs,
           packages_json: JSON.stringify(normalizedPkgs),
         } as PlatformSettings;
@@ -3205,6 +3476,7 @@ async function startServer() {
       const isBusiness = actor.accountType === 'business' || callerIsAdmin;
       const eligiblePackages = Object.values(packages).filter((p: any) => {
         if (p.isActive === false) return false;
+        if (p.isRenewal || p.id === 'renew') return false;
         if (p.allowedAccountTypes === 'business' && !isBusiness) return false;
         return true;
       });
@@ -3582,7 +3854,7 @@ async function startServer() {
       }
       const id = String(body.id || '').trim();
       const field = String(body.field || '') as any;
-      const allowed = ['viewsCount', 'impressionsCount', 'phoneClicksCount', 'whatsappClicksCount', 'inquiriesCount', 'favoritesCount', 'sharesCount'];
+      const allowed = ['viewsCount', 'impressionsCount', 'phoneClicksCount', 'whatsappClicksCount', 'inquiriesCount', 'favoritesCount', 'sharesCount', 'bannerViewCount', 'bannerClickCount'];
       if (!id || !allowed.includes(field)) {
         res.status(400).json({ success: false, error: 'Valid id and metric field required' });
         return;
@@ -4157,14 +4429,22 @@ async function startServer() {
         delete listing.sellerSuspended;
         delete listing.rejectionReason;
         const requestedStatus = String(raw.status || 'active').toLowerCase();
+        const boostDays = Math.max(1, Number(liveSettings?.boostBannerDurationDays || 14));
+        const isFreeBoost = Boolean((liveSettings as any)?.freeBoostEnabled);
+        const boostAddOnFee = isFreeBoost ? 0 : Math.max(0, Number(chosenPkg?.boostPriceUgx ?? (liveSettings as any)?.boostPriceUgx ?? 5000));
+        const featAddOnFee = liveSettings?.freePostingEnabled ? 0 : Math.max(0, Number(chosenPkg?.featuredPriceUgx ?? 10000));
+        const wantsBoost = Boolean(raw.isBoosted);
+        const wantsFeat = Boolean(raw.isFeatured) && actor.accountType === 'business';
         if (requestedStatus === 'awaiting_payment') {
           listing.status = 'awaiting_payment';
           listing.feePaidUgx = 0;
           listing.isFreeListing = false;
           listing.isPromoted = false;
+          listing.isBoosted = false;
+          listing.isBannerActive = false;
         } else {
           const wantsFree = raw.isFreeListing === true || raw.paymentProvider === 'free_posting' || Number(raw.feePaidUgx ?? 0) === 0;
-          if (wantsFree) {
+          if (wantsFree && (!wantsBoost || boostAddOnFee === 0)) {
             if (!liveSettings?.freePostingEnabled) {
               res.status(402).json({ success: false, error: 'Free posting is currently disabled. Mobile Money payment is required.' });
               return;
@@ -4172,10 +4452,22 @@ async function startServer() {
             listing.feePaidUgx = 0;
             listing.isFreeListing = true;
             listing.isPromoted = isPromotedTier;
+            listing.isBoosted = wantsBoost;
+            listing.isBannerActive = wantsBoost;
+            if (wantsBoost) {
+              listing.boostedAt = listing.boostedAt || new Date().toISOString();
+              listing.boostDurationDays = boostDays;
+              listing.boostExpiresAt = new Date(Date.now() + boostDays * 24 * 60 * 60 * 1000).toISOString();
+            }
             listing.paymentProvider = 'free_posting';
             listing.status = liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
           } else {
-            const requiredFee = Math.max(100, Number(chosenPkg?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000));
+            if (wantsFree && !liveSettings?.freePostingEnabled) {
+              res.status(402).json({ success: false, error: 'Free posting is currently disabled. Mobile Money payment is required.' });
+              return;
+            }
+            const baseFee = liveSettings?.freePostingEnabled ? 0 : Math.max(100, Number(chosenPkg?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000));
+            const requiredFee = baseFee + (wantsBoost ? boostAddOnFee : 0) + (wantsFeat ? featAddOnFee : 0);
             const payCheck = await verifyJjumaUpstreamExpress(
               [String(raw.jjumaTransactionId || body.jjumaTransactionId || ''), String(raw.jjumaReference || body.jjumaReference || ''), String(raw.transactionId || '')],
               requiredFee,
@@ -4187,8 +4479,15 @@ async function startServer() {
               return;
             }
             listing.feePaidUgx = payCheck.amountUgx;
-            listing.isFreeListing = false;
+            listing.isFreeListing = Boolean(liveSettings?.freePostingEnabled);
             listing.isPromoted = isPromotedTier;
+            listing.isBoosted = wantsBoost && payCheck.amountUgx >= baseFee + boostAddOnFee;
+            listing.isBannerActive = listing.isBoosted;
+            if (listing.isBoosted) {
+              listing.boostedAt = listing.boostedAt || new Date().toISOString();
+              listing.boostDurationDays = boostDays;
+              listing.boostExpiresAt = new Date(Date.now() + boostDays * 24 * 60 * 60 * 1000).toISOString();
+            }
             listing.jjumaTransactionId = payCheck.transactionId;
             listing.jjumaReference = payCheck.reference;
             listing.status = liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
@@ -4315,13 +4614,27 @@ async function startServer() {
 
         if (activatingDraft || extendingExpiry || changingPackage) {
           const wantsFree = nextPatch.isFreeListing === true || nextPatch.paymentProvider === 'free_posting' || nextPatch.paymentProvider === 'free_renewal' || Number(nextPatch.feePaidUgx ?? 1) === 0;
-          if (activatingDraft && wantsFree) {
+          const isBizUpd = callerIsAdmin || String(actor.accountType || '').toLowerCase() === 'business';
+          const wantsBoost = Boolean(nextPatch.isBoosted ?? existing.isBoosted);
+          const wantsFeat = isBizUpd && Boolean(nextPatch.isFeatured ?? existing.isFeatured);
+          const isFreeBoost = Boolean((liveSettings as any)?.freeBoostEnabled);
+          const boostAddOnFee = isFreeBoost ? 0 : Math.max(0, Number(chosenPkg?.boostPriceUgx ?? (liveSettings as any)?.boostPriceUgx ?? 5000));
+          const featAddOnFee = liveSettings?.freePostingEnabled ? 0 : Number(chosenPkg?.featuredPriceUgx ?? 10000);
+          const boostDays = Math.max(1, Number(liveSettings?.boostBannerDurationDays || 14));
+          if (activatingDraft && wantsFree && (!wantsBoost || boostAddOnFee === 0)) {
             if (!liveSettings?.freePostingEnabled) {
               res.status(402).json({ success: false, error: 'Free posting is disabled. Payment verification is required.' });
               return;
             }
             nextPatch.feePaidUgx = 0;
             nextPatch.isFreeListing = true;
+            nextPatch.isBoosted = wantsBoost;
+            nextPatch.isBannerActive = wantsBoost;
+            if (wantsBoost) {
+              nextPatch.boostedAt = existing.boostedAt || new Date().toISOString();
+              nextPatch.boostDurationDays = boostDays;
+              nextPatch.boostExpiresAt = new Date(Date.now() + boostDays * 24 * 60 * 60 * 1000).toISOString();
+            }
             nextPatch.paymentProvider = 'free_posting';
             nextPatch.status = liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
           } else if (extendingExpiry && !activatingDraft && wantsFree) {
@@ -4334,10 +4647,13 @@ async function startServer() {
             nextPatch.status = 'active';
             nextPatch.freeRenewalCount = Number(existing.freeRenewalCount || 0) + 1;
           } else {
-            const baseRenewalFee = Math.max(100, Number(pkgMap.renew?.renewalFeeUgx ?? pkgMap.renew?.feeUgx ?? liveSettings?.renewalFeeUgx ?? 2000));
+            const baseRenewalFee = Math.max(100, Number(liveSettings?.renewalFeeUgx ?? 2000));
             const pkgRenewalFee = Number(chosenPkg?.renewalFeeUgx || 0);
+            const basePkgFee = (activatingDraft && liveSettings?.freePostingEnabled)
+              ? 0
+              : Math.max(100, Number(chosenPkg?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000));
             const requiredFee = activatingDraft || changingPackage
-              ? Math.max(100, Number(chosenPkg?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000))
+              ? basePkgFee + (activatingDraft && wantsBoost ? boostAddOnFee : 0) + (activatingDraft && wantsFeat ? featAddOnFee : 0)
               : Math.min(pkgRenewalFee > 0 ? pkgRenewalFee : baseRenewalFee, baseRenewalFee);
             const payCheck = await verifyJjumaUpstreamExpress(
               [String(nextPatch.jjumaTransactionId || body.jjumaTransactionId || ''), String(nextPatch.jjumaReference || body.jjumaReference || ''), String(nextPatch.transactionId || '')],
@@ -4350,8 +4666,18 @@ async function startServer() {
               return;
             }
             nextPatch.feePaidUgx = activatingDraft ? payCheck.amountUgx : Number(existing.feePaidUgx || 0) + payCheck.amountUgx;
-            nextPatch.isFreeListing = false;
+            nextPatch.isFreeListing = Boolean(activatingDraft && liveSettings?.freePostingEnabled);
             nextPatch.isPromoted = ['featured', 'boosted', 'agent', 'business_pro', 'business_golden', 'diamond'].includes(targetPkgId);
+            if (activatingDraft) {
+              nextPatch.isFeatured = targetPkgId === 'featured' || (isBizUpd && wantsFeat && payCheck.amountUgx >= basePkgFee + featAddOnFee);
+              nextPatch.isBoosted = wantsBoost && payCheck.amountUgx >= basePkgFee + boostAddOnFee;
+              nextPatch.isBannerActive = nextPatch.isBoosted;
+              if (nextPatch.isBoosted) {
+                nextPatch.boostedAt = existing.boostedAt || new Date().toISOString();
+                nextPatch.boostDurationDays = boostDays;
+                nextPatch.boostExpiresAt = new Date(Date.now() + boostDays * 24 * 60 * 60 * 1000).toISOString();
+              }
+            }
             nextPatch.jjumaTransactionId = payCheck.transactionId;
             nextPatch.jjumaReference = payCheck.reference;
             nextPatch.status = activatingDraft && liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
@@ -4360,6 +4686,13 @@ async function startServer() {
           delete nextPatch.feePaidUgx;
           delete nextPatch.isFreeListing;
           delete nextPatch.isPromoted;
+          delete nextPatch.isBoosted;
+          delete nextPatch.boostedAt;
+          delete nextPatch.boostExpiresAt;
+          delete nextPatch.boostDurationDays;
+          delete nextPatch.isBannerActive;
+          delete nextPatch.bannerClickCount;
+          delete nextPatch.bannerViewCount;
           if (['rejected', 'pending_moderation', 'awaiting_payment'].includes(existingStatus)) {
             delete nextPatch.status;
           }
@@ -4375,6 +4708,139 @@ async function startServer() {
       }
       const updated = (cfg.configured ? await updateListingFieldsInD1(id, nextPatch) : null) || db.updateListing(id, nextPatch);
       if (updated) db.upsertListingFromSync(updated);
+      res.json({ success: Boolean(updated), configured: cfg.configured, listing: updated });
+      return;
+    }
+
+    if (action === 'boost-listing') {
+      const id = String(body.id || req.query.id || '').trim();
+      const existing = await resolveListingFromStoreOrRemote(id);
+      if (!existing) {
+        res.status(404).json({ success: false, error: 'Listing not found' });
+        return;
+      }
+      if (!callerIsAdmin && existing.sellerId !== actor.id && existing.sellerId !== auth.uid) {
+        res.status(403).json({ success: false, error: 'Unauthorized to boost this listing' });
+        return;
+      }
+      const liveSettings = (cfg.configured ? await getSettingsFromD1().catch(() => null) : null) || db.getSettings();
+      const pkgMap = normalizePackagesMap(liveSettings?.packages, liveSettings);
+      const chosenPkg = pkgMap[existing.packageId || 'standard'] || pkgMap.standard;
+      const isFreeBoost = Boolean((liveSettings as any)?.freeBoostEnabled);
+      const rawBoostPrice = typeof chosenPkg?.boostPriceUgx === 'number'
+        ? chosenPkg.boostPriceUgx
+        : ((liveSettings as any)?.boostPriceUgx ?? 5000);
+      const boostPriceUgx = isFreeBoost ? 0 : Math.max(0, Number(rawBoostPrice));
+      const durationDays = callerIsAdmin && Number(body.durationDays) > 0
+        ? Number(body.durationDays)
+        : Math.max(1, Number(liveSettings?.boostBannerDurationDays || 14));
+
+      let verifiedFeeUgx = 0;
+      let verifiedTxnId = '';
+      let verifiedRef = '';
+      if (!callerIsAdmin && !isFreeBoost && boostPriceUgx > 0) {
+        const payCheck = await verifyJjumaUpstreamExpress(
+          [
+            String(body.jjumaTransactionId || ''),
+            String(body.jjumaReference || ''),
+            String(body.transactionId || ''),
+            String(body.reference || ''),
+          ],
+          boostPriceUgx,
+          String(existing.sellerId || actor.id),
+          existing.id
+        );
+        if (!payCheck.verified) {
+          res.status(payCheck.replayed ? 409 : 402).json({
+            success: false,
+            error: payCheck.error || `Verified payment of UGX ${boostPriceUgx.toLocaleString()} required.`
+          });
+          return;
+        }
+        verifiedFeeUgx = payCheck.amountUgx;
+        verifiedTxnId = payCheck.transactionId;
+        verifiedRef = payCheck.reference;
+      } else if (callerIsAdmin) {
+        verifiedFeeUgx = Number(body.feePaidUgx) || 0;
+      }
+
+      const now = new Date();
+      const baseMs = existing.boostExpiresAt && new Date(existing.boostExpiresAt).getTime() > now.getTime()
+        ? new Date(existing.boostExpiresAt).getTime()
+        : now.getTime();
+      const boostExpiresAt = new Date(baseMs + durationDays * 24 * 60 * 60 * 1000).toISOString();
+      const patch: Partial<Advertisement> = {
+        isBoosted: true,
+        boostedAt: existing.boostedAt || now.toISOString(),
+        boostDurationDays: durationDays,
+        boostExpiresAt,
+        isBannerActive: true,
+        feePaidUgx: (Number(existing.feePaidUgx) || 0) + verifiedFeeUgx
+      };
+      const updated = (cfg.configured ? await updateListingFieldsInD1(id, patch) : null) || db.updateListing(id, patch);
+      if (updated) {
+        db.upsertListingFromSync(updated);
+        if (cfg.configured) await syncListingToD1(updated).catch(() => false);
+        await pushListingToFirestore(updated);
+        if (verifiedFeeUgx > 0 && verifiedTxnId) {
+          const payId = `pay_boost_${verifiedTxnId}`;
+          if (!db.getPayments().some((p) => p.id === payId)) {
+            const pay = db.createPayment({
+              reference: verifiedRef || verifiedTxnId,
+              listingId: existing.id,
+              listingTitle: existing.title,
+              sellerId: existing.sellerId,
+              sellerName: existing.sellerName || actor.name,
+              amountUgx: verifiedFeeUgx,
+              currency: 'UGX',
+              provider: 'jjuma_pay',
+              accountOrPhone: existing.paymentPhone || existing.sellerPhone || '',
+              status: 'successful',
+              packageId: existing.packageId || 'standard',
+              packageName: `Banner Boost (${durationDays} Days)`,
+              idempotencyKey: payId,
+              notes: `Banner Boost for ${durationDays} days`
+            });
+            await syncPaymentToD1(pay).catch(() => false);
+          }
+        }
+      }
+      res.json({ success: Boolean(updated), configured: cfg.configured, listing: updated });
+      return;
+    }
+
+    if (action === 'admin-banner-toggle') {
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Administrator access required' });
+        return;
+      }
+      const id = String(body.id || req.query.id || '').trim();
+      const existing = await resolveListingFromStoreOrRemote(id);
+      if (!existing) {
+        res.status(404).json({ success: false, error: 'Listing not found' });
+        return;
+      }
+      let patch: Partial<Advertisement> = {};
+      if (body.removeBoost) {
+        patch = { isBoosted: false, isBannerActive: false, boostExpiresAt: undefined };
+      } else {
+        patch.isBannerActive = body.isBannerActive !== undefined ? Boolean(body.isBannerActive) : !existing.isBannerActive;
+        if (Number(body.durationDays) > 0) {
+          const baseMs = existing.boostExpiresAt && new Date(existing.boostExpiresAt).getTime() > Date.now()
+            ? new Date(existing.boostExpiresAt).getTime()
+            : Date.now();
+          patch.boostExpiresAt = new Date(baseMs + Number(body.durationDays) * 24 * 60 * 60 * 1000).toISOString();
+          patch.boostedAt = existing.boostedAt || new Date().toISOString();
+          patch.boostDurationDays = Number(body.durationDays);
+          patch.isBoosted = true;
+        }
+      }
+      const updated = (cfg.configured ? await updateListingFieldsInD1(id, patch) : null) || db.updateListing(id, patch);
+      if (updated) {
+        db.upsertListingFromSync(updated);
+        if (cfg.configured) await syncListingToD1(updated).catch(() => false);
+        await pushListingToFirestore(updated);
+      }
       res.json({ success: Boolean(updated), configured: cfg.configured, listing: updated });
       return;
     }

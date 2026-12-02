@@ -595,6 +595,9 @@ function buildSettingsMutation(s: PlatformSettings | Record<string, any>, docId 
   const durationDays = Number(s.standardDurationDays ?? (s as any).standard_duration_days ?? 30);
   const freePost = Boolean(s.freePostingEnabled ?? (s as any).free_posting_enabled ?? false);
   const freeRen = Boolean(s.freeRenewalEnabled ?? (s as any).free_renewal_enabled ?? false);
+  const freeBoost = Boolean((s as any).freeBoostEnabled ?? (s as any).free_boost_enabled ?? false);
+  const rawBoostPrice = (s as any).boostPriceUgx ?? (s as any).boost_price_ugx;
+  const boostPriceUgx = typeof rawBoostPrice === 'number' && Number.isFinite(rawBoostPrice) ? Math.max(0, rawBoostPrice) : undefined;
   const heroNotice = String(s.heroNotice ?? (s as any).hero_notice ?? '');
 
   const enriched = {
@@ -621,6 +624,11 @@ function buildSettingsMutation(s: PlatformSettings | Record<string, any>, docId 
     free_posting_enabled: freePost,
     freeRenewalEnabled: freeRen,
     free_renewal_enabled: freeRen,
+    freeBoostEnabled: freeBoost,
+    free_boost_enabled: freeBoost,
+    ...(boostPriceUgx !== undefined ? { boostPriceUgx, boost_price_ugx: boostPriceUgx } : {}),
+    boostBannerDurationDays: Math.max(1, Number((s as any).boostBannerDurationDays ?? 14)),
+    boostBannerRotationSeconds: Math.max(3, Number((s as any).boostBannerRotationSeconds ?? 5)),
     heroNotice: heroNotice,
     hero_notice: heroNotice,
     packages: normalizedPkgs,
@@ -1321,7 +1329,7 @@ export async function updateListingFieldsInD1(id: string, patch: Partial<Adverti
 
 export async function incrementListingMetricInD1(
   id: string,
-  field: 'viewsCount' | 'impressionsCount' | 'phoneClicksCount' | 'whatsappClicksCount' | 'inquiriesCount' | 'favoritesCount' | 'sharesCount',
+  field: 'viewsCount' | 'impressionsCount' | 'phoneClicksCount' | 'whatsappClicksCount' | 'inquiriesCount' | 'favoritesCount' | 'sharesCount' | 'bannerViewCount' | 'bannerClickCount',
   delta = 1
 ): Promise<Advertisement | null> {
   const existing = await getListingByIdFromD1(id);
@@ -1371,6 +1379,9 @@ export async function getSettingsFromD1(): Promise<PlatformSettings | null> {
     const durationDays = Number(parsed.standardDurationDays ?? parsed.standard_duration_days ?? 30);
     const freePost = Boolean(parsed.freePostingEnabled ?? parsed.free_posting_enabled ?? false);
     const freeRen = Boolean(parsed.freeRenewalEnabled ?? parsed.free_renewal_enabled ?? false);
+    const freeBoost = Boolean(parsed.freeBoostEnabled ?? parsed.free_boost_enabled ?? false);
+    const rawBoostPrice = parsed.boostPriceUgx ?? parsed.boost_price_ugx;
+    const boostPriceUgx = typeof rawBoostPrice === 'number' && Number.isFinite(rawBoostPrice) ? Math.max(0, rawBoostPrice) : undefined;
     const heroNotice = String(parsed.heroNotice ?? parsed.hero_notice ?? '');
 
     return {
@@ -1397,6 +1408,11 @@ export async function getSettingsFromD1(): Promise<PlatformSettings | null> {
       free_posting_enabled: freePost,
       freeRenewalEnabled: freeRen,
       free_renewal_enabled: freeRen,
+      freeBoostEnabled: freeBoost,
+      free_boost_enabled: freeBoost,
+      ...(boostPriceUgx !== undefined ? { boostPriceUgx, boost_price_ugx: boostPriceUgx } : {}),
+      boostBannerDurationDays: Math.max(1, Number(parsed.boostBannerDurationDays ?? 14)),
+      boostBannerRotationSeconds: Math.max(3, Number(parsed.boostBannerRotationSeconds ?? 5)),
       heroNotice: heroNotice,
       hero_notice: heroNotice,
       packages: normalizedPkgs,

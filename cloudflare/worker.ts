@@ -218,31 +218,11 @@ const DEFAULT_WORKER_PACKAGES: Record<string, Record<string, any>> = {
       'Dedicated VIP marketplace visibility',
     ],
   },
-  renew: {
-    id: 'renew',
-    name: 'Ad Re-subscription',
-    tagline: 'Reactivate an expired advertisement for another 30 days',
-    feeUgx: 2000,
-    renewalFeeUgx: 2000,
-    durationDays: 30,
-    listingQuantity: 1,
-    allowedAccountTypes: 'all',
-    isActive: true,
-    isRenewal: true,
-    badge: 'Renew',
-    boostPriceUgx: 5000,
-    featuredPriceUgx: 10000,
-    features: [
-      '30 days renewed public visibility',
-      'Keep all previous views & buyer inquiries',
-      'Instant reactivation via Mobile Money',
-    ],
-  },
 };
 
 function normalizeWorkerPackagesMap(
   rawPackages?: Record<string, any> | null,
-  settings?: Record<string, any> | null
+  _settings?: Record<string, any> | null
 ): Record<string, Record<string, any>> {
   const merged: Record<string, Record<string, any>> = {};
   for (const [k, v] of Object.entries(DEFAULT_WORKER_PACKAGES)) {
@@ -250,22 +230,33 @@ function normalizeWorkerPackagesMap(
   }
   if (rawPackages && typeof rawPackages === 'object') {
     for (const [rawKey, rawVal] of Object.entries(rawPackages)) {
-      if (rawKey === 'urgent' || rawKey === 'airtel' || rawKey === 'mtn' || rawKey === 'boosted') continue;
+      if (!rawVal || typeof rawVal !== 'object') continue;
+      if (
+        rawKey === 'urgent' ||
+        rawKey === 'airtel' ||
+        rawKey === 'mtn' ||
+        rawKey === 'boosted' ||
+        rawKey === 'featured' ||
+        rawKey === 'renew' ||
+        Boolean(rawVal.isRenewal)
+      ) {
+        continue;
+      }
       const key = rawKey === 'business' ? 'business_pro' : rawKey;
       const base = merged[key] || {
         id: key,
         name: key === 'agent' ? 'Bronze' : String(rawVal.name || key),
         tagline: String(rawVal.tagline || ''),
-        feeUgx: Number(rawVal.feeUgx || 5000),
-        renewalFeeUgx: Number(rawVal.renewalFeeUgx || 2000),
+        feeUgx: typeof rawVal.feeUgx === 'number' ? Math.max(0, rawVal.feeUgx) : 5000,
+        renewalFeeUgx: typeof rawVal.renewalFeeUgx === 'number' ? Math.max(0, rawVal.renewalFeeUgx) : 2000,
         durationDays: Number(rawVal.durationDays || 30),
         listingQuantity: Number(rawVal.listingQuantity || 1),
         allowedAccountTypes: rawVal.allowedAccountTypes || 'all',
         isActive: rawVal.isActive !== false,
-        isRenewal: Boolean(rawVal.isRenewal || key === 'renew'),
+        isRenewal: false,
         badge: key === 'agent' ? 'Bronze' : (rawVal.badge || key),
-        boostPriceUgx: 5000,
-        featuredPriceUgx: 10000,
+        boostPriceUgx: typeof rawVal.boostPriceUgx === 'number' ? Math.max(0, rawVal.boostPriceUgx) : 5000,
+        featuredPriceUgx: typeof rawVal.featuredPriceUgx === 'number' ? Math.max(0, rawVal.featuredPriceUgx) : 10000,
         features: Array.isArray(rawVal.features) ? rawVal.features.map(String) : [],
       };
       const isBizDefault = key === 'business_pro' || key === 'business_golden' || key === 'diamond';
@@ -276,13 +267,13 @@ function normalizeWorkerPackagesMap(
         resolvedBadge = 'Bronze';
       }
       const rawFee = typeof rawVal.feeUgx === 'number'
-        ? rawVal.feeUgx
-        : (typeof rawVal.fee_ugx === 'number' ? rawVal.fee_ugx : base.feeUgx);
+        ? Math.max(0, rawVal.feeUgx)
+        : (typeof rawVal.fee_ugx === 'number' ? Math.max(0, rawVal.fee_ugx) : base.feeUgx);
       const rawRenFee = typeof rawVal.renewalFeeUgx === 'number'
-        ? rawVal.renewalFeeUgx
+        ? Math.max(0, rawVal.renewalFeeUgx)
         : (typeof rawVal.renewal_fee_ugx === 'number'
-            ? rawVal.renewal_fee_ugx
-            : (base.renewalFeeUgx ?? (key === 'renew' ? rawFee : 2000)));
+            ? Math.max(0, rawVal.renewal_fee_ugx)
+            : (base.renewalFeeUgx ?? 2000));
       const rawDuration = typeof rawVal.durationDays === 'number'
         ? rawVal.durationDays
         : (typeof rawVal.duration_days === 'number' ? rawVal.duration_days : base.durationDays);
@@ -293,13 +284,12 @@ function normalizeWorkerPackagesMap(
       const rawActive = rawVal.isActive !== undefined
         ? Boolean(rawVal.isActive)
         : (rawVal.is_active !== undefined ? Boolean(rawVal.is_active) : base.isActive !== false);
-      const rawIsRenewal = Boolean(rawVal.isRenewal ?? rawVal.is_renewal ?? base.isRenewal ?? key === 'renew');
       const rawBoostPrice = typeof rawVal.boostPriceUgx === 'number'
-        ? rawVal.boostPriceUgx
-        : (typeof rawVal.boost_price_ugx === 'number' ? rawVal.boost_price_ugx : (base.boostPriceUgx || 5000));
+        ? Math.max(0, rawVal.boostPriceUgx)
+        : (typeof rawVal.boost_price_ugx === 'number' ? Math.max(0, rawVal.boost_price_ugx) : (base.boostPriceUgx ?? 5000));
       const rawFeatPrice = typeof rawVal.featuredPriceUgx === 'number'
-        ? rawVal.featuredPriceUgx
-        : (typeof rawVal.featured_price_ugx === 'number' ? rawVal.featured_price_ugx : (base.featuredPriceUgx || 10000));
+        ? Math.max(0, rawVal.featuredPriceUgx)
+        : (typeof rawVal.featured_price_ugx === 'number' ? Math.max(0, rawVal.featured_price_ugx) : (base.featuredPriceUgx ?? 10000));
 
       merged[key] = {
         ...base,
@@ -320,8 +310,8 @@ function normalizeWorkerPackagesMap(
         allowed_account_types: rawScope,
         isActive: rawActive,
         is_active: rawActive,
-        isRenewal: rawIsRenewal,
-        is_renewal: rawIsRenewal,
+        isRenewal: false,
+        is_renewal: false,
         boostPriceUgx: rawBoostPrice,
         boost_price_ugx: rawBoostPrice,
         featuredPriceUgx: rawFeatPrice,
@@ -330,21 +320,12 @@ function normalizeWorkerPackagesMap(
       };
     }
   }
-  const topStdFee = typeof settings?.standardListingFeeUgx === 'number'
-    ? settings.standardListingFeeUgx
-    : (typeof settings?.standard_listing_fee_ugx === 'number' ? settings.standard_listing_fee_ugx : null);
+  const topStdFee = typeof _settings?.standardListingFeeUgx === 'number'
+    ? _settings.standardListingFeeUgx
+    : (typeof _settings?.standard_listing_fee_ugx === 'number' ? _settings.standard_listing_fee_ugx : null);
   if (topStdFee !== null && merged.standard && !rawPackages?.standard?.feeUgx && !rawPackages?.standard?.fee_ugx) {
     merged.standard.feeUgx = topStdFee;
     merged.standard.fee_ugx = topStdFee;
-  }
-  const topRenFee = typeof settings?.renewalFeeUgx === 'number'
-    ? settings.renewalFeeUgx
-    : (typeof settings?.renewal_fee_ugx === 'number' ? settings.renewal_fee_ugx : null);
-  if (topRenFee !== null && merged.renew && !rawPackages?.renew?.feeUgx && !rawPackages?.renew?.fee_ugx) {
-    merged.renew.feeUgx = topRenFee;
-    merged.renew.fee_ugx = topRenFee;
-    merged.renew.renewalFeeUgx = topRenFee;
-    merged.renew.renewal_fee_ugx = topRenFee;
   }
   return merged;
 }
@@ -1723,6 +1704,9 @@ function buildSettingsMutation(s: Record<string, any>, docId = 'platform'): SqlM
   const durationDays = Number(s.standardDurationDays ?? s.standard_duration_days ?? 30);
   const freePost = Boolean(s.freePostingEnabled ?? s.free_posting_enabled ?? false);
   const freeRen = Boolean(s.freeRenewalEnabled ?? s.free_renewal_enabled ?? false);
+  const freeBoost = Boolean(s.freeBoostEnabled ?? s.free_boost_enabled ?? false);
+  const rawBoostPrice = s.boostPriceUgx ?? s.boost_price_ugx;
+  const boostPriceUgx = typeof rawBoostPrice === 'number' && Number.isFinite(rawBoostPrice) ? Math.max(0, rawBoostPrice) : undefined;
   const heroNotice = String(s.heroNotice ?? s.hero_notice ?? '');
 
   const enriched = {
@@ -1749,8 +1733,13 @@ function buildSettingsMutation(s: Record<string, any>, docId = 'platform'): SqlM
     free_posting_enabled: freePost,
     freeRenewalEnabled: freeRen,
     free_renewal_enabled: freeRen,
+    freeBoostEnabled: freeBoost,
+    free_boost_enabled: freeBoost,
+    ...(boostPriceUgx !== undefined ? { boostPriceUgx, boost_price_ugx: boostPriceUgx } : {}),
     heroNotice: heroNotice,
     hero_notice: heroNotice,
+    boostBannerDurationDays: Math.max(1, Number(s.boostBannerDurationDays ?? 14)),
+    boostBannerRotationSeconds: Math.max(3, Number(s.boostBannerRotationSeconds ?? 5)),
     packages: normalizedPkgs,
     packages_json: JSON.stringify(normalizedPkgs),
     updatedAt: String(s.updatedAt || nowIso()),
@@ -2934,6 +2923,9 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
           const durationDays = Number(parsed.standardDurationDays ?? parsed.standard_duration_days ?? 30);
           const freePost = Boolean(parsed.freePostingEnabled ?? parsed.free_posting_enabled ?? false);
           const freeRen = Boolean(parsed.freeRenewalEnabled ?? parsed.free_renewal_enabled ?? false);
+          const freeBoost = Boolean(parsed.freeBoostEnabled ?? parsed.free_boost_enabled ?? false);
+          const rawBoostPrice = parsed.boostPriceUgx ?? parsed.boost_price_ugx;
+          const boostPriceUgx = typeof rawBoostPrice === 'number' && Number.isFinite(rawBoostPrice) ? Math.max(0, rawBoostPrice) : undefined;
           const heroNotice = String(parsed.heroNotice ?? parsed.hero_notice ?? '');
 
           settings = {
@@ -2960,8 +2952,13 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
             free_posting_enabled: freePost,
             freeRenewalEnabled: freeRen,
             free_renewal_enabled: freeRen,
+            freeBoostEnabled: freeBoost,
+            free_boost_enabled: freeBoost,
+            ...(boostPriceUgx !== undefined ? { boostPriceUgx, boost_price_ugx: boostPriceUgx } : {}),
             heroNotice: heroNotice,
             hero_notice: heroNotice,
+            boostBannerDurationDays: Math.max(1, Number(parsed.boostBannerDurationDays ?? 14)),
+            boostBannerRotationSeconds: Math.max(3, Number(parsed.boostBannerRotationSeconds ?? 5)),
             packages: normalizedPkgs,
             packages_json: JSON.stringify(normalizedPkgs),
           };
@@ -2985,6 +2982,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       const isBusiness = callerUser?.accountType === 'business' || callerIsAdmin;
       const eligiblePackages = Object.values(packages).filter((p: any) => {
         if (p.isActive === false) return false;
+        if (p.isRenewal || p.id === 'renew') return false;
         if (p.allowedAccountTypes === 'business' && !isBusiness) return false;
         return true;
       });
@@ -3487,7 +3485,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       }
       const id = String(body.id || '').trim();
       const field = String(body.field || '');
-      const allowed = ['viewsCount', 'impressionsCount', 'phoneClicksCount', 'whatsappClicksCount', 'inquiriesCount', 'favoritesCount', 'sharesCount'];
+      const allowed = ['viewsCount', 'impressionsCount', 'phoneClicksCount', 'whatsappClicksCount', 'inquiriesCount', 'favoritesCount', 'sharesCount', 'bannerViewCount', 'bannerClickCount'];
       if (!id || !allowed.includes(field)) {
         return jsonResponse({ success: false, error: 'Valid id and metric field required' }, 400);
       }
@@ -4150,18 +4148,27 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         delete listing.rejectionReason;
         const requestedStatus = String(raw.status || 'active').toLowerCase();
 
+        const boostDays = Math.max(1, Number(liveSettings?.boostBannerDurationDays || 14));
+        const isFreeBoost = Boolean(liveSettings?.freeBoostEnabled ?? liveSettings?.free_boost_enabled);
+        const boostAddOnFee = isFreeBoost ? 0 : Math.max(0, Number(chosenPkg?.boostPriceUgx ?? liveSettings?.boostPriceUgx ?? 5000));
+        const featuredAddOnFee = liveSettings?.freePostingEnabled ? 0 : Math.max(0, Number(chosenPkg?.featuredPriceUgx ?? 10000));
+        const wantsBoost = Boolean(raw.isBoosted);
+        const wantsFeat = isBusinessAccount && Boolean(raw.isFeatured);
+
         if (requestedStatus === 'awaiting_payment') {
           listing.status = 'awaiting_payment';
           listing.feePaidUgx = 0;
           listing.isFreeListing = false;
           listing.isPromoted = false;
-          listing.isFeatured = requestedPkgId === 'featured' || (isBusinessAccount && Boolean(raw.isFeatured));
+          listing.isFeatured = requestedPkgId === 'featured' || wantsFeat;
+          listing.isBoosted = false;
+          listing.isBannerActive = false;
         } else {
           const wantsFree =
             raw.isFreeListing === true ||
             raw.paymentProvider === 'free_posting' ||
             Number(raw.feePaidUgx ?? 0) === 0;
-          if (wantsFree) {
+          if (wantsFree && (!wantsBoost || boostAddOnFee === 0)) {
             if (!liveSettings?.freePostingEnabled) {
               return jsonResponse({
                 success: false,
@@ -4171,18 +4178,32 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
             listing.feePaidUgx = 0;
             listing.isFreeListing = true;
             listing.isPromoted = isPromotedTier;
-            listing.isFeatured = requestedPkgId === 'featured' || (isBusinessAccount && Boolean(raw.isFeatured));
+            listing.isFeatured = requestedPkgId === 'featured' || wantsFeat;
+            listing.isBoosted = wantsBoost;
+            listing.isBannerActive = wantsBoost;
+            if (wantsBoost) {
+              listing.boostedAt = listing.boostedAt || nowIso();
+              listing.boostDurationDays = boostDays;
+              listing.boostExpiresAt = new Date(Date.now() + boostDays * 24 * 60 * 60 * 1000).toISOString();
+            }
             listing.paymentProvider = 'free_posting';
             listing.status = liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
           } else {
-            const baseFee = Math.max(100, Number(chosenPkg?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000));
+            if (wantsFree && !liveSettings?.freePostingEnabled) {
+              return jsonResponse({
+                success: false,
+                error: 'Free posting is currently disabled. Mobile Money payment is required to publish this advertisement.',
+              }, 402);
+            }
+            const baseFee = liveSettings?.freePostingEnabled ? 0 : Math.max(100, Number(chosenPkg?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000));
+            const requiredFee = baseFee + (wantsBoost ? boostAddOnFee : 0) + (wantsFeat ? featuredAddOnFee : 0);
             const payCheck = await verifyJjumaPaymentServerSide(db, env, {
               identifiers: [
                 String(raw.jjumaTransactionId || body.jjumaTransactionId || ''),
                 String(raw.jjumaReference || body.jjumaReference || ''),
                 String(raw.paymentReference || raw.transactionId || ''),
               ],
-              expectedMinAmountUgx: baseFee,
+              expectedMinAmountUgx: requiredFee,
               targetListingId: String(raw.id),
               sellerId,
               authUid: auth.uid,
@@ -4191,16 +4212,23 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
             });
             if (!payCheck.verified) {
               return jsonResponse(
-                { success: false, error: payCheck.error || `Verified payment of UGX ${baseFee.toLocaleString()} is required.` },
+                { success: false, error: payCheck.error || `Verified payment of UGX ${requiredFee.toLocaleString()} is required.` },
                 payCheck.replayed ? 409 : 402
               );
             }
-            const featuredAddOnFee = Number(chosenPkg?.featuredPriceUgx ?? 10000);
-            const paidForFeaturedAddOn = isBusinessAccount && Boolean(raw.isFeatured) && payCheck.amountUgx >= baseFee + featuredAddOnFee;
+            const paidForFeaturedAddOn = wantsFeat && payCheck.amountUgx >= baseFee + featuredAddOnFee;
+            const paidForBoostAddOn = wantsBoost && payCheck.amountUgx >= baseFee + boostAddOnFee;
             listing.feePaidUgx = payCheck.amountUgx;
-            listing.isFreeListing = false;
+            listing.isFreeListing = Boolean(liveSettings?.freePostingEnabled);
             listing.isPromoted = isPromotedTier;
             listing.isFeatured = requestedPkgId === 'featured' || paidForFeaturedAddOn;
+            listing.isBoosted = paidForBoostAddOn;
+            listing.isBannerActive = paidForBoostAddOn;
+            if (paidForBoostAddOn) {
+              listing.boostedAt = listing.boostedAt || nowIso();
+              listing.boostDurationDays = boostDays;
+              listing.boostExpiresAt = new Date(Date.now() + boostDays * 24 * 60 * 60 * 1000).toISOString();
+            }
             listing.jjumaTransactionId = payCheck.transactionId;
             listing.jjumaReference = payCheck.reference;
             listing.paymentProvider = String(raw.paymentProvider || 'jjuma_pay');
@@ -4364,13 +4392,27 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
             nextPatch.paymentProvider === 'free_posting' ||
             nextPatch.paymentProvider === 'free_renewal' ||
             Number(nextPatch.feePaidUgx ?? 1) === 0;
+          const isBizUpd = callerIsAdmin || String(callerUser?.accountType || '').toLowerCase() === 'business';
+          const wantsBoost = Boolean(nextPatch.isBoosted ?? existing.isBoosted);
+          const wantsFeat = isBizUpd && Boolean(nextPatch.isFeatured ?? existing.isFeatured);
+          const isFreeBoost = Boolean(liveSettings?.freeBoostEnabled ?? liveSettings?.free_boost_enabled);
+          const boostAddOn = isFreeBoost ? 0 : Math.max(0, Number(chosenPkg?.boostPriceUgx ?? liveSettings?.boostPriceUgx ?? 5000));
+          const featAddOn = liveSettings?.freePostingEnabled ? 0 : Number(chosenPkg?.featuredPriceUgx ?? 10000);
+          const boostDays = Math.max(1, Number(liveSettings?.boostBannerDurationDays || 14));
 
-          if (activatingDraft && wantsFree) {
+          if (activatingDraft && wantsFree && (!wantsBoost || boostAddOn === 0)) {
             if (!liveSettings?.freePostingEnabled) {
               return jsonResponse({ success: false, error: 'Free posting is disabled. Payment verification is required to activate this listing.' }, 402);
             }
             nextPatch.feePaidUgx = 0;
             nextPatch.isFreeListing = true;
+            nextPatch.isBoosted = wantsBoost;
+            nextPatch.isBannerActive = wantsBoost;
+            if (wantsBoost) {
+              nextPatch.boostedAt = existing.boostedAt || new Date().toISOString();
+              nextPatch.boostDurationDays = boostDays;
+              nextPatch.boostExpiresAt = new Date(Date.now() + boostDays * 24 * 60 * 60 * 1000).toISOString();
+            }
             nextPatch.paymentProvider = 'free_posting';
             nextPatch.status = liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
           } else if (extendingExpiry && !activatingDraft && wantsFree) {
@@ -4400,10 +4442,13 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
             nextPatch.status = 'active';
             nextPatch.freeRenewalCount = Number(existing.freeRenewalCount || 0) + 1;
           } else {
-            const baseRenewalFee = Math.max(100, Number(pkgMap.renew?.renewalFeeUgx ?? pkgMap.renew?.feeUgx ?? liveSettings?.renewalFeeUgx ?? 2000));
+            const baseRenewalFee = Math.max(100, Number(liveSettings?.renewalFeeUgx ?? 2000));
             const pkgRenewalFee = Number(chosenPkg?.renewalFeeUgx || 0);
+            const basePkgFee = (activatingDraft && liveSettings?.freePostingEnabled)
+              ? 0
+              : Math.max(100, Number(chosenPkg?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000));
             const requiredFee = activatingDraft || changingPackage
-              ? Math.max(100, Number(chosenPkg?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000))
+              ? basePkgFee + (activatingDraft && wantsBoost ? boostAddOn : 0) + (activatingDraft && wantsFeat ? featAddOn : 0)
               : Math.min(pkgRenewalFee > 0 ? pkgRenewalFee : baseRenewalFee, baseRenewalFee);
             const payCheck = await verifyJjumaPaymentServerSide(db, env, {
               identifiers: [
@@ -4425,14 +4470,17 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
               );
             }
             nextPatch.feePaidUgx = activatingDraft ? payCheck.amountUgx : Number(existing.feePaidUgx || 0) + payCheck.amountUgx;
-            nextPatch.isFreeListing = false;
+            nextPatch.isFreeListing = Boolean(activatingDraft && liveSettings?.freePostingEnabled);
             nextPatch.isPromoted = true;
             if (activatingDraft) {
-              const isBizUpd = callerIsAdmin || String(callerUser?.accountType || '').toLowerCase() === 'business';
-              const featAddOn = Number(chosenPkg?.featuredPriceUgx ?? 10000);
-              const basePkgFee = Number(chosenPkg?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000);
-              const wantsFeat = Boolean(nextPatch.isFeatured ?? existing.isFeatured);
               nextPatch.isFeatured = targetPkgId === 'featured' || (isBizUpd && wantsFeat && payCheck.amountUgx >= basePkgFee + featAddOn);
+              nextPatch.isBoosted = wantsBoost && payCheck.amountUgx >= basePkgFee + boostAddOn;
+              nextPatch.isBannerActive = nextPatch.isBoosted;
+              if (nextPatch.isBoosted) {
+                nextPatch.boostedAt = existing.boostedAt || new Date().toISOString();
+                nextPatch.boostDurationDays = boostDays;
+                nextPatch.boostExpiresAt = new Date(Date.now() + boostDays * 24 * 60 * 60 * 1000).toISOString();
+              }
             }
             nextPatch.jjumaTransactionId = payCheck.transactionId;
             nextPatch.jjumaReference = payCheck.reference;
@@ -4465,6 +4513,13 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
           delete nextPatch.feePaidUgx;
           delete nextPatch.isFreeListing;
           delete nextPatch.isPromoted;
+          delete nextPatch.isBoosted;
+          delete nextPatch.boostedAt;
+          delete nextPatch.boostExpiresAt;
+          delete nextPatch.boostDurationDays;
+          delete nextPatch.isBannerActive;
+          delete nextPatch.bannerClickCount;
+          delete nextPatch.bannerViewCount;
           delete nextPatch.packageId;
           delete nextPatch.expiresAt;
           delete nextPatch.paymentProvider;
@@ -4486,6 +4541,142 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       }
       const merged = { ...existing, ...nextPatch, id: existing.id };
       const ok = await runBatchMutations(db, [...buildListingMutation(merged), ...extraMutations]);
+      return jsonResponse({ success: ok, configured: true, listing: merged }, ok ? 200 : 503);
+    }
+
+    if (postAction === 'boost-listing') {
+      const id = String(body.id || url.searchParams.get('id') || '').trim();
+      if (!id) return jsonResponse({ success: false, error: 'id is required' }, 400);
+      await ensureD1Schema(db);
+      const row = await db.prepare(`SELECT raw_json FROM listings WHERE id = ? LIMIT 1`).bind(id).first<{ raw_json: string }>();
+      if (!row?.raw_json) return jsonResponse({ success: false, error: 'Listing not found' }, 404);
+      let existing: Record<string, any> | null = null;
+      try { existing = JSON.parse(row.raw_json); } catch {}
+      if (!existing) return jsonResponse({ success: false, error: 'Listing not found' }, 404);
+
+      if (!callerIsAdmin && !isOwnerOfRecord(auth, callerUser, String(existing.sellerId || ''))) {
+        return jsonResponse({ success: false, error: 'Unauthorized to boost this listing' }, 403);
+      }
+
+      const setRow = await db.prepare(`SELECT raw_json FROM settings WHERE id = 'platform' LIMIT 1`).first<{ raw_json: string }>().catch(() => null);
+      let liveSettings: Record<string, any> = {};
+      if (setRow?.raw_json) {
+        try { liveSettings = JSON.parse(setRow.raw_json); } catch {}
+      }
+      const pkgMap = normalizeWorkerPackagesMap(liveSettings?.packages, liveSettings);
+      const chosenPkg = pkgMap[existing.packageId || 'standard'] || pkgMap.standard;
+      const isFreeBoost = Boolean(liveSettings?.freeBoostEnabled ?? liveSettings?.free_boost_enabled);
+      const rawBoostPrice = typeof chosenPkg?.boostPriceUgx === 'number'
+        ? chosenPkg.boostPriceUgx
+        : (liveSettings?.boostPriceUgx ?? 5000);
+      const boostPriceUgx = isFreeBoost ? 0 : Math.max(0, Number(rawBoostPrice));
+      const durationDays = callerIsAdmin && Number(body.durationDays) > 0
+        ? Number(body.durationDays)
+        : Math.max(1, Number(liveSettings?.boostBannerDurationDays || 14));
+
+      let verifiedFeeUgx = 0;
+      const extraMutations: SqlMutation[] = [];
+
+      if (!callerIsAdmin && !isFreeBoost && boostPriceUgx > 0) {
+        const payCheck = await verifyJjumaPaymentServerSide(db, env, {
+          identifiers: [
+            String(body.jjumaTransactionId || ''),
+            String(body.jjumaReference || ''),
+            String(body.transactionId || ''),
+            String(body.reference || ''),
+          ],
+          expectedMinAmountUgx: boostPriceUgx,
+          targetListingId: existing.id,
+          sellerId: String(existing.sellerId || callerUser?.id || auth.uid),
+          authUid: auth.uid,
+          clientRequestId: String(body.clientRequestId || ''),
+          referenceCode: String(body.jjumaReference || body.reference || ''),
+        });
+        if (!payCheck.verified) {
+          return jsonResponse(
+            { success: false, error: payCheck.error || `Verified payment of UGX ${boostPriceUgx.toLocaleString()} required.` },
+            payCheck.replayed ? 409 : 402
+          );
+        }
+        verifiedFeeUgx = payCheck.amountUgx;
+        const payId = `pay_boost_${payCheck.transactionId}`;
+        extraMutations.push(
+          ...buildPaymentMutation({
+            id: payId,
+            reference: payCheck.reference || payCheck.transactionId,
+            listingId: existing.id,
+            listingTitle: existing.title,
+            sellerId: String(existing.sellerId || callerUser?.id || auth.uid),
+            sellerName: existing.sellerName || callerUser?.name || 'Seller',
+            amountUgx: verifiedFeeUgx,
+            currency: 'UGX',
+            provider: 'jjuma_pay',
+            accountOrPhone: existing.paymentPhone || existing.sellerPhone || '',
+            status: 'successful',
+            packageId: existing.packageId || 'standard',
+            packageName: `Banner Boost (${durationDays} Days)`,
+            idempotencyKey: payId,
+            createdAt: nowIso(),
+            completedAt: nowIso(),
+            receiptNumber: `REC-${Date.now().toString().slice(-6)}`,
+          })
+        );
+      } else if (callerIsAdmin) {
+        verifiedFeeUgx = Number(body.feePaidUgx) || 0;
+      }
+
+      const nowMs = Date.now();
+      const baseMs = existing.boostExpiresAt && new Date(existing.boostExpiresAt).getTime() > nowMs
+        ? new Date(existing.boostExpiresAt).getTime()
+        : nowMs;
+      const boostExpiresAt = new Date(baseMs + durationDays * 24 * 60 * 60 * 1000).toISOString();
+
+      const merged = {
+        ...existing,
+        isBoosted: true,
+        boostedAt: existing.boostedAt || nowIso(),
+        boostDurationDays: durationDays,
+        boostExpiresAt,
+        isBannerActive: true,
+        feePaidUgx: (Number(existing.feePaidUgx) || 0) + verifiedFeeUgx,
+      };
+
+      const ok = await runBatchMutations(db, [...buildListingMutation(merged), ...extraMutations]);
+      return jsonResponse({ success: ok, configured: true, listing: merged }, ok ? 200 : 503);
+    }
+
+    if (postAction === 'admin-banner-toggle') {
+      if (!callerIsAdmin) {
+        return jsonResponse({ success: false, error: 'Administrator access required' }, 403);
+      }
+      const id = String(body.id || url.searchParams.get('id') || '').trim();
+      if (!id) return jsonResponse({ success: false, error: 'id is required' }, 400);
+      await ensureD1Schema(db);
+      const row = await db.prepare(`SELECT raw_json FROM listings WHERE id = ? LIMIT 1`).bind(id).first<{ raw_json: string }>();
+      if (!row?.raw_json) return jsonResponse({ success: false, error: 'Listing not found' }, 404);
+      let existing: Record<string, any> | null = null;
+      try { existing = JSON.parse(row.raw_json); } catch {}
+      if (!existing) return jsonResponse({ success: false, error: 'Listing not found' }, 404);
+
+      const nextPatch: Record<string, any> = {};
+      if (body.removeBoost) {
+        nextPatch.isBoosted = false;
+        nextPatch.isBannerActive = false;
+        nextPatch.boostExpiresAt = undefined;
+      } else {
+        nextPatch.isBannerActive = body.isBannerActive !== undefined ? Boolean(body.isBannerActive) : !existing.isBannerActive;
+        if (Number(body.durationDays) > 0) {
+          const baseMs = existing.boostExpiresAt && new Date(existing.boostExpiresAt).getTime() > Date.now()
+            ? new Date(existing.boostExpiresAt).getTime()
+            : Date.now();
+          nextPatch.boostExpiresAt = new Date(baseMs + Number(body.durationDays) * 24 * 60 * 60 * 1000).toISOString();
+          nextPatch.boostedAt = existing.boostedAt || nowIso();
+          nextPatch.boostDurationDays = Number(body.durationDays);
+          nextPatch.isBoosted = true;
+        }
+      }
+      const merged = { ...existing, ...nextPatch, id: existing.id };
+      const ok = await runBatchMutations(db, buildListingMutation(merged));
       return jsonResponse({ success: ok, configured: true, listing: merged }, ok ? 200 : 503);
     }
 
@@ -5284,16 +5475,30 @@ async function resolveAuthoritativeFeeUgx(
   const normalizedPkg = rawPkg === 'business' ? 'business_pro' : rawPkg;
   const isRenewal = String(type || '').toLowerCase() === 'renewal' || String(packageId || '').toLowerCase() === 'renew';
 
+  const isBoost = String(type || '').toLowerCase() === 'boost';
+  const isFreeBoost = Boolean(liveSettings?.freeBoostEnabled ?? liveSettings?.free_boost_enabled);
+  const targetPkg = (normalizedPkg && pkgMap[normalizedPkg]) ? pkgMap[normalizedPkg] : pkgMap.standard;
+  const resolvedBoostPrice = isFreeBoost
+    ? 0
+    : typeof targetPkg?.boostPriceUgx === 'number'
+      ? Math.max(0, Number(targetPkg.boostPriceUgx))
+      : typeof liveSettings?.boostPriceUgx === 'number'
+        ? Math.max(0, Number(liveSettings.boostPriceUgx))
+        : 5000;
+
+  if (isBoost) {
+    return resolvedBoostPrice;
+  }
   if (isRenewal) {
     if (normalizedPkg && normalizedPkg !== 'renew' && pkgMap[normalizedPkg] && typeof pkgMap[normalizedPkg].renewalFeeUgx === 'number') {
       return Math.max(100, Number(pkgMap[normalizedPkg].renewalFeeUgx));
     }
-    return Math.max(100, Number(pkgMap.renew?.renewalFeeUgx ?? pkgMap.renew?.feeUgx ?? liveSettings?.renewalFeeUgx ?? 2000));
+    return Math.max(100, Number(liveSettings?.renewalFeeUgx ?? 2000));
   }
-  const targetPkg = (normalizedPkg && pkgMap[normalizedPkg]) ? pkgMap[normalizedPkg] : pkgMap.standard;
-  const baseFee = Math.max(100, Number(targetPkg?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000));
-  const boostAddon = Math.max(0, Number(targetPkg?.boostPriceUgx ?? 5000));
-  const featAddon = Math.max(0, Number(targetPkg?.featuredPriceUgx ?? 10000));
+  const isFreePosting = Boolean(liveSettings?.freePostingEnabled ?? liveSettings?.free_posting_enabled);
+  const baseFee = isFreePosting ? 0 : Math.max(100, Number(targetPkg?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000));
+  const boostAddon = resolvedBoostPrice;
+  const featAddon = isFreePosting ? 0 : Math.max(0, Number(targetPkg?.featuredPriceUgx ?? 10000));
   const roundedReq = Number.isFinite(requestedAmount) ? Math.round(requestedAmount) : 0;
   if (
     roundedReq > baseFee &&

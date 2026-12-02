@@ -13,6 +13,8 @@ export const DEFAULT_LISTING_PACKAGES: Record<string, PromotionPackage> = {
     allowedAccountTypes: 'all',
     isActive: true,
     badge: 'Standard',
+    boostPriceUgx: 4000,
+    featuredPriceUgx: 3000,
     features: [
       '1 active product listing',
       '30 days public visibility',
@@ -20,37 +22,19 @@ export const DEFAULT_LISTING_PACKAGES: Record<string, PromotionPackage> = {
       'Search & district placement across Uganda',
     ],
   },
-  featured: {
-    id: 'featured',
-    name: 'Featured',
-    tagline: 'Priority homepage showcase and top of category search',
-    feeUgx: 15000,
-    renewalFeeUgx: 5000,
-    durationDays: 30,
-    listingQuantity: 1,
-    allowedAccountTypes: 'all',
-    isActive: true,
-    badge: 'Featured',
-    boostPriceUgx: 5000,
-    featuredPriceUgx: 10000,
-    features: [
-      '1 featured product listing',
-      'Homepage priority showcase',
-      'Top of category search results',
-      'Featured highlight badge for 30 days',
-    ],
-  },
   agent: {
     id: 'agent',
     name: 'Bronze',
     tagline: 'Cost-effective high-visibility tier with priority lead matching',
     feeUgx: 20000,
-    renewalFeeUgx: 7000,
+    renewalFeeUgx: 10000,
     durationDays: 30,
     listingQuantity: 1,
     allowedAccountTypes: 'all',
     isActive: true,
     badge: 'Bronze',
+    boostPriceUgx: 7000,
+    featuredPriceUgx: 5000,
     features: [
       '1 Bronze-priority product listing',
       'Highlighted Bronze seller card',
@@ -63,12 +47,14 @@ export const DEFAULT_LISTING_PACKAGES: Record<string, PromotionPackage> = {
     name: 'Business Pro',
     tagline: 'Multi-item or single-product promotion for verified Uganda shops',
     feeUgx: 35000,
-    renewalFeeUgx: 12000,
+    renewalFeeUgx: 15000,
     durationDays: 45,
     listingQuantity: 5,
     allowedAccountTypes: 'business',
     isActive: true,
     badge: 'Business Pro',
+    boostPriceUgx: 10000,
+    featuredPriceUgx: 8000,
     features: [
       'Up to 5 product listings (or single-product boost)',
       '45 days extended marketplace duration',
@@ -87,6 +73,8 @@ export const DEFAULT_LISTING_PACKAGES: Record<string, PromotionPackage> = {
     allowedAccountTypes: 'business',
     isActive: true,
     badge: 'Business Golden',
+    boostPriceUgx: 15000,
+    featuredPriceUgx: 12000,
     features: [
       'Up to 15 product listings (single-product eligible)',
       '60 days extended visibility',
@@ -105,29 +93,13 @@ export const DEFAULT_LISTING_PACKAGES: Record<string, PromotionPackage> = {
     allowedAccountTypes: 'business',
     isActive: true,
     badge: 'Diamond',
+    boostPriceUgx: 20000,
+    featuredPriceUgx: 15000,
     features: [
       'Up to 30 listings or flagship single-product Diamond spotlight',
       '90 days nationwide top-banner priority',
       'Top placement in search & categories',
       'Dedicated VIP marketplace visibility',
-    ],
-  },
-  renew: {
-    id: 'renew',
-    name: 'Ad Re-subscription',
-    tagline: 'Reactivate an expired advertisement for another 30 days',
-    feeUgx: 2000,
-    renewalFeeUgx: 2000,
-    durationDays: 30,
-    listingQuantity: 1,
-    allowedAccountTypes: 'all',
-    isActive: true,
-    isRenewal: true,
-    badge: 'Renew',
-    features: [
-      '30 days renewed public visibility',
-      'Keep all previous views & buyer inquiries',
-      'Instant reactivation via Mobile Money',
     ],
   },
 };
@@ -147,23 +119,32 @@ export function normalizePackagesMap(
       if (!rawVal || typeof rawVal !== 'object') continue;
       // Migrate legacy keys seamlessly without losing custom admin pricing
       const key = rawKey === 'business' ? 'business_pro' : rawKey;
-      if (rawKey === 'urgent' || rawKey === 'airtel' || rawKey === 'mtn' || rawKey === 'boosted') {
-        // Exclude deprecated urgent default, boosted, and accidental non-package keys like airtel/mtn
+      if (
+        rawKey === 'urgent' ||
+        rawKey === 'airtel' ||
+        rawKey === 'mtn' ||
+        rawKey === 'boosted' ||
+        rawKey === 'featured' ||
+        rawKey === 'renew' ||
+        Boolean(rawVal.isRenewal)
+      ) {
+        // Exclude deprecated urgent default, boosted, featured, standalone renew, and accidental non-package keys
         continue;
       }
       const base = merged[key] || {
         id: key,
         name: key === 'agent' ? 'Bronze' : String(rawVal.name || key),
         tagline: String(rawVal.tagline || ''),
-        feeUgx: Number(rawVal.feeUgx || 5000),
+        feeUgx: typeof rawVal.feeUgx === 'number' ? Math.max(0, rawVal.feeUgx) : 5000,
+        renewalFeeUgx: typeof rawVal.renewalFeeUgx === 'number' ? Math.max(0, rawVal.renewalFeeUgx) : 2000,
         durationDays: Number(rawVal.durationDays || 30),
         listingQuantity: Number(rawVal.listingQuantity || 1),
         allowedAccountTypes: (rawVal.allowedAccountTypes as PromotionPackage['allowedAccountTypes']) || 'all',
         isActive: rawVal.isActive !== false,
-        isRenewal: Boolean(rawVal.isRenewal || key === 'renew'),
+        isRenewal: false,
         badge: key === 'agent' ? 'Bronze' : rawVal.badge,
-        boostPriceUgx: Number(rawVal.boostPriceUgx || 5000),
-        featuredPriceUgx: Number(rawVal.featuredPriceUgx || 10000),
+        boostPriceUgx: typeof rawVal.boostPriceUgx === 'number' ? Math.max(0, rawVal.boostPriceUgx) : 5000,
+        featuredPriceUgx: typeof rawVal.featuredPriceUgx === 'number' ? Math.max(0, rawVal.featuredPriceUgx) : 10000,
         features: Array.isArray(rawVal.features) ? rawVal.features.map(String) : [],
       };
 
@@ -184,8 +165,8 @@ export function normalizePackagesMap(
         name: resolvedName,
         badge: resolvedBadge,
         tagline: String(rawVal.tagline ?? base.tagline),
-        feeUgx: typeof rawVal.feeUgx === 'number' ? rawVal.feeUgx : base.feeUgx,
-        renewalFeeUgx: typeof rawVal.renewalFeeUgx === 'number' ? rawVal.renewalFeeUgx : (base.renewalFeeUgx ?? 2000),
+        feeUgx: typeof rawVal.feeUgx === 'number' ? Math.max(0, rawVal.feeUgx) : base.feeUgx,
+        renewalFeeUgx: typeof rawVal.renewalFeeUgx === 'number' ? Math.max(0, rawVal.renewalFeeUgx) : (base.renewalFeeUgx ?? 2000),
         durationDays: typeof rawVal.durationDays === 'number' ? rawVal.durationDays : base.durationDays,
         listingQuantity:
           typeof rawVal.listingQuantity === 'number' && rawVal.listingQuantity > 0
@@ -195,9 +176,9 @@ export function normalizePackagesMap(
           rawVal.allowedAccountTypes ||
           (isBusinessOnlyDefault ? 'business' : base.allowedAccountTypes || 'all'),
         isActive: rawVal.isActive !== undefined ? Boolean(rawVal.isActive) : base.isActive !== false,
-        isRenewal: Boolean(rawVal.isRenewal ?? base.isRenewal ?? key === 'renew'),
-        boostPriceUgx: typeof rawVal.boostPriceUgx === 'number' ? rawVal.boostPriceUgx : (base.boostPriceUgx ?? 5000),
-        featuredPriceUgx: typeof rawVal.featuredPriceUgx === 'number' ? rawVal.featuredPriceUgx : (base.featuredPriceUgx ?? 10000),
+        isRenewal: false,
+        boostPriceUgx: typeof rawVal.boostPriceUgx === 'number' ? Math.max(0, rawVal.boostPriceUgx) : (base.boostPriceUgx ?? 5000),
+        featuredPriceUgx: typeof rawVal.featuredPriceUgx === 'number' ? Math.max(0, rawVal.featuredPriceUgx) : (base.featuredPriceUgx ?? 10000),
         features:
           Array.isArray(rawVal.features) && rawVal.features.length > 0
             ? rawVal.features.map(String)
@@ -209,14 +190,6 @@ export function normalizePackagesMap(
   if (settings && typeof settings.standardListingFeeUgx === 'number' && merged.standard) {
     if (!rawPackages?.standard?.feeUgx) {
       merged.standard.feeUgx = settings.standardListingFeeUgx;
-    }
-  }
-  if (settings && typeof settings.renewalFeeUgx === 'number' && merged.renew) {
-    if (!rawPackages?.renew?.feeUgx) {
-      merged.renew.feeUgx = settings.renewalFeeUgx;
-    }
-    if (!rawPackages?.renew?.renewalFeeUgx) {
-      merged.renew.renewalFeeUgx = settings.renewalFeeUgx;
     }
   }
 
@@ -233,7 +206,7 @@ export function getPackagesForAccount(
 
   return Object.values(pkgMap).filter((pkg) => {
     if (!options.includeInactive && pkg.isActive === false) return false;
-    if (!options.includeRenewal && (pkg.isRenewal || pkg.id === 'renew')) return false;
+    if (pkg.isRenewal || pkg.id === 'renew') return false;
 
     const scope = pkg.allowedAccountTypes || 'all';
     if (scope === 'business' && !isBusiness) return false;

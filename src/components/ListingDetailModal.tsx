@@ -20,9 +20,11 @@ import {
   Check,
   Trash2,
   Pencil,
-  ImageOff
+  ImageOff,
+  Flame
 } from 'lucide-react';
 import { ListingCard } from './ListingCard';
+import { BoostListingModal } from './BoostListingModal';
 
 const WhatsAppIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
   <svg className={className} viewBox="0 0 24 24" fill="currentColor">
@@ -59,10 +61,24 @@ export const ListingDetailModal: React.FC = () => {
   const [, setSellerListings] = useState<Advertisement[]>([]);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isBoostModalOpen, setIsBoostModalOpen] = useState(false);
 
   const isAdmin = Boolean(currentUser && (currentUser.role === 'admin' || currentUser.email?.toLowerCase().trim() === 'saviorquest3@gmail.com'));
-  const isOwner = Boolean(currentUser && listing?.sellerId && currentUser.id === listing.sellerId);
+  const currentUid = (currentUser as any)?.uid;
+  const isOwner = Boolean(
+    currentUser &&
+      listing?.sellerId &&
+      (currentUser.id === listing.sellerId || (currentUid && currentUid === listing.sellerId))
+  );
   const canDelete = isAdmin || isOwner;
+  const expMs = listing?.expiresAt ? new Date(listing.expiresAt).getTime() : NaN;
+  const isListingExpired = Boolean(Number.isFinite(expMs) && expMs <= Date.now());
+  const canBoostListing = Boolean((isAdmin || isOwner) && listing && listing.status === 'active' && !isListingExpired);
+  const isAlreadyBoosted = Boolean(
+    listing?.isBoosted &&
+      listing?.isBannerActive !== false &&
+      (!listing?.boostExpiresAt || new Date(listing.boostExpiresAt).getTime() > Date.now())
+  );
 
   const handleExecuteDelete = async () => {
     if (!listing || isDeleting) return;
@@ -120,18 +136,66 @@ export const ListingDetailModal: React.FC = () => {
       return;
     }
 
-    setIsLoading(true);
+    // Instantly hydrate from local memory/cache (<1ms)
+    let foundInCache = false;
+    try {
+      const cached = localStorage.getItem('findit_cached_listings');
+      if (cached) {
+        const list: Advertisement[] = JSON.parse(cached);
+        const match = list.find((a: Advertisement) => a && a.id === selectedListingId);
+        if (match) {
+          foundInCache = true;
+          const normMatch = {
+            ...match,
+            images: Array.isArray(match.images) && match.images.length > 0
+              ? match.images.map(normalizeImageUrl)
+              : [normalizeImageUrl(undefined)]
+          };
+          setListing(normMatch);
+          const sim = list
+            .filter((a: Advertisement) => a && a.id !== match.id && a.categoryId === match.categoryId && a.status === 'active')
+            .slice(0, 4)
+            .map(s => ({
+              ...s,
+              images: Array.isArray(s.images) && s.images.length > 0 ? s.images.map(normalizeImageUrl) : [normalizeImageUrl(undefined)]
+            }));
+          const sellerL = list
+            .filter((a: Advertisement) => a && a.id !== match.id && a.sellerId === match.sellerId && a.status === 'active')
+            .slice(0, 4)
+            .map(s => ({
+              ...s,
+              images: Array.isArray(s.images) && s.images.length > 0 ? s.images.map(normalizeImageUrl) : [normalizeImageUrl(undefined)]
+            }));
+          setSimilar(sim);
+          setSellerListings(sellerL);
+          setActiveImageIndex(0);
+          setIsPhoneRevealed(false);
+          setIsLoading(false);
+        }
+      }
+    } catch {}
+
+    if (!foundInCache) {
+      setIsLoading(true);
+    }
+
     api.getListingDetails(selectedListingId, currentUser)
       .then((data) => {
-        setListing(data.listing);
-        setSimilar(data.similar || []);
-        setSellerListings(data.sellerListings || []);
-        setActiveImageIndex(0);
-        setIsPhoneRevealed(false);
+        if (data?.listing) {
+          setListing(data.listing);
+          if (Array.isArray(data.similar) && data.similar.length > 0) {
+            setSimilar(data.similar);
+          }
+          if (Array.isArray(data.sellerListings) && data.sellerListings.length > 0) {
+            setSellerListings(data.sellerListings);
+          }
+        }
       })
       .catch((err) => {
-        addToast(err.message || 'Failed to load listing', 'error');
-        setSelectedListingId(null);
+        if (!foundInCache) {
+          addToast(err.message || 'Failed to load listing', 'error');
+          setSelectedListingId(null);
+        }
       })
       .finally(() => setIsLoading(false));
   }, [selectedListingId]);
@@ -178,7 +242,9 @@ export const ListingDetailModal: React.FC = () => {
     const url = `${origin}/?ad=${listing.id}`;
     const priceDisplay = listing.price ? Number(listing.price).toLocaleString() : 'Negotiable';
     const title = `${listing.title} - UGX ${priceDisplay}`;
-    const text = `Check out this listing on Kumpi Market Uganda:\n*${listing.title}*\nPrice: UGX ${priceDisplay} (${listing.priceType || 'negotiable'})\nLocation: ${listing.district}${listing.town ? `, ${listing.town}` : ''}\n\n👉 View details:\n${url}`;
+    const rawImages = Array.isArray(listing.images) ? listing.images : [];
+    const imageUrl = rawImages.length > 0 ? normalizeImageUrl(rawImages[0]) : '';
+    const text = `Check out this listing on Kumpi Market Uganda:\n*${listing.title}*\nPrice: UGX ${priceDisplay} (${listing.priceType || 'negotiable'})\nLocation: ${listing.district}${listing.town ? `, ${listing.town}` : ''}\n${imageUrl ? `📷 Image: ${imageUrl}\n` : ''}\n👉 View product image & website:\n${url}`;
     return { url, text, title };
   };
 
@@ -293,7 +359,23 @@ export const ListingDetailModal: React.FC = () => {
             <span className="truncate text-slate-500">{listing?.subcategory}</span>
           </div>
 
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            {canBoostListing && (
+              <button
+                type="button"
+                onClick={() => setIsBoostModalOpen(true)}
+                className={`px-2.5 py-1 text-[11px] font-extrabold rounded-md transition-colors flex items-center gap-1 cursor-pointer shrink-0 shadow-2xs ${
+                  isAlreadyBoosted
+                    ? 'bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300'
+                    : 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white'
+                }`}
+                title="Boost onto homepage promotional banner"
+              >
+                <Flame className="w-3.5 h-3.5" />
+                <span>{isAlreadyBoosted ? 'Boosted' : 'Boost'}</span>
+              </button>
+            )}
+
             {canDelete && (
               <button
                 type="button"
@@ -541,8 +623,23 @@ export const ListingDetailModal: React.FC = () => {
                       </span>
                     </div>
 
-                    {/* Direct Contact Buttons */}
+                    {/* Direct Contact & Owner Boost Buttons */}
                     <div className="space-y-2 pt-0.5">
+                      {canBoostListing && (
+                        <button
+                          type="button"
+                          onClick={() => setIsBoostModalOpen(true)}
+                          className={`w-full min-h-[42px] flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg font-extrabold text-xs transition-all shadow-2xs cursor-pointer ${
+                            isAlreadyBoosted
+                              ? 'bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300'
+                              : 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white'
+                          }`}
+                        >
+                          <Flame className="w-4 h-4" />
+                          <span>{isAlreadyBoosted ? 'Boosted (Active)' : 'Boost'}</span>
+                        </button>
+                      )}
+
                       <button
                         onClick={handleCall}
                         className="w-full min-h-[42px] flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg font-bold text-xs text-white bg-slate-900 hover:bg-slate-800 transition-colors shadow-2xs cursor-pointer"
@@ -720,26 +817,42 @@ export const ListingDetailModal: React.FC = () => {
               </div>
             </div>
 
-            {/* Admin / Owner Permanent Deletion Banner */}
+            {/* Admin / Owner Controls Banner */}
             {canDelete && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xs">
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shadow-2xs">
                 <div className="min-w-0">
-                  <span className="text-xs font-bold text-rose-950 block">
+                  <span className="text-xs font-bold text-slate-900 block">
                     {isAdmin ? 'Administrator Controls' : 'Author Controls'}
                   </span>
-                  <span className="text-[11px] text-rose-700 font-medium block">
-                    Permanently delete this advertisement
+                  <span className="text-[11px] text-slate-600 font-medium block">
+                    Boost onto the homepage banner or remove this listing
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setShowDeleteConfirm(true)}
-                  disabled={isDeleting}
-                  className="min-h-[38px] px-3.5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete Listing</span>
-                </button>
+                <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                  {canBoostListing && (
+                    <button
+                      type="button"
+                      onClick={() => setIsBoostModalOpen(true)}
+                      className={`min-h-[38px] px-4 py-2 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
+                        isAlreadyBoosted
+                          ? 'bg-amber-100 hover:bg-amber-200 text-amber-950 border border-amber-300'
+                          : 'bg-amber-600 hover:bg-amber-700 text-white'
+                      }`}
+                    >
+                      <Flame className="w-3.5 h-3.5" />
+                      <span>{isAlreadyBoosted ? 'Boosted (Active)' : 'Boost'}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowDeleteConfirm(true)}
+                    disabled={isDeleting}
+                    className="min-h-[38px] px-3.5 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete Listing</span>
+                  </button>
+                </div>
               </div>
             )}
 
@@ -756,6 +869,32 @@ export const ListingDetailModal: React.FC = () => {
                 </div>
               </div>
             )}
+          </div>
+        )}
+
+        {/* Sticky Bottom Owner/Admin Boost Bar (Always visible without scrolling) */}
+        {listing && canBoostListing && (
+          <div className="shrink-0 bg-amber-50 border-t border-amber-200 px-4 py-2.5 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-xs font-extrabold text-amber-950 truncate">
+                {isAlreadyBoosted ? 'Active on Homepage Banner' : 'Promote on Homepage Banner'}
+              </p>
+              <p className="text-[11px] text-amber-800 truncate">
+                {isAlreadyBoosted ? 'Extend boost duration on homepage banner' : 'Show this product on the homepage rotating banner'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsBoostModalOpen(true)}
+              className={`min-h-[40px] px-4 py-2 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition-all cursor-pointer shrink-0 shadow-xs ${
+                isAlreadyBoosted
+                  ? 'bg-amber-200 hover:bg-amber-300 text-amber-950 border border-amber-300'
+                  : 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white'
+              }`}
+            >
+              <Flame className="w-4 h-4" />
+              <span>{isAlreadyBoosted ? 'Extend Boost' : 'Boost'}</span>
+            </button>
           </div>
         )}
       </div>
@@ -801,6 +940,18 @@ export const ListingDetailModal: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+      {/* Boost Modal */}
+      {isBoostModalOpen && listing && (
+        <BoostListingModal
+          listing={listing}
+          onClose={() => setIsBoostModalOpen(false)}
+          onSuccess={(updated) => {
+            setListing(updated);
+            setIsBoostModalOpen(false);
+            triggerDataRefresh();
+          }}
+        />
       )}
     </div>
   );

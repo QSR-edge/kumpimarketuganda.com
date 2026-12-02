@@ -1,6 +1,5 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
-import { Search, MapPin, Tag, ArrowRight } from 'lucide-react';
 
 import { UGANDA_DISTRICTS, UGANDA_REGIONS, ALL_DISTRICTS } from '../data/districts';
 
@@ -8,16 +7,9 @@ export { UGANDA_DISTRICTS, UGANDA_REGIONS, ALL_DISTRICTS };
 
 export const HeroSearch: React.FC = () => {
   const {
-    categories,
-    searchState,
     setSearchState,
     setCurrentView
   } = useApp();
-
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setCurrentView('search');
-  };
 
   const handleQuickSuggestion = (term: string, catId?: string, district?: string) => {
     setSearchState(prev => ({
@@ -39,77 +31,6 @@ export const HeroSearch: React.FC = () => {
         <p className="mt-1 text-xs sm:text-[13px] text-emerald-100/90 font-medium">
           135+ districts · Direct seller phone &amp; WhatsApp · Zero commission
         </p>
-
-        {/* Crisp Search Bar Form */}
-        <form
-          onSubmit={handleSearchSubmit}
-          className="mt-3.5 bg-white p-2 sm:p-2.5 rounded-xl border border-emerald-950/30 shadow-md max-w-4xl mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2 text-slate-900"
-        >
-          {/* Keyword Input */}
-          <div className="col-span-1 sm:col-span-2 lg:col-span-5 flex items-center min-h-[42px] px-3 rounded-lg bg-slate-50 border border-slate-300 focus-within:border-emerald-700 focus-within:bg-white transition-colors min-w-0">
-            <Search className="w-4 h-4 text-slate-500 shrink-0 mr-2" />
-            <input
-              type="text"
-              value={searchState.query}
-              onChange={(e) => setSearchState(prev => ({ ...prev, query: e.target.value }))}
-              placeholder="Search items (e.g. Laptop, Cow, Plot)..."
-              className="w-full min-w-0 bg-transparent text-xs sm:text-sm font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none"
-            />
-          </div>
-
-          {/* Category Dropdown */}
-          <div className="col-span-1 sm:col-span-1 lg:col-span-3 flex items-center min-h-[42px] px-2.5 rounded-lg bg-slate-50 border border-slate-300 focus-within:border-emerald-700 focus-within:bg-white transition-colors min-w-0">
-            <Tag className="w-3.5 h-3.5 text-slate-500 shrink-0 mr-1.5" />
-            <select
-              value={searchState.category}
-              onChange={(e) => setSearchState(prev => ({ ...prev, category: e.target.value }))}
-              aria-label="Filter by category"
-              className="w-full min-w-0 bg-transparent text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none truncate cursor-pointer"
-            >
-              <option value="">All Categories</option>
-              {categories
-                .filter((c) => c && typeof c.name === 'string' && c.name.trim().length > 0)
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-            </select>
-          </div>
-
-          {/* District Dropdown */}
-          <div className="col-span-1 sm:col-span-1 lg:col-span-2 flex items-center min-h-[42px] px-2.5 rounded-lg bg-slate-50 border border-slate-300 focus-within:border-emerald-700 focus-within:bg-white transition-colors min-w-0">
-            <MapPin className="w-3.5 h-3.5 text-slate-500 shrink-0 mr-1.5" />
-            <select
-              value={searchState.district}
-              onChange={(e) => setSearchState(prev => ({ ...prev, district: e.target.value }))}
-              aria-label="Filter by district"
-              className="w-full min-w-0 bg-transparent text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none truncate cursor-pointer"
-            >
-              <option value="all">All Uganda</option>
-              {UGANDA_REGIONS.map((group) => (
-                <optgroup key={group.region} label={group.region}>
-                  {group.districts.map((d) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </div>
-
-          {/* Search Button */}
-          <div className="col-span-1 sm:col-span-2 lg:col-span-2 min-w-0">
-            <button
-              type="submit"
-              className="w-full min-h-[42px] flex items-center justify-center gap-1.5 px-3 rounded-lg font-bold text-xs sm:text-sm text-white bg-emerald-700 hover:bg-emerald-800 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <span>Search</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        </form>
 
         {/* Clean Quick Search Shortcuts */}
         <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5 text-[11px] text-emerald-100">

@@ -33,7 +33,7 @@ export const SellerDashboard: React.FC = () => {
     settings
   } = useApp();
 
-  const renewalFeeUgx = settings?.renewalFeeUgx || settings?.packages?.renew?.feeUgx || 2000;
+  const renewalFeeUgx = settings?.renewalFeeUgx ?? 2000;
 
   const [listings, setListings] = useState<Advertisement[]>([]);
   const [payments, setPayments] = useState<PaymentTransaction[]>([]);

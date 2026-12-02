@@ -5,7 +5,7 @@ import { Phone, MessageCircle, Heart, CheckCircle2, MapPin, Share2, Trash2, Imag
 import { api, getAlternateImageUrl, normalizeImageUrl } from '../lib/api';
 import { isSameDistrict } from '../lib/location';
 
-export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }> = ({ listing }) => {
+export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }> = React.memo(({ listing }) => {
   const { setSelectedListingId, toggleFavorite, isFavorite, addToast, userLocation, currentUser, triggerDataRefresh } = useApp();
   const favorite = isFavorite(listing.id);
   const isNearUser = userLocation ? isSameDistrict(listing.district, userLocation) : false;
@@ -109,7 +109,9 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
     const priceDisplay = listing.price ? Number(listing.price).toLocaleString() : 'Negotiable';
     const titleText = listing.title || 'Listing';
     const districtText = listing.district || 'Uganda';
-    const text = `Check out this listing on Kumpi Market Uganda:\n*${titleText}*\nPrice: UGX ${priceDisplay} (${districtText})\n${url}`;
+    const rawImages = Array.isArray(listing.images) ? listing.images : [];
+    const imageUrl = rawImages.length > 0 ? normalizeImageUrl(rawImages[0]) : '';
+    const text = `Check out this listing on Kumpi Market Uganda:\n*${titleText}*\nPrice: UGX ${priceDisplay} (${districtText})\n${imageUrl ? `📷 Image: ${imageUrl}\n` : ''}\n🌐 Website Link:\n${url}`;
 
     if (typeof navigator !== 'undefined' && navigator.share) {
       navigator.share({
@@ -294,4 +296,5 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
       </div>
     </div>
   );
-};
+});
+ListingCard.displayName = 'ListingCard';

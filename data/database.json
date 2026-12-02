@@ -1,7 +1,7 @@
 {
   "settings": {
     "siteName": "Kumpi Market Uganda",
-    "tagline": "Buy & Sell. Connect. Grow. Anyone can post • Buyers connect directly with sellers",
+    "tagline": "",
     "defaultCurrency": "UGX",
     "standardListingFeeUgx": 2000,
     "renewalFeeUgx": 1000,
@@ -15,12 +15,14 @@
     "freeRenewalEnabled": false,
     "freeRenewalLimitPerUser": 3,
     "freeRenewalPromoId": "promo_1795040113381",
-    "heroNotice": "Official Notice: Platform fee is active. Ads visible for 30 days.",
+    "heroNotice": "Notice: Ads stay visible for 30 days. Buyers contact sellers directly with zero middleman fees.",
+    "boostBannerDurationDays": 14,
+    "boostBannerRotationSeconds": 5,
     "packages": {
       "standard": {
         "id": "standard",
         "name": "Standard Ad",
-        "tagline": "Standard public search visibility and direct customer contact",
+        "tagline": "Single-product visibility in search & district listings",
         "feeUgx": 2000,
         "renewalFeeUgx": 2000,
         "durationDays": 30,
@@ -28,41 +30,29 @@
         "allowedAccountTypes": "all",
         "isActive": true,
         "badge": "Standard",
-        "features": [
-          "30 days active listing",
-          "Direct phone & WhatsApp contact",
-          "Search & category placement",
-          "Option to renew for UGX 2,000 after 30 days"
-        ],
-        "isRenewal": false,
-        "boostPriceUgx": 5000,
-        "featuredPriceUgx": 10000
-      },
-      "featured": {
-        "id": "featured",
-        "name": "Featured Ad",
-        "tagline": "High-visibility placement on homepage and top of category search",
-        "feeUgx": 3000,
-        "renewalFeeUgx": 5000,
-        "durationDays": 30,
-        "listingQuantity": 1,
-        "allowedAccountTypes": "all",
-        "isActive": true,
-        "badge": "Featured",
         "boostPriceUgx": 5000,
         "featuredPriceUgx": 10000,
         "features": [
-          "Priority homepage carousel placement",
-          "Top of category search results",
-          "Featured highlight badge",
-          "3x more buyer inquiries on average"
+          "1 active product listing",
+          "30 days public visibility",
+          "Direct phone & WhatsApp buyer contact",
+          "Search & district placement across Uganda"
         ],
-        "isRenewal": false
+        "isRenewal": false,
+        "fee_ugx": 2000,
+        "renewal_fee_ugx": 2000,
+        "duration_days": 30,
+        "listing_quantity": 1,
+        "allowed_account_types": "all",
+        "is_active": true,
+        "is_renewal": false,
+        "boost_price_ugx": 5000,
+        "featured_price_ugx": 10000
       },
       "agent": {
         "id": "agent",
         "name": "Bronze",
-        "tagline": "Cost-effective high-visibility tier with priority lead matching",
+        "tagline": "Built for independent agents & brokers selling high-value items",
         "feeUgx": 20000,
         "renewalFeeUgx": 7000,
         "durationDays": 30,
@@ -70,36 +60,54 @@
         "allowedAccountTypes": "all",
         "isActive": true,
         "badge": "Bronze",
+        "boostPriceUgx": 5000,
+        "featuredPriceUgx": 10000,
         "features": [
-          "1 Bronze-priority product listing",
-          "Highlighted Bronze seller card",
+          "1 agent-priority product listing",
+          "Highlighted Agent contact card",
           "30 days priority lead matching",
           "Zero sales commission"
         ],
         "isRenewal": false,
-        "boostPriceUgx": 5000,
-        "featuredPriceUgx": 10000
+        "fee_ugx": 20000,
+        "renewal_fee_ugx": 7000,
+        "duration_days": 30,
+        "listing_quantity": 1,
+        "allowed_account_types": "all",
+        "is_active": true,
+        "is_renewal": false,
+        "boost_price_ugx": 5000,
+        "featured_price_ugx": 10000
       },
       "business_pro": {
         "id": "business_pro",
         "name": "Business Pro Pack",
-        "tagline": "Ideal for established businesses and multi-item suppliers",
+        "tagline": "Multi-item or single-product promotion for verified Uganda shops",
         "feeUgx": 35000,
         "renewalFeeUgx": 12000,
-        "durationDays": 183,
+        "durationDays": 45,
         "listingQuantity": 5,
         "allowedAccountTypes": "business",
         "isActive": true,
         "badge": "Business Pro",
+        "boostPriceUgx": 5000,
+        "featuredPriceUgx": 10000,
         "features": [
-          "45 days prolonged duration",
-          "Verified Business badge highlight",
-          "Dedicated seller showcase on ad page",
-          "Priority buyer inquiry alerts"
+          "Up to 5 product listings (or single-product boost)",
+          "45 days extended marketplace duration",
+          "Business storefront highlight",
+          "Priority buyer inquiry routing"
         ],
         "isRenewal": false,
-        "boostPriceUgx": 5000,
-        "featuredPriceUgx": 10000
+        "fee_ugx": 35000,
+        "renewal_fee_ugx": 12000,
+        "duration_days": 45,
+        "listing_quantity": 5,
+        "allowed_account_types": "business",
+        "is_active": true,
+        "is_renewal": false,
+        "boost_price_ugx": 5000,
+        "featured_price_ugx": 10000
       },
       "business_golden": {
         "id": "business_golden",
@@ -112,6 +120,8 @@
         "allowedAccountTypes": "business",
         "isActive": true,
         "badge": "Business Golden",
+        "boostPriceUgx": 5000,
+        "featuredPriceUgx": 10000,
         "features": [
           "Up to 15 product listings (single-product eligible)",
           "60 days extended visibility",
@@ -119,8 +129,15 @@
           "Priority WhatsApp & call lead alerts"
         ],
         "isRenewal": false,
-        "boostPriceUgx": 5000,
-        "featuredPriceUgx": 10000
+        "fee_ugx": 65000,
+        "renewal_fee_ugx": 25000,
+        "duration_days": 60,
+        "listing_quantity": 15,
+        "allowed_account_types": "business",
+        "is_active": true,
+        "is_renewal": false,
+        "boost_price_ugx": 5000,
+        "featured_price_ugx": 10000
       },
       "diamond": {
         "id": "diamond",
@@ -133,6 +150,8 @@
         "allowedAccountTypes": "business",
         "isActive": true,
         "badge": "Diamond",
+        "boostPriceUgx": 5000,
+        "featuredPriceUgx": 10000,
         "features": [
           "Up to 30 listings or flagship single-product Diamond spotlight",
           "90 days nationwide top-banner priority",
@@ -140,15 +159,22 @@
           "Dedicated VIP marketplace visibility"
         ],
         "isRenewal": false,
-        "boostPriceUgx": 5000,
-        "featuredPriceUgx": 10000
+        "fee_ugx": 100000,
+        "renewal_fee_ugx": 40000,
+        "duration_days": 90,
+        "listing_quantity": 30,
+        "allowed_account_types": "business",
+        "is_active": true,
+        "is_renewal": false,
+        "boost_price_ugx": 5000,
+        "featured_price_ugx": 10000
       },
       "renew": {
         "id": "renew",
         "name": "Ad Re-subscription",
-        "tagline": "Make your expired ad visible again for another 30 days",
+        "tagline": "Reactivate an expired advertisement for another 30 days",
         "feeUgx": 1000,
-        "renewalFeeUgx": 1000,
+        "renewalFeeUgx": 2000,
         "durationDays": 30,
         "listingQuantity": 1,
         "allowedAccountTypes": "all",
@@ -157,14 +183,69 @@
         "badge": "Renew",
         "features": [
           "30 days renewed public visibility",
-          "Keep all previous views and inquiries",
-          "Instant reactivation"
+          "Keep all previous views & buyer inquiries",
+          "Instant reactivation via Mobile Money"
         ],
         "boostPriceUgx": 5000,
-        "featuredPriceUgx": 10000
+        "featuredPriceUgx": 10000,
+        "fee_ugx": 1000,
+        "renewal_fee_ugx": 2000,
+        "duration_days": 30,
+        "listing_quantity": 1,
+        "allowed_account_types": "all",
+        "is_active": true,
+        "is_renewal": true,
+        "boost_price_ugx": 5000,
+        "featured_price_ugx": 10000
+      },
+      "featured": {
+        "id": "featured",
+        "name": "Featured Ad",
+        "tagline": "Priority homepage showcase and top of category search",
+        "feeUgx": 5000,
+        "renewalFeeUgx": 5000,
+        "durationDays": 30,
+        "listingQuantity": 1,
+        "allowedAccountTypes": "all",
+        "isActive": true,
+        "badge": "Featured",
+        "boostPriceUgx": 5000,
+        "featuredPriceUgx": 10000,
+        "features": [
+          "1 featured product listing",
+          "Homepage priority showcase",
+          "Top of category search results",
+          "Featured highlight badge for 30 days"
+        ],
+        "isRenewal": false,
+        "fee_ugx": 5000,
+        "renewal_fee_ugx": 5000,
+        "duration_days": 30,
+        "listing_quantity": 1,
+        "allowed_account_types": "all",
+        "is_active": true,
+        "is_renewal": false,
+        "boost_price_ugx": 5000,
+        "featured_price_ugx": 10000
       }
     },
-    "updatedAt": "2026-11-21T06:46:57.871Z"
+    "updatedAt": "2026-12-01T15:46:04.325Z",
+    "site_name": "Kumpi Market Uganda",
+    "default_currency": "UGX",
+    "standard_listing_fee_ugx": 2000,
+    "renewal_fee_ugx": 1000,
+    "featuredListingFeeUgx": 5000,
+    "featured_listing_fee_ugx": 5000,
+    "boostedListingFeeUgx": 10000,
+    "agentListingFeeUgx": 20000,
+    "businessListingFeeUgx": 35000,
+    "businessGoldenFeeUgx": 65000,
+    "diamondListingFeeUgx": 100000,
+    "standard_duration_days": 30,
+    "free_posting_enabled": false,
+    "free_renewal_enabled": false,
+    "hero_notice": "Notice: Ads stay visible for 30 days. Buyers contact sellers directly with zero middleman fees.",
+    "packages_json": "{\"standard\":{\"id\":\"standard\",\"name\":\"Standard Ad\",\"tagline\":\"Single-product visibility in search & district listings\",\"feeUgx\":2000,\"renewalFeeUgx\":2000,\"durationDays\":30,\"listingQuantity\":1,\"allowedAccountTypes\":\"all\",\"isActive\":true,\"badge\":\"Standard\",\"boostPriceUgx\":5000,\"featuredPriceUgx\":10000,\"features\":[\"1 active product listing\",\"30 days public visibility\",\"Direct phone & WhatsApp buyer contact\",\"Search & district placement across Uganda\"],\"isRenewal\":false,\"fee_ugx\":2000,\"renewal_fee_ugx\":2000,\"duration_days\":30,\"listing_quantity\":1,\"allowed_account_types\":\"all\",\"is_active\":true,\"is_renewal\":false,\"boost_price_ugx\":5000,\"featured_price_ugx\":10000},\"featured\":{\"id\":\"featured\",\"name\":\"Featured Ad\",\"tagline\":\"Priority homepage showcase and top of category search\",\"feeUgx\":5000,\"renewalFeeUgx\":5000,\"durationDays\":30,\"listingQuantity\":1,\"allowedAccountTypes\":\"all\",\"isActive\":true,\"badge\":\"Featured\",\"boostPriceUgx\":5000,\"featuredPriceUgx\":10000,\"features\":[\"1 featured product listing\",\"Homepage priority showcase\",\"Top of category search results\",\"Featured highlight badge for 30 days\"],\"isRenewal\":false,\"fee_ugx\":5000,\"renewal_fee_ugx\":5000,\"duration_days\":30,\"listing_quantity\":1,\"allowed_account_types\":\"all\",\"is_active\":true,\"is_renewal\":false,\"boost_price_ugx\":5000,\"featured_price_ugx\":10000},\"agent\":{\"id\":\"agent\",\"name\":\"Bronze\",\"tagline\":\"Built for independent agents & brokers selling high-value items\",\"feeUgx\":20000,\"renewalFeeUgx\":7000,\"durationDays\":30,\"listingQuantity\":1,\"allowedAccountTypes\":\"all\",\"isActive\":true,\"badge\":\"Bronze\",\"boostPriceUgx\":5000,\"featuredPriceUgx\":10000,\"features\":[\"1 agent-priority product listing\",\"Highlighted Agent contact card\",\"30 days priority lead matching\",\"Zero sales commission\"],\"isRenewal\":false,\"fee_ugx\":20000,\"renewal_fee_ugx\":7000,\"duration_days\":30,\"listing_quantity\":1,\"allowed_account_types\":\"all\",\"is_active\":true,\"is_renewal\":false,\"boost_price_ugx\":5000,\"featured_price_ugx\":10000},\"business_pro\":{\"id\":\"business_pro\",\"name\":\"Business Pro Pack\",\"tagline\":\"Multi-item or single-product promotion for verified Uganda shops\",\"feeUgx\":35000,\"renewalFeeUgx\":12000,\"durationDays\":45,\"listingQuantity\":5,\"allowedAccountTypes\":\"business\",\"isActive\":true,\"badge\":\"Business Pro\",\"boostPriceUgx\":5000,\"featuredPriceUgx\":10000,\"features\":[\"Up to 5 product listings (or single-product boost)\",\"45 days extended marketplace duration\",\"Business storefront highlight\",\"Priority buyer inquiry routing\"],\"isRenewal\":false,\"fee_ugx\":35000,\"renewal_fee_ugx\":12000,\"duration_days\":45,\"listing_quantity\":5,\"allowed_account_types\":\"business\",\"is_active\":true,\"is_renewal\":false,\"boost_price_ugx\":5000,\"featured_price_ugx\":10000},\"business_golden\":{\"id\":\"business_golden\",\"name\":\"Business Golden\",\"tagline\":\"Premium high-volume business tier with homepage & district priority\",\"feeUgx\":65000,\"renewalFeeUgx\":25000,\"durationDays\":60,\"listingQuantity\":15,\"allowedAccountTypes\":\"business\",\"isActive\":true,\"badge\":\"Business Golden\",\"boostPriceUgx\":5000,\"featuredPriceUgx\":10000,\"features\":[\"Up to 15 product listings (single-product eligible)\",\"60 days extended visibility\",\"Golden business placement across categories\",\"Priority WhatsApp & call lead alerts\"],\"isRenewal\":false,\"fee_ugx\":65000,\"renewal_fee_ugx\":25000,\"duration_days\":60,\"listing_quantity\":15,\"allowed_account_types\":\"business\",\"is_active\":true,\"is_renewal\":false,\"boost_price_ugx\":5000,\"featured_price_ugx\":10000},\"diamond\":{\"id\":\"diamond\",\"name\":\"Diamond\",\"tagline\":\"Maximum nationwide spotlight for flagship listings & enterprise brands\",\"feeUgx\":100000,\"renewalFeeUgx\":40000,\"durationDays\":90,\"listingQuantity\":30,\"allowedAccountTypes\":\"business\",\"isActive\":true,\"badge\":\"Diamond\",\"boostPriceUgx\":5000,\"featuredPriceUgx\":10000,\"features\":[\"Up to 30 listings or flagship single-product Diamond spotlight\",\"90 days nationwide top-banner priority\",\"Top placement in search & categories\",\"Dedicated VIP marketplace visibility\"],\"isRenewal\":false,\"fee_ugx\":100000,\"renewal_fee_ugx\":40000,\"duration_days\":90,\"listing_quantity\":30,\"allowed_account_types\":\"business\",\"is_active\":true,\"is_renewal\":false,\"boost_price_ugx\":5000,\"featured_price_ugx\":10000},\"renew\":{\"id\":\"renew\",\"name\":\"Ad Re-subscription\",\"tagline\":\"Reactivate an expired advertisement for another 30 days\",\"feeUgx\":1000,\"renewalFeeUgx\":2000,\"durationDays\":30,\"listingQuantity\":1,\"allowedAccountTypes\":\"all\",\"isActive\":true,\"isRenewal\":true,\"badge\":\"Renew\",\"boostPriceUgx\":5000,\"featuredPriceUgx\":10000,\"features\":[\"30 days renewed public visibility\",\"Keep all previous views & buyer inquiries\",\"Instant reactivation via Mobile Money\"],\"fee_ugx\":1000,\"renewal_fee_ugx\":2000,\"duration_days\":30,\"listing_quantity\":1,\"allowed_account_types\":\"all\",\"is_active\":true,\"is_renewal\":true,\"boost_price_ugx\":5000,\"featured_price_ugx\":10000}}"
   },
   "users": [
     {
@@ -481,29 +562,29 @@
       ],
       "fields": [
         {
+          "name": "rentPeriod",
+          "label": "Rent Frequency",
+          "type": "select",
           "options": [
             "Per Month",
             "Per Day",
             "Per Year"
-          ],
-          "type": "select",
-          "name": "rentPeriod",
-          "label": "Rent Frequency"
+          ]
         },
         {
+          "label": "Bedrooms",
           "type": "number",
-          "name": "bedrooms",
-          "label": "Bedrooms"
+          "name": "bedrooms"
         },
         {
-          "name": "waterElectricity",
-          "type": "select",
+          "label": "Utilities Included",
           "options": [
             "Yaka & National Water Pre-installed",
             "Inclusive in Rent",
             "Separate Meter"
           ],
-          "label": "Utilities Included"
+          "name": "waterElectricity",
+          "type": "select"
         }
       ]
     },
@@ -679,18 +760,18 @@
       ],
       "fields": [
         {
-          "name": "brandOrOrigin",
           "type": "text",
-          "label": "Brand / Manufacturer"
+          "label": "Brand / Manufacturer",
+          "name": "brandOrOrigin"
         },
         {
+          "type": "select",
+          "label": "Site Delivery Available?",
           "options": [
             "Yes, Free Delivery within District",
             "Yes, Transport at Buyer Cost",
             "Self-Pickup Only"
           ],
-          "label": "Site Delivery Available?",
-          "type": "select",
           "name": "deliveryAvailable"
         }
       ]
@@ -712,18 +793,18 @@
       "fields": [
         {
           "label": "Years of Experience",
-          "type": "number",
-          "name": "experienceYears"
+          "name": "experienceYears",
+          "type": "number"
         },
         {
-          "label": "Pricing Model",
           "type": "select",
           "name": "pricingModel",
           "options": [
             "Per Project",
             "Hourly Rate",
             "Consultation Basis"
-          ]
+          ],
+          "label": "Pricing Model"
         }
       ]
     },
@@ -743,18 +824,18 @@
       ],
       "fields": [
         {
-          "required": true,
           "label": "Service Coverage Area",
           "type": "text",
-          "name": "serviceArea"
+          "name": "serviceArea",
+          "required": true
         },
         {
+          "name": "calloutAvailable",
+          "type": "select",
           "options": [
             "Yes, We Travel to Client",
             "Workshop Visit Only"
           ],
-          "name": "calloutAvailable",
-          "type": "select",
           "label": "Mobile / Home Callout"
         }
       ]
@@ -814,7 +895,86 @@
       "slug": "phone-accessories-"
     }
   ],
-  "listings": [],
+  "listings": [
+    {
+      "id": "ad-1796139535404-596609",
+      "sellerId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
+      "sellerName": "Quest Savior",
+      "sellerPhone": "+256794364548",
+      "sellerWhatsapp": "+256794364548",
+      "sellerVerified": true,
+      "categoryId": "cat_fashion",
+      "categoryName": "Fashion and personal beauty",
+      "subcategory": "Men Shoes & Clothing",
+      "title": "Ear ring",
+      "description": "Ladies, ear ring brand new",
+      "price": 12000,
+      "priceType": "fixed",
+      "condition": "new",
+      "district": "Kampala Capital City",
+      "town": "Kampala Capital City",
+      "images": [
+        "https://www.kumpimarketuganda.com/api/uploads?key=listings%2F2026-12%2FbpzCx5PnIcQTJKRuq6GHl9mHCnN2_ad_7a0c43b51f0055223434.jpg"
+      ],
+      "status": "active",
+      "packageId": "standard",
+      "feePaidUgx": 0,
+      "viewsCount": 5,
+      "impressionsCount": 0,
+      "phoneClicksCount": 0,
+      "whatsappClicksCount": 0,
+      "inquiriesCount": 0,
+      "favoritesCount": 0,
+      "sharesCount": 0,
+      "createdAt": "2026-12-01T15:38:55.405Z",
+      "expiresAt": "2026-12-31T15:38:55.407Z",
+      "updatedAt": "2026-12-01T15:38:55.405Z",
+      "isPromoted": false,
+      "paymentPhone": "+256794364548",
+      "paymentProvider": "free_posting",
+      "isFreeListing": true,
+      "attributes": {}
+    },
+    {
+      "id": "ad-1796139647383-90b96f",
+      "sellerId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
+      "sellerName": "Quest Savior",
+      "sellerPhone": "+256794364548",
+      "sellerWhatsapp": "+256794364548",
+      "sellerVerified": true,
+      "categoryId": "cat_fashion",
+      "categoryName": "Fashion and personal beauty",
+      "subcategory": "Men Shoes & Clothing",
+      "title": "Ear ring",
+      "description": "High quality ear ring",
+      "price": 12000,
+      "priceType": "fixed",
+      "condition": "new",
+      "district": "Kampala Capital City",
+      "town": "Kampala Capital City",
+      "images": [
+        "https://www.kumpimarketuganda.com/api/uploads?key=listings%2F2026-12%2FbpzCx5PnIcQTJKRuq6GHl9mHCnN2_ad_7a0c43b51f0055223434.jpg"
+      ],
+      "status": "active",
+      "packageId": "standard",
+      "feePaidUgx": 0,
+      "viewsCount": 4,
+      "impressionsCount": 0,
+      "phoneClicksCount": 0,
+      "whatsappClicksCount": 1,
+      "inquiriesCount": 0,
+      "favoritesCount": 0,
+      "sharesCount": 2,
+      "createdAt": "2026-12-01T15:40:47.383Z",
+      "expiresAt": "2026-12-31T15:40:47.385Z",
+      "updatedAt": "2026-12-01T15:40:47.383Z",
+      "isPromoted": false,
+      "paymentPhone": "+256794364548",
+      "paymentProvider": "free_posting",
+      "isFreeListing": true,
+      "attributes": {}
+    }
+  ],
   "payments": [
     {
       "reference": "MOMO-UG-7736581",
@@ -1113,6 +1273,17 @@
       "actorId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
       "actorName": "Savior Quest",
       "actorRole": "admin",
+      "action": "ADMIN_PASSCODE_CREATED",
+      "targetType": "setting",
+      "targetId": "apc_1796202549889_175d0cd0",
+      "details": "Created admin passcode \"Primary Admin Passcode\"",
+      "id": "log_1796202549890_p5on",
+      "timestamp": "2026-12-02T09:09:09.890Z"
+    },
+    {
+      "actorId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
+      "actorName": "Savior Quest",
+      "actorRole": "admin",
       "action": "DELETE_LISTING",
       "targetType": "listing",
       "targetId": "ad_1795427051362_wz1v",
@@ -1256,5 +1427,17 @@
   "searchLogs": [],
   "freeRenewalClaims": [],
   "privacyRequests": [],
-  "adminPasscodes": []
+  "adminPasscodes": [
+    {
+      "id": "apc_1796202549889_175d0cd0",
+      "label": "Primary Admin Passcode",
+      "passcodeHash": "pbkdf2_sha256$100000$363f188e4488fe4e8eb9744051b2be9b$8f545d755e4ba19f2e88c594ce7167b721a7be7dcf240f63a19b53e63cccd013",
+      "salt": "363f188e4488fe4e8eb9744051b2be9b",
+      "isActive": true,
+      "createdAt": "2026-12-02T09:09:09.889Z",
+      "updatedAt": "2026-12-02T09:09:09.889Z",
+      "createdBy": "saviorquest3@gmail.com"
+    }
+  ],
+  "adminPanelHmacSecret": "5a49236c6cc60128a1541c7045739f386f76e98832d5b90dfe4e4becebb9aec8"
 }

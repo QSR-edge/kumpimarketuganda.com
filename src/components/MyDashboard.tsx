@@ -42,8 +42,10 @@ import {
   Download,
   Shield,
   FileText,
-  Mail
+  Mail,
+  Flame
 } from 'lucide-react';
+import { BoostListingModal } from './BoostListingModal';
 
 export const MyDashboard: React.FC = () => {
   const {
@@ -67,7 +69,7 @@ export const MyDashboard: React.FC = () => {
     settings
   } = useApp();
 
-  const renewalFeeUgx = settings?.renewalFeeUgx || settings?.packages?.renew?.feeUgx || 2000;
+  const renewalFeeUgx = settings?.renewalFeeUgx ?? 2000;
   const publishingFeeUgx = settings?.standardListingFeeUgx || settings?.packages?.standard?.feeUgx || 5000;
   const isFreePosting = Boolean(settings?.freePostingEnabled);
 
@@ -134,6 +136,9 @@ export const MyDashboard: React.FC = () => {
       setKycIdNumber(currentUser.nationalIdNumber || '');
     }
   }, [currentUser]);
+
+  // Boost to Homepage Banner State
+  const [boostingAd, setBoostingAd] = useState<Advertisement | null>(null);
 
   // Re-subscription / Renewal State (UGX 2,000 for 30 days)
   const [renewingAd, setRenewingAd] = useState<Advertisement | null>(null);
@@ -1327,11 +1332,10 @@ export const MyDashboard: React.FC = () => {
                 </div>
               )}
 
-              <div className="bg-amber-50/90 border border-amber-200/90 rounded-xl p-3 text-xs text-amber-950 flex items-start gap-2.5">
-                <Clock className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
-                <div className="leading-relaxed">
-                  <span className="font-bold">Automated Cleanup Rule: </span>
-                  Ads remain active for 30 days. When an ad expires, it is immediately hidden from buyers, and the seller has a <strong>3-day renewal grace period</strong> to reactivate it for only UGX {renewalFeeUgx.toLocaleString()} without having to re-create it. Exactly 3 days after expiration, the system <strong>automatically and permanently deletes</strong> the expired ad and its uploaded photos.
+              <div className="bg-amber-50/90 border border-amber-200/90 rounded-xl p-3 text-xs text-amber-950 flex items-center gap-2.5">
+                <Clock className="w-4 h-4 text-amber-700 shrink-0" />
+                <div className="font-semibold">
+                  Automatic cleanup after expiry and 3-day grace period
                 </div>
               </div>
 
@@ -1368,8 +1372,11 @@ export const MyDashboard: React.FC = () => {
                     }`}
                   >
                     {/* Item info */}
-                    <div className="flex items-start gap-4 flex-1 min-w-0">
-                      <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl bg-slate-50 overflow-hidden shrink-0 border border-slate-200 relative flex items-center justify-center">
+                    <div
+                      onClick={() => setSelectedListingId(ad.id)}
+                      className="flex items-start gap-4 flex-1 min-w-0 cursor-pointer group"
+                    >
+                      <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl bg-slate-50 overflow-hidden shrink-0 border border-slate-200 relative flex items-center justify-center group-hover:border-emerald-400 transition-colors">
                         {ad.images && ad.images.length > 0 ? (
                           <img
                             src={normalizeImageUrl(ad.images[0])}
@@ -1608,7 +1615,7 @@ export const MyDashboard: React.FC = () => {
                         )
                       )}
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           onClick={() => setSelectedListingId(ad.id)}
                           className="px-3 py-1.5 min-h-[36px] bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition-colors cursor-pointer flex items-center gap-1"
@@ -1617,6 +1624,35 @@ export const MyDashboard: React.FC = () => {
                           <ExternalLink className="w-3.5 h-3.5" />
                           <span>View</span>
                         </button>
+
+                        {/* Boost to Homepage Banner */}
+                        {!isExpired && ad.status === 'active' && (() => {
+                          const isBoostLive = Boolean(
+                            ad.isBoosted &&
+                              ad.isBannerActive !== false &&
+                              (!ad.boostExpiresAt || new Date(ad.boostExpiresAt).getTime() > Date.now())
+                          );
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => setBoostingAd(ad)}
+                              className={`px-3 py-1.5 min-h-[36px] text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs shrink-0 border ${
+                                isBoostLive
+                                  ? 'bg-amber-100 hover:bg-amber-200 text-amber-900 border-amber-300'
+                                  : 'bg-amber-600 hover:bg-amber-700 text-white border-amber-700'
+                              }`}
+                              style={{
+                                backgroundColor: isBoostLive ? '#fef3c7' : '#d97706',
+                                color: isBoostLive ? '#78350f' : '#ffffff',
+                                borderColor: isBoostLive ? '#fcd34d' : '#b45309'
+                              }}
+                              title="Display on homepage rotating promotional banner"
+                            >
+                              <Flame className="w-3.5 h-3.5 shrink-0" />
+                              <span>{isBoostLive ? 'Boosted (Active)' : 'Boost'}</span>
+                            </button>
+                          );
+                        })()}
 
                         {/* Toggle Sold */}
                         {!isPending && (
@@ -1628,7 +1664,7 @@ export const MyDashboard: React.FC = () => {
                                 : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                             }`}
                           >
-                            {ad.status === 'sold' ? 'Sold ✓' : 'Mark Sold'}
+                            {ad.status === 'sold' ? 'Sold' : 'Mark Sold'}
                           </button>
                         )}
 
@@ -2809,6 +2845,18 @@ export const MyDashboard: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Boost Listing Modal */}
+      {boostingAd && (
+        <BoostListingModal
+          listing={boostingAd}
+          onClose={() => setBoostingAd(null)}
+          onSuccess={() => {
+            setBoostingAd(null);
+            loadDashboardData();
+          }}
+        />
       )}
     </div>
   );

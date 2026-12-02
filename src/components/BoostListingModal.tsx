@@ -1,0 +1,474 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import { Advertisement, User } from '../types';
+import { useApp } from '../context/AppContext';
+import { api } from '../lib/api';
+import { normalizePackagesMap } from '../lib/packages';
+import {
+  X,
+  Flame,
+  CheckCircle,
+  Clock,
+  Sparkles,
+  RotateCw,
+  ExternalLink,
+  Smartphone
+} from 'lucide-react';
+
+interface BoostListingModalProps {
+  listing: Advertisement | null;
+  onClose: () => void;
+  onSuccess: (updated: Advertisement) => void;
+}
+
+export const BoostListingModal: React.FC<BoostListingModalProps> = ({
+  listing,
+  onClose,
+  onSuccess
+}) => {
+  const { settings, currentUser, addToast, triggerDataRefresh } = useApp();
+
+  const [payerPhone, setPayerPhone] = useState<string>('');
+  const [payerName, setPayerName] = useState<string>('');
+  const [payerEmail, setPayerEmail] = useState<string>('');
+  const [refInput, setRefInput] = useState<string>('');
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [isCheckingStatus, setIsCheckingStatus] = useState<boolean>(false);
+
+  // JJuma session states
+  const [txSlug, setTxSlug] = useState<string>('');
+  const [txRef, setTxRef] = useState<string>('');
+  const [quote, setQuote] = useState<{ amount: number; processingFee: number; totalToPay: number } | null>(null);
+  const [payFlowInfo, setPayFlowInfo] = useState<{
+    referenceCode?: string;
+    clientRequestId?: string;
+    actionUrl?: string;
+    mode?: string;
+    message?: string;
+  } | null>(null);
+
+  const durationDays = settings?.boostBannerDurationDays || 14;
+  const normalizedPackages = normalizePackagesMap(settings?.packages, settings);
+  const pkg = listing ? normalizedPackages[listing.packageId] : undefined;
+  const isFreeBoostSetting = Boolean(settings?.freeBoostEnabled);
+  const rawBoostPrice = typeof pkg?.boostPriceUgx === 'number'
+    ? pkg.boostPriceUgx
+    : (typeof settings?.boostPriceUgx === 'number' ? settings.boostPriceUgx : 5000);
+  const effectiveFee = isFreeBoostSetting ? 0 : Math.max(0, Number(rawBoostPrice));
+  const isFree = isFreeBoostSetting || effectiveFee === 0;
+
+  const completeBoostActivation = useCallback(
+    async (transactionId?: string, referenceCode?: string) => {
+      if (!listing) return;
+      try {
+        setIsSubmitting(true);
+        const userToUse = currentUser || ({ id: listing.sellerId, name: listing.sellerName, role: 'seller' } as User);
+        const updated = await api.boostListing(
+          listing,
+          {
+            feePaidUgx: effectiveFee,
+            durationDays,
+            jjumaTransactionId: transactionId,
+            jjumaReference: referenceCode,
+            clientRequestId: payFlowInfo?.clientRequestId
+          },
+          userToUse
+        );
+        triggerDataRefresh();
+        addToast(
+          `"${listing.title}" boosted! It is now live on the homepage rotating banner for ${durationDays} days.`,
+          'success'
+        );
+        onSuccess(updated);
+        onClose();
+      } catch (err: any) {
+        addToast(err?.message || 'Failed to activate boost', 'error');
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [listing, currentUser, effectiveFee, durationDays, payFlowInfo?.clientRequestId, triggerDataRefresh, addToast, onSuccess, onClose]
+  );
+
+  // Initialize form
+  useEffect(() => {
+    if (!listing) return;
+    const contactPhone = listing.sellerPhone || currentUser?.phone || '';
+    const contactName = (currentUser?.name || listing.sellerName || '').trim() || 'Kumpi Market Seller';
+    const contactEmail = currentUser?.email && !currentUser.email.includes('guest@') ? currentUser.email.trim() : '';
+
+    setPayerPhone(contactPhone);
+    setPayerName(contactName);
+    setPayerEmail(contactEmail);
+    setRefInput('');
+    setTxSlug('');
+    setTxRef('');
+    setQuote(null);
+    setPayFlowInfo(null);
+
+    if (effectiveFee > 0) {
+      api
+        .jjumaProxyCreate({
+          packageId: listing.packageId,
+          type: 'boost',
+          amountUgx: effectiveFee,
+          customerName: contactName,
+          customerEmail: contactEmail,
+          customerPhone: contactPhone,
+          description: `Kumpi Market Boost (${durationDays} Days): ${listing.title.slice(0, 45)}`
+        })
+        .then((res) => {
+          setTxSlug(res.transactionId);
+          setTxRef(res.reference);
+          api
+            .jjumaProxyQuote(res.transactionId, res.amountUgx || effectiveFee)
+            .then((q) => setQuote({ amount: q.amount, processingFee: q.processingFee, totalToPay: q.totalToPay }))
+            .catch(() => {});
+        })
+        .catch(() => {});
+    }
+  }, [listing?.id, effectiveFee, durationDays]);
+
+  // Auto-polling for payment completion
+  useEffect(() => {
+    if (!listing || effectiveFee <= 0 || !txSlug) return;
+
+    let isMounted = true;
+    const interval = setInterval(async () => {
+      try {
+        const res = await api.jjumaProxyStatus({
+          slug: txSlug || undefined,
+          ref: payFlowInfo?.referenceCode || txRef || undefined,
+          clientRequestId: payFlowInfo?.clientRequestId
+        });
+        if (res?.verified) {
+          if (!isMounted) return;
+          clearInterval(interval);
+          completeBoostActivation(txSlug, res.referenceCode || txRef);
+        }
+      } catch {
+        // silent polling
+      }
+    }, 2500);
+
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
+  }, [listing?.id, txSlug, txRef, payFlowInfo, effectiveFee, completeBoostActivation]);
+
+  if (!listing) return null;
+
+  const handleFreeBoost = async () => {
+    await completeBoostActivation();
+  };
+
+  const handleTriggerMobileMoneyPrompt = async () => {
+    const cleanPhone = payerPhone.trim() || listing.sellerPhone || '';
+    if (!cleanPhone) {
+      addToast('Please enter your Mobile Money phone number', 'error');
+      return;
+    }
+    setIsSubmitting(true);
+    try {
+      let activeSlug = txSlug;
+      let activeRef = txRef;
+
+      if (!activeSlug) {
+        const created = await api.jjumaProxyCreate({
+          packageId: listing.packageId,
+          type: 'boost',
+          amountUgx: effectiveFee,
+          customerName: payerName.trim() || listing.sellerName || 'Kumpi Market Seller',
+          customerEmail: payerEmail.trim() || undefined,
+          customerPhone: cleanPhone,
+          description: `Kumpi Market Boost (${durationDays} Days): ${listing.title.slice(0, 45)}`
+        });
+        activeSlug = created.transactionId;
+        activeRef = created.reference;
+        setTxSlug(activeSlug);
+        setTxRef(activeRef);
+      }
+
+      const res = await api.jjumaProxyPay({
+        slug: activeSlug,
+        senderPhone: cleanPhone,
+        senderName: payerName.trim() || listing.sellerName || 'Kumpi Market Seller',
+        senderEmail: payerEmail.trim() || undefined,
+        amount: effectiveFee,
+        displayAmount: quote?.totalToPay || effectiveFee
+      });
+
+      setPayFlowInfo({
+        referenceCode: res?.referenceCode || activeRef,
+        clientRequestId: res?.clientRequestId,
+        actionUrl: res?.checkoutUrl,
+        mode: res?.action,
+        message: res?.message
+      });
+
+      if (res?.verified) {
+        await completeBoostActivation(activeSlug, res.referenceCode || activeRef);
+        return;
+      }
+
+      addToast(res?.message || `USSD prompt sent to ${cleanPhone}. Please approve with your PIN.`, 'info');
+    } catch (err: any) {
+      addToast(err?.message || 'Failed to initiate Mobile Money request', 'error');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleManualVerify = async () => {
+    const refToUse = (refInput || txRef).trim();
+    if (!refToUse && !txSlug) {
+      addToast('Please enter your Transaction Reference or ID to verify.', 'error');
+      return;
+    }
+    setIsCheckingStatus(true);
+    try {
+      const statusRes = await api.jjumaProxyStatus({
+        slug: txSlug || undefined,
+        ref: refToUse || payFlowInfo?.referenceCode || txRef || undefined,
+        clientRequestId: payFlowInfo?.clientRequestId
+      });
+
+      if (statusRes?.verified) {
+        await completeBoostActivation(
+          txSlug || undefined,
+          statusRes.referenceCode || refToUse || payFlowInfo?.referenceCode || txRef || undefined
+        );
+      } else {
+        addToast(
+          statusRes?.message ||
+            'Payment has not completed yet. Please approve the USSD prompt on your phone and try again.',
+          'info'
+        );
+      }
+    } catch (err: any) {
+      addToast(err?.message || 'Verification check failed', 'error');
+    } finally {
+      setIsCheckingStatus(false);
+    }
+  };
+
+  const isCurrentlyBoosted =
+    listing.isBoosted &&
+    listing.isBannerActive !== false &&
+    (!listing.boostExpiresAt || new Date(listing.boostExpiresAt).getTime() > Date.now());
+
+  const totalToPayDisplay = quote?.totalToPay || effectiveFee;
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-200"
+      onClick={onClose}
+    >
+      <div
+        className="relative w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="shrink-0 bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 p-4 sm:p-5 text-white flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-sm flex items-center justify-center shrink-0">
+              <Flame className="w-5 h-5 text-amber-200" />
+            </div>
+            <div>
+              <h3 className="text-base sm:text-lg font-black tracking-tight">
+                {isCurrentlyBoosted ? 'Extend Banner Boost' : 'Boost to Homepage Banner'}
+              </h3>
+              <p className="text-xs text-amber-100/90 font-medium">
+                {durationDays} days on the rotating homepage promotional banner
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Scrollable Content */}
+        <div className="flex-1 min-h-0 p-4 sm:p-5 space-y-3.5 overflow-y-auto">
+          {/* Target Ad Info Card */}
+          <div className="p-3 bg-amber-50/70 border border-amber-200/80 rounded-xl flex items-center gap-3">
+            <img
+              src={listing.images?.[0] || '/assets/images/hero_marketplace_uganda_1792597314940.jpg'}
+              alt={listing.title}
+              className="w-14 h-14 rounded-lg object-cover shrink-0 border border-amber-300"
+            />
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <h4 className="text-xs sm:text-sm font-bold text-slate-900 truncate">{listing.title}</h4>
+              <p className="text-xs font-black text-amber-800">
+                {listing.priceType === 'contact_for_price'
+                  ? 'Contact for Price'
+                  : `UGX ${Number(listing.price || 0).toLocaleString()}`}
+              </p>
+              <p className="text-[11px] text-slate-600 truncate">
+                {listing.district} • {listing.categoryName}
+              </p>
+            </div>
+          </div>
+
+          {isFree ? (
+            <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2 text-center">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-xs">
+                <CheckCircle className="w-3.5 h-3.5 text-emerald-700" />
+                <span>Free Boosting Enabled</span>
+              </div>
+              <p className="text-xs text-emerald-950 font-medium">
+                Boost this product directly onto the homepage banner for <strong>{durationDays} days</strong> at zero cost (UGX 0).
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {/* Cost summary */}
+              <div className="flex items-center justify-between p-3 bg-slate-100 rounded-xl border border-slate-200">
+                <div className="space-y-0.5">
+                  <span className="text-xs font-bold text-slate-700">Boost Duration</span>
+                  <p className="text-[11px] text-slate-500">{durationDays} Days on Homepage Banner</p>
+                </div>
+                <div className="text-right">
+                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Total Fee</span>
+                  <span className="text-lg font-black text-amber-700 tabular-nums">
+                    UGX {totalToPayDisplay.toLocaleString()}
+                  </span>
+                </div>
+              </div>
+
+              {/* Mobile Money Phone Input */}
+              <div>
+                <label className="text-xs font-bold text-slate-800 block mb-1">
+                  Mobile Money Phone Number (MTN / Airtel)
+                </label>
+                <div className="relative">
+                  <Smartphone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="tel"
+                    value={payerPhone}
+                    onChange={(e) => setPayerPhone(e.target.value)}
+                    placeholder="e.g. 0770000000 / 0750000000"
+                    className="w-full min-h-[42px] pl-9 pr-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                </div>
+              </div>
+
+              {payFlowInfo && (
+                <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl space-y-2 text-xs text-amber-900">
+                  <div className="flex items-center gap-2 font-bold text-amber-800">
+                    <Clock className="w-4 h-4 animate-pulse shrink-0" />
+                    <span>Approve Prompt on Your Phone</span>
+                  </div>
+                  <p className="text-[11px] text-amber-800/90 leading-relaxed">
+                    {payFlowInfo.message ||
+                      `Check ${payerPhone} and enter your Mobile Money PIN. This window automatically detects confirmation.`}
+                  </p>
+                  {payFlowInfo.actionUrl && (
+                    <a
+                      href={payFlowInfo.actionUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-900 underline"
+                    >
+                      <span>Open Payment Gateway</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
+                </div>
+              )}
+
+              {/* Manual Verification Fallback */}
+              {txSlug && (
+                <div className="pt-2 border-t border-slate-200 space-y-2">
+                  <label className="text-[11px] font-bold text-slate-600 block">
+                    Already approved with PIN? Verify here:
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={refInput}
+                      onChange={(e) => setRefInput(e.target.value)}
+                      placeholder={`Ref or TXN (e.g. ${txRef || txSlug})`}
+                      className="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-amber-500 font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleManualVerify}
+                      disabled={isCheckingStatus}
+                      className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 shrink-0"
+                    >
+                      {isCheckingStatus ? (
+                        <RotateCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <CheckCircle className="w-3.5 h-3.5" />
+                      )}
+                      <span>Confirm</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Compact Benefits Box */}
+          <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5 text-xs text-slate-700">
+            <div className="flex items-center gap-1.5 font-bold text-slate-900 text-xs">
+              <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+              <span>Homepage Promotional Banner Placement</span>
+            </div>
+            <p className="text-[11px] text-slate-600 leading-snug">
+              Displays every {settings?.boostBannerRotationSeconds || 5} seconds at the top of Kumpi Market for {durationDays} days so buyers tap directly into your listing.
+            </p>
+          </div>
+        </div>
+
+        {/* Sticky Always-Visible Payment Footer */}
+        <div className="shrink-0 border-t border-slate-200 bg-white px-4 py-3 sm:px-5 flex items-center justify-between gap-2.5 shadow-[0_-4px_12px_rgba(15,23,42,0.06)]">
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
+          >
+            Cancel
+          </button>
+
+          {isFree ? (
+            <button
+              type="button"
+              onClick={handleFreeBoost}
+              disabled={isSubmitting}
+              className="flex-1 min-h-[44px] py-2.5 px-4 bg-emerald-700 hover:bg-emerald-800 text-white font-black text-xs sm:text-sm rounded-xl shadow-md transition-all cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50"
+            >
+              {isSubmitting ? <RotateCw className="w-4 h-4 animate-spin" /> : <Flame className="w-4 h-4" />}
+              <span>{isSubmitting ? 'Activating Boost...' : `Boost for Free (UGX 0)`}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleTriggerMobileMoneyPrompt}
+              disabled={isSubmitting || !payerPhone.trim()}
+              className="flex-1 min-h-[44px] py-2.5 px-4 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-black text-xs sm:text-sm rounded-xl shadow-md transition-all disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
+            >
+              {isSubmitting ? (
+                <RotateCw className="w-4 h-4 animate-spin" />
+              ) : (
+                <Flame className="w-4 h-4" />
+              )}
+              <span>
+                {isSubmitting
+                  ? 'Initiating Payment...'
+                  : payFlowInfo
+                    ? `Resend Payment Prompt (UGX ${totalToPayDisplay.toLocaleString()})`
+                    : `Pay UGX ${totalToPayDisplay.toLocaleString()} via Mobile Money`}
+              </span>
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

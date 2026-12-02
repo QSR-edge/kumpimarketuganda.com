@@ -45,26 +45,54 @@ async function resolvePackageFeeFromD1OrDefault(packageId: unknown, type: unknow
       }
     } catch {}
   }
+  if (!settings) {
+    try {
+      const mod: any = await import('./db.js');
+      if (mod?.db && typeof mod.db.getSettings === 'function') {
+        settings = mod.db.getSettings();
+      }
+    } catch {}
+  }
+
+  const isBoost = String(type || '').toLowerCase() === 'boost';
+  const isFreeBoost = Boolean(settings?.freeBoostEnabled ?? settings?.free_boost_enabled);
+  const pkgObj = settings?.packages?.[normPkg];
+  const resolvedBoostPrice = isFreeBoost
+    ? 0
+    : typeof pkgObj?.boostPriceUgx === 'number'
+      ? Math.max(0, Number(pkgObj.boostPriceUgx))
+      : typeof settings?.boostPriceUgx === 'number'
+        ? Math.max(0, Number(settings.boostPriceUgx))
+        : 5000;
+
+  if (isBoost) {
+    return resolvedBoostPrice;
+  }
 
   if (isRenewal) {
-    if (typeof settings?.packages?.renew?.feeUgx === 'number') {
-      return Math.max(100, Number(settings.packages.renew.feeUgx));
+    if (rawPkg && rawPkg !== 'renew' && typeof pkgObj?.renewalFeeUgx === 'number' && pkgObj.renewalFeeUgx >= 0) {
+      return Math.max(100, Number(pkgObj.renewalFeeUgx));
     }
     if (typeof settings?.renewalFeeUgx === 'number') {
       return Math.max(100, Number(settings.renewalFeeUgx));
     }
+    if (typeof settings?.packages?.renew?.feeUgx === 'number') {
+      return Math.max(100, Number(settings.packages.renew.feeUgx));
+    }
     return DEFAULT_PACKAGE_FEES_UGX.renew;
   }
 
-  const pkgObj = settings?.packages?.[normPkg];
-  const baseFee = pkgObj?.feeUgx
-    ? Math.max(100, Number(pkgObj.feeUgx))
-    : (normPkg === 'standard' && typeof settings?.standardListingFeeUgx === 'number')
-      ? Math.max(100, Number(settings.standardListingFeeUgx))
-      : (DEFAULT_PACKAGE_FEES_UGX[normPkg] ?? DEFAULT_PACKAGE_FEES_UGX.standard);
+  const isFreePosting = Boolean(settings?.freePostingEnabled ?? settings?.free_posting_enabled);
+  const baseFee = isFreePosting
+    ? 0
+    : pkgObj?.feeUgx
+      ? Math.max(100, Number(pkgObj.feeUgx))
+      : (normPkg === 'standard' && typeof settings?.standardListingFeeUgx === 'number')
+        ? Math.max(100, Number(settings.standardListingFeeUgx))
+        : (DEFAULT_PACKAGE_FEES_UGX[normPkg] ?? DEFAULT_PACKAGE_FEES_UGX.standard);
 
-  const boostAddon = Math.max(0, Number(pkgObj?.boostPriceUgx ?? 5000));
-  const featAddon = Math.max(0, Number(pkgObj?.featuredPriceUgx ?? 10000));
+  const boostAddon = resolvedBoostPrice;
+  const featAddon = isFreePosting ? 0 : Math.max(0, Number(pkgObj?.featuredPriceUgx ?? 10000));
   const roundedReq = Number.isFinite(requestedAmount) ? Math.round(requestedAmount) : 0;
   if (
     roundedReq > baseFee &&

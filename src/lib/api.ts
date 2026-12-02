@@ -249,14 +249,10 @@ export const API_BASE =
 
 export const isStaticHosting = (): boolean => {
   if (typeof window === 'undefined') return false;
-  const host = window.location.hostname;
   return (
-    host.includes('kumpimarket') ||
-    host.includes('pages.dev') ||
-    host.includes('netlify.app') ||
-    host.includes('github.io') ||
     window.location.protocol === 'file:' ||
-    (typeof navigator !== 'undefined' && navigator.userAgent.includes('KumpiMarketApp'))
+    window.location.protocol === 'capacitor:' ||
+    window.location.protocol === 'ionic:'
   );
 };
 
@@ -267,27 +263,34 @@ export async function fetchApi<T>(path: string, options: RequestInit = {}, user?
     throw new Error(`Cloudflare D1 mode: ${path} handled via Cloudflare D1 & R2`);
   }
 
-  const headers = new Headers(options.headers || {});
-  headers.set('Content-Type', 'application/json');
-
-  const idToken = await getFirebaseIdToken();
-  if (idToken) {
-    headers.set('Authorization', `Bearer ${idToken}`);
-  }
+  const executeFetch = async (forceRefreshToken: boolean) => {
+    const headers = new Headers(options.headers || {});
+    headers.set('Content-Type', 'application/json');
+    const idToken = await getFirebaseIdToken(forceRefreshToken);
+    if (idToken) {
+      headers.set('Authorization', `Bearer ${idToken}`);
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6500);
+    try {
+      return await fetch(`${API_BASE}${path}`, {
+        ...options,
+        headers,
+        signal: options.signal || controller.signal
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 
   let response: Response;
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4500);
-    response = await fetch(`${API_BASE}${path}`, {
-      ...options,
-      headers,
-      signal: options.signal || controller.signal
-    });
-    clearTimeout(timer);
+    response = await executeFetch(false);
+    if (response.status === 401) {
+      response = await executeFetch(true);
+    }
   } catch {
-    isServerBackendAvailable = false;
-    throw new Error(`API endpoint ${path} unreachable (offline or static hosting)`);
+    throw new Error(`API endpoint ${path} unreachable (offline or timeout)`);
   }
 
   const contentType = response.headers.get('content-type') || '';
@@ -467,33 +470,43 @@ async function fetchD1Json<T = any>(pathAndQuery: string, options: RequestInit =
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 9000);
   try {
-    const headers = new Headers(options.headers || {});
-    headers.set('Content-Type', 'application/json');
-    headers.set('Accept', 'application/json');
-    if (!headers.has('Authorization')) {
-      const token = await getFirebaseIdToken();
-      if (token) {
-        headers.set('Authorization', `Bearer ${token}`);
+    const providedHeaders = new Headers(options.headers || {});
+    const hadExplicitAuth = providedHeaders.has('Authorization');
+
+    const executeD1Fetch = async (forceRefreshToken: boolean) => {
+      const headers = new Headers(options.headers || {});
+      headers.set('Content-Type', 'application/json');
+      headers.set('Accept', 'application/json');
+      if (!hadExplicitAuth || forceRefreshToken) {
+        const token = await getFirebaseIdToken(forceRefreshToken);
+        if (token) {
+          headers.set('Authorization', `Bearer ${token}`);
+        }
       }
+      return fetch(`${API_BASE}/d1${pathAndQuery}`, {
+        ...options,
+        headers,
+        cache: 'no-store',
+        signal: options.signal || controller.signal
+      });
+    };
+
+    let res = await executeD1Fetch(false);
+    if (res.status === 401 && !hadExplicitAuth) {
+      res = await executeD1Fetch(true);
     }
 
-    const res = await fetch(`${API_BASE}/d1${pathAndQuery}`, {
-      ...options,
-      headers,
-      cache: 'no-store',
-      signal: options.signal || controller.signal
-    });
     const ct = res.headers.get('content-type') || '';
     const json = ct.includes('application/json') ? await res.json().catch(() => null) : null;
     if (!res.ok || !json) {
-      const err = new Error(json?.error || `D1 HTTP ${res.status}`) as Error & { code?: string; status?: number; user?: User };
+      const err = new Error(json?.error || `Database HTTP ${res.status}`) as Error & { code?: string; status?: number; user?: User };
       err.status = res.status;
       if (json?.code) err.code = json.code;
       if (json?.user) err.user = json.user;
       throw err;
     }
-    if (json && json.configured === false) {
-      throw new Error('Cloudflare D1 not configured');
+    if (json && json.configured === false && json.success === false) {
+      throw new Error(json?.error || 'Database service is unavailable.');
     }
     return json as T;
   } finally {
@@ -1715,6 +1728,13 @@ export const api = {
         status: isAuthorizedFreeFallback && cachedSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active',
         isPromoted: true,
         isFeatured: Boolean((data as any).isFeatured || data.packageId === 'featured'),
+        isBoosted: Boolean((data as any).isBoosted),
+        boostedAt: (data as any).isBoosted ? now.toISOString() : undefined,
+        boostDurationDays: (data as any).boostDurationDays || ((data as any).isBoosted ? (cachedSettings?.boostBannerDurationDays || 14) : undefined),
+        boostExpiresAt: (data as any).boostExpiresAt || ((data as any).isBoosted ? new Date(now.getTime() + ((data as any).boostDurationDays || cachedSettings?.boostBannerDurationDays || 14) * 24 * 60 * 60 * 1000).toISOString() : undefined),
+        isBannerActive: (data as any).isBoosted ? true : false,
+        bannerClickCount: 0,
+        bannerViewCount: 0,
         createdAt: now.toISOString(),
         expiresAt,
         viewsCount: 1,
@@ -1898,6 +1918,163 @@ export const api = {
     } catch {}
 
     return { success: true };
+  },
+
+  recordBannerInteraction: async (id: string, type: 'view' | 'click') => {
+    if (!isStaticHosting() && isServerBackendAvailable) {
+      try {
+        return await fetchApi<{ success: boolean }>(`/listings/${id}/banner-interaction`, { method: 'POST', body: JSON.stringify({ type }) });
+      } catch {}
+    }
+    const field = type === 'view' ? 'bannerViewCount' : 'bannerClickCount';
+    fetchD1Json('?action=increment-metric', {
+      method: 'POST',
+      body: JSON.stringify({ id, field, delta: 1 })
+    }).catch(() => {});
+    return { success: true };
+  },
+
+  boostListing: async (
+    listing: Advertisement,
+    options: {
+      feePaidUgx?: number;
+      durationDays?: number;
+      jjumaTransactionId?: string;
+      jjumaReference?: string;
+      clientRequestId?: string;
+    },
+    user: User
+  ): Promise<Advertisement> => {
+    invalidateListingsCache();
+    const durationDays = options.durationDays || cachedSettings?.boostBannerDurationDays || 14;
+    let updatedAd: Advertisement | null = null;
+
+    const payload = {
+      id: listing.id,
+      durationDays,
+      feePaidUgx: options.feePaidUgx || 0,
+      jjumaTransactionId: options.jjumaTransactionId,
+      jjumaReference: options.jjumaReference,
+      clientRequestId: options.clientRequestId
+    };
+
+    if (!isStaticHosting() && isServerBackendAvailable) {
+      try {
+        const res = await fetchApi<{ success: boolean; listing: Advertisement }>(
+          `/listings/${encodeURIComponent(listing.id)}/boost`,
+          {
+            method: 'POST',
+            body: JSON.stringify(payload)
+          },
+          user
+        );
+        if (res?.listing) updatedAd = res.listing;
+      } catch (err: any) {
+        if (err?.status === 402 || err?.status === 403 || err?.status === 409) {
+          throw err;
+        }
+        console.warn('Backend boost failed, trying D1 endpoint:', err);
+      }
+    }
+
+    if (!updatedAd) {
+      const d1Res = await fetchD1Json<{ success: boolean; listing?: Advertisement; error?: string }>(
+        '?action=boost-listing',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        }
+      );
+      if (d1Res?.error && !d1Res.success) {
+        throw new Error(d1Res.error);
+      }
+      if (d1Res?.listing) updatedAd = d1Res.listing;
+    }
+
+    if (!updatedAd) {
+      throw new Error('Unable to activate boost. Please verify payment and try again.');
+    }
+
+    try {
+      const stored = localStorage.getItem('findit_cached_listings');
+      const existing: Advertisement[] = stored ? JSON.parse(stored) : [];
+      const next = [updatedAd, ...existing.filter((l) => l.id !== updatedAd!.id)];
+      localStorage.setItem('findit_cached_listings', JSON.stringify(next));
+    } catch {}
+
+    return updatedAd;
+  },
+
+  adminToggleBanner: async (
+    id: string,
+    options: { isBannerActive?: boolean; durationDays?: number; removeBoost?: boolean },
+    user: User
+  ): Promise<Advertisement | null> => {
+    invalidateListingsCache();
+    let updatedAd: Advertisement | null = null;
+    if (!isStaticHosting() && isServerBackendAvailable) {
+      try {
+        const res = await fetchApi<{ success: boolean; listing: Advertisement }>(
+          '/admin/banner/toggle',
+          {
+            method: 'POST',
+            body: JSON.stringify({ id, ...options })
+          },
+          user
+        );
+        if (res?.listing) updatedAd = res.listing;
+      } catch (err: any) {
+        console.warn('adminToggleBanner error:', err);
+      }
+    }
+
+    if (!updatedAd) {
+      try {
+        const d1Res = await fetchD1Json<{ success: boolean; listing?: Advertisement; error?: string }>(
+          '?action=admin-banner-toggle',
+          {
+            method: 'POST',
+            body: JSON.stringify({ id, ...options })
+          }
+        );
+        if (d1Res?.listing) updatedAd = d1Res.listing;
+      } catch (err: any) {
+        console.warn('D1 adminToggleBanner error:', err);
+      }
+    }
+
+    if (!updatedAd) {
+      const stored = localStorage.getItem('findit_cached_listings');
+      const existing: Advertisement[] = stored ? JSON.parse(stored) : [];
+      const item = existing.find(l => l.id === id);
+      if (item) {
+        let patch: Partial<Advertisement> = {};
+        if (options.removeBoost) {
+          patch = { isBoosted: false, isBannerActive: false, boostExpiresAt: undefined };
+        } else {
+          patch.isBannerActive = options.isBannerActive !== undefined ? options.isBannerActive : !item.isBannerActive;
+          if (options.durationDays) {
+            const baseMs = item.boostExpiresAt && new Date(item.boostExpiresAt).getTime() > Date.now()
+              ? new Date(item.boostExpiresAt).getTime()
+              : Date.now();
+            patch.boostExpiresAt = new Date(baseMs + options.durationDays * 24 * 60 * 60 * 1000).toISOString();
+            patch.isBoosted = true;
+          }
+        }
+        updatedAd = { ...item, ...patch };
+      }
+    }
+
+    if (updatedAd) {
+      try {
+        const stored = localStorage.getItem('findit_cached_listings');
+        const existing: Advertisement[] = stored ? JSON.parse(stored) : [];
+        const next = [updatedAd, ...existing.filter(l => l.id !== id)];
+        localStorage.setItem('findit_cached_listings', JSON.stringify(next));
+      } catch {}
+    }
+
+    return updatedAd;
   },
   purgeExpiredListings: async (): Promise<{ success: boolean; purgedCount: number; purgedIds: string[] }> => {
     invalidateListingsCache();
@@ -2564,7 +2741,7 @@ export const api = {
 
   jjumaProxyCreate: async (payload: {
     packageId?: string;
-    type?: 'posting' | 'renewal';
+    type?: 'posting' | 'renewal' | 'boost';
     amountUgx?: number;
     customerName?: string;
     customerEmail?: string;
@@ -2980,6 +3157,8 @@ export const api = {
       : draftAd?.images;
 
     const publishedAtIso = new Date().toISOString();
+    const boostDuration = Number(draftAd?.boostDurationDays) || Number(cachedSettings?.boostBannerDurationDays) || 14;
+    const isBoosted = Boolean(draftAd?.isBoosted);
     const liveListing: Advertisement = {
       ...draftAd,
       images: uploadedImages,
@@ -2987,6 +3166,13 @@ export const api = {
       status: 'active',
       isPromoted: true,
       isFeatured: Boolean(draftAd?.isFeatured || draftAd?.packageId === 'featured'),
+      isBoosted,
+      boostedAt: isBoosted ? (draftAd?.boostedAt || publishedAtIso) : undefined,
+      boostDurationDays: isBoosted ? boostDuration : undefined,
+      boostExpiresAt: isBoosted ? (draftAd?.boostExpiresAt || new Date(Date.now() + boostDuration * 24 * 60 * 60 * 1000).toISOString()) : undefined,
+      isBannerActive: isBoosted ? (draftAd?.isBannerActive !== false) : false,
+      bannerClickCount: Number(draftAd?.bannerClickCount) || 0,
+      bannerViewCount: Number(draftAd?.bannerViewCount) || 0,
       feePaidUgx: paidFee,
       createdAt: publishedAtIso,
       expiresAt: new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString(),

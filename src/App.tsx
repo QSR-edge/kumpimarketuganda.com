@@ -13,23 +13,24 @@ import {
 } from './lib/firebase';
 import { Header } from './components/Header';
 import { HomeView } from './components/HomeView';
-import { RecentAdsView } from './components/RecentAdsView';
-import { SearchResultsView } from './components/SearchResultsView';
-import { WantedRequestsView } from './components/WantedRequestsView';
-import { MyDashboard } from './components/MyDashboard';
-import { BuyerDashboard } from './components/BuyerDashboard';
-import { AdminDashboard } from './components/AdminDashboard';
 import { ListingDetailModal } from './components/ListingDetailModal';
-import { PostAdWizardModal } from './components/PostAdWizardModal';
-import { HowItWorksModal } from './components/HowItWorksModal';
-import { PricingPackagesModal } from './components/PricingPackagesModal';
-import { ReportListingModal } from './components/ReportListingModal';
-import { AuthModal } from './components/AuthModal';
 import { ToastContainer } from './components/ToastContainer';
-import { InstallAppModal } from './components/InstallAppModal';
-import { ContactSupportModal } from './components/ContactSupportModal';
-import { PrivacySafetyModal } from './components/PrivacySafetyModal';
 import { Footer } from './components/Footer';
+
+const RecentAdsView = React.lazy(() => import('./components/RecentAdsView').then(m => ({ default: m.RecentAdsView })));
+const SearchResultsView = React.lazy(() => import('./components/SearchResultsView').then(m => ({ default: m.SearchResultsView })));
+const WantedRequestsView = React.lazy(() => import('./components/WantedRequestsView').then(m => ({ default: m.WantedRequestsView })));
+const MyDashboard = React.lazy(() => import('./components/MyDashboard').then(m => ({ default: m.MyDashboard })));
+const BuyerDashboard = React.lazy(() => import('./components/BuyerDashboard').then(m => ({ default: m.BuyerDashboard })));
+const AdminDashboard = React.lazy(() => import('./components/AdminDashboard').then(m => ({ default: m.AdminDashboard })));
+const PostAdWizardModal = React.lazy(() => import('./components/PostAdWizardModal').then(m => ({ default: m.PostAdWizardModal })));
+const HowItWorksModal = React.lazy(() => import('./components/HowItWorksModal').then(m => ({ default: m.HowItWorksModal })));
+const PricingPackagesModal = React.lazy(() => import('./components/PricingPackagesModal').then(m => ({ default: m.PricingPackagesModal })));
+const ReportListingModal = React.lazy(() => import('./components/ReportListingModal').then(m => ({ default: m.ReportListingModal })));
+const AuthModal = React.lazy(() => import('./components/AuthModal').then(m => ({ default: m.AuthModal })));
+const InstallAppModal = React.lazy(() => import('./components/InstallAppModal').then(m => ({ default: m.InstallAppModal })));
+const ContactSupportModal = React.lazy(() => import('./components/ContactSupportModal').then(m => ({ default: m.ContactSupportModal })));
+const PrivacySafetyModal = React.lazy(() => import('./components/PrivacySafetyModal').then(m => ({ default: m.PrivacySafetyModal })));
 import { inferRegionFromDistrict } from './lib/packages';
 import { Home, Compass, PlusCircle, Bell, LayoutDashboard } from 'lucide-react';
 
@@ -200,6 +201,23 @@ const AppContent: React.FC = () => {
     };
   }, []);
 
+  // Silently preload secondary chunks in idle background
+  useEffect(() => {
+    const prefetchIdle = () => {
+      import('./components/SearchResultsView');
+      import('./components/PostAdWizardModal');
+      import('./components/AuthModal');
+      import('./components/MyDashboard');
+    };
+    if (typeof window !== 'undefined') {
+      if ('requestIdleCallback' in window) {
+        (window as any).requestIdleCallback(prefetchIdle);
+      } else {
+        setTimeout(prefetchIdle, 1200);
+      }
+    }
+  }, []);
+
   // Auto-detect redirect from Jjuma, Flutterwave, or PesaPal and strictly verify before instant posting
   useEffect(() => {
     const verifyGatewayReturn = async () => {
@@ -340,13 +358,15 @@ const AppContent: React.FC = () => {
 
       {/* Main Page Content by Active View */}
       <main className="flex-1 pb-24 md:pb-0 w-full max-w-full min-w-0 kmu-main-scroll">
-        {currentView === 'home' && <HomeView />}
-        {currentView === 'recent_ads' && <RecentAdsView />}
-        {currentView === 'search' && <SearchResultsView />}
-        {currentView === 'wanted' && <WantedRequestsView />}
-        {(currentView === 'my_dashboard' || currentView === 'seller_dashboard') && <MyDashboard />}
-        {currentView === 'buyer_dashboard' && <BuyerDashboard />}
-        {currentView === 'admin_dashboard' && <AdminDashboard />}
+        <React.Suspense fallback={null}>
+          {currentView === 'home' && <HomeView />}
+          {currentView === 'recent_ads' && <RecentAdsView />}
+          {currentView === 'search' && <SearchResultsView />}
+          {currentView === 'wanted' && <WantedRequestsView />}
+          {(currentView === 'my_dashboard' || currentView === 'seller_dashboard') && <MyDashboard />}
+          {currentView === 'buyer_dashboard' && <BuyerDashboard />}
+          {currentView === 'admin_dashboard' && <AdminDashboard />}
+        </React.Suspense>
       </main>
 
       {/* Mobile Bottom Navigation Bar */}
@@ -432,15 +452,17 @@ const AppContent: React.FC = () => {
 
       {/* Modals & Overlays */}
       <ListingDetailModal />
-      <PostAdWizardModal />
-      <HowItWorksModal />
-      <PricingPackagesModal />
-      <ReportListingModal />
-      <AuthModal />
-      <InstallAppModal isOpen={isInstallModalOpen} onClose={() => setIsInstallModalOpen(false)} />
-      <ContactSupportModal />
-      <PrivacySafetyModal />
       <ToastContainer />
+      <React.Suspense fallback={null}>
+        {isPostingAd && <PostAdWizardModal />}
+        <HowItWorksModal />
+        <PricingPackagesModal />
+        <ReportListingModal />
+        <AuthModal />
+        <InstallAppModal isOpen={isInstallModalOpen} onClose={() => setIsInstallModalOpen(false)} />
+        <ContactSupportModal />
+        <PrivacySafetyModal />
+      </React.Suspense>
 
       {/* Footer */}
       <Footer />

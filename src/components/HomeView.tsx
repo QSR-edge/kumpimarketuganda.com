@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { Advertisement } from '../types';
 import { api, isMockListingId } from '../lib/api';
 import { HeroSearch } from './HeroSearch';
+import { BoostedBannerCarousel } from './BoostedBannerCarousel';
 import { ListingCard } from './ListingCard';
 import { DownloadAndroidSection } from './DownloadAndroidSection';
 import { UGANDA_REGIONS } from '../data/districts';
@@ -50,6 +51,7 @@ export const HomeView: React.FC = () => {
     currentUser
   } = useApp();
 
+  const [allListings, setAllListings] = useState<Advertisement[]>(() => getInitialListings());
   const [featuredListings, setFeaturedListings] = useState<Advertisement[]>(() => {
     const all = getInitialListings();
     const feat = all.filter(a => a && (a.packageId === 'featured' || Boolean(a.isFeatured)));
@@ -107,6 +109,7 @@ export const HomeView: React.FC = () => {
           localStorage.setItem('findit_cached_listings', JSON.stringify(all));
         } catch {}
 
+        setAllListings(all);
         const featured = all.filter(a => a && (a.packageId === 'featured' || Boolean(a.isFeatured)));
         const prioritizedFeatured = sortListingsByRecommendation(featured, userLocation);
         setFeaturedListings(prioritizedFeatured);
@@ -168,8 +171,11 @@ export const HomeView: React.FC = () => {
           </div>
         </div>
       )}
+ 
+      {/* 2. Jumia-Style Automatic Rotating Homepage Promotional Banner */}
+      <BoostedBannerCarousel listings={allListings} />
 
-      {/* 2. Featured Products (Direct flat grid with crisp section header — no nested wrapper box) */}
+      {/* 3. Featured Products (Direct flat grid with crisp section header — no nested wrapper box) */}
       {featuredListings.length > 0 && (
         <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 w-full min-w-0">
           <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b border-slate-300/80 min-w-0">

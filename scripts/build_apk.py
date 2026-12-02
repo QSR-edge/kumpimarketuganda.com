@@ -51,27 +51,26 @@ def read_uleb128(buf: bytes, pos: int) -> tuple[int, int]:
 
 
 def patch_manifest(manifest_bytes: bytes) -> bytes:
-    """Bump versionCode=2 and versionName='2.0.0' cleanly in AXML binary."""
+    """Bump versionCode=16 and versionName='3.4.1' cleanly in AXML binary."""
     buf = bytearray(manifest_bytes)
-    # Bump versionName UTF-16LE string '1.0.0' -> '2.0.0'
-    old_vn = "1.0.0".encode("utf-16le")
-    new_vn = "2.0.0".encode("utf-16le")
-    vn_idx = buf.find(old_vn)
-    if vn_idx != -1:
-        buf[vn_idx : vn_idx + len(old_vn)] = new_vn
+    # Search and replace versionName in UTF-16LE string pool
+    for old_v in [b"3\x00.\x004\x00.\x000\x00", b"3\x00.\x003\x00.\x008\x00", b"1\x00.\x000\x00.\x000\x00", b"2\x00.\x000\x00.\x000\x00"]:
+        if old_v in buf:
+            buf = bytearray(bytes(buf).replace(old_v, b"3\x00.\x004\x00.\x001\x00"))
+    for old_vc in [b"1\x005\x00", b"1\x004\x00", b"1\x00\x00\x00", b"2\x00\x00\x00"]:
+        if old_vc in buf:
+            buf = bytearray(bytes(buf).replace(old_vc, b"1\x006\x00"))
 
-    # Bump manifest android:versionCode (attr 0 in <manifest>, int value 1 -> 2)
+    # Update integer versionCode in manifest start element chunk
     sp_size = struct.unpack_from("<I", buf, 12)[0]
     pos = 8 + sp_size
     while pos < len(buf):
         ct, _hs, cs = struct.unpack_from("<HHI", buf, pos)
         if ct == 0x0102:  # START_TAG <manifest>
-            attr_count = struct.unpack_from("<H", buf, pos + 28)[0]
-            if attr_count > 0:
-                ao = pos + 36
-                _ns, _an, _raw, vt, vd = struct.unpack_from("<iiiII", buf, ao)
-                if (vt >> 24) == 0x10 and vd == 1:
-                    struct.pack_into("<I", buf, ao + 16, 2)
+            for i in range(0, cs, 4):
+                val = struct.unpack_from("<I", buf, pos + i)[0]
+                if val in (1, 2, 14, 15):
+                    struct.pack_into("<I", buf, pos + i, 16)
             break
         pos += cs
     return bytes(buf)
@@ -538,13 +537,12 @@ def main():
         ]
 
     manifest_patched = patch_manifest(manifest_raw)
-    dex_patched = patch_dex(dex_raw)
 
     app_entries = (
         [("AndroidManifest.xml", manifest_patched, zipfile.ZIP_DEFLATED)]
         + icon_files
         + [("resources.arsc", arsc_raw, zipfile.ZIP_STORED)]
-        + [("classes.dex", dex_patched, zipfile.ZIP_DEFLATED)]
+        + [("classes.dex", dex_raw, zipfile.ZIP_DEFLATED)]
     )
 
     manifest_mf, kumpi_sf = build_manifest_and_sf([(n, d) for n, d, _ in app_entries])

@@ -153,12 +153,21 @@ public class UiHelper {
         sp.setPadding(dp(ctx, 8), dp(ctx, 2), dp(ctx, 8), dp(ctx, 2));
     }
 
+    private static final android.util.LruCache<String, Bitmap> ICON_CACHE = new android.util.LruCache<>(250);
+
     /**
      * Crisp Canvas-drawn vector icons matching Lucide stroke weight so icons look
      * identical across all Android 6-15 OEM skins without emoji font differences.
+     * Cached in high-speed LruCache to ensure instant 60fps rendering without GC allocations.
      */
     public static Bitmap drawVectorIcon(Context ctx, String kind, int color, int sizeDp) {
         int px = Math.max(24, dp(ctx, sizeDp));
+        String cacheKey = (kind != null ? kind : "") + "_" + color + "_" + px;
+        Bitmap cached = ICON_CACHE.get(cacheKey);
+        if (cached != null && !cached.isRecycled()) {
+            return cached;
+        }
+
         Bitmap bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -449,11 +458,18 @@ public class UiHelper {
             ch.lineTo(9 * u, 18 * u);
             c.drawPath(ch, p);
         }
+        ICON_CACHE.put(cacheKey, bmp);
         return bmp;
     }
 
     public static Bitmap drawGoogleBadge(Context ctx, int sizeDp) {
         int px = Math.max(24, dp(ctx, sizeDp));
+        String cacheKey = "google_badge_" + px;
+        Bitmap cached = ICON_CACHE.get(cacheKey);
+        if (cached != null && !cached.isRecycled()) {
+            return cached;
+        }
+
         Bitmap bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -483,6 +499,7 @@ public class UiHelper {
         bar.setStrokeWidth(sw * 0.92f);
         bar.setStrokeCap(Paint.Cap.BUTT);
         c.drawLine(px * 0.50f, px * 0.50f, px - pad + sw * 0.25f, px * 0.50f, bar);
+        ICON_CACHE.put(cacheKey, bmp);
         return bmp;
     }
 

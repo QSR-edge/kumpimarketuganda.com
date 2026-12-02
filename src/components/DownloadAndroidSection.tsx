@@ -2,7 +2,7 @@ import React from 'react';
 import { Download } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
-const APK_VERSION = '3.3.8';
+const APK_VERSION = '3.4.0';
 
 export const DownloadAndroidSection: React.FC = () => {
   const { addToast } = useApp();

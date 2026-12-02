@@ -125,6 +125,13 @@ export interface Advertisement {
   rejectionReason?: string;
   isPromoted?: boolean;
   isFeatured?: boolean;
+  isBoosted?: boolean;
+  boostedAt?: string;
+  boostExpiresAt?: string;
+  boostDurationDays?: number;
+  isBannerActive?: boolean;
+  bannerClickCount?: number;
+  bannerViewCount?: number;
   paymentPhone?: string;
   paymentProvider?: string;
   isFreeListing?: boolean;
@@ -234,6 +241,10 @@ export interface PlatformSettings {
   freeRenewalLimitPerUser?: number;
   freeRenewalPromoId?: string;
   heroNotice: string;
+  freeBoostEnabled?: boolean;
+  boostPriceUgx?: number;
+  boostBannerDurationDays?: number;
+  boostBannerRotationSeconds?: number;
   packages: Record<string, PromotionPackage>;
 }
 

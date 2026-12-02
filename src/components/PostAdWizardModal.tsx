@@ -94,7 +94,6 @@ export const PostAdWizardModal: React.FC = () => {
   const [sellerPhone, setSellerPhone] = useState<string>(currentUser?.phone || '');
   const [sellerWhatsapp, setSellerWhatsapp] = useState<string>(currentUser?.whatsapp || '');
   const [description, setDescription] = useState<string>('');
-  const [imageUrl, setImageUrl] = useState<string>('');
   const [imagePreview, setImagePreview] = useState<string>('');
   const [uploadedImages, setUploadedImages] = useState<string[]>([]);
   const [isProcessingImage, setIsProcessingImage] = useState<boolean>(false);
@@ -181,20 +180,26 @@ export const PostAdWizardModal: React.FC = () => {
   });
 
   const isFreePosting = Boolean(settings?.freePostingEnabled);
+  const isFreeBoost = Boolean(settings?.freeBoostEnabled);
   const currentPkg = publishablePackageList.find(p => p.id === selectedPackageId) || publishablePackageList[0];
   const normalizedPackages = normalizePackagesMap(settings?.packages, settings);
   const rawPkgObj = normalizedPackages[selectedPackageId];
-  const boostPrice = rawPkgObj?.boostPriceUgx ?? 5000;
-  const featuredPrice = rawPkgObj?.featuredPriceUgx ?? 10000;
+  const rawBoostPrice = typeof rawPkgObj?.boostPriceUgx === 'number'
+    ? rawPkgObj.boostPriceUgx
+    : (typeof settings?.boostPriceUgx === 'number' ? settings.boostPriceUgx : 5000);
+  const boostPrice = isFreeBoost ? 0 : Math.max(0, Number(rawBoostPrice));
+  const rawFeaturedPrice = typeof rawPkgObj?.featuredPriceUgx === 'number' ? rawPkgObj.featuredPriceUgx : 10000;
+  const featuredPrice = Math.max(0, Number(rawFeaturedPrice));
   const isBusinessUser = currentUser?.accountType === 'business' || currentUser?.role === 'admin';
 
-  const PUBLISHING_FEE_UGX = isFreePosting ? 0 : (
-    (currentPkg?.feeUgx ?? 5000)
-    + (isBusinessUser && isAddOnBoost ? boostPrice : 0)
-    + (isBusinessUser && isAddOnFeatured ? featuredPrice : 0)
-  );
+  const basePackageFee = isFreePosting ? 0 : Math.max(0, Number(currentPkg?.feeUgx ?? 5000));
+  const PUBLISHING_FEE_UGX =
+    basePackageFee +
+    (isAddOnBoost ? boostPrice : 0) +
+    (!isFreePosting && isAddOnFeatured ? featuredPrice : 0);
+  const isTotalZeroCost = PUBLISHING_FEE_UGX === 0;
   const VISIBILITY_DAYS = currentPkg?.durationDays || settings?.standardDurationDays || 30;
-  const RENEWAL_FEE_UGX = settings?.renewalFeeUgx || settings?.packages?.renew?.feeUgx || 2000;
+  const RENEWAL_FEE_UGX = settings?.renewalFeeUgx ?? 2000;
 
   useEffect(() => {
     if (!isPostingAd) {
@@ -258,6 +263,38 @@ export const PostAdWizardModal: React.FC = () => {
     };
   }, [step, jjumaSession, payFlowInfo, draftAd, createdListing, paymentPhone, PUBLISHING_FEE_UGX, VISIBILITY_DAYS]);
 
+  const handleClose = () => {
+    setIsPostingAd(false);
+    setStep('form');
+    setSelectedPackageId('standard');
+    setSelectedPackageForPost('standard');
+    setDraftAd(null);
+    setCreatedListing(null);
+    setJjumaSession(null);
+    setManualRefInput('');
+    setTitle('');
+    setPrice('');
+    setDescription('');
+    setImagePreview('');
+    setUploadedImages([]);
+    setIsProcessingImage(false);
+  };
+
+  // Close modal on Escape key press
+  useEffect(() => {
+    if (!isPostingAd) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        handleClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isPostingAd]);
+
+  // All hooks must execute before any conditional early exit
+  if (!isPostingAd) return null;
+
   // Reusable image scanning & standardization function (works for file upload, paste, and drag & drop)
   const processImageFiles = async (files: FileList | File[]) => {
     if (!files || files.length === 0) return;
@@ -299,158 +336,7 @@ export const PostAdWizardModal: React.FC = () => {
     }
   };
 
-  // Global Clipboard Paste Listener: allows copying any screenshot/photo and pressing Ctrl+V anywhere
-  useEffect(() => {
-    if (!isPostingAd || step !== 'form') return;
 
-    const handleWindowPaste = async (e: ClipboardEvent) => {
-      const clipboardData = e.clipboardData;
-      if (!clipboardData) return;
-
-      // 1. Check for image files in clipboardData.items (e.g. copied screenshots, image data)
-      const items = clipboardData.items;
-      const imageFiles: File[] = [];
-
-      for (let i = 0; i < items.length; i++) {
-        const item = items[i];
-        if (item.type && item.type.startsWith('image/')) {
-          const file = item.getAsFile();
-          if (file) {
-            imageFiles.push(file);
-          }
-        }
-      }
-
-      if (imageFiles.length > 0) {
-        e.preventDefault();
-        e.stopPropagation();
-        await processImageFiles(imageFiles);
-        return;
-      }
-
-      // 2. Check for image files directly in clipboardData.files
-      if (clipboardData.files && clipboardData.files.length > 0) {
-        const files = Array.from(clipboardData.files).filter(f => f.type && f.type.startsWith('image/'));
-        if (files.length > 0) {
-          e.preventDefault();
-          e.stopPropagation();
-          await processImageFiles(files);
-          return;
-        }
-      }
-
-      // 3. Check for image URLs pasted
-      const text = clipboardData.getData('text')?.trim();
-      if (text && (text.startsWith('data:') || /^https?:\/\/.*\.(png|jpe?g|webp|gif)(\?.*)?$/i.test(text))) {
-        const activeElem = document.activeElement as HTMLElement | null;
-        const isStandardText = activeElem && (activeElem.tagName === 'TEXTAREA' || (activeElem.tagName === 'INPUT' && (activeElem as HTMLInputElement).type !== 'file'));
-        if (!isStandardText || activeElem?.getAttribute('placeholder')?.includes('image URL')) {
-          e.preventDefault();
-          if (uploadedImages.length >= 4) {
-            addToast('Maximum 4 photos reached', 'info');
-            return;
-          }
-          const check = scanAndValidateImageUrl(text);
-          if (!check.ok) {
-            addToast(check.error || 'Blocked unsafe image link', 'error');
-            return;
-          }
-          setUploadedImages(prev => {
-            if (prev.includes(check.url)) return prev;
-            return [...prev, check.url].slice(0, 4);
-          });
-          setImageUrl('');
-          addToast('Scanned & added image from clipboard URL!', 'success');
-        }
-      }
-    };
-
-    window.addEventListener('paste', handleWindowPaste);
-    return () => {
-      window.removeEventListener('paste', handleWindowPaste);
-    };
-  }, [isPostingAd, step, uploadedImages.length]);
-
-  // All hooks must execute before any conditional early exit
-  if (!isPostingAd) return null;
-  // Handle computer / device photo upload with automatic compression and multi-file support
-  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = e.target.files;
-    if (!files || files.length === 0) return;
-    await processImageFiles(files);
-    e.target.value = '';
-  };
-
-  const handlePasteFromClipboard = async () => {
-    if (uploadedImages.length >= 4) {
-      addToast('Maximum 4 photos already attached', 'info');
-      return;
-    }
-    setIsProcessingImage(true);
-    try {
-      if (navigator.clipboard && navigator.clipboard.read) {
-        const clipboardItems = await navigator.clipboard.read();
-        let found = false;
-        for (const item of clipboardItems) {
-          const imgType = item.types.find(t => t.startsWith('image/'));
-          if (imgType) {
-            const blob = await item.getType(imgType);
-            const file = new File([blob], `pasted_image_${Date.now()}.png`, { type: imgType });
-            await processImageFiles([file]);
-            found = true;
-            break;
-          }
-        }
-        if (!found) {
-          const text = (await navigator.clipboard.readText())?.trim();
-          if (text && (text.startsWith('data:') || text.startsWith('http://') || text.startsWith('https://'))) {
-            const check = scanAndValidateImageUrl(text);
-            if (!check.ok) {
-              addToast(check.error || 'Blocked unsafe image link', 'error');
-              found = true;
-            } else {
-              setUploadedImages(prev => {
-                if (prev.includes(check.url)) return prev;
-                return [...prev, check.url].slice(0, 4);
-              });
-              addToast('Scanned & pasted image link from clipboard!', 'success');
-              found = true;
-            }
-          }
-        }
-        if (!found) {
-          addToast('No copied image found on clipboard. Copy an image (Right click -> Copy image or take screenshot) and press Paste.', 'info');
-        }
-      } else {
-        addToast('Please press Ctrl+V (or Cmd+V) to paste your copied image', 'info');
-      }
-    } catch {
-      addToast('Please press Ctrl+V (or Cmd+V) to paste your copied image directly', 'info');
-    } finally {
-      setIsProcessingImage(false);
-    }
-  };
-
-  const handleAddImageUrl = () => {
-    const check = scanAndValidateImageUrl(imageUrl);
-    if (!check.ok) {
-      if (imageUrl.trim()) {
-        addToast(check.error || 'Invalid or unsafe image URL', 'error');
-      }
-      return;
-    }
-    if (uploadedImages.length >= 4) {
-      addToast('Maximum 4 photos allowed', 'info');
-      return;
-    }
-    if (uploadedImages.includes(check.url)) {
-      addToast('This photo is already attached', 'info');
-      return;
-    }
-    setUploadedImages(prev => [...prev, check.url].slice(0, 4));
-    setImageUrl('');
-    addToast('Photo scanned & added!', 'success');
-  };
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
@@ -477,8 +363,11 @@ export const PostAdWizardModal: React.FC = () => {
     setUploadedImages(prev => prev.filter((_, i) => i !== index));
   };
 
-  const handleUrlChange = (val: string) => {
-    setImageUrl(val);
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    await processImageFiles(files);
+    e.target.value = '';
   };
 
   const handlePublishAd = async (e: React.FormEvent) => {
@@ -516,7 +405,7 @@ export const PostAdWizardModal: React.FC = () => {
     }
 
     const effectivePaymentPhone = paymentPhone.trim() || contactPhone;
-    if (!isFreePosting && (!effectivePaymentPhone || effectivePaymentPhone.length < 8)) {
+    if (!isTotalZeroCost && (!effectivePaymentPhone || effectivePaymentPhone.length < 8)) {
       addToast('Please enter a valid Mobile Money phone number', 'error');
       return;
     }
@@ -562,22 +451,13 @@ export const PostAdWizardModal: React.FC = () => {
       if (uploadedImages.length > 0) {
         rawImages.push(...uploadedImages);
       }
-      if (imageUrl && imageUrl.trim()) {
-        const urlCheck = scanAndValidateImageUrl(imageUrl.trim());
-        if (!urlCheck.ok) {
-          throw new Error(urlCheck.error || 'Invalid image URL.');
-        }
-        if (!rawImages.includes(urlCheck.url)) {
-          rawImages.push(urlCheck.url);
-        }
-      }
       if (rawImages.length === 0) {
         rawImages.push('/assets/images/hero_marketplace_uganda_1792597314940.jpg');
       }
       const finalImages = await api.uploadImagesToStorage(rawImages, 'ad');
 
-      // If admin enabled Free Ad Posting, publish directly at UGX 0 without Mobile Money checkout
-      if (isFreePosting) {
+      // If total payable amount is UGX 0 (e.g. Free Posting or UGX 0 package/boost), publish directly without checkout
+      if (isTotalZeroCost) {
         const publishedFreeAd = await api.createListing(
           {
             categoryId: selectedCategoryId,
@@ -602,6 +482,13 @@ export const PostAdWizardModal: React.FC = () => {
             feePaidUgx: 0,
             isPromoted: true,
             isFeatured: selectedPackageId === 'featured' || (isBusinessUser && isAddOnFeatured),
+            isBoosted: isAddOnBoost,
+            boostedAt: isAddOnBoost ? new Date().toISOString() : undefined,
+            boostDurationDays: isAddOnBoost ? (settings?.boostBannerDurationDays || 14) : undefined,
+            boostExpiresAt: isAddOnBoost ? new Date(Date.now() + (settings?.boostBannerDurationDays || 14) * 24 * 60 * 60 * 1000).toISOString() : undefined,
+            isBannerActive: isAddOnBoost ? true : false,
+            bannerClickCount: 0,
+            bannerViewCount: 0,
             isFreeListing: true,
             paymentProvider: 'free_posting'
           },
@@ -646,6 +533,13 @@ export const PostAdWizardModal: React.FC = () => {
         feePaidUgx: 0,
         isPromoted: true,
         isFeatured: selectedPackageId === 'featured' || (isBusinessUser && isAddOnFeatured),
+        isBoosted: isAddOnBoost,
+        boostedAt: isAddOnBoost ? new Date().toISOString() : undefined,
+        boostDurationDays: isAddOnBoost ? (settings?.boostBannerDurationDays || 14) : undefined,
+        boostExpiresAt: isAddOnBoost ? new Date(Date.now() + (settings?.boostBannerDurationDays || 14) * 24 * 60 * 60 * 1000).toISOString() : undefined,
+        isBannerActive: isAddOnBoost ? true : false,
+        bannerClickCount: 0,
+        bannerViewCount: 0,
         createdAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + VISIBILITY_DAYS * 24 * 60 * 60 * 1000).toISOString(),
         viewsCount: 0,
@@ -959,27 +853,19 @@ export const PostAdWizardModal: React.FC = () => {
     }
   };
 
-  const handleClose = () => {
-    setIsPostingAd(false);
-    setStep('form');
-    setSelectedPackageId('standard');
-    setSelectedPackageForPost('standard');
-    setDraftAd(null);
-    setCreatedListing(null);
-    setJjumaSession(null);
-    setManualRefInput('');
-    setTitle('');
-    setPrice('');
-    setDescription('');
-    setImageUrl('');
-    setImagePreview('');
-    setUploadedImages([]);
-    setIsProcessingImage(false);
-  };
-
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4">
-      <div className={`relative bg-white w-full ${step === 'jjuma_checkout' ? 'max-w-xl' : 'max-w-lg'} rounded-2xl shadow-xl border border-slate-200 overflow-hidden my-2 animate-fade-in text-slate-800 transition-all`}>
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          handleClose();
+        }
+      }}
+      className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`relative bg-white w-full ${step === 'jjuma_checkout' ? 'max-w-xl' : 'max-w-lg'} rounded-2xl shadow-xl border border-slate-200 overflow-hidden my-2 animate-fade-in text-slate-800 transition-all`}
+      >
         {/* Modal Header */}
         <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between">
           <div className="flex items-center gap-2">
@@ -991,6 +877,7 @@ export const PostAdWizardModal: React.FC = () => {
             </div>
           </div>
           <button
+            type="button"
             onClick={handleClose}
             className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
             aria-label="Close modal"
@@ -1227,16 +1114,12 @@ export const PostAdWizardModal: React.FC = () => {
               />
             </div>
 
-            {/* 7. Item Photos with Copy & Paste Support */}
+            {/* 7. Item Photos */}
             <div>
               <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
                 <label className="block text-xs font-bold text-slate-800">
                   Item Photos <span className="text-slate-500 font-normal">({uploadedImages.length}/4 attached)</span>
                 </label>
-                <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100/90 px-2 py-0.5 rounded-md flex items-center gap-1">
-                  <Clipboard className="w-2.5 h-2.5" />
-                  <span>Copy &amp; Paste (Ctrl+V) Supported</span>
-                </span>
               </div>
 
               <div className="space-y-2">
@@ -1250,23 +1133,23 @@ export const PostAdWizardModal: React.FC = () => {
                       : 'border-slate-300 hover:border-emerald-400 bg-slate-50/70'
                   }`}
                 >
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 flex-wrap">
-                      {/* Upload from Computer / Phone Button */}
-                      <label className={`flex-1 sm:flex-none min-h-[40px] flex items-center justify-center gap-1.5 py-2.5 px-3.5 border border-emerald-500 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white transition-colors shadow-2xs ${
+                      {/* Upload from Device File / Gallery Button */}
+                      <label className={`min-h-[40px] flex items-center justify-center gap-1.5 py-2.5 px-4 border border-emerald-500 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white transition-colors shadow-2xs ${
                         uploadedImages.length >= 4 || isProcessingImage
                           ? 'opacity-50 cursor-not-allowed'
                           : 'cursor-pointer'
                       }`}>
                         {isProcessingImage ? (
                           <>
-                            <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                            <RotateCw className="w-3.5 h-3.5 animate-spin" />
                             <span className="text-xs font-bold">Scanning &amp; Standardizing...</span>
                           </>
                         ) : (
                           <>
                             <Upload className="w-3.5 h-3.5" />
-                            <span className="text-xs font-bold">Upload File</span>
+                            <span className="text-xs font-bold">Select Photo from Device</span>
                           </>
                         )}
                         <input
@@ -1278,44 +1161,6 @@ export const PostAdWizardModal: React.FC = () => {
                           className="hidden"
                         />
                       </label>
-
-                      {/* Paste Image from Clipboard Button */}
-                      <button
-                        type="button"
-                        onClick={handlePasteFromClipboard}
-                        disabled={uploadedImages.length >= 4 || isProcessingImage}
-                        className="flex-1 sm:flex-none min-h-[40px] flex items-center justify-center gap-1.5 py-2.5 px-3.5 border border-slate-300 rounded-xl bg-white hover:bg-slate-100 text-slate-800 font-bold text-xs transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
-                        title="Paste copied screenshot or image directly from clipboard (or press Ctrl+V anywhere)"
-                      >
-                        <Clipboard className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>Paste Image (Ctrl+V)</span>
-                      </button>
-                    </div>
-
-                    {/* Image URL input with direct Add button */}
-                    <div className="flex items-center gap-2 sm:w-1/2">
-                      <input
-                        type="url"
-                        value={imageUrl}
-                        onChange={(e) => handleUrlChange(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            handleAddImageUrl();
-                          }
-                        }}
-                        placeholder="Or paste image URL / link..."
-                        className="w-full min-h-[40px] px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                      />
-                      {imageUrl.trim() && (
-                        <button
-                          type="button"
-                          onClick={handleAddImageUrl}
-                          className="min-h-[40px] px-3 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl shrink-0 cursor-pointer"
-                        >
-                          Add
-                        </button>
-                      )}
                     </div>
                   </div>
 
@@ -1323,12 +1168,8 @@ export const PostAdWizardModal: React.FC = () => {
                   <div className="mt-2 text-center text-[10.5px] text-slate-600 flex items-center justify-center gap-1.5 flex-wrap">
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                     <span>
-                      All files are scanned for safety and standardized to {STANDARD_IMAGE_WIDTH}×{STANDARD_IMAGE_HEIGHT} JPEG. Press
+                      All uploaded photos are scanned for safety and automatically standardized to {STANDARD_IMAGE_WIDTH}×{STANDARD_IMAGE_HEIGHT} JPEG.
                     </span>
-                    <kbd className="px-1.5 py-0.5 text-[9px] font-mono bg-white border border-slate-300 rounded text-slate-700 font-bold">Ctrl</kbd>
-                    <span>+</span>
-                    <kbd className="px-1.5 py-0.5 text-[9px] font-mono bg-white border border-slate-300 rounded text-slate-700 font-bold">V</kbd>
-                    <span>to paste!</span>
                   </div>
                 </div>
 
@@ -1441,39 +1282,41 @@ export const PostAdWizardModal: React.FC = () => {
                 })}
               </div>
 
-              {/* Optional Business Add-ons (Boosting and Featured) - Applies strictly to Business Accounts / Business Packages */}
-              {isBusinessUser && !isFreePosting && (
-                <div className="p-3 bg-amber-50/70 rounded-xl border border-amber-200/90 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                      Business Promotion Add-ons
-                    </span>
-                    <span className="text-[10px] uppercase font-extrabold tracking-wider bg-amber-200/80 text-amber-900 px-2 py-0.5 rounded">
-                      Business Special
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <label className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer transition-colors ${
-                      isAddOnBoost ? 'bg-white border-amber-500 ring-1 ring-amber-500 shadow-sm' : 'bg-white/70 border-slate-200 hover:border-slate-300'
-                    }`}>
-                      <input
-                        type="checkbox"
-                        checked={isAddOnBoost}
-                        onChange={(e) => setIsAddOnBoost(e.target.checked)}
-                        className="mt-0.5 w-4 h-4 text-amber-600 rounded border-slate-300 focus:ring-amber-500"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-xs font-bold text-slate-900">Add Boosting</span>
-                          <span className="text-xs font-black text-amber-700 tabular-nums">+UGX {boostPrice.toLocaleString()}</span>
-                        </div>
-                        <p className="text-[10.5px] text-slate-500 mt-0.5 leading-snug">
-                          Accelerated discovery in location and related search matching
-                        </p>
+              {/* Optional Promotion Add-ons (Boosting and Featured) */}
+              <div className="p-3 bg-amber-50/70 rounded-xl border border-amber-200/90 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    Promotion Add-ons
+                  </span>
+                  <span className="text-[10px] uppercase font-extrabold tracking-wider bg-amber-200/80 text-amber-900 px-2 py-0.5 rounded">
+                    Homepage Banner
+                  </span>
+                </div>
+                <div className={`grid grid-cols-1 ${!isFreePosting ? 'sm:grid-cols-2' : ''} gap-2`}>
+                  <label className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer transition-colors ${
+                    isAddOnBoost ? 'bg-white border-amber-500 ring-1 ring-amber-500 shadow-sm' : 'bg-white/70 border-slate-200 hover:border-slate-300'
+                  }`}>
+                    <input
+                      type="checkbox"
+                      checked={isAddOnBoost}
+                      onChange={(e) => setIsAddOnBoost(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 text-amber-600 rounded border-slate-300 focus:ring-amber-500"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs font-bold text-slate-900">Add Boosting</span>
+                        <span className="text-xs font-black text-amber-700 tabular-nums">
+                          {boostPrice === 0 ? 'FREE (UGX 0)' : `+UGX ${boostPrice.toLocaleString()}`}
+                        </span>
                       </div>
-                    </label>
+                      <p className="text-[10.5px] text-slate-500 mt-0.5 leading-snug">
+                        Feature on homepage rotating banner ({settings?.boostBannerDurationDays || 14} days)
+                      </p>
+                    </div>
+                  </label>
 
+                  {!isFreePosting && (
                     <label className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer transition-colors ${
                       isAddOnFeatured ? 'bg-white border-amber-500 ring-1 ring-amber-500 shadow-sm' : 'bg-white/70 border-slate-200 hover:border-slate-300'
                     }`}>
@@ -1486,16 +1329,18 @@ export const PostAdWizardModal: React.FC = () => {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between gap-1">
                           <span className="text-xs font-bold text-slate-900">Add Featured</span>
-                          <span className="text-xs font-black text-amber-700 tabular-nums">+UGX {featuredPrice.toLocaleString()}</span>
+                          <span className="text-xs font-black text-amber-700 tabular-nums">
+                            {featuredPrice === 0 ? 'FREE' : `+UGX ${featuredPrice.toLocaleString()}`}
+                          </span>
                         </div>
                         <p className="text-[10.5px] text-slate-500 mt-0.5 leading-snug">
                           Homepage priority showcase and top of category search
                         </p>
                       </div>
                     </label>
-                  </div>
+                  )}
                 </div>
-              )}
+              </div>
 
               {/* Active Selection Summary */}
               <div className="px-3 py-2 bg-emerald-50 rounded-lg border border-emerald-300 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs">
@@ -1504,27 +1349,24 @@ export const PostAdWizardModal: React.FC = () => {
                   <span>Selected: <strong className="text-emerald-950">{currentPkg.name}</strong> ({VISIBILITY_DAYS} Days)</span>
                 </span>
                 <span className="font-extrabold text-emerald-900 text-xs sm:text-sm tabular-nums">
-                  {isFreePosting ? 'FREE (UGX 0)' : `UGX ${PUBLISHING_FEE_UGX.toLocaleString()}`}
+                  {isTotalZeroCost ? 'FREE (UGX 0)' : `UGX ${PUBLISHING_FEE_UGX.toLocaleString()}`}
                 </span>
               </div>
             </div>
 
             {/* 8. Payment Gateway Selection Section (or Free Posting Confirmation) */}
-            {isFreePosting ? (
+            {isTotalZeroCost ? (
               <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-300 space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span className="text-xs font-extrabold text-emerald-950">
-                      Free Ad Posting Enabled — No Payment Required
-                    </span>
-                  </div>
-                  <span className="text-xs font-black text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md border border-emerald-300 tabular-nums">
-                    FREE (UGX 0)
+                <div className="flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span className="text-xs font-extrabold text-emerald-950 uppercase tracking-wide">
+                    {isFreePosting ? 'promotion! free posting on going' : 'free publishing (UGX 0)'}
                   </span>
                 </div>
                 <p className="text-[11px] text-emerald-900">
-                  Admin has enabled free posting across Uganda. Click below to publish your {currentPkg.name} immediately for {VISIBILITY_DAYS} days at zero cost.
+                  {isFreePosting
+                    ? `Admin has enabled free posting across Uganda. Click below to publish your ${currentPkg.name} immediately for ${VISIBILITY_DAYS} days at zero cost.`
+                    : `Your selected ${currentPkg.name} package is set to UGX 0. Click below to publish immediately for ${VISIBILITY_DAYS} days.`}
                 </p>
               </div>
             ) : (
@@ -1600,13 +1442,13 @@ export const PostAdWizardModal: React.FC = () => {
                 {isSubmitting ? (
                   <>
                     <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
-                    <span>{isFreePosting ? 'Publishing Free Ad...' : 'Preparing...'}</span>
+                    <span>{isTotalZeroCost ? 'Publishing Free Ad...' : 'Preparing...'}</span>
                   </>
                 ) : (
                   <>
                     <ShieldCheck className="w-4 h-4 shrink-0" />
                     <span>
-                      {isFreePosting
+                      {isTotalZeroCost
                         ? 'Publish Ad for Free'
                         : `Pay UGX ${PUBLISHING_FEE_UGX.toLocaleString()} & Publish`}
                     </span>
@@ -1662,7 +1504,7 @@ export const PostAdWizardModal: React.FC = () => {
             </div>
 
             {/* Checkout Body */}
-            <div className="p-4 space-y-3.5 overflow-y-auto text-xs text-slate-800">
+            <div className="flex-1 min-h-0 p-4 space-y-3.5 overflow-y-auto text-xs text-slate-800">
               {/* Fee Quote Breakdown */}
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
                 <div className="flex justify-between items-center">
@@ -1741,13 +1583,15 @@ export const PostAdWizardModal: React.FC = () => {
                   </p>
                 </div>
               ) : null}
+            </div>
 
-              {/* Primary Pay Button */}
+            {/* Sticky Always-Visible Payment Footer */}
+            <div className="shrink-0 border-t border-slate-200 bg-white px-4 py-3 space-y-2 shadow-[0_-4px_12px_rgba(15,23,42,0.06)]">
               <button
                 type="button"
                 onClick={handleTriggerJjumaPay}
                 disabled={isInitiatingPay}
-                className="w-full min-h-[44px] py-3 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
+                className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
               >
                 {isInitiatingPay ? (
                   <>
@@ -1766,13 +1610,12 @@ export const PostAdWizardModal: React.FC = () => {
                 )}
               </button>
 
-              {/* API Payment Status Verification Action */}
-              <div className="flex items-center justify-center pt-2 border-t border-slate-200 text-xs">
+              <div className="flex items-center justify-center text-xs">
                 <button
                   type="button"
                   onClick={handleVerifyJjuma}
                   disabled={isVerifyingJjuma}
-                  className="text-slate-700 hover:text-emerald-700 font-bold cursor-pointer flex items-center gap-1.5 py-1.5"
+                  className="text-slate-700 hover:text-emerald-700 font-bold cursor-pointer flex items-center gap-1.5 py-1"
                 >
                   <RotateCw className={`w-3.5 h-3.5 ${isVerifyingJjuma ? 'animate-spin' : ''}`} />
                   <span>I Have Completed Payment — Verify Now</span>
