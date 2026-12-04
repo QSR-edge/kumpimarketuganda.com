@@ -5,12 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <script>
       (function() {
-        var noop = function() {};
-        var methods = ['log', 'debug', 'info', 'table', 'trace', 'dir', 'dirxml', 'group', 'groupCollapsed', 'groupEnd', 'count', 'time', 'timeEnd'];
-        for (var i = 0; i < methods.length; i++) {
+        // Clear any lingering APK Google Auth bridge session if not explicitly requested in URL
+        if (typeof window !== 'undefined' && !window.location.search.includes('apk_google_auth=1')) {
           try {
-            if (window.console) window.console[methods[i]] = noop;
-          } catch (e) {}
+            localStorage.removeItem('kmu_apk_google_auth_bridge');
+            sessionStorage.removeItem('kmu_apk_redirect_started');
+            sessionStorage.removeItem('kmu_apk_auth_mode');
+          } catch (_) {}
         }
 
         // Capture install prompt ONLY in Computer Mode (Desktop) — phones use the real Android APK
@@ -34,11 +35,21 @@
           } catch (_) {}
         });
 
-        // Register Service Worker ONLY for Computer Mode (Desktop) installability.
-        // Phones & Android APK WebView unregister any stale SW and update cleanly via Cloudflare Pages OTA version checks.
+        // Clean unregistration & cache clearance logic:
+        // Any development/preview environment (.run.app, localhost, 127.0.0.1, aistudio, etc.),
+        // mobile phone browsers, and Android APK WebViews UNCONDITIONALLY unregister all Service Workers
+        // and wipe all CacheStorage to prevent whitescreen freezes, infinite reload loops, and stale module caches.
+        var host = (window.location.hostname || '').toLowerCase();
+        var isDevOrPreview = host.includes('.run.app') ||
+                             host === 'localhost' ||
+                             host === '127.0.0.1' ||
+                             host === '0.0.0.0' ||
+                             host.includes('webcontainer') ||
+                             host.includes('aistudio') ||
+                             host.includes('pages.dev');
+
         if ('serviceWorker' in navigator) {
-          var isDevIframe = (window.location.hostname.includes('.run.app') || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && window.self !== window.top;
-          if (isDevIframe || isPhoneOrTablet || isApkWebView) {
+          if (isDevOrPreview || isPhoneOrTablet || isApkWebView) {
             try {
               navigator.serviceWorker.getRegistrations().then(function(registrations) {
                 for (var i = 0; i < registrations.length; i++) {
@@ -46,40 +57,16 @@
                 }
               }).catch(function() {});
             } catch (_) {}
-          } else {
-            window.addEventListener('load', function() {
-              navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }).then(function(reg) {
-                try { reg.update(); } catch (_) {}
-                if (reg.waiting) {
-                  reg.waiting.postMessage({ type: 'SKIP_WAITING' });
-                }
-                reg.addEventListener('updatefound', function() {
-                  var installing = reg.installing;
-                  if (installing) {
-                    installing.addEventListener('statechange', function() {
-                      if (installing.state === 'installed' && navigator.serviceWorker.controller) {
-                        installing.postMessage({ type: 'SKIP_WAITING' });
-                      }
-                    });
-                  }
-                });
 
-                // Check for updates only when user returns to Computer App (saves Cloudflare Pages bandwidth)
-                document.addEventListener('visibilitychange', function() {
-                  if (document.visibilityState === 'visible') {
-                    try { reg.update(); } catch (_) {}
+            if ('caches' in window) {
+              try {
+                caches.keys().then(function(keys) {
+                  for (var i = 0; i < keys.length; i++) {
+                    caches.delete(keys[i]);
                   }
-                });
-              }).catch(function() {});
-            });
-
-            var refreshing = false;
-            navigator.serviceWorker.addEventListener('controllerchange', function() {
-              if (!refreshing) {
-                refreshing = true;
-                window.location.reload();
-              }
-            });
+                }).catch(function() {});
+              } catch (_) {}
+            }
           }
         }
       })();
@@ -128,8 +115,8 @@
       <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     </noscript>
   </head>
-  <body>
-    <div id="root"></div>
+  <body style="margin: 0; padding: 0; background-color: #e9eef4; color: #0f172a; min-height: 100vh;">
+    <div id="root" style="min-height: 100vh; background-color: #e9eef4;"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

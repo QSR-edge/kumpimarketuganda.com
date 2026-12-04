@@ -5860,14 +5860,16 @@ async function startServer() {
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate, max-age=0');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
-    const distSw = path.resolve(process.cwd(), 'dist/sw.js');
     const publicSw = path.resolve(process.cwd(), 'public/sw.js');
-    if (fs.existsSync(distSw)) {
+    const distSw = path.resolve(process.cwd(), 'dist/sw.js');
+    if (process.env.NODE_ENV !== 'production' && fs.existsSync(publicSw)) {
+      res.sendFile(publicSw);
+    } else if (fs.existsSync(distSw)) {
       res.sendFile(distSw);
     } else if (fs.existsSync(publicSw)) {
       res.sendFile(publicSw);
     } else {
-      res.type('text/javascript').send('// Kumpi Market Uganda PWA Engine\nself.addEventListener("install", () => self.skipWaiting());\n');
+      res.type('text/javascript').send('self.addEventListener("install", () => self.skipWaiting());\nself.addEventListener("activate", (e) => e.waitUntil(caches.keys().then(keys => Promise.all(keys.map(k => caches.delete(k)))).then(() => self.registration.unregister())));\n');
     }
   });
 

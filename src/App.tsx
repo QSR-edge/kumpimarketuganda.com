@@ -947,10 +947,19 @@ export default function App() {
   const params =
     typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
   const forceStayWeb = params?.get('stay_web') === '1';
-  const isApkGoogleAuth =
-    !forceStayWeb &&
-    typeof window !== 'undefined' &&
-    (params?.get('apk_google_auth') === '1' || readStoredApkBridgeContext() !== null);
+  const hasApkAuthParam = params?.get('apk_google_auth') === '1';
+
+  // If not explicitly requesting APK Google Auth, guarantee bridge storage is cleared
+  // so regular web marketplace browsing is never hijacked into the APK bridge.
+  if (!hasApkAuthParam && typeof window !== 'undefined') {
+    try {
+      localStorage.removeItem(APK_AUTH_BRIDGE_STORAGE_KEY);
+      sessionStorage.removeItem('kmu_apk_redirect_started');
+      sessionStorage.removeItem('kmu_apk_auth_mode');
+    } catch {}
+  }
+
+  const isApkGoogleAuth = !forceStayWeb && hasApkAuthParam;
 
   if (isApkGoogleAuth) {
     return (
