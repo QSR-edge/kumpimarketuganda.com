@@ -43,7 +43,9 @@ import {
   Shield,
   FileText,
   Mail,
-  Flame
+  Flame,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 import { BoostListingModal } from './BoostListingModal';
 
@@ -78,6 +80,9 @@ export const MyDashboard: React.FC = () => {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const activeTab = dashboardTab;
   const setActiveTab = setDashboardTab;
+  const [listingsPage, setListingsPage] = useState(1);
+  const [receiptsPage, setReceiptsPage] = useState(1);
+  const SELLER_PAGE_SIZE = 8;
   const [listingFilter, setListingFilter] = useState<'all' | 'active' | 'pending' | 'expired'>('all');
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
   const [replyText, setReplyText] = useState('');
@@ -981,7 +986,7 @@ export const MyDashboard: React.FC = () => {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-6">
+    <div className="w-full min-w-0 px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-6">
       {/* Suspension Notice */}
       {currentUser.accountStatus === 'suspended' && (
         <div className="bg-rose-50 border-2 border-rose-300 rounded-2xl p-4 flex items-start gap-3 text-rose-950">
@@ -1130,85 +1135,105 @@ export const MyDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* 3. Navigation Tabs */}
-      <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
-        <button
-          onClick={() => setActiveTab('listings')}
-          className={`px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
-            activeTab === 'listings' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
-          }`}
-        >
-          <ShoppingBag className="w-3.5 h-3.5" />
-          <span>My Advertisements</span>
-          <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${
-            activeTab === 'listings' ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'
-          }`}>
-            {listings.length}
-          </span>
-        </button>
+      {/* 3. Main Dashboard Layout: Left-Hand Sidebar Navigation + Right-Hand Active Page Content */}
+      <div className="flex flex-col lg:flex-row gap-6 items-start w-full min-w-0">
+        {/* Left-Hand Sidebar Navigation Panel */}
+        <aside className="w-full lg:w-64 xl:w-72 shrink-0">
+          <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-xs space-y-1.5 lg:sticky lg:top-4">
+            <div className="px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-slate-400">
+              Seller Navigation
+            </div>
 
-        {currentUser && (
-          <button
-            onClick={() => setActiveTab('inquiries')}
-            className={`px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'inquiries' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <MessageCircle className="w-3.5 h-3.5" />
-            <span>Messages</span>
-            {conversations.length > 0 && (
-              <span className="px-1.5 py-0.2 bg-emerald-600 text-white rounded-full text-[10px]">
-                {conversations.length}
+            <button
+              type="button"
+              onClick={() => setActiveTab('listings')}
+              className={`w-full text-left justify-start px-3.5 py-2.5 min-h-[42px] text-xs font-bold rounded-xl transition-all flex items-center gap-2.5 cursor-pointer ${
+                activeTab === 'listings' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <ShoppingBag className="w-4 h-4 shrink-0" />
+              <span className="flex-1 truncate">My Advertisements</span>
+              <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${
+                activeTab === 'listings' ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'
+              }`}>
+                {listings.length}
               </span>
+            </button>
+
+            {currentUser && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('inquiries')}
+                className={`w-full text-left justify-start px-3.5 py-2.5 min-h-[42px] text-xs font-bold rounded-xl transition-all flex items-center gap-2.5 cursor-pointer ${
+                  activeTab === 'inquiries' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <MessageCircle className="w-4 h-4 shrink-0" />
+                <span className="flex-1 truncate">Messages</span>
+                {conversations.length > 0 && (
+                  <span className="px-1.5 py-0.2 bg-emerald-600 text-white rounded-full text-[10px]">
+                    {conversations.length}
+                  </span>
+                )}
+              </button>
             )}
-          </button>
-        )}
 
-        {currentUser && (
-          <button
-            onClick={() => setActiveTab('receipts')}
-            className={`px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
-              activeTab === 'receipts' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            <Receipt className="w-3.5 h-3.5" />
-            <span>Payment Receipts</span>
-            <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${
-              activeTab === 'receipts' ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'
-            }`}>
-              {payments.length}
-            </span>
-          </button>
-        )}
+            {currentUser && (
+              <button
+                type="button"
+                onClick={() => setActiveTab('receipts')}
+                className={`w-full text-left justify-start px-3.5 py-2.5 min-h-[42px] text-xs font-bold rounded-xl transition-all flex items-center gap-2.5 cursor-pointer ${
+                  activeTab === 'receipts' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <Receipt className="w-4 h-4 shrink-0" />
+                <span className="flex-1 truncate">Payment Receipts</span>
+                <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${
+                  activeTab === 'receipts' ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'
+                }`}>
+                  {payments.length}
+                </span>
+              </button>
+            )}
 
-        <button
-          onClick={() => setActiveTab('analytics')}
-          className={`px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
-            activeTab === 'analytics' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
-          }`}
-        >
-          <TrendingUp className="w-3.5 h-3.5" />
-          <span>Analytics &amp; Leads</span>
-        </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('analytics')}
+              className={`w-full text-left justify-start px-3.5 py-2.5 min-h-[42px] text-xs font-bold rounded-xl transition-all flex items-center gap-2.5 cursor-pointer ${
+                activeTab === 'analytics' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <TrendingUp className="w-4 h-4 shrink-0" />
+              <span className="flex-1 truncate">Analytics &amp; Leads</span>
+            </button>
 
-        <button
-          onClick={() => setActiveTab('profile')}
-          className={`px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
-            activeTab === 'profile' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
-          }`}
-        >
-          <IdCard className="w-3.5 h-3.5" />
-          <span>Profile &amp; Verification</span>
-        </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('profile')}
+              className={`w-full text-left justify-start px-3.5 py-2.5 min-h-[42px] text-xs font-bold rounded-xl transition-all flex items-center gap-2.5 cursor-pointer ${
+                activeTab === 'profile' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <IdCard className="w-4 h-4 shrink-0" />
+              <span className="flex-1 truncate">Profile &amp; Verification</span>
+            </button>
 
-        <button
-          onClick={loadDashboardData}
-          title="Refresh Dashboard"
-          className="ml-auto p-2.5 min-h-[40px] min-w-[40px] flex items-center justify-center shrink-0 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
-        >
-          <RotateCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-emerald-600' : ''}`} />
-        </button>
-      </div>
+            <div className="pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={loadDashboardData}
+                title="Refresh Dashboard"
+                className="w-full text-left justify-start px-3.5 py-2 text-xs font-semibold rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors flex items-center gap-2 cursor-pointer"
+              >
+                <RotateCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-emerald-600' : ''}`} />
+                <span>Refresh Data</span>
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        {/* Right-Hand Active Page Content */}
+        <section className="flex-1 min-w-0 w-full space-y-5">
 
       {/* 4. Tab Content: My Advertisements */}
       {activeTab === 'listings' && (
@@ -1340,17 +1365,27 @@ export const MyDashboard: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-1 gap-4">
-              {listings
-                .filter((ad) => {
-                  const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : 0;
-                  const isExp = ad.status === 'expired' || (expMs > 0 && expMs <= Date.now());
-                  const isPending = ad.status === 'awaiting_payment' || ad.status === 'payment_pending';
-                  if (listingFilter === 'pending') return isPending;
-                  if (listingFilter === 'active') return ad.status === 'active' && !isExp;
-                  if (listingFilter === 'expired') return isExp;
-                  return true;
-                })
-                .map((ad) => {
+                {(() => {
+                  const currentFilteredListings = listings.filter((ad) => {
+                    const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : 0;
+                    const isExp = ad.status === 'expired' || (expMs > 0 && expMs <= Date.now());
+                    const isPending = ad.status === 'awaiting_payment' || ad.status === 'payment_pending';
+                    if (listingFilter === 'pending') return isPending;
+                    if (listingFilter === 'active') return ad.status === 'active' && !isExp;
+                    if (listingFilter === 'expired') return isExp;
+                    return true;
+                  });
+
+                  const totalListingPages = Math.max(1, Math.ceil(currentFilteredListings.length / SELLER_PAGE_SIZE));
+                  const currentListingPage = Math.min(listingsPage, totalListingPages);
+                  const pagedListings = currentFilteredListings.slice(
+                    (currentListingPage - 1) * SELLER_PAGE_SIZE,
+                    currentListingPage * SELLER_PAGE_SIZE
+                  );
+
+                  return (
+                    <>
+                      {pagedListings.map((ad) => {
                 const daysRemaining = getDaysRemaining(ad);
                 const nowMs = Date.now();
                 const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : 0;
@@ -1696,6 +1731,40 @@ export const MyDashboard: React.FC = () => {
                   </div>
                 );
               })}
+
+                    {totalListingPages > 1 && (
+                      <div className="p-3 bg-white border border-slate-200 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs shadow-2xs">
+                        <span className="text-slate-600 font-semibold tabular-nums">
+                          Showing <strong>{((currentListingPage - 1) * SELLER_PAGE_SIZE) + 1}</strong> - <strong>{Math.min(currentListingPage * SELLER_PAGE_SIZE, currentFilteredListings.length)}</strong> of <strong>{currentFilteredListings.length}</strong> ads
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={currentListingPage <= 1}
+                            onClick={() => setListingsPage((p) => Math.max(1, p - 1))}
+                            className="px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-bold text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-100 flex items-center gap-1 cursor-pointer"
+                          >
+                            <ChevronLeft className="w-3.5 h-3.5" />
+                            <span>Prev</span>
+                          </button>
+                          <span className="px-2 font-bold tabular-nums text-slate-800">
+                            Page {currentListingPage} of {totalListingPages}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={currentListingPage >= totalListingPages}
+                            onClick={() => setListingsPage((p) => Math.min(totalListingPages, p + 1))}
+                            className="px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-bold text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-100 flex items-center gap-1 cursor-pointer"
+                          >
+                            <span>Next</span>
+                            <ChevronRight className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
               </div>
             </div>
           )}
@@ -1831,41 +1900,81 @@ export const MyDashboard: React.FC = () => {
           {payments.length === 0 ? (
             <div className="p-8 text-center text-xs text-slate-400">No payment records found.</div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-100 text-slate-400 uppercase text-[10px]">
-                    <th className="py-2.5">Date</th>
-                    <th className="py-2.5">Receipt #</th>
-                    <th className="py-2.5">Listing Title</th>
-                    <th className="py-2.5">Type</th>
-                    <th className="py-2.5">Amount</th>
-                    <th className="py-2.5">Provider</th>
-                    <th className="py-2.5">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {payments.map((p) => (
-                    <tr key={p.id} className="hover:bg-slate-50 transition-colors">
-                      <td className="py-3 text-slate-500">{new Date(p.createdAt).toLocaleDateString()}</td>
-                      <td className="py-3 font-mono font-bold text-slate-700">{p.receiptNumber || p.reference}</td>
-                      <td className="py-3 font-semibold text-slate-900 truncate max-w-[200px]">{p.listingTitle}</td>
-                      <td className="py-3 text-slate-600 capitalize">{p.packageName}</td>
-                      <td className="py-3 font-bold text-emerald-700 tabular-nums">UGX {p.amountUgx.toLocaleString()}</td>
-                      <td className="py-3 uppercase text-[10px] text-slate-500">{p.provider.replace('_', ' ')}</td>
-                      <td className="py-3">
-                        <button
-                          onClick={() => setSelectedReceipt(p)}
-                          className="px-3 py-1.5 min-h-[34px] bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold cursor-pointer"
-                        >
-                          View Receipt
-                        </button>
-                      </td>
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-100 text-slate-400 uppercase text-[10px]">
+                      <th className="py-2.5">Date</th>
+                      <th className="py-2.5">Receipt #</th>
+                      <th className="py-2.5">Listing Title</th>
+                      <th className="py-2.5">Type</th>
+                      <th className="py-2.5">Amount</th>
+                      <th className="py-2.5">Provider</th>
+                      <th className="py-2.5">Action</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(() => {
+                      const totalReceiptPages = Math.max(1, Math.ceil(payments.length / SELLER_PAGE_SIZE));
+                      const currentReceiptPage = Math.min(receiptsPage, totalReceiptPages);
+                      const pagedPayments = payments.slice((currentReceiptPage - 1) * SELLER_PAGE_SIZE, currentReceiptPage * SELLER_PAGE_SIZE);
+
+                      return pagedPayments.map((p) => (
+                        <tr key={p.id} className="hover:bg-slate-50 transition-colors">
+                          <td className="py-3 text-slate-500">{new Date(p.createdAt).toLocaleDateString()}</td>
+                          <td className="py-3 font-mono font-bold text-slate-700">{p.receiptNumber || p.reference}</td>
+                          <td className="py-3 font-semibold text-slate-900 truncate max-w-[200px]">{p.listingTitle}</td>
+                          <td className="py-3 text-slate-600 capitalize">{p.packageName}</td>
+                          <td className="py-3 font-bold text-emerald-700 tabular-nums">UGX {p.amountUgx.toLocaleString()}</td>
+                          <td className="py-3 uppercase text-[10px] text-slate-500">{p.provider.replace('_', ' ')}</td>
+                          <td className="py-3">
+                            <button
+                              onClick={() => setSelectedReceipt(p)}
+                              className="px-3 py-1.5 min-h-[34px] bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold cursor-pointer"
+                            >
+                              View Receipt
+                            </button>
+                          </td>
+                        </tr>
+                      ));
+                    })()}
+                  </tbody>
+                </table>
+              </div>
+
+              {Math.ceil(payments.length / SELLER_PAGE_SIZE) > 1 && (() => {
+                const totalReceiptPages = Math.ceil(payments.length / SELLER_PAGE_SIZE);
+                const currentReceiptPage = Math.min(receiptsPage, totalReceiptPages);
+                return (
+                  <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="text-slate-600 font-semibold tabular-nums">
+                      Page <strong>{currentReceiptPage}</strong> of <strong>{totalReceiptPages}</strong> ({payments.length} receipts)
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={currentReceiptPage <= 1}
+                        onClick={() => setReceiptsPage((p) => Math.max(1, p - 1))}
+                        className="px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-bold text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-100 flex items-center gap-1 cursor-pointer"
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                        <span>Prev</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={currentReceiptPage >= totalReceiptPages}
+                        onClick={() => setReceiptsPage((p) => Math.min(totalReceiptPages, p + 1))}
+                        className="px-2.5 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-bold text-slate-700 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-100 flex items-center gap-1 cursor-pointer"
+                      >
+                        <span>Next</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+            </>
           )}
         </div>
       )}
@@ -2404,6 +2513,8 @@ export const MyDashboard: React.FC = () => {
           </div>
         );
       })()}
+        </section>
+      </div>
 
       {/* Renewal / Re-subscription Modal (UGX 2,000 for 30 days) */}
       {renewingAd && (

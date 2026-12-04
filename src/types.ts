@@ -104,6 +104,7 @@ export interface Advertisement {
   title: string;
   description: string;
   price: number;
+  quantityAvailable?: number;
   priceType: PriceType;
   condition: ItemCondition;
   district: string;

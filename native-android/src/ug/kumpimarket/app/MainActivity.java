@@ -111,6 +111,7 @@ public class MainActivity extends Activity {
     private String pendingPaymentSlug = null;
     private String pendingPaymentRef = "";
     private String pendingPaymentCid = "";
+    private boolean draftBoostSelected = false;
 
     // Registration, Onboarding & Photo Picker Persistent State
     private boolean isAuthRegisterMode = false;
@@ -152,6 +153,12 @@ public class MainActivity extends Activity {
     private ScrollView activeScrollView = null;
     private int lastRenderedTab = -1;
     private String lastDataSignature = "";
+
+    private int bannerIndex = 0;
+    private boolean isActivityResumed = true;
+    private Runnable bannerTimerRunnable = null;
+    private Runnable activeBannerTicker = null;
+    private long activeBannerIntervalMs = 5000L;
 
     private FrameLayout contentContainer;
     private LinearLayout headerWrapper;
@@ -227,10 +234,57 @@ public class MainActivity extends Activity {
         handleIncomingIntent(intent, true);
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        isActivityResumed = true;
+        if (activeTab == 0) {
+            resumeBannerTimerIfNeeded();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        isActivityResumed = false;
+        stopBannerTimer();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        stopBannerTimer();
+        activeBannerTicker = null;
+        super.onDestroy();
+    }
+
+    private void stopBannerTimer() {
+        if (bannerTimerRunnable != null) {
+            mainHandler.removeCallbacks(bannerTimerRunnable);
+            bannerTimerRunnable = null;
+        }
+    }
+
+    private void resumeBannerTimerIfNeeded() {
+        stopBannerTimer();
+        if (!isActivityResumed || activeTab != 0 || activeBannerTicker == null) {
+            return;
+        }
+        bannerTimerRunnable = () -> {
+            if (!isActivityResumed || activeTab != 0 || activeBannerTicker == null) {
+                return;
+            }
+            activeBannerTicker.run();
+            if (isActivityResumed && activeTab == 0 && activeBannerTicker != null && bannerTimerRunnable != null) {
+                mainHandler.postDelayed(bannerTimerRunnable, activeBannerIntervalMs);
+            }
+        };
+        mainHandler.postDelayed(bannerTimerRunnable, activeBannerIntervalMs);
+    }
+
     private void handleIncomingIntent(Intent intent, boolean renderAfter) {
         if (intent == null) return;
         Uri data = intent.getData();
-        if (data != null && "kumpimarket".equals(data.getScheme()) && "auth-callback".equals(data.getHost())) {
+        if (data != null && "kumpimarket".equalsIgnoreCase(data.getScheme())) {
             FirebaseRestClient.GoogleCallbackResult g =
                     FirebaseRestClient.completeGoogleAuthCallback(this, data, userLocation);
             if (g.cancelled) {
@@ -963,12 +1017,21 @@ public class MainActivity extends Activity {
     private void prefetchTopListingImages(List<Models.Advertisement> ads) {
         if (ads == null || ads.isEmpty()) return;
         List<String> urls = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (Models.Advertisement ad : ads) {
+            if (Models.isLiveBoostedBanner(ad) && ad.images != null && !ad.images.isEmpty()) {
+                String u = ad.images.get(0);
+                if (u != null && !u.trim().isEmpty() && seen.add(u.trim())) {
+                    urls.add(u);
+                }
+            }
+        }
         int lim = Math.min(16, ads.size());
         for (int i = 0; i < lim; i++) {
             Models.Advertisement ad = ads.get(i);
             if (ad != null && ad.images != null && !ad.images.isEmpty()) {
                 String u = ad.images.get(0);
-                if (u != null && !u.trim().isEmpty()) {
+                if (u != null && !u.trim().isEmpty() && seen.add(u.trim())) {
                     urls.add(u);
                 }
             }
@@ -989,10 +1052,17 @@ public class MainActivity extends Activity {
                     .append(Models.nonEmpty(ad.status, "")).append(':')
                     .append(ad.price).append(':')
                     .append(Models.nonEmpty(ad.title, "")).append(':')
-                    .append(Models.nonEmpty(ad.expiresAt, "")).append(';');
+                    .append(Models.nonEmpty(ad.expiresAt, "")).append(':')
+                    .append(ad.isBoosted).append(':')
+                    .append(ad.isBannerActive).append(':')
+                    .append(Models.nonEmpty(ad.boostExpiresAt, "")).append(';');
         }
         sb.append('|').append(settings.freePostingEnabled)
                 .append(',').append(settings.freeRenewalEnabled)
+                .append(',').append(settings.freeBoostEnabled)
+                .append(',').append(settings.boostPriceUgx)
+                .append(',').append(settings.boostBannerDurationDays)
+                .append(',').append(settings.boostBannerRotationSeconds)
                 .append(',').append(Models.nonEmpty(settings.heroNotice, ""))
                 .append(',').append(settings.packages.size())
                 .append('|').append(categories.size())
@@ -1045,10 +1115,28 @@ public class MainActivity extends Activity {
                 final Models.PlatformSettings loadedSettings = fSet.get();
                 final List<Models.CategoryOption> loadedCats = fCat.get();
                 final List<Models.WantedRequest> loadedWanted = fWanted.get();
-                final Models.UserProfile restoredUser = fSession != null ? fSession.get() : null;
-                final boolean stillHasAuth = FirebaseRestClient.hasValidOrRefreshableAuth(MainActivity.this);
 
                 prefetchTopListingImages(loadedAds);
+
+                // Post public marketplace data to UI immediately without waiting for auth/dashboard network calls
+                mainHandler.post(() -> {
+                    allListings = loadedAds;
+                    settings = loadedSettings;
+                    categories = loadedCats;
+                    wantedRequests = loadedWanted;
+                    isLoading = false;
+                    String newSig = computeDataSignature();
+                    boolean dataChanged = !newSig.equals(lastDataSignature);
+                    lastDataSignature = newSig;
+                    if (wasShowingSpinner || (dataChanged && !shouldDeferBackgroundRender())) {
+                        renderCurrentTab();
+                    } else {
+                        refreshHeaderUi();
+                    }
+                });
+
+                final Models.UserProfile restoredUser = fSession != null ? fSession.get() : null;
+                final boolean stillHasAuth = FirebaseRestClient.hasValidOrRefreshableAuth(MainActivity.this);
 
                 boolean userChanged = false;
                 if (restoredUser != null) {
@@ -1093,11 +1181,6 @@ public class MainActivity extends Activity {
                 final List<Models.AdminPasscodeInfo> finalAdminPasscodes = loadedAdminPasscodes;
 
                 mainHandler.post(() -> {
-                    allListings = loadedAds;
-                    settings = loadedSettings;
-                    categories = loadedCats;
-                    wantedRequests = loadedWanted;
-                    isLoading = false;
                     boolean wasSignedIn = currentUser != null;
                     if (!stillHasAuth) {
                         currentUser = null;
@@ -1126,8 +1209,7 @@ public class MainActivity extends Activity {
                     boolean dataChanged = !newSig.equals(lastDataSignature);
                     lastDataSignature = newSig;
 
-                    boolean shouldRender = wasShowingSpinner
-                            || (dataChanged && !shouldDeferBackgroundRender())
+                    boolean shouldRender = (dataChanged && !shouldDeferBackgroundRender())
                             || (didRestoreUser && activeTab == 4);
                     if (shouldRender) {
                         renderCurrentTab();
@@ -1166,6 +1248,8 @@ public class MainActivity extends Activity {
 
     public void renderCurrentTab() {
         try {
+            stopBannerTimer();
+            activeBannerTicker = null;
             final boolean preserveScroll = (lastRenderedTab == activeTab && activeScrollView != null);
             final int savedScrollY = preserveScroll ? activeScrollView.getScrollY() : 0;
 
@@ -1466,7 +1550,11 @@ public class MainActivity extends Activity {
         }
 
         if (loadError != null) {
-            body.addView(UiHelper.errorBox(this, loadError, this::refreshAllData, this::showServerSettingsDialog), UiHelper.marginBottom(this, 12));
+            body.addView(UiHelper.errorBox(this, loadError, this::refreshAllData, null), UiHelper.marginBottom(this, 12));
+        }
+
+        if (!isLoading) {
+            body.addView(buildBoostedBannerCarousel(activeAds), UiHelper.marginBottom(this, 12));
         }
 
         if (isLoading) {
@@ -2691,10 +2779,22 @@ public class MainActivity extends Activity {
         final LinearLayout[] pkgCardViews = new LinearLayout[eligiblePkgs.size()];
         final ImageView[] pkgCheckViews = new ImageView[eligiblePkgs.size()];
 
-        final CheckBox boostAddonCb = new CheckBox(this);
-        boostAddonCb.setText("Add Boosting Priority (+UGX 5,000)");
-        boostAddonCb.setTextSize(12.5f);
-        boostAddonCb.setTextColor(UiHelper.SLATE_900);
+        final CheckBox boostBannerCb = new CheckBox(this);
+        boostBannerCb.setTextSize(12.5f);
+        boostBannerCb.setTextColor(UiHelper.SLATE_900);
+        boostBannerCb.setChecked(draftBoostSelected);
+
+        LinearLayout boostAddonBox = new LinearLayout(this);
+        boostAddonBox.setOrientation(LinearLayout.VERTICAL);
+        boostAddonBox.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#FFFBEB"), Color.parseColor("#F59E0B"), 8));
+        boostAddonBox.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 8), UiHelper.dp(this, 10), UiHelper.dp(this, 8));
+        TextView boostAddonTitle = new TextView(this);
+        boostAddonTitle.setText("Homepage Rotating Banner Boost (" + Math.max(1, settings.boostBannerDurationDays) + " Days)");
+        boostAddonTitle.setTextSize(12f);
+        boostAddonTitle.setTypeface(null, Typeface.BOLD);
+        boostAddonTitle.setTextColor(Color.parseColor("#92400E"));
+        boostAddonBox.addView(boostAddonTitle, UiHelper.marginBottom(this, 2));
+        boostAddonBox.addView(boostBannerCb);
 
         final CheckBox featAddonCb = new CheckBox(this);
         featAddonCb.setText("Add Featured Spotlight (+UGX 10,000)");
@@ -2703,15 +2803,14 @@ public class MainActivity extends Activity {
 
         LinearLayout bizAddonBox = new LinearLayout(this);
         bizAddonBox.setOrientation(LinearLayout.VERTICAL);
-        bizAddonBox.setBackground(UiHelper.outlinedBg(this, Color.parseColor("#FFFBEB"), Color.parseColor("#FDE68A"), 8));
+        bizAddonBox.setBackground(UiHelper.outlinedBg(this, UiHelper.EMERALD_LIGHT, Color.parseColor("#A7F3D0"), 8));
         bizAddonBox.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 8), UiHelper.dp(this, 10), UiHelper.dp(this, 8));
         TextView bizAddonTitle = new TextView(this);
-        bizAddonTitle.setText("Business Account Promotion Add-ons");
+        bizAddonTitle.setText("Business Account Spotlight Add-on");
         bizAddonTitle.setTextSize(12f);
         bizAddonTitle.setTypeface(null, Typeface.BOLD);
-        bizAddonTitle.setTextColor(Color.parseColor("#92400E"));
-        bizAddonBox.addView(bizAddonTitle, UiHelper.marginBottom(this, 4));
-        bizAddonBox.addView(boostAddonCb, UiHelper.marginBottom(this, 2));
+        bizAddonTitle.setTextColor(UiHelper.EMERALD_DARK);
+        bizAddonBox.addView(bizAddonTitle, UiHelper.marginBottom(this, 2));
         bizAddonBox.addView(featAddonCb);
         bizAddonBox.setVisibility(isBizAccount && !settings.freePostingEnabled ? View.VISIBLE : View.GONE);
 
@@ -2757,21 +2856,24 @@ public class MainActivity extends Activity {
             }
             Models.ListingPackage activePkg = eligiblePkgs.get(cur);
             selectedPackageForPost = activePkg.id;
-            long bPrice = activePkg.boostPriceUgx > 0 ? activePkg.boostPriceUgx : 5000L;
+            long bPrice = Models.resolveBoostPrice(settings, activePkg.id);
             long fPrice = activePkg.featuredPriceUgx > 0 ? activePkg.featuredPriceUgx : 10000L;
-            boostAddonCb.setText("Add Boosting Priority (+" + Models.formatUgx(bPrice) + ")");
+            boostBannerCb.setText(bPrice == 0L
+                    ? ("Include in Homepage Banner Carousel (FREE · " + Math.max(1, settings.boostBannerDurationDays) + "d)")
+                    : ("Include in Homepage Banner Carousel (+" + Models.formatUgx(bPrice) + " · " + Math.max(1, settings.boostBannerDurationDays) + "d)"));
             featAddonCb.setText("Add Featured Spotlight (+" + Models.formatUgx(fPrice) + ")");
-            long extra = 0L;
-            if (isBizAccount) {
-                if (boostAddonCb.isChecked()) extra += bPrice;
-                if (featAddonCb.isChecked()) extra += fPrice;
-            }
-            long effFee = settings.freePostingEnabled ? 0L : (activePkg.feeUgx + extra);
+            long baseFee = settings.freePostingEnabled ? 0L : activePkg.feeUgx;
+            long boostExtra = boostBannerCb.isChecked() ? bPrice : 0L;
+            long featExtra = (!settings.freePostingEnabled && isBizAccount && featAddonCb.isChecked()) ? fPrice : 0L;
+            long effFee = baseFee + boostExtra + featExtra;
             momoInput.setVisibility(effFee == 0L ? View.GONE : View.VISIBLE);
             submitBtn.setText(effFee == 0L ? "Publish Ad Free" : ("Pay " + Models.formatUgx(effFee) + " & Publish"));
         };
 
-        boostAddonCb.setOnCheckedChangeListener((btn, isChecked) -> updatePackageCardsUi.run());
+        boostBannerCb.setOnCheckedChangeListener((btn, isChecked) -> {
+            draftBoostSelected = isChecked;
+            updatePackageCardsUi.run();
+        });
         featAddonCb.setOnCheckedChangeListener((btn, isChecked) -> updatePackageCardsUi.run());
 
         for (int i = 0; i < eligiblePkgs.size(); i++) {
@@ -2917,6 +3019,7 @@ public class MainActivity extends Activity {
         col.addView(UiHelper.sectionHeader(this, "Choose Listing Package"), UiHelper.marginBottom(this, 4));
         col.addView(pkgNoteTv, UiHelper.marginBottom(this, 8));
         col.addView(pkgListContainer, UiHelper.marginBottom(this, 6));
+        col.addView(boostAddonBox, UiHelper.marginBottom(this, 8));
         col.addView(bizAddonBox, UiHelper.marginBottom(this, 8));
         col.addView(momoInput, UiHelper.marginBottom(this, 10));
         col.addView(feedbackTv, UiHelper.marginBottom(this, 10));
@@ -2930,10 +3033,14 @@ public class MainActivity extends Activity {
             int pkgIdx = selectedPkgIdxHolder[0];
             final Models.ListingPackage selPkg = eligiblePkgs.get(pkgIdx);
             final String pId = selPkg.id;
-            long bPrice = selPkg.boostPriceUgx > 0 ? selPkg.boostPriceUgx : 5000L;
+            final boolean wantsBoost = boostBannerCb.isChecked();
+            final int boostDays = Math.max(1, settings.boostBannerDurationDays);
+            long bPrice = Models.resolveBoostPrice(settings, pId);
             long fPrice = selPkg.featuredPriceUgx > 0 ? selPkg.featuredPriceUgx : 10000L;
-            long extra = isBizAccount ? ((boostAddonCb.isChecked() ? bPrice : 0L) + (featAddonCb.isChecked() ? fPrice : 0L)) : 0L;
-            final long fee = settings.freePostingEnabled ? 0L : (selPkg.feeUgx + extra);
+            long baseFee = settings.freePostingEnabled ? 0L : selPkg.feeUgx;
+            long boostExtra = wantsBoost ? bPrice : 0L;
+            long featExtra = (!settings.freePostingEnabled && isBizAccount && featAddonCb.isChecked()) ? fPrice : 0L;
+            final long fee = baseFee + boostExtra + featExtra;
             final boolean isFeat = "featured".equalsIgnoreCase(pId) || (isBizAccount && featAddonCb.isChecked());
             final int dur = selPkg.durationDays;
             final Models.CategoryOption cat = (Models.CategoryOption) catSpinner.getSelectedItem();
@@ -2956,7 +3063,7 @@ public class MainActivity extends Activity {
                         Models.Advertisement newAd = FirebaseRestClient.publishVerifiedListing(
                                 currentUser, titleTxt, descTxt, priceVal, pType, cond,
                                 cat, subCat, dist, sPhone, imgsSnapshot, pId, fee, dur, mPhone, false, isFeat,
-                                pendingPaymentSlug, verifiedRef, pendingPaymentCid
+                                wantsBoost, boostDays, pendingPaymentSlug, verifiedRef, pendingPaymentCid
                         );
                         mainHandler.post(() -> {
                             pendingPaymentSlug = null;
@@ -3000,10 +3107,14 @@ public class MainActivity extends Activity {
             int pkgIdx = selectedPkgIdxHolder[0];
             final Models.ListingPackage selPkg = eligiblePkgs.get(pkgIdx);
             final String pId = selPkg.id;
-            long bPrice = selPkg.boostPriceUgx > 0 ? selPkg.boostPriceUgx : 5000L;
+            final boolean wantsBoost = boostBannerCb.isChecked();
+            final int boostDays = Math.max(1, settings.boostBannerDurationDays);
+            long bPrice = Models.resolveBoostPrice(settings, pId);
             long fPrice = selPkg.featuredPriceUgx > 0 ? selPkg.featuredPriceUgx : 10000L;
-            long extra = isBizAccount ? ((boostAddonCb.isChecked() ? bPrice : 0L) + (featAddonCb.isChecked() ? fPrice : 0L)) : 0L;
-            final long fee = settings.freePostingEnabled ? 0L : (selPkg.feeUgx + extra);
+            long baseFee = settings.freePostingEnabled ? 0L : selPkg.feeUgx;
+            long boostExtra = wantsBoost ? bPrice : 0L;
+            long featExtra = (!settings.freePostingEnabled && isBizAccount && featAddonCb.isChecked()) ? fPrice : 0L;
+            final long fee = baseFee + boostExtra + featExtra;
             final boolean isFeat = "featured".equalsIgnoreCase(pId) || (isBizAccount && featAddonCb.isChecked());
             final int dur = selPkg.durationDays;
             final List<String> imgsSnapshot = new ArrayList<>(postPickedImages);
@@ -3031,7 +3142,7 @@ public class MainActivity extends Activity {
                         Models.Advertisement newAd = FirebaseRestClient.publishVerifiedListing(
                                 currentUser, titleTxt, descTxt, priceVal, pType, cond,
                                 cat, subCat, dist, sPhone, imgsSnapshot, pId, 0L, dur, sPhone, true, isFeat,
-                                null, null, null
+                                wantsBoost, boostDays, null, null, null
                         );
                         mainHandler.post(() -> {
                             clearPostDrafts();
@@ -3107,8 +3218,8 @@ public class MainActivity extends Activity {
                     if (verified) {
                         Models.Advertisement newAd = FirebaseRestClient.publishVerifiedListing(
                                 currentUser, titleTxt, descTxt, priceVal, pType, cond,
-                                cat, subCat, dist, sPhone, imgsSnapshot, pId, fee, dur, mPhone, false,
-                                pendingPaymentSlug, pendingPaymentRef, pendingPaymentCid
+                                cat, subCat, dist, sPhone, imgsSnapshot, pId, fee, dur, mPhone, false, isFeat,
+                                wantsBoost, boostDays, pendingPaymentSlug, pendingPaymentRef, pendingPaymentCid
                         );
                         mainHandler.post(() -> {
                             pendingPaymentSlug = null;
@@ -3146,6 +3257,7 @@ public class MainActivity extends Activity {
         draftTitle = "";
         draftPrice = "";
         draftDesc = "";
+        draftBoostSelected = false;
     }
 
     // ==================== TAB 3: WANTED BUYER REQUESTS ====================
@@ -3344,6 +3456,46 @@ public class MainActivity extends Activity {
         return card;
     }
 
+    private void launchGoogleAuthCustomTab(String authUrl) {
+        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(authUrl));
+        Bundle customTabExtras = new Bundle();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR2) {
+            customTabExtras.putBinder("android.support.customtabs.extra.SESSION", null);
+        }
+        intent.putExtras(customTabExtras);
+        intent.putExtra("android.support.customtabs.extra.TOOLBAR_COLOR", UiHelper.ORANGE);
+        intent.putExtra("android.support.customtabs.extra.ENABLE_URLBAR_HIDING", true);
+        intent.putExtra("android.support.customtabs.extra.SHOW_TITLE", true);
+        try {
+            PackageManager pm = getPackageManager();
+            String[] preferredBrowsers = new String[]{
+                    "com.android.chrome",
+                    "com.chrome.beta",
+                    "com.chrome.dev",
+                    "com.sec.android.app.sbrowser",
+                    "com.microsoft.emmx"
+            };
+            for (String pkg : preferredBrowsers) {
+                Intent svcIntent = new Intent("android.support.customtabs.action.CustomTabsService");
+                svcIntent.setPackage(pkg);
+                if (pm.resolveService(svcIntent, 0) != null) {
+                    intent.setPackage(pkg);
+                    break;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            startActivity(intent);
+        } catch (Exception e) {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)));
+            } catch (Exception e2) {
+                Toast.makeText(MainActivity.this, "No browser found for Google sign-in.", Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
     // ==================== AUTH VIEW (GOOGLE-FIRST + SIMPLE REGISTRATION) ====================
 
     private View buildAuthView() {
@@ -3435,7 +3587,7 @@ public class MainActivity extends Activity {
             col.addView(noticeTv, UiHelper.marginBottom(this, 12));
         }
 
-        // Inline Device Location & Server Settings strip
+        // Inline Device Location strip (no server button shown when signed out)
         LinearLayout locBar = new LinearLayout(this);
         locBar.setOrientation(LinearLayout.HORIZONTAL);
         locBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -3456,16 +3608,9 @@ public class MainActivity extends Activity {
             runAutoDeviceLocation(true, true);
         });
         locBar.addView(gpsBtn);
-
-        Button changeLocBtn = UiHelper.smallPillButton(this, "Server", Color.WHITE, UiHelper.SLATE_900);
-        LinearLayout.LayoutParams srvLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        srvLp.leftMargin = UiHelper.dp(this, 6);
-        changeLocBtn.setLayoutParams(srvLp);
-        changeLocBtn.setOnClickListener(v -> showServerSettingsDialog());
-        locBar.addView(changeLocBtn);
         col.addView(locBar, UiHelper.marginBottom(this, 12));
 
-        // Google Sign-In / Register Button (Primary Path)
+        // Google Sign-In / Register Button (Primary Path via Chrome Custom Tabs)
         LinearLayout googleBtn = new LinearLayout(this);
         googleBtn.setOrientation(LinearLayout.HORIZONTAL);
         googleBtn.setGravity(Gravity.CENTER);
@@ -3492,23 +3637,15 @@ public class MainActivity extends Activity {
             gLabel.setText("Opening Google...");
             final String modeParam = isAuthRegisterMode ? "register" : "login";
             final String distParam = userLocation != null ? userLocation : "Kampala Capital City";
-            new Thread(() -> {
-                String baseUrl = FirebaseRestClient.resolveApkGoogleAuthBaseUrl(MainActivity.this);
-                String encodedDist = "Kampala%20Capital%20City";
-                try {
-                    encodedDist = URLEncoder.encode(distParam, "UTF-8");
-                } catch (Exception ignored) {}
-                final String authUrl = baseUrl + "/?apk_google_auth=1&mode=" + modeParam + "&district=" + encodedDist;
-                mainHandler.post(() -> {
-                    googleBtn.setEnabled(true);
-                    gLabel.setText(isAuthRegisterMode ? "Register with Google" : "Continue with Google");
-                    try {
-                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)));
-                    } catch (Exception e) {
-                        Toast.makeText(MainActivity.this, "No browser found for Google sign-in.", Toast.LENGTH_LONG).show();
-                    }
-                });
-            }).start();
+            String baseUrl = FirebaseRestClient.resolveApkGoogleAuthBaseUrl(MainActivity.this);
+            String encodedDist = "Kampala%20Capital%20City";
+            try {
+                encodedDist = URLEncoder.encode(distParam, "UTF-8");
+            } catch (Exception ignored) {}
+            final String authUrl = baseUrl + "/?apk_google_auth=1&mode=" + modeParam + "&district=" + encodedDist;
+            googleBtn.setEnabled(true);
+            gLabel.setText(isAuthRegisterMode ? "Register with Google" : "Continue with Google");
+            launchGoogleAuthCustomTab(authUrl);
         });
         col.addView(googleBtn, UiHelper.marginBottom(this, 10));
 
@@ -4183,7 +4320,11 @@ public class MainActivity extends Activity {
         info.setOrientation(LinearLayout.VERTICAL);
         info.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        if (ad.isPromoted) {
+        if (Models.isLiveBoostedBanner(ad)) {
+            LinearLayout.LayoutParams bbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            bbLp.bottomMargin = UiHelper.dp(this, 4);
+            info.addView(UiHelper.badgeBoxTv(this, "BOOSTED BANNER", UiHelper.AMBER_BRIGHT, UiHelper.SLATE_950), bbLp);
+        } else if (ad.isPromoted) {
             LinearLayout.LayoutParams fbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             fbLp.bottomMargin = UiHelper.dp(this, 4);
             UiHelper.PackageVisual pv = UiHelper.getPackageVisual(ad.packageId);
@@ -4256,6 +4397,30 @@ public class MainActivity extends Activity {
             cLp.topMargin = UiHelper.dp(this, 10);
             card.addView(cycleTv, cLp);
 
+            if (ad.isBoosted) {
+                TextView boostTv = new TextView(this);
+                boostTv.setTextSize(11f);
+                boostTv.setTypeface(null, Typeface.BOLD);
+                boostTv.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 5), UiHelper.dp(this, 10), UiHelper.dp(this, 5));
+                if (Models.isLiveBoostedBanner(ad)) {
+                    int bDaysLeft = Models.computeDaysRemaining(ad.boostExpiresAt);
+                    boostTv.setText("Banner LIVE (" + bDaysLeft + "d left) • Banner Views: " + ad.bannerViewCount + " • Clicks: " + ad.bannerClickCount);
+                    boostTv.setTextColor(Color.parseColor("#92400E"));
+                    boostTv.setBackground(UiHelper.roundedBg(this, UiHelper.AMBER_BG, 6));
+                } else if (Models.isBoostExpired(ad)) {
+                    boostTv.setText("Banner Boost Expired • Views: " + ad.bannerViewCount + " • Clicks: " + ad.bannerClickCount);
+                    boostTv.setTextColor(UiHelper.SLATE_600);
+                    boostTv.setBackground(UiHelper.roundedBg(this, UiHelper.SLATE_100, 6));
+                } else {
+                    boostTv.setText("Banner Boost Paused • Views: " + ad.bannerViewCount + " • Clicks: " + ad.bannerClickCount);
+                    boostTv.setTextColor(UiHelper.AMBER);
+                    boostTv.setBackground(UiHelper.roundedBg(this, UiHelper.AMBER_BG, 6));
+                }
+                LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                bLp.topMargin = UiHelper.dp(this, 6);
+                card.addView(boostTv, bLp);
+            }
+
             LinearLayout dashBtns = new LinearLayout(this);
             dashBtns.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams dbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -4277,6 +4442,16 @@ public class MainActivity extends Activity {
                 renBtn.setLayoutParams(rLp);
                 renBtn.setOnClickListener(v -> MarketplaceDialogs.showRenewalDialog(this, ad));
                 dashBtns.addView(renBtn);
+            } else if ("active".equals(ad.status)) {
+                boolean isLiveB = Models.isLiveBoostedBanner(ad);
+                Button boostBtn = UiHelper.smallPillButton(this,
+                        isLiveB ? "Extend Boost" : "Boost",
+                        UiHelper.AMBER_BRIGHT, UiHelper.SLATE_950);
+                LinearLayout.LayoutParams bsLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                bsLp.leftMargin = UiHelper.dp(this, 8);
+                boostBtn.setLayoutParams(bsLp);
+                boostBtn.setOnClickListener(v -> MarketplaceDialogs.showBoostListingDialog(this, ad));
+                dashBtns.addView(boostBtn);
             }
 
             Button delBtn = UiHelper.smallPillButton(this, "Delete", UiHelper.RED_BG, UiHelper.RED);
@@ -4290,6 +4465,298 @@ public class MainActivity extends Activity {
         }
 
         card.setOnClickListener(v -> MarketplaceDialogs.showListingDetail(this, ad));
+        return card;
+    }
+
+    private View buildBoostedBannerCarousel(List<Models.Advertisement> activeAds) {
+        final List<Models.Advertisement> liveBanners = new ArrayList<>();
+        if (activeAds != null) {
+            for (Models.Advertisement ad : activeAds) {
+                if (Models.isLiveBoostedBanner(ad)) {
+                    liveBanners.add(ad);
+                }
+            }
+        }
+        final int rotSecs = Math.max(3, settings != null ? settings.boostBannerRotationSeconds : 5);
+        activeBannerIntervalMs = rotSecs * 1000L;
+
+        if (liveBanners.isEmpty()) {
+            activeBannerTicker = null;
+            LinearLayout promo = new LinearLayout(this);
+            promo.setOrientation(LinearLayout.VERTICAL);
+            promo.setBackground(UiHelper.bannerPromoBg(this));
+            promo.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 9), UiHelper.dp(this, 12), UiHelper.dp(this, 9));
+
+            LinearLayout tagRow = new LinearLayout(this);
+            tagRow.setOrientation(LinearLayout.HORIZONTAL);
+            tagRow.setGravity(Gravity.CENTER_VERTICAL);
+            ImageView fl = new ImageView(this);
+            fl.setImageBitmap(UiHelper.drawVectorIcon(this, "flame", Color.parseColor("#FEF3C7"), 12));
+            LinearLayout.LayoutParams flLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 12), UiHelper.dp(this, 12));
+            flLp.rightMargin = UiHelper.dp(this, 4);
+            fl.setLayoutParams(flLp);
+            tagRow.addView(fl);
+
+            TextView tagTv = new TextView(this);
+            tagTv.setText("FEATURED PROMOTIONAL SPACE");
+            tagTv.setTextColor(Color.parseColor("#FEF3C7"));
+            tagTv.setTextSize(9.5f);
+            tagTv.setTypeface(null, Typeface.BOLD);
+            tagRow.addView(tagTv);
+            promo.addView(tagRow, UiHelper.marginBottom(this, 3));
+
+            TextView titleTv = new TextView(this);
+            titleTv.setText("Boost Your Product to Uganda's Homepage Banner");
+            titleTv.setTextColor(Color.WHITE);
+            titleTv.setTextSize(13.5f);
+            titleTv.setTypeface(null, Typeface.BOLD);
+            promo.addView(titleTv, UiHelper.marginBottom(this, 2));
+
+            TextView subTv = new TextView(this);
+            subTv.setText("Rotates every " + rotSecs + "s for more calls & WhatsApp orders.");
+            subTv.setTextColor(Color.parseColor("#FEF3C7"));
+            subTv.setTextSize(10.5f);
+            promo.addView(subTv, UiHelper.marginBottom(this, 7));
+
+            Button cta = UiHelper.smallPillButton(this, "Boost Your Ad Now \u2192", Color.WHITE, Color.parseColor("#C2410C"));
+            cta.setOnClickListener(v -> {
+                if (currentUser != null && !allListings.isEmpty()) {
+                    boolean hasOwn = false;
+                    for (Models.Advertisement a : allListings) {
+                        if (a != null && currentUser.id.equals(a.sellerId) && "active".equals(a.status) && !Models.isExpiredAd(a)) {
+                            hasOwn = true;
+                            break;
+                        }
+                    }
+                    if (hasOwn) {
+                        dashboardSubTab = 0;
+                        switchTab(4);
+                        Toast.makeText(this, "Tap 'Boost' on any of your active ads below.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                }
+                draftBoostSelected = true;
+                switchTab(2);
+            });
+            promo.addView(cta);
+            return promo;
+        }
+
+        if (bannerIndex < 0 || bannerIndex >= liveBanners.size()) {
+            bannerIndex = 0;
+        }
+
+        final LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(UiHelper.bannerDarkBg(this));
+        card.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 8), UiHelper.dp(this, 10), UiHelper.dp(this, 8));
+
+        LinearLayout mainRow = new LinearLayout(this);
+        mainRow.setOrientation(LinearLayout.HORIZONTAL);
+        mainRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout leftCol = new LinearLayout(this);
+        leftCol.setOrientation(LinearLayout.VERTICAL);
+        leftCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        // Badges row
+        LinearLayout topBadges = new LinearLayout(this);
+        topBadges.setOrientation(LinearLayout.HORIZONTAL);
+        topBadges.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout boostChip = new LinearLayout(this);
+        boostChip.setOrientation(LinearLayout.HORIZONTAL);
+        boostChip.setGravity(Gravity.CENTER_VERTICAL);
+        boostChip.setBackground(UiHelper.roundedBg(this, UiHelper.AMBER_BRIGHT, 4));
+        boostChip.setPadding(UiHelper.dp(this, 5), UiHelper.dp(this, 1), UiHelper.dp(this, 5), UiHelper.dp(this, 1));
+        ImageView flIcon = new ImageView(this);
+        flIcon.setImageBitmap(UiHelper.drawVectorIcon(this, "flame", UiHelper.SLATE_950, 10));
+        LinearLayout.LayoutParams fiLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 10), UiHelper.dp(this, 10));
+        fiLp.rightMargin = UiHelper.dp(this, 3);
+        flIcon.setLayoutParams(fiLp);
+        boostChip.addView(flIcon);
+        TextView boostChipTv = new TextView(this);
+        boostChipTv.setText("BOOSTED");
+        boostChipTv.setTextColor(UiHelper.SLATE_950);
+        boostChipTv.setTextSize(9f);
+        boostChipTv.setTypeface(null, Typeface.BOLD);
+        boostChip.addView(boostChipTv);
+        topBadges.addView(boostChip);
+
+        final TextView catBadgeTv = UiHelper.badgeBoxTv(this, "Marketplace", Color.parseColor("#334155"), Color.parseColor("#FDE68A"));
+        catBadgeTv.setTextSize(9f);
+        LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cbLp.leftMargin = UiHelper.dp(this, 4);
+        catBadgeTv.setLayoutParams(cbLp);
+        catBadgeTv.setMaxLines(1);
+        catBadgeTv.setEllipsize(TextUtils.TruncateAt.END);
+        topBadges.addView(catBadgeTv);
+
+        final TextView verifiedBadgeTv = UiHelper.badgeBoxTv(this, "VERIFIED", Color.parseColor("#065F46"), Color.parseColor("#A7F3D0"));
+        verifiedBadgeTv.setTextSize(9f);
+        LinearLayout.LayoutParams vbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        vbLp.leftMargin = UiHelper.dp(this, 4);
+        verifiedBadgeTv.setLayoutParams(vbLp);
+        topBadges.addView(verifiedBadgeTv);
+        leftCol.addView(topBadges, UiHelper.marginBottom(this, 4));
+
+        final TextView titleTv = new TextView(this);
+        titleTv.setTextColor(Color.WHITE);
+        titleTv.setTextSize(13.5f);
+        titleTv.setTypeface(null, Typeface.BOLD);
+        titleTv.setMaxLines(1);
+        titleTv.setEllipsize(TextUtils.TruncateAt.END);
+        leftCol.addView(titleTv, UiHelper.marginBottom(this, 2));
+
+        final TextView priceTv = new TextView(this);
+        priceTv.setTextColor(UiHelper.AMBER_GOLD);
+        priceTv.setTextSize(14f);
+        priceTv.setTypeface(null, Typeface.BOLD);
+        leftCol.addView(priceTv, UiHelper.marginBottom(this, 1));
+
+        final TextView locTv = new TextView(this);
+        locTv.setTextColor(Color.parseColor("#CBD5E1"));
+        locTv.setTextSize(10.5f);
+        locTv.setMaxLines(1);
+        locTv.setEllipsize(TextUtils.TruncateAt.END);
+        leftCol.addView(locTv, UiHelper.marginBottom(this, 6));
+
+        Button viewBtn = UiHelper.smallPillButton(this, "View Product \u2192", UiHelper.AMBER_BRIGHT, UiHelper.SLATE_950);
+        viewBtn.setMinHeight(UiHelper.dp(this, 28));
+        viewBtn.setMinimumHeight(UiHelper.dp(this, 28));
+        viewBtn.setPadding(UiHelper.dp(this, 9), UiHelper.dp(this, 3), UiHelper.dp(this, 9), UiHelper.dp(this, 3));
+        leftCol.addView(viewBtn);
+
+        LinearLayout.LayoutParams lcLp = (LinearLayout.LayoutParams) leftCol.getLayoutParams();
+        lcLp.rightMargin = UiHelper.dp(this, 8);
+        leftCol.setLayoutParams(lcLp);
+        mainRow.addView(leftCol);
+
+        final ImageView thumbIv = new ImageView(this);
+        thumbIv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        thumbIv.setBackground(UiHelper.outlinedBg(this, UiHelper.SLATE_950, Color.parseColor("#334155"), 8));
+        thumbIv.setPadding(UiHelper.dp(this, 2), UiHelper.dp(this, 2), UiHelper.dp(this, 2), UiHelper.dp(this, 2));
+        thumbIv.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(this, 84), UiHelper.dp(this, 74)));
+        mainRow.addView(thumbIv);
+
+        card.addView(mainRow);
+
+        final View[] dotViews = liveBanners.size() > 1 ? new View[liveBanners.size()] : null;
+        final TextView counterTv = new TextView(this);
+
+        final Runnable bindSlide = () -> {
+            if (liveBanners.isEmpty()) return;
+            if (bannerIndex < 0 || bannerIndex >= liveBanners.size()) bannerIndex = 0;
+            final Models.Advertisement currentAd = liveBanners.get(bannerIndex);
+            catBadgeTv.setText(Models.nonEmpty(currentAd.categoryName, "Marketplace"));
+            verifiedBadgeTv.setVisibility(currentAd.sellerVerified ? View.VISIBLE : View.GONE);
+            titleTv.setText(Models.nonEmpty(currentAd.title, "Boosted Deal"));
+            if ("contact_for_price".equals(currentAd.priceType)) {
+                priceTv.setText("Contact for Price");
+            } else {
+                priceTv.setText(Models.formatUgx(currentAd.price));
+            }
+            locTv.setText(Models.nonEmpty(currentAd.district, "Uganda")
+                    + " • " + Models.nonEmpty(currentAd.sellerName, "Seller"));
+            String imgUrl = (currentAd.images != null && !currentAd.images.isEmpty())
+                    ? currentAd.images.get(0) : "";
+            ImageLoader.loadContain(imgUrl, thumbIv);
+
+            if (dotViews != null) {
+                for (int i = 0; i < dotViews.length; i++) {
+                    boolean active = (i == bannerIndex);
+                    dotViews[i].setBackground(UiHelper.roundedBg(this,
+                            active ? UiHelper.AMBER_GOLD : Color.parseColor("#475569"), 4));
+                    LinearLayout.LayoutParams dlp = (LinearLayout.LayoutParams) dotViews[i].getLayoutParams();
+                    dlp.width = UiHelper.dp(this, active ? 16 : 6);
+                    dotViews[i].setLayoutParams(dlp);
+                }
+                counterTv.setText((bannerIndex + 1) + "/" + liveBanners.size());
+            }
+
+            View.OnClickListener openBannerAd = v -> {
+                currentAd.bannerClickCount += 1L;
+                FirebaseRestClient.incrementListingMetric(currentAd.id, "bannerClickCount", currentAd.bannerClickCount);
+                MarketplaceDialogs.showListingDetail(this, currentAd);
+            };
+            card.setOnClickListener(openBannerAd);
+            viewBtn.setOnClickListener(openBannerAd);
+
+            if (isActivityResumed && activeTab == 0) {
+                FirebaseRestClient.recordBannerImpressionOnce(currentAd);
+            }
+        };
+
+        if (liveBanners.size() > 1) {
+            LinearLayout ctrlRow = new LinearLayout(this);
+            ctrlRow.setOrientation(LinearLayout.HORIZONTAL);
+            ctrlRow.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams crLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            crLp.topMargin = UiHelper.dp(this, 8);
+
+            ImageView prevBtn = new ImageView(this);
+            prevBtn.setImageBitmap(UiHelper.drawVectorIcon(this, "chevron_left", Color.WHITE, 16));
+            prevBtn.setBackground(UiHelper.roundedBg(this, Color.parseColor("#334155"), 6));
+            prevBtn.setPadding(UiHelper.dp(this, 6), UiHelper.dp(this, 4), UiHelper.dp(this, 6), UiHelper.dp(this, 4));
+            prevBtn.setOnClickListener(v -> {
+                bannerIndex = (bannerIndex - 1 + liveBanners.size()) % liveBanners.size();
+                bindSlide.run();
+                resumeBannerTimerIfNeeded();
+            });
+            ctrlRow.addView(prevBtn);
+
+            LinearLayout dotsRow = new LinearLayout(this);
+            dotsRow.setOrientation(LinearLayout.HORIZONTAL);
+            dotsRow.setGravity(Gravity.CENTER);
+            dotsRow.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            for (int i = 0; i < liveBanners.size(); i++) {
+                final int targetIdx = i;
+                View dot = new View(this);
+                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(UiHelper.dp(this, 6), UiHelper.dp(this, 6));
+                dlp.leftMargin = UiHelper.dp(this, 3);
+                dlp.rightMargin = UiHelper.dp(this, 3);
+                dot.setLayoutParams(dlp);
+                dot.setOnClickListener(v -> {
+                    bannerIndex = targetIdx;
+                    bindSlide.run();
+                    resumeBannerTimerIfNeeded();
+                });
+                dotViews[i] = dot;
+                dotsRow.addView(dot);
+            }
+            ctrlRow.addView(dotsRow);
+
+            counterTv.setTextColor(Color.parseColor("#CBD5E1"));
+            counterTv.setTextSize(10.5f);
+            counterTv.setTypeface(null, Typeface.BOLD);
+            counterTv.setPadding(0, 0, UiHelper.dp(this, 8), 0);
+            ctrlRow.addView(counterTv);
+
+            ImageView nextBtn = new ImageView(this);
+            nextBtn.setImageBitmap(UiHelper.drawVectorIcon(this, "chevron_right", Color.WHITE, 16));
+            nextBtn.setBackground(UiHelper.roundedBg(this, Color.parseColor("#334155"), 6));
+            nextBtn.setPadding(UiHelper.dp(this, 6), UiHelper.dp(this, 4), UiHelper.dp(this, 6), UiHelper.dp(this, 4));
+            nextBtn.setOnClickListener(v -> {
+                bannerIndex = (bannerIndex + 1) % liveBanners.size();
+                bindSlide.run();
+                resumeBannerTimerIfNeeded();
+            });
+            ctrlRow.addView(nextBtn);
+
+            card.addView(ctrlRow, crLp);
+
+            activeBannerTicker = () -> {
+                bannerIndex = (bannerIndex + 1) % liveBanners.size();
+                bindSlide.run();
+            };
+            bindSlide.run();
+            resumeBannerTimerIfNeeded();
+        } else {
+            activeBannerTicker = null;
+            bindSlide.run();
+        }
+
         return card;
     }
 

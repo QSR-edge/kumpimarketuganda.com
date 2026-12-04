@@ -836,6 +836,46 @@ class Database {
     this.persist();
   }
 
+  applyBufferedListingMetrics(batch: Record<string, Record<string, number>>): Advertisement[] {
+    const updatedAds: Advertisement[] = [];
+    const allowedFields = new Set([
+      'viewsCount',
+      'impressionsCount',
+      'phoneClicksCount',
+      'whatsappClicksCount',
+      'inquiriesCount',
+      'favoritesCount',
+      'sharesCount',
+      'bannerViewCount',
+      'bannerClickCount',
+    ]);
+    let changed = false;
+    for (const [id, deltas] of Object.entries(batch)) {
+      const ad = this.getListing(id);
+      if (!ad || !deltas) continue;
+      let adChanged = false;
+      for (const [field, delta] of Object.entries(deltas)) {
+        const num = Number(delta || 0);
+        if (!allowedFields.has(field) || !Number.isFinite(num) || num <= 0) continue;
+        (ad as any)[field] = Math.max(0, Number((ad as any)[field] || 0)) + Math.round(num);
+        adChanged = true;
+      }
+      if (adChanged) {
+        changed = true;
+        updatedAds.push(ad);
+      }
+    }
+    if (changed) {
+      try {
+        if (!fs.existsSync(DATA_DIR)) {
+          fs.mkdirSync(DATA_DIR, { recursive: true });
+        }
+        fs.promises.writeFile(DB_FILE, JSON.stringify(this.data, null, 2), 'utf-8').catch(() => {});
+      } catch {}
+    }
+    return updatedAds;
+  }
+
   createListing(draft: Omit<Advertisement, 'id' | 'viewsCount' | 'impressionsCount' | 'phoneClicksCount' | 'whatsappClicksCount' | 'inquiriesCount' | 'favoritesCount' | 'sharesCount' | 'createdAt' | 'expiresAt'>): Advertisement {
     const now = new Date();
     const durationDays = this.data.settings.standardDurationDays || 30;
@@ -1450,10 +1490,13 @@ class Database {
       ...current,
       ...ad,
       viewsCount: Math.max(current.viewsCount || 0, ad.viewsCount || 0),
+      impressionsCount: Math.max(current.impressionsCount || 0, ad.impressionsCount || 0),
       phoneClicksCount: Math.max(current.phoneClicksCount || 0, ad.phoneClicksCount || 0),
       whatsappClicksCount: Math.max(current.whatsappClicksCount || 0, ad.whatsappClicksCount || 0),
       favoritesCount: Math.max(current.favoritesCount || 0, ad.favoritesCount || 0),
-      sharesCount: Math.max(current.sharesCount || 0, ad.sharesCount || 0)
+      sharesCount: Math.max(current.sharesCount || 0, ad.sharesCount || 0),
+      bannerViewCount: Math.max(current.bannerViewCount || 0, ad.bannerViewCount || 0),
+      bannerClickCount: Math.max(current.bannerClickCount || 0, ad.bannerClickCount || 0),
     };
 
     if (JSON.stringify(current) === JSON.stringify(merged)) {

@@ -203,6 +203,20 @@ public class Models {
         public String expiresAt = "";
         public boolean isPromoted = false;
         public boolean isFeatured = false;
+        public boolean isBoosted = false;
+        public String boostedAt = "";
+        public String boostExpiresAt = "";
+        public int boostDurationDays = 14;
+        public boolean isBannerActive = true;
+        public long bannerClickCount = 0L;
+        public long bannerViewCount = 0L;
+        public int freeRenewalCount = 0;
+        public String freeRenewalPromoId = "";
+        public String freeRenewalClaimedAt = "";
+        public long inquiriesCount = 0L;
+        public long impressionsCount = 0L;
+        public long sharesCount = 0L;
+        public String rejectionReason = "";
         public String paymentPhone = "";
         public String paymentProvider = "";
         public boolean isFreeListing = false;
@@ -221,6 +235,15 @@ public class Models {
         public int standardDurationDays = 30;
         public boolean freePostingEnabled = false;
         public boolean freeRenewalEnabled = false;
+        public int freeRenewalLimitPerUser = 1;
+        public String freeRenewalPromoId = "promo_1";
+        public int freeRenewalCampaignClaims = 0;
+        public boolean freeBoostEnabled = false;
+        public long boostPriceUgx = 5000L;
+        public int boostBannerDurationDays = 14;
+        public int boostBannerRotationSeconds = 5;
+        public boolean autoApprovePaidListings = true;
+        public boolean sandboxMode = true;
         public String heroNotice = "Notice: Ads stay visible for 30 days. Buyers contact sellers directly with zero middleman fees.";
         public java.util.Map<String, ListingPackage> packages = buildDefaultPackages();
     }
@@ -312,6 +335,20 @@ public class Models {
             }
         }
         return settings != null && settings.renewalFeeUgx > 0L ? settings.renewalFeeUgx : 2000L;
+    }
+
+    public static long resolveBoostPrice(PlatformSettings settings, String packageId) {
+        if (settings != null && settings.freeBoostEnabled) {
+            return 0L;
+        }
+        String key = "business".equals(packageId) ? "business_pro" : nonEmpty(packageId, "standard");
+        if (settings != null && settings.packages != null) {
+            ListingPackage pkg = settings.packages.get(key);
+            if (pkg != null && pkg.boostPriceUgx > 0L) {
+                return pkg.boostPriceUgx;
+            }
+        }
+        return settings != null ? Math.max(0L, settings.boostPriceUgx) : 5000L;
     }
 
     public static class CategoryOption {
@@ -620,6 +657,67 @@ public class Models {
             return fb;
         }
         return trimmed;
+    }
+
+    public static boolean isLiveBoostedBanner(Advertisement ad) {
+        if (ad == null || !ad.isBoosted || !ad.isBannerActive) return false;
+        if (!"active".equals(ad.status) || isExpiredAd(ad)) return false;
+        long boostExp = parseIsoMillis(ad.boostExpiresAt);
+        if (boostExp <= 0L) return true;
+        return System.currentTimeMillis() < boostExp;
+    }
+
+    public static boolean isBoostExpired(Advertisement ad) {
+        if (ad == null || !ad.isBoosted) return false;
+        long boostExp = parseIsoMillis(ad.boostExpiresAt);
+        if (boostExp <= 0L) return false;
+        return System.currentTimeMillis() >= boostExp;
+    }
+
+    public static int countUserFreeRenewalsInRound(List<Advertisement> allAds, String uid, String promoId) {
+        if (allAds == null || uid == null || uid.trim().isEmpty()) return 0;
+        String round = nonEmpty(promoId, "promo_1");
+        int count = 0;
+        for (Advertisement ad : allAds) {
+            if (ad == null || !uid.equals(ad.sellerId)) continue;
+            if (ad.freeRenewalCount > 0 && round.equals(nonEmpty(ad.freeRenewalPromoId, ""))) {
+                count += ad.freeRenewalCount;
+            }
+        }
+        return count;
+    }
+
+    public static class AuditLog {
+        public String id = "";
+        public String action = "";
+        public String actorName = "";
+        public String actorRole = "";
+        public String targetId = "";
+        public String details = "";
+        public String timestamp = "";
+    }
+
+    public static class PackageRevenueStat {
+        public String packageName = "";
+        public long amountUgx = 0L;
+        public int count = 0;
+    }
+
+    public static class CategoryCountStat {
+        public String categoryName = "";
+        public int count = 0;
+    }
+
+    public static class AdminStats {
+        public int totalUsers = 0;
+        public int activeListingsCount = 0;
+        public int paidListingsCount = 0;
+        public long totalRevenueUgx = 0L;
+        public int pendingReviewCount = 0;
+        public int reportedListingsCount = 0;
+        public int totalWantedCount = 0;
+        public List<PackageRevenueStat> revenueByPackage = new ArrayList<>();
+        public List<CategoryCountStat> categoryDistribution = new ArrayList<>();
     }
 
     public static class AdminPasscodeInfo {

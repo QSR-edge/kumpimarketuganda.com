@@ -830,6 +830,18 @@ public class DashboardViews {
         featFeeEt.setInputType(InputType.TYPE_CLASS_NUMBER);
         featFeeEt.setText(String.valueOf(act.settings.featuredListingFeeUgx));
 
+        EditText boostPriceEt = UiHelper.makeInput(act, "Default Banner Boost Fee (UGX)");
+        boostPriceEt.setInputType(InputType.TYPE_CLASS_NUMBER);
+        boostPriceEt.setText(String.valueOf(act.settings.boostPriceUgx));
+
+        EditText boostDaysEt = UiHelper.makeInput(act, "Boost Banner Duration (Days)");
+        boostDaysEt.setInputType(InputType.TYPE_CLASS_NUMBER);
+        boostDaysEt.setText(String.valueOf(Math.max(1, act.settings.boostBannerDurationDays)));
+
+        EditText boostRotEt = UiHelper.makeInput(act, "Banner Rotation Interval (Seconds, min 3)");
+        boostRotEt.setInputType(InputType.TYPE_CLASS_NUMBER);
+        boostRotEt.setText(String.valueOf(Math.max(3, act.settings.boostBannerRotationSeconds)));
+
         EditText noticeEt = UiHelper.makeInput(act, "Homepage Notice Banner");
         noticeEt.setText(act.settings.heroNotice);
 
@@ -845,6 +857,12 @@ public class DashboardViews {
         cbFreeRenew.setMinHeight(UiHelper.dp(act, 42));
         cbFreeRenew.setChecked(act.settings.freeRenewalEnabled);
 
+        CheckBox cbFreeBoost = new CheckBox(act);
+        cbFreeBoost.setText("Enable Free Homepage Banner Boost (UGX 0)");
+        cbFreeBoost.setTextSize(13);
+        cbFreeBoost.setMinHeight(UiHelper.dp(act, 42));
+        cbFreeBoost.setChecked(act.settings.freeBoostEnabled);
+
         Button saveSetBtn = UiHelper.primaryButton(act, "Save Platform Settings");
 
         setBox.addView(UiHelper.labelText(act, "Standard Fee (UGX)"), UiHelper.marginBottom(act, 4));
@@ -853,10 +871,17 @@ public class DashboardViews {
         setBox.addView(renFeeEt, UiHelper.marginBottom(act, 10));
         setBox.addView(UiHelper.labelText(act, "Featured Placement Fee (UGX)"), UiHelper.marginBottom(act, 4));
         setBox.addView(featFeeEt, UiHelper.marginBottom(act, 10));
+        setBox.addView(UiHelper.labelText(act, "Homepage Banner Boost Fee (UGX)"), UiHelper.marginBottom(act, 4));
+        setBox.addView(boostPriceEt, UiHelper.marginBottom(act, 10));
+        setBox.addView(UiHelper.labelText(act, "Banner Boost Duration (Days)"), UiHelper.marginBottom(act, 4));
+        setBox.addView(boostDaysEt, UiHelper.marginBottom(act, 10));
+        setBox.addView(UiHelper.labelText(act, "Banner Rotation Interval (Seconds)"), UiHelper.marginBottom(act, 4));
+        setBox.addView(boostRotEt, UiHelper.marginBottom(act, 10));
         setBox.addView(UiHelper.labelText(act, "Hero Announcement Banner"), UiHelper.marginBottom(act, 4));
         setBox.addView(noticeEt, UiHelper.marginBottom(act, 10));
         setBox.addView(cbFreePost, UiHelper.marginBottom(act, 4));
-        setBox.addView(cbFreeRenew, UiHelper.marginBottom(act, 12));
+        setBox.addView(cbFreeRenew, UiHelper.marginBottom(act, 4));
+        setBox.addView(cbFreeBoost, UiHelper.marginBottom(act, 12));
         setBox.addView(saveSetBtn, UiHelper.fullWidthParams());
         col.addView(setBox, UiHelper.marginBottom(act, 14));
 
@@ -866,9 +891,13 @@ public class DashboardViews {
             act.settings.standardListingFeeUgx = act.parseLongSafe(stdFeeEt.getText().toString());
             act.settings.renewalFeeUgx = act.parseLongSafe(renFeeEt.getText().toString());
             act.settings.featuredListingFeeUgx = act.parseLongSafe(featFeeEt.getText().toString());
+            act.settings.boostPriceUgx = Math.max(0L, act.parseLongSafe(boostPriceEt.getText().toString()));
+            act.settings.boostBannerDurationDays = Math.max(1, (int) act.parseLongSafe(boostDaysEt.getText().toString()));
+            act.settings.boostBannerRotationSeconds = Math.max(3, (int) act.parseLongSafe(boostRotEt.getText().toString()));
             act.settings.heroNotice = noticeEt.getText().toString().trim();
             act.settings.freePostingEnabled = cbFreePost.isChecked();
             act.settings.freeRenewalEnabled = cbFreeRenew.isChecked();
+            act.settings.freeBoostEnabled = cbFreeBoost.isChecked();
 
             new Thread(() -> {
                 try {
@@ -933,6 +962,198 @@ public class DashboardViews {
             edPkgBtn.setOnClickListener(v -> showAdminEditPackageDialog(act, pkg));
             pc.addView(edPkgBtn);
             col.addView(pc, UiHelper.marginBottom(act, 8));
+        }
+
+        // 2B-2. Boosted Promotional Banners Manager
+        final List<Models.Advertisement> allBoosted = new ArrayList<>();
+        final List<Models.Advertisement> eligibleToBoost = new ArrayList<>();
+        int liveBannerCount = 0;
+        long totalBannerViews = 0L;
+        long totalBannerClicks = 0L;
+        for (Models.Advertisement ad : act.allListings) {
+            if (ad == null) continue;
+            if (ad.isBoosted) {
+                allBoosted.add(ad);
+                if (Models.isLiveBoostedBanner(ad)) liveBannerCount++;
+                totalBannerViews += Math.max(0L, ad.bannerViewCount);
+                totalBannerClicks += Math.max(0L, ad.bannerClickCount);
+            } else if ("active".equals(ad.status) && !Models.isExpiredAd(ad)) {
+                eligibleToBoost.add(ad);
+            }
+        }
+
+        LinearLayout bnHdr = new LinearLayout(act);
+        bnHdr.setOrientation(LinearLayout.HORIZONTAL);
+        bnHdr.setGravity(Gravity.CENTER_VERTICAL);
+        TextView bnTitle = UiHelper.sectionHeader(act, "Boosted Banners (" + liveBannerCount + " Live)");
+        bnTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        bnHdr.addView(bnTitle);
+
+        Button quickFreeBoostBtn = UiHelper.smallPillButton(
+                act,
+                act.settings.freeBoostEnabled ? "Free Boost: ON" : "Free Boost: OFF",
+                act.settings.freeBoostEnabled ? UiHelper.AMBER_BRIGHT : UiHelper.SLATE_100,
+                act.settings.freeBoostEnabled ? UiHelper.SLATE_950 : UiHelper.SLATE_700
+        );
+        quickFreeBoostBtn.setOnClickListener(v -> {
+            quickFreeBoostBtn.setEnabled(false);
+            act.settings.freeBoostEnabled = !act.settings.freeBoostEnabled;
+            new Thread(() -> {
+                try {
+                    FirebaseRestClient.savePlatformSettings(act.settings);
+                    MAIN.post(() -> {
+                        Toast.makeText(act,
+                                act.settings.freeBoostEnabled ? "Free Banner Boost enabled (UGX 0)." : "Paid Banner Boost fee restored.",
+                                Toast.LENGTH_SHORT).show();
+                        act.renderCurrentTab();
+                    });
+                } catch (Exception e) {
+                    MAIN.post(() -> {
+                        quickFreeBoostBtn.setEnabled(true);
+                        Toast.makeText(act, FirebaseRestClient.formatNetworkError(e, null), Toast.LENGTH_LONG).show();
+                    });
+                }
+            }).start();
+        });
+        bnHdr.addView(quickFreeBoostBtn);
+
+        Button addBoostBtn = UiHelper.smallPillButton(act, "+ Boost Ad", UiHelper.EMERALD, Color.WHITE);
+        LinearLayout.LayoutParams abLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        abLp.leftMargin = UiHelper.dp(act, 6);
+        addBoostBtn.setLayoutParams(abLp);
+        addBoostBtn.setOnClickListener(v -> showAdminBoostListingDialog(act, eligibleToBoost));
+        bnHdr.addView(addBoostBtn);
+        col.addView(bnHdr, UiHelper.marginBottom(act, 6));
+
+        TextView bnStats = new TextView(act);
+        bnStats.setText("Total Boosted: " + allBoosted.size()
+                + " • Live: " + liveBannerCount
+                + " • Views: " + totalBannerViews
+                + " • Clicks: " + totalBannerClicks
+                + " • Rotation: " + Math.max(3, act.settings.boostBannerRotationSeconds) + "s");
+        bnStats.setTextColor(UiHelper.SLATE_700);
+        bnStats.setTextSize(11.5f);
+        bnStats.setTypeface(null, Typeface.BOLD);
+        bnStats.setBackground(UiHelper.outlinedBg(act, UiHelper.AMBER_BG, Color.parseColor("#FDE68A"), 8));
+        bnStats.setPadding(UiHelper.dp(act, 10), UiHelper.dp(act, 7), UiHelper.dp(act, 10), UiHelper.dp(act, 7));
+        col.addView(bnStats, UiHelper.marginBottom(act, 8));
+
+        if (allBoosted.isEmpty()) {
+            col.addView(UiHelper.emptyCard(act, "No boosted banner products yet",
+                    "Tap + Boost Ad to feature any active listing on the rotating homepage banner.",
+                    null, null), UiHelper.marginBottom(act, 14));
+        } else {
+            final int defaultDays = Math.max(1, act.settings.boostBannerDurationDays);
+            for (final Models.Advertisement bAd : allBoosted) {
+                LinearLayout bc = new LinearLayout(act);
+                bc.setOrientation(LinearLayout.VERTICAL);
+                bc.setBackground(UiHelper.outlinedBg(act, Color.WHITE,
+                        Models.isLiveBoostedBanner(bAd) ? UiHelper.AMBER_BRIGHT : UiHelper.SLATE_200, 10));
+                bc.setPadding(UiHelper.dp(act, 12), UiHelper.dp(act, 10), UiHelper.dp(act, 12), UiHelper.dp(act, 10));
+
+                LinearLayout topB = new LinearLayout(act);
+                topB.setOrientation(LinearLayout.HORIZONTAL);
+                topB.setGravity(Gravity.CENTER_VERTICAL);
+
+                TextView bName = new TextView(act);
+                bName.setText(Models.nonEmpty(bAd.title, "Boosted Ad"));
+                bName.setTextColor(UiHelper.SLATE_900);
+                bName.setTypeface(null, Typeface.BOLD);
+                bName.setTextSize(13.5f);
+                bName.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                topB.addView(bName);
+
+                boolean isLive = Models.isLiveBoostedBanner(bAd);
+                boolean isExp = Models.isBoostExpired(bAd);
+                String stTxt = isLive ? ("LIVE · " + Models.computeDaysRemaining(bAd.boostExpiresAt) + "d")
+                        : (isExp ? "EXPIRED" : (!bAd.isBannerActive ? "PAUSED" : "INACTIVE"));
+                int stBg = isLive ? UiHelper.EMERALD_LIGHT : (isExp ? UiHelper.RED_BG : UiHelper.AMBER_BG);
+                int stFg = isLive ? UiHelper.EMERALD_DARK : (isExp ? UiHelper.RED : UiHelper.AMBER);
+                topB.addView(UiHelper.badgeBoxTv(act, stTxt, stBg, stFg));
+                bc.addView(topB);
+
+                TextView bMeta = new TextView(act);
+                bMeta.setText(Models.nonEmpty(bAd.sellerName, "Seller") + " • " + Models.nonEmpty(bAd.district, "Uganda")
+                        + " • Views: " + bAd.bannerViewCount + " • Clicks: " + bAd.bannerClickCount);
+                bMeta.setTextColor(UiHelper.SLATE_600);
+                bMeta.setTextSize(11.5f);
+                bc.addView(bMeta, UiHelper.marginBottom(act, 8));
+
+                LinearLayout bActions = new LinearLayout(act);
+                bActions.setOrientation(LinearLayout.HORIZONTAL);
+
+                Button toggleBtn = UiHelper.smallPillButton(act,
+                        bAd.isBannerActive ? "Pause" : "Activate",
+                        bAd.isBannerActive ? UiHelper.AMBER_BG : UiHelper.EMERALD_LIGHT,
+                        bAd.isBannerActive ? UiHelper.AMBER : UiHelper.EMERALD_DARK);
+                toggleBtn.setOnClickListener(v -> {
+                    toggleBtn.setEnabled(false);
+                    new Thread(() -> {
+                        try {
+                            FirebaseRestClient.adminToggleBanner(bAd, !bAd.isBannerActive, null, false);
+                            MAIN.post(() -> {
+                                Toast.makeText(act, bAd.isBannerActive ? "Banner activated." : "Banner paused.", Toast.LENGTH_SHORT).show();
+                                act.renderCurrentTab();
+                            });
+                        } catch (Exception e) {
+                            MAIN.post(() -> {
+                                toggleBtn.setEnabled(true);
+                                Toast.makeText(act, FirebaseRestClient.formatNetworkError(e, null), Toast.LENGTH_LONG).show();
+                            });
+                        }
+                    }).start();
+                });
+                bActions.addView(toggleBtn);
+
+                Button extBtn = UiHelper.smallPillButton(act, "+" + defaultDays + "d Extend", UiHelper.BLUE_BG, UiHelper.BLUE);
+                LinearLayout.LayoutParams exLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                exLp.leftMargin = UiHelper.dp(act, 6);
+                extBtn.setLayoutParams(exLp);
+                extBtn.setOnClickListener(v -> {
+                    extBtn.setEnabled(false);
+                    new Thread(() -> {
+                        try {
+                            FirebaseRestClient.adminToggleBanner(bAd, true, defaultDays, false);
+                            MAIN.post(() -> {
+                                Toast.makeText(act, "Extended banner by +" + defaultDays + " days.", Toast.LENGTH_SHORT).show();
+                                act.renderCurrentTab();
+                            });
+                        } catch (Exception e) {
+                            MAIN.post(() -> {
+                                extBtn.setEnabled(true);
+                                Toast.makeText(act, FirebaseRestClient.formatNetworkError(e, null), Toast.LENGTH_LONG).show();
+                            });
+                        }
+                    }).start();
+                });
+                bActions.addView(extBtn);
+
+                Button remBtn = UiHelper.smallPillButton(act, "Remove", UiHelper.RED_BG, UiHelper.RED);
+                LinearLayout.LayoutParams rmLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rmLp.leftMargin = UiHelper.dp(act, 6);
+                remBtn.setLayoutParams(rmLp);
+                remBtn.setOnClickListener(v -> {
+                    remBtn.setEnabled(false);
+                    new Thread(() -> {
+                        try {
+                            FirebaseRestClient.adminToggleBanner(bAd, false, null, true);
+                            MAIN.post(() -> {
+                                Toast.makeText(act, "Removed from boosted banner.", Toast.LENGTH_SHORT).show();
+                                act.renderCurrentTab();
+                            });
+                        } catch (Exception e) {
+                            MAIN.post(() -> {
+                                remBtn.setEnabled(true);
+                                Toast.makeText(act, FirebaseRestClient.formatNetworkError(e, null), Toast.LENGTH_LONG).show();
+                            });
+                        }
+                    }).start();
+                });
+                bActions.addView(remBtn);
+
+                bc.addView(bActions);
+                col.addView(bc, UiHelper.marginBottom(act, 8));
+            }
         }
 
         // 2C. Privacy, Data Export & Deletion Requests Queue
@@ -1081,6 +1302,78 @@ public class DashboardViews {
                 MAIN.post(() -> Toast.makeText(act, FirebaseRestClient.formatNetworkError(e, null), Toast.LENGTH_LONG).show());
             }
         }).start();
+    }
+
+    private static void showAdminBoostListingDialog(final MainActivity act, final List<Models.Advertisement> eligibleAds) {
+        if (eligibleAds == null || eligibleAds.isEmpty()) {
+            new AlertDialog.Builder(act)
+                    .setTitle("No Eligible Active Ads")
+                    .setMessage("All active listings are already boosted, or there are no active listings yet.")
+                    .setPositiveButton("OK", null)
+                    .show();
+            return;
+        }
+        LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int p = UiHelper.dp(act, 16);
+        box.setPadding(p, p, p, p);
+
+        box.addView(UiHelper.sectionHeader(act, "Boost Listing to Homepage Banner"), UiHelper.marginBottom(act, 8));
+
+        String[] labels = new String[eligibleAds.size()];
+        for (int i = 0; i < eligibleAds.size(); i++) {
+            Models.Advertisement a = eligibleAds.get(i);
+            labels[i] = Models.nonEmpty(a.title, "Listing") + " (" + Models.formatUgx(a.price) + " • " + Models.nonEmpty(a.district, "Uganda") + ")";
+        }
+        Spinner adSp = new Spinner(act);
+        adSp.setAdapter(new ArrayAdapter<>(act, android.R.layout.simple_spinner_dropdown_item, labels));
+        UiHelper.styleSpinner(act, adSp);
+
+        EditText daysEt = UiHelper.makeInput(act, "Banner Duration (Days)");
+        daysEt.setInputType(InputType.TYPE_CLASS_NUMBER);
+        daysEt.setText(String.valueOf(Math.max(1, act.settings.boostBannerDurationDays)));
+
+        TextView fb = new TextView(act);
+        fb.setVisibility(View.GONE);
+        Button boostNowBtn = UiHelper.primaryButton(act, "Activate Banner Boost (Admin)");
+        boostNowBtn.setBackground(UiHelper.roundedBg(act, UiHelper.AMBER_BRIGHT, 8));
+        boostNowBtn.setTextColor(UiHelper.SLATE_950);
+
+        box.addView(UiHelper.labelText(act, "Select Active Listing"), UiHelper.marginBottom(act, 4));
+        box.addView(adSp, UiHelper.marginBottom(act, 10));
+        box.addView(UiHelper.labelText(act, "Duration (Days)"), UiHelper.marginBottom(act, 4));
+        box.addView(daysEt, UiHelper.marginBottom(act, 10));
+        box.addView(fb, UiHelper.marginBottom(act, 8));
+        box.addView(boostNowBtn, UiHelper.fullWidthParams());
+
+        final AlertDialog dlg = new AlertDialog.Builder(act)
+                .setView(box)
+                .setNegativeButton("Cancel", null)
+                .create();
+
+        boostNowBtn.setOnClickListener(v -> {
+            int idx = Math.max(0, Math.min(eligibleAds.size() - 1, adSp.getSelectedItemPosition()));
+            final Models.Advertisement target = eligibleAds.get(idx);
+            final int days = Math.max(1, (int) act.parseLongSafe(daysEt.getText().toString()));
+            boostNowBtn.setEnabled(false);
+            UiHelper.showFeedback(act, fb, "Activating banner boost...", false);
+            new Thread(() -> {
+                try {
+                    FirebaseRestClient.boostListing(target, days, 0L, null, null, null);
+                    MAIN.post(() -> {
+                        dlg.dismiss();
+                        Toast.makeText(act, "Boosted \"" + target.title + "\" for " + days + " days!", Toast.LENGTH_SHORT).show();
+                        act.renderCurrentTab();
+                    });
+                } catch (Exception e) {
+                    MAIN.post(() -> {
+                        boostNowBtn.setEnabled(true);
+                        UiHelper.showFeedback(act, fb, FirebaseRestClient.formatNetworkError(e, null), true);
+                    });
+                }
+            }).start();
+        });
+        dlg.show();
     }
 
     private static void showAdminEditPackageDialog(final MainActivity act, final Models.ListingPackage existing) {

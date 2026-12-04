@@ -470,10 +470,52 @@ const AppContent: React.FC = () => {
   );
 };
 
+const APK_AUTH_BRIDGE_STORAGE_KEY = 'kmu_apk_google_auth_bridge';
+
+const readStoredApkBridgeContext = (): { mode: 'login' | 'register'; district: string; ts: number } | null => {
+  try {
+    const raw = localStorage.getItem(APK_AUTH_BRIDGE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.ts === 'number' && Date.now() - parsed.ts < 10 * 60 * 1000) {
+      return {
+        mode: parsed.mode === 'register' ? 'register' : 'login',
+        district: typeof parsed.district === 'string' && parsed.district.trim() ? parsed.district : 'Kampala Capital City',
+        ts: parsed.ts
+      };
+    }
+    localStorage.removeItem(APK_AUTH_BRIDGE_STORAGE_KEY);
+  } catch {}
+  return null;
+};
+
+const clearStoredApkBridgeContext = () => {
+  try {
+    localStorage.removeItem(APK_AUTH_BRIDGE_STORAGE_KEY);
+  } catch {}
+  try {
+    sessionStorage.removeItem('kmu_apk_redirect_started');
+    sessionStorage.removeItem('kmu_apk_auth_mode');
+  } catch {}
+};
+
 const ApkGoogleAuthBridge: React.FC = () => {
   const params = new URLSearchParams(window.location.search);
-  const initialMode: 'login' | 'register' = params.get('mode') === 'register' ? 'register' : 'login';
-  const district = params.get('district') || 'Kampala Capital City';
+  const storedBridge = readStoredApkBridgeContext();
+  const initialMode: 'login' | 'register' =
+    params.get('mode') === 'register' || storedBridge?.mode === 'register' ? 'register' : 'login';
+  const district = params.get('district') || storedBridge?.district || 'Kampala Capital City';
+
+  useEffect(() => {
+    if (params.get('apk_google_auth') === '1') {
+      try {
+        localStorage.setItem(
+          APK_AUTH_BRIDGE_STORAGE_KEY,
+          JSON.stringify({ mode: initialMode, district, ts: Date.now() })
+        );
+      } catch {}
+    }
+  }, []);
 
   const [mode] = useState<'login' | 'register'>(initialMode);
   const [loading, setLoading] = useState(true);
@@ -489,35 +531,48 @@ const ApkGoogleAuthBridge: React.FC = () => {
     return /android/i.test(ua) && /chrome|chromium|crios|edg|samsungbrowser|opr/i.test(ua) && !/firefox/i.test(ua);
   };
 
+  const triggerProgrammaticOpen = (url: string) => {
+    try {
+      const a = document.createElement('a');
+      a.href = url;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      window.setTimeout(() => {
+        try {
+          a.remove();
+        } catch {}
+      }, 200);
+    } catch {}
+    try {
+      window.location.href = url;
+    } catch {}
+  };
+
   const launchAppCallback = (queryStr: string) => {
+    clearStoredApkBridgeContext();
     const customSchemeUrl = `kumpimarket://auth-callback?${queryStr}`;
-    const intentUrl = `intent://auth-callback?${queryStr}#Intent;scheme=kumpimarket;package=com.kumpimarketuganda.app;end`;
+    const intentUrl = `intent://auth-callback?${queryStr}#Intent;scheme=kumpimarket;package=com.kumpimarketuganda.app;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end`;
     setCallbackUrls({ intentUrl, customSchemeUrl });
 
     const primaryUrl = isAndroidChromeLike() ? intentUrl : customSchemeUrl;
-    try {
-      window.location.replace(primaryUrl);
-    } catch {
-      window.location.href = customSchemeUrl;
-    }
+    triggerProgrammaticOpen(primaryUrl);
     window.setTimeout(() => {
       if (document.visibilityState === 'visible') {
-        try {
-          window.location.href = customSchemeUrl;
-        } catch {}
+        triggerProgrammaticOpen(customSchemeUrl);
       }
-    }, 350);
+    }, 250);
     window.setTimeout(() => {
       try {
         window.close();
       } catch {}
-    }, 1500);
+    }, 1200);
   };
 
   const fetchAccountProfileWithTimeout = async (fbUser: FirebaseUser, initialToken: string) => {
     const attemptFetch = async (tokenToUse: string) => {
       const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), 7000);
+      const timer = window.setTimeout(() => controller.abort(), 850);
       try {
         const res = await fetch(`${ACCOUNT_WORKER_BASE}/api/d1?action=user`, {
           headers: {
@@ -875,6 +930,7 @@ const ApkGoogleAuthBridge: React.FC = () => {
 
               <a
                 href="kumpimarket://auth-callback?cancelled=1"
+                onClick={() => clearStoredApkBridgeContext()}
                 className="block w-full text-center py-2 text-xs font-semibold text-slate-500 hover:text-slate-700"
               >
                 Cancel
@@ -888,9 +944,13 @@ const ApkGoogleAuthBridge: React.FC = () => {
 };
 
 export default function App() {
+  const params =
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const forceStayWeb = params?.get('stay_web') === '1';
   const isApkGoogleAuth =
+    !forceStayWeb &&
     typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('apk_google_auth') === '1';
+    (params?.get('apk_google_auth') === '1' || readStoredApkBridgeContext() !== null);
 
   if (isApkGoogleAuth) {
     return (

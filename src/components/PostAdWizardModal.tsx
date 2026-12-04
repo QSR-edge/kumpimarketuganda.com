@@ -29,6 +29,7 @@ import {
   Star,
   CreditCard,
   ArrowLeft,
+  ArrowRight,
   RotateCw,
   Zap,
   Award,
@@ -81,11 +82,13 @@ export const PostAdWizardModal: React.FC = () => {
 
   // State: 'form' | 'jjuma_checkout' | 'success'
   const [step, setStep] = useState<'form' | 'jjuma_checkout' | 'success'>('form');
+  const [formPage, setFormPage] = useState<number>(1); // 1: Category, 2: Upload Description, 3: Item Photo, 4: Package, 5: Payment
 
   // Manual Form Fields (No pre-written information, short & easy)
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
   const [title, setTitle] = useState<string>('');
   const [price, setPrice] = useState<string>('');
+  const [quantityAvailable, setQuantityAvailable] = useState<string>('1');
   const [priceType, setPriceType] = useState<PriceType>('negotiable');
   const [condition, setCondition] = useState<ItemCondition>('used_good');
   const [district, setDistrict] = useState<string>(currentUser?.district || 'Kampala');
@@ -370,6 +373,62 @@ export const PostAdWizardModal: React.FC = () => {
     e.target.value = '';
   };
 
+  const handleNextPage = () => {
+    if (formPage === 1) {
+      if (!selectedCategoryId) {
+        addToast('Please select a category for your ad', 'error');
+        return;
+      }
+      setFormPage(2);
+    } else if (formPage === 2) {
+      if (!title.trim() || title.trim().length < 3) {
+        addToast('Please enter an ad title (at least 3 characters)', 'error');
+        return;
+      }
+      if (!price || isNaN(Number(price)) || Number(price) <= 0) {
+        addToast('Please enter a valid price in UGX', 'error');
+        return;
+      }
+      const qtyNum = Number(quantityAvailable);
+      if (!quantityAvailable || isNaN(qtyNum) || qtyNum < 1) {
+        addToast('Please enter a valid number of products available (at least 1)', 'error');
+        return;
+      }
+      if (!district) {
+        addToast('Please choose a district in Uganda', 'error');
+        return;
+      }
+      const contactPhone = sellerPhone.trim();
+      if (!contactPhone || contactPhone.length < 8) {
+        addToast('Please enter a valid phone number for buyers to reach you', 'error');
+        return;
+      }
+      if (!description.trim() || description.trim().length < 6) {
+        addToast('Please write a brief description of what you are selling', 'error');
+        return;
+      }
+      setFormPage(3);
+    } else if (formPage === 3) {
+      if (uploadedImages.length === 0) {
+        addToast('Please attach at least one item photo before continuing', 'error');
+        return;
+      }
+      setFormPage(4);
+    } else if (formPage === 4) {
+      if (isTotalZeroCost || isFreePosting) {
+        return;
+      } else {
+        setFormPage(5);
+      }
+    }
+  };
+
+  const handlePrevPage = () => {
+    if (formPage > 1) {
+      setFormPage(formPage - 1);
+    }
+  };
+
   const handlePublishAd = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -385,6 +444,12 @@ export const PostAdWizardModal: React.FC = () => {
 
     if (!price || isNaN(Number(price)) || Number(price) <= 0) {
       addToast('Please enter a valid price in UGX', 'error');
+      return;
+    }
+
+    const qtyNum = Number(quantityAvailable);
+    if (!quantityAvailable || isNaN(qtyNum) || qtyNum < 1) {
+      addToast('Please enter a valid number of products available (at least 1)', 'error');
       return;
     }
 
@@ -447,14 +512,13 @@ export const PostAdWizardModal: React.FC = () => {
       const effectiveUser: User = currentUser;
 
       const selectedCat = categories.find(c => c.id === selectedCategoryId);
-      const rawImages: string[] = [];
-      if (uploadedImages.length > 0) {
-        rawImages.push(...uploadedImages);
+      if (uploadedImages.length === 0) {
+        addToast('Please attach at least one valid item photo before posting', 'error');
+        setIsSubmitting(false);
+        setFormPage(3);
+        return;
       }
-      if (rawImages.length === 0) {
-        rawImages.push('/assets/images/hero_marketplace_uganda_1792597314940.jpg');
-      }
-      const finalImages = await api.uploadImagesToStorage(rawImages, 'ad');
+      const finalImages = await api.uploadImagesToStorage(uploadedImages, 'ad');
 
       // If total payable amount is UGX 0 (e.g. Free Posting or UGX 0 package/boost), publish directly without checkout
       if (isTotalZeroCost) {
@@ -466,6 +530,7 @@ export const PostAdWizardModal: React.FC = () => {
             title: title.trim(),
             description: description.trim(),
             price: Number(price),
+            quantityAvailable: Math.max(1, Number(quantityAvailable) || 1),
             priceType,
             condition,
             district,
@@ -517,6 +582,7 @@ export const PostAdWizardModal: React.FC = () => {
         title: title.trim(),
         description: description.trim(),
         price: Number(price),
+        quantityAvailable: Math.max(1, Number(quantityAvailable) || 1),
         priceType,
         condition,
         district,
@@ -886,13 +952,32 @@ export const PostAdWizardModal: React.FC = () => {
           </button>
         </div>
 
-        {/* STEP 1: SHORT & EASY MANUAL AD FORM */}
+        {/* STEP: PAGE BY PAGE WIZARD FORM */}
         {step === 'form' && (
-          <form onSubmit={handlePublishAd} className="p-4 sm:p-5 space-y-3.5 max-h-[84vh] overflow-y-auto text-xs sm:text-sm">
+          <form onSubmit={handlePublishAd} className="p-4 sm:p-5 space-y-4 max-h-[84vh] overflow-y-auto text-xs sm:text-sm">
+            {/* Page Header Indicator */}
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <div className="flex items-center gap-2">
+                <span className="w-6 h-6 rounded-full bg-emerald-600 text-white font-bold text-xs flex items-center justify-center">
+                  {formPage}
+                </span>
+                <span className="font-extrabold text-slate-900 text-xs sm:text-sm">
+                  {formPage === 1 && 'Step 1: Select Category'}
+                  {formPage === 2 && 'Step 2: Upload Description & Details'}
+                  {formPage === 3 && 'Step 3: Item Photos'}
+                  {formPage === 4 && 'Step 4: Promotion & Package'}
+                  {formPage === 5 && 'Step 5: Payment Network'}
+                </span>
+              </div>
+              <span className="text-[11px] font-semibold text-slate-500">
+                Page {formPage} of {isFreePosting || isTotalZeroCost ? 4 : 5}
+              </span>
+            </div>
+
             {!currentUser?.id ? (
               <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-amber-950 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <span className="font-semibold">
-                  Sign in or register your permanent account to publish advertisements and track payments.
+                  Sign in or register your permanent account to publish advertisements.
                 </span>
                 <button
                   type="button"
@@ -905,556 +990,387 @@ export const PostAdWizardModal: React.FC = () => {
                   Sign In / Register
                 </button>
               </div>
-            ) : needsOnboarding || (!currentUser.onboardingCompleted && currentUser.role !== 'admin') ? (
-              <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-amber-950 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <span className="font-semibold">
-                  Complete your required profile details (name, phone, region, district, and account type) before posting ads.
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsPostingAd(false);
-                    setAuthModalMode('complete_onboarding');
-                    setIsAuthModalOpen(true);
-                  }}
-                  className="shrink-0 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer"
-                >
-                  Complete Profile
-                </button>
-              </div>
-            ) : currentUser.accountStatus === 'suspended' ? (
-              <div className="p-3 bg-rose-50 border border-rose-300 rounded-xl text-rose-900 text-xs font-semibold">
-                Your account is currently suspended{currentUser.suspensionReason ? `: ${currentUser.suspensionReason}` : '.'}
-              </div>
-            ) : currentUser.permissions?.canPostAds === false ? (
-              <div className="p-3 bg-rose-50 border border-rose-300 rounded-xl text-rose-900 text-xs font-semibold">
-                Ad posting permission is currently disabled for your account.
-              </div>
             ) : null}
 
-            {isFreePosting && (
-              <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-xl text-emerald-950 text-xs font-bold flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span>Free Ad Posting is Active! Post your advertisement now for FREE (UGX 0).</span>
-              </div>
-            )}
-            {/* 1. Category */}
-            <div>
-              <label className="block text-xs font-bold text-slate-800 mb-1">
-                Category <span className="text-rose-500">*</span>
-              </label>
-              <select
-                value={selectedCategoryId}
-                onChange={(e) => setSelectedCategoryId(e.target.value)}
-                required
-                className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all cursor-pointer font-medium"
-              >
-                <option value="">
-                  {isFreePosting
-                    ? `-- Select Category (FREE for ${VISIBILITY_DAYS} days) --`
-                    : `-- Select Category (UGX ${PUBLISHING_FEE_UGX.toLocaleString()} for ${VISIBILITY_DAYS} days) --`}
-                </option>
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* 2. Ad Title */}
-            <div>
-              <label className="block text-xs font-bold text-slate-800 mb-1">
-                Ad Title <span className="text-rose-500">*</span>
-              </label>
-              <input
-                type="text"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Toyota Fielder 2015 or iPhone 13 Pro 128GB"
-                required
-                className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all"
-              />
-            </div>
-
-            {/* 3. Price & Price Type */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
+            {/* PAGE 1: CATEGORY */}
+            {formPage === 1 && (
+              <div className="space-y-3 py-2">
                 <label className="block text-xs font-bold text-slate-800 mb-1">
-                  Price in UGX <span className="text-rose-500">*</span>
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400">
-                    UGX
-                  </span>
-                  <input
-                    type="number"
-                    value={price}
-                    onChange={(e) => setPrice(e.target.value)}
-                    placeholder="e.g. 850000"
-                    min="1"
-                    required
-                    className="w-full min-h-[42px] pl-11 pr-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all font-semibold"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-800 mb-1">
-                  Pricing Type
-                </label>
-                <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl text-xs min-h-[42px]">
-                  <button
-                    type="button"
-                    onClick={() => setPriceType('negotiable')}
-                    className={`min-h-[34px] py-1.5 px-2.5 rounded-lg font-bold text-xs transition-colors cursor-pointer ${
-                      priceType === 'negotiable' ? 'bg-white text-emerald-800 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    Negotiable
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPriceType('fixed')}
-                    className={`min-h-[34px] py-1.5 px-2.5 rounded-lg font-bold text-xs transition-colors cursor-pointer ${
-                      priceType === 'fixed' ? 'bg-white text-emerald-800 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    Fixed Price
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* 4. District & Town */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-800 mb-1">
-                  District in Uganda <span className="text-rose-500">*</span>
+                  Choose Ad Category <span className="text-rose-500">*</span>
                 </label>
                 <select
-                  value={district}
-                  onChange={(e) => setDistrict(e.target.value)}
-                  required
-                  className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all cursor-pointer font-medium"
+                  value={selectedCategoryId}
+                  onChange={(e) => setSelectedCategoryId(e.target.value)}
+                  className="w-full min-h-[46px] px-3.5 py-3 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-all cursor-pointer font-medium"
                 >
-                  {ALL_DISTRICTS.map((d) => (
-                    <option key={d} value={d}>
-                      {d}
+                  <option value="">-- Select Category --</option>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
                     </option>
                   ))}
                 </select>
+                <p className="text-[11px] text-slate-500">
+                  Select the most appropriate category for your product or service.
+                </p>
               </div>
+            )}
 
-              <div>
-                <label className="block text-xs font-bold text-slate-800 mb-1">
-                  Area / Town / Landmark
-                </label>
-                <input
-                  type="text"
-                  value={town}
-                  onChange={(e) => setTown(e.target.value)}
-                  placeholder="e.g. Ntinda, Bugolobi, Kireka"
-                  className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all"
-                />
-              </div>
-            </div>
-
-            {/* 5. Direct Contact Numbers */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-800 mb-1">
-                  Phone Number for Calls <span className="text-rose-500">*</span>
-                </label>
-                <div className="relative">
-                  <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            {/* PAGE 2: UPLOAD DESCRIPTION & DETAILS */}
+            {formPage === 2 && (
+              <div className="space-y-3.5 py-1">
+                <div>
+                  <label className="block text-xs font-bold text-slate-800 mb-1">
+                    Ad Title <span className="text-rose-500">*</span>
+                  </label>
                   <input
-                    type="tel"
-                    value={sellerPhone}
-                    onChange={(e) => {
-                      setSellerPhone(e.target.value);
-                      if (!paymentPhone) setPaymentPhone(e.target.value);
-                    }}
-                    placeholder="e.g. 0772 123 456"
-                    required
-                    className="w-full min-h-[42px] pl-9 pr-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all"
+                    type="text"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="e.g. Toyota Fielder 2015 or iPhone 13 Pro"
+                    className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white"
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">
+                      Price in UGX <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="number"
+                      value={price}
+                      onChange={(e) => setPrice(e.target.value)}
+                      placeholder="e.g. 850000"
+                      min="1"
+                      className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl font-semibold"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">
+                      Quantity Available <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="number"
+                      value={quantityAvailable}
+                      onChange={(e) => setQuantityAvailable(e.target.value)}
+                      placeholder="e.g. 1, 10"
+                      min="1"
+                      className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl font-semibold"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">Pricing Type</label>
+                    <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl text-xs min-h-[42px]">
+                      <button
+                        type="button"
+                        onClick={() => setPriceType('negotiable')}
+                        className={`py-1.5 rounded-lg font-bold ${priceType === 'negotiable' ? 'bg-white text-emerald-800 shadow-2xs' : 'text-slate-600'}`}
+                      >
+                        Negotiable
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPriceType('fixed')}
+                        className={`py-1.5 rounded-lg font-bold ${priceType === 'fixed' ? 'bg-white text-emerald-800 shadow-2xs' : 'text-slate-600'}`}
+                      >
+                        Fixed
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">
+                      District in Uganda <span className="text-rose-500">*</span>
+                    </label>
+                    <select
+                      value={district}
+                      onChange={(e) => setDistrict(e.target.value)}
+                      className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl font-medium"
+                    >
+                      {ALL_DISTRICTS.map((d) => (
+                        <option key={d} value={d}>{d}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">Area / Town</label>
+                    <input
+                      type="text"
+                      value={town}
+                      onChange={(e) => setTown(e.target.value)}
+                      placeholder="e.g. Ntinda, Bugolobi"
+                      className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">
+                      Phone Number <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                      type="tel"
+                      value={sellerPhone}
+                      onChange={(e) => {
+                        setSellerPhone(e.target.value);
+                        if (!paymentPhone) setPaymentPhone(e.target.value);
+                      }}
+                      placeholder="e.g. 0772 123 456"
+                      className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-800 mb-1">WhatsApp (Optional)</label>
+                    <input
+                      type="tel"
+                      value={sellerWhatsapp}
+                      onChange={(e) => setSellerWhatsapp(e.target.value)}
+                      placeholder="e.g. 0772 123 456"
+                      className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-800 mb-1">
+                    Description &amp; Specifications <span className="text-rose-500">*</span>
+                  </label>
+                  <textarea
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    rows={4}
+                    placeholder="Describe condition, features, warranty..."
+                    className="w-full px-3 py-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl resize-none"
                   />
                 </div>
               </div>
+            )}
 
-              <div>
-                <label className="block text-xs font-bold text-slate-800 mb-1">
-                  WhatsApp Number (Optional)
-                </label>
-                <div className="relative">
-                  <MessageCircle className="w-4 h-4 text-emerald-600 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="tel"
-                    value={sellerWhatsapp}
-                    onChange={(e) => setSellerWhatsapp(e.target.value)}
-                    placeholder="e.g. 0772 123 456"
-                    className="w-full min-h-[42px] pl-9 pr-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all"
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* 6. Description (Manual) */}
-            <div>
-              <label className="block text-xs font-bold text-slate-800 mb-1">
-                Description &amp; Specifications <span className="text-rose-500">*</span>
-              </label>
-              <textarea
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                rows={3}
-                placeholder="Item condition, specs, warranty, included accessories..."
-                required
-                className="w-full px-3 py-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all resize-none"
-              />
-            </div>
-
-            {/* 7. Item Photos */}
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
+            {/* PAGE 3: ITEM PHOTO */}
+            {formPage === 3 && (
+              <div className="space-y-3 py-1">
                 <label className="block text-xs font-bold text-slate-800">
                   Item Photos <span className="text-slate-500 font-normal">({uploadedImages.length}/4 attached)</span>
                 </label>
-              </div>
-
-              <div className="space-y-2">
                 <div
                   onDragOver={handleDragOver}
                   onDragLeave={handleDragLeave}
                   onDrop={handleDrop}
-                  className={`p-3 border-2 border-dashed rounded-xl transition-all ${
-                    isDraggingImage
-                      ? 'border-emerald-600 bg-emerald-50 scale-[1.01]'
-                      : 'border-slate-300 hover:border-emerald-400 bg-slate-50/70'
-                  }`}
+                  className="p-4 border-2 border-dashed rounded-xl border-slate-300 hover:border-emerald-400 bg-slate-50/70 text-center space-y-3"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      {/* Upload from Device File / Gallery Button */}
-                      <label className={`min-h-[40px] flex items-center justify-center gap-1.5 py-2.5 px-4 border border-emerald-500 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white transition-colors shadow-2xs ${
-                        uploadedImages.length >= 4 || isProcessingImage
-                          ? 'opacity-50 cursor-not-allowed'
-                          : 'cursor-pointer'
-                      }`}>
-                        {isProcessingImage ? (
-                          <>
-                            <RotateCw className="w-3.5 h-3.5 animate-spin" />
-                            <span className="text-xs font-bold">Scanning &amp; Standardizing...</span>
-                          </>
-                        ) : (
-                          <>
-                            <Upload className="w-3.5 h-3.5" />
-                            <span className="text-xs font-bold">Select Photo from Device</span>
-                          </>
-                        )}
-                        <input
-                          type="file"
-                          accept="image/jpeg,image/png,image/webp,image/gif"
-                          multiple
-                          disabled={uploadedImages.length >= 4 || isProcessingImage}
-                          onChange={handleFileUpload}
-                          className="hidden"
-                        />
-                      </label>
-                    </div>
-                  </div>
-
-                  {/* Security Scan & Standard Format helper */}
-                  <div className="mt-2 text-center text-[10.5px] text-slate-600 flex items-center justify-center gap-1.5 flex-wrap">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                    <span>
-                      All uploaded photos are scanned for safety and automatically standardized to {STANDARD_IMAGE_WIDTH}×{STANDARD_IMAGE_HEIGHT} JPEG.
-                    </span>
-                  </div>
+                  <label className="inline-flex items-center justify-center gap-2 py-3 px-5 border border-emerald-500 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer shadow-xs">
+                    <Upload className="w-4 h-4" />
+                    <span>Select Photos from Device</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
+                      multiple
+                      disabled={uploadedImages.length >= 4 || isProcessingImage}
+                      onChange={handleFileUpload}
+                      className="hidden"
+                    />
+                  </label>
+                  <p className="text-[11px] text-slate-500">
+                    Photos are automatically standardized to {STANDARD_IMAGE_WIDTH}×{STANDARD_IMAGE_HEIGHT} JPEG.
+                  </p>
                 </div>
 
-                {/* Uploaded Photos Grid Preview (4:3 Uncropped Standard) */}
                 {uploadedImages.length > 0 && (
-                  <div className="p-2 bg-slate-50 border border-slate-200 rounded-lg">
-                    <div className="grid grid-cols-4 gap-1.5">
-                      {uploadedImages.map((img, idx) => (
-                        <div
-                          key={idx}
-                          className="relative aspect-[4/3] rounded-md overflow-hidden border border-slate-300 bg-slate-100 group shadow-2xs"
+                  <div className="grid grid-cols-4 gap-2 pt-2">
+                    {uploadedImages.map((img, idx) => (
+                      <div key={idx} className="relative aspect-[4/3] rounded-lg overflow-hidden border border-slate-300 bg-slate-100">
+                        <img src={img} alt="" className="w-full h-full object-contain" />
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveImage(idx)}
+                          className="absolute top-1 right-1 p-1 bg-rose-600 text-white rounded-md hover:bg-rose-700"
                         >
-                          <img src={img} alt={`Uploaded ${idx + 1}`} className="w-full h-full object-contain" />
-                          {idx === 0 && (
-                            <span className="absolute top-1 left-1 bg-emerald-700 text-white text-[9px] font-bold px-1.5 py-0.5 rounded uppercase">
-                              Main
-                            </span>
-                          )}
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* PAGE 4: PACKAGE */}
+            {formPage === 4 && (
+              <div className="space-y-3.5 py-1">
+                {isFreePosting ? (
+                  <div className="p-5 bg-emerald-50 border border-emerald-300 rounded-2xl text-center space-y-2">
+                    <div className="w-12 h-12 rounded-full bg-emerald-600 text-white flex items-center justify-center mx-auto shadow-md">
+                      <Sparkles className="w-6 h-6" />
+                    </div>
+                    <h4 className="text-sm sm:text-base font-black text-emerald-950 uppercase tracking-wider">
+                      Promotion Ongoing Free Post
+                    </h4>
+                    <p className="text-xs text-emerald-900 max-w-sm mx-auto">
+                      Free ad posting promotion is currently active! Your advertisement will be published completely free of charge for {VISIBILITY_DAYS} days.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-extrabold text-slate-900">Select Visibility Package</span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {publishablePackageList.map((pkg) => {
+                        const isSelected = selectedPackageId === pkg.id;
+                        const IconComp = pkg.icon;
+                        return (
                           <button
+                            key={pkg.id}
                             type="button"
-                            onClick={() => handleRemoveImage(idx)}
-                            className="absolute top-1 right-1 p-0.5 bg-rose-600 text-white rounded hover:bg-rose-700 transition-colors cursor-pointer"
-                            title="Remove photo"
+                            onClick={() => setSelectedPackageId(pkg.id)}
+                            className={`p-3 rounded-xl border text-left cursor-pointer transition-all flex flex-col justify-between ${
+                              isSelected ? 'border-emerald-700 bg-emerald-50/80 ring-2 ring-emerald-600' : 'border-slate-300 bg-white hover:border-slate-400'
+                            }`}
                           >
-                            <X className="w-3 h-3" />
+                            <div>
+                              <div className="flex items-center justify-between mb-1">
+                                <span className={`text-[9px] px-1.5 py-0.5 rounded uppercase font-bold ${pkg.badgeColor}`}>{pkg.badge}</span>
+                                {isSelected && <CheckCircle2 className="w-4 h-4 text-emerald-700" />}
+                              </div>
+                              <div className="font-bold text-xs text-slate-900 flex items-center gap-1">
+                                <IconComp className="w-3.5 h-3.5 text-emerald-700" />
+                                <span>{pkg.name}</span>
+                              </div>
+                              <p className="text-[10.5px] text-slate-600 mt-1">{pkg.highlight}</p>
+                            </div>
+                            <div className="mt-3 pt-2 border-t border-slate-200 flex justify-between items-center text-xs font-black text-emerald-800">
+                              <span>UGX {pkg.feeUgx.toLocaleString()}</span>
+                              <span className="text-[10px] text-slate-500 font-semibold">{pkg.durationDays}d</span>
+                            </div>
                           </button>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 )}
               </div>
-            </div>
+            )}
 
-            {/* 7.5 Choose Advertisement Visibility Package */}
-            <div className="pt-2 border-t border-slate-200 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold text-slate-900">
-                  Select Visibility Package
-                </span>
-                <span className="text-[11px] font-semibold text-slate-500">
-                  {publishablePackageList.length} tiers available
-                </span>
-              </div>
+            {/* PAGE 5: PAYMENT (MTN & AIRTEL NETWORK SELECTION) */}
+            {formPage === 5 && !isFreePosting && !isTotalZeroCost && (
+              <div className="space-y-4 py-1">
+                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-800">Total Publishing Fee</span>
+                  <span className="text-sm font-black text-emerald-700 tabular-nums">UGX {PUBLISHING_FEE_UGX.toLocaleString()}</span>
+                </div>
 
-              <div className="grid grid-cols-1 xs:grid-cols-2 sm:grid-cols-3 gap-2" role="radiogroup" aria-label="Visibility packages">
-                {publishablePackageList.map((pkg) => {
-                  const isSelected = selectedPackageId === pkg.id;
-                  const IconComp = pkg.icon;
-                  return (
+                <div className="space-y-2">
+                  <label className="block text-xs font-bold text-slate-800">
+                    Select Mobile Money Network <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="grid grid-cols-2 gap-3">
                     <button
-                      key={pkg.id}
                       type="button"
-                      role="radio"
-                      aria-checked={isSelected}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setSelectedPackageId(pkg.id);
-                      }}
-                      className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer flex flex-col justify-between relative select-none ${
-                        isSelected
-                          ? 'border-emerald-700 bg-emerald-50/70 ring-1 ring-emerald-700'
-                          : 'border-slate-300 bg-white hover:border-slate-400'
+                      onClick={() => setPaymentProvider('mtn_momo')}
+                      className={`p-3.5 rounded-xl border flex items-center justify-center gap-2.5 cursor-pointer transition-all ${
+                        paymentProvider === 'mtn_momo'
+                          ? 'border-yellow-500 bg-yellow-50/80 ring-2 ring-yellow-400 font-bold text-slate-900 shadow-xs'
+                          : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400'
                       }`}
                     >
-                      <div className="pointer-events-none w-full">
-                        <div className="flex items-center justify-between gap-1 mb-1.5">
-                          <span className={`text-[9px] px-1.5 py-0.5 rounded uppercase font-bold tracking-wide ${pkg.badgeColor}`}>
-                            {pkg.badge}
-                          </span>
-                          <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
-                            isSelected
-                              ? 'border-emerald-700 bg-emerald-700 text-white'
-                              : 'border-slate-300 bg-white'
-                          }`}>
-                            {isSelected && (
-                              <CheckCircle2 className="w-2.5 h-2.5 text-white" />
-                            )}
-                          </span>
-                        </div>
-                        <div className="font-extrabold text-xs text-slate-900 flex items-center gap-1 break-words">
-                          <IconComp className={`w-3.5 h-3.5 shrink-0 ${isSelected ? 'text-emerald-700' : 'text-slate-600'}`} />
-                          <span className="break-words leading-tight">{pkg.name}</span>
-                        </div>
-                        <p className="text-[10.5px] text-slate-600 mt-1 leading-snug break-words">
-                          {pkg.highlight}
-                        </p>
+                      <div className="w-7 h-7 rounded-lg bg-yellow-400 text-slate-950 font-black flex items-center justify-center text-xs shadow-2xs">
+                        MTN
                       </div>
-
-                      <div className="mt-2 pt-1.5 border-t border-slate-200 flex items-baseline justify-between text-xs pointer-events-none w-full">
-                        <span className={`font-extrabold text-xs tabular-nums ${isSelected ? 'text-emerald-800' : 'text-slate-900'}`}>
-                          {isFreePosting ? (
-                            <span className="flex items-center gap-1">
-                              <span className="text-emerald-700">FREE</span>
-                              <span className="text-[9.5px] font-medium text-slate-400 line-through">
-                                UGX {pkg.feeUgx.toLocaleString()}
-                              </span>
-                            </span>
-                          ) : (
-                            <>UGX {pkg.feeUgx.toLocaleString()}</>
-                          )}
-                        </span>
-                        <span className="text-[10px] font-semibold text-slate-600 whitespace-nowrap">
-                          {isFreePosting ? (settings?.standardDurationDays || 30) : pkg.durationDays}d
-                        </span>
-                      </div>
+                      <span className="text-xs sm:text-sm font-bold">MTN MoMo</span>
                     </button>
-                  );
-                })}
-              </div>
 
-              {/* Optional Promotion Add-ons (Boosting and Featured) */}
-              <div className="p-3 bg-amber-50/70 rounded-xl border border-amber-200/90 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                    Promotion Add-ons
-                  </span>
-                  <span className="text-[10px] uppercase font-extrabold tracking-wider bg-amber-200/80 text-amber-900 px-2 py-0.5 rounded">
-                    Homepage Banner
-                  </span>
-                </div>
-                <div className={`grid grid-cols-1 ${!isFreePosting ? 'sm:grid-cols-2' : ''} gap-2`}>
-                  <label className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer transition-colors ${
-                    isAddOnBoost ? 'bg-white border-amber-500 ring-1 ring-amber-500 shadow-sm' : 'bg-white/70 border-slate-200 hover:border-slate-300'
-                  }`}>
-                    <input
-                      type="checkbox"
-                      checked={isAddOnBoost}
-                      onChange={(e) => setIsAddOnBoost(e.target.checked)}
-                      className="mt-0.5 w-4 h-4 text-amber-600 rounded border-slate-300 focus:ring-amber-500"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-xs font-bold text-slate-900">Add Boosting</span>
-                        <span className="text-xs font-black text-amber-700 tabular-nums">
-                          {boostPrice === 0 ? 'FREE (UGX 0)' : `+UGX ${boostPrice.toLocaleString()}`}
-                        </span>
+                    <button
+                      type="button"
+                      onClick={() => setPaymentProvider('airtel_money')}
+                      className={`p-3.5 rounded-xl border flex items-center justify-center gap-2.5 cursor-pointer transition-all ${
+                        paymentProvider === 'airtel_money'
+                          ? 'border-red-500 bg-red-50/80 ring-2 ring-red-400 font-bold text-slate-900 shadow-xs'
+                          : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400'
+                      }`}
+                    >
+                      <div className="w-7 h-7 rounded-lg bg-red-600 text-white font-black flex items-center justify-center text-xs shadow-2xs">
+                        A
                       </div>
-                      <p className="text-[10.5px] text-slate-500 mt-0.5 leading-snug">
-                        Feature on homepage rotating banner ({settings?.boostBannerDurationDays || 14} days)
-                      </p>
-                    </div>
+                      <span className="text-xs sm:text-sm font-bold">Airtel Money</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-xs font-bold text-slate-800">
+                    {paymentProvider === 'mtn_momo' ? 'MTN Mobile Money' : 'Airtel Money'} Phone Number <span className="text-rose-500">*</span>
                   </label>
-
-                  {!isFreePosting && (
-                    <label className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer transition-colors ${
-                      isAddOnFeatured ? 'bg-white border-amber-500 ring-1 ring-amber-500 shadow-sm' : 'bg-white/70 border-slate-200 hover:border-slate-300'
-                    }`}>
-                      <input
-                        type="checkbox"
-                        checked={isAddOnFeatured}
-                        onChange={(e) => setIsAddOnFeatured(e.target.checked)}
-                        className="mt-0.5 w-4 h-4 text-amber-600 rounded border-slate-300 focus:ring-amber-500"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-xs font-bold text-slate-900">Add Featured</span>
-                          <span className="text-xs font-black text-amber-700 tabular-nums">
-                            {featuredPrice === 0 ? 'FREE' : `+UGX ${featuredPrice.toLocaleString()}`}
-                          </span>
-                        </div>
-                        <p className="text-[10.5px] text-slate-500 mt-0.5 leading-snug">
-                          Homepage priority showcase and top of category search
-                        </p>
-                      </div>
-                    </label>
-                  )}
-                </div>
-              </div>
-
-              {/* Active Selection Summary */}
-              <div className="px-3 py-2 bg-emerald-50 rounded-lg border border-emerald-300 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs">
-                <span className="text-xs text-emerald-950 font-semibold flex items-center gap-1.5 break-words">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
-                  <span>Selected: <strong className="text-emerald-950">{currentPkg.name}</strong> ({VISIBILITY_DAYS} Days)</span>
-                </span>
-                <span className="font-extrabold text-emerald-900 text-xs sm:text-sm tabular-nums">
-                  {isTotalZeroCost ? 'FREE (UGX 0)' : `UGX ${PUBLISHING_FEE_UGX.toLocaleString()}`}
-                </span>
-              </div>
-            </div>
-
-            {/* 8. Payment Gateway Selection Section (or Free Posting Confirmation) */}
-            {isTotalZeroCost ? (
-              <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-300 space-y-1">
-                <div className="flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span className="text-xs font-extrabold text-emerald-950 uppercase tracking-wide">
-                    {isFreePosting ? 'promotion! free posting on going' : 'free publishing (UGX 0)'}
-                  </span>
-                </div>
-                <p className="text-[11px] text-emerald-900">
-                  {isFreePosting
-                    ? `Admin has enabled free posting across Uganda. Click below to publish your ${currentPkg.name} immediately for ${VISIBILITY_DAYS} days at zero cost.`
-                    : `Your selected ${currentPkg.name} package is set to UGX 0. Click below to publish immediately for ${VISIBILITY_DAYS} days.`}
-                </p>
-              </div>
-            ) : (
-              <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 space-y-2">
-                <div className="flex items-center justify-between pb-1 border-b border-slate-200">
-                  <div className="flex items-center gap-1.5">
-                    <DollarSign className="w-3.5 h-3.5 text-emerald-600" />
-                    <span className="text-[11px] font-bold text-slate-900">
-                      {currentPkg.name} ({VISIBILITY_DAYS} Days)
-                    </span>
-                  </div>
-                  <span className="text-xs font-black text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-md border border-emerald-200 tabular-nums">
-                    UGX {PUBLISHING_FEE_UGX.toLocaleString()}
-                  </span>
-                </div>
-
-                {/* Dedicated Payment Phone Number Field */}
-                <div className="p-2.5 bg-white rounded-lg border border-emerald-200 shadow-2xs space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <label className="block text-[11px] font-bold text-slate-900 flex items-center gap-1">
-                      <Smartphone className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Payment Phone (Mobile Money)</span>
-                      <span className="text-rose-500 font-bold">*</span>
-                    </label>
-                    {sellerPhone.trim() && paymentPhone !== sellerPhone.trim() && (
-                      <button
-                        type="button"
-                        onClick={() => setPaymentPhone(sellerPhone.trim())}
-                        className="text-[9.5px] font-bold text-emerald-700 hover:text-emerald-900 hover:underline cursor-pointer"
-                      >
-                        Use {sellerPhone.trim()}
-                      </button>
-                    )}
-                  </div>
-                  <div className="relative">
-                    <Smartphone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="tel"
-                      value={paymentPhone}
-                      onChange={(e) => setPaymentPhone(e.target.value)}
-                      placeholder="e.g. 0772 123 456 or 0701 234 567"
-                      required
-                      className="w-full min-h-[42px] pl-9 pr-3 py-2 text-xs sm:text-sm font-medium bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white transition-all"
-                    />
-                  </div>
+                  <input
+                    type="tel"
+                    value={paymentPhone}
+                    onChange={(e) => setPaymentPhone(e.target.value)}
+                    placeholder={paymentProvider === 'mtn_momo' ? 'e.g. 0772 123 456' : 'e.g. 0701 234 567'}
+                    required
+                    className="w-full min-h-[44px] px-3.5 py-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl font-semibold text-slate-900"
+                  />
                   <p className="text-[11px] text-slate-500">
-                    MTN MoMo or Airtel Money phone number used to pay the posting fee.
+                    You will receive a prompt on this phone to authorize payment.
                   </p>
-                </div>
-
-                <div className="p-2.5 bg-emerald-50/70 rounded-xl border border-emerald-200/80 text-[11px] text-emerald-900 flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
-                  <span>Supports MTN MoMo, Airtel Money, Visa &amp; Mastercard via Jjuma Pay.</span>
                 </div>
               </div>
             )}
 
-            {/* Action Buttons (Div 9) */}
+            {/* Bottom Navigation Buttons */}
             <div className="pt-3 border-t border-slate-200 flex items-center justify-between gap-2.5">
-              <button
-                type="button"
-                onClick={handleClose}
-                className="min-h-[44px] px-4 py-2.5 text-xs sm:text-sm font-semibold text-slate-500 hover:text-slate-800 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
-              >
-                Cancel
-              </button>
+              {formPage > 1 ? (
+                <button
+                  type="button"
+                  onClick={handlePrevPage}
+                  className="min-h-[42px] px-4 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+                >
+                  Back
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  className="min-h-[42px] px-4 py-2 text-xs font-semibold text-slate-500 hover:text-slate-800 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+              )}
 
-              <button
-                type="submit"
-                disabled={isSubmitting}
-                className="min-h-[44px] flex items-center justify-center gap-1.5 px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold rounded-xl shadow-xs hover:shadow transition-all cursor-pointer disabled:opacity-60 shrink-0 whitespace-nowrap"
-              >
-                {isSubmitting ? (
-                  <>
-                    <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin shrink-0" />
-                    <span>{isTotalZeroCost ? 'Publishing Free Ad...' : 'Preparing...'}</span>
-                  </>
-                ) : (
-                  <>
-                    <ShieldCheck className="w-4 h-4 shrink-0" />
-                    <span>
-                      {isTotalZeroCost
-                        ? 'Publish Ad for Free'
-                        : `Pay UGX ${PUBLISHING_FEE_UGX.toLocaleString()} & Publish`}
-                    </span>
-                  </>
-                )}
-              </button>
+              {((formPage === 4 && (isFreePosting || isTotalZeroCost)) || (formPage === 5) || (formPage === 4 && publishablePackageList.length === 0)) ? (
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="min-h-[42px] px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-xs sm:text-sm rounded-xl shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
+                >
+                  {isSubmitting ? (
+                    <>
+                      <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      <span>Processing...</span>
+                    </>
+                  ) : (
+                    <>
+                      <ShieldCheck className="w-4 h-4" />
+                      <span>{isFreePosting || isTotalZeroCost ? 'Publish Ad for Free' : `Pay UGX ${PUBLISHING_FEE_UGX.toLocaleString()} & Publish`}</span>
+                    </>
+                  )}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleNextPage}
+                  className="min-h-[42px] px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm rounded-xl shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
+                >
+                  <span>Next</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              )}
             </div>
           </form>
         )}

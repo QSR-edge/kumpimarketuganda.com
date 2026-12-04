@@ -82,8 +82,8 @@ public class JjumaPayClient {
         try {
             JSONObject payload = new JSONObject();
             payload.put("amountUgx", amountUgx);
-            payload.put("packageId", Models.nonEmpty(packageId, "renew".equalsIgnoreCase(type) ? "renew" : "standard"));
-            payload.put("type", "renewal".equalsIgnoreCase(type) ? "renewal" : "posting");
+            payload.put("packageId", Models.nonEmpty(packageId, "renew".equalsIgnoreCase(type) ? "renew" : ("boost".equalsIgnoreCase(type) ? "boost" : "standard")));
+            payload.put("type", "renewal".equalsIgnoreCase(type) ? "renewal" : ("boost".equalsIgnoreCase(type) ? "boost" : "posting"));
             payload.put("customerName", customerName == null || customerName.trim().isEmpty() ? "Kumpi Market Seller" : customerName.trim());
             payload.put("customerPhone", normalizeUgandaPhone(customerPhone));
             payload.put("customerEmail", customerEmail);

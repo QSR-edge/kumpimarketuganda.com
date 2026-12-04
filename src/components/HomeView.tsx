@@ -75,6 +75,8 @@ export const HomeView: React.FC = () => {
 
   const itemsPerPage = windowWidth >= 1200 ? 24 : windowWidth >= 768 ? 16 : 8;
   const [districtPage, setDistrictPage] = useState(1);
+  const [featuredPage, setFeaturedPage] = useState(1);
+  const [nearestPage, setNearestPage] = useState(1);
 
   const [selectedDistrictFilter, setSelectedDistrictFilter] = useState<string>(userLocation || 'Kampala Capital City');
 
@@ -98,7 +100,7 @@ export const HomeView: React.FC = () => {
 
   useEffect(() => {
     let isCancelled = false;
-    if (nearestListings.length === 0) {
+    if (allListings.length === 0) {
       setIsLoading(true);
     }
 
@@ -108,23 +110,7 @@ export const HomeView: React.FC = () => {
         try {
           localStorage.setItem('findit_cached_listings', JSON.stringify(all));
         } catch {}
-
         setAllListings(all);
-        const featured = all.filter(a => a && (a.packageId === 'featured' || Boolean(a.isFeatured)));
-        const prioritizedFeatured = sortListingsByRecommendation(featured, userLocation);
-        setFeaturedListings(prioritizedFeatured);
-
-        const local = all.filter(a => a && isSameDistrict(a.district, userLocation) && a.packageId !== 'featured' && !a.isFeatured);
-        const localSorted = [...local].sort((a, b) => getTime(b?.createdAt) - getTime(a?.createdAt));
-        setNearestListings(localSorted.length > 0 ? localSorted : all.filter(a => a && isSameDistrict(a.district, userLocation)));
-
-        const target = (selectedDistrictFilter || userLocation || '').toLowerCase().trim();
-        const distMatches = all.filter(a => {
-          if (!a) return false;
-          const d = (a.district || '').toLowerCase().trim();
-          return !target || d === target || d.includes(target) || target.includes(d);
-        });
-        setDistrictListings([...distMatches].sort((a, b) => getTime(b?.createdAt) - getTime(a?.createdAt)));
       })
       .catch(() => {})
       .finally(() => {
@@ -134,7 +120,24 @@ export const HomeView: React.FC = () => {
     return () => {
       isCancelled = true;
     };
-  }, [refreshDataCounter, userLocation, selectedDistrictFilter, currentUser?.id]);
+  }, [refreshDataCounter, currentUser?.id]);
+
+  useEffect(() => {
+    const featured = allListings.filter(a => a && (a.packageId === 'featured' || Boolean(a.isFeatured)));
+    setFeaturedListings(sortListingsByRecommendation(featured, userLocation));
+
+    const local = allListings.filter(a => a && isSameDistrict(a.district, userLocation) && a.packageId !== 'featured' && !a.isFeatured);
+    const localSorted = [...local].sort((a, b) => getTime(b?.createdAt) - getTime(a?.createdAt));
+    setNearestListings(localSorted.length > 0 ? localSorted : allListings.filter(a => a && isSameDistrict(a.district, userLocation)));
+
+    const target = (selectedDistrictFilter || userLocation || '').toLowerCase().trim();
+    const distMatches = allListings.filter(a => {
+      if (!a) return false;
+      const d = (a.district || '').toLowerCase().trim();
+      return !target || d === target || d.includes(target) || target.includes(d);
+    });
+    setDistrictListings([...distMatches].sort((a, b) => getTime(b?.createdAt) - getTime(a?.createdAt)));
+  }, [allListings, userLocation, selectedDistrictFilter]);
 
   const handleDistrictChange = (d: string) => {
     setSelectedDistrictFilter(d);
@@ -175,17 +178,17 @@ export const HomeView: React.FC = () => {
       {/* 2. Jumia-Style Automatic Rotating Homepage Promotional Banner */}
       <BoostedBannerCarousel listings={allListings} />
 
-      {/* 3. Featured Products (Direct flat grid with crisp section header — no nested wrapper box) */}
+      {/* 3. Featured Products (Direct flat grid with crisp section header — left aligned, page by page) */}
       {featuredListings.length > 0 && (
-        <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 w-full min-w-0">
-          <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b border-slate-300/80 min-w-0">
-            <div className="flex items-center gap-2 min-w-0 flex-1">
+        <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 w-full min-w-0 text-left">
+          <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b border-slate-300/80 min-w-0 text-left">
+            <div className="flex items-center gap-2 min-w-0 flex-1 text-left">
               <Star className="w-4 h-4 text-amber-500 fill-amber-500 shrink-0" />
-              <div className="min-w-0 flex-1">
-                <h2 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
+              <div className="min-w-0 flex-1 text-left">
+                <h2 className="text-sm sm:text-base font-extrabold text-slate-900 truncate text-left">
                   Featured Products
                 </h2>
-                <p className="text-[11px] text-slate-600 font-medium truncate">
+                <p className="text-[11px] text-slate-600 font-medium truncate text-left">
                   Top promoted listings across Uganda
                 </p>
               </div>
@@ -200,24 +203,54 @@ export const HomeView: React.FC = () => {
             </button>
           </div>
 
-          <div className="listing-grid">
-            {featuredListings.map((ad) => (
-              <ListingCard key={ad.id} listing={ad} compact={true} />
-            ))}
+          <div className="space-y-4">
+            <div className="listing-grid">
+              {featuredListings
+                .slice((featuredPage - 1) * itemsPerPage, featuredPage * itemsPerPage)
+                .map((ad) => (
+                  <ListingCard key={ad.id} listing={ad} compact={true} />
+                ))}
+            </div>
+
+            {Math.ceil(featuredListings.length / itemsPerPage) > 1 && (
+              <div className="pt-3 border-t border-slate-300/80 flex items-center justify-between text-xs">
+                <span className="text-slate-700 font-semibold tabular-nums">
+                  Page <strong className="text-slate-950">{featuredPage}</strong> of <strong className="text-slate-950">{Math.ceil(featuredListings.length / itemsPerPage)}</strong>
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => setFeaturedPage(p => Math.max(1, p - 1))}
+                    disabled={featuredPage <= 1}
+                    className="px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 font-bold text-slate-900 flex items-center gap-1 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <span>Prev</span>
+                  </button>
+                  <button
+                    onClick={() => setFeaturedPage(p => Math.min(Math.ceil(featuredListings.length / itemsPerPage), p + 1))}
+                    disabled={featuredPage >= Math.ceil(featuredListings.length / itemsPerPage)}
+                    className="px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 font-bold text-slate-900 flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </section>
       )}
 
-      {/* 3. Nearest to You */}
-      <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 w-full min-w-0">
-        <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b border-slate-300/80 min-w-0">
-          <div className="flex items-center gap-2 min-w-0 flex-1">
+      {/* 3. Nearest to You (Page by page left-aligned) */}
+      <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 w-full min-w-0 text-left">
+        <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b border-slate-300/80 min-w-0 text-left">
+          <div className="flex items-center gap-2 min-w-0 flex-1 text-left">
             <MapPin className="w-4 h-4 text-emerald-700 shrink-0" />
-            <div className="min-w-0 flex-1">
-              <h2 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
+            <div className="min-w-0 flex-1 text-left">
+              <h2 className="text-sm sm:text-base font-extrabold text-slate-900 truncate text-left">
                 Nearest in {userLocation}
               </h2>
-              <p className="text-[11px] text-slate-600 font-medium truncate">
+              <p className="text-[11px] text-slate-600 font-medium truncate text-left">
                 Direct local pickup and physical inspection
               </p>
             </div>
@@ -247,10 +280,40 @@ export const HomeView: React.FC = () => {
             ))}
           </div>
         ) : nearestListings.length > 0 ? (
-          <div className="listing-grid">
-            {nearestListings.map((ad) => (
-              <ListingCard key={ad.id} listing={ad} />
-            ))}
+          <div className="space-y-4">
+            <div className="listing-grid">
+              {nearestListings
+                .slice((nearestPage - 1) * itemsPerPage, nearestPage * itemsPerPage)
+                .map((ad) => (
+                  <ListingCard key={ad.id} listing={ad} />
+                ))}
+            </div>
+
+            {Math.ceil(nearestListings.length / itemsPerPage) > 1 && (
+              <div className="pt-3 border-t border-slate-300/80 flex items-center justify-between text-xs">
+                <span className="text-slate-700 font-semibold tabular-nums">
+                  Page <strong className="text-slate-950">{nearestPage}</strong> of <strong className="text-slate-950">{Math.ceil(nearestListings.length / itemsPerPage)}</strong>
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => setNearestPage(p => Math.max(1, p - 1))}
+                    disabled={nearestPage <= 1}
+                    className="px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 font-bold text-slate-900 flex items-center gap-1 cursor-pointer"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <span>Prev</span>
+                  </button>
+                  <button
+                    onClick={() => setNearestPage(p => Math.min(Math.ceil(nearestListings.length / itemsPerPage), p + 1))}
+                    disabled={nearestPage >= Math.ceil(nearestListings.length / itemsPerPage)}
+                    className="px-2.5 py-1.5 rounded-md border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 font-bold text-slate-900 flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         ) : (
           <div className="p-5 text-center bg-white rounded-lg border border-slate-300 text-xs text-slate-700 space-y-2">
@@ -268,24 +331,24 @@ export const HomeView: React.FC = () => {
       </section>
 
       {/* 4. Explore by District */}
-      <section id="district-listings-section" className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 w-full min-w-0">
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-2.5 pb-2.5 mb-3 border-b border-slate-300/80 min-w-0">
-          <div className="min-w-0">
-            <h2 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
+      <section id="district-listings-section" className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 w-full min-w-0 text-left">
+        <div className="flex flex-col md:flex-row md:items-center justify-start gap-3 pb-2.5 mb-3 border-b border-slate-300/80 min-w-0 text-left">
+          <div className="min-w-0 text-left">
+            <h2 className="text-sm sm:text-base font-extrabold text-slate-900 truncate text-left">
               Explore by District
             </h2>
-            <p className="text-[11px] text-slate-600 font-medium truncate">
+            <p className="text-[11px] text-slate-600 font-medium truncate text-left">
               Browse active ads across all 135+ Ugandan districts
             </p>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full md:w-auto min-w-0">
-            <div className="flex items-center gap-1 overflow-x-auto pb-0.5 sm:pb-0 w-full sm:w-auto max-w-full min-w-0">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-start gap-2 w-full md:w-auto min-w-0 text-left">
+            <div className="flex items-center justify-start gap-1 overflow-x-auto pb-0.5 sm:pb-0 w-full sm:w-auto max-w-full min-w-0 text-left">
               {['Kampala', 'Wakiso', 'Jinja', 'Mbarara', 'Gulu', 'Lira'].map((d) => (
                 <button
                   key={d}
                   onClick={() => handleDistrictChange(d)}
-                  className={`px-2.5 py-1.5 min-h-[34px] text-xs font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`px-2.5 py-1.5 min-h-[34px] text-xs font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 text-left ${
                     (selectedDistrictFilter || '').toLowerCase().includes(d.toLowerCase())
                       ? 'bg-slate-900 text-white'
                       : 'bg-white border border-slate-300 text-slate-800 hover:bg-slate-50'

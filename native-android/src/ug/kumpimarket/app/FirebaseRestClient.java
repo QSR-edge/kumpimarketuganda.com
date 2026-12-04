@@ -171,8 +171,7 @@ public class FirebaseRestClient {
         if ((e instanceof java.net.UnknownHostException)
                 || low.contains("unable to resolve host")
                 || low.contains("no address associated with hostname")) {
-            String host = baseUrl != null ? baseUrl.replace("https://", "").replace("http://", "") : "kumpimarketuganda.com";
-            return "Cannot reach " + host + " because domain DNS is not resolving yet. Tap Server Settings to set an active deployment URL, or point your domain DNS to Cloudflare.";
+            return "Unable to connect right now. Please check your internet connection and tap Retry.";
         }
         return raw;
     }
@@ -882,7 +881,7 @@ public class FirebaseRestClient {
         JSONObject res = requestAccountWorkerJsonWithToken("POST", "?action=register-profile", body.toString(), token, 10000, 15000, true);
         JSONObject uObj = res.optJSONObject("user");
         if (uObj == null) {
-            throw new Exception("Server did not return your activated account profile.");
+            throw new Exception("Account profile could not be loaded yet. Please try again.");
         }
         Models.UserProfile saved = userFromJson(uObj);
         if (saved != null) {
@@ -911,7 +910,7 @@ public class FirebaseRestClient {
         JSONObject res = requestAccountWorkerJsonWithToken("POST", "?action=submit-verification", body.toString(), token, 10000, 15000, false);
         JSONObject uObj = res.optJSONObject("user");
         if (uObj == null) {
-            throw new Exception("Server did not return updated verification status.");
+            throw new Exception("Verification status could not be loaded yet. Please try again.");
         }
         Models.UserProfile saved = userFromJson(uObj);
         if (saved != null) {
@@ -1509,6 +1508,15 @@ public class FirebaseRestClient {
         ps.standardDurationDays = (int) safeOptLong(s, ps.standardDurationDays, "standardDurationDays", "standard_duration_days");
         ps.freePostingEnabled = safeOptBool(s, ps.freePostingEnabled, "freePostingEnabled", "free_posting_enabled");
         ps.freeRenewalEnabled = safeOptBool(s, ps.freeRenewalEnabled, "freeRenewalEnabled", "free_renewal_enabled");
+        ps.freeRenewalLimitPerUser = Math.max(1, (int) safeOptLong(s, ps.freeRenewalLimitPerUser, "freeRenewalLimitPerUser", "free_renewal_limit_per_user"));
+        ps.freeRenewalPromoId = safeOptStringMulti(s, ps.freeRenewalPromoId, "freeRenewalPromoId", "free_renewal_promo_id");
+        ps.freeRenewalCampaignClaims = (int) safeOptLong(s, ps.freeRenewalCampaignClaims, "freeRenewalCampaignClaims", "free_renewal_campaign_claims");
+        ps.freeBoostEnabled = safeOptBool(s, ps.freeBoostEnabled, "freeBoostEnabled", "free_boost_enabled");
+        ps.boostPriceUgx = Math.max(0L, safeOptLong(s, ps.boostPriceUgx, "boostPriceUgx", "boost_price_ugx"));
+        ps.boostBannerDurationDays = Math.max(1, (int) safeOptLong(s, ps.boostBannerDurationDays, "boostBannerDurationDays", "boost_banner_duration_days"));
+        ps.boostBannerRotationSeconds = Math.max(3, (int) safeOptLong(s, ps.boostBannerRotationSeconds, "boostBannerRotationSeconds", "boost_banner_rotation_seconds"));
+        ps.autoApprovePaidListings = safeOptBool(s, ps.autoApprovePaidListings, "autoApprovePaidListings", "auto_approve_paid_listings");
+        ps.sandboxMode = safeOptBool(s, ps.sandboxMode, "sandboxMode", "sandbox_mode");
         String notice = safeOptStringMulti(s, "", "heroNotice", "hero_notice");
         if (!notice.isEmpty()) ps.heroNotice = notice;
         JSONObject pkgs = s.optJSONObject("packages");
@@ -1617,6 +1625,21 @@ public class FirebaseRestClient {
         s.put("free_posting_enabled", ps.freePostingEnabled);
         s.put("freeRenewalEnabled", ps.freeRenewalEnabled);
         s.put("free_renewal_enabled", ps.freeRenewalEnabled);
+        s.put("freeRenewalLimitPerUser", Math.max(1, ps.freeRenewalLimitPerUser));
+        s.put("free_renewal_limit_per_user", Math.max(1, ps.freeRenewalLimitPerUser));
+        s.put("freeRenewalPromoId", Models.nonEmpty(ps.freeRenewalPromoId, "promo_1"));
+        s.put("free_renewal_promo_id", Models.nonEmpty(ps.freeRenewalPromoId, "promo_1"));
+        s.put("freeRenewalCampaignClaims", ps.freeRenewalCampaignClaims);
+        s.put("freeBoostEnabled", ps.freeBoostEnabled);
+        s.put("free_boost_enabled", ps.freeBoostEnabled);
+        s.put("boostPriceUgx", Math.max(0L, ps.boostPriceUgx));
+        s.put("boost_price_ugx", Math.max(0L, ps.boostPriceUgx));
+        s.put("boostBannerDurationDays", Math.max(1, ps.boostBannerDurationDays));
+        s.put("boost_banner_duration_days", Math.max(1, ps.boostBannerDurationDays));
+        s.put("boostBannerRotationSeconds", Math.max(3, ps.boostBannerRotationSeconds));
+        s.put("boost_banner_rotation_seconds", Math.max(3, ps.boostBannerRotationSeconds));
+        s.put("autoApprovePaidListings", ps.autoApprovePaidListings);
+        s.put("sandboxMode", ps.sandboxMode);
         s.put("heroNotice", Models.nonEmpty(ps.heroNotice, ""));
         s.put("hero_notice", Models.nonEmpty(ps.heroNotice, ""));
         s.put("packages", pkgs);
@@ -1836,17 +1859,17 @@ public class FirebaseRestClient {
                             readMs
                     );
                     if (hr.isHtml) {
-                        lastErr = new Exception("Server returned an HTML page instead of Cloudflare D1 JSON (" + base + ").");
+                        lastErr = new Exception("Marketplace connection returned an unexpected response (" + base + ").");
                         continue;
                     }
                     if (hr.body == null || hr.body.trim().isEmpty()) {
-                        lastErr = new Exception("Empty response from Cloudflare D1 (HTTP " + hr.code + ").");
+                        lastErr = new Exception("Empty response from marketplace data service (HTTP " + hr.code + ").");
                         continue;
                     }
                     JSONObject json = parseJsonObjectSafe(hr.body, "Cloudflare D1");
                     if (hr.code >= 200 && hr.code < 300) {
                         if (json.has("configured") && !json.optBoolean("configured", true)) {
-                            lastErr = new Exception("Cloudflare D1 is not configured on the server yet.");
+                            lastErr = new Exception("Marketplace database service is temporarily unavailable.");
                             continue;
                         }
                         if (json.optBoolean("success", false)) {
@@ -1869,7 +1892,7 @@ public class FirebaseRestClient {
                         throw new AuthRequiredException(errMsg);
                     } else {
                         if (json.has("configured") && !json.optBoolean("configured", true)) {
-                            lastErr = new Exception("Cloudflare D1 is not configured on the server yet.");
+                            lastErr = new Exception("Marketplace database service is temporarily unavailable.");
                         } else {
                             String errMsg = safeOptString(json, "error", "Cloudflare D1 HTTP " + hr.code);
                             String errCode = safeOptString(json, "code", "");
@@ -1938,6 +1961,20 @@ public class FirebaseRestClient {
         ad.expiresAt = safeOptStringMulti(o, "", "expiresAt", "expires_at");
         ad.isPromoted = safeOptBool(o, false, "isPromoted", "is_promoted");
         ad.isFeatured = safeOptBool(o, "featured".equalsIgnoreCase(ad.packageId), "isFeatured", "is_featured");
+        ad.isBoosted = safeOptBool(o, false, "isBoosted", "is_boosted");
+        ad.boostedAt = safeOptStringMulti(o, "", "boostedAt", "boosted_at");
+        ad.boostExpiresAt = safeOptStringMulti(o, "", "boostExpiresAt", "boost_expires_at");
+        ad.boostDurationDays = (int) safeOptLong(o, 14L, "boostDurationDays", "boost_duration_days");
+        ad.isBannerActive = safeOptBool(o, true, "isBannerActive", "is_banner_active");
+        ad.bannerClickCount = safeOptLong(o, 0L, "bannerClickCount", "banner_click_count");
+        ad.bannerViewCount = safeOptLong(o, 0L, "bannerViewCount", "banner_view_count");
+        ad.freeRenewalCount = (int) safeOptLong(o, 0L, "freeRenewalCount", "free_renewal_count");
+        ad.freeRenewalPromoId = safeOptStringMulti(o, "", "freeRenewalPromoId", "free_renewal_promo_id");
+        ad.freeRenewalClaimedAt = safeOptStringMulti(o, "", "freeRenewalClaimedAt", "free_renewal_claimed_at");
+        ad.inquiriesCount = safeOptLong(o, 0L, "inquiriesCount", "inquiries_count");
+        ad.impressionsCount = safeOptLong(o, 0L, "impressionsCount", "impressions_count");
+        ad.sharesCount = safeOptLong(o, 0L, "sharesCount", "shares_count");
+        ad.rejectionReason = safeOptStringMulti(o, "", "rejectionReason", "rejection_reason");
         ad.paymentPhone = safeOptStringMulti(o, "", "paymentPhone", "payment_phone");
         ad.paymentProvider = safeOptStringMulti(o, "", "paymentProvider", "payment_provider");
         ad.isFreeListing = safeOptBool(o, false, "isFreeListing", "is_free_listing");
@@ -2283,6 +2320,38 @@ public class FirebaseRestClient {
             String jjumaReference,
             String clientRequestId
     ) throws Exception {
+        return publishVerifiedListing(
+                seller, title, description, priceUgx, priceType, condition,
+                category, subcategory, district, sellerPhone, pickedImages,
+                packageId, feePaidUgx, durationDays, paymentPhone, isFree,
+                isFeatured, false, 14, jjumaTransactionId, jjumaReference, clientRequestId
+        );
+    }
+
+    public static Models.Advertisement publishVerifiedListing(
+            Models.UserProfile seller,
+            String title,
+            String description,
+            long priceUgx,
+            String priceType,
+            String condition,
+            Models.CategoryOption category,
+            String subcategory,
+            String district,
+            String sellerPhone,
+            List<String> pickedImages,
+            String packageId,
+            long feePaidUgx,
+            int durationDays,
+            String paymentPhone,
+            boolean isFree,
+            boolean isFeatured,
+            boolean isBoosted,
+            int boostDurationDays,
+            String jjumaTransactionId,
+            String jjumaReference,
+            String clientRequestId
+    ) throws Exception {
         String liveToken = ensureFreshIdToken(appContext);
         if (liveToken == null || liveToken.trim().isEmpty()) {
             throw new AuthRequiredException("Your Google sign-in session expired or is missing a security token. Please sign in with Google again to publish.");
@@ -2293,6 +2362,7 @@ public class FirebaseRestClient {
         String cleanPhone = JjumaPayClient.normalizeUgandaPhone(sellerPhone);
         String cleanPayPhone = JjumaPayClient.normalizeUgandaPhone(paymentPhone);
         boolean isPromoted = true;
+        int effBoostDays = Math.max(1, boostDurationDays);
 
         Models.Advertisement ad = new Models.Advertisement();
         ad.id = adId;
@@ -2330,6 +2400,13 @@ public class FirebaseRestClient {
         ad.expiresAt = expIso;
         ad.isPromoted = isPromoted;
         ad.isFeatured = isFeatured || "featured".equalsIgnoreCase(packageId);
+        ad.isBoosted = isBoosted;
+        if (isBoosted) {
+            ad.boostedAt = nowIso;
+            ad.boostDurationDays = effBoostDays;
+            ad.boostExpiresAt = Models.formatIsoNowPlusDays(effBoostDays);
+            ad.isBannerActive = true;
+        }
         ad.paymentPhone = cleanPayPhone;
         ad.paymentProvider = isFree ? "free_posting" : "jjuma_pay";
         ad.isFreeListing = isFree;
@@ -2372,6 +2449,15 @@ public class FirebaseRestClient {
         listingObj.put("updatedAt", nowIso);
         listingObj.put("isPromoted", ad.isPromoted);
         listingObj.put("isFeatured", ad.isFeatured);
+        listingObj.put("isBoosted", ad.isBoosted);
+        if (ad.isBoosted) {
+            listingObj.put("boostedAt", ad.boostedAt);
+            listingObj.put("boostDurationDays", ad.boostDurationDays);
+            listingObj.put("boostExpiresAt", ad.boostExpiresAt);
+            listingObj.put("isBannerActive", true);
+            listingObj.put("bannerViewCount", 0L);
+            listingObj.put("bannerClickCount", 0L);
+        }
         listingObj.put("paymentPhone", ad.paymentPhone);
         listingObj.put("paymentProvider", ad.paymentProvider);
         listingObj.put("isFreeListing", ad.isFreeListing);
@@ -2387,6 +2473,7 @@ public class FirebaseRestClient {
 
         JSONObject body = new JSONObject();
         body.put("listing", listingObj);
+        body.put("wantsBoost", ad.isBoosted);
         if (jjumaTransactionId != null && !jjumaTransactionId.trim().isEmpty()) {
             body.put("jjumaTransactionId", jjumaTransactionId.trim());
         }
@@ -2401,8 +2488,8 @@ public class FirebaseRestClient {
         JSONObject savedObj = res.optJSONObject("listing");
         if (savedObj != null) {
             Models.Advertisement parsed = parsePlainListingJson(savedObj);
-            if (parsed != null && !parsed.images.isEmpty()) {
-                ad.images = parsed.images;
+            if (parsed != null) {
+                return parsed;
             }
         }
         return ad;
@@ -2434,6 +2521,223 @@ public class FirebaseRestClient {
         ad.description = description.trim();
     }
 
+    public static void adminPatchListing(Models.Advertisement ad, JSONObject patchFields) throws Exception {
+        if (ad == null || patchFields == null) return;
+        JSONObject patch = new JSONObject(patchFields.toString());
+        patch.put("updatedAt", Models.formatIsoNow());
+        JSONObject body = new JSONObject();
+        body.put("id", ad.id);
+        body.put("patch", patch);
+        JSONObject res = requestD1Json("POST", "?action=update-listing", body.toString());
+        JSONObject saved = res.optJSONObject("listing");
+        if (saved != null) {
+            Models.Advertisement parsed = parsePlainListingJson(saved);
+            if (parsed != null) {
+                ad.status = parsed.status;
+                ad.price = parsed.price;
+                ad.rejectionReason = parsed.rejectionReason;
+                ad.isFeatured = parsed.isFeatured;
+                ad.isPromoted = parsed.isPromoted;
+                return;
+            }
+        }
+        if (patch.has("status")) ad.status = patch.optString("status", ad.status);
+        if (patch.has("price")) ad.price = patch.optLong("price", ad.price);
+        if (patch.has("rejectionReason")) ad.rejectionReason = patch.optString("rejectionReason", ad.rejectionReason);
+    }
+
+    public static Models.Advertisement boostListing(
+            Models.Advertisement ad,
+            int durationDays,
+            long feePaidUgx,
+            String jjumaTransactionId,
+            String jjumaReference,
+            String clientRequestId
+    ) throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("id", ad.id);
+        if (durationDays > 0) body.put("durationDays", durationDays);
+        if (feePaidUgx > 0) body.put("feePaidUgx", feePaidUgx);
+        if (jjumaTransactionId != null && !jjumaTransactionId.trim().isEmpty()) {
+            body.put("jjumaTransactionId", jjumaTransactionId.trim());
+        }
+        if (jjumaReference != null && !jjumaReference.trim().isEmpty()) {
+            body.put("jjumaReference", jjumaReference.trim());
+        }
+        if (clientRequestId != null && !clientRequestId.trim().isEmpty()) {
+            body.put("clientRequestId", clientRequestId.trim());
+        }
+        JSONObject res = requestD1Json("POST", "?action=boost-listing", body.toString(), 8000, 12000);
+        JSONObject saved = res.optJSONObject("listing");
+        if (saved != null) {
+            Models.Advertisement parsed = parsePlainListingJson(saved);
+            if (parsed != null) {
+                ad.isBoosted = parsed.isBoosted;
+                ad.boostedAt = parsed.boostedAt;
+                ad.boostExpiresAt = parsed.boostExpiresAt;
+                ad.boostDurationDays = parsed.boostDurationDays;
+                ad.isBannerActive = parsed.isBannerActive;
+                ad.feePaidUgx = parsed.feePaidUgx;
+                return ad;
+            }
+        }
+        ad.isBoosted = true;
+        ad.isBannerActive = true;
+        ad.boostDurationDays = Math.max(1, durationDays);
+        ad.boostExpiresAt = Models.formatIsoNowPlusDays(ad.boostDurationDays);
+        return ad;
+    }
+
+    public static Models.Advertisement adminToggleBanner(
+            Models.Advertisement ad,
+            Boolean isBannerActive,
+            Integer durationDays,
+            boolean removeBoost
+    ) throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("id", ad.id);
+        if (removeBoost) {
+            body.put("removeBoost", true);
+        } else {
+            if (isBannerActive != null) body.put("isBannerActive", isBannerActive.booleanValue());
+            if (durationDays != null && durationDays > 0) body.put("durationDays", durationDays.intValue());
+        }
+        JSONObject res = requestD1Json("POST", "?action=admin-banner-toggle", body.toString(), 7000, 10000);
+        JSONObject saved = res.optJSONObject("listing");
+        if (saved != null) {
+            Models.Advertisement parsed = parsePlainListingJson(saved);
+            if (parsed != null) {
+                ad.isBoosted = parsed.isBoosted;
+                ad.boostedAt = parsed.boostedAt;
+                ad.boostExpiresAt = parsed.boostExpiresAt;
+                ad.boostDurationDays = parsed.boostDurationDays;
+                ad.isBannerActive = parsed.isBannerActive;
+                return ad;
+            }
+        }
+        if (removeBoost) {
+            ad.isBoosted = false;
+            ad.isBannerActive = false;
+            ad.boostExpiresAt = "";
+        } else {
+            if (isBannerActive != null) ad.isBannerActive = isBannerActive;
+            if (durationDays != null && durationDays > 0) {
+                ad.isBoosted = true;
+                ad.boostDurationDays = durationDays;
+                ad.boostExpiresAt = Models.formatIsoNowPlusDays(durationDays);
+            }
+        }
+        return ad;
+    }
+
+    public static int purgeExpiredListings() throws Exception {
+        JSONObject res = requestD1Json("POST", "?action=purge-expired", "{}", 10000, 18000);
+        return res.optInt("purgedCount", res.optInt("purgedDb", 0));
+    }
+
+    public static void saveCategory(Models.CategoryOption cat) throws Exception {
+        JSONObject d = new JSONObject();
+        d.put("id", cat.id);
+        d.put("name", cat.name);
+        JSONArray subs = new JSONArray();
+        if (cat.subcategories != null) {
+            for (String s : cat.subcategories) {
+                if (s != null && !s.trim().isEmpty()) subs.put(s.trim());
+            }
+        }
+        d.put("subcategories", subs);
+        d.put("subcategories_json", subs.toString());
+        JSONObject body = new JSONObject();
+        body.put("type", "category");
+        body.put("data", d);
+        requestD1Json("POST", "?action=push-item", body.toString(), 6000, 9000);
+    }
+
+    public static void deleteCategory(String categoryId) throws Exception {
+        String encId = URLEncoder.encode(categoryId, "UTF-8");
+        requestD1Json("DELETE", "?action=delete&type=category&id=" + encId, null, 6000, 9000);
+    }
+
+    public static Models.AdminStats fetchAdminStats(Context ctx) {
+        try {
+            String token = ensureFreshIdToken(ctx);
+            if (token == null || token.isEmpty()) return null;
+            JSONObject res = requestD1JsonWithToken("GET", "?action=admin-stats", null, token, 5000, 8000, false);
+            JSONObject st = res.optJSONObject("stats");
+            if (st == null) return null;
+            Models.AdminStats stats = new Models.AdminStats();
+            stats.totalUsers = st.optInt("totalUsers", 0);
+            stats.activeListingsCount = st.optInt("activeListingsCount", 0);
+            stats.paidListingsCount = st.optInt("paidListingsCount", 0);
+            stats.totalRevenueUgx = st.optLong("totalRevenueUgx", 0L);
+            stats.pendingReviewCount = st.optInt("pendingReviewCount", 0);
+            stats.reportedListingsCount = st.optInt("reportedListingsCount", 0);
+            stats.totalWantedCount = st.optInt("totalWantedCount", 0);
+            JSONArray revArr = st.optJSONArray("revenueByPackage");
+            if (revArr != null) {
+                for (int i = 0; i < revArr.length(); i++) {
+                    JSONObject ro = revArr.optJSONObject(i);
+                    if (ro == null) continue;
+                    Models.PackageRevenueStat prs = new Models.PackageRevenueStat();
+                    prs.packageName = safeOptString(ro, "packageName", "Standard");
+                    prs.amountUgx = safeOptLong(ro, 0L, "amountUgx");
+                    prs.count = ro.optInt("count", 0);
+                    stats.revenueByPackage.add(prs);
+                }
+            }
+            JSONArray catArr = st.optJSONArray("categoryDistribution");
+            if (catArr != null) {
+                for (int i = 0; i < catArr.length(); i++) {
+                    JSONObject co = catArr.optJSONObject(i);
+                    if (co == null) continue;
+                    Models.CategoryCountStat ccs = new Models.CategoryCountStat();
+                    ccs.categoryName = safeOptString(co, "categoryName", "General");
+                    ccs.count = co.optInt("count", 0);
+                    stats.categoryDistribution.add(ccs);
+                }
+            }
+            return stats;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    public static List<Models.AuditLog> fetchAuditLogs(Context ctx) {
+        List<Models.AuditLog> out = new ArrayList<>();
+        try {
+            String token = ensureFreshIdToken(ctx);
+            if (token == null || token.isEmpty()) return out;
+            JSONObject res = requestD1JsonWithToken("GET", "?action=audit-logs", null, token, 5000, 8000, false);
+            JSONArray arr = res.optJSONArray("auditLogs");
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o == null) continue;
+                    Models.AuditLog log = new Models.AuditLog();
+                    log.id = safeOptString(o, "id", "");
+                    log.action = safeOptString(o, "action", "");
+                    log.actorName = safeOptStringMulti(o, "Admin", "actorName", "actor_name", "actorEmail");
+                    log.actorRole = safeOptStringMulti(o, "admin", "actorRole", "actor_role");
+                    log.targetId = safeOptStringMulti(o, "", "targetId", "target_id");
+                    log.details = safeOptString(o, "details", "");
+                    log.timestamp = safeOptStringMulti(o, "", "timestamp", "createdAt", "created_at");
+                    out.add(log);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    private static final Set<String> SESSION_VIEWED_BANNERS = Collections.synchronizedSet(new HashSet<>());
+
+    public static void recordBannerImpressionOnce(final Models.Advertisement ad) {
+        if (ad == null || ad.id == null || ad.id.isEmpty()) return;
+        if (!SESSION_VIEWED_BANNERS.add(ad.id)) return;
+        ad.bannerViewCount += 1L;
+        incrementListingMetric(ad.id, "bannerViewCount", ad.bannerViewCount);
+    }
+
     public static void incrementListingMetric(final String adId, final String fieldName, final long newValue) {
         if (adId == null || adId.isEmpty() || fieldName == null || fieldName.isEmpty()) return;
         new Thread(() -> {
@@ -2458,6 +2762,20 @@ public class FirebaseRestClient {
             String jjumaReference,
             String clientRequestId
     ) throws Exception {
+        return renewExpiredListing(ad, renewalFeeUgx, durationDays, paymentPhone, isFree, "", jjumaTransactionId, jjumaReference, clientRequestId);
+    }
+
+    public static Models.Advertisement renewExpiredListing(
+            Models.Advertisement ad,
+            long renewalFeeUgx,
+            int durationDays,
+            String paymentPhone,
+            boolean isFree,
+            String freePromoId,
+            String jjumaTransactionId,
+            String jjumaReference,
+            String clientRequestId
+    ) throws Exception {
         String newExp = Models.formatIsoNowPlusDays(durationDays);
         String nowIso = Models.formatIsoNow();
         long updatedFee = isFree ? ad.feePaidUgx : Math.max(ad.feePaidUgx, renewalFeeUgx);
@@ -2472,6 +2790,13 @@ public class FirebaseRestClient {
         patch.put("paymentPhone", normPay);
         patch.put("paymentProvider", provider);
         patch.put("isFreeListing", isFree);
+        if (isFree) {
+            String round = Models.nonEmpty(freePromoId, "promo_1");
+            int nextCnt = round.equals(ad.freeRenewalPromoId) ? (ad.freeRenewalCount + 1) : 1;
+            patch.put("freeRenewalCount", nextCnt);
+            patch.put("freeRenewalPromoId", round);
+            patch.put("freeRenewalClaimedAt", nowIso);
+        }
         if (jjumaTransactionId != null && !jjumaTransactionId.trim().isEmpty()) {
             patch.put("jjumaTransactionId", jjumaTransactionId.trim());
         }
@@ -2502,6 +2827,12 @@ public class FirebaseRestClient {
         ad.paymentPhone = normPay;
         ad.paymentProvider = provider;
         ad.isFreeListing = isFree;
+        if (isFree) {
+            String round = Models.nonEmpty(freePromoId, "promo_1");
+            ad.freeRenewalCount = round.equals(ad.freeRenewalPromoId) ? (ad.freeRenewalCount + 1) : 1;
+            ad.freeRenewalPromoId = round;
+            ad.freeRenewalClaimedAt = nowIso;
+        }
         return ad;
     }
 
@@ -3169,7 +3500,7 @@ public class FirebaseRestClient {
     }
 
     private static HttpResp rawRequest(String method, String urlString, String body, String contentType, String bearerToken, String methodOverride) throws Exception {
-        return rawRequestWithTimeouts(method, urlString, body, contentType, bearerToken, methodOverride, 8000, 10000);
+        return rawRequestWithTimeouts(method, urlString, body, contentType, bearerToken, methodOverride, 5000, 8000);
     }
 
     private static String appendApiKeyIfGoogle(String urlString, String keyToUse) {
@@ -3261,7 +3592,7 @@ public class FirebaseRestClient {
                 String loc = conn.getHeaderField("Location");
                 conn.disconnect();
                 if (loc == null || loc.trim().isEmpty()) {
-                    throw new Exception("Server returned redirect without destination.");
+                    throw new Exception("Connection returned an invalid redirect.");
                 }
                 currentUrl = new URL(new URL(currentUrl), loc.trim()).toString();
                 if (code == 303) {

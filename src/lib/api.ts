@@ -328,6 +328,8 @@ let cachedSettings: PlatformSettings | null = null;
 let cachedSettingsAt = 0;
 let cachedCategories: Category[] | null = null;
 let cachedCategoriesAt = 0;
+let cachedBoostedBanner: Advertisement[] | null = null;
+let cachedBoostedBannerAt = 0;
 const cachedListingsByQuery = new Map<string, { data: Advertisement[]; timestamp: number }>();
 const cachedWantedByQuery = new Map<string, { data: WantedRequest[]; timestamp: number }>();
 let lastFirestoreListingsFetchMs = 0;
@@ -340,6 +342,8 @@ const FIRESTORE_FALLBACK_TTL = 10 * 60 * 1000;
 
 function invalidateListingsCache() {
   cachedListingsByQuery.clear();
+  cachedBoostedBanner = null;
+  cachedBoostedBannerAt = 0;
   lastFirestoreListingsFetchMs = 0;
 }
 
@@ -545,31 +549,21 @@ async function fetchAdminPasscodeEndpoint<T = any>(pathAndQuery: string, options
     headers.set('X-Admin-Passcode-Token', unlockToken);
   }
   const reqInit: RequestInit = { ...options, headers };
-
-  if (!isStaticHosting() && isServerBackendAvailable) {
-    return await fetchD1Json<T>(pathAndQuery, reqInit);
-  }
-
   try {
     return await fetchAccountWorkerJson<T>(pathAndQuery, reqInit);
   } catch (err: any) {
-    const code = String(err?.code || '');
-    const msg = String(err?.message || '').toLowerCase();
-    const isPasscodeOrRateErr =
-      err?.status === 429 ||
-      err?.status === 400 ||
-      code === 'INVALID_PASSCODE' ||
-      code === 'PASSCODE_REQUIRED' ||
-      code === 'RATE_LIMITED';
-    if (isPasscodeOrRateErr) {
-      throw err;
-    }
-    const isRouteUnavailable =
-      err?.status === 404 ||
-      (err?.status === 403 && (msg.includes('not permitted') || msg.includes('only serves'))) ||
-      !err?.status;
-    if (isRouteUnavailable) {
-      return await fetchD1Json<T>(pathAndQuery, reqInit);
+    const msg = String(err?.message || '');
+    if (
+      err?.status === 403 &&
+      (msg.includes('Action not permitted on Private Account Worker') ||
+        msg.includes('only serves authenticated account endpoints'))
+    ) {
+      const upgradedErr = new Error(
+        'Your deployed Private Account Worker (kumpimarketaccountworker) is still on an older version. Redeploy cloudflare/account-worker.ts (or cloudflare/account-worker.js) on Cloudflare so admin passcode and audit-log endpoints work.'
+      ) as Error & { status?: number; code?: string };
+      upgradedErr.status = 403;
+      upgradedErr.code = 'ACCOUNT_WORKER_OUTDATED';
+      throw upgradedErr;
     }
     throw err;
   }
@@ -780,13 +774,16 @@ export const api = {
     return merged;
   },
   getPackages: async (forceRefresh = false): Promise<Record<string, PromotionPackage>> => {
+    const s = await api.getSettings(forceRefresh);
+    if (s?.packages && Object.keys(s.packages).length > 0) {
+      return normalizePackagesMap(s.packages, s);
+    }
     try {
       const res = await fetchD1Json<{ success?: boolean; packages?: Record<string, PromotionPackage> }>('?action=packages');
       if (res?.packages && typeof res.packages === 'object') {
-        return normalizePackagesMap(res.packages, cachedSettings || INITIAL_SETTINGS);
+        return normalizePackagesMap(res.packages, s || INITIAL_SETTINGS);
       }
     } catch {}
-    const s = await api.getSettings(forceRefresh);
     return normalizePackagesMap(s?.packages, s);
   },
   updateSettings: async (settings: Partial<PlatformSettings>, user: User) => {
@@ -1920,7 +1917,65 @@ export const api = {
     return { success: true };
   },
 
+  getBoostedBannerListings: async (forceRefresh = false): Promise<Advertisement[]> => {
+    const now = Date.now();
+    if (cachedBoostedBanner && !forceRefresh && now - cachedBoostedBannerAt < LISTINGS_CACHE_TTL) {
+      return cachedBoostedBanner;
+    }
+
+    let items: Advertisement[] = [];
+    if (!isStaticHosting() && isServerBackendAvailable) {
+      try {
+        const res = await fetchApi<Advertisement[]>('/banner/boosted');
+        if (Array.isArray(res)) {
+          items = res.map((item) => ({
+            ...item,
+            images: Array.isArray(item.images) && item.images.length > 0
+              ? item.images.map(normalizeImageUrl)
+              : [normalizeImageUrl(undefined)],
+          }));
+          cachedBoostedBanner = items;
+          cachedBoostedBannerAt = now;
+          return items;
+        }
+      } catch {}
+    }
+
+    try {
+      const res = await fetchD1Json<{ success?: boolean; listings?: Advertisement[] }>('?action=boosted-banner');
+      if (Array.isArray(res?.listings)) {
+        items = res.listings.map((item) => ({
+          ...item,
+          images: Array.isArray(item.images) && item.images.length > 0
+            ? item.images.map(normalizeImageUrl)
+            : [normalizeImageUrl(undefined)],
+        }));
+        cachedBoostedBanner = items;
+        cachedBoostedBannerAt = now;
+        return items;
+      }
+    } catch {}
+
+    const all = await api.getListings({}, undefined, forceRefresh);
+    items = all.filter((ad) => ad && ad.status === 'active' && ad.isBoosted && ad.isBannerActive !== false);
+    cachedBoostedBanner = items;
+    cachedBoostedBannerAt = now;
+    return items;
+  },
+
   recordBannerInteraction: async (id: string, type: 'view' | 'click') => {
+    if (type === 'view' && typeof window !== 'undefined') {
+      try {
+        const key = 'kmu_d1_banner_view_sent';
+        const raw = sessionStorage.getItem(key);
+        const sent: string[] = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(sent) && sent.includes(id)) {
+          return { success: true, deduplicated: true };
+        }
+        sessionStorage.setItem(key, JSON.stringify([...(Array.isArray(sent) ? sent.slice(-100) : []), id]));
+      } catch {}
+    }
+
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
         return await fetchApi<{ success: boolean }>(`/listings/${id}/banner-interaction`, { method: 'POST', body: JSON.stringify({ type }) });
@@ -3719,15 +3774,15 @@ export const api = {
   },
 
   getAuditLogs: async (user: User): Promise<AuditLog[]> => {
+    try {
+      const res = await fetchAccountWorkerJson<{ success?: boolean; auditLogs?: AuditLog[] }>('?action=audit-logs');
+      if (Array.isArray(res?.auditLogs)) return res.auditLogs;
+    } catch {}
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
         return await fetchApi<AuditLog[]>('/admin/audit-logs', {}, user);
       } catch {}
     }
-    try {
-      const res = await fetchD1Json<{ success?: boolean; auditLogs?: AuditLog[] }>('?action=audit-logs');
-      if (Array.isArray(res?.auditLogs)) return res.auditLogs;
-    } catch {}
     return [];
   },
 
@@ -3835,5 +3890,25 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ id }),
     });
+  },
+
+  getWorkerBundleCode: async (
+    target: 'account' | 'public'
+  ): Promise<{ filename: string; sizeBytes: number; code: string }> => {
+    const safeTarget = target === 'public' ? 'public' : 'account';
+    const res = await fetchApi<{
+      success?: boolean;
+      filename?: string;
+      sizeBytes?: number;
+      code?: string;
+    }>(`/admin/worker-code?target=${safeTarget}`);
+    if (!res?.code) {
+      throw new Error('Could not load worker bundle code.');
+    }
+    return {
+      filename: res.filename || (safeTarget === 'public' ? 'worker.js' : 'account-worker.js'),
+      sizeBytes: Number(res.sizeBytes || res.code.length),
+      code: res.code,
+    };
   },
 };

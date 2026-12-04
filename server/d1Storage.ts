@@ -31,6 +31,9 @@ export interface D1SyncSnapshot {
   conversations?: Conversation[];
 }
 
+export const DEFAULT_PUBLIC_D1_DATABASE_ID = 'fac8c3eb-b26e-448b-a288-850ba3df904b';
+export const DEFAULT_USERS_D1_DATABASE_ID = '666a90ef-117d-4458-a66e-f6f9ed49b2e7';
+
 export function getD1Config(): D1Config {
   const accountId = (
     process.env.CLOUDFLARE_ACCOUNT_ID ||
@@ -41,7 +44,7 @@ export function getD1Config(): D1Config {
   const databaseId = (
     process.env.CLOUDFLARE_D1_DATABASE_ID ||
     process.env.D1_DATABASE_ID ||
-    'fac8c3eb-b26e-448b-a288-850ba3df904b'
+    DEFAULT_PUBLIC_D1_DATABASE_ID
   ).trim();
   const apiToken = (
     process.env.CLOUDFLARE_D1_API_TOKEN ||
@@ -49,33 +52,40 @@ export function getD1Config(): D1Config {
     ''
   ).trim();
 
+  const rawUsersDatabaseId = (
+    process.env.CLOUDFLARE_USERS_D1_DATABASE_ID ||
+    process.env.USERS_D1_DATABASE_ID ||
+    DEFAULT_USERS_D1_DATABASE_ID
+  ).trim();
+  const usersDbDedicated = Boolean(rawUsersDatabaseId && rawUsersDatabaseId !== databaseId);
+
   return {
     accountId,
     databaseId,
     apiToken,
     configured: Boolean(accountId && databaseId && apiToken),
-    usersDatabaseId: (process.env.CLOUDFLARE_USERS_D1_DATABASE_ID || process.env.USERS_D1_DATABASE_ID || '').trim() || undefined,
+    usersDatabaseId: usersDbDedicated ? rawUsersDatabaseId : undefined,
     usersDatabaseName: (process.env.CLOUDFLARE_USERS_D1_NAME || '').trim() || undefined,
-    usersDbDedicated: Boolean((process.env.CLOUDFLARE_USERS_D1_DATABASE_ID || process.env.USERS_D1_DATABASE_ID || '').trim()),
+    usersDbDedicated,
   };
 }
 
 export function getUsersD1Config(): D1Config {
   const main = getD1Config();
-  const usersDatabaseId = (
+  const rawUsersDatabaseId = (
     process.env.CLOUDFLARE_USERS_D1_DATABASE_ID ||
     process.env.USERS_D1_DATABASE_ID ||
-    ''
+    DEFAULT_USERS_D1_DATABASE_ID
   ).trim();
   const usersDatabaseName = (process.env.CLOUDFLARE_USERS_D1_NAME || '').trim() || undefined;
-  const databaseId = usersDatabaseId || main.databaseId;
+  const usersDbDedicated = Boolean(rawUsersDatabaseId && rawUsersDatabaseId !== main.databaseId);
   return {
     ...main,
-    databaseId,
-    usersDatabaseId: usersDatabaseId || undefined,
+    databaseId: usersDbDedicated ? rawUsersDatabaseId : '',
+    usersDatabaseId: usersDbDedicated ? rawUsersDatabaseId : undefined,
     usersDatabaseName,
-    usersDbDedicated: Boolean(usersDatabaseId),
-    configured: Boolean(main.accountId && databaseId && main.apiToken),
+    usersDbDedicated,
+    configured: Boolean(main.accountId && main.apiToken && usersDbDedicated),
   };
 }
 
@@ -144,51 +154,6 @@ export const D1_SCHEMA_STATEMENTS: string[] = [
     raw_json TEXT NOT NULL,
     updated_at TEXT DEFAULT ''
   )`,
-  `CREATE TABLE IF NOT EXISTS users (
-    id TEXT PRIMARY KEY,
-    email TEXT DEFAULT '',
-    name TEXT DEFAULT '',
-    role TEXT DEFAULT 'buyer',
-    account_type TEXT DEFAULT 'regular',
-    owner_full_name TEXT DEFAULT '',
-    phone TEXT DEFAULT '',
-    whatsapp TEXT DEFAULT '',
-    region TEXT DEFAULT '',
-    district TEXT DEFAULT '',
-    location_details TEXT DEFAULT '',
-    business_name TEXT DEFAULT '',
-    is_verified INTEGER DEFAULT 0,
-    joined_date TEXT DEFAULT '',
-    avatar_url TEXT DEFAULT '',
-    avatar_r2_key TEXT DEFAULT '',
-    national_id_number TEXT DEFAULT '',
-    national_id_url TEXT DEFAULT '',
-    national_id_r2_key TEXT DEFAULT '',
-    onboarding_completed INTEGER DEFAULT 0,
-    documents_submitted_at TEXT DEFAULT '',
-    allow_document_update INTEGER DEFAULT 0,
-    account_status TEXT DEFAULT 'active',
-    suspension_reason TEXT DEFAULT '',
-    verification_status TEXT DEFAULT 'unsubmitted',
-    verification_note TEXT DEFAULT '',
-    deletion_requested_at TEXT DEFAULT '',
-    deletion_reason TEXT DEFAULT '',
-    permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true}',
-    raw_json TEXT NOT NULL,
-    updated_at TEXT DEFAULT ''
-  )`,
-  `CREATE TABLE IF NOT EXISTS privacy_requests (
-    id TEXT PRIMARY KEY,
-    user_id TEXT DEFAULT '',
-    email TEXT DEFAULT '',
-    type TEXT DEFAULT 'complaint',
-    subject TEXT DEFAULT '',
-    message TEXT DEFAULT '',
-    status TEXT DEFAULT 'pending',
-    created_at TEXT DEFAULT '',
-    updated_at TEXT DEFAULT '',
-    raw_json TEXT NOT NULL
-  )`,
   `CREATE TABLE IF NOT EXISTS wanted_requests (
     id TEXT PRIMARY KEY,
     buyer_id TEXT DEFAULT '',
@@ -247,18 +212,6 @@ export const D1_SCHEMA_STATEMENTS: string[] = [
     created_at TEXT DEFAULT '',
     raw_json TEXT NOT NULL
   )`,
-  `CREATE TABLE IF NOT EXISTS audit_logs (
-    id TEXT PRIMARY KEY,
-    actor_id TEXT DEFAULT '',
-    actor_name TEXT DEFAULT '',
-    actor_role TEXT DEFAULT '',
-    action TEXT DEFAULT '',
-    target_type TEXT DEFAULT '',
-    target_id TEXT DEFAULT '',
-    details TEXT DEFAULT '',
-    timestamp TEXT DEFAULT '',
-    raw_json TEXT NOT NULL
-  )`,
   `CREATE TABLE IF NOT EXISTS firestore_documents (
     collection_name TEXT NOT NULL,
     doc_id TEXT NOT NULL,
@@ -266,30 +219,26 @@ export const D1_SCHEMA_STATEMENTS: string[] = [
     synced_at TEXT NOT NULL,
     PRIMARY KEY (collection_name, doc_id)
   )`,
-  `CREATE TABLE IF NOT EXISTS admin_passcodes (
-    id TEXT PRIMARY KEY,
-    label TEXT NOT NULL DEFAULT '',
-    passcode_hash TEXT NOT NULL,
-    salt TEXT NOT NULL,
-    is_active INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    last_used_at TEXT DEFAULT '',
-    created_by TEXT DEFAULT ''
-  )`,
-  `CREATE TABLE IF NOT EXISTS admin_security_meta (
-    meta_key TEXT PRIMARY KEY,
-    meta_value TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  )`,
   `CREATE INDEX IF NOT EXISTS idx_listings_status_district ON listings(status, district)`,
   `CREATE INDEX IF NOT EXISTS idx_listings_category ON listings(category_id)`,
   `CREATE INDEX IF NOT EXISTS idx_wanted_status ON wanted_requests(status)`,
-  `CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)`,
   `CREATE INDEX IF NOT EXISTS idx_payments_seller ON payments(seller_id, created_at)`,
-  `CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON audit_logs(timestamp)`,
-  `CREATE INDEX IF NOT EXISTS idx_admin_passcodes_active ON admin_passcodes(is_active, created_at)`,
 ];
+
+const LEGACY_PRIVATE_TABLES_IN_PUBLIC_D1 = [
+  'admin_passcodes',
+  'admin_security_meta',
+  'audit_logs',
+  'privacy_requests',
+  'users',
+] as const;
+
+const LEGACY_PRIVATE_INDEXES_IN_PUBLIC_D1 = [
+  'idx_users_email',
+  'idx_privacy_user',
+  'idx_audit_timestamp',
+  'idx_admin_passcodes_active',
+] as const;
 
 const USER_COLUMN_MIGRATIONS: string[] = [
   `ALTER TABLE users ADD COLUMN account_type TEXT DEFAULT 'regular'`,
@@ -313,8 +262,63 @@ const USER_COLUMN_MIGRATIONS: string[] = [
 ];
 
 const USERS_ONLY_SCHEMA_STATEMENTS: string[] = [
-  D1_SCHEMA_STATEMENTS[3],
-  D1_SCHEMA_STATEMENTS[4],
+  `CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    email TEXT DEFAULT '',
+    name TEXT DEFAULT '',
+    role TEXT DEFAULT 'buyer',
+    account_type TEXT DEFAULT 'regular',
+    owner_full_name TEXT DEFAULT '',
+    phone TEXT DEFAULT '',
+    whatsapp TEXT DEFAULT '',
+    region TEXT DEFAULT '',
+    district TEXT DEFAULT '',
+    location_details TEXT DEFAULT '',
+    business_name TEXT DEFAULT '',
+    is_verified INTEGER DEFAULT 0,
+    joined_date TEXT DEFAULT '',
+    avatar_url TEXT DEFAULT '',
+    avatar_r2_key TEXT DEFAULT '',
+    national_id_number TEXT DEFAULT '',
+    national_id_url TEXT DEFAULT '',
+    national_id_r2_key TEXT DEFAULT '',
+    onboarding_completed INTEGER DEFAULT 0,
+    documents_submitted_at TEXT DEFAULT '',
+    allow_document_update INTEGER DEFAULT 0,
+    account_status TEXT DEFAULT 'active',
+    suspension_reason TEXT DEFAULT '',
+    verification_status TEXT DEFAULT 'unsubmitted',
+    verification_note TEXT DEFAULT '',
+    deletion_requested_at TEXT DEFAULT '',
+    deletion_reason TEXT DEFAULT '',
+    permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true}',
+    raw_json TEXT NOT NULL,
+    updated_at TEXT DEFAULT ''
+  )`,
+  `CREATE TABLE IF NOT EXISTS privacy_requests (
+    id TEXT PRIMARY KEY,
+    user_id TEXT DEFAULT '',
+    email TEXT DEFAULT '',
+    type TEXT DEFAULT 'complaint',
+    subject TEXT DEFAULT '',
+    message TEXT DEFAULT '',
+    status TEXT DEFAULT 'pending',
+    created_at TEXT DEFAULT '',
+    updated_at TEXT DEFAULT '',
+    raw_json TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS audit_logs (
+    id TEXT PRIMARY KEY,
+    actor_id TEXT DEFAULT '',
+    actor_name TEXT DEFAULT '',
+    actor_role TEXT DEFAULT '',
+    action TEXT DEFAULT '',
+    target_type TEXT DEFAULT '',
+    target_id TEXT DEFAULT '',
+    details TEXT DEFAULT '',
+    timestamp TEXT DEFAULT '',
+    raw_json TEXT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS admin_passcodes (
     id TEXT PRIMARY KEY,
     label TEXT NOT NULL DEFAULT '',
@@ -333,6 +337,7 @@ const USERS_ONLY_SCHEMA_STATEMENTS: string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)`,
   `CREATE INDEX IF NOT EXISTS idx_privacy_user ON privacy_requests(user_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON audit_logs(timestamp)`,
   `CREATE INDEX IF NOT EXISTS idx_admin_passcodes_active ON admin_passcodes(is_active, created_at)`,
 ];
 
@@ -389,6 +394,35 @@ export async function usersD1Query<T = any>(
   return d1QueryOnDatabase<T>(getUsersD1Config(), sql, params);
 }
 
+async function cleanupEmptyPrivateTablesFromPublicD1(): Promise<void> {
+  const existing = await d1Query<{ name: string }>(
+    `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('admin_passcodes','admin_security_meta','audit_logs','privacy_requests','users')`
+  ).catch(() => ({ success: false, results: [] as { name: string }[] }));
+  if (!existing.success || !existing.results.length) return;
+  const present = new Set(existing.results.map((r) => String(r.name || '')));
+  for (const idxName of LEGACY_PRIVATE_INDEXES_IN_PUBLIC_D1) {
+    await d1Query(`DROP INDEX IF EXISTS ${idxName}`).catch(() => {});
+  }
+  for (const tbl of ['admin_passcodes', 'audit_logs', 'privacy_requests', 'users'] as const) {
+    if (!present.has(tbl)) continue;
+    const cntRes = await d1Query<{ cnt: number }>(`SELECT COUNT(*) AS cnt FROM ${tbl}`).catch(() => ({ success: false, results: [] as { cnt: number }[] }));
+    if (cntRes.success && Number(cntRes.results[0]?.cnt || 0) === 0) {
+      await d1Query(`DROP TABLE IF EXISTS ${tbl}`).catch(() => {});
+      present.delete(tbl);
+    }
+  }
+  if (present.has('admin_security_meta')) {
+    let passcodesEmpty = !present.has('admin_passcodes');
+    if (!passcodesEmpty) {
+      const pCnt = await d1Query<{ cnt: number }>(`SELECT COUNT(*) AS cnt FROM admin_passcodes`).catch(() => ({ success: false, results: [] as { cnt: number }[] }));
+      passcodesEmpty = pCnt.success && Number(pCnt.results[0]?.cnt || 0) === 0;
+    }
+    if (passcodesEmpty) {
+      await d1Query(`DROP TABLE IF EXISTS admin_security_meta`).catch(() => {});
+    }
+  }
+}
+
 export async function ensureD1Schema(force = false): Promise<{ ok: boolean; error?: string }> {
   const cfg = getD1Config();
   if (!cfg.configured) {
@@ -403,20 +437,15 @@ export async function ensureD1Schema(force = false): Promise<{ ok: boolean; erro
   if (!res.success) {
     return { ok: false, error: res.error };
   }
-  for (const alterSql of USER_COLUMN_MIGRATIONS) {
-    await d1Query(alterSql).catch(() => {});
-  }
+  await cleanupEmptyPrivateTablesFromPublicD1().catch(() => {});
   schemaInitializedForDb = cfg.databaseId;
   return { ok: true };
 }
 
 export async function ensureUsersD1Schema(force = false): Promise<{ ok: boolean; error?: string }> {
   const ucfg = getUsersD1Config();
-  if (!ucfg.configured) {
-    return { ok: false, error: 'Cloudflare Users D1 API token not configured' };
-  }
-  if (!ucfg.usersDbDedicated) {
-    return ensureD1Schema(force);
+  if (!ucfg.configured || !ucfg.usersDbDedicated) {
+    return { ok: false, error: 'Dedicated Private Users & Admin D1 database is not configured' };
   }
   if (!force && usersSchemaInitializedForDb === ucfg.databaseId) {
     return { ok: true };
@@ -1106,7 +1135,15 @@ export async function syncPaymentToD1(p: Record<string, any>): Promise<boolean> 
 
 export async function syncAuditLogToD1(log: Record<string, any>): Promise<boolean> {
   if (!log?.id) return false;
-  return runMutations(buildAuditLogMutation(log)).catch(() => false);
+  const ucfg = getUsersD1Config();
+  if (!ucfg.configured || !ucfg.usersDbDedicated) return false;
+  const schema = await ensureUsersD1Schema();
+  if (!schema.ok) return false;
+  for (const m of buildAuditLogMutation(log)) {
+    const r = await usersD1Query(m.sql, m.params);
+    if (!r.success) return false;
+  }
+  return true;
 }
 
 export async function getAllUsersFromD1(): Promise<Record<string, any>[]> {
@@ -1148,10 +1185,10 @@ export async function getPaymentsFromD1(sellerId?: string): Promise<Record<strin
 }
 
 export async function getAuditLogsFromD1(): Promise<Record<string, any>[]> {
-  const cfg = getD1Config();
-  if (!cfg.configured) return [];
-  await ensureD1Schema().catch(() => {});
-  const res = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM audit_logs ORDER BY timestamp DESC LIMIT 200`);
+  const ucfg = getUsersD1Config();
+  if (!ucfg.configured || !ucfg.usersDbDedicated) return [];
+  await ensureUsersD1Schema().catch(() => {});
+  const res = await usersD1Query<{ raw_json: string }>(`SELECT raw_json FROM audit_logs ORDER BY timestamp DESC LIMIT 200`);
   if (!res.success) return [];
   const out: Record<string, any>[] = [];
   for (const row of res.results) {
@@ -1241,9 +1278,6 @@ export async function syncSnapshotToD1(snapshot: D1SyncSnapshot): Promise<{
   for (const ad of snapshot.listings || []) {
     if (ad?.id) mutations.push(...buildListingMutation(ad));
   }
-  for (const u of snapshot.users || []) {
-    if (u?.id) mutations.push(...buildUserMutation(u));
-  }
   for (const w of snapshot.wantedRequests || []) {
     if (w?.id) mutations.push(...buildWantedMutation(w));
   }
@@ -1264,6 +1298,18 @@ export async function syncSnapshotToD1(snapshot: D1SyncSnapshot): Promise<{
         counts,
         error: res.error,
       };
+    }
+  }
+
+  if (Array.isArray(snapshot.users) && snapshot.users.length > 0) {
+    const ucfg = getUsersD1Config();
+    if (ucfg.configured && ucfg.usersDbDedicated) {
+      await ensureUsersD1Schema().catch(() => {});
+      for (const u of snapshot.users) {
+        if (u?.id) {
+          await syncUserToD1(u).catch(() => false);
+        }
+      }
     }
   }
 
@@ -1549,7 +1595,6 @@ export async function getD1TableCounts(): Promise<Record<string, number> | null>
        (SELECT COUNT(*) FROM categories) AS categories,
        (SELECT COUNT(*) FROM listings) AS listings,
        (SELECT COUNT(*) FROM settings) AS settings,
-       (SELECT COUNT(*) FROM users) AS users,
        (SELECT COUNT(*) FROM wanted_requests) AS wanted_requests,
        (SELECT COUNT(*) FROM reports) AS reports,
        (SELECT COUNT(*) FROM conversations) AS conversations,
@@ -1557,15 +1602,197 @@ export async function getD1TableCounts(): Promise<Record<string, number> | null>
   );
   if (!res.success || !res.results[0]) return null;
   const row = res.results[0];
+
+  let usersCount = 0;
+  let auditLogsCount = 0;
+  const ucfg = getUsersD1Config();
+  if (ucfg.configured && ucfg.usersDbDedicated) {
+    await ensureUsersD1Schema().catch(() => {});
+    const uRes = await usersD1Query<Record<string, number>>(
+      `SELECT
+         (SELECT COUNT(*) FROM users) AS users,
+         (SELECT COUNT(*) FROM audit_logs) AS audit_logs`
+    ).catch(() => ({ success: false, results: [] as Record<string, number>[] }));
+    if (uRes.success && uRes.results[0]) {
+      usersCount = Number(uRes.results[0].users || 0);
+      auditLogsCount = Number(uRes.results[0].audit_logs || 0);
+    }
+  }
+
   return {
     categories: Number(row.categories || 0),
     listings: Number(row.listings || 0),
     settings: Number(row.settings || 0),
-    users: Number(row.users || 0),
+    users: usersCount,
+    audit_logs: auditLogsCount,
     wanted_requests: Number(row.wanted_requests || 0),
     reports: Number(row.reports || 0),
     conversations: Number(row.conversations || 0),
     firestore_documents: Number(row.firestore_documents || 0),
+  };
+}
+
+export async function cleanupPrivateAdminTablesInPublicD1(): Promise<{
+  success: boolean;
+  configured: boolean;
+  migratedAuditLogs: number;
+  migratedUsers: number;
+  migratedPrivacyRequests: number;
+  migratedAdminPasscodes: number;
+  droppedTables: string[];
+  error?: string;
+}> {
+  const cfg = getD1Config();
+  if (!cfg.configured) {
+    return {
+      success: false,
+      configured: false,
+      migratedAuditLogs: 0,
+      migratedUsers: 0,
+      migratedPrivacyRequests: 0,
+      migratedAdminPasscodes: 0,
+      droppedTables: [],
+      error: 'Cloudflare D1 API token not configured',
+    };
+  }
+
+  const existing = await d1Query<{ name: string }>(
+    `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('admin_passcodes','admin_security_meta','audit_logs','privacy_requests','users')`
+  );
+  if (!existing.success) {
+    return {
+      success: false,
+      configured: true,
+      migratedAuditLogs: 0,
+      migratedUsers: 0,
+      migratedPrivacyRequests: 0,
+      migratedAdminPasscodes: 0,
+      droppedTables: [],
+      error: existing.error,
+    };
+  }
+
+  const present = new Set(existing.results.map((r) => String(r.name || '')));
+  let migratedAuditLogs = 0;
+  let migratedUsers = 0;
+  let migratedPrivacyRequests = 0;
+  let migratedAdminPasscodes = 0;
+
+  const ucfg = getUsersD1Config();
+  if (ucfg.configured && ucfg.usersDbDedicated) {
+    await ensureUsersD1Schema().catch(() => {});
+    if (present.has('admin_security_meta')) {
+      const metaRes = await d1Query<{ meta_key: string; meta_value: string; updated_at: string }>(
+        `SELECT meta_key, meta_value, updated_at FROM admin_security_meta`
+      ).catch(() => ({ success: false, results: [] as { meta_key: string; meta_value: string; updated_at: string }[] }));
+      for (const m of metaRes.results) {
+        if (m?.meta_key && m?.meta_value) {
+          await usersD1Query(
+            `INSERT OR IGNORE INTO admin_security_meta (meta_key, meta_value, updated_at) VALUES (?, ?, ?)`,
+            [String(m.meta_key), String(m.meta_value), String(m.updated_at || nowIso())]
+          ).catch(() => {});
+        }
+      }
+    }
+    if (present.has('admin_passcodes')) {
+      const passRes = await d1Query<{
+        id: string;
+        label: string;
+        passcode_hash: string;
+        salt: string;
+        is_active: number;
+        created_at: string;
+        updated_at: string;
+        last_used_at: string;
+        created_by: string;
+      }>(
+        `SELECT id, label, passcode_hash, salt, is_active, created_at, updated_at, last_used_at, created_by FROM admin_passcodes`
+      ).catch(() => ({ success: false, results: [] as any[] }));
+      for (const p of passRes.results) {
+        if (p?.id && p?.passcode_hash && p?.salt) {
+          const ins = await usersD1Query(
+            `INSERT OR IGNORE INTO admin_passcodes (id, label, passcode_hash, salt, is_active, created_at, updated_at, last_used_at, created_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              String(p.id),
+              String(p.label || ''),
+              String(p.passcode_hash),
+              String(p.salt),
+              Number(p.is_active) ? 1 : 0,
+              String(p.created_at || nowIso()),
+              String(p.updated_at || nowIso()),
+              String(p.last_used_at || ''),
+              String(p.created_by || ''),
+            ]
+          ).catch(() => ({ success: false }));
+          if (ins.success) migratedAdminPasscodes++;
+        }
+      }
+    }
+    if (present.has('audit_logs')) {
+      const logsRes = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM audit_logs`).catch(() => ({
+        success: false,
+        results: [] as { raw_json: string }[],
+      }));
+      for (const r of logsRes.results) {
+        try {
+          const log = JSON.parse(r.raw_json);
+          if (log?.id && (await syncAuditLogToD1(log))) {
+            migratedAuditLogs++;
+          }
+        } catch {}
+      }
+    }
+    if (present.has('users')) {
+      const usersRes = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM users`).catch(() => ({
+        success: false,
+        results: [] as { raw_json: string }[],
+      }));
+      for (const r of usersRes.results) {
+        try {
+          const u = JSON.parse(r.raw_json);
+          if (u?.id && (await syncUserToD1(u))) {
+            migratedUsers++;
+          }
+        } catch {}
+      }
+    }
+    if (present.has('privacy_requests')) {
+      const privRes = await d1Query<{ raw_json: string }>(`SELECT raw_json FROM privacy_requests`).catch(() => ({
+        success: false,
+        results: [] as { raw_json: string }[],
+      }));
+      for (const r of privRes.results) {
+        try {
+          const p = JSON.parse(r.raw_json);
+          if (p?.id && (await syncPrivacyRequestToD1(p))) {
+            migratedPrivacyRequests++;
+          }
+        } catch {}
+      }
+    }
+  }
+
+  const droppedTables: string[] = [];
+  for (const idxName of LEGACY_PRIVATE_INDEXES_IN_PUBLIC_D1) {
+    await d1Query(`DROP INDEX IF EXISTS ${idxName}`).catch(() => {});
+  }
+  for (const tbl of LEGACY_PRIVATE_TABLES_IN_PUBLIC_D1) {
+    if (!present.has(tbl)) continue;
+    const dropRes = await d1Query(`DROP TABLE IF EXISTS ${tbl}`);
+    if (dropRes.success) {
+      droppedTables.push(tbl);
+    }
+  }
+
+  return {
+    success: true,
+    configured: true,
+    migratedAuditLogs,
+    migratedUsers,
+    migratedPrivacyRequests,
+    migratedAdminPasscodes,
+    droppedTables,
   };
 }
 
@@ -1583,8 +1810,9 @@ function formatSqlInsert(sqlTemplate: string, params: unknown[]): string {
 
 export function exportSnapshotAsSqliteDump(snapshot: D1SyncSnapshot): string {
   const lines: string[] = [
-    '-- Kumpi Market Uganda — Firestore to Cloudflare D1 SQLite Export',
-    `-- Target Database ID: ${getD1Config().databaseId}`,
+    '-- Kumpi Market Uganda — Firestore to Cloudflare Public Marketplace D1 SQLite Export',
+    `-- Target Public Database ID: ${getD1Config().databaseId}`,
+    '-- Note: Private user profiles, privacy requests, admin passcodes, and audit logs live in the isolated Private Users D1.',
     `-- Generated At: ${nowIso()}`,
     '',
     ...D1_SCHEMA_STATEMENTS.map((s) => `${s};`),
@@ -1598,9 +1826,6 @@ export function exportSnapshotAsSqliteDump(snapshot: D1SyncSnapshot): string {
   }
   for (const ad of snapshot.listings || []) {
     if (ad?.id) allMutations.push(...buildListingMutation(ad));
-  }
-  for (const u of snapshot.users || []) {
-    if (u?.id) allMutations.push(...buildUserMutation(u));
   }
   for (const w of snapshot.wantedRequests || []) {
     if (w?.id) allMutations.push(...buildWantedMutation(w));

@@ -135,6 +135,26 @@ public class UiHelper {
         return gd;
     }
 
+    public static GradientDrawable bannerDarkBg(Context ctx) {
+        GradientDrawable gd = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{Color.parseColor("#0F172A"), Color.parseColor("#1E293B"), Color.parseColor("#451A03")}
+        );
+        gd.setCornerRadius(dp(ctx, 12));
+        gd.setStroke(Math.max(1, dp(ctx, 1)), Color.parseColor("#F59E0B"));
+        return gd;
+    }
+
+    public static GradientDrawable bannerPromoBg(Context ctx) {
+        GradientDrawable gd = new GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{Color.parseColor("#D97706"), Color.parseColor("#EA580C"), Color.parseColor("#B45309")}
+        );
+        gd.setCornerRadius(dp(ctx, 12));
+        gd.setStroke(Math.max(1, dp(ctx, 1)), Color.parseColor("#FBBF24"));
+        return gd;
+    }
+
     public static LinearLayout.LayoutParams marginBottom(Context ctx, int bottomDp) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -457,6 +477,20 @@ public class UiHelper {
             ch.lineTo(15 * u, 12 * u);
             ch.lineTo(9 * u, 18 * u);
             c.drawPath(ch, p);
+        } else if ("flame".equals(kind)) {
+            Paint fp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            fp.setStyle(Paint.Style.FILL);
+            fp.setColor(color);
+            Path fl = new Path();
+            fl.moveTo(12.2f * u, 2.5f * u);
+            fl.cubicTo(12.8f * u, 6.2f * u, 17.5f * u, 8.2f * u, 17.5f * u, 13.5f * u);
+            fl.cubicTo(17.5f * u, 17.5f * u, 15.0f * u, 20.5f * u, 12.0f * u, 20.5f * u);
+            fl.cubicTo(8.5f * u, 20.5f * u, 6.5f * u, 17.4f * u, 6.5f * u, 13.8f * u);
+            fl.cubicTo(6.5f * u, 11.2f * u, 8.0f * u, 9.2f * u, 9.2f * u, 8.0f * u);
+            fl.cubicTo(9.0f * u, 9.8f * u, 10.2f * u, 10.8f * u, 11.0f * u, 10.5f * u);
+            fl.cubicTo(11.0f * u, 7.2f * u, 11.4f * u, 4.4f * u, 12.2f * u, 2.5f * u);
+            fl.close();
+            c.drawPath(fl, fp);
         }
         ICON_CACHE.put(cacheKey, bmp);
         return bmp;
@@ -648,7 +682,7 @@ public class UiHelper {
                     sp.setLayoutParams(new LinearLayout.LayoutParams(dp(ctx, 8), 1));
                     row.addView(sp);
                 }
-                Button srv = secondaryButton(ctx, "Server Settings");
+                Button srv = secondaryButton(ctx, "Refresh App");
                 srv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                 srv.setOnClickListener(v -> onServerSettings.run());
                 row.addView(srv);

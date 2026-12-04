@@ -597,10 +597,15 @@ export const ListingDetailModal: React.FC = () => {
                         )}
                       </div>
                     )}
-                    <div className="text-[11px] text-slate-700 font-semibold mt-0.5">
-                      {listing.priceType === 'negotiable' && 'Price is negotiable'}
-                      {listing.priceType === 'fixed' && 'Fixed price'}
-                      {listing.priceType === 'contact_for_price' && 'Contact seller for pricing'}
+                    <div className="text-[11px] text-slate-700 font-semibold mt-0.5 flex items-center justify-between gap-2">
+                      <div>
+                        {listing.priceType === 'negotiable' && 'Price is negotiable'}
+                        {listing.priceType === 'fixed' && 'Fixed price'}
+                        {listing.priceType === 'contact_for_price' && 'Contact seller for pricing'}
+                      </div>
+                      <div className="font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded text-[11px]">
+                        Available: {Number(listing.quantityAvailable || 1)} {Number(listing.quantityAvailable || 1) === 1 ? 'unit' : 'units'}
+                      </div>
                     </div>
                   </div>
 

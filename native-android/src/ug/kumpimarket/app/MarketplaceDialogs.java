@@ -79,6 +79,12 @@ public class MarketplaceDialogs {
         // Price + Badges row (crisp rectangular badges)
         LinearLayout badgeRow = new LinearLayout(act);
         badgeRow.setOrientation(LinearLayout.HORIZONTAL);
+        if (Models.isLiveBoostedBanner(ad)) {
+            badgeRow.addView(UiHelper.badgeBoxTv(act, "BOOSTED BANNER", UiHelper.AMBER_BRIGHT, UiHelper.SLATE_950));
+            View spb = new View(act);
+            spb.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(act, 6), 1));
+            badgeRow.addView(spb);
+        }
         if (ad.isPromoted) {
             UiHelper.PackageVisual pv = UiHelper.getPackageVisual(ad.packageId);
             String pkgBadge = Models.nonEmpty(ad.packageId, "featured").replace('_', ' ').toUpperCase(Locale.US);
@@ -756,6 +762,166 @@ public class MarketplaceDialogs {
                     );
                     MAIN.post(() -> {
                         dlg.dismiss();
+                        act.renderCurrentTab();
+                    });
+                } catch (Exception e) {
+                    MAIN.post(() -> {
+                        payBtn.setEnabled(true);
+                        String msg = FirebaseRestClient.formatNetworkError(e, null);
+                        UiHelper.showFeedback(act, fb, msg, true);
+                        if (act.isAuthError(e)) {
+                            dlg.dismiss();
+                            act.showAuthExpiredDialog(msg);
+                        }
+                    });
+                }
+            }).start();
+        });
+
+        dlg.show();
+    }
+
+    public static void showBoostListingDialog(final MainActivity act, final Models.Advertisement ad) {
+        if (ad == null) return;
+        if (act.currentUser != null && act.currentUser.isSuspended()) {
+            Toast.makeText(act, "Your account is suspended and cannot boost listings.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (Models.isExpiredAd(ad) || !"active".equals(ad.status)) {
+            new AlertDialog.Builder(act)
+                    .setTitle("Listing Must Be Active")
+                    .setMessage("Only active listings can be boosted to the Homepage Banner. Renew or activate this listing first.")
+                    .setPositiveButton("OK", null)
+                    .show();
+            return;
+        }
+
+        final boolean isAdmin = act.currentUser != null && act.currentUser.isAdmin();
+        final int boostDays = Math.max(1, act.settings != null ? act.settings.boostBannerDurationDays : 14);
+        final int rotSecs = Math.max(3, act.settings != null ? act.settings.boostBannerRotationSeconds : 5);
+        final long resolvedFee = isAdmin ? 0L : Models.resolveBoostPrice(act.settings, ad.packageId);
+        final boolean isAlreadyLive = Models.isLiveBoostedBanner(ad);
+
+        LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int p = UiHelper.dp(act, 18);
+        box.setPadding(p, p, p, p);
+
+        TextView head = UiHelper.sectionHeader(act, (isAlreadyLive ? "Extend Homepage Banner: " : "Boost to Homepage Banner: ") + ad.title);
+        box.addView(head, UiHelper.marginBottom(act, 6));
+
+        TextView info = new TextView(act);
+        if (isAdmin) {
+            info.setText("Admin Override: Grant or extend +" + boostDays + " days on the Homepage Rotating Banner at UGX 0.");
+        } else if (resolvedFee == 0L) {
+            info.setText("Free Boost Promo is active! Place this listing on Uganda's Homepage Rotating Banner (rotates every " + rotSecs + "s) for " + boostDays + " days at UGX 0.");
+        } else {
+            info.setText("Feature this listing in the Homepage Rotating Banner (every " + rotSecs + "s) for +" + boostDays + " days for " + Models.formatUgx(resolvedFee) + " via Mobile Money.");
+        }
+        info.setTextColor(UiHelper.SLATE_700);
+        info.setTextSize(13f);
+        box.addView(info, UiHelper.marginBottom(act, 10));
+
+        if (isAlreadyLive) {
+            int remBoostDays = Models.computeDaysRemaining(ad.boostExpiresAt);
+            TextView liveBadge = new TextView(act);
+            liveBadge.setText("Currently live on banner (" + remBoostDays + "d left • " + ad.bannerViewCount + " views • " + ad.bannerClickCount + " clicks). Extending adds +" + boostDays + " more days.");
+            liveBadge.setTextColor(Color.parseColor("#92400E"));
+            liveBadge.setTextSize(11.5f);
+            liveBadge.setTypeface(null, Typeface.BOLD);
+            liveBadge.setBackground(UiHelper.outlinedBg(act, UiHelper.AMBER_BG, UiHelper.AMBER_BRIGHT, 6));
+            liveBadge.setPadding(UiHelper.dp(act, 10), UiHelper.dp(act, 6), UiHelper.dp(act, 10), UiHelper.dp(act, 6));
+            box.addView(liveBadge, UiHelper.marginBottom(act, 10));
+        }
+
+        EditText momoEt = UiHelper.makeInput(act, "MTN MoMo or Airtel Money Number *");
+        momoEt.setInputType(InputType.TYPE_CLASS_PHONE);
+        if (ad.sellerPhone != null) momoEt.setText(ad.sellerPhone);
+        if (resolvedFee == 0L) momoEt.setVisibility(View.GONE);
+        box.addView(momoEt, UiHelper.marginBottom(act, 10));
+
+        TextView fb = new TextView(act);
+        fb.setVisibility(View.GONE);
+        box.addView(fb, UiHelper.marginBottom(act, 8));
+
+        Button payBtn = UiHelper.primaryButton(act,
+                resolvedFee == 0L
+                        ? (isAlreadyLive ? ("Extend +" + boostDays + "d Free") : "Activate Homepage Banner Free")
+                        : ("Pay " + Models.formatUgx(resolvedFee) + " & Boost"));
+        payBtn.setBackground(UiHelper.roundedBg(act, UiHelper.AMBER_BRIGHT, 8));
+        payBtn.setTextColor(UiHelper.SLATE_950);
+        box.addView(payBtn);
+
+        final AlertDialog dlg = new AlertDialog.Builder(act)
+                .setView(box)
+                .setNegativeButton("Cancel", null)
+                .create();
+
+        payBtn.setOnClickListener(v -> {
+            final String mPhone = momoEt.getText().toString().trim();
+            if (resolvedFee > 0L && mPhone.replaceAll("\\D", "").length() < 9) {
+                UiHelper.showFeedback(act, fb, "Enter a valid MTN or Airtel number.", true);
+                return;
+            }
+            payBtn.setEnabled(false);
+            UiHelper.showFeedback(act, fb, resolvedFee == 0L ? "Activating Homepage Banner..." : "Sending PIN prompt...", false);
+
+            new Thread(() -> {
+                try {
+                    String liveToken = FirebaseRestClient.ensureFreshIdToken(act);
+                    if (liveToken == null || liveToken.trim().isEmpty()) {
+                        throw new FirebaseRestClient.AuthRequiredException("Authentication required. Please sign in with Google before boosting your listing.");
+                    }
+                    if (resolvedFee == 0L) {
+                        FirebaseRestClient.boostListing(ad, boostDays, 0L, null, null, null);
+                        MAIN.post(() -> {
+                            dlg.dismiss();
+                            Toast.makeText(act, "Listing is now live on the Homepage Banner!", Toast.LENGTH_SHORT).show();
+                            act.renderCurrentTab();
+                        });
+                        return;
+                    }
+                    String email = act.currentUser != null ? act.currentUser.email : "seller@kumpimarketuganda.com";
+                    String name = act.currentUser != null ? act.currentUser.name : ad.sellerName;
+                    JjumaPayClient.CreateResult cr = JjumaPayClient.createSession(
+                            resolvedFee, "boost", "boost", name, mPhone, email, "Homepage Banner Boost: " + ad.title, liveToken
+                    );
+                    if (!cr.success || cr.transactionId.isEmpty()) throw new Exception(cr.error);
+
+                    JjumaPayClient.QuoteResult qt = JjumaPayClient.getQuote(cr.transactionId, resolvedFee);
+                    long tot = qt.totalToPay > 0L ? qt.totalToPay : resolvedFee;
+                    JjumaPayClient.PayResult pr = JjumaPayClient.initiateMobileMoneyPrompt(
+                            cr.transactionId, name, mPhone, email, resolvedFee, tot, liveToken
+                    );
+                    if (!pr.success) throw new Exception(pr.error);
+
+                    String finalRef = Models.nonEmpty(pr.referenceCode, cr.reference);
+                    boolean verified = pr.verified;
+                    if (!verified) {
+                        MAIN.post(() -> UiHelper.showFeedback(act, fb, "Approve Mobile Money PIN on your phone...", false));
+                        for (int i = 0; i < 12; i++) {
+                            Thread.sleep(3500L);
+                            JjumaPayClient.StatusResult st = JjumaPayClient.checkPaymentStatus(cr.transactionId, finalRef, pr.clientRequestId);
+                            if (!Models.nonEmpty(st.referenceCode, "").isEmpty()) {
+                                finalRef = st.referenceCode;
+                            }
+                            if (st.verified) {
+                                verified = true;
+                                break;
+                            }
+                            if ("failed".equals(st.status) || "cancelled".equals(st.status) || "rejected".equals(st.status)) {
+                                throw new Exception("Payment " + st.status);
+                            }
+                        }
+                    }
+                    if (!verified) throw new Exception("Payment not yet confirmed. Please approve PIN and try again.");
+                    FirebaseRestClient.boostListing(
+                            ad, boostDays, resolvedFee,
+                            cr.transactionId, finalRef, pr.clientRequestId
+                    );
+                    MAIN.post(() -> {
+                        dlg.dismiss();
+                        Toast.makeText(act, "Homepage Banner Boost activated for " + boostDays + " days!", Toast.LENGTH_SHORT).show();
                         act.renderCurrentTab();
                     });
                 } catch (Exception e) {

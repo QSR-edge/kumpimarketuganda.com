@@ -29,6 +29,7 @@ import {
   getR2Config,
 } from './server/r2Storage.ts';
 import {
+  cleanupPrivateAdminTablesInPublicD1,
   deleteAdminPasscodeFromD1,
   deleteCategoryFromD1,
   deleteListingFromD1,
@@ -74,6 +75,85 @@ import {
 import { normalizePackagesMap } from './src/lib/packages.ts';
 import { User, Advertisement, PlatformSettings } from './src/types.ts';
 import jjumaHandler from './server/jjumaHandler.ts';
+
+const ACCOUNT_WORKER_BASE = (
+  process.env.ACCOUNT_WORKER_URL ||
+  process.env.VITE_ACCOUNT_WORKER_URL ||
+  'https://kumpimarketaccountworker.saviorquest3.workers.dev'
+)
+  .trim()
+  .replace(/\/+$/, '');
+
+async function tryProxyToAccountWorker(
+  req: Request,
+  res: Response,
+  action: string,
+  extraQuery?: Record<string, string | undefined>
+): Promise<boolean> {
+  if (!ACCOUNT_WORKER_BASE.startsWith('https://')) return false;
+  try {
+    const targetUrl = new URL(`${ACCOUNT_WORKER_BASE}/api/d1`);
+    targetUrl.searchParams.set('action', action);
+    if (extraQuery) {
+      for (const [k, v] of Object.entries(extraQuery)) {
+        if (v !== undefined && v !== '') targetUrl.searchParams.set(k, v);
+      }
+    }
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+    };
+    const authHeader = req.headers.authorization;
+    if (typeof authHeader === 'string' && authHeader.trim()) {
+      headers['Authorization'] = authHeader.trim();
+    }
+    const passcodeHeader = req.headers['x-admin-passcode-token'];
+    if (typeof passcodeHeader === 'string' && passcodeHeader.trim()) {
+      headers['X-Admin-Passcode-Token'] = passcodeHeader.trim();
+    }
+    const method = req.method.toUpperCase() === 'POST' ? 'POST' : 'GET';
+    const upstream = await fetch(targetUrl.toString(), {
+      method,
+      headers,
+      body: method === 'POST' ? JSON.stringify(req.body || {}) : undefined,
+      signal: AbortSignal.timeout(8500),
+    });
+    const ct = upstream.headers.get('content-type') || '';
+    if (!ct.includes('application/json')) return false;
+    const data = await upstream.json().catch(() => null);
+    if (!data) return false;
+    res.status(upstream.status).json(data);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function forwardAuditLogToAccountWorkerExpress(req: Request, logEntry: Record<string, any>): Promise<boolean> {
+  if (!ACCOUNT_WORKER_BASE.startsWith('https://') || !logEntry?.id) return false;
+  try {
+    const authHeader = req.headers.authorization;
+    if (typeof authHeader !== 'string' || !authHeader.trim()) return false;
+    const headers: Record<string, string> = {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      Authorization: authHeader.trim(),
+    };
+    const passcodeHeader = req.headers['x-admin-passcode-token'];
+    if (typeof passcodeHeader === 'string' && passcodeHeader.trim()) {
+      headers['X-Admin-Passcode-Token'] = passcodeHeader.trim();
+    }
+    const upstream = await fetch(`${ACCOUNT_WORKER_BASE}/api/d1?action=audit-log`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ auditLog: logEntry }),
+      signal: AbortSignal.timeout(6000),
+    });
+    return upstream.ok;
+  } catch {
+    return false;
+  }
+}
 
 const syncStats = {
   firestoreConnected: false,
@@ -269,6 +349,8 @@ async function pushSettingsToFirestore(settingsObj: any): Promise<boolean> {
 }
 
 const UPLOADS_DIR = path.resolve(process.cwd(), 'data', 'uploads');
+const CF_IMAGE_CACHE_DIR = path.resolve(UPLOADS_DIR, 'cf_cache');
+const CLOUDFLARE_CACHE_TTL_MS = Math.max(60_000, Number(process.env.CLOUDFLARE_CACHE_TTL_MS || 5 * 60 * 1000));
 
 function extractAndStoreImagesOnBackend(images: string[] | undefined, prefix = 'ad', ownerUid = ''): string[] {
   if (!Array.isArray(images) || images.length === 0) return [];
@@ -303,7 +385,135 @@ function extractAndStoreImagesOnBackend(images: string[] | undefined, prefix = '
 const publicApiCache = new Map<string, { epoch: number; jsonBuf: Buffer; gzipBuf: Buffer; etag: string; expires: number }>();
 let lastServerPurgeAt = 0;
 
+// Single-flight Cloudflare cache state: pulls once from Cloudflare and serves everything from backend cache
+let hasSyncedCloudflareOnce = false;
+let lastCloudflarePullAt = 0;
+let inFlightCloudflarePull: Promise<{ pulled: number; pushed: number; error?: string }> | null = null;
+let ensureCloudflareCachedFn: ((force?: boolean) => Promise<{ pulled: number; pushed: number; error?: string }>) | null = null;
+
+// Coalesced single-fetch R2/upstream image downloads persisted to CF_IMAGE_CACHE_DIR
+const inFlightMediaDownloads = new Map<string, Promise<{ buf: Buffer; contentType: string } | null>>();
+
+// Buffered listing interaction metrics (flushed cleanly to disk + D1 periodically instead of per-slide D1 writes)
+const bufferedListingMetrics = new Map<string, Record<string, number>>();
+const ALLOWED_METRIC_FIELDS = new Set([
+  'viewsCount',
+  'impressionsCount',
+  'phoneClicksCount',
+  'whatsappClicksCount',
+  'inquiriesCount',
+  'favoritesCount',
+  'sharesCount',
+  'bannerViewCount',
+  'bannerClickCount',
+]);
+
+function queueBufferedMetric(listingId: string, field: string, delta = 1): boolean {
+  const cleanId = String(listingId || '').trim();
+  const num = Math.max(0, Math.min(10, Math.round(Number(delta || 1))));
+  if (!cleanId || !ALLOWED_METRIC_FIELDS.has(field) || num <= 0) return false;
+  let rec = bufferedListingMetrics.get(cleanId);
+  if (!rec) {
+    rec = {};
+    bufferedListingMetrics.set(cleanId, rec);
+  }
+  rec[field] = (rec[field] || 0) + num;
+  return true;
+}
+
+function getNormalizedSettingsPayload(baseSettings?: PlatformSettings | null): Record<string, any> {
+  const base = baseSettings || db.getSettings();
+  const pkgs = normalizePackagesMap(base?.packages, base);
+  const stdFee = Number(base.standardListingFeeUgx ?? (base as any).standard_listing_fee_ugx ?? pkgs.standard?.feeUgx ?? 5000);
+  const renFee = Number(base.renewalFeeUgx ?? (base as any).renewal_fee_ugx ?? pkgs.renew?.feeUgx ?? pkgs.renew?.renewalFeeUgx ?? 2000);
+  const featFee = Number((base as any).featuredListingFeeUgx ?? (base as any).featured_listing_fee_ugx ?? pkgs.featured?.feeUgx ?? 15000);
+  const boostFee = Number((base as any).boostedListingFeeUgx ?? pkgs.boosted?.feeUgx ?? 10000);
+  const agentFee = Number((base as any).agentListingFeeUgx ?? pkgs.agent?.feeUgx ?? 20000);
+  const bizFee = Number((base as any).businessListingFeeUgx ?? pkgs.business_pro?.feeUgx ?? 35000);
+  const bizGoldFee = Number((base as any).businessGoldenFeeUgx ?? pkgs.business_golden?.feeUgx ?? 65000);
+  const diamFee = Number((base as any).diamondListingFeeUgx ?? pkgs.diamond?.feeUgx ?? 100000);
+  const durationDays = Number(base.standardDurationDays ?? (base as any).standard_duration_days ?? 30);
+  const freePost = Boolean(base.freePostingEnabled ?? (base as any).free_posting_enabled ?? false);
+  const freeRen = Boolean(base.freeRenewalEnabled ?? (base as any).free_renewal_enabled ?? false);
+  const freeBoost = Boolean((base as any).freeBoostEnabled ?? (base as any).free_boost_enabled ?? false);
+  const rawBoostPrice = (base as any).boostPriceUgx ?? (base as any).boost_price_ugx;
+  const boostPriceUgx = typeof rawBoostPrice === 'number' && Number.isFinite(rawBoostPrice) ? Math.max(0, rawBoostPrice) : undefined;
+  const heroNotice = String(base.heroNotice ?? (base as any).hero_notice ?? '');
+
+  return {
+    ...base,
+    siteName: String(base.siteName || (base as any).site_name || 'Kumpi Market Uganda'),
+    site_name: String(base.siteName || (base as any).site_name || 'Kumpi Market Uganda'),
+    defaultCurrency: 'UGX',
+    default_currency: 'UGX',
+    standardListingFeeUgx: stdFee,
+    standard_listing_fee_ugx: stdFee,
+    renewalFeeUgx: renFee,
+    renewal_fee_ugx: renFee,
+    featuredListingFeeUgx: featFee,
+    featured_listing_fee_ugx: featFee,
+    boostedListingFeeUgx: boostFee,
+    agentListingFeeUgx: agentFee,
+    businessListingFeeUgx: bizFee,
+    businessGoldenFeeUgx: bizGoldFee,
+    diamondListingFeeUgx: diamFee,
+    standardDurationDays: durationDays,
+    standard_duration_days: durationDays,
+    freePostingEnabled: freePost,
+    free_posting_enabled: freePost,
+    freeRenewalEnabled: freeRen,
+    free_renewal_enabled: freeRen,
+    freeBoostEnabled: freeBoost,
+    free_boost_enabled: freeBoost,
+    ...(boostPriceUgx !== undefined ? { boostPriceUgx, boost_price_ugx: boostPriceUgx } : {}),
+    heroNotice,
+    hero_notice: heroNotice,
+    boostBannerDurationDays: Math.max(1, Number(base.boostBannerDurationDays ?? 14)),
+    boostBannerRotationSeconds: Math.max(3, Number(base.boostBannerRotationSeconds ?? 5)),
+    packages: pkgs,
+    packages_json: JSON.stringify(pkgs),
+  };
+}
+
+function getQualifiedBoostedListingsFromStore(): Advertisement[] {
+  const now = Date.now();
+  return db
+    .getAllListingsRaw()
+    .filter((ad) => {
+      if (!ad || String(ad.status || '').toLowerCase() !== 'active') return false;
+      if (!ad.isBoosted) return false;
+      if (ad.isBannerActive === false) return false;
+      const u = ad.sellerId ? db.getUser(ad.sellerId) : undefined;
+      if ((ad as any).sellerSuspended === true || u?.accountStatus === 'suspended') return false;
+      if (ad.boostExpiresAt) {
+        const boostExpMs = new Date(ad.boostExpiresAt).getTime();
+        if (!isNaN(boostExpMs) && boostExpMs <= now) return false;
+      }
+      if (ad.expiresAt) {
+        const expMs = new Date(ad.expiresAt).getTime();
+        if (!isNaN(expMs) && expMs <= now) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      const aTime = a.boostedAt ? new Date(a.boostedAt).getTime() : 0;
+      const bTime = b.boostedAt ? new Date(b.boostedAt).getTime() : 0;
+      return bTime - aTime;
+    });
+}
+
 async function sendFastPublicJson(req: Request, res: Response, cacheKey: string, computeFn: () => any | Promise<any>) {
+  if (ensureCloudflareCachedFn) {
+    if (!hasSyncedCloudflareOnce) {
+      await Promise.race([
+        ensureCloudflareCachedFn(false).catch(() => {}),
+        new Promise((resolve) => setTimeout(resolve, 4500)),
+      ]);
+    } else if (Date.now() - lastCloudflarePullAt >= CLOUDFLARE_CACHE_TTL_MS) {
+      void ensureCloudflareCachedFn(false).catch(() => {});
+    }
+  }
+
   const currentEpoch = db.getDataVersion();
   const cached = publicApiCache.get(cacheKey);
   const now = Date.now();
@@ -319,13 +529,14 @@ async function sendFastPublicJson(req: Request, res: Response, cacheKey: string,
       jsonBuf,
       gzipBuf,
       etag,
-      expires: now + 15000
+      expires: now + CLOUDFLARE_CACHE_TTL_MS
     };
     publicApiCache.set(cacheKey, entry);
   }
 
   res.setHeader('ETag', entry.etag);
-  res.setHeader('Cache-Control', 'public, max-age=15, stale-while-revalidate=60');
+  res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=120');
+  res.setHeader('X-Kumpi-Cache', 'backend-store');
 
   const ifNoneMatch = req.headers['if-none-match'];
   if (ifNoneMatch && ifNoneMatch === entry.etag) {
@@ -455,78 +666,115 @@ async function startServer() {
       }
 
       try {
-        const obj = await getObjectFromR2(key);
-        if (obj) {
-          res.setHeader('Content-Type', obj.contentType);
-          res.setHeader('X-Content-Type-Options', 'nosniff');
-          res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-          res.setHeader(
-            'Cache-Control',
-            isPrivateObject ? 'private, no-store, max-age=0' : 'public, max-age=31536000, immutable'
-          );
-          res.send(obj.buffer);
-          return;
-        }
+        if (isPrivateObject) {
+          const obj = await getObjectFromR2(key);
+          if (obj) {
+            res.setHeader('Content-Type', obj.contentType);
+            res.setHeader('X-Content-Type-Options', 'nosniff');
+            res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+            res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+            res.send(obj.buffer);
+            return;
+          }
 
-        // Local disk fallback check for KYC or public uploads
-        if (isPrivateKyc) {
-          const parts = key.split('/');
-          if (parts.length === 3) {
-            const kycFile = path.resolve(process.cwd(), 'data', 'private_kyc', parts[1], parts[2]);
-            const kycRoot = path.resolve(process.cwd(), 'data', 'private_kyc');
-            if (kycFile.startsWith(kycRoot + path.sep) && fs.existsSync(kycFile)) {
-              const ext = path.extname(kycFile).toLowerCase();
-              const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
-              res.setHeader('Content-Type', mime);
-              res.setHeader('X-Content-Type-Options', 'nosniff');
-              res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-              res.setHeader('Cache-Control', 'private, no-store, max-age=0');
-              res.sendFile(kycFile);
-              return;
+          // Local disk fallback check for KYC or private avatars
+          if (isPrivateKyc) {
+            const parts = key.split('/');
+            if (parts.length === 3) {
+              const kycFile = path.resolve(process.cwd(), 'data', 'private_kyc', parts[1], parts[2]);
+              const kycRoot = path.resolve(process.cwd(), 'data', 'private_kyc');
+              if (kycFile.startsWith(kycRoot + path.sep) && fs.existsSync(kycFile)) {
+                const ext = path.extname(kycFile).toLowerCase();
+                const mime = ext === '.png' ? 'image/png' : ext === '.webp' ? 'image/webp' : 'image/jpeg';
+                res.setHeader('Content-Type', mime);
+                res.setHeader('X-Content-Type-Options', 'nosniff');
+                res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+                res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+                res.sendFile(kycFile);
+                return;
+              }
             }
           }
         } else {
+          // 1. Always check local disk & persistent cf_cache FIRST before touching Cloudflare R2/Worker
           const nestedLocalFile = path.resolve(UPLOADS_DIR, key);
           const fileName = path.basename(key);
           const flatLocalFile = path.resolve(UPLOADS_DIR, fileName);
+          const cfCacheFile = path.resolve(CF_IMAGE_CACHE_DIR, key);
           const localFile =
-            nestedLocalFile.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(nestedLocalFile)
-              ? nestedLocalFile
-              : flatLocalFile.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(flatLocalFile)
-                ? flatLocalFile
-                : null;
+            cfCacheFile.startsWith(CF_IMAGE_CACHE_DIR + path.sep) && fs.existsSync(cfCacheFile)
+              ? cfCacheFile
+              : nestedLocalFile.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(nestedLocalFile)
+                ? nestedLocalFile
+                : flatLocalFile.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(flatLocalFile)
+                  ? flatLocalFile
+                  : null;
           if (localFile) {
             res.setHeader('X-Content-Type-Options', 'nosniff');
             res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-            res.setHeader('Cache-Control', isPrivateObject ? 'private, no-store, max-age=0' : 'public, max-age=31536000, immutable');
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            res.setHeader('X-Kumpi-Media-Cache', 'disk-hit');
             res.sendFile(localFile);
             return;
           }
 
+          // 2. Fetch ONCE from R2 or Cloudflare upstream, coalesce concurrent visitors, and write to disk
           if (key.startsWith('listings/')) {
-            const upstreamMediaOrigin = (process.env.VITE_MEDIA_ORIGIN || 'https://www.kumpimarketuganda.com').trim().replace(/\/+$/, '');
-            const controller = new AbortController();
-            const timer = setTimeout(() => controller.abort(), 6000);
-            try {
-              const upstreamRes = await fetch(`${upstreamMediaOrigin}/api/uploads?key=${encodeURIComponent(key)}`, {
-                signal: controller.signal,
-              });
-              const ct = upstreamRes.headers.get('content-type') || '';
-              if (upstreamRes.ok && ct.toLowerCase().startsWith('image/')) {
-                const buf = Buffer.from(await upstreamRes.arrayBuffer());
-                if (buf.length > 0) {
-                  res.setHeader('Content-Type', ct);
-                  res.setHeader('X-Content-Type-Options', 'nosniff');
-                  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-                  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-                  res.send(buf);
-                  return;
+            let pending = inFlightMediaDownloads.get(key);
+            if (!pending) {
+              pending = (async () => {
+                try {
+                  let resultBuf: Buffer | null = null;
+                  let resultCt = '';
+                  const obj = await getObjectFromR2(key).catch(() => null);
+                  if (obj && obj.buffer?.length > 0 && obj.contentType.toLowerCase().startsWith('image/')) {
+                    resultBuf = obj.buffer;
+                    resultCt = obj.contentType;
+                  } else {
+                    const upstreamMediaOrigin = (process.env.VITE_MEDIA_ORIGIN || 'https://www.kumpimarketuganda.com').trim().replace(/\/+$/, '');
+                    const controller = new AbortController();
+                    const timer = setTimeout(() => controller.abort(), 7000);
+                    try {
+                      const upstreamRes = await fetch(`${upstreamMediaOrigin}/api/uploads?key=${encodeURIComponent(key)}`, {
+                        signal: controller.signal,
+                      });
+                      const ct = upstreamRes.headers.get('content-type') || '';
+                      if (upstreamRes.ok && ct.toLowerCase().startsWith('image/')) {
+                        const buf = Buffer.from(await upstreamRes.arrayBuffer());
+                        if (buf.length > 0 && buf.length <= 15 * 1024 * 1024) {
+                          resultBuf = buf;
+                          resultCt = ct;
+                        }
+                      }
+                    } finally {
+                      clearTimeout(timer);
+                    }
+                  }
+
+                  if (resultBuf && resultCt && cfCacheFile.startsWith(CF_IMAGE_CACHE_DIR + path.sep)) {
+                    try {
+                      fs.mkdirSync(path.dirname(cfCacheFile), { recursive: true });
+                      fs.writeFileSync(cfCacheFile, resultBuf);
+                    } catch {}
+                    return { buf: resultBuf, contentType: resultCt };
+                  }
+                  return null;
+                } finally {
+                  inFlightMediaDownloads.delete(key);
                 }
-              }
-            } catch {
-              // fall through to 404
-            } finally {
-              clearTimeout(timer);
+              })();
+              inFlightMediaDownloads.set(key, pending);
+            }
+
+            const downloaded = await pending;
+            if (downloaded) {
+              res.setHeader('Content-Type', downloaded.contentType);
+              res.setHeader('X-Content-Type-Options', 'nosniff');
+              res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+              res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+              res.setHeader('X-Kumpi-Media-Cache', 'cf-pulled-and-cached');
+              res.send(downloaded.buf);
+              return;
             }
           }
         }
@@ -783,39 +1031,19 @@ async function startServer() {
     res.type('text/html').send('google-site-verification: google840ccda15201f04d.html');
   });
 
-  // --- Settings ---
+  // --- Settings (served strictly from single-pull backend cache) ---
   app.get('/api/settings', async (req: Request, res: Response) => {
     const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
     const callerIsAdmin = isAdminToken(auth);
+    const forceFresh = callerIsAdmin && String(req.query.fresh || '') === '1';
+    if (forceFresh && ensureCloudflareCachedFn) {
+      await ensureCloudflareCachedFn(true).catch(() => {});
+    }
     if (!callerIsAdmin) {
-      await sendFastPublicJson(req, res, 'settings:platform', async () => {
-        const d1Set = getD1Config().configured ? await getSettingsFromD1().catch(() => null) : null;
-        const base = d1Set || db.getSettings();
-        const pkgs = normalizePackagesMap(base?.packages, base);
-        return {
-          ...base,
-          packages: pkgs,
-          packages_json: JSON.stringify(pkgs),
-          standardListingFeeUgx: Number(base.standardListingFeeUgx ?? pkgs.standard?.feeUgx ?? 5000),
-          standard_listing_fee_ugx: Number(base.standardListingFeeUgx ?? pkgs.standard?.feeUgx ?? 5000),
-          renewalFeeUgx: Number(base.renewalFeeUgx ?? pkgs.renew?.feeUgx ?? 2000),
-          renewal_fee_ugx: Number(base.renewalFeeUgx ?? pkgs.renew?.feeUgx ?? 2000),
-        };
-      });
+      await sendFastPublicJson(req, res, 'settings:platform', () => getNormalizedSettingsPayload(db.getSettings()));
       return;
     }
-    const d1Set = getD1Config().configured ? await getSettingsFromD1().catch(() => null) : null;
-    const base = d1Set || db.getSettings();
-    const pkgs = normalizePackagesMap(base?.packages, base);
-    res.json({
-      ...base,
-      packages: pkgs,
-      packages_json: JSON.stringify(pkgs),
-      standardListingFeeUgx: Number(base.standardListingFeeUgx ?? pkgs.standard?.feeUgx ?? 5000),
-      standard_listing_fee_ugx: Number(base.standardListingFeeUgx ?? pkgs.standard?.feeUgx ?? 5000),
-      renewalFeeUgx: Number(base.renewalFeeUgx ?? pkgs.renew?.feeUgx ?? 2000),
-      renewal_fee_ugx: Number(base.renewalFeeUgx ?? pkgs.renewal?.feeUgx ?? 2000),
-    });
+    res.json(getNormalizedSettingsPayload(db.getSettings()));
   });
 
   app.put('/api/settings', async (req: Request, res: Response) => {
@@ -825,6 +1053,7 @@ async function startServer() {
       return;
     }
     const updated = db.updateSettings(req.body, actor);
+    publicApiCache.clear();
     if (updated) {
       await pushSettingsToFirestore(updated);
       if (getD1Config().configured) {
@@ -1036,6 +1265,11 @@ async function startServer() {
       lastServerPurgeAt = Date.now();
       void purgeExpiredListingsAll(false);
     }
+  });
+
+  // Dedicated cached endpoint for Homepage Rotating Boosted Banner
+  app.get('/api/banner/boosted', async (req: Request, res: Response) => {
+    await sendFastPublicJson(req, res, 'banner:boosted', () => getQualifiedBoostedListingsFromStore());
   });
 
   app.get('/api/listings/free-renewal-eligibility', (req: Request, res: Response) => {
@@ -1437,6 +1671,14 @@ async function startServer() {
         try {
           await deleteObjectFromR2(k);
         } catch {}
+        if (k.startsWith('listings/')) {
+          try {
+            const cachedFile = path.resolve(CF_IMAGE_CACHE_DIR, k);
+            if (cachedFile.startsWith(CF_IMAGE_CACHE_DIR + path.sep) && fs.existsSync(cachedFile)) {
+              fs.unlinkSync(cachedFile);
+            }
+          } catch {}
+        }
       }
     }
   }
@@ -1641,10 +1883,20 @@ async function startServer() {
 
   app.post('/api/listings/:id/banner-interaction', (req: Request, res: Response) => {
     const { id } = req.params;
-    const { type } = req.body;
+    const { type } = req.body || {};
+    const callerIp =
+      (req.headers['cf-connecting-ip'] as string) ||
+      (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
+      req.ip ||
+      'unknown';
+    if (!checkServerRateLimit(`banner_int:${callerIp}`, 120, 60 * 1000)) {
+      res.status(429).json({ success: false, error: 'Too many requests' });
+      return;
+    }
     if (type === 'view' || type === 'click') {
-      db.recordBannerInteraction(id, type);
-      res.json({ success: true, tracked: type });
+      const field = type === 'view' ? 'bannerViewCount' : 'bannerClickCount';
+      queueBufferedMetric(id, field, 1);
+      res.json({ success: true, tracked: type, buffered: true });
     } else {
       res.status(400).json({ error: 'Invalid banner interaction type' });
     }
@@ -2812,14 +3064,17 @@ async function startServer() {
     }
   });
 
-  // --- Wanted Requests ("Buyer Leads") ---
-  app.get('/api/wanted-requests', (req: Request, res: Response) => {
+  // --- Wanted Requests ("Buyer Leads", served from single-pull backend cache) ---
+  app.get('/api/wanted-requests', async (req: Request, res: Response) => {
     const { categoryId, district, search } = req.query;
-    res.json(db.getWantedRequests({
-      categoryId: categoryId as string,
-      district: district as string,
-      search: search as string
-    }));
+    const cacheKey = `wanted:${String(categoryId || '')}:${String(district || '')}:${String(search || '')}`;
+    await sendFastPublicJson(req, res, cacheKey, () =>
+      db.getWantedRequests({
+        categoryId: categoryId as string,
+        district: district as string,
+        search: search as string
+      })
+    );
   });
 
   app.post('/api/wanted-requests', async (req: Request, res: Response) => {
@@ -3030,104 +3285,261 @@ async function startServer() {
     res.json(db.getAdminStats());
   });
 
-  app.get('/api/admin/audit-logs', (req: Request, res: Response) => {
+  app.get('/api/admin/audit-logs', async (req: Request, res: Response) => {
     const actor = getActor(req);
     if (actor.role !== 'admin') {
       res.status(403).json({ error: 'Admin only' });
       return;
     }
-    res.json(db.getAuditLogs());
+    const ucfg = getUsersD1Config();
+    if (!ucfg.configured) {
+      if (ACCOUNT_WORKER_BASE.startsWith('https://') && typeof req.headers.authorization === 'string' && req.headers.authorization.trim()) {
+        try {
+          const upstream = await fetch(`${ACCOUNT_WORKER_BASE}/api/d1?action=audit-logs`, {
+            method: 'GET',
+            headers: {
+              Accept: 'application/json',
+              Authorization: req.headers.authorization.trim(),
+            },
+            signal: AbortSignal.timeout(7000),
+          });
+          if (upstream.ok) {
+            const data: any = await upstream.json().catch(() => null);
+            if (Array.isArray(data?.auditLogs)) {
+              const map = new Map<string, any>();
+              for (const l of db.getAuditLogs()) map.set(l.id, l);
+              for (const l of data.auditLogs) if (l?.id) map.set(l.id, l);
+              res.json(Array.from(map.values()));
+              return;
+            }
+          }
+        } catch {}
+      }
+      res.json(db.getAuditLogs());
+      return;
+    }
+    const d1Logs = await getAuditLogsFromD1().catch(() => []);
+    const map = new Map<string, any>();
+    for (const l of db.getAuditLogs()) map.set(l.id, l);
+    for (const l of d1Logs) if (l?.id) map.set(l.id, l);
+    res.json(Array.from(map.values()));
   });
 
-  // --- Cloudflare D1 <-> Local JSON Hydration Engine (Zero Firestore DB) ---
-  async function syncFirebaseAndBackend(): Promise<{ pulled: number; pushed: number; error?: string }> {
-    let pulled = 0;
-    const pushed = 0;
-    try {
-      let authoritativeListingIds: Set<string> | null = null;
-      if (getD1Config().configured) {
-        const [d1Settings, d1Cats, d1Listings, d1Wanted, d1Reports, d1Users] = await Promise.all([
-          getSettingsFromD1().catch(() => null),
-          getCategoriesFromD1().catch(() => []),
-          getListingsFromD1().catch(() => []),
-          getWantedRequestsFromD1().catch(() => []),
-          getReportsFromD1().catch(() => []),
-          getAllUsersFromD1().catch(() => []),
-        ]);
-        if (d1Settings && db.upsertSettingsFromSync(d1Settings as any)) pulled++;
-        for (const c of d1Cats) if (db.upsertCategoryFromSync(c)) pulled++;
-        if (d1Listings.length > 0) {
-          authoritativeListingIds = new Set(d1Listings.map((a) => a.id));
-        }
-        for (const ad of d1Listings) if (db.upsertListingFromSync(ad)) pulled++;
-        for (const w of d1Wanted) if (db.upsertWantedRequestFromSync(w)) pulled++;
-        for (const r of d1Reports) if (db.upsertReportFromSync(r)) pulled++;
-        for (const u of d1Users) db.upsertUserRecord(u as User);
-      } else {
-        const publicWorkerBase = (process.env.VITE_MEDIA_ORIGIN || 'https://www.kumpimarketuganda.com').trim().replace(/\/+$/, '');
-        const fetchPublicJson = async (action: string) => {
-          const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 6000);
-          try {
-            const r = await fetch(`${publicWorkerBase}/api/d1?action=${encodeURIComponent(action)}`, {
-              headers: { Accept: 'application/json' },
-              signal: controller.signal,
-            });
-            if (!r.ok) return null;
-            return await r.json().catch(() => null);
-          } catch {
-            return null;
-          } finally {
-            clearTimeout(timer);
-          }
-        };
-        const [pubSettings, pubCats, pubListings, pubWanted] = await Promise.all([
-          fetchPublicJson('settings'),
-          fetchPublicJson('categories'),
-          fetchPublicJson('listings'),
-          fetchPublicJson('wanted-requests'),
-        ]);
-        if (pubSettings?.settings && db.upsertSettingsFromSync(pubSettings.settings)) pulled++;
-        if (Array.isArray(pubCats?.categories)) {
-          for (const c of pubCats.categories) if (db.upsertCategoryFromSync(c)) pulled++;
-        }
-        if (pubListings?.success && Array.isArray(pubListings?.listings)) {
-          authoritativeListingIds = new Set(pubListings.listings.map((a: Advertisement) => a.id));
-          for (const ad of pubListings.listings) if (db.upsertListingFromSync(ad)) pulled++;
-        }
-        if (Array.isArray(pubWanted?.wantedRequests)) {
-          for (const w of pubWanted.wantedRequests) if (db.upsertWantedRequestFromSync(w)) pulled++;
-        }
-      }
-
-      // Prune stale listings removed from D1 whose images are not stored locally on disk
-      if (authoritativeListingIds && authoritativeListingIds.size > 0) {
-        for (const existing of db.getAllListingsRaw()) {
-          if (!existing?.id || authoritativeListingIds.has(existing.id)) continue;
-          const hasLocalFile = Array.isArray(existing.images) && existing.images.some((u) => {
-            if (typeof u !== 'string') return false;
-            if (u.startsWith('/uploads/')) {
-              const p = path.resolve(UPLOADS_DIR, path.basename(u));
-              return p.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(p);
-            }
-            return false;
-          });
-          if (!hasLocalFile) {
-            db.removeListingFromSync(existing.id);
-          }
-        }
-      }
-
-      syncStats.lastSyncedAt = new Date().toISOString();
-      syncStats.lastPulledCount = pulled;
-      syncStats.lastPushedCount = pushed;
-      syncStats.lastError = null;
-      return { pulled, pushed };
-    } catch (err: any) {
-      syncStats.lastError = err?.message || 'Sync failed';
-      return { pulled, pushed, error: syncStats.lastError || undefined };
+  app.get('/api/admin/worker-code', (req: Request, res: Response) => {
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth || !isAdminToken(auth)) {
+      res.status(403).json({ success: false, error: 'Verified administrator token required.' });
+      return;
     }
+    const target = String(req.query.target || 'account').trim().toLowerCase();
+    const allowedTargets: Record<string, { relPath: string; filename: string }> = {
+      account: { relPath: 'cloudflare/account-worker.js', filename: 'account-worker.js' },
+      public: { relPath: 'cloudflare/worker.js', filename: 'worker.js' },
+    };
+    const spec = allowedTargets[target];
+    if (!spec) {
+      res.status(400).json({ success: false, error: 'Target must be "account" or "public".' });
+      return;
+    }
+    const absPath = path.resolve(process.cwd(), spec.relPath);
+    if (!fs.existsSync(absPath)) {
+      res.status(404).json({ success: false, error: `Bundle file ${spec.filename} is not built yet.` });
+      return;
+    }
+    const code = fs.readFileSync(absPath, 'utf-8');
+    if (String(req.query.download || '') === '1') {
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename="${spec.filename}"`);
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(200).send(code);
+      return;
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      success: true,
+      filename: spec.filename,
+      sizeBytes: Buffer.byteLength(code, 'utf-8'),
+      code,
+    });
+  });
+
+  // Flush accumulated in-memory listing/banner metrics cleanly in one batch
+  async function flushBufferedMetricsToStoreAndD1(): Promise<number> {
+    if (bufferedListingMetrics.size === 0) return 0;
+    const snapshot: Record<string, Record<string, number>> = {};
+    for (const [id, rec] of bufferedListingMetrics.entries()) {
+      snapshot[id] = { ...rec };
+    }
+    bufferedListingMetrics.clear();
+
+    const updatedAds = db.applyBufferedListingMetrics(snapshot);
+    if (updatedAds.length > 0 && getD1Config().configured) {
+      for (const ad of updatedAds) {
+        await syncListingToD1(ad).catch(() => false);
+      }
+    }
+    return updatedAds.length;
   }
+
+  // --- Single-Flight Cloudflare Pull <-> Persistent Backend Cache Engine ---
+  async function syncFirebaseAndBackend(force = false): Promise<{ pulled: number; pushed: number; error?: string }> {
+    if (inFlightCloudflarePull) {
+      return inFlightCloudflarePull;
+    }
+    const now = Date.now();
+    if (!force && hasSyncedCloudflareOnce && now - lastCloudflarePullAt < CLOUDFLARE_CACHE_TTL_MS) {
+      return { pulled: 0, pushed: 0 };
+    }
+
+    inFlightCloudflarePull = (async () => {
+      let pulled = 0;
+      const pushed = 0;
+      try {
+        await flushBufferedMetricsToStoreAndD1().catch(() => 0);
+
+        let authoritativeListingIds: Set<string> | null = null;
+        if (getD1Config().configured) {
+          const [d1Settings, d1Cats, d1Listings, d1Wanted, d1Reports, d1Users] = await Promise.all([
+            getSettingsFromD1().catch(() => null),
+            getCategoriesFromD1().catch(() => []),
+            getListingsFromD1().catch(() => []),
+            getWantedRequestsFromD1().catch(() => []),
+            getReportsFromD1().catch(() => []),
+            getAllUsersFromD1().catch(() => []),
+          ]);
+          if (d1Settings && db.upsertSettingsFromSync(d1Settings as any)) pulled++;
+          for (const c of d1Cats) if (db.upsertCategoryFromSync(c)) pulled++;
+          if (d1Listings.length > 0) {
+            authoritativeListingIds = new Set(d1Listings.map((a) => a.id));
+          }
+          for (const ad of d1Listings) if (db.upsertListingFromSync(ad)) pulled++;
+          for (const w of d1Wanted) if (db.upsertWantedRequestFromSync(w)) pulled++;
+          for (const r of d1Reports) if (db.upsertReportFromSync(r)) pulled++;
+          for (const u of d1Users) db.upsertUserRecord(u as User);
+        } else {
+          const publicWorkerBase = (process.env.VITE_MEDIA_ORIGIN || 'https://www.kumpimarketuganda.com').trim().replace(/\/+$/, '');
+          const fetchPublicJson = async (action: string) => {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 6500);
+            try {
+              const r = await fetch(`${publicWorkerBase}/api/d1?action=${encodeURIComponent(action)}&fresh=1`, {
+                headers: { Accept: 'application/json' },
+                signal: controller.signal,
+              });
+              if (!r.ok) return null;
+              return await r.json().catch(() => null);
+            } catch {
+              return null;
+            } finally {
+              clearTimeout(timer);
+            }
+          };
+          const [pubSettings, pubCats, pubListings, pubWanted] = await Promise.all([
+            fetchPublicJson('settings'),
+            fetchPublicJson('categories'),
+            fetchPublicJson('listings'),
+            fetchPublicJson('wanted'),
+          ]);
+          if (pubSettings?.settings && db.upsertSettingsFromSync(pubSettings.settings)) pulled++;
+          if (Array.isArray(pubCats?.categories)) {
+            for (const c of pubCats.categories) if (db.upsertCategoryFromSync(c)) pulled++;
+          }
+          if (pubListings?.success && Array.isArray(pubListings?.listings)) {
+            authoritativeListingIds = new Set(pubListings.listings.map((a: Advertisement) => a.id));
+            for (const ad of pubListings.listings) if (db.upsertListingFromSync(ad)) pulled++;
+          }
+          if (Array.isArray(pubWanted?.wantedRequests)) {
+            for (const w of pubWanted.wantedRequests) if (db.upsertWantedRequestFromSync(w)) pulled++;
+          }
+        }
+
+        // Prune stale listings removed from D1 whose images are not stored locally on disk
+        if (authoritativeListingIds && authoritativeListingIds.size > 0) {
+          for (const existing of db.getAllListingsRaw()) {
+            if (!existing?.id || authoritativeListingIds.has(existing.id)) continue;
+            const hasLocalFile = Array.isArray(existing.images) && existing.images.some((u) => {
+              if (typeof u !== 'string') return false;
+              if (u.startsWith('/uploads/')) {
+                const p = path.resolve(UPLOADS_DIR, path.basename(u));
+                return p.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(p);
+              }
+              return false;
+            });
+            if (!hasLocalFile) {
+              db.removeListingFromSync(existing.id);
+            }
+          }
+        }
+
+        hasSyncedCloudflareOnce = true;
+        lastCloudflarePullAt = Date.now();
+        if (pulled > 0 || force) {
+          publicApiCache.clear();
+        }
+        syncStats.lastSyncedAt = new Date().toISOString();
+        syncStats.lastPulledCount = pulled;
+        syncStats.lastPushedCount = pushed;
+        syncStats.lastError = null;
+        return { pulled, pushed };
+      } catch (err: any) {
+        syncStats.lastError = err?.message || 'Sync failed';
+        return { pulled, pushed, error: syncStats.lastError || undefined };
+      } finally {
+        inFlightCloudflarePull = null;
+      }
+    })();
+
+    return inFlightCloudflarePull;
+  }
+
+  ensureCloudflareCachedFn = syncFirebaseAndBackend;
+
+  app.get('/api/cache/status', (req: Request, res: Response) => {
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth) {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+    if (!isAdminToken(auth)) {
+      res.status(403).json({ error: 'Admin access required' });
+      return;
+    }
+    res.json({
+      success: true,
+      hasSyncedCloudflareOnce,
+      lastCloudflarePullAt: lastCloudflarePullAt ? new Date(lastCloudflarePullAt).toISOString() : null,
+      cacheTtlMs: CLOUDFLARE_CACHE_TTL_MS,
+      ramCacheEntries: publicApiCache.size,
+      bufferedMetricListings: bufferedListingMetrics.size,
+      backendCounts: {
+        listings: db.getAllListingsRaw().length,
+        boostedListings: getQualifiedBoostedListingsFromStore().length,
+        categories: db.getCategories().length,
+        wantedRequests: db.getAllWantedRequestsRaw().length,
+      }
+    });
+  });
+
+  app.post('/api/cache/refresh', async (req: Request, res: Response) => {
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth) {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+    if (!isAdminToken(auth)) {
+      res.status(403).json({ error: 'Admin access required' });
+      return;
+    }
+    publicApiCache.clear();
+    const result = await syncFirebaseAndBackend(true);
+    res.json({
+      success: !result.error,
+      ...result,
+      refreshedAt: new Date().toISOString(),
+      boostedCount: getQualifiedBoostedListingsFromStore().length,
+      listingsCount: db.getAllListingsRaw().length,
+    });
+  });
 
   app.get('/api/sync/status', (req: Request, res: Response) => {
     const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
@@ -3141,6 +3553,8 @@ async function startServer() {
     }
     res.json({
       ...syncStats,
+      hasSyncedCloudflareOnce,
+      cacheTtlMs: CLOUDFLARE_CACHE_TTL_MS,
       backendCounts: {
         listings: db.getAllListingsRaw().length,
         categories: db.getCategories().length,
@@ -3358,6 +3772,21 @@ async function startServer() {
     const actor = getActor(req);
     const callerIsAdmin = isAdminToken(auth);
 
+    const forceFresh = callerIsAdmin && String(req.query.fresh || '') === '1';
+    if (forceFresh && ensureCloudflareCachedFn) {
+      await syncFirebaseAndBackend(true).catch(() => {});
+    }
+
+    if (action === 'boosted-banner') {
+      await sendFastPublicJson(req, res, 'd1:boosted-banner', () => ({
+        success: true,
+        configured: cfg.configured,
+        cached: true,
+        listings: getQualifiedBoostedListingsFromStore(),
+      }));
+      return;
+    }
+
     if (action === 'listings') {
       const statusFilter = String(req.query.status || '').trim().toLowerCase();
       const categoryFilter = String(req.query.categoryId || '').trim();
@@ -3377,20 +3806,29 @@ async function startServer() {
           return;
         }
       }
-      const rawListings = cfg.configured ? await getListingsFromD1() : db.getAllListingsRaw();
-      const listings = rawListings.filter((ad: any) => {
-        if (!sellerFilter && !callerIsAdmin) {
-          if (String(ad.status || '').toLowerCase() !== 'active') return false;
-          const u = ad.sellerId ? db.getUser(ad.sellerId) : undefined;
-          if (ad.sellerSuspended === true || u?.accountStatus === 'suspended') return false;
-        } else {
-          if (statusFilter && statusFilter !== 'all' && String(ad.status || '').toLowerCase() !== statusFilter) return false;
-        }
-        if (categoryFilter && String(ad.categoryId || '') !== categoryFilter) return false;
-        if (sellerFilter && String(ad.sellerId || '') !== sellerFilter) return false;
-        return true;
-      });
-      res.json({ success: true, configured: cfg.configured, listings });
+
+      const computeD1Listings = () => {
+        const rawListings = db.getAllListingsRaw();
+        const listings = rawListings.filter((ad: any) => {
+          if (!sellerFilter && !callerIsAdmin) {
+            if (String(ad.status || '').toLowerCase() !== 'active') return false;
+            const u = ad.sellerId ? db.getUser(ad.sellerId) : undefined;
+            if (ad.sellerSuspended === true || u?.accountStatus === 'suspended') return false;
+          } else {
+            if (statusFilter && statusFilter !== 'all' && String(ad.status || '').toLowerCase() !== statusFilter) return false;
+          }
+          if (categoryFilter && String(ad.categoryId || '') !== categoryFilter) return false;
+          if (sellerFilter && String(ad.sellerId || '') !== sellerFilter) return false;
+          return true;
+        });
+        return { success: true, configured: cfg.configured, cached: true, listings };
+      };
+
+      if (!sellerFilter && !callerIsAdmin && (!statusFilter || statusFilter === 'active')) {
+        await sendFastPublicJson(req, res, `d1:listings:${categoryFilter || 'all'}`, computeD1Listings);
+        return;
+      }
+      res.json(computeD1Listings());
       return;
     }
 
@@ -3408,85 +3846,53 @@ async function startServer() {
     }
 
     if (action === 'categories') {
-      const categories = cfg.configured ? await getCategoriesFromD1() : db.getCategories();
-      res.json({ success: true, configured: cfg.configured, categories });
+      await sendFastPublicJson(req, res, 'd1:categories', () => ({
+        success: true,
+        configured: cfg.configured,
+        cached: true,
+        categories: db.getCategories(),
+      }));
       return;
     }
 
     if (action === 'settings') {
-      const settings = (cfg.configured ? await getSettingsFromD1() : null) || db.getSettings();
-      let normalizedSettings = settings;
-      if (settings) {
-        const normalizedPkgs = normalizePackagesMap(settings.packages, settings);
-        const stdFee = Number(settings.standardListingFeeUgx ?? (settings as any).standard_listing_fee_ugx ?? normalizedPkgs.standard?.feeUgx ?? 5000);
-        const renFee = Number(settings.renewalFeeUgx ?? (settings as any).renewal_fee_ugx ?? normalizedPkgs.renew?.feeUgx ?? normalizedPkgs.renew?.renewalFeeUgx ?? 2000);
-        const featFee = Number((settings as any).featuredListingFeeUgx ?? (settings as any).featured_listing_fee_ugx ?? normalizedPkgs.featured?.feeUgx ?? 15000);
-        const boostFee = Number((settings as any).boostedListingFeeUgx ?? normalizedPkgs.boosted?.feeUgx ?? 10000);
-        const agentFee = Number((settings as any).agentListingFeeUgx ?? normalizedPkgs.agent?.feeUgx ?? 20000);
-        const bizFee = Number((settings as any).businessListingFeeUgx ?? normalizedPkgs.business_pro?.feeUgx ?? 35000);
-        const bizGoldFee = Number((settings as any).businessGoldenFeeUgx ?? normalizedPkgs.business_golden?.feeUgx ?? 65000);
-        const diamFee = Number((settings as any).diamondListingFeeUgx ?? normalizedPkgs.diamond?.feeUgx ?? 100000);
-        const durationDays = Number(settings.standardDurationDays ?? (settings as any).standard_duration_days ?? 30);
-        const freePost = Boolean(settings.freePostingEnabled ?? (settings as any).free_posting_enabled ?? false);
-        const freeRen = Boolean(settings.freeRenewalEnabled ?? (settings as any).free_renewal_enabled ?? false);
-        const freeBoost = Boolean((settings as any).freeBoostEnabled ?? (settings as any).free_boost_enabled ?? false);
-        const rawBoostPrice = (settings as any).boostPriceUgx ?? (settings as any).boost_price_ugx;
-        const boostPriceUgx = typeof rawBoostPrice === 'number' && Number.isFinite(rawBoostPrice) ? Math.max(0, rawBoostPrice) : undefined;
-        const heroNotice = String(settings.heroNotice ?? (settings as any).hero_notice ?? '');
-
-        normalizedSettings = {
-          ...settings,
-          siteName: String(settings.siteName || (settings as any).site_name || 'Kumpi Market Uganda'),
-          site_name: String(settings.siteName || (settings as any).site_name || 'Kumpi Market Uganda'),
-          standardListingFeeUgx: stdFee,
-          standard_listing_fee_ugx: stdFee,
-          renewalFeeUgx: renFee,
-          renewal_fee_ugx: renFee,
-          featuredListingFeeUgx: featFee,
-          featured_listing_fee_ugx: featFee,
-          boostedListingFeeUgx: boostFee,
-          agentListingFeeUgx: agentFee,
-          businessListingFeeUgx: bizFee,
-          businessGoldenFeeUgx: bizGoldFee,
-          diamondListingFeeUgx: diamFee,
-          standardDurationDays: durationDays,
-          standard_duration_days: durationDays,
-          freePostingEnabled: freePost,
-          free_posting_enabled: freePost,
-          freeRenewalEnabled: freeRen,
-          free_renewal_enabled: freeRen,
-          freeBoostEnabled: freeBoost,
-          free_boost_enabled: freeBoost,
-          ...(boostPriceUgx !== undefined ? { boostPriceUgx, boost_price_ugx: boostPriceUgx } : {}),
-          heroNotice: heroNotice,
-          hero_notice: heroNotice,
-          boostBannerDurationDays: Number(settings.boostBannerDurationDays ?? 14),
-          boostBannerRotationSeconds: Number(settings.boostBannerRotationSeconds ?? 5),
-          packages: normalizedPkgs,
-          packages_json: JSON.stringify(normalizedPkgs),
-        } as PlatformSettings;
-      }
-      res.json({ success: true, configured: cfg.configured, settings: normalizedSettings });
+      await sendFastPublicJson(req, res, 'd1:settings', () => ({
+        success: true,
+        configured: cfg.configured,
+        cached: true,
+        settings: getNormalizedSettingsPayload(db.getSettings()),
+      }));
       return;
     }
 
     if (action === 'packages') {
-      const settings = (cfg.configured ? await getSettingsFromD1() : null) || db.getSettings();
-      const packages = normalizePackagesMap(settings?.packages, settings);
-      const isBusiness = actor.accountType === 'business' || callerIsAdmin;
-      const eligiblePackages = Object.values(packages).filter((p: any) => {
-        if (p.isActive === false) return false;
-        if (p.isRenewal || p.id === 'renew') return false;
-        if (p.allowedAccountTypes === 'business' && !isBusiness) return false;
-        return true;
-      });
-      res.json({ success: true, configured: cfg.configured, packages, eligiblePackages });
+      const computePackages = () => {
+        const settings = db.getSettings();
+        const packages = normalizePackagesMap(settings?.packages, settings);
+        const isBusiness = actor.accountType === 'business' || callerIsAdmin;
+        const eligiblePackages = Object.values(packages).filter((p: any) => {
+          if (p.isActive === false) return false;
+          if (p.isRenewal || p.id === 'renew') return false;
+          if (p.allowedAccountTypes === 'business' && !isBusiness) return false;
+          return true;
+        });
+        return { success: true, configured: cfg.configured, cached: true, packages, eligiblePackages };
+      };
+      if (!callerIsAdmin && actor.accountType !== 'business') {
+        await sendFastPublicJson(req, res, 'd1:packages:public', computePackages);
+        return;
+      }
+      res.json(computePackages());
       return;
     }
 
     if (action === 'wanted') {
-      const wantedRequests = cfg.configured ? await getWantedRequestsFromD1() : db.getAllWantedRequestsRaw();
-      res.json({ success: true, configured: cfg.configured, wantedRequests });
+      await sendFastPublicJson(req, res, 'd1:wanted', () => ({
+        success: true,
+        configured: cfg.configured,
+        cached: true,
+        wantedRequests: db.getAllWantedRequestsRaw(),
+      }));
       return;
     }
 
@@ -3578,12 +3984,16 @@ async function startServer() {
         res.status(403).json({ success: false, error: 'Admin permission required' });
         return;
       }
+      const ucfg = getUsersD1Config();
+      if (!ucfg.configured) {
+        if (await tryProxyToAccountWorker(req, res, 'audit-logs')) return;
+      }
       const localLogs = db.getAuditLogs();
-      const d1Logs = cfg.configured ? await getAuditLogsFromD1() : [];
+      const d1Logs = ucfg.configured ? await getAuditLogsFromD1().catch(() => []) : [];
       const map = new Map<string, any>();
       for (const l of localLogs) map.set(l.id, l);
       for (const l of d1Logs) map.set(l.id, l);
-      res.json({ success: true, configured: cfg.configured, auditLogs: Array.from(map.values()) });
+      res.json({ success: true, configured: ucfg.configured, auditLogs: Array.from(map.values()) });
       return;
     }
 
@@ -3708,6 +4118,10 @@ async function startServer() {
         res.status(403).json({ success: false, error: 'Administrator permission required' });
         return;
       }
+      const ucfg = getUsersD1Config();
+      if (!ucfg.configured) {
+        if (await tryProxyToAccountWorker(req, res, 'admin-passcode-status')) return;
+      }
       const envPasscode = String(process.env.ADMIN_PANEL_PASSCODE || '').trim();
       const envPasscodeConfigured = envPasscode.length > 0;
       const list = await loadServerAdminPasscodes();
@@ -3735,6 +4149,10 @@ async function startServer() {
       if (!callerIsAdmin) {
         res.status(403).json({ success: false, error: 'Administrator permission required' });
         return;
+      }
+      const ucfg = getUsersD1Config();
+      if (!ucfg.configured) {
+        if (await tryProxyToAccountWorker(req, res, 'admin-passcodes')) return;
       }
       const hmacSecret = await resolveServerAdminHmacSecret();
       if (!verifyAdminUnlockToken(req.headers['x-admin-passcode-token'], auth, hmacSecret)) {
@@ -3848,18 +4266,22 @@ async function startServer() {
       'unknown';
 
     if (action === 'increment-metric') {
-      if (!checkServerRateLimit(`metric:${callerIp}`, 60, 60 * 1000)) {
+      if (!checkServerRateLimit(`metric:${callerIp}`, 90, 60 * 1000)) {
         res.status(429).json({ success: false, error: 'Too many requests. Please slow down.' });
         return;
       }
       const id = String(body.id || '').trim();
       const field = String(body.field || '') as any;
-      const allowed = ['viewsCount', 'impressionsCount', 'phoneClicksCount', 'whatsappClicksCount', 'inquiriesCount', 'favoritesCount', 'sharesCount', 'bannerViewCount', 'bannerClickCount'];
-      if (!id || !allowed.includes(field)) {
+      if (!id || !ALLOWED_METRIC_FIELDS.has(field)) {
         res.status(400).json({ success: false, error: 'Valid id and metric field required' });
         return;
       }
       const delta = Math.max(0, Math.min(5, Number(body.delta || 1)));
+      if (field === 'bannerViewCount' || field === 'impressionsCount' || field === 'viewsCount') {
+        queueBufferedMetric(id, field, delta);
+        res.json({ success: true, configured: cfg.configured, buffered: true, listing: db.getListing(id) || null });
+        return;
+      }
       const updated = (cfg.configured ? await incrementListingMetricInD1(id, field, delta) : null)
         || db.updateListing(id, {});
       if (updated) db.upsertListingFromSync(updated);
@@ -4290,10 +4712,13 @@ async function startServer() {
             `Updated ${updated.email || updated.name}: verified=${updated.isVerified}, status=${updated.accountStatus}, verification=${updated.verificationStatus}`
         ),
       });
+      const ucfg = getUsersD1Config();
       await Promise.all([
         syncUserToD1(updated).catch(() => false),
         updateListingsSellerVerifiedInD1(updated.id, Boolean(updated.isVerified)).catch(() => 0),
-        syncAuditLogToD1(auditEntry).catch(() => false),
+        ucfg.configured
+          ? syncAuditLogToD1(auditEntry).catch(() => false)
+          : forwardAuditLogToAccountWorkerExpress(req, auditEntry).catch(() => false),
       ]);
       res.json({ success: true, configured: cfg.configured, user: sanitizeUserForResponse(updated) });
       return;
@@ -5154,6 +5579,10 @@ async function startServer() {
         res.status(403).json({ success: false, error: 'Administrator permission required.' });
         return;
       }
+      const ucfg = getUsersD1Config();
+      if (!ucfg.configured) {
+        if (await tryProxyToAccountWorker(req, res, 'admin-passcode-verify')) return;
+      }
       if (!checkServerRateLimit(`admpass:${auth.uid}:${callerIp}`, 5, 300_000)) {
         res.status(429).json({
           success: false,
@@ -5203,7 +5632,10 @@ async function startServer() {
         targetId: matchedId || 'env_master',
         details: matchedId ? `Unlocked Admin Console using passcode ID ${matchedId}` : 'Unlocked Admin Console using environment passcode',
       });
-      void syncAuditLogToD1(logEntry).catch(() => {});
+      void (ucfg.configured
+        ? syncAuditLogToD1(logEntry)
+        : forwardAuditLogToAccountWorkerExpress(req, logEntry)
+      ).catch(() => {});
       res.json({
         success: true,
         configured: true,
@@ -5217,6 +5649,10 @@ async function startServer() {
       if (!callerIsAdmin) {
         res.status(403).json({ success: false, error: 'Administrator permission required.' });
         return;
+      }
+      const ucfg = getUsersD1Config();
+      if (!ucfg.configured) {
+        if (await tryProxyToAccountWorker(req, res, 'admin-passcode-create')) return;
       }
       const envPasscodeConfigured = String(process.env.ADMIN_PANEL_PASSCODE || '').trim().length > 0;
       const existingList = await loadServerAdminPasscodes();
@@ -5248,11 +5684,10 @@ async function startServer() {
         updatedAt: now,
         createdBy: auth.email,
       };
-      const ucfg = getUsersD1Config();
       if (ucfg.configured) {
         const d1Ok = await insertAdminPasscodeToD1(record);
         if (!d1Ok) {
-          res.status(502).json({ success: false, error: 'Failed to save admin passcode to Cloudflare D1.' });
+          res.status(502).json({ success: false, error: 'Failed to save admin passcode to Private Users Cloudflare D1.' });
           return;
         }
         db.upsertAdminPasscodeFromD1(record);
@@ -5268,7 +5703,10 @@ async function startServer() {
         targetId: record.id,
         details: `Created admin passcode "${label}"`,
       });
-      void syncAuditLogToD1(logEntry).catch(() => {});
+      void (ucfg.configured
+        ? syncAuditLogToD1(logEntry)
+        : forwardAuditLogToAccountWorkerExpress(req, logEntry)
+      ).catch(() => {});
       const { passcodeHash: _h, salt: _s, ...safeRecord } = record;
       const issued = isBootstrap ? signAdminUnlockToken(auth, hmacSecret) : null;
       res.status(201).json({
@@ -5284,6 +5722,10 @@ async function startServer() {
       if (!callerIsAdmin) {
         res.status(403).json({ success: false, error: 'Administrator permission required.' });
         return;
+      }
+      const ucfg = getUsersD1Config();
+      if (!ucfg.configured) {
+        if (await tryProxyToAccountWorker(req, res, 'admin-passcode-toggle')) return;
       }
       const hmacSecret = await resolveServerAdminHmacSecret();
       if (!verifyAdminUnlockToken(req.headers['x-admin-passcode-token'], auth, hmacSecret)) {
@@ -5310,11 +5752,10 @@ async function startServer() {
         });
         return;
       }
-      const ucfg = getUsersD1Config();
       if (ucfg.configured) {
         const ok = await toggleAdminPasscodeInD1(id, body.isActive);
         if (!ok) {
-          res.status(502).json({ success: false, error: 'Failed to update passcode in Cloudflare D1.' });
+          res.status(502).json({ success: false, error: 'Failed to update passcode in Private Users Cloudflare D1.' });
           return;
         }
       }
@@ -5329,6 +5770,10 @@ async function startServer() {
         res.status(403).json({ success: false, error: 'Administrator permission required.' });
         return;
       }
+      const ucfg = getUsersD1Config();
+      if (!ucfg.configured) {
+        if (await tryProxyToAccountWorker(req, res, 'admin-passcode-delete')) return;
+      }
       const hmacSecret = await resolveServerAdminHmacSecret();
       if (!verifyAdminUnlockToken(req.headers['x-admin-passcode-token'], auth, hmacSecret)) {
         res.status(403).json({ success: false, code: 'PASSCODE_REQUIRED', error: 'Admin panel unlock session expired or invalid.' });
@@ -5339,11 +5784,10 @@ async function startServer() {
         res.status(400).json({ success: false, error: 'Passcode id is required.' });
         return;
       }
-      const ucfg = getUsersD1Config();
       if (ucfg.configured) {
         const ok = await deleteAdminPasscodeFromD1(id);
         if (!ok) {
-          res.status(502).json({ success: false, error: 'Failed to delete passcode from Cloudflare D1.' });
+          res.status(502).json({ success: false, error: 'Failed to delete passcode from Private Users Cloudflare D1.' });
           return;
         }
       }
@@ -5357,8 +5801,21 @@ async function startServer() {
         targetId: id,
         details: `Deleted admin passcode ${id}`,
       });
-      void syncAuditLogToD1(logEntry).catch(() => {});
+      void (ucfg.configured
+        ? syncAuditLogToD1(logEntry)
+        : forwardAuditLogToAccountWorkerExpress(req, logEntry)
+      ).catch(() => {});
       res.json({ success: true, configured: true, deletedId: id });
+      return;
+    }
+
+    if (action === 'cleanup-public-d1-private-tables') {
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Administrator permission required.' });
+        return;
+      }
+      const result = await cleanupPrivateAdminTablesInPublicD1();
+      res.status(result.success || !result.configured ? 200 : 502).json(result);
       return;
     }
 
@@ -5481,7 +5938,7 @@ async function startServer() {
         if (adId) {
           let listing: any = null;
           try {
-            listing = await getListingByIdFromD1(adId);
+            listing = await resolveListingFromStoreOrRemote(adId);
           } catch {}
           if (listing) {
             const priceDisplay = listing.price ? Number(listing.price).toLocaleString() : 'Negotiable';
@@ -5512,15 +5969,20 @@ async function startServer() {
     });
   }
 
-  // Background job: purge expired ads and refresh catalog sync every 5 minutes
+  // Flush buffered listing/banner interaction metrics cleanly every 2 minutes
+  setInterval(() => {
+    void flushBufferedMetricsToStoreAndD1().catch(() => {});
+  }, 2 * 60 * 1000);
+
+  // Background job: purge expired ads and refresh single-pull Cloudflare cache every 5 minutes
   setInterval(async () => {
     try {
       await purgeExpiredListingsAll(false);
-      await syncFirebaseAndBackend();
+      await syncFirebaseAndBackend(false);
     } catch (e) {
       console.error('Scheduled purge error:', e);
     }
-  }, 5 * 60 * 1000);
+  }, CLOUDFLARE_CACHE_TTL_MS);
 
   // Global error handler — prevents stack trace or internal path leakage
   app.use((err: any, _req: Request, res: Response, _next: any) => {
@@ -5538,7 +6000,7 @@ async function startServer() {
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`FindIt Market Server running on port ${PORT}`);
     purgeExpiredListingsAll(false)
-      .then(() => syncFirebaseAndBackend())
+      .then(() => syncFirebaseAndBackend(true))
       .catch(e => console.warn('Startup purge/sync notice:', e));
   });
 }

@@ -2,7 +2,7 @@ import React from 'react';
 import { Download } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
-const APK_VERSION = '3.4.0';
+const APK_VERSION = '3.4.3';
 
 export const DownloadAndroidSection: React.FC = () => {
   const { addToast } = useApp();
@@ -41,7 +41,7 @@ export const DownloadAndroidSection: React.FC = () => {
               </div>
 
               <p className="text-xs text-slate-300 leading-relaxed max-w-2xl">
-                Download <strong className="text-white">KumpiMarketUganda.apk</strong> directly from our server. Instant loading, Google Sign-In, GPS district detection, and direct Mobile Money posting for Android 5.0–15.
+                Download <strong className="text-white">KumpiMarketUganda.apk</strong> directly to your phone. Instant loading, Google Sign-In, GPS district detection, and direct Mobile Money posting for Android 5.0–15.
               </p>
 
               <p className="text-[11px] text-slate-400 pt-0.5">

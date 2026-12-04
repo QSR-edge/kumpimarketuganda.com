@@ -397,6 +397,93 @@ async function fetchCallerFromAccountWorker(
   return null;
 }
 
+async function proxyToAccountWorker(
+  request: Request,
+  env: Env,
+  targetAction: string,
+  parsedBody?: Record<string, any>
+): Promise<Response> {
+  const base = String(env.ACCOUNT_WORKER_URL || DEFAULT_ACCOUNT_WORKER_URL).trim().replace(/\/+$/, '');
+  if (!base) {
+    return workerJsonResponse(
+      request,
+      env,
+      { success: false, configured: false, error: 'Private Account Worker URL is not configured.' },
+      503
+    );
+  }
+  const headers = new Headers();
+  headers.set('Accept', 'application/json');
+  const authHeader = request.headers.get('authorization') || request.headers.get('Authorization') || '';
+  if (authHeader) headers.set('Authorization', authHeader);
+  const passcodeToken =
+    request.headers.get('X-Admin-Passcode-Token') || request.headers.get('x-admin-passcode-token') || '';
+  if (passcodeToken) headers.set('X-Admin-Passcode-Token', passcodeToken);
+
+  const init: RequestInit = {
+    method: request.method === 'POST' ? 'POST' : 'GET',
+    headers,
+  };
+  if (init.method === 'POST') {
+    headers.set('Content-Type', 'application/json');
+    init.body = JSON.stringify(parsedBody ?? {});
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 9000);
+    const upstream = await fetch(`${base}/api/d1?action=${encodeURIComponent(targetAction)}`, {
+      ...init,
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
+    const json = await upstream.json().catch(() => null);
+    if (json && typeof json === 'object') {
+      return workerJsonResponse(request, env, json, upstream.status);
+    }
+    return workerJsonResponse(
+      request,
+      env,
+      { success: false, error: `Private Account Worker HTTP ${upstream.status}` },
+      upstream.status || 502
+    );
+  } catch {
+    return workerJsonResponse(
+      request,
+      env,
+      { success: false, error: 'Private Account Worker is temporarily unreachable.' },
+      502
+    );
+  }
+}
+
+async function forwardAuditLogToAccountWorker(
+  request: Request,
+  env: Env,
+  auditEntry: Record<string, any>
+): Promise<boolean> {
+  const authHeader = request.headers.get('authorization') || request.headers.get('Authorization') || '';
+  if (!authHeader.toLowerCase().startsWith('bearer ')) return false;
+  const base = String(env.ACCOUNT_WORKER_URL || DEFAULT_ACCOUNT_WORKER_URL).trim().replace(/\/+$/, '');
+  if (!base) return false;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const res = await fetch(`${base}/api/d1?action=audit-log`, {
+      method: 'POST',
+      headers: {
+        Authorization: authHeader,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ auditLog: auditEntry }),
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 interface VerifiedFirebaseToken {
   uid: string;
   email: string;
@@ -594,51 +681,6 @@ const D1_SCHEMA_STATEMENTS: string[] = [
     raw_json TEXT NOT NULL,
     updated_at TEXT DEFAULT ''
   )`,
-  `CREATE TABLE IF NOT EXISTS users (
-    id TEXT PRIMARY KEY,
-    email TEXT DEFAULT '',
-    name TEXT DEFAULT '',
-    role TEXT DEFAULT 'seller',
-    account_type TEXT DEFAULT 'regular',
-    owner_full_name TEXT DEFAULT '',
-    phone TEXT DEFAULT '',
-    whatsapp TEXT DEFAULT '',
-    region TEXT DEFAULT '',
-    district TEXT DEFAULT '',
-    location_details TEXT DEFAULT '',
-    business_name TEXT DEFAULT '',
-    is_verified INTEGER DEFAULT 0,
-    joined_date TEXT DEFAULT '',
-    avatar_url TEXT DEFAULT '',
-    avatar_r2_key TEXT DEFAULT '',
-    national_id_number TEXT DEFAULT '',
-    national_id_url TEXT DEFAULT '',
-    national_id_r2_key TEXT DEFAULT '',
-    onboarding_completed INTEGER DEFAULT 0,
-    documents_submitted_at TEXT DEFAULT '',
-    allow_document_update INTEGER DEFAULT 0,
-    account_status TEXT DEFAULT 'active',
-    suspension_reason TEXT DEFAULT '',
-    verification_status TEXT DEFAULT 'unsubmitted',
-    verification_note TEXT DEFAULT '',
-    deletion_requested_at TEXT DEFAULT '',
-    deletion_reason TEXT DEFAULT '',
-    permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true}',
-    raw_json TEXT NOT NULL,
-    updated_at TEXT DEFAULT ''
-  )`,
-  `CREATE TABLE IF NOT EXISTS privacy_requests (
-    id TEXT PRIMARY KEY,
-    user_id TEXT DEFAULT '',
-    email TEXT DEFAULT '',
-    type TEXT DEFAULT 'complaint',
-    subject TEXT DEFAULT '',
-    message TEXT DEFAULT '',
-    status TEXT DEFAULT 'pending',
-    created_at TEXT DEFAULT '',
-    updated_at TEXT DEFAULT '',
-    raw_json TEXT NOT NULL
-  )`,
   `CREATE TABLE IF NOT EXISTS wanted_requests (
     id TEXT PRIMARY KEY,
     buyer_id TEXT DEFAULT '',
@@ -697,18 +739,6 @@ const D1_SCHEMA_STATEMENTS: string[] = [
     created_at TEXT DEFAULT '',
     raw_json TEXT NOT NULL
   )`,
-  `CREATE TABLE IF NOT EXISTS audit_logs (
-    id TEXT PRIMARY KEY,
-    actor_id TEXT DEFAULT '',
-    actor_name TEXT DEFAULT '',
-    actor_role TEXT DEFAULT '',
-    action TEXT DEFAULT '',
-    target_type TEXT DEFAULT '',
-    target_id TEXT DEFAULT '',
-    details TEXT DEFAULT '',
-    timestamp TEXT DEFAULT '',
-    raw_json TEXT NOT NULL
-  )`,
   `CREATE TABLE IF NOT EXISTS firestore_documents (
     collection_name TEXT NOT NULL,
     doc_id TEXT NOT NULL,
@@ -721,30 +751,11 @@ const D1_SCHEMA_STATEMENTS: string[] = [
     count INTEGER NOT NULL DEFAULT 0,
     reset_at INTEGER NOT NULL DEFAULT 0
   )`,
-  `CREATE TABLE IF NOT EXISTS admin_passcodes (
-    id TEXT PRIMARY KEY,
-    label TEXT NOT NULL DEFAULT '',
-    passcode_hash TEXT NOT NULL,
-    salt TEXT NOT NULL,
-    is_active INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    last_used_at TEXT DEFAULT '',
-    created_by TEXT DEFAULT ''
-  )`,
-  `CREATE TABLE IF NOT EXISTS admin_security_meta (
-    meta_key TEXT PRIMARY KEY,
-    meta_value TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  )`,
   `CREATE INDEX IF NOT EXISTS idx_listings_status_district ON listings(status, district)`,
   `CREATE INDEX IF NOT EXISTS idx_listings_category ON listings(category_id)`,
   `CREATE INDEX IF NOT EXISTS idx_wanted_status ON wanted_requests(status)`,
-  `CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)`,
   `CREATE INDEX IF NOT EXISTS idx_payments_seller ON payments(seller_id, created_at)`,
-  `CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON audit_logs(timestamp)`,
   `CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at)`,
-  `CREATE INDEX IF NOT EXISTS idx_admin_passcodes_active ON admin_passcodes(is_active, created_at)`,
 ];
 
 const USER_COLUMN_MIGRATIONS: string[] = [
@@ -769,8 +780,63 @@ const USER_COLUMN_MIGRATIONS: string[] = [
 ];
 
 const USERS_ONLY_SCHEMA_STATEMENTS: string[] = [
-  D1_SCHEMA_STATEMENTS[3],
-  D1_SCHEMA_STATEMENTS[4],
+  `CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    email TEXT DEFAULT '',
+    name TEXT DEFAULT '',
+    role TEXT DEFAULT 'seller',
+    account_type TEXT DEFAULT 'regular',
+    owner_full_name TEXT DEFAULT '',
+    phone TEXT DEFAULT '',
+    whatsapp TEXT DEFAULT '',
+    region TEXT DEFAULT '',
+    district TEXT DEFAULT '',
+    location_details TEXT DEFAULT '',
+    business_name TEXT DEFAULT '',
+    is_verified INTEGER DEFAULT 0,
+    joined_date TEXT DEFAULT '',
+    avatar_url TEXT DEFAULT '',
+    avatar_r2_key TEXT DEFAULT '',
+    national_id_number TEXT DEFAULT '',
+    national_id_url TEXT DEFAULT '',
+    national_id_r2_key TEXT DEFAULT '',
+    onboarding_completed INTEGER DEFAULT 0,
+    documents_submitted_at TEXT DEFAULT '',
+    allow_document_update INTEGER DEFAULT 0,
+    account_status TEXT DEFAULT 'active',
+    suspension_reason TEXT DEFAULT '',
+    verification_status TEXT DEFAULT 'unsubmitted',
+    verification_note TEXT DEFAULT '',
+    deletion_requested_at TEXT DEFAULT '',
+    deletion_reason TEXT DEFAULT '',
+    permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true}',
+    raw_json TEXT NOT NULL,
+    updated_at TEXT DEFAULT ''
+  )`,
+  `CREATE TABLE IF NOT EXISTS privacy_requests (
+    id TEXT PRIMARY KEY,
+    user_id TEXT DEFAULT '',
+    email TEXT DEFAULT '',
+    type TEXT DEFAULT 'complaint',
+    subject TEXT DEFAULT '',
+    message TEXT DEFAULT '',
+    status TEXT DEFAULT 'pending',
+    created_at TEXT DEFAULT '',
+    updated_at TEXT DEFAULT '',
+    raw_json TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS audit_logs (
+    id TEXT PRIMARY KEY,
+    actor_id TEXT DEFAULT '',
+    actor_name TEXT DEFAULT '',
+    actor_role TEXT DEFAULT '',
+    action TEXT DEFAULT '',
+    target_type TEXT DEFAULT '',
+    target_id TEXT DEFAULT '',
+    details TEXT DEFAULT '',
+    timestamp TEXT DEFAULT '',
+    raw_json TEXT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS admin_passcodes (
     id TEXT PRIMARY KEY,
     label TEXT NOT NULL DEFAULT '',
@@ -789,6 +855,7 @@ const USERS_ONLY_SCHEMA_STATEMENTS: string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)`,
   `CREATE INDEX IF NOT EXISTS idx_privacy_user ON privacy_requests(user_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON audit_logs(timestamp)`,
   `CREATE INDEX IF NOT EXISTS idx_admin_passcodes_active ON admin_passcodes(is_active, created_at)`,
 ];
 
@@ -1503,6 +1570,49 @@ async function uploadImagesToR2Binding(
   };
 }
 
+const LEGACY_PRIVATE_TABLES_IN_PUBLIC_D1 = [
+  'admin_passcodes',
+  'admin_security_meta',
+  'audit_logs',
+  'privacy_requests',
+  'users',
+] as const;
+
+async function cleanupEmptyPrivateTablesFromPublicDb(db: WorkerD1Database): Promise<void> {
+  try {
+    const existingRes = await db
+      .prepare(
+        `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('admin_passcodes','admin_security_meta','audit_logs','privacy_requests','users')`
+      )
+      .all<{ name: string }>();
+    const existingNames = new Set((existingRes.results || []).map((r) => String(r.name || '')));
+    if (existingNames.size === 0) return;
+
+    let adminPasscodesCount = 0;
+    if (existingNames.has('admin_passcodes')) {
+      const cntRow = await db.prepare(`SELECT COUNT(*) AS cnt FROM admin_passcodes`).first<{ cnt: number }>().catch(() => null);
+      adminPasscodesCount = Number(cntRow?.cnt || 0);
+      if (adminPasscodesCount === 0) {
+        await db.prepare(`DROP TABLE IF EXISTS admin_passcodes`).run().catch(() => {});
+      }
+    }
+    if (existingNames.has('admin_security_meta') && adminPasscodesCount === 0) {
+      await db.prepare(`DROP TABLE IF EXISTS admin_security_meta`).run().catch(() => {});
+    }
+    for (const tbl of ['audit_logs', 'privacy_requests', 'users'] as const) {
+      if (!existingNames.has(tbl)) continue;
+      const cntRow = await db.prepare(`SELECT COUNT(*) AS cnt FROM ${tbl}`).first<{ cnt: number }>().catch(() => null);
+      if (Number(cntRow?.cnt || 0) === 0) {
+        await db.prepare(`DROP TABLE IF EXISTS ${tbl}`).run().catch(() => {});
+      }
+    }
+    await db.prepare(`DROP INDEX IF EXISTS idx_users_email`).run().catch(() => {});
+    await db.prepare(`DROP INDEX IF EXISTS idx_privacy_user`).run().catch(() => {});
+    await db.prepare(`DROP INDEX IF EXISTS idx_audit_timestamp`).run().catch(() => {});
+    await db.prepare(`DROP INDEX IF EXISTS idx_admin_passcodes_active`).run().catch(() => {});
+  } catch {}
+}
+
 async function ensureD1Schema(db: WorkerD1Database, force = false): Promise<boolean> {
   if (!force && schemaReady) return true;
   try {
@@ -1510,11 +1620,7 @@ async function ensureD1Schema(db: WorkerD1Database, force = false): Promise<bool
     const results = await db.batch(stmts);
     const ok = results.every((r) => r.success !== false);
     if (ok) {
-      for (const alterSql of USER_COLUMN_MIGRATIONS) {
-        try {
-          await db.prepare(alterSql).run();
-        } catch {}
-      }
+      await cleanupEmptyPrivateTablesFromPublicDb(db);
       schemaReady = true;
     }
     return ok;
@@ -1525,7 +1631,7 @@ async function ensureD1Schema(db: WorkerD1Database, force = false): Promise<bool
 
 async function ensureUsersD1Schema(usersDb: WorkerD1Database, dedicated: boolean, force = false): Promise<boolean> {
   if (!dedicated) {
-    return ensureD1Schema(usersDb, force);
+    return false;
   }
   if (!force && usersSchemaReady) return true;
   try {
@@ -2142,6 +2248,7 @@ async function runUserBatchMutations(
   dedicated: boolean,
   mutations: SqlMutation[]
 ): Promise<boolean> {
+  if (!dedicated) return false;
   if (mutations.length === 0) return true;
   const ok = await ensureUsersD1Schema(usersDb, dedicated);
   if (!ok) return false;
@@ -2301,7 +2408,6 @@ function exportSnapshotAsSqliteDump(snapshot: Record<string, any>, dbId: string)
   if (snapshot.settings) allMutations.push(...buildSettingsMutation(snapshot.settings, 'platform'));
   for (const cat of snapshot.categories || []) if (cat?.id) allMutations.push(...buildCategoryMutation(cat));
   for (const ad of snapshot.listings || []) if (ad?.id) allMutations.push(...buildListingMutation(ad));
-  for (const u of snapshot.users || []) if (u?.id) allMutations.push(...buildUserMutation(u));
   for (const w of snapshot.wantedRequests || []) if (w?.id) allMutations.push(...buildWantedMutation(w));
   for (const rep of snapshot.reports || []) if (rep?.id) allMutations.push(...buildReportMutation(rep));
   for (const conv of snapshot.conversations || []) if (conv?.id) allMutations.push(...buildConversationMutation(conv));
@@ -2751,8 +2857,64 @@ async function apReadPasscodesFromDb(targetDb: WorkerD1Database) {
 
 async function handleD1(request: Request, url: URL, env: Env): Promise<Response> {
   const corsHeaders = (methods = 'GET, POST, DELETE, OPTIONS') => buildWorkerCorsHeaders(request, methods, env);
-  const jsonResponse = (data: unknown, status = 200, methods = 'GET, POST, DELETE, OPTIONS') =>
-    workerJsonResponse(request, env, data, status, methods);
+  const action = String(url.searchParams.get('action') || '').toLowerCase();
+
+  const statusParam = String(url.searchParams.get('status') || '').trim().toLowerCase();
+  const sellerParam = String(url.searchParams.get('sellerId') || '').trim();
+  const hasFreshParam = url.searchParams.has('fresh');
+  const hasAuthHeader = Boolean((request.headers.get('authorization') || '').trim());
+  const isEdgeCacheablePublicGet =
+    request.method === 'GET' &&
+    !hasAuthHeader &&
+    !hasFreshParam &&
+    !sellerParam &&
+    (!statusParam || statusParam === 'active') &&
+    (action === 'listings' ||
+      action === 'boosted-banner' ||
+      action === 'categories' ||
+      action === 'settings' ||
+      action === 'wanted');
+
+  const edgeCache: any = typeof caches !== 'undefined' ? (caches as any).default : null;
+  const edgeCacheUrl = new URL(url.toString());
+  edgeCacheUrl.searchParams.delete('fresh');
+  const edgeCacheReq = isEdgeCacheablePublicGet ? new Request(edgeCacheUrl.toString(), { method: 'GET' }) : null;
+
+  if (edgeCache && edgeCacheReq) {
+    try {
+      const cachedHit: Response | undefined = await edgeCache.match(edgeCacheReq);
+      if (cachedHit) {
+        const hitHeaders = new Headers(cachedHit.headers);
+        for (const [hk, hv] of Object.entries(corsHeaders())) {
+          hitHeaders.set(hk, hv);
+        }
+        hitHeaders.set('Cache-Control', 'public, max-age=60, s-maxage=60');
+        hitHeaders.set('X-Kumpi-Edge-Cache', 'HIT');
+        return new Response(cachedHit.body, {
+          status: cachedHit.status,
+          headers: hitHeaders,
+        });
+      }
+    } catch {}
+  }
+
+  const jsonResponse = async (data: unknown, status = 200, methods = 'GET, POST, DELETE, OPTIONS'): Promise<Response> => {
+    const res = workerJsonResponse(request, env, data, status, methods);
+    if (edgeCache && edgeCacheReq && status === 200) {
+      try {
+        const resForCache = res.clone();
+        const cacheHeaders = new Headers(resForCache.headers);
+        cacheHeaders.delete('Access-Control-Allow-Origin');
+        cacheHeaders.set('Cache-Control', 'public, max-age=60, s-maxage=60');
+        await edgeCache.put(edgeCacheReq, new Response(resForCache.body, { status: 200, headers: cacheHeaders }));
+      } catch {}
+      const outHeaders = new Headers(res.headers);
+      outHeaders.set('Cache-Control', 'public, max-age=60, s-maxage=60');
+      outHeaders.set('X-Kumpi-Edge-Cache', 'MISS');
+      return new Response(res.body, { status: res.status, headers: outHeaders });
+    }
+    return res;
+  };
 
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: corsHeaders() });
@@ -2763,7 +2925,6 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
   const dbId = String(env.CLOUDFLARE_D1_DATABASE_ID || DEFAULT_D1_DATABASE_ID);
   const usersDbId = String(env.CLOUDFLARE_USERS_D1_DATABASE_ID || '');
   const configured = Boolean(db);
-  const action = String(url.searchParams.get('action') || '').toLowerCase();
 
   const auth = await verifyFirebaseRequestToken(request);
   let callerUser: Record<string, any> | null = null;
@@ -2782,6 +2943,44 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
   const callerIsAdmin = isCallerAdmin(auth, callerUser, env);
 
   if (request.method === 'GET') {
+    if (action === 'boosted-banner') {
+      if (!db) return jsonResponse({ success: false, configured: false, error: 'D1 not configured' }, 503);
+      await ensureD1Schema(db);
+      const suspendedIds = new Set<string>();
+      if (usersDb) {
+        const suspRes = await usersDb
+          .prepare(`SELECT id FROM users WHERE account_status = 'suspended'`)
+          .all<{ id: string }>()
+          .catch(() => ({ success: false, results: [] as { id: string }[] }));
+        for (const r of suspRes.results || []) {
+          if (r?.id) suspendedIds.add(r.id);
+        }
+      }
+      const qRes = await db
+        .prepare(`SELECT raw_json FROM listings WHERE status = 'active' ORDER BY created_at DESC`)
+        .all<{ raw_json: string }>();
+      const now = Date.now();
+      const boosted: Record<string, any>[] = [];
+      for (const row of qRes.results || []) {
+        try {
+          const ad = JSON.parse(row.raw_json);
+          if (!ad || !ad.id || String(ad.status || '').toLowerCase() !== 'active') continue;
+          if (!ad.isBoosted || ad.isBannerActive === false) continue;
+          if (ad.sellerSuspended === true || suspendedIds.has(String(ad.sellerId || ''))) continue;
+          if (ad.boostExpiresAt) {
+            const boostExpMs = new Date(ad.boostExpiresAt).getTime();
+            if (!isNaN(boostExpMs) && boostExpMs <= now) continue;
+          }
+          if (ad.expiresAt) {
+            const expMs = new Date(ad.expiresAt).getTime();
+            if (!isNaN(expMs) && expMs <= now) continue;
+          }
+          boosted.push(ad);
+        } catch {}
+      }
+      return jsonResponse({ success: true, configured: true, listings: boosted });
+    }
+
     if (action === 'listings') {
       if (!db) return jsonResponse({ success: false, configured: false, error: 'D1 not configured' }, 503);
       await ensureD1Schema(db);
@@ -3086,19 +3285,21 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
     }
 
     if (action === 'audit-logs') {
-      if (!db) return jsonResponse({ success: false, configured: false, error: 'D1 not configured' }, 503);
       if (!auth) return jsonResponse({ success: false, error: 'Authentication required' }, 401);
       if (!callerIsAdmin) return jsonResponse({ success: false, error: 'Admin permission required' }, 403);
-      await ensureD1Schema(db);
-      const qRes = await db.prepare(`SELECT raw_json FROM audit_logs ORDER BY timestamp DESC LIMIT 200`).all<{ raw_json: string }>();
-      const auditLogs: Record<string, any>[] = [];
-      for (const row of qRes.results || []) {
-        try {
-          const log = JSON.parse(row.raw_json);
-          if (log?.id) auditLogs.push(log);
-        } catch {}
+      if (usersDb && usersDbDedicated) {
+        await ensureUsersD1Schema(usersDb, true);
+        const qRes = await usersDb.prepare(`SELECT raw_json FROM audit_logs ORDER BY timestamp DESC LIMIT 200`).all<{ raw_json: string }>();
+        const auditLogs: Record<string, any>[] = [];
+        for (const row of qRes.results || []) {
+          try {
+            const log = JSON.parse(row.raw_json);
+            if (log?.id) auditLogs.push(log);
+          } catch {}
+        }
+        return jsonResponse({ success: true, configured: true, auditLogs });
       }
-      return jsonResponse({ success: true, configured: true, auditLogs });
+      return proxyToAccountWorker(request, env, 'audit-logs');
     }
 
     if (action === 'admin-stats') {
@@ -3313,14 +3514,16 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
     }
 
     if (action === 'admin-passcode-status') {
-      const passcodeDb = usersDb || db;
-      if (!passcodeDb) return jsonResponse({ success: false, configured: false, error: 'D1 not configured' }, 503);
       if (!auth) return jsonResponse({ success: false, error: 'Authentication required' }, 401);
       if (!callerIsAdmin) return jsonResponse({ success: false, error: 'Administrator permission required' }, 403);
+      if (!usersDb || !usersDbDedicated) {
+        return proxyToAccountWorker(request, env, 'admin-passcode-status');
+      }
+      await ensureUsersD1Schema(usersDb, true);
       const envPasscodeConfigured = String(env.ADMIN_PANEL_PASSCODE || '').trim().length > 0;
-      const list = await apReadPasscodesFromDb(passcodeDb);
+      const list = await apReadPasscodesFromDb(usersDb);
       const activeCount = list.filter((p) => p.isActive).length;
-      const hmacSecret = await apResolveHmacSecret(passcodeDb, env);
+      const hmacSecret = await apResolveHmacSecret(usersDb, env);
       const unlocked = await apVerifyUnlockToken(request, auth, callerIsAdmin, hmacSecret);
       return jsonResponse({
         success: true,
@@ -3334,16 +3537,18 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
     }
 
     if (action === 'admin-passcodes') {
-      const passcodeDb = usersDb || db;
-      if (!passcodeDb) return jsonResponse({ success: false, configured: false, error: 'D1 not configured' }, 503);
       if (!auth) return jsonResponse({ success: false, error: 'Authentication required' }, 401);
       if (!callerIsAdmin) return jsonResponse({ success: false, error: 'Administrator permission required' }, 403);
-      const hmacSecret = await apResolveHmacSecret(passcodeDb, env);
+      if (!usersDb || !usersDbDedicated) {
+        return proxyToAccountWorker(request, env, 'admin-passcodes');
+      }
+      await ensureUsersD1Schema(usersDb, true);
+      const hmacSecret = await apResolveHmacSecret(usersDb, env);
       const unlocked = await apVerifyUnlockToken(request, auth, callerIsAdmin, hmacSecret);
       if (!unlocked) {
         return jsonResponse({ success: false, code: 'PASSCODE_REQUIRED', error: 'Admin panel passcode verification required.' }, 403);
       }
-      const list = await apReadPasscodesFromDb(passcodeDb);
+      const list = await apReadPasscodesFromDb(usersDb);
       const safePasscodes = list.map(({ passcodeHash: _h, salt: _s, ...safe }) => safe);
       const envPasscodeConfigured = String(env.ADMIN_PANEL_PASSCODE || '').trim().length > 0;
       return jsonResponse({
@@ -3366,15 +3571,19 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
              (SELECT COUNT(*) FROM wanted_requests) AS wanted_requests,
              (SELECT COUNT(*) FROM reports) AS reports,
              (SELECT COUNT(*) FROM conversations) AS conversations,
-             (SELECT COUNT(*) FROM payments) AS payments,
-             (SELECT COUNT(*) FROM audit_logs) AS audit_logs`
+             (SELECT COUNT(*) FROM payments) AS payments`
         )
         .first<Record<string, number>>();
       let usersCount = 0;
-      if (usersDb) {
-        await ensureUsersD1Schema(usersDb, usersDbDedicated);
-        const uRow = await usersDb.prepare(`SELECT COUNT(*) AS users FROM users`).first<{ users: number }>().catch(() => null);
+      let auditLogsCount = 0;
+      if (usersDb && usersDbDedicated) {
+        await ensureUsersD1Schema(usersDb, true);
+        const [uRow, aRow] = await Promise.all([
+          usersDb.prepare(`SELECT COUNT(*) AS users FROM users`).first<{ users: number }>().catch(() => null),
+          usersDb.prepare(`SELECT COUNT(*) AS audit_logs FROM audit_logs`).first<{ audit_logs: number }>().catch(() => null),
+        ]);
         usersCount = Number(uRow?.users || 0);
+        auditLogsCount = Number(aRow?.audit_logs || 0);
       }
       if (row) {
         tables = {
@@ -3386,7 +3595,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
           reports: Number(row.reports || 0),
           conversations: Number(row.conversations || 0),
           payments: Number(row.payments || 0),
-          audit_logs: Number(row.audit_logs || 0),
+          audit_logs: auditLogsCount,
         };
       }
     }
@@ -3974,9 +4183,15 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         ),
         timestamp: nowIso(),
       };
-      mainMutations.push(...buildAuditLogMutation(auditEntry));
+      if (usersDb && usersDbDedicated) {
+        await runUserBatchMutations(usersDb, true, buildAuditLogMutation(auditEntry));
+      } else {
+        await forwardAuditLogToAccountWorker(request, env, auditEntry);
+      }
 
-      await runBatchMutations(db, mainMutations);
+      if (mainMutations.length > 0) {
+        await runBatchMutations(db, mainMutations);
+      }
       return jsonResponse({ success: userOk, configured: true, user: updated }, userOk ? 200 : 502);
     }
 
@@ -4817,7 +5032,9 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         if (!callerIsAdmin) return jsonResponse({ success: false, error: 'Admin permission required' }, 403);
         ok = await runBatchMutations(db, buildSettingsMutation(data, 'platform'));
       } else if (type === 'user' && data.id) {
-        if (!usersDb) return jsonResponse({ success: false, error: 'Users D1 not configured.' }, 503);
+        if (!usersDb || !usersDbDedicated) {
+          return proxyToAccountWorker(request, env, 'push-item', body);
+        }
         const targetId = String(data.id);
         if (!callerIsAdmin && !isOwnerOfRecord(auth, callerUser, targetId)) {
           return jsonResponse({ success: false, error: 'Access denied to modify another user account.' }, 403);
@@ -5021,9 +5238,11 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
     if (postAction === 'admin-passcode-verify') {
       if (!auth) return jsonResponse({ success: false, error: 'Authentication required' }, 401);
       if (!callerIsAdmin) return jsonResponse({ success: false, error: 'Administrator permission required.' }, 403);
-      const passcodeDb = usersDb || db;
-      if (!passcodeDb) return jsonResponse({ success: false, configured: false, error: 'D1 not configured' }, 503);
-      const rl = await enforceWorkerRateLimit(db, `admpass:${auth.uid}:${clientIp}`, 5, 300);
+      if (!usersDb || !usersDbDedicated) {
+        return proxyToAccountWorker(request, env, 'admin-passcode-verify', body);
+      }
+      await ensureUsersD1Schema(usersDb, true);
+      const rl = await enforceWorkerRateLimit(usersDb, `admpass:${auth.uid}:${clientIp}`, 5, 300);
       if (!rl.allowed) {
         return workerJsonResponse(
           request,
@@ -5043,7 +5262,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         return jsonResponse({ success: false, error: 'Passcode is required.' }, 400);
       }
       const envPasscode = String(env.ADMIN_PANEL_PASSCODE || '').trim();
-      const list = await apReadPasscodesFromDb(passcodeDb);
+      const list = await apReadPasscodesFromDb(usersDb);
       let matchedId: string | null = null;
       let matched = false;
       if (envPasscode && (await apConstTimeEqualStrings(candidate, envPasscode))) {
@@ -5063,13 +5282,13 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       }
       if (matchedId) {
         const now = nowIso();
-        await passcodeDb
+        await usersDb
           .prepare(`UPDATE admin_passcodes SET last_used_at = ?, updated_at = ? WHERE id = ?`)
           .bind(now, now, matchedId)
           .run()
           .catch(() => {});
       }
-      const hmacSecret = await apResolveHmacSecret(passcodeDb, env);
+      const hmacSecret = await apResolveHmacSecret(usersDb, env);
       const issued = await apSignUnlockToken(auth, hmacSecret);
       return jsonResponse({
         success: true,
@@ -5082,12 +5301,14 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
     if (postAction === 'admin-passcode-create') {
       if (!auth) return jsonResponse({ success: false, error: 'Authentication required' }, 401);
       if (!callerIsAdmin) return jsonResponse({ success: false, error: 'Administrator permission required.' }, 403);
-      const passcodeDb = usersDb || db;
-      if (!passcodeDb) return jsonResponse({ success: false, configured: false, error: 'D1 not configured' }, 503);
+      if (!usersDb || !usersDbDedicated) {
+        return proxyToAccountWorker(request, env, 'admin-passcode-create', body);
+      }
+      await ensureUsersD1Schema(usersDb, true);
       const envPasscodeConfigured = String(env.ADMIN_PANEL_PASSCODE || '').trim().length > 0;
-      const existingList = await apReadPasscodesFromDb(passcodeDb);
+      const existingList = await apReadPasscodesFromDb(usersDb);
       const isBootstrap = existingList.length === 0 && !envPasscodeConfigured;
-      const hmacSecret = await apResolveHmacSecret(passcodeDb, env);
+      const hmacSecret = await apResolveHmacSecret(usersDb, env);
       if (!isBootstrap) {
         const unlocked = await apVerifyUnlockToken(request, auth, callerIsAdmin, hmacSecret);
         if (!unlocked) {
@@ -5109,7 +5330,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       const { passcodeHash, salt } = await apHashPasscode(passcode);
       const id = `apc_${Date.now()}_${apBytesToHex(crypto.getRandomValues(new Uint8Array(4)))}`;
       const now = nowIso();
-      const ins = await passcodeDb
+      const ins = await usersDb
         .prepare(
           `INSERT INTO admin_passcodes (id, label, passcode_hash, salt, is_active, created_at, updated_at, last_used_at, created_by)
            VALUES (?, ?, ?, ?, 1, ?, ?, '', ?)`
@@ -5117,7 +5338,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         .bind(id, label, passcodeHash, salt, now, now, auth.email)
         .run();
       if (!ins.success) {
-        return jsonResponse({ success: false, error: 'Failed to store admin passcode in D1.' }, 502);
+        return jsonResponse({ success: false, error: 'Failed to store admin passcode in Private D1.' }, 502);
       }
       const safeRecord = {
         id,
@@ -5142,9 +5363,11 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
     if (postAction === 'admin-passcode-toggle') {
       if (!auth) return jsonResponse({ success: false, error: 'Authentication required' }, 401);
       if (!callerIsAdmin) return jsonResponse({ success: false, error: 'Administrator permission required.' }, 403);
-      const passcodeDb = usersDb || db;
-      if (!passcodeDb) return jsonResponse({ success: false, configured: false, error: 'D1 not configured' }, 503);
-      const hmacSecret = await apResolveHmacSecret(passcodeDb, env);
+      if (!usersDb || !usersDbDedicated) {
+        return proxyToAccountWorker(request, env, 'admin-passcode-toggle', body);
+      }
+      await ensureUsersD1Schema(usersDb, true);
+      const hmacSecret = await apResolveHmacSecret(usersDb, env);
       const unlocked = await apVerifyUnlockToken(request, auth, callerIsAdmin, hmacSecret);
       if (!unlocked) {
         return jsonResponse({ success: false, code: 'PASSCODE_REQUIRED', error: 'Admin panel unlock session expired or invalid.' }, 403);
@@ -5153,7 +5376,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       if (!id || typeof body.isActive !== 'boolean') {
         return jsonResponse({ success: false, error: 'Valid passcode id and isActive flag are required.' }, 400);
       }
-      const list = await apReadPasscodesFromDb(passcodeDb);
+      const list = await apReadPasscodesFromDb(usersDb);
       const target = list.find((p) => p.id === id);
       if (!target) {
         return jsonResponse({ success: false, error: 'Passcode not found.' }, 404);
@@ -5167,12 +5390,12 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         }, 400);
       }
       const now = nowIso();
-      const upd = await passcodeDb
+      const upd = await usersDb
         .prepare(`UPDATE admin_passcodes SET is_active = ?, updated_at = ? WHERE id = ?`)
         .bind(body.isActive ? 1 : 0, now, id)
         .run();
       if (!upd.success) {
-        return jsonResponse({ success: false, error: 'Failed to update passcode in D1.' }, 502);
+        return jsonResponse({ success: false, error: 'Failed to update passcode in Private D1.' }, 502);
       }
       const { passcodeHash: _h, salt: _s, ...safe } = target;
       return jsonResponse({ success: true, configured: true, passcode: { ...safe, isActive: body.isActive, updatedAt: now } });
@@ -5181,9 +5404,11 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
     if (postAction === 'admin-passcode-delete') {
       if (!auth) return jsonResponse({ success: false, error: 'Authentication required' }, 401);
       if (!callerIsAdmin) return jsonResponse({ success: false, error: 'Administrator permission required.' }, 403);
-      const passcodeDb = usersDb || db;
-      if (!passcodeDb) return jsonResponse({ success: false, configured: false, error: 'D1 not configured' }, 503);
-      const hmacSecret = await apResolveHmacSecret(passcodeDb, env);
+      if (!usersDb || !usersDbDedicated) {
+        return proxyToAccountWorker(request, env, 'admin-passcode-delete', body);
+      }
+      await ensureUsersD1Schema(usersDb, true);
+      const hmacSecret = await apResolveHmacSecret(usersDb, env);
       const unlocked = await apVerifyUnlockToken(request, auth, callerIsAdmin, hmacSecret);
       if (!unlocked) {
         return jsonResponse({ success: false, code: 'PASSCODE_REQUIRED', error: 'Admin panel unlock session expired or invalid.' }, 403);
@@ -5192,11 +5417,136 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       if (!id) {
         return jsonResponse({ success: false, error: 'Passcode id is required.' }, 400);
       }
-      const del = await passcodeDb.prepare(`DELETE FROM admin_passcodes WHERE id = ?`).bind(id).run();
+      const del = await usersDb.prepare(`DELETE FROM admin_passcodes WHERE id = ?`).bind(id).run();
       if (!del.success) {
-        return jsonResponse({ success: false, error: 'Failed to delete passcode from D1.' }, 502);
+        return jsonResponse({ success: false, error: 'Failed to delete passcode from Private D1.' }, 502);
       }
       return jsonResponse({ success: true, configured: true, deletedId: id });
+    }
+
+    if (postAction === 'cleanup-public-d1-private-tables') {
+      if (!auth || !callerIsAdmin) {
+        return jsonResponse({ success: false, error: 'Administrator permission required.' }, 403);
+      }
+      const existingRes = await db
+        .prepare(
+          `SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('admin_passcodes','admin_security_meta','audit_logs','privacy_requests','users')`
+        )
+        .all<{ name: string }>()
+        .catch(() => ({ results: [] as { name: string }[] }));
+      const present = new Set((existingRes.results || []).map((r) => String(r.name || '')));
+      let migratedAuditLogs = 0;
+      let migratedAdminPasscodes = 0;
+      let migratedUsers = 0;
+      let migratedPrivacyRequests = 0;
+      if (usersDb && usersDbDedicated) {
+        await ensureUsersD1Schema(usersDb, true).catch(() => false);
+        if (present.has('admin_security_meta')) {
+          const metaRes = await db
+            .prepare(`SELECT meta_key, meta_value, updated_at FROM admin_security_meta`)
+            .all<{ meta_key: string; meta_value: string; updated_at: string }>()
+            .catch(() => ({ results: [] as { meta_key: string; meta_value: string; updated_at: string }[] }));
+          for (const m of metaRes.results || []) {
+            if (m?.meta_key && m?.meta_value) {
+              await usersDb
+                .prepare(`INSERT OR IGNORE INTO admin_security_meta (meta_key, meta_value, updated_at) VALUES (?, ?, ?)`)
+                .bind(String(m.meta_key), String(m.meta_value), String(m.updated_at || nowIso()))
+                .run()
+                .catch(() => {});
+            }
+          }
+        }
+        if (present.has('admin_passcodes')) {
+          const passRes = await db
+            .prepare(
+              `SELECT id, label, passcode_hash, salt, is_active, created_at, updated_at, last_used_at, created_by FROM admin_passcodes`
+            )
+            .all<any>()
+            .catch(() => ({ results: [] as any[] }));
+          for (const p of passRes.results || []) {
+            if (p?.id && p?.passcode_hash && p?.salt) {
+              const ins = await usersDb
+                .prepare(
+                  `INSERT OR IGNORE INTO admin_passcodes (id, label, passcode_hash, salt, is_active, created_at, updated_at, last_used_at, created_by)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+                )
+                .bind(
+                  String(p.id),
+                  String(p.label || ''),
+                  String(p.passcode_hash),
+                  String(p.salt),
+                  Number(p.is_active) ? 1 : 0,
+                  String(p.created_at || nowIso()),
+                  String(p.updated_at || nowIso()),
+                  String(p.last_used_at || ''),
+                  String(p.created_by || '')
+                )
+                .run()
+                .catch(() => ({ success: false }));
+              if (ins.success) migratedAdminPasscodes++;
+            }
+          }
+        }
+        if (present.has('users')) {
+          const uRes = await db.prepare(`SELECT raw_json FROM users`).all<{ raw_json: string }>().catch(() => ({ results: [] }));
+          for (const r of uRes.results || []) {
+            try {
+              const u = JSON.parse(r.raw_json);
+              if (u?.id) {
+                await runUserBatchMutations(usersDb, true, buildUserMutation(u));
+                migratedUsers++;
+              }
+            } catch {}
+          }
+        }
+        if (present.has('privacy_requests')) {
+          const pRes = await db.prepare(`SELECT raw_json FROM privacy_requests`).all<{ raw_json: string }>().catch(() => ({ results: [] }));
+          for (const r of pRes.results || []) {
+            try {
+              const p = JSON.parse(r.raw_json);
+              if (p?.id) {
+                await runUserBatchMutations(usersDb, true, buildPrivacyRequestMutation(p));
+                migratedPrivacyRequests++;
+              }
+            } catch {}
+          }
+        }
+      }
+      if (present.has('audit_logs')) {
+        const logsRes = await db.prepare(`SELECT raw_json FROM audit_logs`).all<{ raw_json: string }>().catch(() => ({ results: [] }));
+        for (const r of logsRes.results || []) {
+          try {
+            const log = JSON.parse(r.raw_json);
+            if (log?.id) {
+              if (usersDb && usersDbDedicated) {
+                await runUserBatchMutations(usersDb, true, buildAuditLogMutation(log));
+              } else {
+                await forwardAuditLogToAccountWorker(request, env, log);
+              }
+              migratedAuditLogs++;
+            }
+          } catch {}
+        }
+      }
+      const droppedTables: string[] = [];
+      for (const tbl of LEGACY_PRIVATE_TABLES_IN_PUBLIC_D1) {
+        if (!present.has(tbl)) continue;
+        await db.prepare(`DROP TABLE IF EXISTS ${tbl}`).run().catch(() => {});
+        droppedTables.push(tbl);
+      }
+      await db.prepare(`DROP INDEX IF EXISTS idx_users_email`).run().catch(() => {});
+      await db.prepare(`DROP INDEX IF EXISTS idx_privacy_user`).run().catch(() => {});
+      await db.prepare(`DROP INDEX IF EXISTS idx_audit_timestamp`).run().catch(() => {});
+      await db.prepare(`DROP INDEX IF EXISTS idx_admin_passcodes_active`).run().catch(() => {});
+      return jsonResponse({
+        success: true,
+        configured: true,
+        migratedAuditLogs,
+        migratedAdminPasscodes,
+        migratedUsers,
+        migratedPrivacyRequests,
+        droppedTables,
+      });
     }
 
     // Full snapshot sync (Admin-only)

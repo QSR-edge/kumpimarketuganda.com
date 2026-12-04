@@ -118,6 +118,8 @@
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="preconnect" href="https://kumpimarketaccountworker.saviorquest3.workers.dev" crossorigin>
+    <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap">
@@ -127,15 +129,7 @@
     </noscript>
   </head>
   <body>
-    <div id="root">
-      <div id="kmu-boot-screen" style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;background:#e9eef4;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;text-align:center;color:#0f172a;">
-        <img src="/pwa-192x192.png" alt="Kumpi Market Uganda" style="width:76px;height:76px;border-radius:50%;background:transparent;margin-bottom:14px;object-fit:contain;" />
-        <div style="font-size:18px;font-weight:800;color:#0f172a;margin-bottom:4px;">Kumpi Market Uganda</div>
-        <div id="kmu-boot-msg" style="font-size:13px;color:#475569;margin-bottom:16px;">Loading marketplace...</div>
-        <div id="kmu-boot-spinner" style="width:28px;height:28px;border:3px solid #cbd5e1;border-top-color:#059669;border-radius:50%;animation:kmuSpin 0.8s linear infinite;"></div>
-      </div>
-      <style>@keyframes kmuSpin{to{transform:rotate(360deg);}}</style>
-    </div>
+    <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

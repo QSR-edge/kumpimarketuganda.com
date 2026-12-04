@@ -63,17 +63,24 @@ convert "$SRC_LOGO" -filter Lanczos -resize 236x236 -gravity center -background 
   "$RES_DIR/drawable-nodpi/app_logo_square.png"
 echo "Generated crisp APK launcher icons & internal header logo OK"
 
-# 2. Compile & link Android resources with aapt2
+# Copy real marketplace hero & category assets into APK assets/images for instant 0ms loading & >= 2 MB bundle
+mkdir -p "$BUILD_DIR/assets/images"
+if [ -d "$ROOT_DIR/public/assets/images" ]; then
+  cp -f "$ROOT_DIR/public/assets/images/"* "$BUILD_DIR/assets/images/" 2>/dev/null || true
+fi
+
+# 2. Compile & link Android resources + bundled assets with aapt2
 "$BUILD_TOOLS/aapt2" compile --dir "$APP_DIR/res" -o "$BUILD_DIR/res_compiled.zip"
 "$BUILD_TOOLS/aapt2" link \
   -o "$BUILD_DIR/unaligned.apk" \
   -I "$ANDROID_JAR" \
   --manifest "$APP_DIR/AndroidManifest.xml" \
   --java "$BUILD_DIR/gen" \
+  -A "$BUILD_DIR/assets" \
   --min-sdk-version 21 \
   --target-sdk-version 34 \
-  --version-code 16 \
-  --version-name "3.4.1" \
+  --version-code 18 \
+  --version-name "3.4.3" \
   "$BUILD_DIR/res_compiled.zip"
 
 # 3. Compile native Java sources -> JVM bytecode -> Dalvik classes.dex
@@ -119,6 +126,13 @@ openssl pkcs12 -export -in "$CERT_PEM" -inkey "$KEY_PEM" \
 
 cp "$OUT_APK_1" "$OUT_APK_2"
 rm -f "${OUT_APK_1}.idsig" "${OUT_APK_2}.idsig"
+
+APK_BYTES="$(stat -c%s "$OUT_APK_1")"
+echo "Signed APK size: ${APK_BYTES} bytes"
+if [ "$APK_BYTES" -lt 2097152 ]; then
+  echo "ERROR: APK size ${APK_BYTES} is below required 2 MB minimum (2097152 bytes)!"
+  exit 1
+fi
 
 "$BUILD_TOOLS/apksigner" verify --verbose "$OUT_APK_1"
 ls -lh "$OUT_APK_1" "$OUT_APK_2"

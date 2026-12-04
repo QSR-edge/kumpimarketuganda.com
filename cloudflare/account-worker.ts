@@ -619,9 +619,22 @@ const USERS_SCHEMA_STATEMENTS: string[] = [
     meta_value TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS audit_logs (
+    id TEXT PRIMARY KEY,
+    actor_id TEXT DEFAULT '',
+    actor_name TEXT DEFAULT '',
+    actor_role TEXT DEFAULT '',
+    action TEXT DEFAULT '',
+    target_type TEXT DEFAULT '',
+    target_id TEXT DEFAULT '',
+    details TEXT DEFAULT '',
+    timestamp TEXT DEFAULT '',
+    raw_json TEXT NOT NULL
+  )`,
   `CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)`,
   `CREATE INDEX IF NOT EXISTS idx_privacy_user ON privacy_requests(user_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_admin_passcodes_active ON admin_passcodes(is_active, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON audit_logs(timestamp)`,
 ];
 
 const USER_COLUMN_MIGRATIONS: string[] = [
@@ -867,6 +880,51 @@ function buildPrivacyRequestMutation(reqRec: Record<string, any>): SqlMutation[]
       ],
     },
   ];
+}
+
+function buildAuditLogMutation(log: Record<string, any>): SqlMutation[] {
+  const raw = JSON.stringify(log);
+  return [
+    {
+      sql: `INSERT INTO audit_logs (
+              id, actor_id, actor_name, actor_role, action, target_type, target_id, details, timestamp, raw_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO NOTHING`,
+      params: [
+        String(log.id),
+        String(log.actorId || ''),
+        String(log.actorName || ''),
+        String(log.actorRole || ''),
+        String(log.action || ''),
+        String(log.targetType || 'setting'),
+        String(log.targetId || ''),
+        String(log.details || ''),
+        String(log.timestamp || nowIso()),
+        raw,
+      ],
+    },
+  ];
+}
+
+async function recordPrivateAuditLog(
+  usersDb: WorkerD1Database,
+  auth: { uid: string; email?: string; name?: string },
+  callerUser: Record<string, any> | null,
+  entry: { action: string; targetType?: string; targetId?: string; details?: string }
+): Promise<Record<string, any> | null> {
+  const rec = {
+    id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    actorId: String(callerUser?.id || auth.uid || ''),
+    actorName: String(callerUser?.name || auth.name || auth.email || 'Admin'),
+    actorRole: 'admin',
+    action: String(entry.action || 'ADMIN_ACTION').slice(0, 120),
+    targetType: String(entry.targetType || 'setting').slice(0, 60),
+    targetId: String(entry.targetId || '').slice(0, 160),
+    details: String(entry.details || '').slice(0, 1000),
+    timestamp: nowIso(),
+  };
+  const ok = await runUserBatchMutations(usersDb, buildAuditLogMutation(rec)).catch(() => false);
+  return ok ? rec : null;
 }
 
 const ADMIN_PASSCODE_PBKDF2_ITERATIONS = 100_000;
@@ -2342,6 +2400,23 @@ async function handlePrivateAccountApi(
       );
     }
 
+    if (action === 'audit-logs') {
+      if (!callerIsAdmin) {
+        return jsonResponse(request, { success: false, error: 'Administrator permission required.' }, 403, 'GET, OPTIONS', undefined, env);
+      }
+      const qRes = await usersDb
+        .prepare(`SELECT raw_json FROM audit_logs ORDER BY timestamp DESC LIMIT 200`)
+        .all<{ raw_json: string }>();
+      const auditLogs: Record<string, any>[] = [];
+      for (const row of qRes.results || []) {
+        try {
+          const log = JSON.parse(row.raw_json);
+          if (log?.id) auditLogs.push(log);
+        } catch {}
+      }
+      return jsonResponse(request, { success: true, configured: true, auditLogs }, 200, 'GET, OPTIONS', undefined, env);
+    }
+
     if (action === 'admin-passcode-status') {
       if (!callerIsAdmin) {
         return jsonResponse(request, { success: false, error: 'Administrator permission required.' }, 403, 'GET, OPTIONS', undefined, env);
@@ -3163,6 +3238,18 @@ async function handlePrivateAccountApi(
       }
 
       const ok = await runUserBatchMutations(usersDb, buildUserMutation(updated));
+      if (ok) {
+        await recordPrivateAuditLog(usersDb, auth, callerUser, {
+          action: sanitizePlainTextInput(body.auditAction || 'ADMIN_USER_UPDATE', 120) || 'ADMIN_USER_UPDATE',
+          targetType: 'user',
+          targetId: updated.id,
+          details: sanitizePlainTextInput(
+            body.auditDetails ||
+              `Updated ${updated.email || updated.name}: verified=${updated.isVerified}, status=${updated.accountStatus}, verification=${updated.verificationStatus}`,
+            800
+          ),
+        });
+      }
       return jsonResponse(
         request,
         { success: ok, configured: true, user: sanitizeUserRecord(updated, { adminAllowlistEnv: env }) },
@@ -3380,7 +3467,7 @@ async function handlePrivateAccountApi(
       );
     }
 
-    if (action === 'admin-passcode-verify') {
+    if (postAction === 'admin-passcode-verify' || action === 'admin-passcode-verify') {
       if (!callerIsAdmin) {
         return jsonResponse(request, { success: false, error: 'Administrator permission required.' }, 403, 'POST, OPTIONS', undefined, env);
       }
@@ -3441,6 +3528,14 @@ async function handlePrivateAccountApi(
       }
       const hmacSecret = await resolveAdminHmacSecretWorker(usersDb, env);
       const issued = await signAdminUnlockTokenWorker(auth, hmacSecret);
+      await recordPrivateAuditLog(usersDb, auth, callerUser, {
+        action: 'ADMIN_PANEL_UNLOCKED',
+        targetType: 'setting',
+        targetId: matchedId || 'env_master',
+        details: matchedId
+          ? `Unlocked Admin Console using passcode ID ${matchedId}`
+          : 'Unlocked Admin Console using environment passcode',
+      });
       return jsonResponse(
         request,
         {
@@ -3456,7 +3551,7 @@ async function handlePrivateAccountApi(
       );
     }
 
-    if (action === 'admin-passcode-create') {
+    if (postAction === 'admin-passcode-create' || action === 'admin-passcode-create') {
       if (!callerIsAdmin) {
         return jsonResponse(request, { success: false, error: 'Administrator permission required.' }, 403, 'POST, OPTIONS', undefined, env);
       }
@@ -3511,6 +3606,12 @@ async function handlePrivateAccountApi(
         createdBy: auth.email,
       };
       const issued = isBootstrap ? await signAdminUnlockTokenWorker(auth, hmacSecret) : null;
+      await recordPrivateAuditLog(usersDb, auth, callerUser, {
+        action: 'ADMIN_PASSCODE_CREATED',
+        targetType: 'setting',
+        targetId: id,
+        details: `Created admin passcode "${label}"`,
+      });
       return jsonResponse(
         request,
         {
@@ -3526,7 +3627,7 @@ async function handlePrivateAccountApi(
       );
     }
 
-    if (action === 'admin-passcode-toggle') {
+    if (postAction === 'admin-passcode-toggle' || action === 'admin-passcode-toggle') {
       if (!callerIsAdmin) {
         return jsonResponse(request, { success: false, error: 'Administrator permission required.' }, 403, 'POST, OPTIONS', undefined, env);
       }
@@ -3564,6 +3665,12 @@ async function handlePrivateAccountApi(
       if (!upd.success) {
         return jsonResponse(request, { success: false, error: 'Failed to update passcode in D1.' }, 502, 'POST, OPTIONS', undefined, env);
       }
+      await recordPrivateAuditLog(usersDb, auth, callerUser, {
+        action: 'ADMIN_PASSCODE_TOGGLED',
+        targetType: 'setting',
+        targetId: id,
+        details: `${body.isActive ? 'Enabled' : 'Disabled'} admin passcode "${target.label}"`,
+      });
       const { passcodeHash: _h, salt: _s, ...safe } = target;
       return jsonResponse(
         request,
@@ -3575,7 +3682,7 @@ async function handlePrivateAccountApi(
       );
     }
 
-    if (action === 'admin-passcode-delete') {
+    if (postAction === 'admin-passcode-delete' || action === 'admin-passcode-delete') {
       if (!callerIsAdmin) {
         return jsonResponse(request, { success: false, error: 'Administrator permission required.' }, 403, 'POST, OPTIONS', undefined, env);
       }
@@ -3592,7 +3699,41 @@ async function handlePrivateAccountApi(
       if (!del.success) {
         return jsonResponse(request, { success: false, error: 'Failed to delete passcode from D1.' }, 502, 'POST, OPTIONS', undefined, env);
       }
+      await recordPrivateAuditLog(usersDb, auth, callerUser, {
+        action: 'ADMIN_PASSCODE_DELETED',
+        targetType: 'setting',
+        targetId: id,
+        details: `Deleted admin passcode ${id}`,
+      });
       return jsonResponse(request, { success: true, configured: true, deletedId: id }, 200, 'POST, OPTIONS', undefined, env);
+    }
+
+    if (postAction === 'audit-log' || postAction === 'admin-audit-log') {
+      if (!callerIsAdmin) {
+        return jsonResponse(request, { success: false, error: 'Administrator permission required.' }, 403, 'POST, OPTIONS', undefined, env);
+      }
+      const incoming = body.auditLog && typeof body.auditLog === 'object' ? body.auditLog : body;
+      const logAction = sanitizePlainTextInput(incoming.action || '', 120);
+      const targetType = sanitizePlainTextInput(incoming.targetType || 'setting', 60) || 'setting';
+      const targetId = sanitizePlainTextInput(incoming.targetId || '', 160);
+      const details = sanitizePlainTextInput(incoming.details || '', 1000);
+      if (!logAction || containsDangerousMarkup(`${logAction} ${details}`)) {
+        return jsonResponse(request, { success: false, error: 'Valid audit log action is required.' }, 400, 'POST, OPTIONS', undefined, env);
+      }
+      const rec = await recordPrivateAuditLog(usersDb, auth, callerUser, {
+        action: logAction,
+        targetType,
+        targetId,
+        details,
+      });
+      return jsonResponse(
+        request,
+        { success: Boolean(rec), configured: true, auditLog: rec },
+        rec ? 201 : 502,
+        'POST, OPTIONS',
+        undefined,
+        env
+      );
     }
 
     return jsonResponse(

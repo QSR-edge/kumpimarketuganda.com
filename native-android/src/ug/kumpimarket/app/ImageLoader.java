@@ -48,7 +48,7 @@ public class ImageLoader {
             return Math.max(1, value.getByteCount() / 1024);
         }
     };
-    private static final ExecutorService POOL = Executors.newFixedThreadPool(6);
+    private static final ExecutorService POOL = Executors.newFixedThreadPool(8);
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final Set<String> IN_FLIGHT_PREFETCH = ConcurrentHashMap.newKeySet();
 
@@ -240,13 +240,17 @@ public class ImageLoader {
             try {
                 if (url.startsWith("data:image") && url.contains("base64,")) {
                     bmp = decodeDataUriBitmap(url);
-                } else if (url.startsWith("http")) {
-                    if (!needsAuth && safeCtx != null) {
-                        byte[] diskBytes = readDiskCache(safeCtx, url);
-                        if (diskBytes != null && diskBytes.length >= 16) {
-                            bmp = decodeSampled(diskBytes, 800, 600);
-                        }
+                } else {
+                    if (safeCtx != null) {
+                        bmp = decodeBundledAssetIfPresent(safeCtx, url);
                     }
+                    if (bmp == null && url.startsWith("http")) {
+                        if (!needsAuth && safeCtx != null) {
+                            byte[] diskBytes = readDiskCache(safeCtx, url);
+                            if (diskBytes != null && diskBytes.length >= 16) {
+                                bmp = decodeSampled(diskBytes, 800, 600);
+                            }
+                        }
                     if (bmp == null) {
                         String tokenToUse = bearerToken;
                         if (needsAuth) {
@@ -277,6 +281,7 @@ public class ImageLoader {
                                 writeDiskCache(safeCtx, url, downloaded);
                             }
                         }
+                    }
                     }
                 }
             } catch (Exception ignored) {
@@ -376,8 +381,8 @@ public class ImageLoader {
             try {
                 conn = (HttpURLConnection) new URL(currentUrl).openConnection();
                 conn.setInstanceFollowRedirects(false);
-                conn.setConnectTimeout(7000);
-                conn.setReadTimeout(12000);
+                conn.setConnectTimeout(4500);
+                conn.setReadTimeout(7500);
                 conn.setRequestProperty("Accept", "image/webp,image/png,image/jpeg,image/*;q=0.8");
                 conn.setRequestProperty("User-Agent", "KumpiMarketApp/Android");
                 if (bearerToken != null && !bearerToken.trim().isEmpty()) {
@@ -579,6 +584,32 @@ public class ImageLoader {
         opts.inJustDecodeBounds = false;
         opts.inSampleSize = inSampleSize;
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, opts);
+    }
+
+    private static Bitmap decodeBundledAssetIfPresent(Context ctx, String resolvedUrl) {
+        if (ctx == null || resolvedUrl == null) return null;
+        int idx = resolvedUrl.indexOf("/assets/images/");
+        String assetPath = null;
+        if (idx != -1) {
+            assetPath = "images/" + resolvedUrl.substring(idx + "/assets/images/".length());
+        } else if (resolvedUrl.startsWith("images/")) {
+            assetPath = resolvedUrl;
+        }
+        if (assetPath == null || assetPath.isEmpty()) return null;
+        int q = assetPath.indexOf('?');
+        if (q != -1) assetPath = assetPath.substring(0, q);
+        try (InputStream is = ctx.getAssets().open(assetPath);
+             ByteArrayOutputStream bos = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = is.read(buf)) != -1) {
+                bos.write(buf, 0, n);
+            }
+            byte[] bytes = bos.toByteArray();
+            return decodeSampled(bytes, 800, 600);
+        } catch (Exception ignored) {
+            return null;
+        }
     }
 }
 
