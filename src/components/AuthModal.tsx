@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { detectDeviceLocationAuto } from '../lib/location';
 import { UGANDA_REGIONS, ALL_DISTRICTS } from '../data/districts';
 import { inferRegionFromDistrict } from '../lib/packages';
+import { GMAIL_ONLY_ERROR, isAllowedGmailEmail } from '../lib/sanitize';
 import {
   X,
   Lock,
@@ -172,8 +173,8 @@ export const AuthModal: React.FC = () => {
     setLoginError(null);
     setRedirectNotice(null);
 
-    if (!loginEmail.trim() || !loginEmail.includes('@')) {
-      setLoginError('Please enter your registered email address.');
+    if (!loginEmail.trim() || !isAllowedGmailEmail(loginEmail)) {
+      setLoginError(GMAIL_ONLY_ERROR);
       return;
     }
     if (!loginPassword) {
@@ -230,8 +231,8 @@ export const AuthModal: React.FC = () => {
 
   const handleForgotPasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!forgotInput.trim() || !forgotInput.includes('@')) {
-      setForgotMsg('Please enter your registered email address.');
+    if (!forgotInput.trim() || !isAllowedGmailEmail(forgotInput)) {
+      setForgotMsg(GMAIL_ONLY_ERROR);
       return;
     }
     const ok = await sendPasswordReset(forgotInput.trim());
@@ -280,8 +281,8 @@ export const AuthModal: React.FC = () => {
 
     const isCompletingExistingAuth = activeTab === 'complete_onboarding';
     if (!isCompletingExistingAuth) {
-      if (!regEmail.trim() || !regEmail.includes('@')) {
-        setRegError('Please provide a valid email address.');
+      if (!regEmail.trim() || !isAllowedGmailEmail(regEmail)) {
+        setRegError(GMAIL_ONLY_ERROR);
         return;
       }
       if (regPassword.length < 6) {
@@ -292,6 +293,9 @@ export const AuthModal: React.FC = () => {
         setRegError('Passwords do not match.');
         return;
       }
+    } else if (!isAllowedGmailEmail(currentUser?.email || regEmail)) {
+      setRegError(GMAIL_ONLY_ERROR);
+      return;
     }
 
     setRegLoading(true);
@@ -459,7 +463,7 @@ export const AuthModal: React.FC = () => {
         <>
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">
-              2. Email Address <span className="text-rose-500">*</span>
+              2. Gmail Address (@gmail.com only) <span className="text-rose-500">*</span>
             </label>
             <div className="relative">
               <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -472,6 +476,7 @@ export const AuthModal: React.FC = () => {
                 className="w-full min-h-[44px] pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
               />
             </div>
+            <p className="text-[11px] text-slate-500 mt-1">Only @gmail.com email addresses are allowed.</p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -874,7 +879,7 @@ export const AuthModal: React.FC = () => {
                   )}
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Registered Email Address</label>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Registered Gmail Address (@gmail.com only)</label>
                     <div className="relative">
                       <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
@@ -962,19 +967,19 @@ export const AuthModal: React.FC = () => {
                   <div>
                     <h3 className="text-base font-bold text-slate-900">Reset Your Password</h3>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Enter your registered email address to receive a password reset link.
+                      Enter your registered @gmail.com address to receive a password reset link.
                     </p>
                   </div>
 
                   {forgotMsg && (
-                    <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 text-xs font-medium">
+                    <div className={`p-3 rounded-xl text-xs font-medium border ${forgotMsg === GMAIL_ONLY_ERROR ? 'bg-red-50 border-red-200 text-red-700' : 'bg-emerald-50 border-emerald-200 text-emerald-800'}`}>
                       {forgotMsg}
                     </div>
                   )}
 
                   <form onSubmit={handleForgotPasswordSubmit} className="space-y-3">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Registered Email Address</label>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">Registered Gmail Address (@gmail.com only)</label>
                       <input
                         type="email"
                         required

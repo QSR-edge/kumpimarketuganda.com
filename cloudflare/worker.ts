@@ -598,6 +598,16 @@ async function verifyFirebaseRequestToken(request: Request): Promise<VerifiedFir
   }
 }
 
+const GMAIL_ONLY_RE = /^[^\s@]+@gmail\.com$/i;
+const GMAIL_ONLY_ERROR = 'Only @gmail.com email addresses are allowed.';
+
+function isAllowedGmailEmail(email?: string | null): boolean {
+  if (typeof email !== 'string') return false;
+  const clean = email.trim().toLowerCase();
+  if (!clean || clean.length > 254) return false;
+  return GMAIL_ONLY_RE.test(clean);
+}
+
 function isAdminEmail(email?: string | null, env?: Env): boolean {
   const clean = typeof email === 'string' ? email.trim().toLowerCase() : '';
   if (!clean) return false;
@@ -2927,6 +2937,9 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
   const configured = Boolean(db);
 
   const auth = await verifyFirebaseRequestToken(request);
+  if (auth && !isAllowedGmailEmail(auth.email)) {
+    return jsonResponse({ success: false, code: 'GMAIL_ONLY_REQUIRED', error: GMAIL_ONLY_ERROR }, 403);
+  }
   let callerUser: Record<string, any> | null = null;
   if (db) {
     await ensureD1Schema(db);
@@ -3747,8 +3760,8 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       ) {
         return jsonResponse({ success: false, error: 'Invalid characters or markup detected in request.' }, 400);
       }
-      if (contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) {
-        return jsonResponse({ success: false, error: 'Valid email address is required.' }, 400);
+      if (contactEmail && !isAllowedGmailEmail(contactEmail)) {
+        return jsonResponse({ success: false, error: GMAIL_ONLY_ERROR }, 400);
       }
       const now = nowIso();
       const rec = {
@@ -3800,8 +3813,8 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       ) {
         return jsonResponse({ success: false, error: 'Invalid characters or markup detected in profile fields.' }, 400);
       }
-      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        return jsonResponse({ success: false, error: 'A valid registered email address is required.' }, 400);
+      if (!email || !isAllowedGmailEmail(email)) {
+        return jsonResponse({ success: false, error: GMAIL_ONLY_ERROR }, 400);
       }
       if (!fullName || fullName.length < 2) {
         return jsonResponse({ success: false, error: 'Full name is required.' }, 400);
@@ -3848,7 +3861,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       }
 
       const now = nowIso();
-      const adminFlag = isAdminEmail(email, env);
+      const adminFlag = Boolean(auth.emailVerified && isAdminEmail(email, env));
       const newProfile: Record<string, any> = {
         id: existing?.id || auth.uid,
         email,
@@ -3937,7 +3950,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         nationalIdR2Key: extractR2KeyFromUrl(nationalIdUrl, env) || existing.nationalIdR2Key || '',
         nationalIdNumber,
         documentsSubmittedAt: now,
-        verificationStatus: isAdminEmail(existing.email, env) ? 'approved' : 'pending',
+        verificationStatus: isAdminToken(auth, env) ? 'approved' : 'pending',
         verificationNote: '',
         allowDocumentUpdate: false,
       };
@@ -4262,6 +4275,15 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         verifiedTxnId = String(p.id || payCheck.transactionId);
         verifiedRef = payCheck.reference;
       }
+      await ensureD1Schema(db);
+      const existingPayRow = await db
+        .prepare(`SELECT seller_id FROM payments WHERE id = ? LIMIT 1`)
+        .bind(verifiedTxnId)
+        .first<{ seller_id: string }>()
+        .catch(() => null);
+      if (existingPayRow?.seller_id && !callerIsAdmin && !isOwnerOfRecord(auth, callerUser, existingPayRow.seller_id)) {
+        return jsonResponse({ success: false, error: 'Payment record belongs to another seller.' }, 403);
+      }
       const record = {
         ...p,
         id: verifiedTxnId,
@@ -4283,6 +4305,24 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       }
       const raw = body.data || body.listing || body;
       if (!raw || !raw.id) return jsonResponse({ success: false, error: 'listing with id is required' }, 400);
+      await ensureD1Schema(db);
+      const existingListingRow = await db
+        .prepare(`SELECT seller_id, raw_json FROM listings WHERE id = ? LIMIT 1`)
+        .bind(String(raw.id))
+        .first<{ seller_id: string; raw_json: string }>()
+        .catch(() => null);
+      if (existingListingRow && !callerIsAdmin) {
+        let existingSellerId = String(existingListingRow.seller_id || '');
+        if (existingListingRow.raw_json) {
+          try {
+            const parsed = JSON.parse(existingListingRow.raw_json);
+            if (parsed?.sellerId) existingSellerId = String(parsed.sellerId);
+          } catch {}
+        }
+        if (!isOwnerOfRecord(auth, callerUser, existingSellerId)) {
+          return jsonResponse({ success: false, error: 'You cannot overwrite another seller advertisement.' }, 403);
+        }
+      }
       if (!callerIsAdmin && callerUser?.accountStatus === 'suspended') {
         return jsonResponse({ success: false, error: 'Your account is currently suspended from posting ads.' }, 403);
       }
@@ -5105,6 +5145,24 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         if (!callerIsAdmin && (callerUser?.accountStatus === 'suspended' || callerUser?.permissions?.canPostWanted === false)) {
           return jsonResponse({ success: false, error: 'Account cannot post wanted requests right now.' }, 403);
         }
+        await ensureD1Schema(db);
+        const existingWantedRow = await db
+          .prepare(`SELECT buyer_id, raw_json FROM wanted_requests WHERE id = ? LIMIT 1`)
+          .bind(String(data.id))
+          .first<{ buyer_id: string; raw_json: string }>()
+          .catch(() => null);
+        if (existingWantedRow && !callerIsAdmin) {
+          let existingBuyerId = String(existingWantedRow.buyer_id || '');
+          if (existingWantedRow.raw_json) {
+            try {
+              const parsed = JSON.parse(existingWantedRow.raw_json);
+              if (parsed?.buyerId) existingBuyerId = String(parsed.buyerId);
+            } catch {}
+          }
+          if (!isOwnerOfRecord(auth, callerUser, existingBuyerId)) {
+            return jsonResponse({ success: false, error: 'Access denied to modify another buyer wanted request.' }, 403);
+          }
+        }
         const wTitle = sanitizeWorkerText(data.title, 180);
         const wDesc = sanitizeWorkerText(data.description, 2000);
         if (!wTitle || containsDangerousWorkerMarkup(wTitle) || containsDangerousWorkerMarkup(wDesc)) {
@@ -5120,6 +5178,24 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         };
         ok = await runBatchMutations(db, buildWantedMutation(w));
       } else if (type === 'report' && data.id) {
+        await ensureD1Schema(db);
+        const existingReportRow = await db
+          .prepare(`SELECT reporter_id, raw_json FROM reports WHERE id = ? LIMIT 1`)
+          .bind(String(data.id))
+          .first<{ reporter_id: string; raw_json: string }>()
+          .catch(() => null);
+        if (existingReportRow && !callerIsAdmin) {
+          let existingReporterId = String(existingReportRow.reporter_id || '');
+          if (existingReportRow.raw_json) {
+            try {
+              const parsed = JSON.parse(existingReportRow.raw_json);
+              if (parsed?.reporterId) existingReporterId = String(parsed.reporterId);
+            } catch {}
+          }
+          if (!isOwnerOfRecord(auth, callerUser, existingReporterId)) {
+            return jsonResponse({ success: false, error: 'Access denied to modify another user report.' }, 403);
+          }
+        }
         const repReason = sanitizeWorkerText(data.reason, 120) || 'other';
         const repDetails = sanitizeWorkerText(data.details, 1500);
         if (containsDangerousWorkerMarkup(repReason) || containsDangerousWorkerMarkup(repDetails)) {
@@ -5137,13 +5213,6 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         if (!callerIsAdmin && (callerUser?.accountStatus === 'suspended' || callerUser?.permissions?.canMessage === false)) {
           return jsonResponse({ success: false, error: 'Messaging is currently disabled for your account.' }, 403);
         }
-        const isParticipant =
-          callerIsAdmin ||
-          isOwnerOfRecord(auth, callerUser, String(data.buyerId || '')) ||
-          isOwnerOfRecord(auth, callerUser, String(data.sellerId || ''));
-        if (!isParticipant) {
-          return jsonResponse({ success: false, error: 'Access denied to this conversation.' }, 403);
-        }
         await ensureD1Schema(db);
         const existingRow = await db
           .prepare(`SELECT raw_json FROM conversations WHERE id = ? LIMIT 1`)
@@ -5152,19 +5221,48 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
           .catch(() => null);
         let mergedConv = data;
         if (existingRow?.raw_json) {
+          let prevConv: Record<string, any> | null = null;
           try {
-            const prevConv = JSON.parse(existingRow.raw_json);
-            if (prevConv?.id) {
-              mergedConv = {
-                ...prevConv,
-                ...data,
-                messages: mergeConversationMessages(prevConv.messages, data.messages),
-              };
-            }
+            prevConv = JSON.parse(existingRow.raw_json);
           } catch {}
+          if (prevConv?.id) {
+            const isExistingParticipant =
+              callerIsAdmin ||
+              isOwnerOfRecord(auth, callerUser, String(prevConv.buyerId || '')) ||
+              isOwnerOfRecord(auth, callerUser, String(prevConv.sellerId || ''));
+            if (!isExistingParticipant) {
+              return jsonResponse({ success: false, error: 'Access denied to this conversation.' }, 403);
+            }
+            mergedConv = {
+              ...prevConv,
+              ...data,
+              buyerId: prevConv.buyerId,
+              sellerId: prevConv.sellerId,
+              listingId: prevConv.listingId,
+              participants: prevConv.participants || [prevConv.buyerId, prevConv.sellerId],
+              messages: mergeConversationMessages(prevConv.messages, data.messages),
+            };
+          }
+        } else {
+          const isParticipant =
+            callerIsAdmin ||
+            isOwnerOfRecord(auth, callerUser, String(data.buyerId || '')) ||
+            isOwnerOfRecord(auth, callerUser, String(data.sellerId || ''));
+          if (!isParticipant) {
+            return jsonResponse({ success: false, error: 'Access denied to this conversation.' }, 403);
+          }
         }
         ok = await runBatchMutations(db, buildConversationMutation(mergedConv));
       } else if (type === 'payment' && data.id) {
+        await ensureD1Schema(db);
+        const existingPayRow = await db
+          .prepare(`SELECT seller_id FROM payments WHERE id = ? LIMIT 1`)
+          .bind(String(data.id))
+          .first<{ seller_id: string }>()
+          .catch(() => null);
+        if (existingPayRow?.seller_id && !callerIsAdmin && !isOwnerOfRecord(auth, callerUser, existingPayRow.seller_id)) {
+          return jsonResponse({ success: false, error: 'Payment record belongs to another seller.' }, 403);
+        }
         if (!callerIsAdmin) {
           const payCheck = await verifyJjumaPaymentServerSide(db, env, {
             identifiers: [String(data.transactionId || ''), String(data.id || ''), String(data.reference || '')],
@@ -6696,7 +6794,7 @@ export default {
             let html = await assetResponse.text();
             const db = resolveD1Binding(env);
             if (db) {
-              const row = await db.prepare('SELECT * FROM listings WHERE id = ?').bind(adId).first<any>();
+              const row = await db.prepare(`SELECT * FROM listings WHERE id = ? AND status = 'active' LIMIT 1`).bind(adId).first<any>();
               if (row) {
                 const priceDisplay = row.price ? Number(row.price).toLocaleString() : 'Negotiable';
                 const title = `${row.title} - UGX ${priceDisplay} | Kumpi Market Uganda`;
@@ -6705,10 +6803,19 @@ export default {
                 try {
                   imgs = typeof row.images === 'string' ? JSON.parse(row.images) : (Array.isArray(row.images) ? row.images : []);
                 } catch {}
-                const image = (imgs.length > 0 && imgs[0]) ? imgs[0] : 'https://www.kumpimarketuganda.com/assets/aistudio/Gradient_Circular_Commerce_Emblem_8bbda444.png';
+                const rawImg = typeof imgs[0] === 'string' ? imgs[0].trim() : '';
+                const image = rawImg && !rawImg.startsWith('data:') && isSafeWorkerMediaUrl(rawImg)
+                  ? rawImg
+                  : 'https://www.kumpimarketuganda.com/assets/aistudio/Gradient_Circular_Commerce_Emblem_8bbda444.png';
                 const shareUrl = `https://www.kumpimarketuganda.com/?ad=${encodeURIComponent(adId)}`;
 
-                const esc = (s: string) => s.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                const esc = (s: string) =>
+                  String(s || '')
+                    .replace(/&/g, '&amp;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#39;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;');
                 html = html
                   .replace(/<title>.*?<\/title>/i, `<title>${esc(title)}</title>`)
                   .replace(/<meta name="description" content=".*?"\s*\/?>/i, `<meta name="description" content="${esc(description)}" />`)
@@ -6721,10 +6828,13 @@ export default {
                   .replace(/<meta name="twitter:image" content=".*?"\s*\/?>/i, `<meta name="twitter:image" content="${esc(image)}" />`);
               }
             }
-            return new Response(html, {
-              status: assetResponse.status,
-              headers: assetResponse.headers
-            });
+            return applyAssetHeaders(
+              new Response(html, {
+                status: assetResponse.status,
+                headers: assetResponse.headers
+              }),
+              url.pathname
+            );
           } catch {}
         }
         return applyAssetHeaders(assetResponse, url.pathname);

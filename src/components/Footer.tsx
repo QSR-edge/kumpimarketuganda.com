@@ -3,6 +3,21 @@ import { useApp } from '../context/AppContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { Shield, HelpCircle, FileText, Mail, MapPin, Smartphone, Clock } from 'lucide-react';
 
+const SOCIAL_FACEBOOK_URL = 'https://www.facebook.com/profile.php?id=61595707753277';
+const SOCIAL_X_URL = 'https://x.com/KMUgandacom';
+
+const FacebookBrandIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
+  <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073C0 18.1 4.388 23.094 10.125 24V15.563H7.078V12.073H10.125V9.413C10.125 6.388 11.917 4.717 14.658 4.717C15.97 4.717 17.344 4.953 17.344 4.953V7.931H15.83C14.339 7.931 13.875 8.862 13.875 9.819V12.073H17.203L16.671 15.563H13.875V24C19.612 23.094 24 18.1 24 12.073Z" />
+  </svg>
+);
+
+const TwitterXBrandIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
+  <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+    <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+  </svg>
+);
+
 export const Footer: React.FC = () => {
   const { currentView, setCurrentView, setIsHowItWorksOpen, setIsPricingOpen, setIsInstallModalOpen, setSearchState, openSupportContact, openPrivacySafety } = useApp();
   const { install: triggerInstall } = usePWAInstall();
@@ -25,11 +40,11 @@ export const Footer: React.FC = () => {
       className="bg-slate-900 text-slate-200 text-xs border-t border-slate-800 w-full max-w-full overflow-hidden"
       style={{ backgroundColor: '#0f172a', color: '#e2e8f0' }}
     >
-      {currentView === 'home' && (
+      {currentView === 'home' ? (
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-20 md:py-8 w-full min-w-0">
           <div className="grid grid-cols-2 md:grid-cols-4 gap-5 md:gap-6 pb-5 border-b border-slate-800">
             {/* Brand & Overview */}
-            <div className="col-span-2 md:col-span-1 space-y-2">
+            <div className="col-span-2 md:col-span-1 space-y-2.5">
               <div className="flex items-center gap-2.5">
                 <img
                   src="/brand-emblem.png"
@@ -43,11 +58,40 @@ export const Footer: React.FC = () => {
                 </div>
               </div>
               <p className="text-xs text-slate-200 leading-relaxed">
-                Uganda&apos;s direct classifieds across Kampala, Wakiso, Jinja, Mbarara, Gulu &amp; all 136+ districts.
+                Uganda&apos;s direct classifieds across Kampala, Wakiso, Jinja, Mbarara, Gulu &amp; all 135+ districts.
               </p>
               <div className="flex items-center gap-1.5 text-[11px] text-slate-200">
                 <MapPin className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                 <span className="truncate">Kampala · Wakiso · Jinja · Mbarara · Gulu · Lira</span>
+              </div>
+
+              {/* Official Social Media Links */}
+              <div className="pt-1 space-y-1.5">
+                <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block">
+                  Follow Us
+                </span>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <a
+                    href={SOCIAL_FACEBOOK_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Kumpi Market Uganda on Facebook"
+                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1877F2] hover:bg-[#166fe5] text-white font-bold text-xs transition-colors"
+                  >
+                    <FacebookBrandIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>Facebook</span>
+                  </a>
+                  <a
+                    href={SOCIAL_X_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Kumpi Market Uganda on X"
+                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold text-xs transition-colors"
+                  >
+                    <TwitterXBrandIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden">@KMUgandacom</span>
+                  </a>
+                </div>
               </div>
             </div>
 
@@ -225,6 +269,48 @@ export const Footer: React.FC = () => {
           <div className="pt-3 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-300 gap-1.5 text-center sm:text-left">
             <p>© {new Date().getFullYear()} Kumpi Market Uganda. All rights reserved.</p>
             <p>MTN (*165#) · Airtel (*185#) · Connecting verified sellers nationwide.</p>
+          </div>
+        </div>
+      ) : (
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-3 pb-20 md:py-3.5 flex flex-wrap items-center justify-between gap-3 text-[11px] text-slate-300">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span className="font-bold text-white">© {new Date().getFullYear()} Kumpi Market Uganda</span>
+            <button
+              type="button"
+              onClick={openSupportContact}
+              className="text-emerald-300 hover:text-emerald-200 font-semibold cursor-pointer"
+            >
+              support@kumpimarketuganda.com
+            </button>
+            <button
+              type="button"
+              onClick={() => openPrivacySafety('privacy')}
+              className="text-slate-300 hover:text-white cursor-pointer"
+            >
+              Privacy &amp; Terms
+            </button>
+          </div>
+          <div className="flex items-center gap-2">
+            <a
+              href={SOCIAL_FACEBOOK_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Kumpi Market Uganda on Facebook"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#1877F2] hover:bg-[#166fe5] text-white font-bold transition-colors"
+            >
+              <FacebookBrandIcon className="w-3 h-3 shrink-0" />
+              <span>Facebook</span>
+            </a>
+            <a
+              href={SOCIAL_X_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Kumpi Market Uganda on X"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold transition-colors"
+            >
+              <TwitterXBrandIcon className="w-3 h-3 shrink-0" />
+              <span>@KMUgandacom</span>
+            </a>
           </div>
         </div>
       )}

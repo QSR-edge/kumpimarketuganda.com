@@ -176,8 +176,8 @@ function emitBuildVersionPlugin() {
       }
       const payload = JSON.stringify({
         version: BUILD_VERSION,
-        apkVersion: '3.4.2',
-        apkVersionCode: 17,
+        apkVersion: '3.4.4',
+        apkVersionCode: 19,
         apkGoogleAuth: true,
         apkUrl: '/KumpiMarketUganda.apk',
         apkSizeBytes,

@@ -20,6 +20,7 @@ import {
 import { detectDeviceLocationAuto } from '../lib/location';
 import { INITIAL_SETTINGS, INITIAL_CATEGORIES } from '../data/initialData';
 import { inferRegionFromDistrict, normalizePackagesMap } from '../lib/packages';
+import { GMAIL_ONLY_ERROR, isAllowedGmailEmail } from '../lib/sanitize';
 
 export interface ToastMessage {
   id: string;
@@ -210,6 +211,7 @@ const LEGACY_DEMO_IDS = new Set([
 function normalizeSessionUser(parsed: any): User | null {
   if (!parsed || typeof parsed !== 'object' || !parsed.id) return null;
   if (LEGACY_DEMO_IDS.has(parsed.id)) return null;
+  if (!isAllowedGmailEmail(parsed.email)) return null;
   const user: User = { ...parsed };
   if (user.email?.toLowerCase().trim() === ADMIN_EMAIL) {
     user.role = 'admin';
@@ -675,12 +677,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const login = async (identifier: string, password: string): Promise<AuthActionResult> => {
     const cleanIdentifier = identifier.trim();
     if (!cleanIdentifier.includes('@')) {
-      const msg = 'Please sign in using your registered email address and password, or Continue with Google.';
+      const msg = 'Please sign in using your registered @gmail.com email address and password, or Continue with Google.';
       addToast(msg, 'error');
       return { success: false, error: msg };
     }
 
     const emailLower = cleanIdentifier.toLowerCase();
+    if (!isAllowedGmailEmail(emailLower)) {
+      addToast(GMAIL_ONLY_ERROR, 'error');
+      return { success: false, error: GMAIL_ONLY_ERROR };
+    }
     const isAdminEmail = emailLower === ADMIN_EMAIL;
 
     isVerifyingAuthRef.current = true;
@@ -688,6 +694,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await ensureAuthPersistence();
       const userCredential = await signInWithEmailAndPassword(auth, emailLower, password);
       const fbUser = userCredential.user;
+      if (!isAllowedGmailEmail(fbUser.email || emailLower)) {
+        clearPersistentSession(true);
+        setCurrentUser(null);
+        await firebaseSignOut(auth).catch(() => {});
+        addToast(GMAIL_ONLY_ERROR, 'error');
+        return { success: false, error: GMAIL_ONLY_ERROR };
+      }
 
       let profile = await api.getMyProfile().catch(() => null);
       if (!profile && isAdminEmail) {
@@ -754,6 +767,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const completeRegistrationOnboarding = async (
     data: OnboardingRegistrationInput
   ): Promise<AuthActionResult> => {
+    const activeEmail = (auth.currentUser?.email || data.email || currentUserRef.current?.email || '').trim().toLowerCase();
+    if (!isAllowedGmailEmail(activeEmail)) {
+      clearPersistentSession(true);
+      setCurrentUser(null);
+      await firebaseSignOut(auth).catch(() => {});
+      addToast(GMAIL_ONLY_ERROR, 'error');
+      return { success: false, error: GMAIL_ONLY_ERROR };
+    }
     isVerifyingAuthRef.current = true;
     try {
       let finalAvatar = data.avatarUrl || '';
@@ -829,6 +850,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   ): Promise<AuthActionResult> => {
     const emailLower = data.email.trim().toLowerCase();
+    if (!isAllowedGmailEmail(emailLower)) {
+      addToast(GMAIL_ONLY_ERROR, 'error');
+      return {
+        success: false,
+        prefillEmail: emailLower,
+        error: GMAIL_ONLY_ERROR
+      };
+    }
     isVerifyingAuthRef.current = true;
     try {
       await ensureAuthPersistence();
@@ -910,6 +939,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const activeLoc = preferredDistrict?.trim() || userLocationRef.current || 'Kampala Capital City';
     const emailLower = (fbUser.email || '').trim().toLowerCase();
+    if (!isAllowedGmailEmail(emailLower)) {
+      clearPersistentSession(true);
+      setCurrentUser(null);
+      await firebaseSignOut(auth).catch(() => {});
+      addToast(GMAIL_ONLY_ERROR, 'error');
+      return { success: false, error: GMAIL_ONLY_ERROR };
+    }
     const isAdminEmail = emailLower === ADMIN_EMAIL;
 
     let profile = await api.getMyProfile().catch(() => null);
@@ -1013,9 +1049,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const sendPasswordReset = async (email: string): Promise<boolean> => {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!isAllowedGmailEmail(cleanEmail)) {
+      addToast(GMAIL_ONLY_ERROR, 'error');
+      return false;
+    }
     try {
-      await sendPasswordResetEmail(auth, email.trim().toLowerCase());
-      addToast(`Password reset link sent to ${email}! Check your inbox.`, 'success');
+      await sendPasswordResetEmail(auth, cleanEmail);
+      addToast(`Password reset link sent to ${cleanEmail}! Check your inbox.`, 'success');
       return true;
     } catch (err: any) {
       addToast(err.message || 'Could not send reset email. Please verify the email address.', 'error');
@@ -1283,6 +1324,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         const emailLower = (fbUser.email || '').trim().toLowerCase();
+        if (!isAllowedGmailEmail(emailLower)) {
+          clearPersistentSession(true);
+          setCurrentUser(null);
+          firebaseSignOut(auth).catch(() => {});
+          addToast(GMAIL_ONLY_ERROR, 'error');
+          return;
+        }
         const isAdminEmail = emailLower === ADMIN_EMAIL;
         const activeLoc = userLocationRef.current || 'Kampala Capital City';
 

@@ -491,6 +491,49 @@ public class UiHelper {
             fl.cubicTo(11.0f * u, 7.2f * u, 11.4f * u, 4.4f * u, 12.2f * u, 2.5f * u);
             fl.close();
             c.drawPath(fl, fp);
+        } else if ("facebook".equals(kind)) {
+            Paint fp = new Paint(Paint.ANTI_ALIAS_FLAG);
+            fp.setStyle(Paint.Style.FILL);
+            fp.setColor(color);
+            Path f = new Path();
+            f.moveTo(15.5f * u, 3.5f * u);
+            f.lineTo(13.2f * u, 3.5f * u);
+            f.quadTo(10.0f * u, 3.5f * u, 10.0f * u, 7.2f * u);
+            f.lineTo(10.0f * u, 9.8f * u);
+            f.lineTo(7.5f * u, 9.8f * u);
+            f.lineTo(7.5f * u, 13.0f * u);
+            f.lineTo(10.0f * u, 13.0f * u);
+            f.lineTo(10.0f * u, 21.0f * u);
+            f.lineTo(13.3f * u, 21.0f * u);
+            f.lineTo(13.3f * u, 13.0f * u);
+            f.lineTo(15.8f * u, 13.0f * u);
+            f.lineTo(16.2f * u, 9.8f * u);
+            f.lineTo(13.3f * u, 9.8f * u);
+            f.lineTo(13.3f * u, 7.5f * u);
+            f.quadTo(13.3f * u, 6.4f * u, 14.5f * u, 6.4f * u);
+            f.lineTo(16.2f * u, 6.4f * u);
+            f.lineTo(16.2f * u, 3.5f * u);
+            f.close();
+            c.drawPath(f, fp);
+        } else if ("x_social".equals(kind)) {
+            c.drawLine(4.5f * u, 4.0f * u, 19.5f * u, 20.0f * u, p);
+            c.drawLine(19.5f * u, 4.0f * u, 4.5f * u, 20.0f * u, p);
+        } else if ("copy".equals(kind)) {
+            c.drawRoundRect(new RectF(9.0f * u, 9.0f * u, 20.0f * u, 20.0f * u), 2f * u, 2f * u, p);
+            Path back = new Path();
+            back.moveTo(5.0f * u, 15.0f * u);
+            back.lineTo(4.0f * u, 15.0f * u);
+            back.lineTo(4.0f * u, 5.0f * u);
+            back.lineTo(15.0f * u, 5.0f * u);
+            back.lineTo(15.0f * u, 6.0f * u);
+            c.drawPath(back, p);
+        } else if ("sliders".equals(kind)) {
+            c.drawLine(4.0f * u, 7.0f * u, 20.0f * u, 7.0f * u, p);
+            c.drawLine(4.0f * u, 12.0f * u, 20.0f * u, 12.0f * u, p);
+            c.drawLine(4.0f * u, 17.0f * u, 20.0f * u, 17.0f * u, p);
+            c.drawCircle(8.5f * u, 7.0f * u, 1.8f * u, p);
+            c.drawCircle(15.5f * u, 12.0f * u, 1.8f * u, p);
+            c.drawCircle(10.0f * u, 17.0f * u, 1.8f * u, p);
         }
         ICON_CACHE.put(cacheKey, bmp);
         return bmp;

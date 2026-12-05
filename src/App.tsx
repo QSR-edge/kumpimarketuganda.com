@@ -7,10 +7,12 @@ import {
   signInWithPopup,
   signInWithRedirect,
   getRedirectResult,
+  firebaseSignOut,
   onFirebaseAuthChanged,
   ensureAuthPersistence,
   FirebaseUser
 } from './lib/firebase';
+import { GMAIL_ONLY_ERROR, isAllowedGmailEmail } from './lib/sanitize';
 import { Header } from './components/Header';
 import { HomeView } from './components/HomeView';
 import { ListingDetailModal } from './components/ListingDetailModal';
@@ -614,6 +616,11 @@ const ApkGoogleAuthBridge: React.FC = () => {
     setStatusMsg('Completing sign-in and returning to Kumpi Market Uganda...');
     try {
       const emailLower = (fbUser.email || '').trim().toLowerCase();
+      if (!isAllowedGmailEmail(emailLower)) {
+        await firebaseSignOut(auth).catch(() => {});
+        setActiveGoogleUser(null);
+        throw new Error(`${GMAIL_ONLY_ERROR} Please choose a @gmail.com account.`);
+      }
       const isAdminEmail = emailLower === 'saviorquest3@gmail.com';
       let idToken = await fbUser.getIdToken(false);
       if (!idToken || idToken.trim().length < 20) {
@@ -786,8 +793,15 @@ const ApkGoogleAuthBridge: React.FC = () => {
       }
 
       if (settledUser) {
-        setActiveGoogleUser(settledUser);
-        setStatusMsg(`Google account ready (${settledUser.email || settledUser.displayName || 'Saved'}). Continue directly or switch accounts.`);
+        if (!isAllowedGmailEmail(settledUser.email)) {
+          await firebaseSignOut(auth).catch(() => {});
+          setActiveGoogleUser(null);
+          setErrorMsg(`${GMAIL_ONLY_ERROR} Please select a @gmail.com Google account.`);
+          setStatusMsg('Tap below to select a @gmail.com Google account.');
+        } else {
+          setActiveGoogleUser(settledUser);
+          setStatusMsg(`Google account ready (${settledUser.email || settledUser.displayName || 'Saved'}). Continue directly or switch accounts.`);
+        }
       } else {
         setStatusMsg('Tap below to select your Google account and return to Kumpi Market Uganda.');
       }

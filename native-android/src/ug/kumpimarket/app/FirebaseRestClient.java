@@ -33,6 +33,15 @@ import java.util.UUID;
 
 public class FirebaseRestClient {
     private static final String TAG = "KumpiCloudflare";
+    public static final String GMAIL_ONLY_ERROR = "Only @gmail.com email addresses are allowed.";
+
+    public static boolean isAllowedGmailEmail(String email) {
+        if (email == null) return false;
+        String clean = email.trim().toLowerCase(Locale.US);
+        if (clean.isEmpty() || clean.length() > 254) return false;
+        return clean.matches("^[^\\s@]+@gmail\\.com$");
+    }
+
     private static final String DEFAULT_ANDROID_API_KEY = "AIzaSyBJa7XKRfE7MwleW2KTFCdzSbWuQn11rFc";
     private static final String FALLBACK_WEB_API_KEY = "AIzaSyDSro2DcKDIKdWP0pjQySJtSqsn8nT9z0I";
     private static volatile String API_KEY = DEFAULT_ANDROID_API_KEY;
@@ -472,6 +481,10 @@ public class FirebaseRestClient {
         if (uid == null || uid.trim().isEmpty()) {
             return null;
         }
+        if (!isAllowedGmailEmail(email)) {
+            signOut(ctx);
+            return null;
+        }
 
         if (!email.isEmpty()) {
             JSONObject local = findLocalRegistryRecord(ctx, email);
@@ -711,7 +724,10 @@ public class FirebaseRestClient {
     public static Models.UserProfile signIn(Context ctx, String email, String password, String deviceDistrict) throws Exception {
         String cleanEmailInput = email != null ? email.trim().toLowerCase(Locale.US) : "";
         if (!cleanEmailInput.contains("@")) {
-            throw new Exception("Sign in with your registered Email Address & Password, or tap Continue with Google.");
+            throw new Exception("Sign in with your registered @gmail.com Address & Password, or tap Continue with Google.");
+        }
+        if (!isAllowedGmailEmail(cleanEmailInput)) {
+            throw new Exception(GMAIL_ONLY_ERROR);
         }
         JSONObject req = new JSONObject();
         req.put("email", cleanEmailInput);
@@ -733,6 +749,10 @@ public class FirebaseRestClient {
         String idToken = json.getString("idToken");
         String refreshToken = safeOptString(json, "refreshToken", "");
         String cleanEmail = safeOptString(json, "email", cleanEmailInput).toLowerCase(Locale.US);
+        if (!isAllowedGmailEmail(cleanEmail)) {
+            signOut(ctx);
+            throw new Exception(GMAIL_ONLY_ERROR);
+        }
         saveAuthTokens(ctx, uid, cleanEmail, idToken, refreshToken);
 
         // Automatically recognize existing D1 profile without overwriting saved district/account fields
@@ -786,7 +806,10 @@ public class FirebaseRestClient {
             String locationDetails,
             String avatarDataUri
     ) throws Exception {
-        String cleanEmail = email.trim().toLowerCase(Locale.US);
+        String cleanEmail = email != null ? email.trim().toLowerCase(Locale.US) : "";
+        if (!isAllowedGmailEmail(cleanEmail)) {
+            throw new Exception(GMAIL_ONLY_ERROR);
+        }
         JSONObject req = new JSONObject();
         req.put("email", cleanEmail);
         req.put("password", password);
@@ -845,6 +868,14 @@ public class FirebaseRestClient {
                 : ensureFreshIdToken(ctx);
         if (token == null || token.isEmpty()) {
             throw new Exception("Authentication session expired. Please sign in again.");
+        }
+        String resolvedEmail = Models.nonEmpty(
+                email,
+                ctx != null ? ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString("email", "") : ""
+        ).trim().toLowerCase(Locale.US);
+        if (!isAllowedGmailEmail(resolvedEmail)) {
+            signOut(ctx);
+            throw new Exception(GMAIL_ONLY_ERROR);
         }
 
         String uploadedAvatar = avatarDataUri;
@@ -933,6 +964,12 @@ public class FirebaseRestClient {
             res.notRegistered = true;
             String n = uri.getQueryParameter("name");
             String e = uri.getQueryParameter("email");
+            if (e != null && !e.trim().isEmpty() && !isAllowedGmailEmail(e)) {
+                signOut(ctx);
+                res.notRegistered = false;
+                res.error = GMAIL_ONLY_ERROR;
+                return res;
+            }
             res.prefillName = n != null ? n : "";
             res.prefillEmail = e != null ? e : "";
             res.error = "Please complete your account details below to continue.";
@@ -947,6 +984,11 @@ public class FirebaseRestClient {
         }
 
         String cleanEmail = email.trim().toLowerCase(Locale.US);
+        if (!isAllowedGmailEmail(cleanEmail)) {
+            signOut(ctx);
+            res.error = GMAIL_ONLY_ERROR;
+            return res;
+        }
         String name = uri.getQueryParameter("name");
         String ownerFullName = uri.getQueryParameter("ownerFullName");
         String accountType = uri.getQueryParameter("accountType");
@@ -1024,9 +1066,13 @@ public class FirebaseRestClient {
     }
 
     public static void sendPasswordReset(String email) throws Exception {
+        String cleanEmail = email != null ? email.trim().toLowerCase(Locale.US) : "";
+        if (!isAllowedGmailEmail(cleanEmail)) {
+            throw new Exception(GMAIL_ONLY_ERROR);
+        }
         JSONObject req = new JSONObject();
         req.put("requestType", "PASSWORD_RESET");
-        req.put("email", email.trim());
+        req.put("email", cleanEmail);
         HttpResp hr = jsonRequest(
                 "POST",
                 "https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=" + API_KEY,

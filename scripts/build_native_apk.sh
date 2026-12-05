@@ -79,8 +79,8 @@ fi
   -A "$BUILD_DIR/assets" \
   --min-sdk-version 21 \
   --target-sdk-version 34 \
-  --version-code 18 \
-  --version-name "3.4.3" \
+  --version-code 19 \
+  --version-name "3.4.4" \
   "$BUILD_DIR/res_compiled.zip"
 
 # 3. Compile native Java sources -> JVM bytecode -> Dalvik classes.dex

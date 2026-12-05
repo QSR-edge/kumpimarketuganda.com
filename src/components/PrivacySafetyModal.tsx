@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp, PrivacySafetyTab } from '../context/AppContext';
 import { api } from '../lib/api';
+import { GMAIL_ONLY_ERROR, isAllowedGmailEmail } from '../lib/sanitize';
 import {
   X,
   Shield,
@@ -106,8 +107,8 @@ export const PrivacySafetyModal: React.FC = () => {
 
   const handleSubmitContact = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!contactEmail.trim() || !contactEmail.includes('@')) {
-      addToast('Please provide a valid email address so we can respond.', 'error');
+    if (!contactEmail.trim() || !isAllowedGmailEmail(contactEmail)) {
+      addToast(GMAIL_ONLY_ERROR, 'error');
       return;
     }
     if (!contactSubject.trim() || !contactMessage.trim()) {
@@ -1359,13 +1360,31 @@ export const PrivacySafetyModal: React.FC = () => {
                   />
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <a
-                    href="mailto:support@kumpimarketuganda.com"
-                    className="text-[11px] font-semibold text-emerald-700 hover:underline"
-                  >
-                    Email: support@kumpimarketuganda.com
-                  </a>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-3 text-[11px]">
+                    <a
+                      href="mailto:support@kumpimarketuganda.com"
+                      className="font-semibold text-emerald-700 hover:underline"
+                    >
+                      Email: support@kumpimarketuganda.com
+                    </a>
+                    <a
+                      href="https://www.facebook.com/profile.php?id=61595707753277"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-bold text-[#1877F2] hover:underline"
+                    >
+                      Facebook
+                    </a>
+                    <a
+                      href="https://x.com/KMUgandacom"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-bold text-slate-900 hover:underline"
+                    >
+                      X (@KMUgandacom)
+                    </a>
+                  </div>
                   <button
                     type="submit"
                     disabled={isSubmittingContact}

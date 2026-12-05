@@ -86,6 +86,16 @@ interface SqlMutation {
 }
 
 const DEFAULT_ADMIN_EMAIL = 'saviorquest3@gmail.com';
+const GMAIL_ONLY_RE = /^[^\s@]+@gmail\.com$/i;
+const GMAIL_ONLY_ERROR = 'Only @gmail.com email addresses are allowed.';
+
+function isAllowedGmailEmail(email: unknown): boolean {
+  if (typeof email !== 'string') return false;
+  const clean = email.trim().toLowerCase();
+  if (!clean || clean.length > 254) return false;
+  return GMAIL_ONLY_RE.test(clean);
+}
+
 const DEFAULT_FIREBASE_PROJECT_ID = 'deductive-falcon-m3kqt';
 const USERS_D1_DATABASE_ID = '666a90ef-117d-4458-a66e-f6f9ed49b2e7';
 const GOOGLE_JWK_URL =
@@ -1899,10 +1909,20 @@ async function resolveAuthenticatedCaller(
   callerUser: Record<string, any> | null;
   callerIsAdmin: boolean;
   revokedError?: string;
+  domainError?: string;
 }> {
   const auth = await verifyFirebaseRequestToken(request, env);
   if (!auth) {
     return { auth: null, rawUser: null, callerUser: null, callerIsAdmin: false };
+  }
+  if (!isAllowedGmailEmail(auth.email)) {
+    return {
+      auth: null,
+      rawUser: null,
+      callerUser: null,
+      callerIsAdmin: false,
+      domainError: GMAIL_ONLY_ERROR,
+    };
   }
 
   const upstream = await checkUpstreamFirebaseRevocation(auth, env);
@@ -1950,10 +1970,10 @@ async function handlePrivateUploads(
       request,
       {
         success: false,
-        code: caller.revokedError ? 'TOKEN_REVOKED' : 'AUTH_REQUIRED',
-        error: caller.revokedError || 'Authentication required to access private user files.',
+        code: caller.domainError ? 'GMAIL_ONLY_REQUIRED' : caller.revokedError ? 'TOKEN_REVOKED' : 'AUTH_REQUIRED',
+        error: caller.domainError || caller.revokedError || 'Authentication required to access private user files.',
       },
-      401,
+      caller.domainError ? 403 : 401,
       'GET, POST, DELETE, OPTIONS',
       undefined,
       env
@@ -2237,12 +2257,13 @@ async function handlePrivateAccountApi(
         request,
         {
           success: false,
-          code: caller.revokedError ? 'TOKEN_REVOKED' : 'AUTH_REQUIRED',
+          code: caller.domainError ? 'GMAIL_ONLY_REQUIRED' : caller.revokedError ? 'TOKEN_REVOKED' : 'AUTH_REQUIRED',
           error:
+            caller.domainError ||
             caller.revokedError ||
             'Authentication required. Private account information can only be viewed by the account owner or administrator.',
         },
-        401,
+        caller.domainError ? 403 : 401,
         'GET, OPTIONS',
         undefined,
         env
@@ -2538,8 +2559,8 @@ async function handlePrivateAccountApi(
       if (subject.length < 3 || message.length < 5) {
         return jsonResponse(request, { success: false, error: 'Valid subject (3+ chars) and message (5+ chars) are required.' }, 400, 'POST, OPTIONS', undefined, env);
       }
-      if (!contactEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) {
-        return jsonResponse(request, { success: false, error: 'A valid contact email address is required.' }, 400, 'POST, OPTIONS', undefined, env);
+      if (!contactEmail || !isAllowedGmailEmail(contactEmail)) {
+        return jsonResponse(request, { success: false, error: GMAIL_ONLY_ERROR }, 400, 'POST, OPTIONS', undefined, env);
       }
       if (containsDangerousMarkup(subject) || containsDangerousMarkup(message) || containsDangerousMarkup(contactName)) {
         return jsonResponse(request, { success: false, error: 'Invalid markup content rejected.' }, 400, 'POST, OPTIONS', undefined, env);
@@ -2594,10 +2615,10 @@ async function handlePrivateAccountApi(
         request,
         {
           success: false,
-          code: caller.revokedError ? 'TOKEN_REVOKED' : 'AUTH_REQUIRED',
-          error: caller.revokedError || 'Authentication required. Please sign in.',
+          code: caller.domainError ? 'GMAIL_ONLY_REQUIRED' : caller.revokedError ? 'TOKEN_REVOKED' : 'AUTH_REQUIRED',
+          error: caller.domainError || caller.revokedError || 'Authentication required. Please sign in.',
         },
-        401,
+        caller.domainError ? 403 : 401,
         'POST, OPTIONS',
         undefined,
         env
@@ -2632,8 +2653,8 @@ async function handlePrivateAccountApi(
         return jsonResponse(request, { success: false, error: 'Invalid markup content rejected.' }, 400, 'POST, OPTIONS', undefined, env);
       }
 
-      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        return jsonResponse(request, { success: false, error: 'A valid registered email address is required.' }, 400, 'POST, OPTIONS', undefined, env);
+      if (!email || !isAllowedGmailEmail(email)) {
+        return jsonResponse(request, { success: false, error: GMAIL_ONLY_ERROR }, 400, 'POST, OPTIONS', undefined, env);
       }
       // Prevent unverified tokens from claiming an allowlisted administrator email
       if (isAllowlistedAdminEmail(email, env) && auth.emailVerified !== true) {

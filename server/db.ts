@@ -108,22 +108,20 @@ const defaultUsers: User[] = [
     businessName: 'FindIt Super Administrator',
     isVerified: true,
     joinedDate: '2025-01-01',
-    avatarUrl: 'https://api.dicebear.com/7.x/initials/svg?seed=SQ&backgroundColor=059669',
-    password: 'findit2026'
+    avatarUrl: 'https://api.dicebear.com/7.x/initials/svg?seed=SQ&backgroundColor=059669'
   },
   {
     id: 'user_admin',
-    name: 'Grace Kyomugisha (Admin)',
+    name: 'Grace Kyomugisha',
     email: 'admin@findit.ug',
-    role: 'admin',
+    role: 'seller',
     phone: '+256 782 100 000',
     whatsapp: '256782100000',
     district: 'Kampala',
-    businessName: 'FindIt Market Administration',
+    businessName: 'FindIt Market Support',
     isVerified: true,
     joinedDate: '2025-01-10',
-    avatarUrl: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80',
-    password: 'findit2026'
+    avatarUrl: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80'
   },
   {
     id: 'user_seller_tech',
@@ -136,8 +134,7 @@ const defaultUsers: User[] = [
     businessName: 'Kampala Gadget Masters',
     isVerified: true,
     joinedDate: '2025-03-15',
-    avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
-    password: 'findit2026'
+    avatarUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80'
   },
   {
     id: 'user_seller_agri',
@@ -150,8 +147,7 @@ const defaultUsers: User[] = [
     businessName: 'Western Organic Farms Ltd',
     isVerified: true,
     joinedDate: '2025-04-02',
-    avatarUrl: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80',
-    password: 'findit2026'
+    avatarUrl: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80'
   },
   {
     id: 'user_buyer_sarah',
@@ -163,8 +159,7 @@ const defaultUsers: User[] = [
     district: 'Wakiso',
     isVerified: true,
     joinedDate: '2025-05-18',
-    avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-    password: 'findit2026'
+    avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'
   }
 ];
 
@@ -413,6 +408,21 @@ class Database {
         if (!Array.isArray((raw as any).adminPasscodes)) {
           (raw as any).adminPasscodes = [];
           modified = true;
+        }
+        if (Array.isArray(raw.users)) {
+          raw.users = raw.users.map((u: any) => {
+            if (!u || typeof u !== 'object') return u;
+            const next = { ...u };
+            if ('password' in next) {
+              delete next.password;
+              modified = true;
+            }
+            if (next.role === 'admin' && String(next.email || '').trim().toLowerCase() !== 'saviorquest3@gmail.com') {
+              next.role = 'seller';
+              modified = true;
+            }
+            return next;
+          });
         }
         raw.settings = {
           ...defaultSettings,

@@ -154,6 +154,36 @@ export const ContactSupportModal: React.FC = () => {
               <Mail className="w-3.5 h-3.5 text-slate-500" />
               <span>Or open with Default Computer Mail App</span>
             </a>
+
+            <div className="pt-1.5">
+              <span className="text-[11px] font-bold text-slate-700 block mb-1.5">
+                Official Social Media Channels:
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                <a
+                  href="https://www.facebook.com/profile.php?id=61595707753277"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[40px] py-2 px-3 rounded-xl bg-[#1877F2] hover:bg-[#166fe5] text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M24 12.073C24 5.405 18.627 0 12 0S0 5.405 0 12.073C0 18.1 4.388 23.094 10.125 24V15.563H7.078V12.073H10.125V9.413C10.125 6.388 11.917 4.717 14.658 4.717C15.97 4.717 17.344 4.953 17.344 4.953V7.931H15.83C14.339 7.931 13.875 8.862 13.875 9.819V12.073H17.203L16.671 15.563H13.875V24C19.612 23.094 24 18.1 24 12.073Z" />
+                  </svg>
+                  <span>Facebook</span>
+                </a>
+                <a
+                  href="https://x.com/KMUgandacom"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-[40px] py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+                  </svg>
+                  <span>Follow on X</span>
+                </a>
+              </div>
+            </div>
           </div>
 
           {/* Quick Direct In-App Message Option */}

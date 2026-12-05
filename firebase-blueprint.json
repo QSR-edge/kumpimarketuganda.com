@@ -6,7 +6,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128 },
-        "email": { "type": "string", "format": "email", "maxLength": 256 },
+        "email": { "type": "string", "format": "email", "maxLength": 256, "pattern": "^[^\\s@]+@gmail\\.com$" },
         "name": { "type": "string", "minLength": 1, "maxLength": 120 },
         "role": { "type": "string", "enum": ["buyer", "seller", "admin"] },
         "phone": { "type": "string", "maxLength": 50 },

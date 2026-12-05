@@ -18,8 +18,14 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isAllowedGmailEmail(email) {
+      return email is string &&
+             email.size() <= 254 &&
+             email.lower().matches('^[^\\s@]+@gmail\\.com$');
+    }
+
     function isSignedIn() {
-      return request.auth != null;
+      return request.auth != null && isAllowedGmailEmail(request.auth.token.email);
     }
 
     function isOwner(userId) {
@@ -27,7 +33,9 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isSignedIn() && request.auth.token.email.lower() == 'saviorquest3@gmail.com';
+      return isSignedIn() &&
+             request.auth.token.email_verified == true &&
+             request.auth.token.email.lower() == 'saviorquest3@gmail.com';
     }
 
     function isValidUserProfile(data) {
@@ -35,7 +43,8 @@ service cloud.firestore {
         data.keys().hasOnly(['id', 'email', 'name', 'role', 'phone', 'whatsapp', 'district', 'businessName', 'isVerified', 'joinedDate', 'avatarUrl']) &&
         data.id is string && data.id.size() <= 128 &&
         data.id == request.auth.uid &&
-        data.email is string && data.email.size() <= 256 &&
+        isAllowedGmailEmail(data.email) &&
+        data.email.lower() == request.auth.token.email.lower() &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
         (data.role == 'buyer' || data.role == 'seller' || data.role == 'admin') &&
         data.district is string && data.district.size() <= 100 &&
@@ -53,51 +62,49 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
                        isValidId(userId) &&
                        isValidUserProfile(incoming()) &&
-                       (!('isVerified' in incoming()) || incoming().isVerified == false || incoming().isVerified == request.auth.token.email_verified);
+                       (incoming().role == 'buyer' || incoming().role == 'seller' || isAdmin()) &&
+                       (!('isVerified' in incoming()) || incoming().isVerified == false || isAdmin());
       allow update: if isOwner(userId) &&
                        isValidId(userId) &&
                        isValidUserProfile(incoming()) &&
                        incoming().id == existing().id &&
                        incoming().email == existing().email &&
-                       (incoming().isVerified == existing().isVerified || incoming().isVerified == request.auth.token.email_verified);
+                       (incoming().role == existing().role || isAdmin()) &&
+                       (!('isVerified' in incoming()) || incoming().isVerified == existing().isVerified || isAdmin());
       allow delete: if false;
     }
 
+    // All marketplace entities are served & authorized exclusively through the backend API / Cloudflare Workers + D1.
+    // Direct client-side Firestore access is disabled to prevent bypassing server-side validation, payment gates, and ownership checks.
     match /listings/{listingId} {
-      allow read: if true;
-      allow create: if true;
-      allow update: if true;
-      allow delete: if true;
+      allow read: if isAdmin();
+      allow write: if false;
     }
 
     match /settings/{docId} {
-      allow read: if true;
-      allow write: if true;
+      allow read: if isAdmin();
+      allow write: if false;
     }
 
     match /categories/{categoryId} {
-      allow read: if true;
-      allow write: if true;
+      allow read: if isAdmin();
+      allow write: if false;
     }
 
     match /wanted_requests/{requestId} {
-      allow read: if true;
-      allow create: if true;
-      allow update: if true;
-      allow delete: if true;
+      allow read: if isAdmin();
+      allow write: if false;
     }
 
     match /reports/{reportId} {
-      allow read: if true;
-      allow write: if true;
+      allow read: if isAdmin();
+      allow write: if false;
     }
 
     match /conversations/{conversationId} {
-      allow read: if true;
-      allow write: if true;
+      allow read, write: if false;
       match /messages/{messageId} {
-        allow read: if true;
-        allow write: if true;
+        allow read, write: if false;
       }
     }
   }

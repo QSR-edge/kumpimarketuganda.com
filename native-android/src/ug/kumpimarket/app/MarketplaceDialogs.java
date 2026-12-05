@@ -218,7 +218,81 @@ public class MarketplaceDialogs {
         extraRow2.addView(reportBtn);
         body.addView(extraRow2, UiHelper.marginBottom(act, 10));
 
+        // Social Share Bar matching website ListingDetailModal
+        TextView shareHdr = new TextView(act);
+        shareHdr.setText("SHARE THIS LISTING");
+        shareHdr.setTextColor(UiHelper.SLATE_600);
+        shareHdr.setTextSize(10.5f);
+        shareHdr.setTypeface(null, Typeface.BOLD);
+        body.addView(shareHdr, UiHelper.marginBottom(act, 6));
+
+        LinearLayout socShareRow1 = new LinearLayout(act);
+        socShareRow1.setOrientation(LinearLayout.HORIZONTAL);
+        Button waShareBtn = UiHelper.secondaryButton(act, "WhatsApp Share");
+        waShareBtn.setTextColor(Color.WHITE);
+        waShareBtn.setBackground(UiHelper.roundedBg(act, Color.parseColor("#16A34A"), 8));
+        waShareBtn.setMinimumHeight(UiHelper.dp(act, 40));
+        waShareBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        waShareBtn.setOnClickListener(v -> act.shareListingWhatsApp(ad));
+
+        View spSoc1 = new View(act);
+        spSoc1.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(act, 8), 1));
+
+        Button fbShareBtn = UiHelper.secondaryButton(act, "Facebook");
+        fbShareBtn.setTextColor(Color.WHITE);
+        fbShareBtn.setBackground(UiHelper.roundedBg(act, Color.parseColor("#1877F2"), 8));
+        fbShareBtn.setMinimumHeight(UiHelper.dp(act, 40));
+        fbShareBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        fbShareBtn.setOnClickListener(v -> act.shareListingFacebook(ad));
+
+        socShareRow1.addView(waShareBtn);
+        socShareRow1.addView(spSoc1);
+        socShareRow1.addView(fbShareBtn);
+        body.addView(socShareRow1, UiHelper.marginBottom(act, 6));
+
+        LinearLayout socShareRow2 = new LinearLayout(act);
+        socShareRow2.setOrientation(LinearLayout.HORIZONTAL);
+        Button xShareBtn = UiHelper.secondaryButton(act, "Share on X");
+        xShareBtn.setTextColor(Color.WHITE);
+        xShareBtn.setBackground(UiHelper.roundedBg(act, UiHelper.SLATE_900, 8));
+        xShareBtn.setMinimumHeight(UiHelper.dp(act, 40));
+        xShareBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        xShareBtn.setOnClickListener(v -> act.shareListingX(ad));
+
+        View spSoc2 = new View(act);
+        spSoc2.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(act, 8), 1));
+
+        Button copyLinkBtn = UiHelper.secondaryButton(act, "Copy Link");
+        copyLinkBtn.setTextColor(UiHelper.SLATE_900);
+        copyLinkBtn.setMinimumHeight(UiHelper.dp(act, 40));
+        copyLinkBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        copyLinkBtn.setOnClickListener(v -> act.copyListingLink(ad));
+
+        socShareRow2.addView(xShareBtn);
+        socShareRow2.addView(spSoc2);
+        socShareRow2.addView(copyLinkBtn);
+        body.addView(socShareRow2, UiHelper.marginBottom(act, 10));
+
+        // Compact Safety First Notice
+        TextView safetyTv = new TextView(act);
+        safetyTv.setText("Safety First: Inspect items in person in a safe public place before paying. Never pay in advance for unverified deliveries.");
+        safetyTv.setTextColor(Color.parseColor("#92400E"));
+        safetyTv.setTextSize(11.5f);
+        safetyTv.setBackground(UiHelper.outlinedBg(act, UiHelper.AMBER_BG, UiHelper.AMBER_BRIGHT, 8));
+        safetyTv.setPadding(UiHelper.dp(act, 10), UiHelper.dp(act, 8), UiHelper.dp(act, 10), UiHelper.dp(act, 8));
+        body.addView(safetyTv, UiHelper.marginBottom(act, 10));
+
         boolean canDelete = act.canDeleteListing(ad);
+        Button boostBtn = null;
+        if (canDelete && "active".equals(ad.status) && !Models.isExpiredAd(ad)) {
+            String boostTxt = Models.isLiveBoostedBanner(ad) ? "Extend Homepage Banner Boost" : "Boost to Homepage Banner";
+            boostBtn = UiHelper.secondaryButton(act, boostTxt);
+            boostBtn.setTextColor(UiHelper.SLATE_950);
+            boostBtn.setBackground(UiHelper.roundedBg(act, UiHelper.AMBER_GOLD, 8));
+            boostBtn.setMinimumHeight(UiHelper.dp(act, 42));
+            body.addView(boostBtn, UiHelper.marginBottom(act, 8));
+        }
+
         Button deleteBtn = null;
         if (canDelete) {
             deleteBtn = UiHelper.secondaryButton(act, act.currentUser != null && act.currentUser.isAdmin() ? "Admin: Delete Listing" : "Delete My Listing");
@@ -267,12 +341,19 @@ public class MarketplaceDialogs {
 
         favBtn.setOnClickListener(v -> {
             boolean added = act.toggleFavorite(ad);
-            favBtn.setText(added ? "Saved" : "Save");
+            favBtn.setText(added ? "Saved" : "Save Ad");
         });
 
         shareBtn.setOnClickListener(v -> act.shareListing(ad));
 
         reportBtn.setOnClickListener(v -> showReportDialog(act, ad));
+
+        if (boostBtn != null) {
+            boostBtn.setOnClickListener(v -> {
+                dlg.dismiss();
+                showBoostListingDialog(act, ad);
+            });
+        }
 
         if (deleteBtn != null) {
             deleteBtn.setOnClickListener(v -> {
@@ -1072,7 +1153,7 @@ public class MarketplaceDialogs {
         box.setPadding(p, p, p, p);
 
         box.addView(UiHelper.sectionHeader(act, "Reset Your Password"), UiHelper.marginBottom(act, 6));
-        EditText emailEt = UiHelper.makeInput(act, "Account Email Address");
+        EditText emailEt = UiHelper.makeInput(act, "Registered Gmail Address (@gmail.com only)");
         emailEt.setInputType(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
         if (prefillEmail != null) emailEt.setText(prefillEmail);
         box.addView(emailEt, UiHelper.marginBottom(act, 10));
@@ -1091,8 +1172,8 @@ public class MarketplaceDialogs {
 
         sendBtn.setOnClickListener(v -> {
             String em = emailEt.getText().toString().trim();
-            if (em.isEmpty()) {
-                UiHelper.showFeedback(act, fb, "Enter your email address.", true);
+            if (!FirebaseRestClient.isAllowedGmailEmail(em)) {
+                UiHelper.showFeedback(act, fb, FirebaseRestClient.GMAIL_ONLY_ERROR, true);
                 return;
             }
             sendBtn.setEnabled(false);
@@ -1551,7 +1632,29 @@ public class MarketplaceDialogs {
             } catch (Exception ignored) {}
         });
         mailRow.addView(gmailBtn);
-        box.addView(mailRow, UiHelper.marginBottom(act, 12));
+        box.addView(mailRow, UiHelper.marginBottom(act, 10));
+
+        TextView socDeskLbl = new TextView(act);
+        socDeskLbl.setText("OFFICIAL SOCIAL MEDIA CHANNELS");
+        socDeskLbl.setTextColor(UiHelper.SLATE_600);
+        socDeskLbl.setTextSize(10.5f);
+        socDeskLbl.setTypeface(null, Typeface.BOLD);
+        box.addView(socDeskLbl, UiHelper.marginBottom(act, 6));
+
+        LinearLayout socSupportRow = new LinearLayout(act);
+        socSupportRow.setOrientation(LinearLayout.HORIZONTAL);
+        View supFbBtn = act.makeSocialButton("Facebook", "facebook",
+                Color.parseColor("#1877F2"), Color.parseColor("#2563EB"), MainActivity.SOCIAL_FACEBOOK_URL);
+        supFbBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        View supSocSp = new View(act);
+        supSocSp.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(act, 8), 1));
+        View supXBtn = act.makeSocialButton("@KMUgandacom", "x_social",
+                UiHelper.SLATE_900, UiHelper.SLATE_700, MainActivity.SOCIAL_X_URL);
+        supXBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        socSupportRow.addView(supFbBtn);
+        socSupportRow.addView(supSocSp);
+        socSupportRow.addView(supXBtn);
+        box.addView(socSupportRow, UiHelper.marginBottom(act, 12));
 
         box.addView(UiHelper.sectionHeader(act, "Send Quick Support Message"), UiHelper.marginBottom(act, 6));
         EditText contactEt = UiHelper.makeInput(act, "Your Phone Number or Email *");
@@ -2233,6 +2336,21 @@ public class MarketplaceDialogs {
                 addPolicySection(act, bodyContainer, "Privacy & Safety Contact Desk",
                         "Email: " + SUPPORT_EMAIL + "\nSubmit a privacy question, data correction complaint, or general safety concern below.");
 
+                LinearLayout privSocRow = new LinearLayout(act);
+                privSocRow.setOrientation(LinearLayout.HORIZONTAL);
+                View pFbBtn = act.makeSocialButton("Facebook", "facebook",
+                        Color.parseColor("#1877F2"), Color.parseColor("#2563EB"), MainActivity.SOCIAL_FACEBOOK_URL);
+                pFbBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                View pSp = new View(act);
+                pSp.setLayoutParams(new LinearLayout.LayoutParams(UiHelper.dp(act, 8), 1));
+                View pXBtn = act.makeSocialButton("@KMUgandacom", "x_social",
+                        UiHelper.SLATE_900, UiHelper.SLATE_700, MainActivity.SOCIAL_X_URL);
+                pXBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                privSocRow.addView(pFbBtn);
+                privSocRow.addView(pSp);
+                privSocRow.addView(pXBtn);
+                bodyContainer.addView(privSocRow, UiHelper.marginBottom(act, 10));
+
                 final String[] types = new String[]{"complaint", "contact", "data_request"};
                 final String[] typeLabels = new String[]{
                         "Privacy / Listing Complaint", "General Inquiry", "Personal Data Correction / Inquiry"
@@ -2270,6 +2388,10 @@ public class MarketplaceDialogs {
                     String ms = msgEt.getText().toString().trim();
                     if (em.isEmpty() || sj.isEmpty() || ms.isEmpty()) {
                         UiHelper.showFeedback(act, fb, "Please enter your contact, subject, and message.", true);
+                        return;
+                    }
+                    if (em.contains("@") && !FirebaseRestClient.isAllowedGmailEmail(em)) {
+                        UiHelper.showFeedback(act, fb, FirebaseRestClient.GMAIL_ONLY_ERROR, true);
                         return;
                     }
                     String t = types[Math.max(0, typeSp.getSelectedItemPosition())];

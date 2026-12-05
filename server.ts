@@ -8,11 +8,13 @@ import zlib from 'node:zlib';
 import { db, type AdminPasscodeRecord } from './server/db.ts';
 import {
   ADMIN_EMAIL,
+  GMAIL_ONLY_ERROR,
   constantTimeCompareStrings,
   extractBearerToken,
   getCorsHeaders,
   hashAdminPasscode,
   isAdminToken,
+  isAllowedGmailEmail,
   signAdminUnlockToken,
   verifyAdminPasscodeHash,
   verifyAdminUnlockToken,
@@ -596,6 +598,14 @@ async function startServer() {
 
     const bearer = extractBearerToken(req.headers.authorization);
     const auth = bearer ? await verifyFirebaseIdToken(bearer) : null;
+    if (auth && !isAllowedGmailEmail(auth.email)) {
+      res.status(403).json({
+        success: false,
+        code: 'GMAIL_ONLY_REQUIRED',
+        error: GMAIL_ONLY_ERROR,
+      });
+      return;
+    }
     (req as any).firebaseAuth = auth;
     if (auth) {
       const canLookupEmail = Boolean(auth.email && (auth.emailVerified || isAdminToken(auth)));
@@ -970,6 +980,9 @@ async function startServer() {
       }
 
       if (resolved) {
+        if (resolved.role === 'admin') {
+          return { ...resolved, role: 'seller' };
+        }
         return resolved;
       }
 
@@ -1047,8 +1060,9 @@ async function startServer() {
   });
 
   app.put('/api/settings', async (req: Request, res: Response) => {
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
     const actor = getActor(req);
-    if (actor.role !== 'admin') {
+    if (!auth || !isAdminToken(auth)) {
       res.status(403).json({ error: 'Only administrators can modify platform settings' });
       return;
     }
@@ -1174,8 +1188,9 @@ async function startServer() {
   });
 
   app.post('/api/categories', async (req: Request, res: Response) => {
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
     const actor = getActor(req);
-    if (actor.role !== 'admin') {
+    if (!auth || !isAdminToken(auth)) {
       res.status(403).json({ error: 'Admin permission required' });
       return;
     }
@@ -1185,8 +1200,9 @@ async function startServer() {
   });
 
   app.put('/api/categories/:id', async (req: Request, res: Response) => {
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
     const actor = getActor(req);
-    if (actor.role !== 'admin') {
+    if (!auth || !isAdminToken(auth)) {
       res.status(403).json({ error: 'Admin permission required' });
       return;
     }
@@ -1601,8 +1617,9 @@ async function startServer() {
 
   // --- Admin Bulk Price Update by Category & Selection ---
   app.post('/api/admin/listings/bulk-price-update', async (req: Request, res: Response) => {
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
     const actor = getActor(req);
-    if (actor.role !== 'admin') {
+    if (!auth || !isAdminToken(auth)) {
       res.status(403).json({ error: 'Only platform administrators can perform bulk price updates' });
       return;
     }
@@ -1872,7 +1889,16 @@ async function startServer() {
 
   app.post('/api/listings/:id/track-contact', (req: Request, res: Response) => {
     const { id } = req.params;
-    const { type } = req.body;
+    const { type } = req.body || {};
+    const callerIp =
+      (req.headers['cf-connecting-ip'] as string) ||
+      (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
+      req.ip ||
+      'unknown';
+    if (!checkServerRateLimit(`contact_int:${callerIp}`, 120, 60 * 1000)) {
+      res.status(429).json({ success: false, error: 'Too many requests' });
+      return;
+    }
     if (['phone', 'whatsapp', 'favorite', 'share'].includes(type)) {
       db.recordContactInteraction(id, type as any);
       res.json({ success: true, tracked: type });
@@ -2028,7 +2054,7 @@ async function startServer() {
   app.post('/api/admin/banner/toggle', async (req: Request, res: Response) => {
     const actor = getActor(req);
     const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
-    if (!isAdminToken(auth) && actor.role !== 'admin') {
+    if (!auth || !isAdminToken(auth)) {
       res.status(403).json({ error: 'Administrator access required' });
       return;
     }
@@ -2377,10 +2403,12 @@ async function startServer() {
   // --- Payments (MTN MoMo, Airtel Money, Card) ---
   app.post('/api/payments/initiate', (req: Request, res: Response) => {
     const actor = getActor(req);
-    if (actor.id === 'usr_guest') {
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth || actor.id === 'usr_guest') {
       res.status(401).json({ error: 'Authentication required' });
       return;
     }
+    const callerIsAdmin = isAdminToken(auth);
     const { listingId, packageId, provider, accountOrPhone, idempotencyKey } = req.body;
 
     const listing = db.getListing(listingId);
@@ -2388,7 +2416,7 @@ async function startServer() {
       res.status(404).json({ error: 'Listing not found' });
       return;
     }
-    if (actor.role !== 'admin' && listing.sellerId !== actor.id) {
+    if (!callerIsAdmin && listing.sellerId !== actor.id && listing.sellerId !== auth.uid) {
       res.status(403).json({ error: 'Unauthorized to initiate payment for this listing' });
       return;
     }
@@ -3261,8 +3289,9 @@ async function startServer() {
   });
 
   app.put('/api/reports/:id', async (req: Request, res: Response) => {
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
     const actor = getActor(req);
-    if (actor.role !== 'admin') {
+    if (!auth || !isAdminToken(auth)) {
       res.status(403).json({ error: 'Admin only' });
       return;
     }
@@ -3277,8 +3306,8 @@ async function startServer() {
 
   // --- Admin Analytics & Audit Logs ---
   app.get('/api/admin/stats', (req: Request, res: Response) => {
-    const actor = getActor(req);
-    if (actor.role !== 'admin') {
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth || !isAdminToken(auth)) {
       res.status(403).json({ error: 'Admin only' });
       return;
     }
@@ -3286,8 +3315,8 @@ async function startServer() {
   });
 
   app.get('/api/admin/audit-logs', async (req: Request, res: Response) => {
-    const actor = getActor(req);
-    if (actor.role !== 'admin') {
+    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    if (!auth || !isAdminToken(auth)) {
       res.status(403).json({ error: 'Admin only' });
       return;
     }
@@ -3611,6 +3640,13 @@ async function startServer() {
 
     if (type === 'listing') {
       const cleanListing = { ...(data as Advertisement) };
+      if (cleanListing.id) {
+        const existingListing = db.getListing(String(cleanListing.id)) || (getD1Config().configured ? await getListingByIdFromD1(String(cleanListing.id)) : null);
+        if (existingListing && !callerIsAdmin && existingListing.sellerId !== actor.id && existingListing.sellerId !== auth.uid) {
+          res.status(403).json({ error: 'Access denied to modify another seller listing' });
+          return;
+        }
+      }
       if (!callerIsAdmin) {
         const liveSettings = db.getSettings();
         const pkgMap = normalizePackagesMap(liveSettings.packages, liveSettings);
@@ -3682,10 +3718,24 @@ async function startServer() {
       stored = db.upsertCategoryFromSync(data);
       pushedToD1 = await syncCategoryToD1(data);
     } else if (type === 'wanted_request') {
+      if (data.id) {
+        const existingWanted = db.getAllWantedRequestsRaw().find((x) => x.id === String(data.id));
+        if (existingWanted && !callerIsAdmin && existingWanted.buyerId !== actor.id && existingWanted.buyerId !== auth.uid) {
+          res.status(403).json({ error: 'Access denied to modify another buyer wanted request' });
+          return;
+        }
+      }
       const w = callerIsAdmin ? data : { ...data, buyerId: actor.id };
       stored = db.upsertWantedRequestFromSync(w);
       pushedToD1 = await syncWantedToD1(w);
     } else if (type === 'report') {
+      if (data.id) {
+        const existingReport = db.getReports().find((x) => x.id === String(data.id));
+        if (existingReport && !callerIsAdmin && existingReport.reporterId !== actor.id && existingReport.reporterId !== auth.uid) {
+          res.status(403).json({ error: 'Access denied to modify another user report' });
+          return;
+        }
+      }
       const r = { ...data, reporterId: actor.id };
       stored = db.upsertReportFromSync(r);
       pushedToD1 = await syncReportToD1(r);
@@ -3734,11 +3784,27 @@ async function startServer() {
       pushedToD1 = await syncUserToD1(safeUser);
       stored = true;
     } else if (type === 'conversation') {
-      if (!callerIsAdmin && data.buyerId !== actor.id && data.sellerId !== actor.id && data.buyerId !== auth.uid && data.sellerId !== auth.uid) {
+      const convId = String(data.id || '').trim();
+      const existingConv = convId ? db.getConversation(convId) : undefined;
+      if (existingConv) {
+        const isExistingParticipant =
+          callerIsAdmin ||
+          existingConv.buyerId === actor.id ||
+          existingConv.sellerId === actor.id ||
+          existingConv.buyerId === auth.uid ||
+          existingConv.sellerId === auth.uid;
+        if (!isExistingParticipant) {
+          res.status(403).json({ error: 'Access denied to this conversation' });
+          return;
+        }
+      } else if (!callerIsAdmin && data.buyerId !== actor.id && data.sellerId !== actor.id && data.buyerId !== auth.uid && data.sellerId !== auth.uid) {
         res.status(403).json({ error: 'Access denied to this conversation' });
         return;
       }
-      pushedToD1 = await syncConversationToD1(data);
+      const safeConv = existingConv && !callerIsAdmin
+        ? { ...data, buyerId: existingConv.buyerId, sellerId: existingConv.sellerId, listingId: existingConv.listingId }
+        : data;
+      pushedToD1 = await syncConversationToD1(safeConv);
       stored = true;
     }
 
@@ -4318,8 +4384,8 @@ async function startServer() {
         res.status(400).json({ success: false, error: 'Invalid characters or markup detected in request.' });
         return;
       }
-      if (contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) {
-        res.status(400).json({ success: false, error: 'Valid email address is required.' });
+      if (contactEmail && !isAllowedGmailEmail(contactEmail)) {
+        res.status(400).json({ success: false, error: GMAIL_ONLY_ERROR });
         return;
       }
       const rec = db.createPrivacyRequest({
@@ -4361,8 +4427,8 @@ async function startServer() {
         res.status(400).json({ success: false, error: 'Invalid characters or markup detected in profile fields.' });
         return;
       }
-      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        res.status(400).json({ success: false, error: 'A valid registered email address is required.' });
+      if (!email || !isAllowedGmailEmail(email)) {
+        res.status(400).json({ success: false, error: GMAIL_ONLY_ERROR });
         return;
       }
       if (!fullName || fullName.length < 2) {
@@ -4418,7 +4484,7 @@ async function startServer() {
       }
 
       const now = new Date().toISOString();
-      const adminFlag = email === ADMIN_EMAIL;
+      const adminFlag = Boolean(auth.emailVerified && email === ADMIN_EMAIL);
       const newProfile: User = {
         id: existing?.id || auth.uid,
         email,
@@ -4495,7 +4561,7 @@ async function startServer() {
         nationalIdR2Key: extractR2KeyFromUrl(nationalIdUrl) || existing.nationalIdR2Key || '',
         nationalIdNumber,
         documentsSubmittedAt: now,
-        verificationStatus: existing.email?.toLowerCase() === ADMIN_EMAIL ? 'approved' : 'pending',
+        verificationStatus: isAdminToken(auth) ? 'approved' : 'pending',
         verificationNote: '',
         allowDocumentUpdate: false,
       };
@@ -4750,6 +4816,10 @@ async function startServer() {
         verifiedRef = payCheck.reference;
       }
       const existingPay = db.getPayments().find((x) => x.id === verifiedTxnId);
+      if (existingPay && !callerIsAdmin && existingPay.sellerId !== actor.id && existingPay.sellerId !== auth.uid) {
+        res.status(403).json({ success: false, error: 'Payment record belongs to another seller.' });
+        return;
+      }
       const record = existingPay || db.createPayment({
         ...p,
         id: verifiedTxnId,
@@ -4772,6 +4842,11 @@ async function startServer() {
       const raw = body.data || body.listing || body;
       if (!raw || !raw.id) {
         res.status(400).json({ success: false, error: 'listing with id is required' });
+        return;
+      }
+      const existingOwnerCheck = db.getListing(String(raw.id)) || (cfg.configured ? await getListingByIdFromD1(String(raw.id)) : null);
+      if (existingOwnerCheck && !callerIsAdmin && existingOwnerCheck.sellerId !== actor.id && existingOwnerCheck.sellerId !== auth.uid) {
+        res.status(403).json({ success: false, error: 'You cannot overwrite another seller advertisement.' });
         return;
       }
       if (!callerIsAdmin && actor.accountStatus === 'suspended') {
@@ -5381,6 +5456,13 @@ async function startServer() {
           res.status(403).json({ success: false, error: 'Account cannot post wanted requests right now.' });
           return;
         }
+        if (data.id) {
+          const existingWanted = db.getAllWantedRequestsRaw().find((x) => x.id === String(data.id));
+          if (existingWanted && !callerIsAdmin && existingWanted.buyerId !== actor.id && existingWanted.buyerId !== auth.uid) {
+            res.status(403).json({ success: false, error: 'Access denied to modify another buyer wanted request.' });
+            return;
+          }
+        }
         const wTitle = sanitizeServerText(data.title, 180);
         const wDesc = sanitizeServerText(data.description, 2000);
         if (!wTitle || containsDangerousServerMarkup(wTitle) || containsDangerousServerMarkup(wDesc)) {
@@ -5398,6 +5480,13 @@ async function startServer() {
         db.upsertWantedRequestFromSync(w);
         ok = await syncWantedToD1(w);
       } else if (type === 'report') {
+        if (data.id) {
+          const existingReport = db.getReports().find((x) => x.id === String(data.id));
+          if (existingReport && !callerIsAdmin && existingReport.reporterId !== actor.id && existingReport.reporterId !== auth.uid) {
+            res.status(403).json({ success: false, error: 'Access denied to modify another user report.' });
+            return;
+          }
+        }
         const repReason = sanitizeServerText(data.reason, 120) || 'other';
         const repDetails = sanitizeServerText(data.details, 1500);
         if (containsDangerousServerMarkup(repReason) || containsDangerousServerMarkup(repDetails)) {
@@ -5418,11 +5507,27 @@ async function startServer() {
           res.status(403).json({ success: false, error: 'Messaging is currently disabled for your account.' });
           return;
         }
-        if (!callerIsAdmin && data.buyerId !== actor.id && data.sellerId !== actor.id && data.buyerId !== auth.uid && data.sellerId !== auth.uid) {
+        const convId = String(data.id || '').trim();
+        const existingConv = convId ? db.getConversation(convId) : undefined;
+        if (existingConv) {
+          const isExistingParticipant =
+            callerIsAdmin ||
+            existingConv.buyerId === actor.id ||
+            existingConv.sellerId === actor.id ||
+            existingConv.buyerId === auth.uid ||
+            existingConv.sellerId === auth.uid;
+          if (!isExistingParticipant) {
+            res.status(403).json({ success: false, error: 'Access denied to this conversation.' });
+            return;
+          }
+        } else if (!callerIsAdmin && data.buyerId !== actor.id && data.sellerId !== actor.id && data.buyerId !== auth.uid && data.sellerId !== auth.uid) {
           res.status(403).json({ success: false, error: 'Access denied to this conversation.' });
           return;
         }
-        ok = await syncConversationToD1(data);
+        const safeConv = existingConv && !callerIsAdmin
+          ? { ...data, buyerId: existingConv.buyerId, sellerId: existingConv.sellerId, listingId: existingConv.listingId }
+          : data;
+        ok = await syncConversationToD1(safeConv);
       } else if (type === 'payment') {
         if (!callerIsAdmin) {
           const payCheck = await verifyJjumaUpstreamExpress(
@@ -5942,15 +6047,24 @@ async function startServer() {
           try {
             listing = await resolveListingFromStoreOrRemote(adId);
           } catch {}
-          if (listing) {
+          if (listing && String(listing.status || '').toLowerCase() === 'active') {
             const priceDisplay = listing.price ? Number(listing.price).toLocaleString() : 'Negotiable';
             const title = `${listing.title} - UGX ${priceDisplay} | Kumpi Market Uganda`;
             const description = `Buy ${listing.title} for UGX ${priceDisplay} (${listing.priceType || 'negotiable'}) in ${listing.district || 'Uganda'}. Connect directly with verified sellers on Kumpi Market Uganda.`;
-            const images = listing.images || [];
-            const image = (images.length > 0 && images[0]) ? images[0] : 'https://www.kumpimarketuganda.com/assets/aistudio/Gradient_Circular_Commerce_Emblem_8bbda444.png';
+            const images = Array.isArray(listing.images) ? listing.images : [];
+            const rawImg = typeof images[0] === 'string' ? images[0].trim() : '';
+            const image = rawImg && !rawImg.startsWith('data:') && isSafeServerMediaUrl(rawImg)
+              ? rawImg
+              : 'https://www.kumpimarketuganda.com/assets/aistudio/Gradient_Circular_Commerce_Emblem_8bbda444.png';
             const url = `https://www.kumpimarketuganda.com/?ad=${encodeURIComponent(adId)}`;
 
-            const esc = (s: string) => s.replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            const esc = (s: string) =>
+              String(s || '')
+                .replace(/&/g, '&amp;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
 
             html = html
               .replace(/<title>.*?<\/title>/i, `<title>${esc(title)}</title>`)

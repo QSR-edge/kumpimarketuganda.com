@@ -107,3 +107,17 @@ export function sanitizeAttributesRecord(
   }
   return out;
 }
+
+export const GMAIL_ONLY_RE = /^[^\s@]+@gmail\.com$/i;
+export const GMAIL_ONLY_ERROR = 'Only @gmail.com email addresses are allowed.';
+
+/**
+ * Validates that an email address is a valid @gmail.com address (blocks non-Gmail domains and subdomain spoofs).
+ */
+export function isAllowedGmailEmail(email: unknown): boolean {
+  if (typeof email !== 'string') return false;
+  const clean = email.trim().toLowerCase();
+  if (!clean || clean.length > 254) return false;
+  return GMAIL_ONLY_RE.test(clean);
+}
+

@@ -49,6 +49,9 @@ import java.util.concurrent.Future;
 
 public class MainActivity extends Activity {
 
+    public static final String SOCIAL_FACEBOOK_URL = "https://www.facebook.com/profile.php?id=61595707753277";
+    public static final String SOCIAL_X_URL = "https://x.com/KMUgandacom";
+
     private static final int REQ_PICK_IMAGES = 4011;
     private static final int REQ_PICK_AVATAR = 4012;
     private static final int REQ_PICK_NATIONAL_ID = 4013;
@@ -90,15 +93,26 @@ public class MainActivity extends Activity {
     private boolean isLoading = true;
     private String loadError = null;
 
-    // Filters
+    // Filters & Pagination (Website Parity)
     public String searchQuery = "";
     public String selectedCategoryId = "all";
     public String selectedDistrict = "All Districts";
-    public String browseSort = "newest"; // newest | price_asc | price_desc
+    public String browseSort = "relevance"; // relevance | newest | price_asc | price_desc | views
+    public String browseCondition = "all";
+    public String browseMinPrice = "";
+    public String browseMaxPrice = "";
+    public boolean browseVerifiedOnly = false;
+    private boolean browseFiltersExpanded = false;
+    private int browsePage = 1;
     private String wantedDistrictFilter = "All Districts";
     private String wantedCategoryFilter = "all";
     private String districtFilterSelection = "Kampala Capital City";
     private int districtExplorerPage = 1;
+    private int featuredPage = 1;
+    private int nearestPage = 1;
+    private int recentPage = 1;
+    private String recentCategoryFilter = "all";
+    private String recentDistrictFilter = "All Districts";
 
     // Post Ad Form Persistent State (survives gallery picker roundtrip)
     public String selectedPackageForPost = "standard";
@@ -1328,133 +1342,65 @@ public class MainActivity extends Activity {
 
         List<Models.Advertisement> activeAds = getActiveAds();
 
-        // 1. Crisp Forest Emerald Hero matching HeroSearch.tsx
+        // 1. Compact Forest Emerald Hero matching HeroSearch.tsx
         LinearLayout hero = new LinearLayout(this);
         hero.setOrientation(LinearLayout.VERTICAL);
         hero.setGravity(Gravity.CENTER_HORIZONTAL);
         hero.setBackground(UiHelper.heroGradientBg());
-        hero.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 14), UiHelper.dp(this, 14), UiHelper.dp(this, 16));
+        hero.setPadding(UiHelper.dp(this, 14), UiHelper.dp(this, 11), UiHelper.dp(this, 14), UiHelper.dp(this, 12));
         hero.setLayoutParams(UiHelper.fullWidthParams());
 
         TextView hTitle = new TextView(this);
         hTitle.setText("Buy & Sell Directly Across Uganda");
         hTitle.setTextColor(Color.WHITE);
-        hTitle.setTextSize(19.5f);
+        hTitle.setTextSize(17.5f);
         hTitle.setTypeface(null, Typeface.BOLD);
         hTitle.setGravity(Gravity.CENTER);
         hero.addView(hTitle);
 
         TextView hSub = new TextView(this);
-        hSub.setText("135+ districts · Direct seller phone & WhatsApp · Zero commission");
+        hSub.setText("135+ districts \u00B7 Direct seller phone & WhatsApp \u00B7 Zero commission");
         hSub.setTextColor(Color.parseColor("#A7F3D0"));
-        hSub.setTextSize(12f);
+        hSub.setTextSize(11.5f);
         hSub.setGravity(Gravity.CENTER);
-        hSub.setPadding(UiHelper.dp(this, 4), UiHelper.dp(this, 4), UiHelper.dp(this, 4), UiHelper.dp(this, 12));
+        hSub.setPadding(UiHelper.dp(this, 4), UiHelper.dp(this, 3), UiHelper.dp(this, 4), UiHelper.dp(this, 8));
         hero.addView(hSub);
 
-        // White Sharp Search Card
-        LinearLayout searchCard = new LinearLayout(this);
-        searchCard.setOrientation(LinearLayout.VERTICAL);
-        searchCard.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 8));
-        searchCard.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 10), UiHelper.dp(this, 10), UiHelper.dp(this, 10));
-
-        // Field 1: Search Input
-        LinearLayout kwBox = new LinearLayout(this);
-        kwBox.setOrientation(LinearLayout.HORIZONTAL);
-        kwBox.setGravity(Gravity.CENTER_VERTICAL);
-        kwBox.setBackground(UiHelper.outlinedBg(this, UiHelper.SLATE_50, UiHelper.SLATE_300, 8));
-        kwBox.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 1), UiHelper.dp(this, 10), UiHelper.dp(this, 1));
-        kwBox.setMinimumHeight(UiHelper.dp(this, 40));
+        // Compact Search Bar Trigger (taps open Tab 1 Browse without taking excessive vertical space)
+        LinearLayout compactSearchTrigger = new LinearLayout(this);
+        compactSearchTrigger.setOrientation(LinearLayout.HORIZONTAL);
+        compactSearchTrigger.setGravity(Gravity.CENTER_VERTICAL);
+        compactSearchTrigger.setBackground(UiHelper.outlinedBg(this, Color.WHITE, Color.parseColor("#34D399"), 8));
+        compactSearchTrigger.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 9), UiHelper.dp(this, 12), UiHelper.dp(this, 9));
+        compactSearchTrigger.setMinimumHeight(UiHelper.dp(this, 42));
 
         ImageView sIco = new ImageView(this);
         sIco.setImageBitmap(UiHelper.drawVectorIcon(this, "search", UiHelper.EMERALD_DARK, 16));
         LinearLayout.LayoutParams sIcoLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 16), UiHelper.dp(this, 16));
         sIcoLp.rightMargin = UiHelper.dp(this, 8);
         sIco.setLayoutParams(sIcoLp);
-        kwBox.addView(sIco);
+        compactSearchTrigger.addView(sIco);
 
-        EditText searchInput = new EditText(this);
-        searchInput.setHint("Search items (e.g. Laptop, Cow, Plot)...");
-        searchInput.setHintTextColor(UiHelper.SLATE_500);
-        searchInput.setTextColor(UiHelper.SLATE_900);
-        searchInput.setTextSize(13.5f);
-        searchInput.setBackgroundColor(Color.TRANSPARENT);
-        searchInput.setPadding(0, UiHelper.dp(this, 7), 0, UiHelper.dp(this, 7));
-        searchInput.setSingleLine(true);
-        searchInput.setText(searchQuery);
-        searchInput.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        kwBox.addView(searchInput);
-        searchCard.addView(kwBox, UiHelper.marginBottom(this, 8));
+        TextView sPlaceholder = new TextView(this);
+        sPlaceholder.setText("Search items, districts & categories...");
+        sPlaceholder.setTextColor(UiHelper.SLATE_600);
+        sPlaceholder.setTextSize(13f);
+        sPlaceholder.setSingleLine(true);
+        sPlaceholder.setEllipsize(TextUtils.TruncateAt.END);
+        sPlaceholder.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        compactSearchTrigger.addView(sPlaceholder);
 
-        // Field 2: Category Spinner
-        LinearLayout catBox = new LinearLayout(this);
-        catBox.setOrientation(LinearLayout.HORIZONTAL);
-        catBox.setGravity(Gravity.CENTER_VERTICAL);
-        catBox.setBackground(UiHelper.outlinedBg(this, UiHelper.SLATE_50, UiHelper.SLATE_300, 8));
-        catBox.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 1), UiHelper.dp(this, 6), UiHelper.dp(this, 1));
+        TextView sGo = new TextView(this);
+        sGo.setText("Search \u2192");
+        sGo.setTextColor(UiHelper.EMERALD_DARK);
+        sGo.setTextSize(12.5f);
+        sGo.setTypeface(null, Typeface.BOLD);
+        compactSearchTrigger.addView(sGo);
 
-        ImageView tagIco = new ImageView(this);
-        tagIco.setImageBitmap(UiHelper.drawVectorIcon(this, "tag", UiHelper.EMERALD_DARK, 16));
-        LinearLayout.LayoutParams tIcoLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 16), UiHelper.dp(this, 16));
-        tIcoLp.rightMargin = UiHelper.dp(this, 6);
-        tagIco.setLayoutParams(tIcoLp);
-        catBox.addView(tagIco);
+        compactSearchTrigger.setOnClickListener(v -> switchTab(1));
+        hero.addView(compactSearchTrigger, UiHelper.marginBottom(this, 8));
 
-        Spinner heroCatSp = new Spinner(this);
-        heroCatSp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, categories));
-        int catSelIdx = 0;
-        for (int i = 0; i < categories.size(); i++) {
-            if (categories.get(i).id.equals(selectedCategoryId)) catSelIdx = i;
-        }
-        heroCatSp.setSelection(catSelIdx);
-        heroCatSp.setLayoutParams(new LinearLayout.LayoutParams(0, UiHelper.dp(this, 40), 1f));
-        catBox.addView(heroCatSp);
-        searchCard.addView(catBox, UiHelper.marginBottom(this, 8));
-
-        // Field 3: District Spinner ("All Uganda" first)
-        LinearLayout distBox = new LinearLayout(this);
-        distBox.setOrientation(LinearLayout.HORIZONTAL);
-        distBox.setGravity(Gravity.CENTER_VERTICAL);
-        distBox.setBackground(UiHelper.outlinedBg(this, UiHelper.SLATE_50, UiHelper.SLATE_300, 8));
-        distBox.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 1), UiHelper.dp(this, 6), UiHelper.dp(this, 1));
-
-        ImageView pinIco = new ImageView(this);
-        pinIco.setImageBitmap(UiHelper.drawVectorIcon(this, "pin", UiHelper.EMERALD_DARK, 16));
-        LinearLayout.LayoutParams pIcoLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 16), UiHelper.dp(this, 16));
-        pIcoLp.rightMargin = UiHelper.dp(this, 6);
-        pinIco.setLayoutParams(pIcoLp);
-        distBox.addView(pinIco);
-
-        final List<String> heroDistOpts = new ArrayList<>();
-        heroDistOpts.add("All Uganda");
-        Collections.addAll(heroDistOpts, Models.UGANDA_DISTRICTS);
-        Spinner heroDistSp = new Spinner(this);
-        heroDistSp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, heroDistOpts));
-        int distSelIdx = "All Districts".equals(selectedDistrict) ? 0 : Math.max(0, heroDistOpts.indexOf(selectedDistrict));
-        heroDistSp.setSelection(distSelIdx);
-        heroDistSp.setLayoutParams(new LinearLayout.LayoutParams(0, UiHelper.dp(this, 40), 1f));
-        distBox.addView(heroDistSp);
-        searchCard.addView(distBox, UiHelper.marginBottom(this, 8));
-
-        // Field 4: Emerald Search Button
-        Button goBtn = UiHelper.primaryButton(this, "Search \u2192");
-        goBtn.setTextSize(14f);
-        goBtn.setBackground(UiHelper.roundedBg(this, UiHelper.EMERALD, 8));
-        goBtn.setPadding(0, UiHelper.dp(this, 9), 0, UiHelper.dp(this, 9));
-        goBtn.setMinHeight(UiHelper.dp(this, 40));
-        goBtn.setMinimumHeight(UiHelper.dp(this, 40));
-        goBtn.setOnClickListener(v -> {
-            searchQuery = searchInput.getText().toString();
-            Models.CategoryOption pickedCat = (Models.CategoryOption) heroCatSp.getSelectedItem();
-            selectedCategoryId = pickedCat != null ? pickedCat.id : "all";
-            String pickedDist = (String) heroDistSp.getSelectedItem();
-            selectedDistrict = (pickedDist == null || "All Uganda".equals(pickedDist)) ? "All Districts" : pickedDist;
-            switchTab(1);
-        });
-        searchCard.addView(goBtn, UiHelper.fullWidthParams());
-        hero.addView(searchCard, UiHelper.marginBottom(this, 10));
-
-        // Compact "Popular:" inline text links matching HeroSearch.tsx
+        // Compact "Popular:" quick shortcuts matching HeroSearch.tsx
         HorizontalScrollView popHsv = new HorizontalScrollView(this);
         popHsv.setHorizontalScrollBarEnabled(false);
         LinearLayout popRow = new LinearLayout(this);
@@ -1467,34 +1413,39 @@ public class MainActivity extends Activity {
         popLbl.setTypeface(null, Typeface.BOLD);
         popRow.addView(popLbl);
 
-        popRow.addView(makeQuickChip("Kampala: MacBook", false, () -> {
+        popRow.addView(makeQuickChip("Kampala \u00B7 MacBook", false, () -> {
             searchQuery = "MacBook";
             selectedCategoryId = "cat_electronics";
             selectedDistrict = "Kampala Capital City";
+            browsePage = 1;
             switchTab(1);
         }));
-        popRow.addView(makeQuickChip("Lira: Tractor", false, () -> {
+        popRow.addView(makeQuickChip("Lira \u00B7 Tractor", false, () -> {
             searchQuery = "Tractor";
             selectedCategoryId = "cat_vehicles";
             selectedDistrict = "Lira";
+            browsePage = 1;
             switchTab(1);
         }));
-        popRow.addView(makeQuickChip("Lira: Sunflower", false, () -> {
+        popRow.addView(makeQuickChip("Lira \u00B7 Sunflower", false, () -> {
             searchQuery = "Sunflower";
             selectedCategoryId = "cat_agriculture";
             selectedDistrict = "Lira";
+            browsePage = 1;
             switchTab(1);
         }));
-        popRow.addView(makeQuickChip("Kampala: RAV4", false, () -> {
+        popRow.addView(makeQuickChip("Kampala \u00B7 RAV4", false, () -> {
             searchQuery = "Toyota RAV4";
             selectedCategoryId = "cat_vehicles";
             selectedDistrict = "Kampala Capital City";
+            browsePage = 1;
             switchTab(1);
         }));
-        popRow.addView(makeQuickChip("Coffee", false, () -> {
-            searchQuery = "Coffee";
+        popRow.addView(makeQuickChip("Mbarara \u00B7 Coffee", false, () -> {
+            searchQuery = "Coffee Beans";
             selectedCategoryId = "cat_agriculture";
-            selectedDistrict = "All Districts";
+            selectedDistrict = "Mbarara";
+            browsePage = 1;
             switchTab(1);
         }));
         popHsv.addView(popRow);
@@ -1564,11 +1515,20 @@ public class MainActivity extends Activity {
                     "Be the first seller to post a verified ad across Uganda.",
                     "Post First Ad", () -> switchTab(2)));
         } else {
-            // Flat Unboxed Featured Products Section matching HomeView.tsx
+            // Flat Unboxed Featured Products Section matching HomeView.tsx (8/page paginated)
+            final String myDist = (userLocation != null && !userLocation.trim().isEmpty())
+                    ? userLocation : "Kampala Capital City";
             List<Models.Advertisement> featured = new ArrayList<>();
             for (Models.Advertisement ad : activeAds) {
                 if (ad.isFeatured || "featured".equalsIgnoreCase(ad.packageId)) featured.add(ad);
             }
+            Collections.sort(featured, (a, b) -> {
+                boolean aNear = LocationHelper.isSameDistrict(a.district, myDist);
+                boolean bNear = LocationHelper.isSameDistrict(b.district, myDist);
+                if (aNear != bNear) return aNear ? -1 : 1;
+                return Long.compare(Models.parseIsoMillis(b.createdAt), Models.parseIsoMillis(a.createdAt));
+            });
+
             if (!featured.isEmpty()) {
                 LinearLayout fHdr = new LinearLayout(this);
                 fHdr.setOrientation(LinearLayout.HORIZONTAL);
@@ -1598,15 +1558,26 @@ public class MainActivity extends Activity {
                 body.addView(fHdr, UiHelper.marginBottom(this, 6));
                 body.addView(UiHelper.hairlineDivider(this, UiHelper.SLATE_200), UiHelper.marginBottom(this, 10));
 
-                addTwoColumnGrid(body, featured, 6);
+                int fPerPage = 8;
+                int fTotalPages = Math.max(1, (int) Math.ceil(featured.size() / (double) fPerPage));
+                if (featuredPage > fTotalPages) featuredPage = fTotalPages;
+                if (featuredPage < 1) featuredPage = 1;
+                int fStart = (featuredPage - 1) * fPerPage;
+                int fEnd = Math.min(fStart + fPerPage, featured.size());
+                List<Models.Advertisement> featSlice = featured.subList(fStart, fEnd);
+                addTwoColumnGrid(body, featSlice, featSlice.size());
+                if (fTotalPages > 1) {
+                    body.addView(buildPaginationBar("Page " + featuredPage + " of " + fTotalPages, featuredPage, fTotalPages,
+                            () -> { featuredPage = Math.max(1, featuredPage - 1); renderCurrentTab(); },
+                            () -> { featuredPage = Math.min(fTotalPages, featuredPage + 1); renderCurrentTab(); }),
+                            UiHelper.marginBottom(this, 8));
+                }
                 View secGap = new View(this);
                 secGap.setLayoutParams(new LinearLayout.LayoutParams(1, UiHelper.dp(this, 6)));
                 body.addView(secGap);
             }
 
-            // Flat Unboxed Nearest in <userLocation> Section matching HomeView.tsx
-            final String myDist = (userLocation != null && !userLocation.trim().isEmpty())
-                    ? userLocation : "Kampala Capital City";
+            // Flat Unboxed Nearest in <userLocation> Section matching HomeView.tsx (8/page paginated)
             List<Models.Advertisement> nearbyNonFeat = new ArrayList<>();
             List<Models.Advertisement> nearbyAll = new ArrayList<>();
             for (Models.Advertisement ad : activeAds) {
@@ -1618,6 +1589,7 @@ public class MainActivity extends Activity {
                 }
             }
             List<Models.Advertisement> nearby = nearbyNonFeat.isEmpty() ? nearbyAll : nearbyNonFeat;
+            Collections.sort(nearby, (a, b) -> Long.compare(Models.parseIsoMillis(b.createdAt), Models.parseIsoMillis(a.createdAt)));
 
             LinearLayout nHdr = new LinearLayout(this);
             nHdr.setOrientation(LinearLayout.HORIZONTAL);
@@ -1646,6 +1618,7 @@ public class MainActivity extends Activity {
             nMore.setPadding(UiHelper.dp(this, 8), UiHelper.dp(this, 4), UiHelper.dp(this, 2), UiHelper.dp(this, 4));
             nMore.setOnClickListener(v -> {
                 selectedDistrict = myDist;
+                browsePage = 1;
                 switchTab(1);
             });
             nHdr.addView(nMore);
@@ -1653,7 +1626,20 @@ public class MainActivity extends Activity {
             body.addView(UiHelper.hairlineDivider(this, UiHelper.SLATE_200), UiHelper.marginBottom(this, 10));
 
             if (!nearby.isEmpty()) {
-                addTwoColumnGrid(body, nearby, 6);
+                int nPerPage = 8;
+                int nTotalPages = Math.max(1, (int) Math.ceil(nearby.size() / (double) nPerPage));
+                if (nearestPage > nTotalPages) nearestPage = nTotalPages;
+                if (nearestPage < 1) nearestPage = 1;
+                int nStart = (nearestPage - 1) * nPerPage;
+                int nEnd = Math.min(nStart + nPerPage, nearby.size());
+                List<Models.Advertisement> nearSlice = nearby.subList(nStart, nEnd);
+                addTwoColumnGrid(body, nearSlice, nearSlice.size());
+                if (nTotalPages > 1) {
+                    body.addView(buildPaginationBar("Page " + nearestPage + " of " + nTotalPages, nearestPage, nTotalPages,
+                            () -> { nearestPage = Math.max(1, nearestPage - 1); renderCurrentTab(); },
+                            () -> { nearestPage = Math.min(nTotalPages, nearestPage + 1); renderCurrentTab(); }),
+                            UiHelper.marginBottom(this, 8));
+                }
             } else {
                 body.addView(UiHelper.emptyCard(this, "No active local ads yet in " + myDist,
                         "Be the first seller in " + myDist + " to publish a listing.",
@@ -1664,7 +1650,7 @@ public class MainActivity extends Activity {
             secGap2.setLayoutParams(new LinearLayout.LayoutParams(1, UiHelper.dp(this, 6)));
             body.addView(secGap2);
 
-            // Explore by District (Quick sharp tabs + 137-district dropdown + 8/page paginated grid)
+            // Explore by District (Quick sharp tabs + 135+ district dropdown + 8/page paginated grid)
             if (districtFilterSelection == null || districtFilterSelection.trim().isEmpty()) {
                 districtFilterSelection = myDist;
             }
@@ -1675,7 +1661,7 @@ public class MainActivity extends Activity {
             dHead.setTextColor(UiHelper.SLATE_950);
             distExplorerHeader.addView(dHead);
             TextView dSub = new TextView(this);
-            dSub.setText("Filter active listings across all 137 Ugandan districts");
+            dSub.setText("Browse active ads across all 135+ Ugandan districts");
             dSub.setTextColor(UiHelper.SLATE_600);
             dSub.setTextSize(11.5f);
             distExplorerHeader.addView(dSub, UiHelper.marginBottom(this, 8));
@@ -1851,6 +1837,87 @@ public class MainActivity extends Activity {
         return sv;
     }
 
+    private View buildPaginationBar(String summaryText, int currentPage, int totalPages,
+                                    final Runnable onPrev, final Runnable onNext) {
+        LinearLayout pagRow = new LinearLayout(this);
+        pagRow.setOrientation(LinearLayout.HORIZONTAL);
+        pagRow.setGravity(Gravity.CENTER_VERTICAL);
+        pagRow.setPadding(0, UiHelper.dp(this, 4), 0, UiHelper.dp(this, 4));
+
+        TextView pagInfo = new TextView(this);
+        pagInfo.setText(summaryText);
+        pagInfo.setTextColor(UiHelper.SLATE_700);
+        pagInfo.setTextSize(11.5f);
+        pagInfo.setTypeface(null, Typeface.BOLD);
+        pagInfo.setSingleLine(true);
+        pagInfo.setEllipsize(TextUtils.TruncateAt.END);
+        pagInfo.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        pagRow.addView(pagInfo);
+
+        Button prevBtn = UiHelper.smallPillButton(this, "< Prev", Color.WHITE, UiHelper.SLATE_900);
+        prevBtn.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 6));
+        prevBtn.setMinHeight(UiHelper.dp(this, 36));
+        prevBtn.setMinimumHeight(UiHelper.dp(this, 36));
+        prevBtn.setEnabled(currentPage > 1);
+        prevBtn.setAlpha(currentPage > 1 ? 1f : 0.45f);
+        prevBtn.setOnClickListener(v -> onPrev.run());
+        pagRow.addView(prevBtn);
+
+        TextView pgBadge = UiHelper.badgeBoxTv(this, currentPage + "/" + totalPages, UiHelper.SLATE_900, Color.WHITE);
+        LinearLayout.LayoutParams pbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pbLp.leftMargin = UiHelper.dp(this, 6);
+        pbLp.rightMargin = UiHelper.dp(this, 6);
+        pagRow.addView(pgBadge, pbLp);
+
+        Button nextBtn = UiHelper.smallPillButton(this, "Next >", Color.WHITE, UiHelper.SLATE_900);
+        nextBtn.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 6));
+        nextBtn.setMinHeight(UiHelper.dp(this, 36));
+        nextBtn.setMinimumHeight(UiHelper.dp(this, 36));
+        nextBtn.setEnabled(currentPage < totalPages);
+        nextBtn.setAlpha(currentPage < totalPages ? 1f : 0.45f);
+        nextBtn.setOnClickListener(v -> onNext.run());
+        pagRow.addView(nextBtn);
+
+        return pagRow;
+    }
+
+    public void openExternalUrl(String url) {
+        if (url == null || url.trim().isEmpty()) return;
+        try {
+            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url.trim()));
+            startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(this, "Unable to open link on this device.", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    public View makeSocialButton(String label, String iconKind, int bgColor, int strokeColor, final String url) {
+        LinearLayout btn = new LinearLayout(this);
+        btn.setOrientation(LinearLayout.HORIZONTAL);
+        btn.setGravity(Gravity.CENTER);
+        btn.setBackground(UiHelper.outlinedBg(this, bgColor, strokeColor, 8));
+        btn.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 8), UiHelper.dp(this, 10), UiHelper.dp(this, 8));
+        btn.setMinimumHeight(UiHelper.dp(this, 40));
+
+        ImageView ico = new ImageView(this);
+        ico.setImageBitmap(UiHelper.drawVectorIcon(this, iconKind, Color.WHITE, 14));
+        LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 14), UiHelper.dp(this, 14));
+        iLp.rightMargin = UiHelper.dp(this, 6);
+        ico.setLayoutParams(iLp);
+        btn.addView(ico);
+
+        TextView tv = new TextView(this);
+        tv.setText(label);
+        tv.setTextColor(Color.WHITE);
+        tv.setTextSize(12f);
+        tv.setTypeface(null, Typeface.BOLD);
+        tv.setSingleLine(true);
+        btn.addView(tv);
+
+        btn.setOnClickListener(v -> openExternalUrl(url));
+        return btn;
+    }
+
     private View buildNativeFooter() {
         LinearLayout footer = new LinearLayout(this);
         footer.setOrientation(LinearLayout.VERTICAL);
@@ -1885,10 +1952,33 @@ public class MainActivity extends Activity {
         footer.addView(brandRow, UiHelper.marginBottom(this, 8));
 
         TextView fDesc = new TextView(this);
-        fDesc.setText("Uganda's direct classifieds across Kampala, Wakiso, Jinja, Mbarara, Gulu, Lira & all 137 districts. Current area: " + userLocation);
+        fDesc.setText("Uganda's direct classifieds across Kampala, Wakiso, Jinja, Mbarara, Gulu, Lira & all 135+ districts. Current area: " + userLocation);
         fDesc.setTextColor(Color.parseColor("#CBD5E1"));
         fDesc.setTextSize(11);
-        footer.addView(fDesc, UiHelper.marginBottom(this, 12));
+        footer.addView(fDesc, UiHelper.marginBottom(this, 10));
+
+        // Follow Us Social Media Row (Facebook & X)
+        TextView socHdr = new TextView(this);
+        socHdr.setText("FOLLOW US");
+        socHdr.setTextColor(Color.parseColor("#CBD5E1"));
+        socHdr.setTextSize(10f);
+        socHdr.setTypeface(null, Typeface.BOLD);
+        footer.addView(socHdr, UiHelper.marginBottom(this, 5));
+
+        LinearLayout socRow = new LinearLayout(this);
+        socRow.setOrientation(LinearLayout.HORIZONTAL);
+        View fbBtn = makeSocialButton("Facebook", "facebook",
+                Color.parseColor("#1877F2"), Color.parseColor("#2563EB"), SOCIAL_FACEBOOK_URL);
+        LinearLayout.LayoutParams fbLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        fbLp.rightMargin = UiHelper.dp(this, 8);
+        fbBtn.setLayoutParams(fbLp);
+        socRow.addView(fbBtn);
+
+        View xBtn = makeSocialButton("@KMUgandacom", "x_social",
+                Color.parseColor("#020617"), Color.parseColor("#334155"), SOCIAL_X_URL);
+        xBtn.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        socRow.addView(xBtn);
+        footer.addView(socRow, UiHelper.marginBottom(this, 12));
 
         // 2-Column Links Grid: Top Categories | Platform & Trust
         LinearLayout linksGrid = new LinearLayout(this);
@@ -1913,6 +2003,7 @@ public class MainActivity extends Activity {
         for (final String[] tc : topCats) {
             col1.addView(makeFooterLink(tc[0], () -> {
                 selectedCategoryId = tc[1];
+                browsePage = 1;
                 switchTab(1);
             }));
         }
@@ -1940,7 +2031,38 @@ public class MainActivity extends Activity {
 
         linksGrid.addView(col1);
         linksGrid.addView(col2);
-        footer.addView(linksGrid, UiHelper.marginBottom(this, 12));
+        footer.addView(linksGrid, UiHelper.marginBottom(this, 10));
+
+        // Safety & Legal Section matching Footer.tsx
+        LinearLayout legalBox = new LinearLayout(this);
+        legalBox.setOrientation(LinearLayout.VERTICAL);
+        TextView legHdr = new TextView(this);
+        legHdr.setText("SAFETY & LEGAL");
+        legHdr.setTextColor(Color.WHITE);
+        legHdr.setTextSize(10.5f);
+        legHdr.setTypeface(null, Typeface.BOLD);
+        legalBox.addView(legHdr, UiHelper.marginBottom(this, 4));
+
+        LinearLayout legalRow1 = new LinearLayout(this);
+        legalRow1.setOrientation(LinearLayout.HORIZONTAL);
+        TextView lPriv = makeFooterLink("Privacy Policy", () -> MarketplaceDialogs.showPrivacySafetyDialog(this, 0));
+        lPriv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView lTerms = makeFooterLink("Terms & Conditions", () -> MarketplaceDialogs.showPrivacySafetyDialog(this, 1));
+        lTerms.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        legalRow1.addView(lPriv);
+        legalRow1.addView(lTerms);
+        legalBox.addView(legalRow1);
+
+        LinearLayout legalRow2 = new LinearLayout(this);
+        legalRow2.setOrientation(LinearLayout.HORIZONTAL);
+        TextView lData = makeFooterLink("Data Export & Deletion", () -> MarketplaceDialogs.showPrivacySafetyDialog(this, 2));
+        lData.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView lComp = makeFooterLink("Contact & Complaints", () -> MarketplaceDialogs.showPrivacySafetyDialog(this, 3));
+        lComp.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        legalRow2.addView(lData);
+        legalRow2.addView(lComp);
+        legalBox.addView(legalRow2);
+        footer.addView(legalBox, UiHelper.marginBottom(this, 10));
 
         // Safety & Support Card
         LinearLayout supCard = new LinearLayout(this);
@@ -2035,10 +2157,16 @@ public class MainActivity extends Activity {
         return currentUser.id != null && !currentUser.id.isEmpty() && currentUser.id.equals(ad.sellerId);
     }
 
+    public String getListingShareUrl(Models.Advertisement ad) {
+        if (ad == null) return "https://www.kumpimarketuganda.com/";
+        return "https://www.kumpimarketuganda.com/?ad=" + Uri.encode(Models.nonEmpty(ad.id, ""));
+    }
+
     public void shareListing(final Models.Advertisement ad) {
         if (ad == null) return;
-        FirebaseRestClient.incrementListingMetric(ad.id, "sharesCount", 1);
-        String url = "https://www.kumpimarketuganda.com/?ad=" + ad.id;
+        FirebaseRestClient.incrementListingMetric(ad.id, "sharesCount", ad.sharesCount + 1);
+        ad.sharesCount += 1;
+        String url = getListingShareUrl(ad);
         String text = "Check out this listing on Kumpi Market Uganda:\n*" + ad.title + "*\nPrice: "
                 + Models.formatUgx(ad.price) + " (" + ad.district + ")\n" + url;
         try {
@@ -2049,6 +2177,48 @@ public class MainActivity extends Activity {
             startActivity(Intent.createChooser(share, "Share Listing"));
         } catch (Exception ignored) {
         }
+    }
+
+    public void shareListingWhatsApp(final Models.Advertisement ad) {
+        if (ad == null) return;
+        FirebaseRestClient.incrementListingMetric(ad.id, "sharesCount", ad.sharesCount + 1);
+        ad.sharesCount += 1;
+        String url = getListingShareUrl(ad);
+        String msg = "*" + ad.title + "* - " + Models.formatUgx(ad.price)
+                + " (" + Models.nonEmpty(ad.district, "Uganda") + ")\nView on Kumpi Market Uganda: " + url;
+        openExternalUrl("https://wa.me/?text=" + Uri.encode(msg));
+    }
+
+    public void shareListingFacebook(final Models.Advertisement ad) {
+        if (ad == null) return;
+        FirebaseRestClient.incrementListingMetric(ad.id, "sharesCount", ad.sharesCount + 1);
+        ad.sharesCount += 1;
+        String url = getListingShareUrl(ad);
+        String quote = ad.title + " - " + Models.formatUgx(ad.price)
+                + " in " + Models.nonEmpty(ad.district, "Uganda") + " on Kumpi Market Uganda";
+        openExternalUrl("https://www.facebook.com/sharer/sharer.php?u=" + Uri.encode(url)
+                + "&quote=" + Uri.encode(quote));
+    }
+
+    public void shareListingX(final Models.Advertisement ad) {
+        if (ad == null) return;
+        FirebaseRestClient.incrementListingMetric(ad.id, "sharesCount", ad.sharesCount + 1);
+        ad.sharesCount += 1;
+        String url = getListingShareUrl(ad);
+        String tweet = ad.title + " - " + Models.formatUgx(ad.price)
+                + " (" + Models.nonEmpty(ad.district, "Uganda") + ") on @KMUgandacom";
+        openExternalUrl("https://twitter.com/intent/tweet?text=" + Uri.encode(tweet)
+                + "&url=" + Uri.encode(url));
+    }
+
+    public void copyListingLink(final Models.Advertisement ad) {
+        if (ad == null) return;
+        String url = getListingShareUrl(ad);
+        android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (cm != null) {
+            cm.setPrimaryClip(ClipData.newPlainText("Kumpi Market Listing Link", url));
+        }
+        Toast.makeText(this, "Listing link copied!", Toast.LENGTH_SHORT).show();
     }
 
     private View buildGridListingCard(final Models.Advertisement ad) {
@@ -2311,18 +2481,36 @@ public class MainActivity extends Activity {
         return card;
     }
 
-    // ==================== TAB 1: BROWSE ====================
+    // ==================== TAB 1: BROWSE (FULL WEBSITE SEARCH PARITY) ====================
 
     private View buildBrowseView() {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         List<Models.Advertisement> activeAds = getActiveAds();
 
+        // Search input + Clear button
+        LinearLayout searchCard = new LinearLayout(this);
+        searchCard.setOrientation(LinearLayout.VERTICAL);
+        searchCard.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 10));
+        searchCard.setPadding(UiHelper.dp(this, 10), UiHelper.dp(this, 10), UiHelper.dp(this, 10), UiHelper.dp(this, 10));
+
+        LinearLayout kwRow = new LinearLayout(this);
+        kwRow.setOrientation(LinearLayout.HORIZONTAL);
+        kwRow.setGravity(Gravity.CENTER_VERTICAL);
+
         EditText searchBox = UiHelper.makeInput(this, "Search items, districts, categories...");
         searchBox.setText(searchQuery);
-        col.addView(searchBox, UiHelper.marginBottom(this, 10));
+        searchBox.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        kwRow.addView(searchBox);
 
-        col.addView(buildCategoryChipsRow(true), UiHelper.marginBottom(this, 10));
+        Button filtersToggleBtn = UiHelper.smallPillButton(this, "Filters",
+                browseFiltersExpanded ? UiHelper.EMERALD : UiHelper.SLATE_100,
+                browseFiltersExpanded ? Color.WHITE : UiHelper.SLATE_900);
+        LinearLayout.LayoutParams ftLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, UiHelper.dp(this, 40));
+        ftLp.leftMargin = UiHelper.dp(this, 6);
+        filtersToggleBtn.setLayoutParams(ftLp);
+        kwRow.addView(filtersToggleBtn);
+        searchCard.addView(kwRow, UiHelper.marginBottom(this, 8));
 
         // District + Sort row
         LinearLayout filterRow = new LinearLayout(this);
@@ -2336,31 +2524,102 @@ public class MainActivity extends Activity {
         districtSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, distOptions));
         districtSpinner.setSelection(Math.max(0, distOptions.indexOf(selectedDistrict)));
         UiHelper.styleSpinner(this, districtSpinner);
-        districtSpinner.setLayoutParams(new LinearLayout.LayoutParams(0, UiHelper.dp(this, 46), 1.3f));
+        districtSpinner.setLayoutParams(new LinearLayout.LayoutParams(0, UiHelper.dp(this, 44), 1.2f));
         filterRow.addView(districtSpinner);
 
         Spinner sortSpinner = new Spinner(this);
-        final String[] sortKeys = new String[]{"newest", "price_asc", "price_desc"};
+        final String[] sortKeys = new String[]{"relevance", "newest", "price_asc", "price_desc", "views"};
         sortSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
-                new String[]{"Newest", "Price: Low–High", "Price: High–Low"}));
+                new String[]{"Relevance & Promoted", "Newest First", "Price: Low-High", "Price: High-Low", "Most Viewed"}));
         UiHelper.styleSpinner(this, sortSpinner);
-        int sIdx = "price_asc".equals(browseSort) ? 1 : ("price_desc".equals(browseSort) ? 2 : 0);
+        int sIdx = 0;
+        for (int i = 0; i < sortKeys.length; i++) {
+            if (sortKeys[i].equals(browseSort)) { sIdx = i; break; }
+        }
         sortSpinner.setSelection(sIdx);
-        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(0, UiHelper.dp(this, 46), 1f);
+        LinearLayout.LayoutParams spLp = new LinearLayout.LayoutParams(0, UiHelper.dp(this, 44), 1f);
         spLp.leftMargin = UiHelper.dp(this, 8);
         sortSpinner.setLayoutParams(spLp);
         filterRow.addView(sortSpinner);
-        col.addView(filterRow, UiHelper.marginBottom(this, 10));
+        searchCard.addView(filterRow);
+
+        // Collapsible Advanced Filter Drawer (Condition, Min/Max Price UGX, Verified Sellers Only)
+        LinearLayout advDrawer = new LinearLayout(this);
+        advDrawer.setOrientation(LinearLayout.VERTICAL);
+        advDrawer.setVisibility(browseFiltersExpanded ? View.VISIBLE : View.GONE);
+        advDrawer.setPadding(0, UiHelper.dp(this, 10), 0, 0);
+        advDrawer.addView(UiHelper.hairlineDivider(this, UiHelper.SLATE_200), UiHelper.marginBottom(this, 8));
+
+        final String[] condKeys = new String[]{"all", "new", "used_like_new", "used_good", "used_fair"};
+        final String[] condLabels = new String[]{"Any Condition", "Brand New", "Used - Like New", "Used - Good", "Used - Fair"};
+        Spinner condSpinner = new Spinner(this);
+        condSpinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, condLabels));
+        UiHelper.styleSpinner(this, condSpinner);
+        int cIdx = 0;
+        for (int i = 0; i < condKeys.length; i++) {
+            if (condKeys[i].equals(browseCondition)) { cIdx = i; break; }
+        }
+        condSpinner.setSelection(cIdx);
+        advDrawer.addView(UiHelper.labelText(this, "Condition"), UiHelper.marginBottom(this, 4));
+        advDrawer.addView(condSpinner, UiHelper.marginBottom(this, 8));
+
+        LinearLayout priceRow = new LinearLayout(this);
+        priceRow.setOrientation(LinearLayout.HORIZONTAL);
+        EditText minEt = UiHelper.makeInput(this, "Min Price (UGX)");
+        minEt.setInputType(InputType.TYPE_CLASS_NUMBER);
+        minEt.setText(browseMinPrice);
+        minEt.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        EditText maxEt = UiHelper.makeInput(this, "Max Price (UGX)");
+        maxEt.setInputType(InputType.TYPE_CLASS_NUMBER);
+        maxEt.setText(browseMaxPrice);
+        LinearLayout.LayoutParams mxLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        mxLp.leftMargin = UiHelper.dp(this, 8);
+        maxEt.setLayoutParams(mxLp);
+        priceRow.addView(minEt);
+        priceRow.addView(maxEt);
+        advDrawer.addView(priceRow, UiHelper.marginBottom(this, 6));
+
+        CheckBox verOnlyCb = new CheckBox(this);
+        verOnlyCb.setText("Verified Sellers Only");
+        verOnlyCb.setTextColor(UiHelper.SLATE_900);
+        verOnlyCb.setTextSize(12.5f);
+        verOnlyCb.setChecked(browseVerifiedOnly);
+        advDrawer.addView(verOnlyCb);
+
+        searchCard.addView(advDrawer);
+        col.addView(searchCard, UiHelper.marginBottom(this, 10));
+
+        col.addView(buildCategoryChipsRow(true), UiHelper.marginBottom(this, 10));
 
         LinearLayout metaRow = new LinearLayout(this);
         metaRow.setOrientation(LinearLayout.HORIZONTAL);
         metaRow.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView countLabel = new TextView(this);
-        countLabel.setTextColor(UiHelper.SLATE_600);
-        countLabel.setTextSize(13);
+        countLabel.setTextColor(UiHelper.SLATE_700);
+        countLabel.setTextSize(12.5f);
+        countLabel.setTypeface(null, Typeface.BOLD);
         countLabel.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         metaRow.addView(countLabel);
+
+        Button clearFiltersBtn = UiHelper.smallPillButton(this, "Clear Filters", Color.WHITE, UiHelper.SLATE_900);
+        clearFiltersBtn.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 6));
+        LinearLayout.LayoutParams cfLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cfLp.rightMargin = UiHelper.dp(this, 6);
+        clearFiltersBtn.setLayoutParams(cfLp);
+        clearFiltersBtn.setOnClickListener(v -> {
+            searchQuery = "";
+            selectedCategoryId = "all";
+            selectedDistrict = "All Districts";
+            browseSort = "relevance";
+            browseCondition = "all";
+            browseMinPrice = "";
+            browseMaxPrice = "";
+            browseVerifiedOnly = false;
+            browsePage = 1;
+            renderCurrentTab();
+        });
+        metaRow.addView(clearFiltersBtn);
 
         Button saveAlertBtn = UiHelper.smallPillButton(this, "+ Save Alert", UiHelper.EMERALD_LIGHT, UiHelper.EMERALD_DARK);
         saveAlertBtn.setOnClickListener(v -> {
@@ -2369,82 +2628,188 @@ public class MainActivity extends Activity {
             Toast.makeText(MainActivity.this, "Search alert saved.", Toast.LENGTH_SHORT).show();
         });
         metaRow.addView(saveAlertBtn);
-        col.addView(metaRow, UiHelper.marginBottom(this, 12));
+        col.addView(metaRow, UiHelper.marginBottom(this, 10));
 
         LinearLayout resultsContainer = new LinearLayout(this);
         resultsContainer.setOrientation(LinearLayout.VERTICAL);
         col.addView(resultsContainer, UiHelper.fullWidthParams());
 
-        Runnable applyFilter = () -> {
+        final Runnable[] applyFilterHolder = new Runnable[1];
+        applyFilterHolder[0] = () -> {
             resultsContainer.removeAllViews();
-            String q = searchQuery.trim().toLowerCase();
+            boolean hasFilters = !searchQuery.trim().isEmpty()
+                    || (!"all".equalsIgnoreCase(selectedCategoryId) && !selectedCategoryId.trim().isEmpty())
+                    || (!"All Districts".equalsIgnoreCase(selectedDistrict) && !"all".equalsIgnoreCase(selectedDistrict))
+                    || !"all".equalsIgnoreCase(browseCondition)
+                    || !browseMinPrice.trim().isEmpty()
+                    || !browseMaxPrice.trim().isEmpty()
+                    || browseVerifiedOnly;
+            clearFiltersBtn.setVisibility(hasFilters ? View.VISIBLE : View.GONE);
+
+            long minP = parseLongSafe(browseMinPrice);
+            long maxP = parseLongSafe(browseMaxPrice);
+            String q = searchQuery.trim().toLowerCase(Locale.US);
             String[] tokens = q.isEmpty() ? new String[0] : q.split("\\s+");
+
             List<Models.Advertisement> matches = new ArrayList<>();
             for (Models.Advertisement ad : activeAds) {
-                boolean matchQ = true;
                 if (tokens.length > 0) {
                     String fullText = (Models.nonEmpty(ad.title, "") + " "
                             + Models.nonEmpty(ad.description, "") + " "
                             + Models.nonEmpty(ad.categoryName, "") + " "
                             + Models.nonEmpty(ad.subcategory, "") + " "
                             + Models.nonEmpty(ad.district, "") + " "
-                            + Models.nonEmpty(ad.town, "")).toLowerCase();
+                            + Models.nonEmpty(ad.town, "") + " "
+                            + Models.nonEmpty(ad.sellerName, "")).toLowerCase(Locale.US);
+                    boolean allOk = true;
                     for (String token : tokens) {
                         if (!token.isEmpty() && !fullText.contains(token)) {
-                            matchQ = false;
+                            allOk = false;
                             break;
                         }
                     }
+                    if (!allOk) continue;
                 }
                 boolean matchCat = selectedCategoryId == null
                         || "all".equalsIgnoreCase(selectedCategoryId)
                         || selectedCategoryId.trim().isEmpty()
                         || selectedCategoryId.equalsIgnoreCase(ad.categoryId)
                         || Models.nonEmpty(ad.categoryName, "").equalsIgnoreCase(selectedCategoryId);
+                if (!matchCat) continue;
+
                 boolean matchDist = selectedDistrict == null
                         || "All Districts".equalsIgnoreCase(selectedDistrict)
                         || "all".equalsIgnoreCase(selectedDistrict)
-                        || selectedDistrict.toLowerCase().contains("all")
+                        || selectedDistrict.toLowerCase(Locale.US).contains("all")
                         || selectedDistrict.trim().isEmpty()
-                        || selectedDistrict.equalsIgnoreCase(Models.nonEmpty(ad.district, ""))
-                        || Models.nonEmpty(ad.district, "").toLowerCase().contains(selectedDistrict.toLowerCase().trim());
-                if (matchQ && matchCat && matchDist) {
-                    matches.add(ad);
+                        || LocationHelper.isSameDistrict(ad.district, selectedDistrict);
+                if (!matchDist) continue;
+
+                if (!"all".equalsIgnoreCase(browseCondition) && !browseCondition.equalsIgnoreCase(ad.condition)) {
+                    continue;
                 }
+                if (minP > 0L && ad.price < minP) continue;
+                if (maxP > 0L && ad.price > maxP) continue;
+                if (browseVerifiedOnly && !ad.sellerVerified) continue;
+
+                matches.add(ad);
             }
 
             if ("price_asc".equals(browseSort)) {
                 Collections.sort(matches, (a, b) -> Long.compare(a.price, b.price));
             } else if ("price_desc".equals(browseSort)) {
                 Collections.sort(matches, (a, b) -> Long.compare(b.price, a.price));
+            } else if ("views".equals(browseSort)) {
+                Collections.sort(matches, (a, b) -> Long.compare(b.viewsCount, a.viewsCount));
+            } else if ("newest".equals(browseSort)) {
+                Collections.sort(matches, (a, b) -> Long.compare(Models.parseIsoMillis(b.createdAt), Models.parseIsoMillis(a.createdAt)));
+            } else {
+                // Relevance & Promoted: Featured/Promoted first, near userLocation second, newest third
+                final String near = Models.nonEmpty(userLocation, "Kampala Capital City");
+                Collections.sort(matches, (a, b) -> {
+                    boolean aProm = a.isFeatured || a.isPromoted;
+                    boolean bProm = b.isFeatured || b.isPromoted;
+                    if (aProm != bProm) return aProm ? -1 : 1;
+                    boolean aNear = LocationHelper.isSameDistrict(a.district, near);
+                    boolean bNear = LocationHelper.isSameDistrict(b.district, near);
+                    if (aNear != bNear) return aNear ? -1 : 1;
+                    return Long.compare(Models.parseIsoMillis(b.createdAt), Models.parseIsoMillis(a.createdAt));
+                });
             }
 
-            countLabel.setText(matches.size() + " matching ads");
+            countLabel.setText(matches.size() + " matching ads \u00B7 Near " + userLocation);
 
             if (isLoading) {
                 resultsContainer.addView(UiHelper.loadingSpinner(MainActivity.this, "Loading listings..."));
             } else if (matches.isEmpty()) {
                 resultsContainer.addView(UiHelper.emptyCard(MainActivity.this, "No matching ads found",
-                        "Try clearing your search or selecting All Districts.",
+                        "Try clearing your search or broadening the district or price filters.",
                         "Reset Filters", () -> {
                             searchQuery = "";
                             selectedCategoryId = "all";
                             selectedDistrict = "All Districts";
-                            browseSort = "newest";
+                            browseSort = "relevance";
+                            browseCondition = "all";
+                            browseMinPrice = "";
+                            browseMaxPrice = "";
+                            browseVerifiedOnly = false;
+                            browsePage = 1;
                             renderCurrentTab();
                         }));
             } else {
-                addTwoColumnGrid(resultsContainer, matches, matches.size());
+                int perPage = 8;
+                int totalPages = Math.max(1, (int) Math.ceil(matches.size() / (double) perPage));
+                if (browsePage > totalPages) browsePage = totalPages;
+                if (browsePage < 1) browsePage = 1;
+                int start = (browsePage - 1) * perPage;
+                int end = Math.min(start + perPage, matches.size());
+                List<Models.Advertisement> pageSlice = matches.subList(start, end);
+                addTwoColumnGrid(resultsContainer, pageSlice, pageSlice.size());
+                if (totalPages > 1) {
+                    resultsContainer.addView(buildPaginationBar(
+                            (start + 1) + "-" + end + " of " + matches.size() + " listings",
+                            browsePage, totalPages,
+                            () -> { browsePage = Math.max(1, browsePage - 1); applyFilterHolder[0].run(); if (activeScrollView != null) activeScrollView.smoothScrollTo(0, 0); },
+                            () -> { browsePage = Math.min(totalPages, browsePage + 1); applyFilterHolder[0].run(); if (activeScrollView != null) activeScrollView.smoothScrollTo(0, 0); }
+                    ), UiHelper.marginBottom(MainActivity.this, 8));
+                }
             }
         };
+
+        filtersToggleBtn.setOnClickListener(v -> {
+            browseFiltersExpanded = !browseFiltersExpanded;
+            advDrawer.setVisibility(browseFiltersExpanded ? View.VISIBLE : View.GONE);
+            filtersToggleBtn.setBackground(UiHelper.roundedBg(MainActivity.this,
+                    browseFiltersExpanded ? UiHelper.EMERALD : UiHelper.SLATE_100, 6));
+            filtersToggleBtn.setTextColor(browseFiltersExpanded ? Color.WHITE : UiHelper.SLATE_900);
+        });
 
         searchBox.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
                 searchQuery = s.toString();
-                applyFilter.run();
+                browsePage = 1;
+                applyFilterHolder[0].run();
             }
             @Override public void afterTextChanged(Editable s) {}
+        });
+
+        minEt.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                browseMinPrice = s.toString();
+                browsePage = 1;
+                applyFilterHolder[0].run();
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+
+        maxEt.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                browseMaxPrice = s.toString();
+                browsePage = 1;
+                applyFilterHolder[0].run();
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+
+        verOnlyCb.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            browseVerifiedOnly = isChecked;
+            browsePage = 1;
+            applyFilterHolder[0].run();
+        });
+
+        condSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                String k = condKeys[pos];
+                if (!k.equals(browseCondition)) {
+                    browseCondition = k;
+                    browsePage = 1;
+                    applyFilterHolder[0].run();
+                }
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
         });
 
         districtSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
@@ -2452,7 +2817,8 @@ public class MainActivity extends Activity {
                 String chosen = distOptions.get(pos);
                 if (!chosen.equals(selectedDistrict)) {
                     selectedDistrict = chosen;
-                    applyFilter.run();
+                    browsePage = 1;
+                    applyFilterHolder[0].run();
                 }
             }
             @Override public void onNothingSelected(AdapterView<?> parent) {}
@@ -2463,51 +2829,83 @@ public class MainActivity extends Activity {
                 String k = sortKeys[pos];
                 if (!k.equals(browseSort)) {
                     browseSort = k;
-                    applyFilter.run();
+                    browsePage = 1;
+                    applyFilterHolder[0].run();
                 }
             }
             @Override public void onNothingSelected(AdapterView<?> parent) {}
         });
 
-        applyFilter.run();
+        applyFilterHolder[0].run();
         return makeScrollablePage(col);
     }
 
-    // ==================== TAB 5: RECENT ADS ====================
+    // ==================== TAB 5: RECENT ADS (WEBSITE PARITY) ====================
 
     private View buildRecentAdsView() {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         List<Models.Advertisement> activeAds = getActiveAds();
 
+        // Sort strictly newest-first by createdAt
+        List<Models.Advertisement> sorted = new ArrayList<>(activeAds);
+        Collections.sort(sorted, (a, b) -> Long.compare(Models.parseIsoMillis(b.createdAt), Models.parseIsoMillis(a.createdAt)));
+
+        long now = System.currentTimeMillis();
+        long cutoff = 0L;
+        if ("24h".equals(recentTimeRange)) cutoff = now - 24L * 3600L * 1000L;
+        else if ("7d".equals(recentTimeRange)) cutoff = now - 7L * 24L * 3600L * 1000L;
+        else if ("30d".equals(recentTimeRange)) cutoff = now - 30L * 24L * 3600L * 1000L;
+
+        List<Models.Advertisement> filtered = new ArrayList<>();
+        for (Models.Advertisement ad : sorted) {
+            if (cutoff > 0L && Models.parseIsoMillis(ad.createdAt) < cutoff) continue;
+            if (!"all".equalsIgnoreCase(recentCategoryFilter) && !recentCategoryFilter.equalsIgnoreCase(ad.categoryId)) continue;
+            if (!"All Districts".equalsIgnoreCase(recentDistrictFilter)
+                    && !LocationHelper.isSameDistrict(ad.district, recentDistrictFilter)) continue;
+            filtered.add(ad);
+        }
+
         // Header Banner
         LinearLayout headerCard = new LinearLayout(this);
-        headerCard.setOrientation(LinearLayout.HORIZONTAL);
-        headerCard.setGravity(Gravity.CENTER_VERTICAL);
-        headerCard.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 8));
+        headerCard.setOrientation(LinearLayout.VERTICAL);
+        headerCard.setBackground(UiHelper.outlinedBg(this, Color.WHITE, UiHelper.SLATE_300, 10));
         headerCard.setPadding(UiHelper.dp(this, 12), UiHelper.dp(this, 10), UiHelper.dp(this, 12), UiHelper.dp(this, 10));
+
+        LinearLayout hTop = new LinearLayout(this);
+        hTop.setOrientation(LinearLayout.HORIZONTAL);
+        hTop.setGravity(Gravity.CENTER_VERTICAL);
 
         LinearLayout hInfo = new LinearLayout(this);
         hInfo.setOrientation(LinearLayout.VERTICAL);
         LinearLayout.LayoutParams hiLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         hiLp.rightMargin = UiHelper.dp(this, 8);
         hInfo.setLayoutParams(hiLp);
-        TextView hTitle = UiHelper.sectionHeader(this, "Recent Ads");
-        hTitle.setTextSize(16.5f);
+        TextView hTitle = UiHelper.sectionHeader(this, "Recent Ads \u00B7 " + filtered.size() + " live");
+        hTitle.setTextSize(16f);
         hInfo.addView(hTitle);
         TextView hSub = new TextView(this);
-        hSub.setText("Newest listings across Uganda, ordered from most recent");
+        hSub.setText("Newest listings across Uganda, ordered most recent first");
         hSub.setTextColor(UiHelper.SLATE_600);
         hSub.setTextSize(11.5f);
         hInfo.addView(hSub);
-        headerCard.addView(hInfo);
+        hTop.addView(hInfo);
 
-        Button refreshBtn = UiHelper.smallPillButton(this, "Refresh", UiHelper.EMERALD_LIGHT, UiHelper.EMERALD_DARK);
+        Button refreshBtn = UiHelper.smallPillButton(this, "Refresh", UiHelper.SLATE_100, UiHelper.SLATE_900);
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rLp.rightMargin = UiHelper.dp(this, 6);
+        refreshBtn.setLayoutParams(rLp);
         refreshBtn.setOnClickListener(v -> refreshAllData());
-        headerCard.addView(refreshBtn);
+        hTop.addView(refreshBtn);
+
+        Button postNowBtn = UiHelper.smallPillButton(this, "+ Post Ad", UiHelper.EMERALD, Color.WHITE);
+        postNowBtn.setOnClickListener(v -> switchTab(2));
+        hTop.addView(postNowBtn);
+
+        headerCard.addView(hTop);
         col.addView(headerCard, UiHelper.marginBottom(this, 10));
 
-        // Time range filter tabs (sharp 6dp corners)
+        // Time range filter tabs
         HorizontalScrollView tHsv = new HorizontalScrollView(this);
         tHsv.setHorizontalScrollBarEnabled(false);
         LinearLayout tRow = new LinearLayout(this);
@@ -2535,44 +2933,102 @@ public class MainActivity extends Activity {
             b.setLayoutParams(lp);
             b.setOnClickListener(v -> {
                 recentTimeRange = r[0];
+                recentPage = 1;
                 renderCurrentTab();
             });
             tRow.addView(b);
         }
         tHsv.addView(tRow);
-        col.addView(tHsv, UiHelper.marginBottom(this, 10));
+        col.addView(tHsv, UiHelper.marginBottom(this, 8));
 
-        // Sort strictly newest-first by createdAt
-        List<Models.Advertisement> sorted = new ArrayList<>(activeAds);
-        Collections.sort(sorted, (a, b) -> Long.compare(Models.parseIsoMillis(b.createdAt), Models.parseIsoMillis(a.createdAt)));
+        // Category & District Filter Row matching RecentAdsView.tsx
+        LinearLayout rFilterRow = new LinearLayout(this);
+        rFilterRow.setOrientation(LinearLayout.HORIZONTAL);
 
-        long now = System.currentTimeMillis();
-        long cutoff = 0L;
-        if ("24h".equals(recentTimeRange)) cutoff = now - 24L * 3600L * 1000L;
-        else if ("7d".equals(recentTimeRange)) cutoff = now - 7L * 24L * 3600L * 1000L;
-        else if ("30d".equals(recentTimeRange)) cutoff = now - 30L * 24L * 3600L * 1000L;
-
-        List<Models.Advertisement> filtered = new ArrayList<>();
-        for (Models.Advertisement ad : sorted) {
-            if (cutoff > 0L && Models.parseIsoMillis(ad.createdAt) < cutoff) continue;
-            filtered.add(ad);
+        Spinner rCatSp = new Spinner(this);
+        rCatSp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, categories));
+        UiHelper.styleSpinner(this, rCatSp);
+        int rcIdx = 0;
+        for (int i = 0; i < categories.size(); i++) {
+            if (categories.get(i).id.equals(recentCategoryFilter)) { rcIdx = i; break; }
         }
+        rCatSp.setSelection(rcIdx);
+        rCatSp.setLayoutParams(new LinearLayout.LayoutParams(0, UiHelper.dp(this, 42), 1f));
+        final int initRcIdx = rcIdx;
+        rCatSp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            private boolean first = true;
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                if (first) { first = false; return; }
+                if (pos != initRcIdx) {
+                    recentCategoryFilter = categories.get(pos).id;
+                    recentPage = 1;
+                    renderCurrentTab();
+                }
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        rFilterRow.addView(rCatSp);
+
+        final List<String> rDistOpts = new ArrayList<>();
+        rDistOpts.add("All Districts");
+        Collections.addAll(rDistOpts, Models.UGANDA_DISTRICTS);
+        Spinner rDistSp = new Spinner(this);
+        rDistSp.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, rDistOpts));
+        UiHelper.styleSpinner(this, rDistSp);
+        int rdIdx = Math.max(0, rDistOpts.indexOf(recentDistrictFilter));
+        rDistSp.setSelection(rdIdx);
+        LinearLayout.LayoutParams rdLp = new LinearLayout.LayoutParams(0, UiHelper.dp(this, 42), 1f);
+        rdLp.leftMargin = UiHelper.dp(this, 8);
+        rDistSp.setLayoutParams(rdLp);
+        final int initRdIdx = rdIdx;
+        rDistSp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            private boolean first = true;
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int pos, long id) {
+                if (first) { first = false; return; }
+                if (pos != initRdIdx) {
+                    recentDistrictFilter = rDistOpts.get(pos);
+                    recentPage = 1;
+                    renderCurrentTab();
+                }
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+        rFilterRow.addView(rDistSp);
+        col.addView(rFilterRow, UiHelper.marginBottom(this, 10));
 
         if (isLoading && filtered.isEmpty()) {
             col.addView(UiHelper.loadingSpinner(this, "Loading recent ads..."));
         } else if (filtered.isEmpty()) {
             col.addView(UiHelper.emptyCard(
                     this,
-                    "No recent ads in this timeframe",
-                    "Switch back to All Recent or post a new listing.",
-                    "Show All Recent",
+                    "No recent ads match your filters",
+                    "Switch back to All Recent or clear category/district filters.",
+                    "Show All Recent Ads",
                     () -> {
                         recentTimeRange = "all";
+                        recentCategoryFilter = "all";
+                        recentDistrictFilter = "All Districts";
+                        recentPage = 1;
                         renderCurrentTab();
                     }
             ));
         } else {
-            addTwoColumnGrid(col, filtered, filtered.size());
+            int perPage = 8;
+            int totalPages = Math.max(1, (int) Math.ceil(filtered.size() / (double) perPage));
+            if (recentPage > totalPages) recentPage = totalPages;
+            if (recentPage < 1) recentPage = 1;
+            int start = (recentPage - 1) * perPage;
+            int end = Math.min(start + perPage, filtered.size());
+            List<Models.Advertisement> slice = filtered.subList(start, end);
+            addTwoColumnGrid(col, slice, slice.size());
+            if (totalPages > 1) {
+                col.addView(buildPaginationBar(
+                        "Page " + recentPage + " of " + totalPages + " (" + filtered.size() + " recent ads)",
+                        recentPage, totalPages,
+                        () -> { recentPage = Math.max(1, recentPage - 1); renderCurrentTab(); },
+                        () -> { recentPage = Math.min(totalPages, recentPage + 1); renderCurrentTab(); }
+                ), UiHelper.marginBottom(this, 8));
+            }
         }
         return makeScrollablePage(col);
     }
@@ -3663,7 +4119,7 @@ public class MainActivity extends Activity {
 
         if (!isAuthRegisterMode) {
             // SIGN IN FORM (EMAIL & PASSWORD ONLY — RECOGNIZES ACCOUNT AUTOMATICALLY ACROSS DEVICES)
-            EditText emailInput = UiHelper.makeInput(this, "Registered Email Address *");
+            EditText emailInput = UiHelper.makeInput(this, "Registered Gmail Address (@gmail.com only) *");
             emailInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
             emailInput.setText(prefillLoginIdentifier);
 
@@ -3683,8 +4139,12 @@ public class MainActivity extends Activity {
             signInBtn.setOnClickListener(v -> {
                 final String ident = emailInput.getText().toString().trim();
                 final String pw = passInput.getText().toString();
-                if (!ident.contains("@") || pw.length() < 6) {
-                    UiHelper.showFeedback(this, errTv, "Enter your registered email address and password (min 6 chars).", true);
+                if (!FirebaseRestClient.isAllowedGmailEmail(ident)) {
+                    UiHelper.showFeedback(this, errTv, FirebaseRestClient.GMAIL_ONLY_ERROR, true);
+                    return;
+                }
+                if (pw.length() < 6) {
+                    UiHelper.showFeedback(this, errTv, "Enter your registered @gmail.com address and password (min 6 chars).", true);
                     return;
                 }
                 prefillLoginIdentifier = ident;
@@ -3772,7 +4232,7 @@ public class MainActivity extends Activity {
             EditText bizInput = UiHelper.makeInput(this, "Business / Shop Name (Optional for Business)");
             bizInput.setText(regBizName);
 
-            EditText emailInput = UiHelper.makeInput(this, "Email Address *");
+            EditText emailInput = UiHelper.makeInput(this, "Gmail Address (@gmail.com only) *");
             emailInput.setInputType(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
             emailInput.setText(prefillRegEmail);
 
@@ -3902,8 +4362,8 @@ public class MainActivity extends Activity {
                     UiHelper.showFeedback(this, errTv, "Please enter your Full Name.", true);
                     return;
                 }
-                if (!em.contains("@")) {
-                    UiHelper.showFeedback(this, errTv, "Please provide a valid email address.", true);
+                if (!FirebaseRestClient.isAllowedGmailEmail(em)) {
+                    UiHelper.showFeedback(this, errTv, FirebaseRestClient.GMAIL_ONLY_ERROR, true);
                     return;
                 }
                 if (ph.replaceAll("\\D", "").length() < 9) {
@@ -4166,6 +4626,10 @@ public class MainActivity extends Activity {
             String locDet = locDetailInput.getText().toString().trim();
             String av = !onboardingAvatarDataUri.isEmpty() ? onboardingAvatarDataUri : Models.nonEmpty(currentUser.avatarUrl, "");
 
+            if (!FirebaseRestClient.isAllowedGmailEmail(currentUser.email)) {
+                UiHelper.showFeedback(this, errTv, FirebaseRestClient.GMAIL_ONLY_ERROR, true);
+                return;
+            }
             if (fnm.isEmpty()) {
                 UiHelper.showFeedback(this, errTv, "Please enter your Full Name.", true);
                 return;
