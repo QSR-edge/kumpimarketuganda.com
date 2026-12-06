@@ -45,9 +45,13 @@ import {
   Mail,
   Flame,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Video
 } from 'lucide-react';
 import { BoostListingModal } from './BoostListingModal';
+import { RestrictionAppealBanner } from './RestrictionAppealBanner';
+import { VideoAdsManagerPanel } from './VideoAdsManagerPanel';
+import { isApkRuntime } from '../lib/youtubeAds';
 
 export const MyDashboard: React.FC = () => {
   const {
@@ -535,6 +539,16 @@ export const MyDashboard: React.FC = () => {
   };
 
   const handleAction = async (listingId: string, action: string) => {
+    if (
+      currentUser &&
+      currentUser.role !== 'admin' &&
+      (currentUser.accountStatus === 'banned' ||
+        currentUser.accountStatus === 'suspended' ||
+        currentUser.permissions?.canPostAds === false)
+    ) {
+      addToast('Listing management actions are currently restricted on your account.', 'error');
+      return;
+    }
     try {
       await api.performListingAction(listingId, action, undefined, currentUser || undefined);
       addToast(`Listing updated: ${action}`, 'success');
@@ -584,6 +598,16 @@ export const MyDashboard: React.FC = () => {
 
   const handleConfirmPendingPin = async () => {
     if (!verifyingPendingAd) return;
+    if (
+      currentUser &&
+      currentUser.role !== 'admin' &&
+      (currentUser.accountStatus === 'banned' ||
+        currentUser.accountStatus === 'suspended' ||
+        currentUser.permissions?.canPostAds === false)
+    ) {
+      addToast('Publishing or activating ads is restricted on your account.', 'error');
+      return;
+    }
     setIsVerifyingPendingPin(true);
     try {
       const txSlug = (verifyingPendingAd as any).jjumaTransactionId || verifyingPendingAd.id;
@@ -613,6 +637,15 @@ export const MyDashboard: React.FC = () => {
     e.preventDefault();
     const cleanText = replyText.trim();
     if (!selectedConversation || !cleanText || !currentUser) return;
+    if (
+      currentUser.role !== 'admin' &&
+      (currentUser.accountStatus === 'banned' ||
+        currentUser.accountStatus === 'suspended' ||
+        currentUser.permissions?.canMessage === false)
+    ) {
+      addToast('Messaging has been restricted on your account.', 'error');
+      return;
+    }
 
     const targetConvId = selectedConversation.id;
     const convSnapshot = selectedConversation;
@@ -665,6 +698,16 @@ export const MyDashboard: React.FC = () => {
 
   const handleClaimFreeRenewal = async (ad: Advertisement) => {
     if (!ad || claimingFreeRenewId) return;
+    if (
+      currentUser &&
+      currentUser.role !== 'admin' &&
+      (currentUser.accountStatus === 'banned' ||
+        currentUser.accountStatus === 'suspended' ||
+        currentUser.permissions?.canPostAds === false)
+    ) {
+      addToast('Ad renewal is restricted on your account.', 'error');
+      return;
+    }
     setClaimingFreeRenewId(ad.id);
     try {
       const res = await api.claimFreeRenewal(ad, currentUser, effectivePhone);
@@ -688,6 +731,16 @@ export const MyDashboard: React.FC = () => {
   };
 
   const openRenewModal = (ad: Advertisement) => {
+    if (
+      currentUser &&
+      currentUser.role !== 'admin' &&
+      (currentUser.accountStatus === 'banned' ||
+        currentUser.accountStatus === 'suspended' ||
+        currentUser.permissions?.canPostAds === false)
+    ) {
+      addToast('Ad renewal is restricted on your account.', 'error');
+      return;
+    }
     setRenewingAd(ad);
     setRenewProvider('jjuma_pay');
     const phone = ad.sellerPhone || currentUser?.phone || '';
@@ -763,6 +816,16 @@ export const MyDashboard: React.FC = () => {
 
   const handleStartJjumaRenewalPay = async () => {
     if (!renewingAd) return;
+    if (
+      currentUser &&
+      currentUser.role !== 'admin' &&
+      (currentUser.accountStatus === 'banned' ||
+        currentUser.accountStatus === 'suspended' ||
+        currentUser.permissions?.canPostAds === false)
+    ) {
+      addToast('Ad renewal is restricted on your account.', 'error');
+      return;
+    }
     const cleanPhone = renewPhone.trim() || renewingAd.sellerPhone || '';
     if (!cleanPhone || cleanPhone.length < 8) {
       addToast('Please enter a valid Mobile Money phone number.', 'error');
@@ -848,6 +911,16 @@ export const MyDashboard: React.FC = () => {
 
   const handleConfirmJjumaRenewal = async (referenceParam?: string) => {
     if (!renewingAd) return;
+    if (
+      currentUser &&
+      currentUser.role !== 'admin' &&
+      (currentUser.accountStatus === 'banned' ||
+        currentUser.accountStatus === 'suspended' ||
+        currentUser.permissions?.canPostAds === false)
+    ) {
+      addToast('Ad renewal is restricted on your account.', 'error');
+      return;
+    }
     const refToUse = (referenceParam || renewRefInput).trim();
     setIsVerifyingJjumaRenew(true);
     try {
@@ -898,6 +971,16 @@ export const MyDashboard: React.FC = () => {
 
   const handleRenewAd = async () => {
     if (!renewingAd) return;
+    if (
+      currentUser &&
+      currentUser.role !== 'admin' &&
+      (currentUser.accountStatus === 'banned' ||
+        currentUser.accountStatus === 'suspended' ||
+        currentUser.permissions?.canPostAds === false)
+    ) {
+      addToast('Ad renewal is restricted on your account.', 'error');
+      return;
+    }
 
     if (renewProvider === 'jjuma_pay') {
       await handleConfirmJjumaRenewal();
@@ -985,20 +1068,21 @@ export const MyDashboard: React.FC = () => {
     );
   }
 
+  const isAccountRestricted = Boolean(
+    currentUser.role !== 'admin' &&
+      (currentUser.accountStatus === 'banned' || currentUser.accountStatus === 'suspended')
+  );
+  const canPostAds = Boolean(
+    currentUser.role === 'admin' || (!isAccountRestricted && currentUser.permissions?.canPostAds !== false)
+  );
+  const canMessage = Boolean(
+    currentUser.role === 'admin' || (!isAccountRestricted && currentUser.permissions?.canMessage !== false)
+  );
+
   return (
     <div className="w-full min-w-0 px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-6">
-      {/* Suspension Notice */}
-      {currentUser.accountStatus === 'suspended' && (
-        <div className="bg-rose-50 border-2 border-rose-300 rounded-2xl p-4 flex items-start gap-3 text-rose-950">
-          <Ban className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
-          <div className="text-xs space-y-1">
-            <p className="font-black text-sm">Account Suspended</p>
-            <p>
-              Your account is currently suspended{currentUser.suspensionReason ? `: ${currentUser.suspensionReason}` : '.'} Please contact support@kumpimarketuganda.com for review.
-            </p>
-          </div>
-        </div>
-      )}
+      {/* Live Restriction & Appeal Banner */}
+      <RestrictionAppealBanner />
 
       {/* Onboarding Banner if user skipped modal */}
       {needsOnboarding && (
@@ -1066,10 +1150,14 @@ export const MyDashboard: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             onClick={() => setIsPostingAd(true)}
-            className="px-4 py-2 min-h-[40px] bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer"
+            className={`px-4 py-2 min-h-[40px] rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer ${
+              canPostAds
+                ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                : 'bg-slate-200 text-slate-600 border border-slate-300'
+            }`}
           >
-            <PlusCircle className="w-4 h-4" />
-            <span>Post New Ad (UGX {publishingFeeUgx.toLocaleString()})</span>
+            {canPostAds ? <PlusCircle className="w-4 h-4" /> : <Lock className="w-4 h-4 text-rose-500" />}
+            <span>{canPostAds ? `Post New Ad (UGX ${publishingFeeUgx.toLocaleString()})` : 'Posting Restricted'}</span>
           </button>
         </div>
       </div>
@@ -1196,6 +1284,8 @@ export const MyDashboard: React.FC = () => {
               </button>
             )}
 
+
+
             <button
               type="button"
               onClick={() => setActiveTab('analytics')}
@@ -1259,10 +1349,14 @@ export const MyDashboard: React.FC = () => {
               <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
                 <button
                   onClick={() => setIsPostingAd(true)}
-                  className="px-5 py-2.5 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer"
+                  className={`px-5 py-2.5 min-h-[42px] rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer ${
+                    canPostAds
+                      ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                      : 'bg-slate-200 text-slate-600 border border-slate-300'
+                  }`}
                 >
-                  <PlusCircle className="w-4 h-4" />
-                  <span>Post Advertisement (UGX {publishingFeeUgx.toLocaleString()})</span>
+                  {canPostAds ? <PlusCircle className="w-4 h-4" /> : <Lock className="w-4 h-4 text-rose-500" />}
+                  <span>{canPostAds ? `Post Advertisement (UGX ${publishingFeeUgx.toLocaleString()})` : 'Posting Restricted'}</span>
                 </button>
 
                 {!currentUser && (
@@ -1557,6 +1651,10 @@ export const MyDashboard: React.FC = () => {
                         isFreePosting ? (
                           <button
                             onClick={async () => {
+                              if (!canPostAds) {
+                                addToast('Publishing advertisements is restricted on your account.', 'error');
+                                return;
+                              }
                               try {
                                 const actorUser = currentUser || ({
                                   id: ad.sellerId || 'usr_seller',
@@ -1591,18 +1689,36 @@ export const MyDashboard: React.FC = () => {
                                 addToast(err?.message || 'Could not publish free listing', 'error');
                               }
                             }}
-                            className="px-4 py-2 min-h-[40px] bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                            className={`px-4 py-2 min-h-[40px] text-xs font-black rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer ${
+                              canPostAds
+                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                : 'bg-slate-200 text-slate-500 border border-slate-300'
+                            }`}
                           >
-                            <CheckCircle className="w-4 h-4" />
-                            <span>Publish for Free (UGX 0)</span>
+                            {canPostAds ? <CheckCircle className="w-4 h-4" /> : <Lock className="w-4 h-4 text-rose-500" />}
+                            <span>{canPostAds ? 'Publish for Free (UGX 0)' : 'Publishing Restricted'}</span>
                           </button>
                         ) : (
                           <button
-                            onClick={() => setVerifyingPendingAd(ad)}
-                            className="px-4 py-2 min-h-[40px] bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white text-xs font-black rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer"
+                            onClick={() => {
+                              if (!canPostAds) {
+                                addToast('Publishing advertisements is restricted on your account.', 'error');
+                                return;
+                              }
+                              setVerifyingPendingAd(ad);
+                            }}
+                            className={`px-4 py-2 min-h-[40px] text-xs font-black rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer ${
+                              canPostAds
+                                ? 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white'
+                                : 'bg-slate-200 text-slate-500 border border-slate-300'
+                            }`}
                           >
-                            <CreditCard className="w-4 h-4" />
-                            <span>Enter PIN / Complete Payment (UGX {getPackageFeeForAd(ad).toLocaleString()})</span>
+                            {canPostAds ? <CreditCard className="w-4 h-4" /> : <Lock className="w-4 h-4 text-rose-500" />}
+                            <span>
+                              {canPostAds
+                                ? `Enter PIN / Complete Payment (UGX ${getPackageFeeForAd(ad).toLocaleString()})`
+                                : 'Publishing Restricted'}
+                            </span>
                           </button>
                         )
                       )}
@@ -1670,21 +1786,29 @@ export const MyDashboard: React.FC = () => {
                           return (
                             <button
                               type="button"
-                              onClick={() => setBoostingAd(ad)}
+                              onClick={() => {
+                                if (!canPostAds) {
+                                  addToast('Boosting advertisements is restricted on your account.', 'error');
+                                  return;
+                                }
+                                setBoostingAd(ad);
+                              }}
                               className={`px-3 py-1.5 min-h-[36px] text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs shrink-0 border ${
-                                isBoostLive
-                                  ? 'bg-amber-100 hover:bg-amber-200 text-amber-900 border-amber-300'
-                                  : 'bg-amber-600 hover:bg-amber-700 text-white border-amber-700'
+                                !canPostAds
+                                  ? 'bg-slate-200 text-slate-500 border-slate-300'
+                                  : isBoostLive
+                                    ? 'bg-amber-100 hover:bg-amber-200 text-amber-900 border-amber-300'
+                                    : 'bg-amber-600 hover:bg-amber-700 text-white border-amber-700'
                               }`}
-                              style={{
+                              style={!canPostAds ? undefined : {
                                 backgroundColor: isBoostLive ? '#fef3c7' : '#d97706',
                                 color: isBoostLive ? '#78350f' : '#ffffff',
                                 borderColor: isBoostLive ? '#fcd34d' : '#b45309'
                               }}
-                              title="Display on homepage rotating promotional banner"
+                              title={canPostAds ? 'Display on homepage rotating promotional banner' : 'Boosting restricted'}
                             >
-                              <Flame className="w-3.5 h-3.5 shrink-0" />
-                              <span>{isBoostLive ? 'Boosted (Active)' : 'Boost'}</span>
+                              {!canPostAds ? <Lock className="w-3.5 h-3.5 text-rose-500 shrink-0" /> : <Flame className="w-3.5 h-3.5 shrink-0" />}
+                              <span>{!canPostAds ? 'Restricted' : isBoostLive ? 'Boosted (Active)' : 'Boost'}</span>
                             </button>
                           );
                         })()}
@@ -1860,23 +1984,30 @@ export const MyDashboard: React.FC = () => {
                   })}
                 </div>
 
-                <form onSubmit={handleSendReply} className="flex gap-2 pt-3 border-t border-slate-100">
-                  <input
-                    type="text"
-                    value={replyText}
-                    onChange={(e) => setReplyText(e.target.value)}
-                    placeholder="Type a message..."
-                    className="flex-1 min-h-[42px] px-4 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!replyText.trim()}
-                    className="px-4 py-2 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>{isSendingReply ? 'Sending' : 'Send'}</span>
-                  </button>
-                </form>
+                {!canMessage ? (
+                  <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-900 flex items-center gap-2 font-semibold">
+                    <Lock className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span>Messaging is restricted on your account. Use the restriction banner at the top of your dashboard to appeal.</span>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSendReply} className="flex gap-2 pt-3 border-t border-slate-100">
+                    <input
+                      type="text"
+                      value={replyText}
+                      onChange={(e) => setReplyText(e.target.value)}
+                      placeholder="Type a message..."
+                      className="flex-1 min-h-[42px] px-4 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!replyText.trim()}
+                      className="px-4 py-2 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>{isSendingReply ? 'Sending' : 'Send'}</span>
+                    </button>
+                  </form>
+                )}
               </>
             ) : (
               <div className="flex-1 flex items-center justify-center text-xs text-slate-400">
@@ -1978,6 +2109,7 @@ export const MyDashboard: React.FC = () => {
           )}
         </div>
       )}
+
 
       {/* 7. Tab Content: Analytics & Leads */}
       {activeTab === 'analytics' && (

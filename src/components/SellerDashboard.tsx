@@ -19,8 +19,10 @@ import {
   UserCheck,
   CreditCard,
   X,
-  AlertTriangle
+  AlertTriangle,
+  Lock
 } from 'lucide-react';
+import { RestrictionAppealBanner } from './RestrictionAppealBanner';
 
 export const SellerDashboard: React.FC = () => {
   const {
@@ -80,7 +82,27 @@ export const SellerDashboard: React.FC = () => {
   const totalInquiries = listings.reduce((sum, l) => sum + (l.inquiriesCount || 0), 0);
   const activeCount = listings.filter(l => l.status === 'active').length;
 
+  const isAccountSuspendedOrBanned = Boolean(
+    currentUser &&
+      currentUser.role !== 'admin' &&
+      (currentUser.accountStatus === 'banned' || currentUser.accountStatus === 'suspended')
+  );
+  const canPostAds = Boolean(
+    !currentUser ||
+      currentUser.role === 'admin' ||
+      (!isAccountSuspendedOrBanned && currentUser.permissions?.canPostAds !== false)
+  );
+  const canMessage = Boolean(
+    !currentUser ||
+      currentUser.role === 'admin' ||
+      (!isAccountSuspendedOrBanned && currentUser.permissions?.canMessage !== false)
+  );
+
   const handleAction = async (listingId: string, action: string) => {
+    if (!canPostAds) {
+      addToast('Listing actions are restricted on your account.', 'error');
+      return;
+    }
     try {
       await api.performListingAction(listingId, action, undefined, currentUser || undefined);
       addToast(`Listing status updated: ${action}`, 'success');
@@ -93,6 +115,10 @@ export const SellerDashboard: React.FC = () => {
   const handleSendReply = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedConversation || !replyText.trim() || !currentUser) return;
+    if (!canMessage) {
+      addToast('Messaging is restricted on your account.', 'error');
+      return;
+    }
 
     setIsSendingReply(true);
     try {
@@ -110,6 +136,10 @@ export const SellerDashboard: React.FC = () => {
 
   const handleRenewAd = async () => {
     if (!renewingAd || !currentUser) return;
+    if (!canPostAds) {
+      addToast('Renewing or posting advertisements is restricted on your account.', 'error');
+      return;
+    }
     if (!renewPhone.trim()) {
       addToast('Please enter your Mobile Money phone number', 'error');
       return;
@@ -143,6 +173,8 @@ export const SellerDashboard: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-6">
+      <RestrictionAppealBanner />
+
       {/* Seller Header */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
         <div className="flex items-center gap-3.5 sm:gap-4 min-w-0">
@@ -167,10 +199,14 @@ export const SellerDashboard: React.FC = () => {
 
         <button
           onClick={() => setIsPostingAd(true)}
-          className="px-5 py-2.5 min-h-[42px] w-full md:w-auto justify-center bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-2 shrink-0 cursor-pointer"
+          className={`px-5 py-2.5 min-h-[42px] w-full md:w-auto justify-center rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-2 shrink-0 cursor-pointer ${
+            canPostAds
+              ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+              : 'bg-slate-200 text-slate-600 border border-slate-300'
+          }`}
         >
-          <PlusCircle className="w-4 h-4" />
-          <span>Post New Advertisement</span>
+          {canPostAds ? <PlusCircle className="w-4 h-4" /> : <Lock className="w-4 h-4 text-rose-500" />}
+          <span>{canPostAds ? 'Post New Advertisement' : 'Posting Restricted'}</span>
         </button>
       </div>
 
@@ -243,9 +279,11 @@ export const SellerDashboard: React.FC = () => {
               </p>
               <button
                 onClick={() => setIsPostingAd(true)}
-                className="px-4 py-2.5 min-h-[40px] bg-emerald-600 text-white rounded-xl text-xs font-bold cursor-pointer"
+                className={`px-4 py-2.5 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer ${
+                  canPostAds ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600 border border-slate-300'
+                }`}
               >
-                Post an Ad
+                {canPostAds ? 'Post an Ad' : 'Posting Restricted'}
               </button>
             </div>
           ) : (
@@ -490,23 +528,30 @@ export const SellerDashboard: React.FC = () => {
                 </div>
 
                 {/* Reply input */}
-                <form onSubmit={handleSendReply} className="flex gap-2 pt-3 border-t border-slate-100">
-                  <input
-                    type="text"
-                    value={replyText}
-                    onChange={(e) => setReplyText(e.target.value)}
-                    placeholder="Type your reply to the buyer..."
-                    className="flex-1 min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs font-medium focus:outline-none focus:border-emerald-600"
-                  />
-                  <button
-                    type="submit"
-                    disabled={isSendingReply || !replyText.trim()}
-                    className="px-4 sm:px-5 py-2.5 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>Send</span>
-                  </button>
-                </form>
+                {!canMessage ? (
+                  <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-900 flex items-center gap-2 font-semibold">
+                    <Lock className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span>Messaging is restricted on your account. Submit an appeal from the banner above.</span>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSendReply} className="flex gap-2 pt-3 border-t border-slate-100">
+                    <input
+                      type="text"
+                      value={replyText}
+                      onChange={(e) => setReplyText(e.target.value)}
+                      placeholder="Type your reply to the buyer..."
+                      className="flex-1 min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs font-medium focus:outline-none focus:border-emerald-600"
+                    />
+                    <button
+                      type="submit"
+                      disabled={isSendingReply || !replyText.trim()}
+                      className="px-4 sm:px-5 py-2.5 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>Send</span>
+                    </button>
+                  </form>
+                )}
               </>
             ) : (
               <div className="p-12 text-center text-xs text-slate-400">

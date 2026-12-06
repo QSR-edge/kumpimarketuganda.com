@@ -4,6 +4,7 @@ export interface UserPermissions {
   canPostAds?: boolean;
   canMessage?: boolean;
   canPostWanted?: boolean;
+  canContactSellers?: boolean;
 }
 
 export interface User {
@@ -29,8 +30,14 @@ export interface User {
   allowDocumentUpdate?: boolean;
   onboardingCompleted?: boolean;
   documentsSubmittedAt?: string;
-  accountStatus?: 'pending_onboarding' | 'active' | 'suspended';
+  accountStatus?: 'pending_onboarding' | 'active' | 'suspended' | 'banned';
   suspensionReason?: string;
+  canAppeal?: boolean;
+  appealStatus?: 'none' | 'pending' | 'approved' | 'rejected';
+  appealMessage?: string;
+  appealSubmittedAt?: string;
+  appealDecisionNote?: string;
+  appealReviewedAt?: string;
   verificationStatus?: 'unsubmitted' | 'pending' | 'approved' | 'rejected';
   verificationNote?: string;
   deletionRequestedAt?: string;
@@ -304,3 +311,137 @@ export interface AdminPasscodeStatus {
   envPasscodeConfigured: boolean;
   unlocked: boolean;
 }
+
+export type VideoAdPlacement = 'hero_video' | 'homepage' | 'feed' | 'mobile';
+export type VideoAdPaymentStatus = 'unpaid' | 'pending' | 'paid' | 'failed';
+export type VideoAdApprovalStatus = 'pending' | 'approved' | 'rejected';
+export type VideoAdDisplayStatus = 'inactive' | 'active' | 'paused' | 'expired';
+
+export interface AdvertisingPackage {
+  id: string;
+  name: string;
+  tagline?: string;
+  description?: string;
+  durationDays: number;
+  priceUgx: number;
+  placement?: VideoAdPlacement;
+  placements?: VideoAdPlacement[];
+  allowedPlacements?: VideoAdPlacement[];
+  rotationPriority: number;
+  maxActiveAds?: number;
+  isActive: boolean;
+  features?: string[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface VideoAdvertisement {
+  id: string;
+  advertiserId?: string;
+  userId?: string;
+  advertiserName?: string;
+  userName?: string;
+  advertiserEmail?: string;
+  userEmail?: string;
+  youtubeUrl: string;
+  youtubeVideoId: string;
+  embedUrl: string;
+  websiteUrl?: string;
+  websiteDomain?: string;
+  title: string;
+  description?: string;
+  provider?: 'YouTube' | string;
+  contentType?: 'video' | string;
+  previewImageUrl?: string;
+  thumbnailUrl?: string;
+  videoDurationSeconds: number;
+  packageId?: string;
+  packageName?: string;
+  durationDays?: number;
+  placement?: VideoAdPlacement;
+  placements?: VideoAdPlacement[];
+  allowedPlacements?: VideoAdPlacement[];
+  priority?: number;
+  rotationPriority?: number;
+  paymentStatus: VideoAdPaymentStatus;
+  approvalStatus: VideoAdApprovalStatus;
+  displayStatus: VideoAdDisplayStatus;
+  amountUgx: number;
+  priceUgx?: number;
+  paymentReference?: string;
+  jjumaTransactionId?: string;
+  paymentTransactionId?: string;
+  paymentPhone?: string;
+  impressionsCount: number;
+  clicksCount: number;
+  startAt?: string;
+  expiresAt?: string;
+  rejectionReason?: string;
+  approvedBy?: string;
+  approvedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PublicVideoAdvertisement {
+  id: string;
+  youtubeUrl: string;
+  youtubeVideoId: string;
+  embedUrl: string;
+  websiteUrl?: string;
+  destinationUrl?: string;
+  title: string;
+  previewImageUrl?: string;
+  thumbnailUrl?: string;
+  videoDurationSeconds: number;
+  placement?: VideoAdPlacement;
+  placements?: VideoAdPlacement[];
+  priority?: number;
+  rotationPriority?: number;
+  expiresAt?: string;
+}
+
+export interface VideoAdPaymentRecord {
+  id: string;
+  adId?: string;
+  advertisementId?: string;
+  advertiserId?: string;
+  userId?: string;
+  packageId: string;
+  packageName?: string;
+  amountUgx: number;
+  currency: 'UGX' | string;
+  paymentReference?: string;
+  reference?: string;
+  jjumaTransactionId?: string;
+  transactionId?: string;
+  provider: 'jjuma_pay' | string;
+  accountOrPhone?: string;
+  status: 'pending' | 'successful' | 'failed' | string;
+  verifiedAt?: string;
+  createdAt: string;
+}
+
+export interface VideoAdAnalyticsSummary {
+  totalAds: number;
+  activeAds: number;
+  pendingAds: number;
+  rejectedAds: number;
+  expiredAds: number;
+  pausedAds?: number;
+  totalImpressions: number;
+  totalClicks: number;
+  averageCtrPercent?: number;
+  totalRevenueUgx: number;
+  revenueByPackage: Array<{ packageId: string; packageName: string; amountUgx?: number; revenueUgx?: number; count: number }>;
+  topAds?: Array<{
+    id: string;
+    title: string;
+    impressionsCount: number;
+    clicksCount: number;
+    ctr?: number;
+    ctrPercent: number;
+    displayStatus: string;
+  }>;
+}
+

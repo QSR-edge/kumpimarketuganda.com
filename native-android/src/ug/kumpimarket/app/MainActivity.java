@@ -51,6 +51,8 @@ public class MainActivity extends Activity {
 
     public static final String SOCIAL_FACEBOOK_URL = "https://www.facebook.com/profile.php?id=61595707753277";
     public static final String SOCIAL_X_URL = "https://x.com/KMUgandacom";
+    public static final String OFFICIAL_CONTACT_PHONE = "+256 794364548";
+    public static final String OFFICIAL_CONTACT_TEL = "tel:+256794364548";
 
     private static final int REQ_PICK_IMAGES = 4011;
     private static final int REQ_PICK_AVATAR = 4012;
@@ -2074,6 +2076,31 @@ public class MainActivity extends Activity {
         safetyTv.setTextColor(Color.parseColor("#E2E8F0"));
         safetyTv.setTextSize(10.5f);
         supCard.addView(safetyTv, UiHelper.marginBottom(this, 4));
+
+        LinearLayout contactPhoneRow = new LinearLayout(this);
+        contactPhoneRow.setOrientation(LinearLayout.HORIZONTAL);
+        contactPhoneRow.setGravity(Gravity.CENTER_VERTICAL);
+        contactPhoneRow.setPadding(0, 0, 0, UiHelper.dp(this, 4));
+        ImageView contactPhoneIcon = new ImageView(this);
+        contactPhoneIcon.setImageBitmap(UiHelper.drawVectorIcon(this, "phone", Color.parseColor("#6EE7B7"), 14));
+        LinearLayout.LayoutParams cpiLp = new LinearLayout.LayoutParams(UiHelper.dp(this, 14), UiHelper.dp(this, 14));
+        cpiLp.rightMargin = UiHelper.dp(this, 6);
+        contactPhoneIcon.setLayoutParams(cpiLp);
+        contactPhoneRow.addView(contactPhoneIcon);
+        TextView contactPhoneLink = new TextView(this);
+        contactPhoneLink.setText("Contact: " + OFFICIAL_CONTACT_PHONE);
+        contactPhoneLink.setTextColor(Color.parseColor("#6EE7B7"));
+        contactPhoneLink.setTextSize(11.5f);
+        contactPhoneLink.setTypeface(null, Typeface.BOLD);
+        contactPhoneRow.addView(contactPhoneLink);
+        contactPhoneRow.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse(OFFICIAL_CONTACT_TEL)));
+            } catch (Exception e) {
+                Toast.makeText(this, "Contact: " + OFFICIAL_CONTACT_PHONE, Toast.LENGTH_SHORT).show();
+            }
+        });
+        supCard.addView(contactPhoneRow);
 
         TextView supEmailLink = new TextView(this);
         supEmailLink.setText("Official Support: support@kumpimarketuganda.com  (Tap to Contact)");

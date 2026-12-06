@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import {
   X,
   Mail,
+  Phone,
   Copy,
   Check,
   ExternalLink,
@@ -24,6 +25,20 @@ export const ContactSupportModal: React.FC = () => {
   if (!isContactSupportOpen) return null;
 
   const SUPPORT_EMAIL = 'support@kumpimarketuganda.com';
+  const SUPPORT_PHONE = '+256 794364548';
+  const SUPPORT_TEL = 'tel:+256794364548';
+  const [phoneCopied, setPhoneCopied] = useState(false);
+
+  const handleCopyPhone = () => {
+    try {
+      navigator.clipboard.writeText(SUPPORT_PHONE);
+      setPhoneCopied(true);
+      addToast(`Copied ${SUPPORT_PHONE} to clipboard!`, 'success');
+      setTimeout(() => setPhoneCopied(false), 3000);
+    } catch {
+      addToast(`Copied ${SUPPORT_PHONE}`, 'info');
+    }
+  };
 
   const handleCopyEmail = () => {
     try {
@@ -84,6 +99,47 @@ export const ContactSupportModal: React.FC = () => {
         </div>
 
         <div className="p-4 sm:p-5 space-y-4 max-h-[80vh] overflow-y-auto text-xs">
+          {/* Official Contact Phone Banner */}
+          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2">
+            <div className="min-w-0 flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <Phone className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider block">
+                  Official Contact
+                </span>
+                <a
+                  href={SUPPORT_TEL}
+                  className="text-sm font-black text-emerald-950 font-mono hover:underline block"
+                >
+                  {SUPPORT_PHONE}
+                </a>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <a
+                href={SUPPORT_TEL}
+                className="px-3 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1 bg-emerald-600 hover:bg-emerald-700 text-white transition-colors"
+              >
+                <Phone className="w-3.5 h-3.5" />
+                <span>Call</span>
+              </a>
+              <button
+                type="button"
+                onClick={handleCopyPhone}
+                className={`px-2.5 py-1.5 rounded-lg font-bold text-xs flex items-center gap-1 transition-all cursor-pointer ${
+                  phoneCopied
+                    ? 'bg-emerald-700 text-white shadow-xs'
+                    : 'bg-white hover:bg-emerald-100 text-emerald-900 border border-emerald-300'
+                }`}
+              >
+                {phoneCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{phoneCopied ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
+          </div>
+
           {/* Official Email Banner with 1-Click Copy */}
           <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2">
             <div className="min-w-0">

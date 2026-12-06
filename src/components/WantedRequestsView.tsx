@@ -12,8 +12,10 @@ import {
   MessageCircle,
   Clock,
   CheckCircle2,
-  X
+  X,
+  Lock
 } from 'lucide-react';
+import { RestrictionAppealBanner } from './RestrictionAppealBanner';
 
 export const WantedRequestsView: React.FC = () => {
   const {
@@ -93,11 +95,11 @@ export const WantedRequestsView: React.FC = () => {
       setIsAuthModalOpen(true);
       return;
     }
-    if (currentUser.accountStatus === 'suspended') {
-      addToast('Your account is currently suspended. Contact support for assistance.', 'error');
+    if (currentUser.role !== 'admin' && (currentUser.accountStatus === 'banned' || currentUser.accountStatus === 'suspended')) {
+      addToast('Your account is currently restricted. Submit an appeal or contact support for assistance.', 'error');
       return;
     }
-    if (currentUser.permissions?.canPostWanted === false) {
+    if (currentUser.role !== 'admin' && currentUser.permissions?.canPostWanted === false) {
       addToast('Posting Wanted Requests is restricted on your account.', 'error');
       return;
     }
@@ -122,11 +124,11 @@ export const WantedRequestsView: React.FC = () => {
       setIsAuthModalOpen(true);
       return;
     }
-    if (currentUser.accountStatus === 'suspended') {
-      addToast('Your account is suspended and cannot submit requests.', 'error');
+    if (currentUser.role !== 'admin' && (currentUser.accountStatus === 'banned' || currentUser.accountStatus === 'suspended')) {
+      addToast('Your account is restricted and cannot submit requests.', 'error');
       return;
     }
-    if (currentUser.permissions?.canPostWanted === false) {
+    if (currentUser.role !== 'admin' && currentUser.permissions?.canPostWanted === false) {
       addToast('Posting Wanted Requests is restricted on your account.', 'error');
       return;
     }
@@ -156,7 +158,26 @@ export const WantedRequestsView: React.FC = () => {
     }
   };
 
+  const isRestrictedFromWanted = Boolean(
+    currentUser &&
+      currentUser.role !== 'admin' &&
+      (currentUser.accountStatus === 'banned' ||
+        currentUser.accountStatus === 'suspended' ||
+        currentUser.permissions?.canPostWanted === false)
+  );
+  const isRestrictedFromContacting = Boolean(
+    currentUser &&
+      currentUser.role !== 'admin' &&
+      (currentUser.accountStatus === 'banned' ||
+        currentUser.accountStatus === 'suspended' ||
+        currentUser.permissions?.canContactSellers === false)
+  );
+
   const handleContactBuyer = (req: WantedRequest, channel: 'phone' | 'whatsapp') => {
+    if (isRestrictedFromContacting) {
+      addToast('Contacting buyers/sellers by phone or WhatsApp is currently restricted on your account.', 'error');
+      return;
+    }
     if (channel === 'phone') {
       window.location.href = `tel:${req.buyerPhone}`;
     } else {
@@ -168,6 +189,10 @@ export const WantedRequestsView: React.FC = () => {
 
   return (
     <div className="max-w-6xl mx-auto px-3 sm:px-5 lg:px-8 py-4 sm:py-5 w-full min-w-0">
+      <div className="mb-4">
+        <RestrictionAppealBanner />
+      </div>
+
       {/* Compact Header Banner */}
       <div className="bg-slate-900 text-white rounded-xl p-4 sm:p-5 mb-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-3.5 border border-slate-800">
         <div>
@@ -184,10 +209,15 @@ export const WantedRequestsView: React.FC = () => {
 
         <button
           onClick={handleOpenWantedModal}
-          className="min-h-[40px] px-4 py-2.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-bold transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer"
+          className={`min-h-[40px] px-4 py-2.5 rounded-lg text-xs sm:text-sm font-bold transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer ${
+            isRestrictedFromWanted
+              ? 'bg-slate-700 text-slate-300 border border-slate-600'
+              : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+          }`}
+          title={isRestrictedFromWanted ? 'Posting Wanted Requests is restricted on your account' : 'Post a Wanted Request'}
         >
-          <PlusCircle className="w-4 h-4" />
-          <span>Post a Wanted Request</span>
+          {isRestrictedFromWanted ? <Lock className="w-4 h-4 text-rose-400" /> : <PlusCircle className="w-4 h-4" />}
+          <span>{isRestrictedFromWanted ? 'Wanted Posting Restricted' : 'Post a Wanted Request'}</span>
         </button>
       </div>
 
@@ -290,18 +320,34 @@ export const WantedRequestsView: React.FC = () => {
               <div className="flex sm:flex-col items-center sm:items-end gap-2.5 shrink-0">
                 <button
                   onClick={() => handleContactBuyer(req, 'phone')}
-                  className="w-full min-h-[40px] flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer"
+                  className={`w-full min-h-[40px] flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    isRestrictedFromContacting
+                      ? 'bg-slate-200 text-slate-500 border border-slate-300'
+                      : 'bg-slate-900 hover:bg-slate-800 text-white'
+                  }`}
                 >
-                  <Phone className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Call Buyer</span>
+                  {isRestrictedFromContacting ? (
+                    <Lock className="w-3.5 h-3.5 text-rose-500" />
+                  ) : (
+                    <Phone className="w-3.5 h-3.5 text-emerald-400" />
+                  )}
+                  <span>{isRestrictedFromContacting ? 'Call Restricted' : 'Call Buyer'}</span>
                 </button>
 
                 <button
                   onClick={() => handleContactBuyer(req, 'whatsapp')}
-                  className="w-full min-h-[40px] flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors cursor-pointer"
+                  className={`w-full min-h-[40px] flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                    isRestrictedFromContacting
+                      ? 'bg-slate-100 text-slate-500 border border-slate-300'
+                      : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  }`}
                 >
-                  <MessageCircle className="w-3.5 h-3.5" />
-                  <span>WhatsApp</span>
+                  {isRestrictedFromContacting ? (
+                    <Lock className="w-3.5 h-3.5 text-rose-500" />
+                  ) : (
+                    <MessageCircle className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isRestrictedFromContacting ? 'WhatsApp Restricted' : 'WhatsApp'}</span>
                 </button>
               </div>
             </div>
@@ -320,6 +366,22 @@ export const WantedRequestsView: React.FC = () => {
               </button>
             </div>
 
+            {isRestrictedFromWanted ? (
+              <div className="p-5 bg-rose-50 border border-rose-200 rounded-xl text-center space-y-3">
+                <Lock className="w-8 h-8 text-rose-600 mx-auto" />
+                <p className="text-sm font-black text-rose-950">Posting Wanted Requests Restricted</p>
+                <p className="text-xs text-rose-800">
+                  Your account permission to post Wanted Requests was disabled by an administrator. Submit an appeal from the restriction banner to request restoration.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(false)}
+                  className="px-4 py-2 bg-slate-900 text-white rounded-lg text-xs font-bold cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            ) : (
             <form onSubmit={handleCreateWanted} className="space-y-4">
               <div>
                 <label className="text-xs font-bold text-slate-800 block mb-1">
@@ -422,6 +484,7 @@ export const WantedRequestsView: React.FC = () => {
                 </button>
               </div>
             </form>
+            )}
           </div>
         </div>
       )}

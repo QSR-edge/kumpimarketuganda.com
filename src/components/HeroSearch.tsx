@@ -1,5 +1,6 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
+import { HeroVideoAdPlayer } from './HeroVideoAdPlayer';
 
 import { UGANDA_DISTRICTS, UGANDA_REGIONS, ALL_DISTRICTS } from '../data/districts';
 
@@ -71,6 +72,9 @@ export const HeroSearch: React.FC = () => {
             Mbarara · Coffee
           </button>
         </div>
+
+        {/* Paid Hero Video Advertisement Slot (Muted Auto-Play by Video Seconds, Tap Opens External Browser) */}
+        <HeroVideoAdPlayer />
       </div>
     </section>
   );

@@ -11,7 +11,8 @@ import {
   Sparkles,
   RotateCw,
   ExternalLink,
-  Smartphone
+  Smartphone,
+  Lock
 } from 'lucide-react';
 
 interface BoostListingModalProps {
@@ -158,11 +159,27 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
 
   if (!listing) return null;
 
+  const isBoostRestricted = Boolean(
+    currentUser &&
+      currentUser.role !== 'admin' &&
+      (currentUser.accountStatus === 'banned' ||
+        currentUser.accountStatus === 'suspended' ||
+        currentUser.permissions?.canPostAds === false)
+  );
+
   const handleFreeBoost = async () => {
+    if (isBoostRestricted) {
+      addToast('Boosting advertisements is restricted on your account.', 'error');
+      return;
+    }
     await completeBoostActivation();
   };
 
   const handleTriggerMobileMoneyPrompt = async () => {
+    if (isBoostRestricted) {
+      addToast('Boosting advertisements is restricted on your account.', 'error');
+      return;
+    }
     const cleanPhone = payerPhone.trim() || listing.sellerPhone || '';
     if (!cleanPhone) {
       addToast('Please enter your Mobile Money phone number', 'error');
@@ -220,6 +237,10 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
   };
 
   const handleManualVerify = async () => {
+    if (isBoostRestricted) {
+      addToast('Boosting advertisements is restricted on your account.', 'error');
+      return;
+    }
     const refToUse = (refInput || txRef).trim();
     if (!refToUse && !txSlug) {
       addToast('Please enter your Transaction Reference or ID to verify.', 'error');
@@ -294,6 +315,16 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
 
         {/* Scrollable Content */}
         <div className="flex-1 min-h-0 p-4 sm:p-5 space-y-3.5 overflow-y-auto">
+          {isBoostRestricted ? (
+            <div className="p-5 bg-rose-50 border border-rose-200 rounded-xl text-center space-y-2.5">
+              <Lock className="w-8 h-8 text-rose-600 mx-auto" />
+              <h4 className="text-sm font-black text-rose-950">Ad Boosting Restricted</h4>
+              <p className="text-xs text-rose-800 leading-relaxed">
+                Your permission to post or promote advertisements is currently restricted. You can submit an appeal from your dashboard.
+              </p>
+            </div>
+          ) : (
+            <>
           {/* Target Ad Info Card */}
           <div className="p-3 bg-amber-50/70 border border-amber-200/80 rounded-xl flex items-center gap-3">
             <img
@@ -424,6 +455,8 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
               Displays every {settings?.boostBannerRotationSeconds || 5} seconds at the top of Kumpi Market for {durationDays} days so buyers tap directly into your listing.
             </p>
           </div>
+            </>
+          )}
         </div>
 
         {/* Sticky Always-Visible Payment Footer */}
@@ -433,10 +466,10 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
             onClick={onClose}
             className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
           >
-            Cancel
+            {isBoostRestricted ? 'Close' : 'Cancel'}
           </button>
 
-          {isFree ? (
+          {!isBoostRestricted && (isFree ? (
             <button
               type="button"
               onClick={handleFreeBoost}
@@ -466,7 +499,7 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
                     : `Pay UGX ${totalToPayDisplay.toLocaleString()} via Mobile Money`}
               </span>
             </button>
-          )}
+          ))}
         </div>
       </div>
     </div>

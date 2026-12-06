@@ -15,12 +15,12 @@ export const DownloadAndroidSection: React.FC = () => {
   };
 
   return (
-    <section
+    <div
       id="download-android-app"
       aria-label="Download Android App"
-      className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 w-full min-w-0"
+      className="w-full min-w-0"
     >
-      <div className="rounded-lg border border-slate-800 bg-slate-900 text-white px-3 py-2 sm:px-3.5 sm:py-2.5">
+      <div className="rounded-lg border border-slate-700/80 bg-slate-800/70 text-white px-3 py-2 sm:px-3.5 sm:py-2.5">
         <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5">
           {/* Left: App Icon & Direct Download */}
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -40,7 +40,7 @@ export const DownloadAndroidSection: React.FC = () => {
                 </span>
               </div>
 
-              <p className="text-[10px] text-slate-400 leading-tight">
+              <p className="text-[10px] text-slate-300 leading-tight">
                 1. Tap Download APK · 2. Open file in Downloads · 3. Tap Install
               </p>
             </div>
@@ -60,6 +60,6 @@ export const DownloadAndroidSection: React.FC = () => {
           </div>
         </div>
       </div>
-    </section>
+    </div>
   );
 };

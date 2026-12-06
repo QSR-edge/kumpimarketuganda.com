@@ -66,12 +66,36 @@
         "responsesCount": { "type": "number" }
       },
       "required": ["id", "buyerId", "buyerName", "buyerPhone", "title", "categoryId", "district"]
+    },
+    "UserEnforcement": {
+      "title": "UserEnforcement",
+      "description": "Real-time account ban, feature restriction, and appeal state keyed by Firebase UID",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "accountStatus": { "type": "string", "enum": ["pending_onboarding", "active", "suspended", "banned"] },
+        "suspensionReason": { "type": "string", "maxLength": 300 },
+        "canAppeal": { "type": "boolean" },
+        "canPostAds": { "type": "boolean" },
+        "canMessage": { "type": "boolean" },
+        "canPostWanted": { "type": "boolean" },
+        "canContactSellers": { "type": "boolean" },
+        "appealStatus": { "type": "string", "enum": ["none", "pending", "approved", "rejected"] },
+        "appealMessage": { "type": "string", "maxLength": 1500 },
+        "appealDecisionNote": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "accountStatus", "canAppeal", "canPostAds", "canMessage", "canPostWanted", "canContactSellers", "appealStatus", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "UserProfile" },
       "description": "Stores user profiles keyed by their Firebase Auth UID"
+    },
+    "/user_enforcement/{userId}": {
+      "schema": { "$ref": "UserEnforcement" },
+      "description": "Real-time account ban, feature permissions, and appeal state per user"
     },
     "/listings/{listingId}": {
       "description": "Stores advertisements and uploaded photos permanently in Google Cloud Firestore"

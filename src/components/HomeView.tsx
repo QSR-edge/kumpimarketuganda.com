@@ -5,7 +5,6 @@ import { api, isMockListingId } from '../lib/api';
 import { HeroSearch } from './HeroSearch';
 import { BoostedBannerCarousel } from './BoostedBannerCarousel';
 import { ListingCard } from './ListingCard';
-import { DownloadAndroidSection } from './DownloadAndroidSection';
 import { UGANDA_REGIONS } from '../data/districts';
 import { sortListingsByRecommendation } from '../lib/recommendations';
 import { isSameDistrict } from '../lib/location';
@@ -460,9 +459,6 @@ export const HomeView: React.FC = () => {
           </div>
         )}
       </section>
-
-      {/* 5. Download Android App Section */}
-      <DownloadAndroidSection />
     </div>
   );
 };

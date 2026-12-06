@@ -18,6 +18,7 @@ import { HomeView } from './components/HomeView';
 import { ListingDetailModal } from './components/ListingDetailModal';
 import { ToastContainer } from './components/ToastContainer';
 import { Footer } from './components/Footer';
+import { BannedAccountGate } from './components/BannedAccountGate';
 
 const RecentAdsView = React.lazy(() => import('./components/RecentAdsView').then(m => ({ default: m.RecentAdsView })));
 const SearchResultsView = React.lazy(() => import('./components/SearchResultsView').then(m => ({ default: m.SearchResultsView })));
@@ -33,6 +34,7 @@ const AuthModal = React.lazy(() => import('./components/AuthModal').then(m => ({
 const InstallAppModal = React.lazy(() => import('./components/InstallAppModal').then(m => ({ default: m.InstallAppModal })));
 const ContactSupportModal = React.lazy(() => import('./components/ContactSupportModal').then(m => ({ default: m.ContactSupportModal })));
 const PrivacySafetyModal = React.lazy(() => import('./components/PrivacySafetyModal').then(m => ({ default: m.PrivacySafetyModal })));
+const VideoAdsManagerPanel = React.lazy(() => import('./components/VideoAdsManagerPanel').then(m => ({ default: m.VideoAdsManagerPanel })));
 import { inferRegionFromDistrict } from './lib/packages';
 import { Home, Compass, PlusCircle, Bell, LayoutDashboard } from 'lucide-react';
 
@@ -111,6 +113,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
 
 const AppContent: React.FC = () => {
   const {
+    currentUser,
     currentView,
     setCurrentView,
     isPostingAd,
@@ -125,6 +128,16 @@ const AppContent: React.FC = () => {
     setAuthModalMode,
     setIsAuthModalOpen
   } = useApp();
+
+  const isAccountLocked = Boolean(
+    currentUser &&
+      currentUser.role !== 'admin' &&
+      (currentUser.accountStatus === 'banned' || currentUser.accountStatus === 'suspended')
+  );
+  const canPostAds =
+    !currentUser ||
+    currentUser.role === 'admin' ||
+    (!isAccountLocked && currentUser.permissions?.canPostAds !== false);
 
   useEffect(() => {
     if (needsOnboarding) {
@@ -350,6 +363,15 @@ const AppContent: React.FC = () => {
     void verifyGatewayReturn();
   }, []);
 
+  if (isAccountLocked) {
+    return (
+      <>
+        <BannedAccountGate />
+        <ToastContainer />
+      </>
+    );
+  }
+
   return (
     <div
       className="min-h-screen flex flex-col bg-[#e9eef4] text-slate-900 w-full max-w-full min-w-0"
@@ -368,6 +390,11 @@ const AppContent: React.FC = () => {
           {(currentView === 'my_dashboard' || currentView === 'seller_dashboard') && <MyDashboard />}
           {currentView === 'buyer_dashboard' && <BuyerDashboard />}
           {currentView === 'admin_dashboard' && <AdminDashboard />}
+          {currentView === 'video_ads' && (
+            <div className="max-w-5xl mx-auto px-4 py-6">
+              <VideoAdsManagerPanel />
+            </div>
+          )}
         </React.Suspense>
       </main>
 
@@ -405,14 +432,17 @@ const AppContent: React.FC = () => {
         {/* Center Raised Post Ad Button */}
         <button
           onClick={() => setIsPostingAd(true)}
-          className="flex flex-col items-center justify-end pb-1 px-1 rounded-lg cursor-pointer min-w-0"
+          className={`flex flex-col items-center justify-end pb-1 px-1 rounded-lg cursor-pointer min-w-0 ${
+            !canPostAds ? 'opacity-50' : ''
+          }`}
           style={{ overflow: 'visible' }}
-          aria-label="Post an Ad"
+          aria-label={canPostAds ? 'Post an Ad' : 'Ad posting restricted'}
+          title={canPostAds ? 'Post an Ad' : 'Ad posting is restricted on your account'}
         >
           <span
             className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
             style={{
-              backgroundColor: '#047857',
+              backgroundColor: canPostAds ? '#047857' : '#64748b',
               color: '#ffffff',
               marginTop: '-16px',
               border: '2px solid #ffffff',
@@ -423,7 +453,7 @@ const AppContent: React.FC = () => {
           </span>
           <span
             className="text-[10.5px] font-extrabold leading-none mt-0.5 tracking-tight"
-            style={{ color: '#047857' }}
+            style={{ color: canPostAds ? '#047857' : '#64748b' }}
           >
             Post
           </span>

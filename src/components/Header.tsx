@@ -20,7 +20,8 @@ import {
   Download,
   Clock,
   Shield,
-  MessageCircle
+  MessageCircle,
+  Video
 } from 'lucide-react';
 
 export const Header: React.FC = () => {
@@ -58,6 +59,13 @@ export const Header: React.FC = () => {
 
   const ADMIN_EMAIL = 'saviorquest3@gmail.com';
   const isAdminUser = Boolean(currentUser && currentUser.email?.toLowerCase().trim() === ADMIN_EMAIL);
+  const canPostAds =
+    !currentUser ||
+    isAdminUser ||
+    currentUser.role === 'admin' ||
+    (currentUser.accountStatus !== 'banned' &&
+      currentUser.accountStatus !== 'suspended' &&
+      currentUser.permissions?.canPostAds !== false);
 
   const handleNav = (view: typeof currentView) => {
     if (view === 'search') {
@@ -180,6 +188,18 @@ export const Header: React.FC = () => {
               <LayoutDashboard className="w-3.5 h-3.5 text-orange-600 shrink-0" />
               <span>My Dashboard</span>
             </button>
+
+            {/* Direct Video Ads Portal Button (Auto-launches another browser tab) */}
+            <a
+              href="/?view=video_ads"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-1.5 h-9 px-2.5 text-xs font-bold rounded-lg border border-amber-300/80 bg-amber-500/25 hover:bg-amber-500/40 text-white transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
+              title="Advertise YouTube Video & Links (Auto-launches another browser tab)"
+            >
+              <Video className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+              <span>Video Ads</span>
+            </a>
 
             {/* Quick Favorites icon (visible on md+ screens) */}
             <button
@@ -387,11 +407,14 @@ export const Header: React.FC = () => {
             {/* Primary CTA: Post an Ad */}
             <button
               onClick={() => setIsPostingAd(true)}
-              className="hidden sm:flex h-9 items-center gap-1.5 px-3 text-xs font-bold text-white bg-slate-950 hover:bg-black rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer border border-white/20"
-              style={{ backgroundColor: '#020617', color: '#ffffff' }}
+              title={canPostAds ? 'Post an Ad' : 'Ad posting is restricted on your account'}
+              className={`hidden sm:flex h-9 items-center gap-1.5 px-3 text-xs font-bold text-white rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer border border-white/20 ${
+                canPostAds ? 'bg-slate-950 hover:bg-black' : 'bg-slate-700/80 opacity-75'
+              }`}
+              style={{ backgroundColor: canPostAds ? '#020617' : '#334155', color: '#ffffff' }}
             >
               <PlusCircle className="w-3.5 h-3.5 shrink-0 stroke-[2.5] text-amber-400" />
-              <span>Post an Ad</span>
+              <span>{canPostAds ? 'Post an Ad' : 'Posting Restricted'}</span>
             </button>
 
             {/* Responsive Menu Toggle for Phone & Tablet Screen */}
@@ -521,6 +544,15 @@ export const Header: React.FC = () => {
               <LayoutDashboard className="w-4 h-4 text-emerald-600" />
               <span>My Dashboard</span>
             </button>
+            <a
+              href="/?view=video_ads"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full text-left py-2.5 px-3 text-sm font-bold flex items-center gap-2 rounded-lg text-amber-700 bg-amber-50 hover:bg-amber-100 transition-colors cursor-pointer"
+            >
+              <Video className="w-4 h-4 text-amber-600" />
+              <span>Video Ads Portal (New Tab)</span>
+            </a>
             <button
               onClick={() => {
                 openPrivacySafety('privacy');

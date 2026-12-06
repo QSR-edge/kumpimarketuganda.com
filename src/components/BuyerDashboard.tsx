@@ -12,8 +12,10 @@ import {
   Search,
   Trash2,
   ExternalLink,
-  Send
+  Send,
+  Lock
 } from 'lucide-react';
+import { RestrictionAppealBanner } from './RestrictionAppealBanner';
 
 export const BuyerDashboard: React.FC = () => {
   const {
@@ -124,11 +126,11 @@ export const BuyerDashboard: React.FC = () => {
     e.preventDefault();
     const cleanText = replyText.trim();
     if (!selectedConv || !cleanText || !currentUser) return;
-    if (currentUser.accountStatus === 'suspended') {
-      addToast('Your account is currently suspended and cannot send messages.', 'error');
+    if (currentUser.role !== 'admin' && (currentUser.accountStatus === 'banned' || currentUser.accountStatus === 'suspended')) {
+      addToast('Your account is currently restricted and cannot send messages.', 'error');
       return;
     }
-    if (currentUser.permissions?.canMessage === false) {
+    if (currentUser.role !== 'admin' && currentUser.permissions?.canMessage === false) {
       addToast('Messaging permission has been restricted on your account.', 'error');
       return;
     }
@@ -204,6 +206,8 @@ export const BuyerDashboard: React.FC = () => {
           <span>Browse Marketplace</span>
         </button>
       </div>
+
+      <RestrictionAppealBanner />
 
       {/* Navigation Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
@@ -419,23 +423,34 @@ export const BuyerDashboard: React.FC = () => {
                   })}
                 </div>
 
-                <form onSubmit={handleSendReply} className="flex gap-2 pt-3 border-t border-slate-100">
-                  <input
-                    type="text"
-                    value={replyText}
-                    onChange={(e) => setReplyText(e.target.value)}
-                    placeholder="Type your reply to the seller..."
-                    className="flex-1 min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs font-medium focus:outline-none focus:border-emerald-600"
-                  />
-                  <button
-                    type="submit"
-                    disabled={!replyText.trim()}
-                    className="px-4 sm:px-5 py-2.5 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <Send className="w-3.5 h-3.5" />
-                    <span>{isSending ? 'Sending' : 'Send'}</span>
-                  </button>
-                </form>
+                {currentUser &&
+                currentUser.role !== 'admin' &&
+                (currentUser.accountStatus === 'banned' ||
+                  currentUser.accountStatus === 'suspended' ||
+                  currentUser.permissions?.canMessage === false) ? (
+                  <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-900 flex items-center gap-2 font-semibold">
+                    <Lock className="w-4 h-4 text-rose-600 shrink-0" />
+                    <span>Messaging is restricted on your account. Use the restriction banner above to submit an appeal.</span>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSendReply} className="flex gap-2 pt-3 border-t border-slate-100">
+                    <input
+                      type="text"
+                      value={replyText}
+                      onChange={(e) => setReplyText(e.target.value)}
+                      placeholder="Type your reply to the seller..."
+                      className="flex-1 min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs font-medium focus:outline-none focus:border-emerald-600"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!replyText.trim()}
+                      className="px-4 sm:px-5 py-2.5 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>{isSending ? 'Sending' : 'Send'}</span>
+                    </button>
+                  </form>
+                )}
               </>
             ) : (
               <div className="p-12 text-center text-xs text-slate-400">

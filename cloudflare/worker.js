@@ -590,11 +590,87 @@ var D1_SCHEMA_STATEMENTS = [
     count INTEGER NOT NULL DEFAULT 0,
     reset_at INTEGER NOT NULL DEFAULT 0
   )`,
+  `CREATE TABLE IF NOT EXISTS advertising_packages (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    duration_days INTEGER NOT NULL DEFAULT 7,
+    price_ugx REAL NOT NULL DEFAULT 10000,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    allowed_placements_json TEXT DEFAULT '["hero_video"]',
+    rotation_priority INTEGER DEFAULT 1,
+    max_active_ads INTEGER DEFAULT 0,
+    raw_json TEXT NOT NULL,
+    created_at TEXT DEFAULT '',
+    updated_at TEXT DEFAULT ''
+  )`,
+  `CREATE TABLE IF NOT EXISTS video_advertisements (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    package_id TEXT NOT NULL,
+    youtube_video_id TEXT NOT NULL,
+    youtube_url TEXT NOT NULL,
+    embed_url TEXT NOT NULL,
+    website_url TEXT DEFAULT '',
+    title TEXT DEFAULT '',
+    description TEXT DEFAULT '',
+    thumbnail_url TEXT DEFAULT '',
+    video_duration_seconds INTEGER DEFAULT 15,
+    placements_json TEXT DEFAULT '["hero_video"]',
+    rotation_priority INTEGER DEFAULT 1,
+    duration_days INTEGER DEFAULT 7,
+    amount_ugx REAL DEFAULT 0,
+    payment_status TEXT DEFAULT 'unpaid',
+    payment_reference TEXT DEFAULT '',
+    payment_transaction_id TEXT DEFAULT '',
+    approval_status TEXT DEFAULT 'pending',
+    display_status TEXT DEFAULT 'inactive',
+    rejection_reason TEXT DEFAULT '',
+    impressions_count INTEGER DEFAULT 0,
+    clicks_count INTEGER DEFAULT 0,
+    start_at TEXT DEFAULT '',
+    expires_at TEXT DEFAULT '',
+    created_at TEXT DEFAULT '',
+    updated_at TEXT DEFAULT '',
+    raw_json TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS advertisement_payments (
+    id TEXT PRIMARY KEY,
+    advertisement_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    package_id TEXT NOT NULL,
+    amount_ugx REAL NOT NULL DEFAULT 0,
+    currency TEXT DEFAULT 'UGX',
+    provider TEXT DEFAULT 'jjuma_pay',
+    transaction_id TEXT DEFAULT '',
+    reference TEXT DEFAULT '',
+    status TEXT DEFAULT 'successful',
+    created_at TEXT DEFAULT '',
+    raw_json TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS advertisement_impressions (
+    id TEXT PRIMARY KEY,
+    advertisement_id TEXT NOT NULL,
+    viewer_key TEXT DEFAULT '',
+    placement TEXT DEFAULT 'hero_video',
+    created_at TEXT DEFAULT ''
+  )`,
+  `CREATE TABLE IF NOT EXISTS advertisement_clicks (
+    id TEXT PRIMARY KEY,
+    advertisement_id TEXT NOT NULL,
+    viewer_key TEXT DEFAULT '',
+    destination_url TEXT DEFAULT '',
+    created_at TEXT DEFAULT ''
+  )`,
   `CREATE INDEX IF NOT EXISTS idx_listings_status_district ON listings(status, district)`,
   `CREATE INDEX IF NOT EXISTS idx_listings_category ON listings(category_id)`,
   `CREATE INDEX IF NOT EXISTS idx_wanted_status ON wanted_requests(status)`,
   `CREATE INDEX IF NOT EXISTS idx_payments_seller ON payments(seller_id, created_at)`,
-  `CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at)`
+  `CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_video_ads_user ON video_advertisements(user_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_video_ads_live ON video_advertisements(payment_status, approval_status, display_status, expires_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_ad_payments_tx ON advertisement_payments(transaction_id, reference)`,
+  `CREATE INDEX IF NOT EXISTS idx_ad_impressions_ad ON advertisement_impressions(advertisement_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_ad_clicks_ad ON advertisement_clicks(advertisement_id, created_at)`
 ];
 var USER_COLUMN_MIGRATIONS = [
   `ALTER TABLE users ADD COLUMN account_type TEXT DEFAULT 'regular'`,
@@ -720,7 +796,7 @@ function buildWorkerCorsHeaders(request, methods = "GET, POST, DELETE, OPTIONS",
   const origin = (request.headers.get("origin") || "").trim();
   const headers = {
     "Access-Control-Allow-Methods": methods,
-    "Access-Control-Allow-Headers": "Content-Type, Accept, Authorization, Cache-Control, X-Admin-Passcode-Token",
+    "Access-Control-Allow-Headers": "Content-Type, Accept, Authorization, Cache-Control, X-Admin-Passcode-Token, X-Kumpi-Client",
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
     "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
@@ -1302,6 +1378,60 @@ async function cleanupEmptyPrivateTablesFromPublicDb(db) {
   } catch {
   }
 }
+var INITIAL_WORKER_AD_PACKAGES = [
+  {
+    id: "adpkg_starter",
+    name: "Starter",
+    durationDays: 7,
+    priceUgx: 1e4,
+    isActive: true,
+    allowedPlacements: ["hero_video", "homepage"],
+    rotationPriority: 1,
+    maxActiveAds: 0,
+    description: "7-day YouTube video ad spot on the homepage hero player.",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z"
+  },
+  {
+    id: "adpkg_standard",
+    name: "Standard",
+    durationDays: 14,
+    priceUgx: 2e4,
+    isActive: true,
+    allowedPlacements: ["hero_video", "homepage", "mobile"],
+    rotationPriority: 2,
+    maxActiveAds: 0,
+    description: "14-day video campaign across desktop and mobile marketplaces.",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z"
+  },
+  {
+    id: "adpkg_premium",
+    name: "Premium",
+    durationDays: 30,
+    priceUgx: 4e4,
+    isActive: true,
+    allowedPlacements: ["hero_video", "homepage", "feed", "mobile"],
+    rotationPriority: 3,
+    maxActiveAds: 0,
+    description: "Full 30-day multi-placement campaign with higher rotation priority.",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z"
+  },
+  {
+    id: "adpkg_business_pro",
+    name: "Business Pro",
+    durationDays: 30,
+    priceUgx: 75e3,
+    isActive: true,
+    allowedPlacements: ["hero_video", "homepage", "feed", "mobile"],
+    rotationPriority: 5,
+    maxActiveAds: 0,
+    description: "30-day top-priority rotation for flagship business campaigns.",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z"
+  }
+];
 async function ensureD1Schema(db, force = false) {
   if (!force && schemaReady) return true;
   try {
@@ -1310,6 +1440,30 @@ async function ensureD1Schema(db, force = false) {
     const ok = results.every((r) => r.success !== false);
     if (ok) {
       await cleanupEmptyPrivateTablesFromPublicDb(db);
+      const cntRow = await db.prepare(`SELECT COUNT(*) AS cnt FROM advertising_packages`).first().catch(() => null);
+      if (cntRow && Number(cntRow.cnt || 0) === 0) {
+        for (const p of INITIAL_WORKER_AD_PACKAGES) {
+          await db.prepare(
+            `INSERT OR IGNORE INTO advertising_packages (
+                 id, name, duration_days, price_ugx, is_active, allowed_placements_json,
+                 rotation_priority, max_active_ads, raw_json, created_at, updated_at
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          ).bind(
+            p.id,
+            p.name,
+            p.durationDays,
+            p.priceUgx,
+            1,
+            JSON.stringify(p.allowedPlacements),
+            p.rotationPriority,
+            p.maxActiveAds,
+            JSON.stringify(p),
+            p.createdAt,
+            p.updatedAt
+          ).run().catch(() => {
+          });
+        }
+      }
       schemaReady = true;
     }
     return ok;
@@ -2071,8 +2225,10 @@ async function findUserForAuth(db, auth, explicitId, explicitEmail, allowUnverif
   }
   return null;
 }
-function isCallerAdmin(auth, _dbUser, env) {
-  return isAdminToken(auth, env);
+function isCallerAdmin(auth, dbUser, env) {
+  if (!isAdminToken(auth, env)) return false;
+  if (dbUser && (dbUser.accountStatus === "suspended" || dbUser.accountStatus === "banned")) return false;
+  return true;
 }
 function isOwnerOfRecord(auth, dbUser, ownerId) {
   if (!ownerId) return false;
@@ -2473,7 +2629,7 @@ async function handleD1(request, url, env) {
       await ensureD1Schema(db);
       const suspendedIds = /* @__PURE__ */ new Set();
       if (usersDb) {
-        const suspRes = await usersDb.prepare(`SELECT id FROM users WHERE account_status = 'suspended'`).all().catch(() => ({ success: false, results: [] }));
+        const suspRes = await usersDb.prepare(`SELECT id FROM users WHERE account_status IN ('suspended', 'banned')`).all().catch(() => ({ success: false, results: [] }));
         for (const r of suspRes.results || []) {
           if (r?.id) suspendedIds.add(r.id);
         }
@@ -2524,7 +2680,7 @@ async function handleD1(request, url, env) {
       }
       const suspendedIds = /* @__PURE__ */ new Set();
       if (usersDb) {
-        const suspRes = await usersDb.prepare(`SELECT id FROM users WHERE account_status = 'suspended'`).all().catch(() => ({ success: false, results: [] }));
+        const suspRes = await usersDb.prepare(`SELECT id FROM users WHERE account_status IN ('suspended', 'banned')`).all().catch(() => ({ success: false, results: [] }));
         for (const r of suspRes.results || []) {
           if (r?.id) suspendedIds.add(r.id);
         }
@@ -3317,9 +3473,16 @@ async function handleD1(request, url, env) {
         onboardingCompleted: true,
         documentsSubmittedAt: existing?.documentsSubmittedAt || "",
         allowDocumentUpdate: Boolean(existing?.allowDocumentUpdate),
-        accountStatus: existing?.accountStatus === "suspended" ? "suspended" : "active",
+        accountStatus: existing?.accountStatus === "suspended" || existing?.accountStatus === "banned" ? existing.accountStatus : "active",
+        suspensionReason: existing?.suspensionReason || "",
+        canAppeal: existing?.canAppeal !== false,
+        appealStatus: existing?.appealStatus || "none",
+        appealMessage: existing?.appealMessage || "",
+        appealSubmittedAt: existing?.appealSubmittedAt || "",
+        appealDecisionNote: existing?.appealDecisionNote || "",
+        appealReviewedAt: existing?.appealReviewedAt || "",
         verificationStatus: adminFlag ? "approved" : existing?.verificationStatus || "unsubmitted",
-        permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true }
+        permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true, canContactSellers: true }
       };
       const ok2 = await runUserBatchMutations(usersDb, usersDbDedicated, buildUserMutation(newProfile));
       if (!ok2) {
@@ -3337,8 +3500,8 @@ async function handleD1(request, url, env) {
       if (!existing) {
         return jsonResponse({ success: false, error: "Account not found. Complete registration first." }, 404);
       }
-      if (existing.accountStatus === "suspended" && !callerIsAdmin) {
-        return jsonResponse({ success: false, error: "Suspended accounts cannot submit verification documents." }, 403);
+      if ((existing.accountStatus === "suspended" || existing.accountStatus === "banned") && !callerIsAdmin) {
+        return jsonResponse({ success: false, error: "Suspended or banned accounts cannot submit verification documents." }, 403);
       }
       const canResubmit = !existing.nationalIdUrl || existing.verificationStatus === "rejected" || existing.verificationStatus === "unsubmitted" || existing.allowDocumentUpdate === true;
       if (!canResubmit && !callerIsAdmin) {
@@ -3390,8 +3553,8 @@ async function handleD1(request, url, env) {
       if (!existing) {
         return jsonResponse({ success: false, error: "Account not found. Complete registration first." }, 404);
       }
-      if (existing.accountStatus === "suspended" && !callerIsAdmin) {
-        return jsonResponse({ success: false, error: "Suspended accounts cannot modify profile settings." }, 403);
+      if ((existing.accountStatus === "suspended" || existing.accountStatus === "banned") && !callerIsAdmin) {
+        return jsonResponse({ success: false, error: "Suspended or banned accounts cannot modify profile settings." }, 403);
       }
       if (!callerIsAdmin && (body.accountType === "business" || body.accountType === "regular")) {
         const currentType = existing.accountType === "business" ? "business" : "regular";
@@ -3534,16 +3697,60 @@ async function handleD1(request, url, env) {
       if (typeof body.verificationNote === "string") {
         updated.verificationNote = body.verificationNote.trim().slice(0, 400);
       }
-      if (typeof body.accountStatus === "string" && ["active", "suspended", "pending_onboarding"].includes(body.accountStatus)) {
-        if (isAdminEmail(updated.email, env) && body.accountStatus === "suspended") {
-          return jsonResponse({ success: false, error: "Protected administrator account cannot be suspended." }, 403);
+      if (typeof body.accountStatus === "string" && ["active", "suspended", "banned", "pending_onboarding"].includes(body.accountStatus)) {
+        if (isAdminEmail(updated.email, env) && (body.accountStatus === "suspended" || body.accountStatus === "banned")) {
+          return jsonResponse({ success: false, error: "Protected administrator account cannot be banned or suspended." }, 403);
         }
         if (!isAdminEmail(updated.email, env)) {
+          const prevStatus = updated.accountStatus;
           updated.accountStatus = body.accountStatus;
+          if (body.accountStatus === "active") {
+            if (body.suspensionReason === void 0) updated.suspensionReason = "";
+            if (!body.permissions && (prevStatus === "banned" || prevStatus === "suspended")) {
+              updated.permissions = {
+                canPostAds: true,
+                canMessage: true,
+                canPostWanted: true,
+                canContactSellers: true
+              };
+            }
+            if (updated.appealStatus === "pending" && body.appealStatus === void 0) {
+              updated.appealStatus = "approved";
+              updated.appealReviewedAt = nowIso();
+            }
+          } else if (body.accountStatus === "banned" || body.accountStatus === "suspended") {
+            if (typeof body.canAppeal !== "boolean" && updated.canAppeal === void 0) {
+              updated.canAppeal = true;
+            }
+          }
         }
       }
       if (typeof body.suspensionReason === "string") {
         updated.suspensionReason = sanitizeWorkerText(body.suspensionReason, 300);
+      }
+      if (typeof body.canAppeal === "boolean" && !isAdminEmail(updated.email, env)) {
+        updated.canAppeal = body.canAppeal;
+      }
+      if (typeof body.appealStatus === "string" && ["none", "pending", "approved", "rejected"].includes(body.appealStatus) && !isAdminEmail(updated.email, env)) {
+        updated.appealStatus = body.appealStatus;
+        if (body.appealStatus === "approved" || body.appealStatus === "rejected") {
+          updated.appealReviewedAt = nowIso();
+        }
+        if (body.appealStatus === "approved") {
+          updated.accountStatus = "active";
+          if (body.suspensionReason === void 0) updated.suspensionReason = "";
+          if (!body.permissions) {
+            updated.permissions = {
+              canPostAds: true,
+              canMessage: true,
+              canPostWanted: true,
+              canContactSellers: true
+            };
+          }
+        }
+      }
+      if (typeof body.appealDecisionNote === "string") {
+        updated.appealDecisionNote = sanitizeWorkerText(body.appealDecisionNote, 500);
       }
       if (typeof body.role === "string" && ["buyer", "seller", "admin"].includes(body.role)) {
         if (body.role === "admin" && !isAdminEmail(updated.email, env)) {
@@ -3560,17 +3767,20 @@ async function handleD1(request, url, env) {
         updated.permissions = {
           canPostAds: body.permissions.canPostAds !== false,
           canMessage: body.permissions.canMessage !== false,
-          canPostWanted: body.permissions.canPostWanted !== false
+          canPostWanted: body.permissions.canPostWanted !== false,
+          canContactSellers: body.permissions.canContactSellers !== false
         };
       }
       const userOk = await runUserBatchMutations(usersDb, usersDbDedicated, buildUserMutation(updated));
       const mainMutations = [];
+      const isUserHidden = updated.accountStatus === "suspended" || updated.accountStatus === "banned";
       const sellerListings = await db.prepare(`SELECT raw_json FROM listings WHERE seller_id = ?`).bind(updated.id).all();
       for (const lr of sellerListings.results || []) {
         try {
           const ad = JSON.parse(lr.raw_json);
-          if (ad?.id && Boolean(ad.sellerVerified) !== Boolean(updated.isVerified)) {
+          if (ad?.id && (Boolean(ad.sellerVerified) !== Boolean(updated.isVerified) || Boolean(ad.sellerSuspended) !== isUserHidden)) {
             ad.sellerVerified = Boolean(updated.isVerified);
+            ad.sellerSuspended = isUserHidden;
             mainMutations.push(...buildListingMutation(ad));
           }
         } catch {
@@ -3607,7 +3817,7 @@ async function handleD1(request, url, env) {
       const hasVerified = typeof body.isVerified === "boolean";
       const verified = Boolean(body.isVerified);
       const hasStatus = typeof body.accountStatus === "string";
-      const sellerSuspended = body.accountStatus === "suspended";
+      const sellerSuspended = body.accountStatus === "suspended" || body.accountStatus === "banned";
       if (!sellerId) {
         return jsonResponse({ success: false, error: "sellerId is required." }, 400);
       }
@@ -3703,8 +3913,8 @@ async function handleD1(request, url, env) {
           return jsonResponse({ success: false, error: "You cannot overwrite another seller advertisement." }, 403);
         }
       }
-      if (!callerIsAdmin && callerUser?.accountStatus === "suspended") {
-        return jsonResponse({ success: false, error: "Your account is currently suspended from posting ads." }, 403);
+      if (!callerIsAdmin && (callerUser?.accountStatus === "suspended" || callerUser?.accountStatus === "banned")) {
+        return jsonResponse({ success: false, error: "Your account is currently suspended or banned from posting ads." }, 403);
       }
       if (!callerIsAdmin && callerUser?.permissions?.canPostAds === false) {
         return jsonResponse({ success: false, error: "Posting permission is currently disabled for your account." }, 403);
@@ -3968,8 +4178,11 @@ async function handleD1(request, url, env) {
         delete nextPatch.sellerVerified;
         delete nextPatch.sellerSuspended;
         delete nextPatch.rejectionReason;
-        if (callerUser?.accountStatus === "suspended") {
-          return jsonResponse({ success: false, error: "Suspended accounts cannot modify advertisements." }, 403);
+        if (callerUser?.accountStatus === "suspended" || callerUser?.accountStatus === "banned") {
+          return jsonResponse({ success: false, error: "Suspended or banned accounts cannot modify advertisements." }, 403);
+        }
+        if (callerUser?.permissions?.canPostAds === false) {
+          return jsonResponse({ success: false, error: "Ad posting permission is currently disabled for your account." }, 403);
         }
         let liveSettings = null;
         const setRow = await db.prepare(`SELECT raw_json FROM settings WHERE id = 'platform' LIMIT 1`).first().catch(() => null);
@@ -4155,6 +4368,12 @@ async function handleD1(request, url, env) {
       if (!callerIsAdmin && !isOwnerOfRecord(auth, callerUser, String(existing.sellerId || ""))) {
         return jsonResponse({ success: false, error: "Unauthorized to boost this listing" }, 403);
       }
+      if (!callerIsAdmin && (callerUser?.accountStatus === "suspended" || callerUser?.accountStatus === "banned")) {
+        return jsonResponse({ success: false, error: "Suspended or banned accounts cannot boost advertisements." }, 403);
+      }
+      if (!callerIsAdmin && callerUser?.permissions?.canPostAds === false) {
+        return jsonResponse({ success: false, error: "Ad posting and boosting permission is currently disabled for your account." }, 403);
+      }
       const setRow = await db.prepare(`SELECT raw_json FROM settings WHERE id = 'platform' LIMIT 1`).first().catch(() => null);
       let liveSettings = {};
       if (setRow?.raw_json) {
@@ -4279,6 +4498,9 @@ async function handleD1(request, url, env) {
       } else if (!callerIsAdmin) {
         return jsonResponse({ success: false, error: "Listing not found." }, 404);
       }
+      if (!callerIsAdmin && (callerUser?.accountStatus === "suspended" || callerUser?.accountStatus === "banned")) {
+        return jsonResponse({ success: false, error: "Suspended or banned accounts cannot delete advertisements." }, 403);
+      }
       const bucket = resolveR2Binding(env);
       const ok2 = await deleteListingCascade(db, bucket, env, id);
       return jsonResponse({ success: ok2, configured: true });
@@ -4292,7 +4514,7 @@ async function handleD1(request, url, env) {
       return jsonResponse({ success: true, purgedCount, purgedDb: purgedCount });
     }
     if (postAction === "send-message") {
-      if (!callerIsAdmin && (callerUser?.accountStatus === "suspended" || callerUser?.permissions?.canMessage === false)) {
+      if (!callerIsAdmin && (callerUser?.accountStatus === "suspended" || callerUser?.accountStatus === "banned" || callerUser?.permissions?.canMessage === false)) {
         return jsonResponse({ success: false, error: "Messaging is currently disabled for your account." }, 403);
       }
       const rl = await enforceWorkerRateLimit(db, `msg:${auth.uid}`, 60, 60);
@@ -4401,6 +4623,9 @@ async function handleD1(request, url, env) {
           return jsonResponse({ success: false, error: "Access denied to modify another user account." }, 403);
         }
         const existing = await findUserForAuth(usersDb, auth, targetId, data.email, callerIsAdmin);
+        if (!callerIsAdmin && (existing?.accountStatus === "suspended" || existing?.accountStatus === "banned")) {
+          return jsonResponse({ success: false, error: "Suspended or banned accounts cannot modify profile settings." }, 403);
+        }
         if (!callerIsAdmin) {
           const forbiddenSelfKeys = [
             "role",
@@ -4409,6 +4634,12 @@ async function handleD1(request, url, env) {
             "verificationNote",
             "accountStatus",
             "suspensionReason",
+            "canAppeal",
+            "appealStatus",
+            "appealMessage",
+            "appealSubmittedAt",
+            "appealDecisionNote",
+            "appealReviewedAt",
             "permissions",
             "tokensValidAfterSec",
             "avatarR2Key",
@@ -4450,13 +4681,13 @@ async function handleD1(request, url, env) {
           isVerified: existing ? Boolean(existing.isVerified) : false,
           verificationStatus: existing?.verificationStatus || "unsubmitted",
           accountStatus: existing?.accountStatus || "active",
-          permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true },
+          permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true, canContactSellers: true },
           nationalIdUrl: existing?.nationalIdUrl || "",
           documentsSubmittedAt: existing?.documentsSubmittedAt || ""
         };
         ok2 = await runUserBatchMutations(usersDb, usersDbDedicated, buildUserMutation(merged));
       } else if (type === "wanted_request" && data.id) {
-        if (!callerIsAdmin && (callerUser?.accountStatus === "suspended" || callerUser?.permissions?.canPostWanted === false)) {
+        if (!callerIsAdmin && (callerUser?.accountStatus === "suspended" || callerUser?.accountStatus === "banned" || callerUser?.permissions?.canPostWanted === false)) {
           return jsonResponse({ success: false, error: "Account cannot post wanted requests right now." }, 403);
         }
         await ensureD1Schema(db);
@@ -4489,6 +4720,9 @@ async function handleD1(request, url, env) {
         };
         ok2 = await runBatchMutations(db, buildWantedMutation(w));
       } else if (type === "report" && data.id) {
+        if (!callerIsAdmin && (callerUser?.accountStatus === "suspended" || callerUser?.accountStatus === "banned")) {
+          return jsonResponse({ success: false, error: "Suspended or banned accounts cannot submit reports." }, 403);
+        }
         await ensureD1Schema(db);
         const existingReportRow = await db.prepare(`SELECT reporter_id, raw_json FROM reports WHERE id = ? LIMIT 1`).bind(String(data.id)).first().catch(() => null);
         if (existingReportRow && !callerIsAdmin) {
@@ -4518,7 +4752,7 @@ async function handleD1(request, url, env) {
         };
         ok2 = await runBatchMutations(db, buildReportMutation(rep));
       } else if (type === "conversation" && data.id) {
-        if (!callerIsAdmin && (callerUser?.accountStatus === "suspended" || callerUser?.permissions?.canMessage === false)) {
+        if (!callerIsAdmin && (callerUser?.accountStatus === "suspended" || callerUser?.accountStatus === "banned" || callerUser?.permissions?.canMessage === false)) {
           return jsonResponse({ success: false, error: "Messaging is currently disabled for your account." }, 403);
         }
         await ensureD1Schema(db);
@@ -4601,6 +4835,9 @@ async function handleD1(request, url, env) {
       if (!existing) return jsonResponse({ success: false, configured: true, error: "Wanted request not found" }, 404);
       if (!callerIsAdmin && !isOwnerOfRecord(auth, callerUser, String(existing.buyerId || ""))) {
         return jsonResponse({ success: false, error: "Access denied" }, 403);
+      }
+      if (!callerIsAdmin && (callerUser?.accountStatus === "suspended" || callerUser?.accountStatus === "banned" || callerUser?.permissions?.canPostWanted === false)) {
+        return jsonResponse({ success: false, error: "Account cannot modify wanted requests right now." }, 403);
       }
       const updated = { ...existing, status, updatedAt: nowIso() };
       const ok2 = await runBatchMutations(db, buildWantedMutation(updated));
@@ -4802,6 +5039,9 @@ async function handleD1(request, url, env) {
         return jsonResponse({ success: false, error: "Failed to delete passcode from Private D1." }, 502);
       }
       return jsonResponse({ success: true, configured: true, deletedId: id });
+    }
+    if (postAction === "submit-appeal") {
+      return proxyToAccountWorker(request, env, "submit-appeal", body);
     }
     if (postAction === "cleanup-public-d1-private-tables") {
       if (!auth || !callerIsAdmin) {
@@ -5215,8 +5455,61 @@ async function handleJjuma(request, url, env) {
         return jsonResponse({ success: false, error: "JJUMA_SECRET_KEY is not configured in Cloudflare Worker secrets." }, 503);
       }
       const callerIsAdmin = isAdminToken(auth, env);
+      if (!callerIsAdmin) {
+        const { db: uDb, dedicated: uDedicated } = resolveUsersD1Binding(env);
+        let jjCaller = null;
+        if (uDb) {
+          await ensureUsersD1Schema(uDb, uDedicated);
+          jjCaller = await findUserForAuth(uDb, auth, void 0, void 0, false);
+        }
+        if (!jjCaller && !uDedicated) {
+          jjCaller = await fetchCallerFromAccountWorker(request, env);
+        }
+        if (jjCaller?.accountStatus === "banned" || jjCaller?.accountStatus === "suspended") {
+          return jsonResponse({ success: false, error: "Suspended or banned accounts cannot initiate payments." }, 403);
+        }
+        if (jjCaller?.permissions?.canPostAds === false) {
+          return jsonResponse({ success: false, error: "Ad posting permission is currently disabled for your account." }, 403);
+        }
+      }
+      const requestedType = String(body.type || "").trim().toLowerCase();
       const requestedAmount = Number(body.amountUgx || body.amount || 0);
-      const amountUgx = await resolveAuthoritativeFeeUgx(db, body.packageId, body.type, requestedAmount, callerIsAdmin);
+      let amountUgx = 0;
+      if (requestedType === "video_ad") {
+        const clientTag = String(request.headers.get("x-kumpi-client") || "").trim().toLowerCase();
+        const ua = String(request.headers.get("user-agent") || "");
+        if (clientTag === "apk" || ua.includes("KumpiMarketApp")) {
+          return jsonResponse(
+            { success: false, error: "Video advertisement submissions and payments are only available on the website." },
+            403
+          );
+        }
+        const adPkgId = String(body.advertisingPackageId || body.packageId || "").trim();
+        if (!db || !adPkgId) {
+          return jsonResponse({ success: false, error: "Valid advertising package selection is required." }, 400);
+        }
+        await ensureD1Schema(db);
+        const pkgRow = await db.prepare(`SELECT price_ugx, is_active, raw_json FROM advertising_packages WHERE id = ? LIMIT 1`).bind(adPkgId).first().catch(() => null);
+        if (!pkgRow) {
+          return jsonResponse({ success: false, error: "Selected advertising package was not found." }, 404);
+        }
+        let isActivePkg = Number(pkgRow.is_active) !== 0;
+        let pkgPriceUgx = Number(pkgRow.price_ugx || 0);
+        if (pkgRow.raw_json) {
+          try {
+            const parsedPkg = JSON.parse(pkgRow.raw_json);
+            if (typeof parsedPkg.isActive === "boolean") isActivePkg = parsedPkg.isActive;
+            if (typeof parsedPkg.priceUgx === "number") pkgPriceUgx = parsedPkg.priceUgx;
+          } catch {
+          }
+        }
+        if (!isActivePkg || pkgPriceUgx <= 0) {
+          return jsonResponse({ success: false, error: "Selected advertising package is inactive or invalid." }, 400);
+        }
+        amountUgx = Math.round(pkgPriceUgx);
+      } else {
+        amountUgx = await resolveAuthoritativeFeeUgx(db, body.packageId, body.type, requestedAmount, callerIsAdmin);
+      }
       if (!Number.isFinite(amountUgx) || amountUgx <= 0) {
         return jsonResponse({ error: "Valid positive amountUgx is required" }, 400);
       }
@@ -5309,6 +5602,23 @@ async function handleJjuma(request, url, env) {
       const auth = await verifyFirebaseRequestToken(request);
       if (!auth) {
         return jsonResponse({ success: false, error: "Authentication required. Please sign in." }, 401);
+      }
+      if (!isAdminToken(auth, env)) {
+        const { db: uDb, dedicated: uDedicated } = resolveUsersD1Binding(env);
+        let jjCaller = null;
+        if (uDb) {
+          await ensureUsersD1Schema(uDb, uDedicated);
+          jjCaller = await findUserForAuth(uDb, auth, void 0, void 0, false);
+        }
+        if (!jjCaller && !uDedicated) {
+          jjCaller = await fetchCallerFromAccountWorker(request, env);
+        }
+        if (jjCaller?.accountStatus === "banned" || jjCaller?.accountStatus === "suspended") {
+          return jsonResponse({ success: false, error: "Suspended or banned accounts cannot authorize payments." }, 403);
+        }
+        if (jjCaller?.permissions?.canPostAds === false) {
+          return jsonResponse({ success: false, error: "Ad posting permission is currently disabled for your account." }, 403);
+        }
       }
       const rl = await enforceWorkerRateLimit(db, `pay:${auth.uid}`, 15, 600);
       if (!rl.allowed) {
@@ -5537,6 +5847,23 @@ async function handleLegacyJjumaCreate(request, url, env) {
   const auth = await verifyFirebaseRequestToken(request);
   if (!auth) {
     return jsonResponse({ success: false, error: "Authentication required. Please sign in." }, 401);
+  }
+  if (!isAdminToken(auth, env)) {
+    const { db: uDb, dedicated: uDedicated } = resolveUsersD1Binding(env);
+    let jjCaller = null;
+    if (uDb) {
+      await ensureUsersD1Schema(uDb, uDedicated);
+      jjCaller = await findUserForAuth(uDb, auth, void 0, void 0, false);
+    }
+    if (!jjCaller && !uDedicated) {
+      jjCaller = await fetchCallerFromAccountWorker(request, env);
+    }
+    if (jjCaller?.accountStatus === "banned" || jjCaller?.accountStatus === "suspended") {
+      return jsonResponse({ success: false, error: "Suspended or banned accounts cannot initiate payments." }, 403);
+    }
+    if (jjCaller?.permissions?.canPostAds === false) {
+      return jsonResponse({ success: false, error: "Ad posting permission is currently disabled for your account." }, 403);
+    }
   }
   const secretKey = String(env.JJUMA_SECRET_KEY || "").trim();
   if (!secretKey) {
@@ -5877,7 +6204,869 @@ async function handleApiRequest(request, env) {
   if (pathname === "/api/webhooks/jjuma" || pathname === "/api/webhooks/jjuma/") {
     return handleJjumaWebhook(request, env);
   }
+  if (pathname === "/api/advertising" || pathname.startsWith("/api/advertising/")) {
+    return handleAdvertising(request, url, env);
+  }
   return null;
+}
+var WORKER_YOUTUBE_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+var WORKER_YOUTUBE_HOSTS = /* @__PURE__ */ new Set([
+  "youtube.com",
+  "www.youtube.com",
+  "m.youtube.com",
+  "music.youtube.com",
+  "youtu.be",
+  "www.youtu.be",
+  "youtube-nocookie.com",
+  "www.youtube-nocookie.com"
+]);
+var WORKER_ALLOWED_PLACEMENTS = /* @__PURE__ */ new Set(["hero_video", "homepage", "feed", "mobile"]);
+function sanitizeWorkerAdText(raw, maxLen = 400) {
+  if (typeof raw !== "string") return "";
+  return raw.replace(/[\u0000-\u001F\u007F\u200B-\u200D\uFEFF]/g, "").replace(/[<>]/g, "").trim().slice(0, maxLen);
+}
+function isWorkerPrivateOrReservedIp(ipRaw) {
+  const ip = ipRaw.trim().toLowerCase().replace(/^::ffff:/, "");
+  if (!ip) return true;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) {
+    const parts = ip.split(".").map(Number);
+    if (parts.some((n) => isNaN(n) || n < 0 || n > 255)) return true;
+    const [a, b, c] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 192 && b === 0 && (c === 0 || c === 2)) return true;
+    if (a === 198 && (b === 18 || b === 19)) return true;
+    if (a === 198 && b === 51 && c === 100) return true;
+    if (a === 203 && b === 0 && c === 113) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (ip.includes(":")) {
+    if (ip === "::" || ip === "::1") return true;
+    if (ip.startsWith("fc") || ip.startsWith("fd") || ip.startsWith("fe80") || ip.startsWith("ff")) return true;
+    return false;
+  }
+  return true;
+}
+function parseWorkerYouTubeUrl(rawUrl) {
+  if (typeof rawUrl !== "string" || !rawUrl.trim() || rawUrl.length > 500) {
+    return { valid: false, error: "Please submit a valid YouTube video URL." };
+  }
+  let parsed;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    return { valid: false, error: "Malformed YouTube URL." };
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return { valid: false, error: "Only HTTP or HTTPS YouTube URLs are allowed." };
+  }
+  if (parsed.username || parsed.password) {
+    return { valid: false, error: "Credentials inside URLs are blocked." };
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!WORKER_YOUTUBE_HOSTS.has(host)) {
+    return { valid: false, error: "Only official YouTube video links (youtube.com or youtu.be) are accepted." };
+  }
+  const segs = parsed.pathname.split("/").filter(Boolean);
+  let videoId = "";
+  if (host === "youtu.be" || host === "www.youtu.be") {
+    videoId = segs[0] || "";
+  } else if (parsed.pathname === "/watch" || parsed.pathname === "/watch/") {
+    videoId = parsed.searchParams.get("v") || "";
+  } else if (segs.length >= 2 && ["shorts", "embed", "live", "v"].includes(segs[0].toLowerCase())) {
+    videoId = segs[1] || "";
+  } else if (parsed.searchParams.get("v")) {
+    videoId = parsed.searchParams.get("v") || "";
+  }
+  videoId = videoId.trim();
+  if (!WORKER_YOUTUBE_ID_RE.test(videoId)) {
+    return { valid: false, error: "Invalid YouTube video ID." };
+  }
+  const canonicalUrl = `https://www.youtube.com/watch?v=${videoId}`;
+  const embedParams = new URLSearchParams({
+    autoplay: "1",
+    mute: "1",
+    playsinline: "1",
+    controls: "0",
+    modestbranding: "1",
+    rel: "0",
+    iv_load_policy: "3",
+    fs: "0",
+    disablekb: "1",
+    enablejsapi: "1"
+  });
+  return {
+    valid: true,
+    videoId,
+    canonicalUrl,
+    embedUrl: `https://www.youtube.com/embed/${videoId}?${embedParams.toString()}`,
+    thumbnailUrl: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`
+  };
+}
+async function validateWorkerPublicWebsiteUrl(rawUrl) {
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) {
+    return { valid: true, normalizedUrl: "" };
+  }
+  const trimmed = rawUrl.trim();
+  if (trimmed.length > 500) {
+    return { valid: false, normalizedUrl: "", error: "Website URL exceeds maximum length." };
+  }
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { valid: false, normalizedUrl: "", error: "Malformed website URL." };
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return { valid: false, normalizedUrl: "", error: "Website URL must use HTTPS or HTTP." };
+  }
+  if (parsed.username || parsed.password) {
+    return { valid: false, normalizedUrl: "", error: "Website URL cannot include embedded credentials." };
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!host || !host.includes(".") || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".arpa") || host === "metadata.google.internal" || host === "metadata.goog") {
+    return { valid: false, normalizedUrl: "", error: "Local or internal hostnames are forbidden." };
+  }
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":")) {
+    return { valid: false, normalizedUrl: "", error: "Direct IP addresses are not allowed for website ads." };
+  }
+  try {
+    const dohRes = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=A`, {
+      headers: { Accept: "application/dns-json" }
+    });
+    if (dohRes.ok) {
+      const dnsJson = await dohRes.json().catch(() => null);
+      const answers = Array.isArray(dnsJson?.Answer) ? dnsJson.Answer : [];
+      for (const ans of answers) {
+        if (ans?.data && /^\d{1,3}(\.\d{1,3}){3}$/.test(String(ans.data))) {
+          if (isWorkerPrivateOrReservedIp(String(ans.data))) {
+            return { valid: false, normalizedUrl: "", error: "Destination resolves to a private or reserved network." };
+          }
+        }
+      }
+    }
+  } catch {
+  }
+  return { valid: true, normalizedUrl: parsed.toString(), hostname: host };
+}
+async function fetchWorkerYouTubePreview(youtubeUrl, websiteUrl) {
+  const yt = parseWorkerYouTubeUrl(youtubeUrl);
+  if (!yt.valid) {
+    return { ok: false, error: yt.error };
+  }
+  let normalizedWebsiteUrl = "";
+  let websiteDomain = "";
+  if (websiteUrl && String(websiteUrl).trim()) {
+    const check = await validateWorkerPublicWebsiteUrl(websiteUrl);
+    if (!check.valid) return { ok: false, error: check.error };
+    normalizedWebsiteUrl = check.normalizedUrl;
+    websiteDomain = check.hostname || "";
+  }
+  let title = "";
+  let description = "";
+  let previewImageUrl = yt.thumbnailUrl;
+  let videoDurationSeconds = 30;
+  try {
+    const oRes = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(yt.canonicalUrl)}&format=json`, {
+      headers: { Accept: "application/json" }
+    });
+    if (oRes.ok && (oRes.headers.get("content-type") || "").includes("application/json")) {
+      const oTxt = (await oRes.text()).slice(0, 128 * 1024);
+      const oData = JSON.parse(oTxt);
+      if (oData?.title) title = sanitizeWorkerAdText(String(oData.title), 160);
+      if (oData?.thumbnail_url && String(oData.thumbnail_url).startsWith("https://")) {
+        previewImageUrl = String(oData.thumbnail_url);
+      }
+    }
+  } catch {
+  }
+  try {
+    const wRes = await fetch(yt.canonicalUrl, {
+      headers: { "User-Agent": "Mozilla/5.0 (compatible; KumpiMarketBot/1.0)", Accept: "text/html" },
+      redirect: "manual"
+    });
+    if (wRes.ok && (wRes.headers.get("content-type") || "").toLowerCase().includes("text/html")) {
+      const html = (await wRes.text()).slice(0, 512 * 1024);
+      const durMsMatch = html.match(/"approxDurationMs"\s*:\s*"(\d+)"/);
+      const lenSecMatch = html.match(/"lengthSeconds"\s*:\s*"(\d+)"/);
+      const isoDurMatch = html.match(/itemprop=["']duration["'][^>]+content=["']PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?["']/i);
+      if (durMsMatch && Number(durMsMatch[1]) > 0) {
+        videoDurationSeconds = Math.max(5, Math.min(600, Math.round(Number(durMsMatch[1]) / 1e3)));
+      } else if (lenSecMatch && Number(lenSecMatch[1]) > 0) {
+        videoDurationSeconds = Math.max(5, Math.min(600, Math.round(Number(lenSecMatch[1]))));
+      } else if (isoDurMatch) {
+        const total = Number(isoDurMatch[1] || 0) * 3600 + Number(isoDurMatch[2] || 0) * 60 + Number(isoDurMatch[3] || 0);
+        if (total > 0) videoDurationSeconds = Math.max(5, Math.min(600, total));
+      }
+      if (!title) {
+        const ogTitle = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i);
+        if (ogTitle?.[1]) title = sanitizeWorkerAdText(ogTitle[1], 160);
+      }
+      const ogDesc = html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i);
+      if (ogDesc?.[1]) description = sanitizeWorkerAdText(ogDesc[1], 320);
+    }
+  } catch {
+  }
+  if (!title) title = `Sponsored Video (${yt.videoId})`;
+  return {
+    ok: true,
+    preview: {
+      youtubeUrl: yt.canonicalUrl,
+      youtubeVideoId: yt.videoId,
+      embedUrl: yt.embedUrl,
+      websiteUrl: normalizedWebsiteUrl,
+      websiteDomain,
+      title,
+      description,
+      previewImageUrl,
+      videoDurationSeconds
+    }
+  };
+}
+async function expireStaleWorkerVideoAds(db) {
+  const nowStr = nowIso();
+  const res = await db.prepare(`SELECT id, expires_at, raw_json FROM video_advertisements WHERE display_status = 'active' AND expires_at != ''`).all().catch(() => ({ success: false, results: [] }));
+  const nowMs = Date.now();
+  for (const row of res.results || []) {
+    const expMs = new Date(row.expires_at).getTime();
+    if (!isNaN(expMs) && expMs <= nowMs) {
+      let rawObj = {};
+      try {
+        rawObj = JSON.parse(row.raw_json);
+      } catch {
+      }
+      rawObj.displayStatus = "expired";
+      rawObj.updatedAt = nowStr;
+      await db.prepare(`UPDATE video_advertisements SET display_status = 'expired', updated_at = ?, raw_json = ? WHERE id = ?`).bind(nowStr, JSON.stringify(rawObj), row.id).run().catch(() => {
+      });
+    }
+  }
+}
+async function upsertWorkerVideoAd(db, ad) {
+  const ts = String(ad.updatedAt || nowIso());
+  const raw = JSON.stringify(ad);
+  await db.prepare(
+    `INSERT INTO video_advertisements (
+         id, user_id, package_id, youtube_video_id, youtube_url, embed_url, website_url,
+         title, description, thumbnail_url, video_duration_seconds, placements_json,
+         rotation_priority, duration_days, amount_ugx, payment_status, payment_reference,
+         payment_transaction_id, approval_status, display_status, rejection_reason,
+         impressions_count, clicks_count, start_at, expires_at, created_at, updated_at, raw_json
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         package_id = excluded.package_id,
+         youtube_video_id = excluded.youtube_video_id,
+         youtube_url = excluded.youtube_url,
+         embed_url = excluded.embed_url,
+         website_url = excluded.website_url,
+         title = excluded.title,
+         description = excluded.description,
+         thumbnail_url = excluded.thumbnail_url,
+         video_duration_seconds = excluded.video_duration_seconds,
+         placements_json = excluded.placements_json,
+         rotation_priority = excluded.rotation_priority,
+         duration_days = excluded.duration_days,
+         amount_ugx = excluded.amount_ugx,
+         payment_status = excluded.payment_status,
+         payment_reference = excluded.payment_reference,
+         payment_transaction_id = excluded.payment_transaction_id,
+         approval_status = excluded.approval_status,
+         display_status = excluded.display_status,
+         rejection_reason = excluded.rejection_reason,
+         impressions_count = excluded.impressions_count,
+         clicks_count = excluded.clicks_count,
+         start_at = excluded.start_at,
+         expires_at = excluded.expires_at,
+         updated_at = excluded.updated_at,
+         raw_json = excluded.raw_json`
+  ).bind(
+    String(ad.id),
+    String(ad.userId),
+    String(ad.packageId),
+    String(ad.youtubeVideoId),
+    String(ad.youtubeUrl),
+    String(ad.embedUrl),
+    String(ad.websiteUrl || ""),
+    String(ad.title || ""),
+    String(ad.description || ""),
+    String(ad.thumbnailUrl || ""),
+    Number(ad.videoDurationSeconds || 15),
+    JSON.stringify(ad.placements || ["hero_video"]),
+    Number(ad.rotationPriority || 1),
+    Number(ad.durationDays || 7),
+    Number(ad.amountUgx || 0),
+    String(ad.paymentStatus || "unpaid"),
+    String(ad.paymentReference || ""),
+    String(ad.paymentTransactionId || ""),
+    String(ad.approvalStatus || "pending"),
+    String(ad.displayStatus || "inactive"),
+    String(ad.rejectionReason || ""),
+    Number(ad.impressionsCount || 0),
+    Number(ad.clicksCount || 0),
+    String(ad.startAt || ""),
+    String(ad.expiresAt || ""),
+    String(ad.createdAt || ts),
+    ts,
+    raw
+  ).run();
+}
+async function computeWorkerVideoAdAnalytics(db) {
+  const [adsRes, pkgRes, payRes] = await Promise.all([
+    db.prepare(`SELECT raw_json FROM video_advertisements`).all(),
+    db.prepare(`SELECT raw_json FROM advertising_packages`).all(),
+    db.prepare(`SELECT raw_json FROM advertisement_payments`).all()
+  ]);
+  const ads = (adsRes.results || []).map((r) => {
+    try {
+      return JSON.parse(r.raw_json);
+    } catch {
+      return null;
+    }
+  }).filter(Boolean);
+  const packages = (pkgRes.results || []).map((r) => {
+    try {
+      return JSON.parse(r.raw_json);
+    } catch {
+      return null;
+    }
+  }).filter(Boolean);
+  const payments = (payRes.results || []).map((r) => {
+    try {
+      return JSON.parse(r.raw_json);
+    } catch {
+      return null;
+    }
+  }).filter(Boolean);
+  const pkgRev = /* @__PURE__ */ new Map();
+  for (const p of packages) {
+    pkgRev.set(p.id, { packageId: p.id, packageName: p.name, revenueUgx: 0, count: 0 });
+  }
+  let totalRevenueUgx = 0;
+  for (const pay of payments) {
+    if (pay.status !== "successful") continue;
+    totalRevenueUgx += Number(pay.amountUgx || 0);
+    const entry = pkgRev.get(pay.packageId) || { packageId: pay.packageId, packageName: pay.packageId, revenueUgx: 0, count: 0 };
+    entry.revenueUgx += Number(pay.amountUgx || 0);
+    entry.count += 1;
+    pkgRev.set(pay.packageId, entry);
+  }
+  let totalImpressions = 0;
+  let totalClicks = 0;
+  let activeAds = 0;
+  let pendingAds = 0;
+  let rejectedAds = 0;
+  let expiredAds = 0;
+  for (const ad of ads) {
+    totalImpressions += Number(ad.impressionsCount || 0);
+    totalClicks += Number(ad.clicksCount || 0);
+    if (ad.displayStatus === "active" && ad.approvalStatus === "approved" && ad.paymentStatus === "paid") activeAds++;
+    if (ad.approvalStatus === "pending" && ad.paymentStatus === "paid") pendingAds++;
+    if (ad.approvalStatus === "rejected") rejectedAds++;
+    if (ad.displayStatus === "expired") expiredAds++;
+  }
+  const topAds = [...ads].filter((a) => a.paymentStatus === "paid").sort((a, b) => Number(b.clicksCount || 0) + Number(b.impressionsCount || 0) - (Number(a.clicksCount || 0) + Number(a.impressionsCount || 0))).slice(0, 10).map((ad) => ({
+    id: ad.id,
+    title: ad.title,
+    impressionsCount: Number(ad.impressionsCount || 0),
+    clicksCount: Number(ad.clicksCount || 0),
+    ctrPercent: ad.impressionsCount > 0 ? Number((Number(ad.clicksCount || 0) / Number(ad.impressionsCount || 1) * 100).toFixed(2)) : 0,
+    displayStatus: ad.displayStatus
+  }));
+  return {
+    totalAds: ads.length,
+    activeAds,
+    pendingAds,
+    rejectedAds,
+    expiredAds,
+    totalImpressions,
+    totalClicks,
+    totalRevenueUgx,
+    revenueByPackage: Array.from(pkgRev.values()).filter((x) => x.count > 0 || x.revenueUgx > 0),
+    topAds
+  };
+}
+async function handleAdvertising(request, url, env) {
+  const corsHeaders = (methods = "GET, POST, DELETE, OPTIONS") => buildWorkerCorsHeaders(request, methods, env);
+  const jsonResponse = (data, status = 200, methods = "GET, POST, DELETE, OPTIONS") => workerJsonResponse(request, env, data, status, methods);
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: corsHeaders() });
+  }
+  const db = resolveD1Binding(env);
+  if (!db) {
+    return jsonResponse({ success: false, error: "Database not configured" }, 503);
+  }
+  await ensureD1Schema(db);
+  await expireStaleWorkerVideoAds(db);
+  const subPath = url.pathname.replace(/^\/api\/advertising\/?/, "").replace(/\/+$/, "");
+  const isApkClient = String(request.headers.get("x-kumpi-client") || "").trim().toLowerCase() === "apk" || String(request.headers.get("user-agent") || "").includes("KumpiMarketApp");
+  const auth = await verifyFirebaseRequestToken(request);
+  if (auth && !isAllowedGmailEmail(auth.email)) {
+    return jsonResponse({ success: false, code: "GMAIL_ONLY_REQUIRED", error: GMAIL_ONLY_ERROR }, 403);
+  }
+  let callerUser = null;
+  if (auth) {
+    const { db: uDb, dedicated: uDedicated } = resolveUsersD1Binding(env);
+    if (uDb) {
+      await ensureUsersD1Schema(uDb, uDedicated);
+      callerUser = await findUserForAuth(uDb, auth, void 0, void 0, false);
+    }
+    if (!callerUser && !uDedicated) {
+      callerUser = await fetchCallerFromAccountWorker(request, env);
+    }
+  }
+  const callerIsAdmin = isCallerAdmin(auth, callerUser, env);
+  if (request.method === "GET" && subPath === "packages") {
+    const includeAll = (url.searchParams.get("all") === "1" || url.searchParams.get("admin") === "1") && callerIsAdmin;
+    const sql = includeAll ? `SELECT raw_json FROM advertising_packages ORDER BY price_ugx ASC, rotation_priority ASC` : `SELECT raw_json FROM advertising_packages WHERE is_active = 1 ORDER BY price_ugx ASC, rotation_priority ASC`;
+    const rows = await db.prepare(sql).all();
+    const packages = (rows.results || []).map((r) => {
+      try {
+        return JSON.parse(r.raw_json);
+      } catch {
+        return null;
+      }
+    }).filter(Boolean);
+    return jsonResponse({ success: true, packages });
+  }
+  if (request.method === "GET" && subPath === "live") {
+    const rawPlace = String(url.searchParams.get("placement") || "hero_video").trim().toLowerCase();
+    const placement = WORKER_ALLOWED_PLACEMENTS.has(rawPlace) ? rawPlace : "hero_video";
+    const suspendedIds = /* @__PURE__ */ new Set();
+    const { db: uDb, dedicated: uDedicated } = resolveUsersD1Binding(env);
+    if (uDb && uDedicated) {
+      const susp = await uDb.prepare(`SELECT id FROM users WHERE account_status IN ('suspended', 'banned')`).all().catch(() => ({ results: [] }));
+      for (const s of susp.results || []) {
+        if (s?.id) suspendedIds.add(s.id);
+      }
+    }
+    const qRes = await db.prepare(`SELECT raw_json FROM video_advertisements WHERE payment_status = 'paid' AND approval_status = 'approved' AND display_status = 'active'`).all();
+    const nowMs = Date.now();
+    const liveAds = [];
+    for (const row of qRes.results || []) {
+      try {
+        const ad = JSON.parse(row.raw_json);
+        if (!ad?.id || !ad?.youtubeVideoId || !ad?.embedUrl) continue;
+        if (suspendedIds.has(String(ad.userId || ""))) continue;
+        if (ad.startAt && new Date(ad.startAt).getTime() > nowMs) continue;
+        if (ad.expiresAt && new Date(ad.expiresAt).getTime() <= nowMs) continue;
+        const placements = Array.isArray(ad.placements) ? ad.placements : ["hero_video"];
+        if (!placements.includes(placement) && !placements.includes("hero_video")) continue;
+        liveAds.push({
+          id: ad.id,
+          youtubeVideoId: ad.youtubeVideoId,
+          youtubeUrl: ad.youtubeUrl,
+          embedUrl: ad.embedUrl,
+          websiteUrl: ad.websiteUrl || void 0,
+          title: ad.title,
+          thumbnailUrl: ad.thumbnailUrl,
+          videoDurationSeconds: Math.max(5, Number(ad.videoDurationSeconds || 15)),
+          placements,
+          rotationPriority: Number(ad.rotationPriority || 1),
+          updatedAt: ad.updatedAt || ad.createdAt
+        });
+      } catch {
+      }
+    }
+    liveAds.sort((a, b) => b.rotationPriority - a.rotationPriority || new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+    return jsonResponse({ success: true, advertisements: liveAds.map(({ updatedAt: _u, ...rest }) => rest) });
+  }
+  if (request.method === "POST" && subPath === "track") {
+    const ip = request.headers.get("cf-connecting-ip") || "unknown";
+    const rl = await enforceWorkerRateLimit(db, `advtrk:${ip}`, 120, 60);
+    if (!rl.allowed) return jsonResponse({ success: false, error: "Too many tracking events." }, 429);
+    const parsed = await readJsonBodyWithLimit(request, 16 * 1024);
+    if (parsed.tooLarge || parsed.invalidJson) return jsonResponse({ success: false, error: "Invalid payload." }, 400);
+    const id = String(parsed.body?.advertisementId || parsed.body?.id || "").trim();
+    const event = String(parsed.body?.event || "").trim().toLowerCase();
+    const placement = String(parsed.body?.placement || "hero_video").trim().toLowerCase().slice(0, 32);
+    const sessionKey = sanitizeWorkerAdText(parsed.body?.viewerKey || "", 48);
+    if (!id || event !== "impression" && event !== "click") {
+      return jsonResponse({ success: false, error: "Valid advertisementId and event required." }, 400);
+    }
+    const row = await db.prepare(`SELECT raw_json FROM video_advertisements WHERE id = ? LIMIT 1`).bind(id).first();
+    if (!row?.raw_json) return jsonResponse({ success: true, counted: false });
+    const ad = JSON.parse(row.raw_json);
+    if (ad.paymentStatus !== "paid" || ad.approvalStatus !== "approved" || ad.displayStatus !== "active") {
+      return jsonResponse({ success: true, counted: false });
+    }
+    const viewerHash = (await sha256Hex(`${ip}|${sessionKey || "web"}`)).slice(0, 24);
+    const dedupRl = await enforceWorkerRateLimit(db, `advdedup:${event}:${id}:${viewerHash}`, 1, event === "click" ? 15 : 30);
+    if (!dedupRl.allowed) return jsonResponse({ success: true, counted: false });
+    const nowStr = nowIso();
+    const evtId = `${event === "click" ? "clk" : "imp"}_${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
+    if (event === "click") {
+      ad.clicksCount = Number(ad.clicksCount || 0) + 1;
+      await db.prepare(`INSERT INTO advertisement_clicks (id, advertisement_id, viewer_key, destination_url, created_at) VALUES (?, ?, ?, ?, ?)`).bind(evtId, id, viewerHash, String(ad.websiteUrl || ad.youtubeUrl || "").slice(0, 400), nowStr).run();
+    } else {
+      ad.impressionsCount = Number(ad.impressionsCount || 0) + 1;
+      await db.prepare(`INSERT INTO advertisement_impressions (id, advertisement_id, viewer_key, placement, created_at) VALUES (?, ?, ?, ?, ?)`).bind(evtId, id, viewerHash, placement, nowStr).run();
+    }
+    ad.updatedAt = nowStr;
+    await upsertWorkerVideoAd(db, ad);
+    return jsonResponse({ success: true, counted: true });
+  }
+  if (!auth) {
+    return jsonResponse({ success: false, error: "Authentication required. Please sign in." }, 401);
+  }
+  if (request.method === "GET" && subPath === "mine") {
+    const rows = await db.prepare(`SELECT raw_json FROM video_advertisements WHERE user_id = ? ORDER BY created_at DESC`).bind(auth.uid).all();
+    const advertisements = (rows.results || []).map((r) => {
+      try {
+        return JSON.parse(r.raw_json);
+      } catch {
+        return null;
+      }
+    }).filter(Boolean);
+    return jsonResponse({ success: true, advertisements });
+  }
+  if (request.method === "POST" && subPath === "preview") {
+    if (isApkClient) {
+      return jsonResponse({ success: false, error: "Submitting video advertisements is only available on the Kumpi Market Uganda website." }, 403);
+    }
+    const rl = await enforceWorkerRateLimit(db, `adprev:${auth.uid}`, 25, 600);
+    if (!rl.allowed) return jsonResponse({ success: false, error: "Too many preview requests." }, 429);
+    const parsed = await readJsonBodyWithLimit(request, 32 * 1024);
+    if (parsed.tooLarge || parsed.invalidJson) return jsonResponse({ success: false, error: "Invalid request body." }, 400);
+    const res = await fetchWorkerYouTubePreview(parsed.body?.youtubeUrl || parsed.body?.videoUrl, parsed.body?.websiteUrl);
+    if (!res.ok) return jsonResponse({ success: false, error: res.error }, 400);
+    return jsonResponse({ success: true, preview: res.preview });
+  }
+  if (request.method === "POST" && subPath === "submit") {
+    if (isApkClient) {
+      return jsonResponse({
+        success: false,
+        code: "WEBSITE_ONLY_FEATURE",
+        error: "Video advertisement submissions are only available on the website (kumpimarketuganda.com)."
+      }, 403);
+    }
+    if (!callerIsAdmin && (callerUser?.accountStatus === "suspended" || callerUser?.accountStatus === "banned")) {
+      return jsonResponse({ success: false, error: "Suspended or banned accounts cannot submit advertisements." }, 403);
+    }
+    if (!callerIsAdmin && callerUser?.permissions?.canPostAds === false) {
+      return jsonResponse({ success: false, error: "Ad posting permission is currently disabled for your account." }, 403);
+    }
+    const rl = await enforceWorkerRateLimit(db, `adsub:${auth.uid}`, 15, 600);
+    if (!rl.allowed) return jsonResponse({ success: false, error: "Too many submissions. Please slow down." }, 429);
+    const parsed = await readJsonBodyWithLimit(request, 32 * 1024);
+    if (parsed.tooLarge || parsed.invalidJson) return jsonResponse({ success: false, error: "Invalid request body." }, 400);
+    const body = parsed.body || {};
+    const pkgRow = await db.prepare(`SELECT raw_json FROM advertising_packages WHERE id = ? LIMIT 1`).bind(String(body.packageId || "")).first();
+    if (!pkgRow?.raw_json) return jsonResponse({ success: false, error: "Selected advertising package not found." }, 400);
+    const pkg = JSON.parse(pkgRow.raw_json);
+    if (pkg.isActive === false) return jsonResponse({ success: false, error: "Selected advertising package is currently disabled." }, 400);
+    if (pkg.maxActiveAds && Number(pkg.maxActiveAds) > 0) {
+      const cntRow = await db.prepare(`SELECT COUNT(*) AS cnt FROM video_advertisements WHERE package_id = ? AND display_status = 'active'`).bind(pkg.id).first();
+      if (cntRow && Number(cntRow.cnt || 0) >= Number(pkg.maxActiveAds)) {
+        return jsonResponse({ success: false, error: `Maximum active slots reached for "${pkg.name}".` }, 409);
+      }
+    }
+    const previewRes = await fetchWorkerYouTubePreview(body.youtubeUrl || body.videoUrl, body.websiteUrl);
+    if (!previewRes.ok) return jsonResponse({ success: false, error: previewRes.error }, 400);
+    const customTitle = sanitizeWorkerAdText(body.title, 160);
+    const customDesc = sanitizeWorkerAdText(body.description, 320);
+    if (containsDangerousWorkerMarkup(customTitle) || containsDangerousWorkerMarkup(customDesc)) {
+      return jsonResponse({ success: false, error: "Invalid markup detected." }, 400);
+    }
+    const ts = nowIso();
+    const p = previewRes.preview;
+    const newAd = {
+      id: `vidad_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`,
+      userId: auth.uid,
+      userName: callerUser?.name || auth.name || "Advertiser",
+      userEmail: auth.email || "",
+      packageId: pkg.id,
+      packageName: pkg.name,
+      youtubeVideoId: p.youtubeVideoId,
+      youtubeUrl: p.youtubeUrl,
+      embedUrl: p.embedUrl,
+      websiteUrl: p.websiteUrl || void 0,
+      title: customTitle || p.title,
+      description: customDesc || p.description || "",
+      thumbnailUrl: p.previewImageUrl,
+      videoDurationSeconds: Math.max(5, Math.min(600, Math.round(Number(p.videoDurationSeconds || body.videoDurationSeconds || 30)))),
+      placements: Array.isArray(pkg.allowedPlacements) && pkg.allowedPlacements.length > 0 ? pkg.allowedPlacements : ["hero_video"],
+      rotationPriority: Math.max(1, Number(pkg.rotationPriority || 1)),
+      durationDays: Math.max(1, Number(pkg.durationDays || 7)),
+      amountUgx: Math.max(0, Number(pkg.priceUgx || 0)),
+      paymentStatus: "unpaid",
+      approvalStatus: "pending",
+      displayStatus: "inactive",
+      impressionsCount: 0,
+      clicksCount: 0,
+      createdAt: ts,
+      updatedAt: ts
+    };
+    await upsertWorkerVideoAd(db, newAd);
+    return jsonResponse({ success: true, advertisement: newAd, package: pkg }, 201);
+  }
+  if (request.method === "POST" && subPath === "verify-payment") {
+    if (isApkClient) {
+      return jsonResponse({ success: false, error: "Video advertisement checkout verification is only available on the website." }, 403);
+    }
+    const parsed = await readJsonBodyWithLimit(request, 32 * 1024);
+    if (parsed.tooLarge || parsed.invalidJson) return jsonResponse({ success: false, error: "Invalid request body." }, 400);
+    const body = parsed.body || {};
+    const advertisementId = String(body.advertisementId || "").trim();
+    const transactionId = String(body.transactionId || body.slug || "").trim();
+    const reference = String(body.reference || body.referenceCode || "").trim();
+    const clientRequestId = String(body.clientRequestId || "").trim();
+    const accountOrPhone = sanitizeWorkerAdText(body.accountOrPhone || callerUser?.phone || "", 40);
+    if (!advertisementId || !transactionId && !reference) {
+      return jsonResponse({ success: false, error: "advertisementId and payment transactionId are required." }, 400);
+    }
+    const adRow = await db.prepare(`SELECT raw_json FROM video_advertisements WHERE id = ? LIMIT 1`).bind(advertisementId).first();
+    if (!adRow?.raw_json) return jsonResponse({ success: false, error: "Video advertisement draft not found." }, 404);
+    const ad = JSON.parse(adRow.raw_json);
+    if (!callerIsAdmin && ad.userId !== auth.uid) {
+      return jsonResponse({ success: false, error: "Forbidden: you do not own this advertisement." }, 403);
+    }
+    const existingAdPay = await db.prepare(`SELECT raw_json FROM advertisement_payments WHERE transaction_id = ? OR reference = ? LIMIT 1`).bind(transactionId || reference, reference || transactionId).first();
+    if (existingAdPay?.raw_json) {
+      const prevPay = JSON.parse(existingAdPay.raw_json);
+      if (prevPay.advertisementId !== ad.id) {
+        return jsonResponse({ success: false, error: "This payment transaction has already been applied to another advertisement." }, 409);
+      }
+      if (ad.paymentStatus !== "paid") {
+        ad.paymentStatus = "paid";
+        ad.paymentReference = prevPay.reference;
+        ad.paymentTransactionId = prevPay.transactionId;
+        ad.updatedAt = nowIso();
+        await upsertWorkerVideoAd(db, ad);
+      }
+      return jsonResponse({ success: true, alreadyProcessed: true, advertisement: ad, payment: prevPay });
+    }
+    const existingListingPay = await db.prepare(`SELECT id FROM payments WHERE id = ? OR reference = ? LIMIT 1`).bind(transactionId || reference, reference || transactionId).first();
+    if (existingListingPay) {
+      return jsonResponse({ success: false, error: "This payment transaction was already applied to a marketplace listing." }, 409);
+    }
+    const pkgRow = await db.prepare(`SELECT raw_json FROM advertising_packages WHERE id = ? LIMIT 1`).bind(ad.packageId).first();
+    const pkg = pkgRow?.raw_json ? JSON.parse(pkgRow.raw_json) : null;
+    const requiredFee = Math.max(100, Number(pkg?.priceUgx ?? ad.amountUgx ?? 0));
+    const payCheck = await verifyJjumaPaymentServerSide(db, env, {
+      identifiers: [transactionId, reference].filter(Boolean),
+      referenceCode: reference,
+      clientRequestId,
+      minAmountUgx: requiredFee,
+      sellerId: ad.userId,
+      authUid: auth.uid
+    });
+    if (!payCheck.verified) {
+      return jsonResponse({ success: false, error: payCheck.error || "Payment could not be verified." }, payCheck.replayed ? 409 : 402);
+    }
+    const ts = nowIso();
+    const paymentRec = {
+      id: `adpay_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`,
+      advertisementId: ad.id,
+      userId: ad.userId,
+      packageId: ad.packageId,
+      amountUgx: Math.round(payCheck.amountUgx),
+      currency: "UGX",
+      provider: "jjuma_pay",
+      transactionId: payCheck.transactionId || transactionId,
+      reference: payCheck.reference || reference || transactionId,
+      status: "successful",
+      accountOrPhone,
+      createdAt: ts
+    };
+    await db.prepare(
+      `INSERT INTO advertisement_payments (
+           id, advertisement_id, user_id, package_id, amount_ugx, currency,
+           provider, transaction_id, reference, status, created_at, raw_json
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(
+      paymentRec.id,
+      paymentRec.advertisementId,
+      paymentRec.userId,
+      paymentRec.packageId,
+      paymentRec.amountUgx,
+      "UGX",
+      "jjuma_pay",
+      paymentRec.transactionId,
+      paymentRec.reference,
+      "successful",
+      ts,
+      JSON.stringify(paymentRec)
+    ).run();
+    ad.paymentStatus = "paid";
+    ad.paymentTransactionId = paymentRec.transactionId;
+    ad.paymentReference = paymentRec.reference;
+    ad.amountUgx = paymentRec.amountUgx;
+    if (ad.approvalStatus === "rejected") {
+      ad.approvalStatus = "pending";
+      delete ad.rejectionReason;
+    }
+    if (ad.approvalStatus !== "approved") {
+      ad.displayStatus = "inactive";
+    }
+    ad.updatedAt = ts;
+    await upsertWorkerVideoAd(db, ad);
+    return jsonResponse({ success: true, alreadyProcessed: false, advertisement: ad, payment: paymentRec });
+  }
+  if (!callerIsAdmin) {
+    return jsonResponse({ success: false, error: "Administrator permission required." }, 403);
+  }
+  if (request.method === "POST" && subPath === "admin/packages") {
+    const parsed = await readJsonBodyWithLimit(request, 32 * 1024);
+    if (parsed.tooLarge || parsed.invalidJson) return jsonResponse({ success: false, error: "Invalid request body." }, 400);
+    const body = parsed.body || {};
+    const name = sanitizeWorkerAdText(body.name, 80);
+    const durationDays = Math.max(1, Math.min(365, Math.round(Number(body.durationDays || 7))));
+    const priceUgx = Math.max(100, Math.round(Number(body.priceUgx || 0)));
+    if (!name || !Number.isFinite(priceUgx) || priceUgx <= 0) {
+      return jsonResponse({ success: false, error: "Package name, valid positive price (UGX), and duration required." }, 400);
+    }
+    const id = body.id ? sanitizeWorkerAdText(body.id, 60).replace(/[^a-zA-Z0-9_-]/g, "_") : `adpkg_${Date.now()}_${crypto.randomUUID().slice(0, 6)}`;
+    const prevRow = body.id ? await db.prepare(`SELECT raw_json FROM advertising_packages WHERE id = ? LIMIT 1`).bind(id).first() : null;
+    const prevPkg = prevRow?.raw_json ? JSON.parse(prevRow.raw_json) : null;
+    const placements = Array.isArray(body.allowedPlacements) ? Array.from(new Set(body.allowedPlacements.map((v) => String(v || "").trim().toLowerCase()).filter((v) => WORKER_ALLOWED_PLACEMENTS.has(v)))) : prevPkg?.allowedPlacements || ["hero_video"];
+    const ts = nowIso();
+    const pkg = {
+      id,
+      name,
+      durationDays,
+      priceUgx,
+      isActive: body.isActive !== false,
+      allowedPlacements: placements.length > 0 ? placements : ["hero_video"],
+      rotationPriority: Math.max(1, Math.min(100, Math.round(Number(body.rotationPriority ?? prevPkg?.rotationPriority ?? 1)))),
+      maxActiveAds: Math.max(0, Math.round(Number(body.maxActiveAds ?? prevPkg?.maxActiveAds ?? 0))),
+      description: sanitizeWorkerAdText(body.description ?? prevPkg?.description ?? "", 280),
+      createdAt: prevPkg?.createdAt || ts,
+      updatedAt: ts
+    };
+    await db.prepare(
+      `INSERT INTO advertising_packages (
+           id, name, duration_days, price_ugx, is_active, allowed_placements_json,
+           rotation_priority, max_active_ads, raw_json, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           name = excluded.name,
+           duration_days = excluded.duration_days,
+           price_ugx = excluded.price_ugx,
+           is_active = excluded.is_active,
+           allowed_placements_json = excluded.allowed_placements_json,
+           rotation_priority = excluded.rotation_priority,
+           max_active_ads = excluded.max_active_ads,
+           raw_json = excluded.raw_json,
+           updated_at = excluded.updated_at`
+    ).bind(
+      pkg.id,
+      pkg.name,
+      pkg.durationDays,
+      pkg.priceUgx,
+      pkg.isActive ? 1 : 0,
+      JSON.stringify(pkg.allowedPlacements),
+      pkg.rotationPriority,
+      pkg.maxActiveAds,
+      JSON.stringify(pkg),
+      pkg.createdAt,
+      ts
+    ).run();
+    return jsonResponse({ success: true, package: pkg }, prevPkg ? 200 : 201);
+  }
+  if (request.method === "DELETE" && subPath.startsWith("admin/packages/")) {
+    const id = decodeURIComponent(subPath.slice("admin/packages/".length)).trim();
+    if (!id) return jsonResponse({ success: false, error: "Package id is required." }, 400);
+    await db.prepare(`DELETE FROM advertising_packages WHERE id = ?`).bind(id).run();
+    return jsonResponse({ success: true, deleted: true });
+  }
+  if (request.method === "GET" && subPath === "admin/ads") {
+    const rows = await db.prepare(`SELECT raw_json FROM video_advertisements ORDER BY created_at DESC`).all();
+    let advertisements = (rows.results || []).map((r) => {
+      try {
+        return JSON.parse(r.raw_json);
+      } catch {
+        return null;
+      }
+    }).filter(Boolean);
+    const disp = String(url.searchParams.get("displayStatus") || "").trim().toLowerCase();
+    const appr = String(url.searchParams.get("approvalStatus") || "").trim().toLowerCase();
+    if (disp && disp !== "all") advertisements = advertisements.filter((a) => a.displayStatus === disp);
+    if (appr && appr !== "all") advertisements = advertisements.filter((a) => a.approvalStatus === appr);
+    const analytics = await computeWorkerVideoAdAnalytics(db);
+    return jsonResponse({ success: true, advertisements, analytics });
+  }
+  if (request.method === "GET" && subPath === "admin/analytics") {
+    const analytics = await computeWorkerVideoAdAnalytics(db);
+    return jsonResponse({ success: true, analytics });
+  }
+  if (request.method === "POST" && /^admin\/[^/]+\/action$/.test(subPath)) {
+    const id = decodeURIComponent(subPath.split("/")[1] || "").trim();
+    const row = await db.prepare(`SELECT raw_json FROM video_advertisements WHERE id = ? LIMIT 1`).bind(id).first();
+    if (!row?.raw_json) return jsonResponse({ success: false, error: "Video advertisement not found." }, 404);
+    const ad = JSON.parse(row.raw_json);
+    const parsed = await readJsonBodyWithLimit(request, 32 * 1024);
+    if (parsed.tooLarge || parsed.invalidJson) return jsonResponse({ success: false, error: "Invalid request body." }, 400);
+    const body = parsed.body || {};
+    const action = String(body.action || "").trim().toLowerCase();
+    const nowMs = Date.now();
+    const nowStr = new Date(nowMs).toISOString();
+    ad.updatedAt = nowStr;
+    if (action === "approve") {
+      if (ad.paymentStatus !== "paid") return jsonResponse({ success: false, error: "Only paid advertisements can be approved." }, 400);
+      const days = Math.max(1, Number(body.durationDays || ad.durationDays || 7));
+      ad.approvalStatus = "approved";
+      ad.displayStatus = "active";
+      delete ad.rejectionReason;
+      ad.durationDays = days;
+      const prevStartMs = ad.startAt ? new Date(ad.startAt).getTime() : 0;
+      const prevExpMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : 0;
+      ad.startAt = prevStartMs && prevExpMs > nowMs ? ad.startAt : nowStr;
+      ad.expiresAt = new Date(nowMs + days * 864e5).toISOString();
+      ad.approvedBy = auth.email || auth.uid;
+      ad.approvedAt = nowStr;
+      if (Array.isArray(body.placements)) {
+        const cleanP = body.placements.map((v) => String(v || "").trim().toLowerCase()).filter((v) => WORKER_ALLOWED_PLACEMENTS.has(v));
+        if (cleanP.length > 0) ad.placements = Array.from(new Set(cleanP));
+      }
+      if (typeof body.rotationPriority === "number") {
+        ad.rotationPriority = Math.max(1, Math.min(100, Math.round(body.rotationPriority)));
+      }
+    } else if (action === "reject") {
+      const reason = sanitizeWorkerAdText(body.rejectionReason || body.reason, 300);
+      if (!reason) return jsonResponse({ success: false, error: "Please provide a rejection reason." }, 400);
+      ad.approvalStatus = "rejected";
+      ad.displayStatus = "inactive";
+      ad.rejectionReason = reason;
+    } else if (action === "pause") {
+      ad.displayStatus = "paused";
+    } else if (action === "resume") {
+      if (ad.paymentStatus !== "paid" || ad.approvalStatus !== "approved") {
+        return jsonResponse({ success: false, error: "Only paid and approved ads can be resumed." }, 400);
+      }
+      ad.displayStatus = ad.expiresAt && new Date(ad.expiresAt).getTime() <= nowMs ? "expired" : "active";
+    } else if (action === "update") {
+      if (Array.isArray(body.placements)) {
+        const cleanP = body.placements.map((v) => String(v || "").trim().toLowerCase()).filter((v) => WORKER_ALLOWED_PLACEMENTS.has(v));
+        if (cleanP.length > 0) ad.placements = Array.from(new Set(cleanP));
+      }
+      if (typeof body.rotationPriority === "number") {
+        ad.rotationPriority = Math.max(1, Math.min(100, Math.round(body.rotationPriority)));
+      }
+      if (typeof body.durationDays === "number" && body.durationDays >= 1) {
+        const days = Math.min(365, Math.round(body.durationDays));
+        ad.durationDays = days;
+        const baseMs = ad.startAt ? new Date(ad.startAt).getTime() : nowMs;
+        ad.expiresAt = new Date(baseMs + days * 864e5).toISOString();
+      }
+      if (typeof body.title === "string" && body.title.trim()) {
+        ad.title = sanitizeWorkerAdText(body.title, 160);
+      }
+    } else {
+      return jsonResponse({ success: false, error: "Unsupported action." }, 400);
+    }
+    await upsertWorkerVideoAd(db, ad);
+    return jsonResponse({ success: true, advertisement: ad });
+  }
+  if (request.method === "DELETE" && /^admin\/[^/]+$/.test(subPath)) {
+    const id = decodeURIComponent(subPath.slice("admin/".length)).trim();
+    await db.prepare(`DELETE FROM video_advertisements WHERE id = ?`).bind(id).run();
+    return jsonResponse({ success: true, deleted: true });
+  }
+  return jsonResponse({ success: false, error: "Advertising endpoint not found." }, 404);
 }
 var worker_default = {
   async fetch(request, env, ctx) {

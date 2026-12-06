@@ -298,6 +298,47 @@ export const PostAdWizardModal: React.FC = () => {
   // All hooks must execute before any conditional early exit
   if (!isPostingAd) return null;
 
+  const isPostingRestricted = Boolean(
+    currentUser &&
+      currentUser.role !== 'admin' &&
+      (currentUser.accountStatus === 'banned' ||
+        currentUser.accountStatus === 'suspended' ||
+        currentUser.permissions?.canPostAds === false)
+  );
+
+  if (isPostingRestricted) {
+    return (
+      <div
+        className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm"
+        onClick={handleClose}
+      >
+        <div
+          className="w-full max-w-md bg-white rounded-2xl border border-rose-200 shadow-2xl p-6 text-center space-y-4"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center mx-auto">
+            <AlertCircle className="w-6 h-6" />
+          </div>
+          <div className="space-y-1.5">
+            <h3 className="text-base font-black text-slate-900">Ad Posting Restricted</h3>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {currentUser?.accountStatus === 'banned' || currentUser?.accountStatus === 'suspended'
+                ? `Your account is currently ${currentUser.accountStatus}${currentUser.suspensionReason ? `: ${currentUser.suspensionReason}` : '.'}`
+                : 'Your administrator has restricted advertisement posting on your account. You can submit an appeal from your dashboard.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleClose}
+            className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold cursor-pointer"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   // Reusable image scanning & standardization function (works for file upload, paste, and drag & drop)
   const processImageFiles = async (files: FileList | File[]) => {
     if (!files || files.length === 0) return;
@@ -493,16 +534,16 @@ export const PostAdWizardModal: React.FC = () => {
       setIsAuthModalOpen(true);
       return;
     }
-    if (currentUser.accountStatus === 'suspended') {
+    if (currentUser.role !== 'admin' && (currentUser.accountStatus === 'banned' || currentUser.accountStatus === 'suspended')) {
       addToast(
         currentUser.suspensionReason
-          ? `Your account is suspended: ${currentUser.suspensionReason}`
-          : 'Your account is currently suspended. Contact support for assistance.',
+          ? `Your account is ${currentUser.accountStatus}: ${currentUser.suspensionReason}`
+          : `Your account is currently ${currentUser.accountStatus}. Contact support or submit an appeal.`,
         'error'
       );
       return;
     }
-    if (currentUser.permissions?.canPostAds === false) {
+    if (currentUser.role !== 'admin' && currentUser.permissions?.canPostAds === false) {
       addToast('Posting advertisements has been restricted on your account.', 'error');
       return;
     }

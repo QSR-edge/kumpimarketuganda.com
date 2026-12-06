@@ -56,8 +56,82 @@ service cloud.firestore {
         (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 2048));
     }
 
+    function isValidUserEnforcement(data) {
+      return data.keys().hasAll([
+          'userId',
+          'accountStatus',
+          'canAppeal',
+          'canPostAds',
+          'canMessage',
+          'canPostWanted',
+          'canContactSellers',
+          'appealStatus',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId',
+          'accountStatus',
+          'suspensionReason',
+          'canAppeal',
+          'canPostAds',
+          'canMessage',
+          'canPostWanted',
+          'canContactSellers',
+          'appealStatus',
+          'appealMessage',
+          'appealDecisionNote',
+          'updatedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        (data.accountStatus == 'pending_onboarding' ||
+         data.accountStatus == 'active' ||
+         data.accountStatus == 'suspended' ||
+         data.accountStatus == 'banned') &&
+        data.canAppeal is bool &&
+        data.canPostAds is bool &&
+        data.canMessage is bool &&
+        data.canPostWanted is bool &&
+        data.canContactSellers is bool &&
+        (data.appealStatus == 'none' ||
+         data.appealStatus == 'pending' ||
+         data.appealStatus == 'approved' ||
+         data.appealStatus == 'rejected') &&
+        data.updatedAt is timestamp &&
+        (!('suspensionReason' in data) || (data.suspensionReason is string && data.suspensionReason.size() <= 300)) &&
+        (!('appealMessage' in data) || (data.appealMessage is string && data.appealMessage.size() <= 1500)) &&
+        (!('appealDecisionNote' in data) || (data.appealDecisionNote is string && data.appealDecisionNote.size() <= 400));
+    }
+
+    function isUserRestrictedOrBanned(data) {
+      return data.accountStatus == 'suspended' ||
+             data.accountStatus == 'banned' ||
+             data.canPostAds == false ||
+             data.canMessage == false ||
+             data.canPostWanted == false ||
+             data.canContactSellers == false;
+    }
+
+    function isUserSubmitAppealAction() {
+      return isUserRestrictedOrBanned(existing()) &&
+             existing().canAppeal == true &&
+             existing().appealStatus != 'pending' &&
+             incoming().appealStatus == 'pending' &&
+             ('appealMessage' in incoming()) &&
+             incoming().appealMessage is string &&
+             incoming().appealMessage.size() >= 10 &&
+             incoming().appealMessage.size() <= 1500 &&
+             incoming().userId == existing().userId &&
+             incoming().accountStatus == existing().accountStatus &&
+             incoming().canAppeal == existing().canAppeal &&
+             incoming().canPostAds == existing().canPostAds &&
+             incoming().canMessage == existing().canMessage &&
+             incoming().canPostWanted == existing().canPostWanted &&
+             incoming().canContactSellers == existing().canContactSellers &&
+             incoming().diff(existing()).affectedKeys().hasOnly(['appealStatus', 'appealMessage', 'updatedAt']);
+    }
+
     match /users/{userId} {
-      allow get: if isOwner(userId) || isAdmin();
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
       allow create: if isOwner(userId) &&
                        isValidId(userId) &&
@@ -71,6 +145,25 @@ service cloud.firestore {
                        incoming().email == existing().email &&
                        (incoming().role == existing().role || isAdmin()) &&
                        (!('isVerified' in incoming()) || incoming().isVerified == existing().isVerified || isAdmin());
+      allow delete: if false;
+    }
+
+    // Real-time enforcement & appeal synchronization channel
+    match /user_enforcement/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+                       isValidId(userId) &&
+                       isValidUserEnforcement(incoming()) &&
+                       incoming().userId == userId &&
+                       incoming().updatedAt == request.time;
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserEnforcement(incoming()) &&
+                       incoming().userId == userId &&
+                       incoming().userId == existing().userId &&
+                       incoming().updatedAt == request.time &&
+                       (isAdmin() || (isOwner(userId) && isUserSubmitAppealAction()));
       allow delete: if false;
     }
 

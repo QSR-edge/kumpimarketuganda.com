@@ -153,6 +153,18 @@ const FORBIDDEN_SELF_UPDATE_KEYS = new Set([
   'tokens_valid_after_sec',
   'avatarR2Key',
   'avatar_r2_key',
+  'canAppeal',
+  'can_appeal',
+  'appealStatus',
+  'appeal_status',
+  'appealMessage',
+  'appeal_message',
+  'appealSubmittedAt',
+  'appeal_submitted_at',
+  'appealDecisionNote',
+  'appeal_decision_note',
+  'appealReviewedAt',
+  'appeal_reviewed_at',
   'password',
 ]);
 
@@ -334,7 +346,7 @@ function isCallerAdmin(
   env: AccountWorkerEnv
 ): boolean {
   if (!isVerifiedAdminAuth(auth, env)) return false;
-  if (dbUser && dbUser.accountStatus === 'suspended') return false;
+  if (dbUser && (dbUser.accountStatus === 'suspended' || dbUser.accountStatus === 'banned')) return false;
   return true;
 }
 
@@ -587,7 +599,7 @@ const USERS_SCHEMA_STATEMENTS: string[] = [
     verification_note TEXT DEFAULT '',
     deletion_requested_at TEXT DEFAULT '',
     deletion_reason TEXT DEFAULT '',
-    permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true}',
+    permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true,"canContactSellers":true}',
     tokens_valid_after_sec INTEGER DEFAULT 0,
     raw_json TEXT NOT NULL,
     updated_at TEXT DEFAULT ''
@@ -781,8 +793,13 @@ function buildUserMutation(user: Record<string, any>): SqlMutation[] {
   const ts = nowIso();
   const permsJson = JSON.stringify(
     persistable.permissions && typeof persistable.permissions === 'object'
-      ? persistable.permissions
-      : { canPostAds: true, canMessage: true, canPostWanted: true }
+      ? {
+          canPostAds: persistable.permissions.canPostAds !== false,
+          canMessage: persistable.permissions.canMessage !== false,
+          canPostWanted: persistable.permissions.canPostWanted !== false,
+          canContactSellers: persistable.permissions.canContactSellers !== false,
+        }
+      : { canPostAds: true, canMessage: true, canPostWanted: true, canContactSellers: true }
   );
   return [
     {
@@ -2711,6 +2728,21 @@ async function handlePrivateAccountApi(
       }
 
       const existing = existingByUid || (auth.emailVerified && email === auth.email ? existingByEmail : null);
+      if (existing && (existing.accountStatus === 'suspended' || existing.accountStatus === 'banned') && !isVerifiedAdminAuth(auth, env)) {
+        return jsonResponse(
+          request,
+          {
+            success: false,
+            code: existing.accountStatus === 'banned' ? 'ACCOUNT_BANNED' : 'ACCOUNT_SUSPENDED',
+            error: `This account is currently ${existing.accountStatus}. Use the appeal option if eligible.`,
+            user: sanitizeUserRecord(existing, { adminAllowlistEnv: env }),
+          },
+          403,
+          'POST, OPTIONS',
+          undefined,
+          env
+        );
+      }
       if (existing && existing.onboardingCompleted && existing.phone && existing.district) {
         return jsonResponse(
           request,
@@ -2734,6 +2766,10 @@ async function handlePrivateAccountApi(
 
       const now = nowIso();
       const verifiedAdminFlag = isVerifiedAdminAuth(auth, env);
+      const preservedStatus =
+        existing?.accountStatus === 'suspended' || existing?.accountStatus === 'banned'
+          ? existing.accountStatus
+          : 'active';
       const newProfile: Record<string, any> = {
         id: existing?.id || auth.uid,
         email,
@@ -2757,9 +2793,16 @@ async function handlePrivateAccountApi(
         onboardingCompleted: true,
         documentsSubmittedAt: existing?.documentsSubmittedAt || '',
         allowDocumentUpdate: Boolean(existing?.allowDocumentUpdate),
-        accountStatus: existing?.accountStatus === 'suspended' ? 'suspended' : 'active',
+        accountStatus: preservedStatus,
+        suspensionReason: existing?.suspensionReason || '',
+        canAppeal: existing?.canAppeal !== false,
+        appealStatus: existing?.appealStatus || 'none',
+        appealMessage: existing?.appealMessage || '',
+        appealSubmittedAt: existing?.appealSubmittedAt || '',
+        appealDecisionNote: existing?.appealDecisionNote || '',
+        appealReviewedAt: existing?.appealReviewedAt || '',
         verificationStatus: verifiedAdminFlag ? 'approved' : existing?.verificationStatus || 'unsubmitted',
-        permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true },
+        permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true, canContactSellers: true },
         tokensValidAfterSec: Number(existing?.tokensValidAfterSec || 0),
       };
 
@@ -2794,8 +2837,15 @@ async function handlePrivateAccountApi(
       if (!existing) {
         return jsonResponse(request, { success: false, error: 'Account not found. Complete registration first.' }, 404, 'POST, OPTIONS', undefined, env);
       }
-      if (existing.accountStatus === 'suspended' && !callerIsAdmin) {
-        return jsonResponse(request, { success: false, error: 'Suspended accounts cannot submit verification documents.' }, 403, 'POST, OPTIONS', undefined, env);
+      if ((existing.accountStatus === 'suspended' || existing.accountStatus === 'banned') && !callerIsAdmin) {
+        return jsonResponse(
+          request,
+          { success: false, error: 'Suspended or banned accounts cannot submit verification documents.' },
+          403,
+          'POST, OPTIONS',
+          undefined,
+          env
+        );
       }
       const canResubmit =
         !existing.nationalIdUrl ||
@@ -2932,8 +2982,15 @@ async function handlePrivateAccountApi(
       if (!existing) {
         return jsonResponse(request, { success: false, error: 'Account not found. Complete registration first.' }, 404, 'POST, OPTIONS', undefined, env);
       }
-      if (existing.accountStatus === 'suspended' && !callerIsAdmin) {
-        return jsonResponse(request, { success: false, error: 'Suspended accounts cannot modify profile settings.' }, 403, 'POST, OPTIONS', undefined, env);
+      if ((existing.accountStatus === 'suspended' || existing.accountStatus === 'banned') && !callerIsAdmin) {
+        return jsonResponse(
+          request,
+          { success: false, error: 'Suspended or banned accounts cannot modify profile settings.' },
+          403,
+          'POST, OPTIONS',
+          undefined,
+          env
+        );
       }
 
       if (!callerIsAdmin) {
@@ -3109,6 +3166,106 @@ async function handlePrivateAccountApi(
       );
     }
 
+    if (postAction === 'submit-appeal') {
+      const appRl = await enforceRateLimit(usersDb, `appeal:${auth.uid}`, 5, 3600);
+      if (!appRl.allowed) {
+        return jsonResponse(
+          request,
+          { success: false, code: 'RATE_LIMITED', error: 'Too many appeal submissions. Please wait before trying again.' },
+          429,
+          'POST, OPTIONS',
+          { 'Retry-After': String(appRl.retryAfterSec) },
+          env
+        );
+      }
+
+      const existing = rawCallerUser || (await findRawUserForAuth(usersDb, auth));
+      if (!existing) {
+        return jsonResponse(request, { success: false, error: 'Account not found.' }, 404, 'POST, OPTIONS', undefined, env);
+      }
+
+      const isBannedOrSuspended = existing.accountStatus === 'banned' || existing.accountStatus === 'suspended';
+      const perms = existing.permissions || {};
+      const hasRestrictedPerm =
+        perms.canPostAds === false ||
+        perms.canMessage === false ||
+        perms.canPostWanted === false ||
+        perms.canContactSellers === false;
+
+      if (!isBannedOrSuspended && !hasRestrictedPerm) {
+        return jsonResponse(
+          request,
+          { success: false, error: 'Your account has no active ban, suspension, or feature restriction to appeal.' },
+          400,
+          'POST, OPTIONS',
+          undefined,
+          env
+        );
+      }
+
+      if (existing.canAppeal === false) {
+        return jsonResponse(
+          request,
+          { success: false, code: 'APPEAL_DISABLED', error: 'Appeals are not enabled for this enforcement action.' },
+          403,
+          'POST, OPTIONS',
+          undefined,
+          env
+        );
+      }
+
+      if (existing.appealStatus === 'pending') {
+        return jsonResponse(
+          request,
+          { success: false, code: 'APPEAL_PENDING', error: 'Your appeal is already pending administrator review.' },
+          409,
+          'POST, OPTIONS',
+          undefined,
+          env
+        );
+      }
+
+      const rawMsg = body.appealMessage ?? body.message ?? '';
+      if (containsDangerousMarkup(rawMsg)) {
+        return jsonResponse(request, { success: false, error: 'Invalid markup content rejected.' }, 400, 'POST, OPTIONS', undefined, env);
+      }
+      const appealMessage = sanitizePlainTextInput(rawMsg, 1500);
+      if (appealMessage.length < 10) {
+        return jsonResponse(
+          request,
+          { success: false, error: 'Please provide an appeal explanation of at least 10 characters.' },
+          400,
+          'POST, OPTIONS',
+          undefined,
+          env
+        );
+      }
+
+      const now = nowIso();
+      const updatedUser: Record<string, any> = {
+        ...existing,
+        appealStatus: 'pending',
+        appealMessage,
+        appealSubmittedAt: now,
+        appealDecisionNote: '',
+        appealReviewedAt: '',
+      };
+
+      const ok = await runUserBatchMutations(usersDb, buildUserMutation(updatedUser));
+      return jsonResponse(
+        request,
+        {
+          success: ok,
+          configured: true,
+          user: sanitizeUserRecord(updatedUser, { adminAllowlistEnv: env }),
+        },
+        ok ? 200 : 502,
+        'POST, OPTIONS',
+        undefined,
+        env
+      );
+    }
+
     if (postAction === 'admin-update-privacy-request') {
       if (!callerIsAdmin) {
         return jsonResponse(request, { success: false, error: 'Administrator permission required.' }, 403, 'POST, OPTIONS', undefined, env);
@@ -3200,20 +3357,43 @@ async function handlePrivateAccountApi(
       if (typeof body.verificationNote === 'string') {
         updated.verificationNote = body.verificationNote.trim().slice(0, 400);
       }
-      if (typeof body.accountStatus === 'string' && ['active', 'suspended', 'pending_onboarding'].includes(body.accountStatus)) {
+      if (
+        typeof body.accountStatus === 'string' &&
+        ['active', 'suspended', 'banned', 'pending_onboarding'].includes(body.accountStatus)
+      ) {
         if (targetIsProtectedAdmin && body.accountStatus !== 'active') {
           return jsonResponse(
             request,
-            { success: false, error: 'Protected administrator account cannot be suspended or deactivated.' },
+            { success: false, error: 'Protected administrator account cannot be banned, suspended, or deactivated.' },
             403,
             'POST, OPTIONS',
             undefined,
             env
           );
         }
+        const prevStatus = updated.accountStatus;
         updated.accountStatus = body.accountStatus;
-        if (body.accountStatus === 'suspended') {
-          updated.tokensValidAfterSec = Math.floor(Date.now() / 1000);
+        if (body.accountStatus === 'active') {
+          updated.tokensValidAfterSec = 0;
+          if (body.suspensionReason === undefined) {
+            updated.suspensionReason = '';
+          }
+          if (!body.permissions && (prevStatus === 'banned' || prevStatus === 'suspended')) {
+            updated.permissions = {
+              canPostAds: true,
+              canMessage: true,
+              canPostWanted: true,
+              canContactSellers: true,
+            };
+          }
+          if (updated.appealStatus === 'pending' && body.appealStatus === undefined) {
+            updated.appealStatus = 'approved';
+            updated.appealReviewedAt = nowIso();
+          }
+        } else if (body.accountStatus === 'banned' || body.accountStatus === 'suspended') {
+          if (typeof body.canAppeal !== 'boolean' && updated.canAppeal === undefined) {
+            updated.canAppeal = true;
+          }
         }
       }
       if (body.revokeTokens === true && !targetIsProtectedAdmin) {
@@ -3221,6 +3401,37 @@ async function handlePrivateAccountApi(
       }
       if (typeof body.suspensionReason === 'string') {
         updated.suspensionReason = body.suspensionReason.trim().slice(0, 300);
+      }
+      if (typeof body.canAppeal === 'boolean' && !targetIsProtectedAdmin) {
+        updated.canAppeal = body.canAppeal;
+      }
+      if (
+        typeof body.appealStatus === 'string' &&
+        ['none', 'pending', 'approved', 'rejected'].includes(body.appealStatus) &&
+        !targetIsProtectedAdmin
+      ) {
+        updated.appealStatus = body.appealStatus;
+        if (body.appealStatus === 'approved' || body.appealStatus === 'rejected') {
+          updated.appealReviewedAt = nowIso();
+        }
+        if (body.appealStatus === 'approved') {
+          updated.accountStatus = 'active';
+          updated.tokensValidAfterSec = 0;
+          if (body.suspensionReason === undefined) {
+            updated.suspensionReason = '';
+          }
+          if (!body.permissions) {
+            updated.permissions = {
+              canPostAds: true,
+              canMessage: true,
+              canPostWanted: true,
+              canContactSellers: true,
+            };
+          }
+        }
+      }
+      if (typeof body.appealDecisionNote === 'string') {
+        updated.appealDecisionNote = sanitizePlainTextInput(body.appealDecisionNote, 500);
       }
       if (typeof body.role === 'string') {
         if (targetIsProtectedAdmin && body.role !== 'admin') {
@@ -3255,6 +3466,7 @@ async function handlePrivateAccountApi(
           canPostAds: body.permissions.canPostAds !== false,
           canMessage: body.permissions.canMessage !== false,
           canPostWanted: body.permissions.canPostWanted !== false,
+          canContactSellers: body.permissions.canContactSellers !== false,
         };
       }
 
@@ -3324,10 +3536,10 @@ async function handlePrivateAccountApi(
             env
           );
         }
-        if (existing.accountStatus === 'suspended') {
+        if (existing.accountStatus === 'suspended' || existing.accountStatus === 'banned') {
           return jsonResponse(
             request,
-            { success: false, error: 'Suspended accounts cannot modify profile settings.' },
+            { success: false, error: 'Suspended or banned accounts cannot modify profile settings.' },
             403,
             'POST, OPTIONS',
             undefined,
@@ -3472,9 +3684,13 @@ async function handlePrivateAccountApi(
         onboardingCompleted: isTargetAllowlistedAdmin ? true : Boolean(data.onboardingCompleted ?? existing?.onboardingCompleted),
         documentsSubmittedAt: existing?.documentsSubmittedAt || '',
         allowDocumentUpdate: Boolean(existing?.allowDocumentUpdate),
-        accountStatus: isTargetAllowlistedAdmin ? 'active' : (['active', 'suspended', 'pending_onboarding'].includes(String(data.accountStatus)) ? data.accountStatus : existing?.accountStatus || 'active'),
+        accountStatus: isTargetAllowlistedAdmin
+          ? 'active'
+          : ['active', 'suspended', 'banned', 'pending_onboarding'].includes(String(data.accountStatus))
+            ? data.accountStatus
+            : existing?.accountStatus || 'active',
         verificationStatus: isTargetAllowlistedAdmin ? 'approved' : (existing?.verificationStatus || 'unsubmitted'),
-        permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true },
+        permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true, canContactSellers: true },
         tokensValidAfterSec: Number(existing?.tokensValidAfterSec || 0),
       };
       const ok = await runUserBatchMutations(usersDb, buildUserMutation(safeAdminMerged));

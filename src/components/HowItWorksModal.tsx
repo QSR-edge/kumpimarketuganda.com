@@ -78,18 +78,28 @@ export const HowItWorksModal: React.FC = () => {
           </div>
 
           {/* Official Support Info */}
-          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs">
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
             <span className="text-slate-600 font-medium flex items-center gap-1.5">
-              <Mail className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <Phone className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
               <span>Official Help &amp; Support:</span>
             </span>
-            <button
-              type="button"
-              onClick={openSupportContact}
-              className="font-bold text-emerald-700 hover:text-emerald-800 hover:underline cursor-pointer text-left"
-            >
-              support@kumpimarketuganda.com
-            </button>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <a
+                href="tel:+256794364548"
+                className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:text-emerald-800 hover:underline"
+              >
+                <Phone className="w-3.5 h-3.5 shrink-0" />
+                <span>+256 794364548</span>
+              </a>
+              <button
+                type="button"
+                onClick={openSupportContact}
+                className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:text-emerald-800 hover:underline cursor-pointer text-left"
+              >
+                <Mail className="w-3.5 h-3.5 shrink-0" />
+                <span>support@kumpimarketuganda.com</span>
+              </button>
+            </div>
           </div>
 
           <div className="pt-1 flex justify-end gap-2.5">

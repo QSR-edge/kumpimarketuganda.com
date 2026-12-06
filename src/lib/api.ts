@@ -13,12 +13,19 @@ import {
   PromotionPackage,
   PrivacyRequest,
   AdminPasscodeInfo,
-  AdminPasscodeStatus
+  AdminPasscodeStatus,
+  VideoAdPlacement,
+  AdvertisingPackage,
+  VideoAdvertisement,
+  PublicVideoAdvertisement,
+  VideoAdPaymentRecord,
+  VideoAdAnalyticsSummary
 } from '../types';
 import { INITIAL_LISTINGS, INITIAL_SETTINGS, INITIAL_CATEGORIES, INITIAL_WANTED_REQUESTS } from '../data/initialData';
 import { getFirebaseIdToken } from './firebase';
 import { normalizePackagesMap } from './packages';
 import { isSafeMediaUrl, sanitizeAttributesRecord, sanitizePhoneInput, sanitizePlainText } from './sanitize';
+import { isApkRuntime } from './youtubeAds';
 
 export const ACCOUNT_WORKER_BASE = (
   import.meta.env.VITE_ACCOUNT_WORKER_URL || 'https://kumpimarketaccountworker.saviorquest3.workers.dev'
@@ -309,6 +316,11 @@ export async function fetchApi<T>(path: string, options: RequestInit = {}, user?
     } catch {
       // ignore
     }
+    if (response.status === 403 && typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(new CustomEvent('findit:enforcement-sync-needed'));
+      } catch {}
+    }
     const err = new Error(errorMsg) as Error & { code?: string; status?: number };
     err.code = errorCode;
     err.status = response.status;
@@ -322,6 +334,63 @@ export async function fetchApi<T>(path: string, options: RequestInit = {}, user?
   }
 
   return JSON.parse(text) as T;
+}
+
+async function fetchAdvertisingJson<T>(
+  subPath: string,
+  options: RequestInit = {},
+  requireAuth: boolean = false
+): Promise<T> {
+  const exec = async (forceRefresh: boolean) => {
+    const headers = new Headers(options.headers || {});
+    headers.set('Accept', 'application/json');
+    if (options.body && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+    if (isApkRuntime()) {
+      headers.set('X-Kumpi-Client', 'apk');
+    }
+    const idToken = await getFirebaseIdToken(forceRefresh).catch(() => null);
+    if (idToken) {
+      headers.set('Authorization', `Bearer ${idToken}`);
+    } else if (requireAuth) {
+      throw new Error('Authentication required. Please sign in to manage video advertisements.');
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    try {
+      return await fetch(`${API_BASE}/advertising${subPath}`, {
+        ...options,
+        headers,
+        cache: 'no-store',
+        signal: options.signal || controller.signal
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  let response: Response;
+  try {
+    response = await exec(false);
+    if (response.status === 401 && requireAuth) {
+      response = await exec(true);
+    }
+  } catch (err: any) {
+    if (err?.message && err.message.includes('Authentication required')) throw err;
+    throw new Error(`Advertising endpoint ${subPath} unreachable (offline or timeout)`);
+  }
+
+  const ct = response.headers.get('content-type') || '';
+  if (!ct.includes('application/json')) {
+    throw new Error(`Advertising endpoint ${subPath} returned non-JSON response (${response.status})`);
+  }
+
+  const data = (await response.json().catch(() => ({}))) as any;
+  if (!response.ok) {
+    throw new Error(data?.error || data?.message || `Advertising request failed (${response.status})`);
+  }
+  return data as T;
 }
 
 let cachedSettings: PlatformSettings | null = null;
@@ -451,6 +520,11 @@ async function fetchAccountWorkerJson<T = any>(pathAndQuery: string, options: Re
     const ct = res.headers.get('content-type') || '';
     const json = ct.includes('application/json') ? await res.json().catch(() => null) : null;
     if (!res.ok || !json) {
+      if (res.status === 403 && !pathAndQuery.includes('action=user') && typeof window !== 'undefined') {
+        try {
+          window.dispatchEvent(new CustomEvent('findit:enforcement-sync-needed'));
+        } catch {}
+      }
       const err = new Error(json?.error || `Account service HTTP ${res.status}`) as Error & {
         code?: string;
         status?: number;
@@ -503,6 +577,11 @@ async function fetchD1Json<T = any>(pathAndQuery: string, options: RequestInit =
     const ct = res.headers.get('content-type') || '';
     const json = ct.includes('application/json') ? await res.json().catch(() => null) : null;
     if (!res.ok || !json) {
+      if (res.status === 403 && typeof window !== 'undefined') {
+        try {
+          window.dispatchEvent(new CustomEvent('findit:enforcement-sync-needed'));
+        } catch {}
+      }
       const err = new Error(json?.error || `Database HTTP ${res.status}`) as Error & { code?: string; status?: number; user?: User };
       err.status = res.status;
       if (json?.code) err.code = json.code;
@@ -1177,6 +1256,29 @@ export const api = {
     return reqObj;
   },
 
+  submitAccountAppeal: async (appealMessage: string): Promise<User> => {
+    const cleanMessage = sanitizePlainText(appealMessage, 1500).trim();
+    if (cleanMessage.length < 10) {
+      throw new Error('Please write at least 10 characters explaining your appeal.');
+    }
+    const token = await getFirebaseIdToken(true);
+    if (!token) {
+      throw new Error('Please sign in first to submit an appeal.');
+    }
+    const res = await fetchAccountWorkerJson<{ success: boolean; user?: User }>('?action=submit-appeal', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ appealMessage: cleanMessage })
+    });
+    if (!res?.user) {
+      throw new Error('Failed to submit account appeal.');
+    }
+    try {
+      localStorage.setItem('findit_auth_user', JSON.stringify(res.user));
+    } catch {}
+    return res.user;
+  },
+
   adminUpdateUser: async (payload: {
     userId: string;
     verificationStatus?: 'unsubmitted' | 'pending' | 'approved' | 'rejected';
@@ -1184,10 +1286,18 @@ export const api = {
     verificationNote?: string;
     allowDocumentUpdate?: boolean;
     accountType?: 'regular' | 'business';
-    accountStatus?: 'active' | 'suspended' | 'pending_onboarding';
+    accountStatus?: 'active' | 'suspended' | 'banned' | 'pending_onboarding';
     suspensionReason?: string;
+    canAppeal?: boolean;
+    appealStatus?: 'none' | 'pending' | 'approved' | 'rejected';
+    appealDecisionNote?: string;
     role?: 'buyer' | 'seller' | 'admin' | 'guest';
-    permissions?: { canPostAds?: boolean; canMessage?: boolean; canPostWanted?: boolean };
+    permissions?: {
+      canPostAds?: boolean;
+      canMessage?: boolean;
+      canPostWanted?: boolean;
+      canContactSellers?: boolean;
+    };
     auditAction?: string;
     auditDetails?: string;
   }): Promise<User> => {
@@ -2796,7 +2906,8 @@ export const api = {
 
   jjumaProxyCreate: async (payload: {
     packageId?: string;
-    type?: 'posting' | 'renewal' | 'boost';
+    advertisingPackageId?: string;
+    type?: 'posting' | 'renewal' | 'boost' | 'video_ad';
     amountUgx?: number;
     customerName?: string;
     customerEmail?: string;
@@ -2814,6 +2925,7 @@ export const api = {
     const idToken = await getFirebaseIdToken();
     const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
     if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
+    if (isApkRuntime()) headers['X-Kumpi-Client'] = 'apk';
     const response = await fetch(`${API_BASE}/jjuma?action=create`, {
       method: 'POST',
       headers,
@@ -3911,4 +4023,219 @@ export const api = {
       code: res.code,
     };
   },
+
+  // --- Paid YouTube Video & URL Advertising System ---
+  getAdvertisingPackages: async (adminAll: boolean = false): Promise<AdvertisingPackage[]> => {
+    const qs = adminAll ? '?all=1' : '';
+    const res = await fetchAdvertisingJson<{ success?: boolean; packages?: AdvertisingPackage[] }>(
+      `/packages${qs}`,
+      { method: 'GET' },
+      adminAll
+    );
+    return Array.isArray(res?.packages) ? res.packages : [];
+  },
+
+  saveAdvertisingPackage: async (pkg: Partial<AdvertisingPackage>): Promise<AdvertisingPackage> => {
+    const res = await fetchAdvertisingJson<{ success?: boolean; package?: AdvertisingPackage }>(
+      '/admin/packages',
+      { method: 'POST', body: JSON.stringify(pkg) },
+      true
+    );
+    if (!res?.package) throw new Error('Failed to save advertising package.');
+    return res.package;
+  },
+
+  deleteAdvertisingPackage: async (id: string): Promise<void> => {
+    await fetchAdvertisingJson<{ success?: boolean }>(
+      `/admin/packages/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+      true
+    );
+  },
+
+  previewVideoAdUrl: async (
+    youtubeUrl: string,
+    websiteUrl?: string
+  ): Promise<{
+    youtubeUrl: string;
+    youtubeVideoId: string;
+    embedUrl: string;
+    thumbnailUrl: string;
+    title: string;
+    videoDurationSeconds: number;
+    isShort: boolean;
+    websiteUrl?: string;
+    websiteDomain?: string;
+    destinationUrl: string;
+  }> => {
+    const res = await fetchAdvertisingJson<{
+      success?: boolean;
+      preview?: {
+        youtubeUrl: string;
+        youtubeVideoId: string;
+        embedUrl: string;
+        thumbnailUrl: string;
+        title: string;
+        videoDurationSeconds: number;
+        isShort: boolean;
+        websiteUrl?: string;
+        websiteDomain?: string;
+        destinationUrl: string;
+      };
+    }>(
+      '/preview',
+      { method: 'POST', body: JSON.stringify({ youtubeUrl, websiteUrl }) },
+      true
+    );
+    if (!res?.preview) throw new Error('Failed to inspect YouTube video URL.');
+    return res.preview;
+  },
+
+  submitVideoAdDraft: async (payload: {
+    youtubeUrl: string;
+    websiteUrl?: string;
+    packageId: string;
+    title?: string;
+    description?: string;
+  }): Promise<{ advertisement: VideoAdvertisement; package: AdvertisingPackage }> => {
+    const res = await fetchAdvertisingJson<{
+      success?: boolean;
+      advertisement?: VideoAdvertisement;
+      package?: AdvertisingPackage;
+    }>(
+      '/submit',
+      { method: 'POST', body: JSON.stringify(payload) },
+      true
+    );
+    if (!res?.advertisement || !res?.package) {
+      throw new Error('Failed to create video advertisement draft.');
+    }
+    return { advertisement: res.advertisement, package: res.package };
+  },
+
+  verifyVideoAdPayment: async (payload: {
+    advertisementId: string;
+    transactionId: string;
+    reference?: string;
+    clientRequestId?: string;
+    accountOrPhone?: string;
+  }): Promise<{
+    advertisement: VideoAdvertisement;
+    payment: VideoAdPaymentRecord;
+    alreadyProcessed: boolean;
+  }> => {
+    const res = await fetchAdvertisingJson<{
+      success?: boolean;
+      advertisement?: VideoAdvertisement;
+      payment?: VideoAdPaymentRecord;
+      alreadyProcessed?: boolean;
+    }>(
+      '/verify-payment',
+      { method: 'POST', body: JSON.stringify(payload) },
+      true
+    );
+    if (!res?.advertisement || !res?.payment) {
+      throw new Error('Could not verify video advertisement payment.');
+    }
+    return {
+      advertisement: res.advertisement,
+      payment: res.payment,
+      alreadyProcessed: Boolean(res.alreadyProcessed)
+    };
+  },
+
+  getMyVideoAdvertisements: async (): Promise<VideoAdvertisement[]> => {
+    const res = await fetchAdvertisingJson<{ success?: boolean; advertisements?: VideoAdvertisement[] }>(
+      '/mine',
+      { method: 'GET' },
+      true
+    );
+    return Array.isArray(res?.advertisements) ? res.advertisements : [];
+  },
+
+  getLiveVideoAds: async (placement: VideoAdPlacement = 'hero_video'): Promise<PublicVideoAdvertisement[]> => {
+    const res = await fetchAdvertisingJson<{ success?: boolean; advertisements?: PublicVideoAdvertisement[] }>(
+      `/live?placement=${encodeURIComponent(placement)}`,
+      { method: 'GET' },
+      false
+    );
+    return Array.isArray(res?.advertisements) ? res.advertisements : [];
+  },
+
+  trackVideoAdEvent: async (
+    advertisementId: string,
+    event: 'impression' | 'click',
+    placement: VideoAdPlacement = 'hero_video'
+  ): Promise<void> => {
+    try {
+      await fetchAdvertisingJson<{ success?: boolean }>(
+        '/track',
+        {
+          method: 'POST',
+          body: JSON.stringify({ advertisementId, event, placement })
+        },
+        false
+      );
+    } catch {
+      // non-blocking analytics beacon
+    }
+  },
+
+  adminGetVideoAds: async (filters?: {
+    displayStatus?: string;
+    approvalStatus?: string;
+  }): Promise<{ advertisements: VideoAdvertisement[]; analytics: VideoAdAnalyticsSummary }> => {
+    const params = new URLSearchParams();
+    if (filters?.displayStatus && filters.displayStatus !== 'all') params.set('displayStatus', filters.displayStatus);
+    if (filters?.approvalStatus && filters.approvalStatus !== 'all') params.set('approvalStatus', filters.approvalStatus);
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    const [adsRes, analyticsRes] = await Promise.all([
+      fetchAdvertisingJson<{ success?: boolean; advertisements?: VideoAdvertisement[] }>(`/admin/ads${qs}`, { method: 'GET' }, true),
+      fetchAdvertisingJson<{ success?: boolean; analytics?: VideoAdAnalyticsSummary }>('/admin/analytics', { method: 'GET' }, true)
+    ]);
+    return {
+      advertisements: Array.isArray(adsRes?.advertisements) ? adsRes.advertisements : [],
+      analytics: analyticsRes?.analytics || {
+        totalAds: 0,
+        activeAds: 0,
+        pendingAds: 0,
+        rejectedAds: 0,
+        expiredAds: 0,
+        pausedAds: 0,
+        totalImpressions: 0,
+        totalClicks: 0,
+        totalRevenueUgx: 0,
+        revenueByPackage: [],
+        topAds: []
+      }
+    };
+  },
+
+  adminActionVideoAd: async (
+    id: string,
+    body: {
+      action: 'approve' | 'reject' | 'pause' | 'resume' | 'update';
+      rejectionReason?: string;
+      durationDays?: number;
+      placements?: VideoAdPlacement[];
+      rotationPriority?: number;
+      title?: string;
+    }
+  ): Promise<VideoAdvertisement> => {
+    const res = await fetchAdvertisingJson<{ success?: boolean; advertisement?: VideoAdvertisement }>(
+      `/admin/${encodeURIComponent(id)}/action`,
+      { method: 'POST', body: JSON.stringify(body) },
+      true
+    );
+    if (!res?.advertisement) throw new Error('Failed to update video advertisement.');
+    return res.advertisement;
+  },
+
+  adminDeleteVideoAd: async (id: string): Promise<void> => {
+    await fetchAdvertisingJson<{ success?: boolean }>(
+      `/admin/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+      true
+    );
+  }
 };

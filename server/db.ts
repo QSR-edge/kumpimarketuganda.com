@@ -13,7 +13,13 @@ import {
   AuditLog,
   PlatformSettings,
   AdminStats,
-  FreeRenewalClaim
+  FreeRenewalClaim,
+  AdvertisingPackage,
+  VideoAdvertisement,
+  PublicVideoAdvertisement,
+  VideoAdPaymentRecord,
+  VideoAdAnalyticsSummary,
+  VideoAdPlacement
 } from '../src/types';
 import { DEFAULT_LISTING_PACKAGES, normalizePackagesMap } from '../src/lib/packages';
 
@@ -71,7 +77,66 @@ export interface DatabaseSchema {
   privacyRequests?: PrivacyRequest[];
   adminPasscodes?: AdminPasscodeRecord[];
   adminPanelHmacSecret?: string;
+  advertisingPackages?: AdvertisingPackage[];
+  videoAdvertisements?: VideoAdvertisement[];
+  advertisementPayments?: VideoAdPaymentRecord[];
+  advertisementMetricsDedup?: Record<string, number>;
 }
+
+export const INITIAL_ADVERTISING_PACKAGES: AdvertisingPackage[] = [
+  {
+    id: 'adpkg_starter',
+    name: 'Starter',
+    durationDays: 7,
+    priceUgx: 10000,
+    isActive: true,
+    allowedPlacements: ['hero_video', 'homepage'],
+    rotationPriority: 1,
+    maxActiveAds: 0,
+    description: '7-day YouTube video ad spot on the homepage hero player.',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'adpkg_standard',
+    name: 'Standard',
+    durationDays: 14,
+    priceUgx: 20000,
+    isActive: true,
+    allowedPlacements: ['hero_video', 'homepage', 'mobile'],
+    rotationPriority: 2,
+    maxActiveAds: 0,
+    description: '14-day video campaign across desktop and mobile marketplaces.',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'adpkg_premium',
+    name: 'Premium',
+    durationDays: 30,
+    priceUgx: 40000,
+    isActive: true,
+    allowedPlacements: ['hero_video', 'homepage', 'feed', 'mobile'],
+    rotationPriority: 3,
+    maxActiveAds: 0,
+    description: 'Full 30-day multi-placement campaign with higher rotation priority.',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'adpkg_business_pro',
+    name: 'Business Pro',
+    durationDays: 30,
+    priceUgx: 75000,
+    isActive: true,
+    allowedPlacements: ['hero_video', 'homepage', 'feed', 'mobile'],
+    rotationPriority: 5,
+    maxActiveAds: 0,
+    description: '30-day top-priority rotation for flagship business campaigns.',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  },
+];
 
 const defaultSettings: PlatformSettings = {
   siteName: 'Kumpi Market Uganda',
@@ -409,6 +474,59 @@ class Database {
           (raw as any).adminPasscodes = [];
           modified = true;
         }
+        if (!Array.isArray((raw as any).advertisingPackages)) {
+          (raw as any).advertisingPackages = INITIAL_ADVERTISING_PACKAGES.map(p => ({ ...p }));
+          modified = true;
+        }
+        if (!Array.isArray((raw as any).videoAdvertisements)) {
+          (raw as any).videoAdvertisements = [];
+          modified = true;
+        }
+        if ((raw as any).videoAdvertisements.length === 0) {
+          (raw as any).videoAdvertisements = [
+            {
+              id: 'vad_default_1',
+              advertiserId: 'user_admin_1',
+              advertiserName: 'Kumpi Market Uganda',
+              advertiserEmail: 'saviorquest3@gmail.com',
+              youtubeUrl: 'https://www.youtube.com/watch?v=jNQXAC9IVRw',
+              youtubeVideoId: 'jNQXAC9IVRw',
+              embedUrl: 'https://www.youtube.com/embed/jNQXAC9IVRw',
+              websiteUrl: 'https://kumpimarket.ug',
+              title: 'Kumpi Market Uganda - Buy & Sell Safely with JjumaPay',
+              description: 'Official Kumpi Market Uganda promotional video ad.',
+              provider: 'YouTube',
+              contentType: 'video',
+              previewImageUrl: 'https://img.youtube.com/vi/jNQXAC9IVRw/hqdefault.jpg',
+              videoDurationSeconds: 20,
+              packageId: 'pkg_standard',
+              packageName: 'Standard (14 days)',
+              durationDays: 14,
+              placement: 'hero_video',
+              priority: 10,
+              paymentStatus: 'paid',
+              approvalStatus: 'approved',
+              displayStatus: 'active',
+              amountUgx: 20000,
+              paymentReference: 'JJUMA_AD_SEED_001',
+              impressionsCount: 15,
+              clicksCount: 3,
+              startAt: new Date(Date.now() - 86400000).toISOString(),
+              expiresAt: new Date(Date.now() + 30 * 86400000).toISOString(),
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString()
+            }
+          ];
+          modified = true;
+        }
+        if (!Array.isArray((raw as any).advertisementPayments)) {
+          (raw as any).advertisementPayments = [];
+          modified = true;
+        }
+        if (!(raw as any).advertisementMetricsDedup || typeof (raw as any).advertisementMetricsDedup !== 'object') {
+          (raw as any).advertisementMetricsDedup = {};
+          modified = true;
+        }
         if (Array.isArray(raw.users)) {
           raw.users = raw.users.map((u: any) => {
             if (!u || typeof u !== 'object') return u;
@@ -451,7 +569,44 @@ class Database {
       searchLogs: [],
       freeRenewalClaims: [],
       privacyRequests: [],
-      adminPasscodes: []
+      adminPasscodes: [],
+      advertisingPackages: INITIAL_ADVERTISING_PACKAGES.map(p => ({ ...p })),
+      videoAdvertisements: [
+        {
+          id: 'vad_default_1',
+          advertiserId: 'user_admin_1',
+          advertiserName: 'Kumpi Market Uganda',
+          advertiserEmail: 'saviorquest3@gmail.com',
+          youtubeUrl: 'https://www.youtube.com/watch?v=jNQXAC9IVRw',
+          youtubeVideoId: 'jNQXAC9IVRw',
+          embedUrl: 'https://www.youtube.com/embed/jNQXAC9IVRw',
+          websiteUrl: 'https://kumpimarket.ug',
+          title: 'Kumpi Market Uganda - Buy & Sell Safely with JjumaPay',
+          description: 'Official Kumpi Market Uganda promotional video ad.',
+          provider: 'YouTube',
+          contentType: 'video',
+          previewImageUrl: 'https://img.youtube.com/vi/jNQXAC9IVRw/hqdefault.jpg',
+          videoDurationSeconds: 20,
+          packageId: 'pkg_standard',
+          packageName: 'Standard (14 days)',
+          durationDays: 14,
+          placement: 'hero_video',
+          priority: 10,
+          paymentStatus: 'paid',
+          approvalStatus: 'approved',
+          displayStatus: 'active',
+          amountUgx: 20000,
+          paymentReference: 'JJUMA_AD_SEED_001',
+          impressionsCount: 15,
+          clicksCount: 3,
+          startAt: new Date(Date.now() - 86400000).toISOString(),
+          expiresAt: new Date(Date.now() + 30 * 86400000).toISOString(),
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        }
+      ],
+      advertisementPayments: [],
+      advertisementMetricsDedup: {}
     };
     this.saveData(initialData);
     return initialData;
@@ -1756,6 +1911,399 @@ class Database {
       return true;
     }
     return false;
+  }
+
+  // --- Paid YouTube Video & URL Advertising ---
+  private expireStaleVideoAds(): boolean {
+    if (!Array.isArray(this.data.videoAdvertisements)) {
+      this.data.videoAdvertisements = [];
+      return false;
+    }
+    const now = Date.now();
+    let changed = false;
+    for (const ad of this.data.videoAdvertisements) {
+      if (ad.displayStatus === 'active' && ad.expiresAt) {
+        const expMs = new Date(ad.expiresAt).getTime();
+        if (!isNaN(expMs) && expMs <= now) {
+          ad.displayStatus = 'expired';
+          ad.updatedAt = new Date(now).toISOString();
+          changed = true;
+        }
+      }
+    }
+    if (changed) this.persist();
+    return changed;
+  }
+
+  getAdvertisingPackages(includeInactive = false): AdvertisingPackage[] {
+    if (!Array.isArray(this.data.advertisingPackages)) {
+      this.data.advertisingPackages = INITIAL_ADVERTISING_PACKAGES.map(p => ({ ...p }));
+      this.persist();
+    }
+    const list = [...this.data.advertisingPackages];
+    const filtered = includeInactive ? list : list.filter(p => p.isActive !== false);
+    return filtered.sort((a, b) => (a.priceUgx - b.priceUgx) || (a.rotationPriority - b.rotationPriority));
+  }
+
+  getAdvertisingPackage(id: string): AdvertisingPackage | undefined {
+    return this.getAdvertisingPackages(true).find(p => p.id === id);
+  }
+
+  upsertAdvertisingPackage(pkg: AdvertisingPackage): AdvertisingPackage {
+    if (!Array.isArray(this.data.advertisingPackages)) {
+      this.data.advertisingPackages = INITIAL_ADVERTISING_PACKAGES.map(p => ({ ...p }));
+    }
+    const now = new Date().toISOString();
+    const clean: AdvertisingPackage = {
+      ...pkg,
+      id: pkg.id || `adpkg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name: String(pkg.name || 'Custom Package').trim().slice(0, 80),
+      durationDays: Math.max(1, Math.min(365, Math.round(Number(pkg.durationDays || 7)))),
+      priceUgx: Math.max(0, Math.round(Number(pkg.priceUgx || 0))),
+      isActive: pkg.isActive !== false,
+      allowedPlacements: Array.isArray(pkg.allowedPlacements) && pkg.allowedPlacements.length > 0
+        ? pkg.allowedPlacements
+        : ['hero_video'],
+      rotationPriority: Math.max(1, Math.min(100, Math.round(Number(pkg.rotationPriority || 1)))),
+      maxActiveAds: Math.max(0, Math.round(Number(pkg.maxActiveAds || 0))),
+      description: String(pkg.description || '').trim().slice(0, 300),
+      createdAt: pkg.createdAt || now,
+      updatedAt: now,
+    };
+    const idx = this.data.advertisingPackages.findIndex(p => p.id === clean.id);
+    if (idx === -1) {
+      this.data.advertisingPackages.push(clean);
+    } else {
+      this.data.advertisingPackages[idx] = { ...this.data.advertisingPackages[idx], ...clean };
+    }
+    this.persist();
+    return clean;
+  }
+
+  deleteAdvertisingPackage(id: string): boolean {
+    if (!Array.isArray(this.data.advertisingPackages)) return false;
+    const before = this.data.advertisingPackages.length;
+    this.data.advertisingPackages = this.data.advertisingPackages.filter(p => p.id !== id);
+    if (this.data.advertisingPackages.length !== before) {
+      this.persist();
+      return true;
+    }
+    return false;
+  }
+
+  getVideoAdvertisements(filters?: {
+    userId?: string;
+    displayStatus?: string;
+    approvalStatus?: string;
+    paymentStatus?: string;
+  }): VideoAdvertisement[] {
+    this.expireStaleVideoAds();
+    let list = Array.isArray(this.data.videoAdvertisements) ? [...this.data.videoAdvertisements] : [];
+    if (filters?.userId) {
+      list = list.filter(a => a.userId === filters.userId);
+    }
+    if (filters?.displayStatus && filters.displayStatus !== 'all') {
+      list = list.filter(a => a.displayStatus === filters.displayStatus);
+    }
+    if (filters?.approvalStatus && filters.approvalStatus !== 'all') {
+      list = list.filter(a => a.approvalStatus === filters.approvalStatus);
+    }
+    if (filters?.paymentStatus && filters.paymentStatus !== 'all') {
+      list = list.filter(a => a.paymentStatus === filters.paymentStatus);
+    }
+    return list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  getVideoAdvertisement(id: string): VideoAdvertisement | undefined {
+    this.expireStaleVideoAds();
+    return (this.data.videoAdvertisements || []).find(a => a.id === id);
+  }
+
+  getLivePublicVideoAds(placement: VideoAdPlacement = 'hero_video'): PublicVideoAdvertisement[] {
+    this.expireStaleVideoAds();
+    const now = Date.now();
+    const activeUsersMap = new Map(this.data.users.map(u => [u.id, u]));
+    const live = (this.data.videoAdvertisements || []).filter(ad => {
+      if (ad.paymentStatus !== 'paid') return false;
+      if (ad.approvalStatus !== 'approved') return false;
+      if (ad.displayStatus !== 'active') return false;
+      const owner = activeUsersMap.get(ad.userId!);
+      if (owner && (owner.accountStatus === 'banned' || owner.accountStatus === 'suspended')) {
+        return false;
+      }
+      if (ad.startAt) {
+        const sMs = new Date(ad.startAt).getTime();
+        if (!isNaN(sMs) && sMs > now) return false;
+      }
+      if (ad.expiresAt) {
+        const eMs = new Date(ad.expiresAt).getTime();
+        if (!isNaN(eMs) && eMs <= now) return false;
+      }
+      if (placement && Array.isArray(ad.placements) && ad.placements.length > 0) {
+        if (!ad.placements.includes(placement) && !ad.placements.includes('hero_video')) {
+          return false;
+        }
+      }
+      return Boolean(ad.youtubeVideoId && ad.embedUrl);
+    });
+    live.sort((a, b) => {
+      if ((b.rotationPriority || 1) !== (a.rotationPriority || 1)) {
+        return (b.rotationPriority || 1) - (a.rotationPriority || 1);
+      }
+      return new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime();
+    });
+    return live.map(ad => ({
+      id: ad.id,
+      youtubeVideoId: ad.youtubeVideoId,
+      youtubeUrl: ad.youtubeUrl,
+      embedUrl: ad.embedUrl,
+      websiteUrl: ad.websiteUrl || undefined,
+      destinationUrl: ad.websiteUrl || undefined,
+      title: ad.title,
+      previewImageUrl: ad.previewImageUrl || ad.thumbnailUrl || (ad.youtubeVideoId ? `https://img.youtube.com/vi/${ad.youtubeVideoId}/hqdefault.jpg` : ''),
+      thumbnailUrl: ad.thumbnailUrl || ad.previewImageUrl || (ad.youtubeVideoId ? `https://img.youtube.com/vi/${ad.youtubeVideoId}/hqdefault.jpg` : ''),
+      videoDurationSeconds: Math.max(5, Number(ad.videoDurationSeconds || 15)),
+      placement: ad.placement || 'hero_video',
+      placements: ad.placements || ['hero_video'],
+      priority: Number(ad.priority || ad.rotationPriority || 1),
+      rotationPriority: Number(ad.rotationPriority || ad.priority || 1),
+    }));
+  }
+
+  upsertVideoAdvertisement(ad: VideoAdvertisement): VideoAdvertisement {
+    if (!Array.isArray(this.data.videoAdvertisements)) {
+      this.data.videoAdvertisements = [];
+    }
+    const idx = this.data.videoAdvertisements.findIndex(a => a.id === ad.id);
+    if (idx === -1) {
+      this.data.videoAdvertisements.unshift(ad);
+    } else {
+      this.data.videoAdvertisements[idx] = { ...this.data.videoAdvertisements[idx], ...ad };
+    }
+    this.persist();
+    return idx === -1 ? ad : this.data.videoAdvertisements[idx];
+  }
+
+  deleteVideoAdvertisement(id: string): boolean {
+    if (!Array.isArray(this.data.videoAdvertisements)) return false;
+    const before = this.data.videoAdvertisements.length;
+    this.data.videoAdvertisements = this.data.videoAdvertisements.filter(a => a.id !== id);
+    if (this.data.videoAdvertisements.length !== before) {
+      this.persist();
+      return true;
+    }
+    return false;
+  }
+
+  getAdvertisementPayments(advertisementId?: string): VideoAdPaymentRecord[] {
+    const list = Array.isArray(this.data.advertisementPayments) ? [...this.data.advertisementPayments] : [];
+    const filtered = advertisementId ? list.filter(p => p.advertisementId === advertisementId) : list;
+    return filtered.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  findAdvertisementPaymentByTransaction(transactionId: string, reference?: string): VideoAdPaymentRecord | undefined {
+    const list = Array.isArray(this.data.advertisementPayments) ? this.data.advertisementPayments : [];
+    const cleanTx = String(transactionId || '').trim();
+    const cleanRef = String(reference || '').trim();
+    return list.find(p => (cleanTx && (p.transactionId === cleanTx || p.id === cleanTx)) || (cleanRef && p.reference === cleanRef));
+  }
+
+  recordVerifiedVideoAdPayment(params: {
+    advertisementId: string;
+    userId: string;
+    packageId: string;
+    amountUgx: number;
+    transactionId: string;
+    reference: string;
+    provider?: string;
+    accountOrPhone?: string;
+  }): { advertisement: VideoAdvertisement; payment: VideoAdPaymentRecord; alreadyProcessed: boolean } {
+    if (!Array.isArray(this.data.advertisementPayments)) {
+      this.data.advertisementPayments = [];
+    }
+    const ad = this.getVideoAdvertisement(params.advertisementId);
+    if (!ad) {
+      throw new Error('Video advertisement record not found.');
+    }
+    const existingPay = this.findAdvertisementPaymentByTransaction(params.transactionId, params.reference);
+    if (existingPay) {
+      if (existingPay.advertisementId !== ad.id) {
+        throw new Error('This payment transaction has already been applied to another advertisement.');
+      }
+      if (ad.paymentStatus !== 'paid') {
+        ad.paymentStatus = 'paid';
+        ad.paymentReference = existingPay.reference;
+        ad.paymentTransactionId = existingPay.transactionId;
+        ad.updatedAt = new Date().toISOString();
+        this.persist();
+      }
+      return { advertisement: ad, payment: existingPay, alreadyProcessed: true };
+    }
+
+    if (ad.paymentStatus === 'paid' && ad.paymentTransactionId === params.transactionId) {
+      const synthetic: VideoAdPaymentRecord = {
+        id: `adpay_${params.transactionId}`,
+        advertisementId: ad.id,
+        userId: params.userId,
+        packageId: params.packageId,
+        amountUgx: params.amountUgx,
+        currency: 'UGX',
+        provider: params.provider || 'jjuma_pay',
+        transactionId: params.transactionId,
+        reference: params.reference,
+        status: 'successful',
+        accountOrPhone: params.accountOrPhone,
+        createdAt: ad.updatedAt || ad.createdAt,
+      };
+      return { advertisement: ad, payment: synthetic, alreadyProcessed: true };
+    }
+
+    const now = new Date().toISOString();
+    const payment: VideoAdPaymentRecord = {
+      id: `adpay_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      advertisementId: ad.id,
+      userId: params.userId,
+      packageId: params.packageId,
+      amountUgx: Math.max(0, Math.round(Number(params.amountUgx || 0))),
+      currency: 'UGX',
+      provider: params.provider || 'jjuma_pay',
+      transactionId: params.transactionId,
+      reference: params.reference,
+      status: 'successful',
+      accountOrPhone: params.accountOrPhone,
+      createdAt: now,
+    };
+    this.data.advertisementPayments.unshift(payment);
+
+    ad.paymentStatus = 'paid';
+    ad.paymentReference = params.reference;
+    ad.paymentTransactionId = params.transactionId;
+    ad.amountUgx = payment.amountUgx;
+    if (ad.approvalStatus === 'rejected') {
+      ad.approvalStatus = 'pending';
+      ad.rejectionReason = undefined;
+    }
+    // Keep displayStatus = 'inactive' until an admin approves it!
+    if (ad.approvalStatus !== 'approved') {
+      ad.displayStatus = 'inactive';
+    }
+    ad.updatedAt = now;
+
+    this.addAuditLog({
+      actorId: params.userId,
+      actorName: ad.userName || 'Advertiser',
+      actorRole: 'seller',
+      action: 'VIDEO_AD_PAYMENT_VERIFIED',
+      targetType: 'payment',
+      targetId: ad.id,
+      details: `Verified JjumaPay UGX ${payment.amountUgx.toLocaleString()} for YouTube ad "${ad.title}" (${payment.reference})`,
+    });
+    this.persist();
+    return { advertisement: ad, payment, alreadyProcessed: false };
+  }
+
+  recordVideoAdMetric(
+    advertisementId: string,
+    event: 'impression' | 'click',
+    viewerKey: string
+  ): { counted: boolean; advertisement: VideoAdvertisement | null } {
+    const ad = this.getVideoAdvertisement(advertisementId);
+    if (!ad || ad.paymentStatus !== 'paid' || ad.approvalStatus !== 'approved' || ad.displayStatus !== 'active') {
+      return { counted: false, advertisement: null };
+    }
+    if (!this.data.advertisementMetricsDedup || typeof this.data.advertisementMetricsDedup !== 'object') {
+      this.data.advertisementMetricsDedup = {};
+    }
+    const now = Date.now();
+    const cooldownMs = event === 'click' ? 15 * 1000 : 30 * 1000;
+    const dedupKey = `${event}:${advertisementId}:${viewerKey || 'anon'}`;
+    const prevTs = Number(this.data.advertisementMetricsDedup[dedupKey] || 0);
+    if (prevTs && now - prevTs < cooldownMs) {
+      return { counted: false, advertisement: ad };
+    }
+    this.data.advertisementMetricsDedup[dedupKey] = now;
+    const keys = Object.keys(this.data.advertisementMetricsDedup);
+    if (keys.length > 5000) {
+      const cutoff = now - 60 * 60 * 1000;
+      for (const k of keys) {
+        if ((this.data.advertisementMetricsDedup[k] || 0) < cutoff) {
+          delete this.data.advertisementMetricsDedup[k];
+        }
+      }
+    }
+    if (event === 'click') {
+      ad.clicksCount = Math.max(0, Number(ad.clicksCount || 0)) + 1;
+    } else {
+      ad.impressionsCount = Math.max(0, Number(ad.impressionsCount || 0)) + 1;
+    }
+    this.persist();
+    return { counted: true, advertisement: ad };
+  }
+
+  getVideoAdAnalytics(): VideoAdAnalyticsSummary {
+    const ads = this.getVideoAdvertisements();
+    const packages = this.getAdvertisingPackages(true);
+    const payments = this.getAdvertisementPayments();
+
+    const pkgRevMap = new Map<string, { packageId: string; packageName: string; revenueUgx: number; count: number }>();
+    for (const p of packages) {
+      pkgRevMap.set(p.id, { packageId: p.id, packageName: p.name, revenueUgx: 0, count: 0 });
+    }
+    let totalRevenueUgx = 0;
+    for (const pay of payments) {
+      if (pay.status !== 'successful') continue;
+      totalRevenueUgx += Number(pay.amountUgx || 0);
+      const entry = pkgRevMap.get(pay.packageId) || {
+        packageId: pay.packageId,
+        packageName: pay.packageId,
+        revenueUgx: 0,
+        count: 0,
+      };
+      entry.revenueUgx += Number(pay.amountUgx || 0);
+      entry.count += 1;
+      pkgRevMap.set(pay.packageId, entry);
+    }
+
+    let totalImpressions = 0;
+    let totalClicks = 0;
+    let activeAds = 0;
+    let pendingAds = 0;
+    let rejectedAds = 0;
+    let expiredAds = 0;
+    for (const ad of ads) {
+      totalImpressions += Number(ad.impressionsCount || 0);
+      totalClicks += Number(ad.clicksCount || 0);
+      if (ad.displayStatus === 'active' && ad.approvalStatus === 'approved' && ad.paymentStatus === 'paid') activeAds++;
+      if (ad.approvalStatus === 'pending' && ad.paymentStatus === 'paid') pendingAds++;
+      if (ad.approvalStatus === 'rejected') rejectedAds++;
+      if (ad.displayStatus === 'expired') expiredAds++;
+    }
+
+    const topAds = [...ads]
+      .filter(a => a.paymentStatus === 'paid')
+      .sort((a, b) => (b.clicksCount + b.impressionsCount) - (a.clicksCount + a.impressionsCount))
+      .slice(0, 10)
+      .map(ad => ({
+        id: ad.id,
+        title: ad.title,
+        impressionsCount: ad.impressionsCount || 0,
+        clicksCount: ad.clicksCount || 0,
+        ctrPercent: ad.impressionsCount > 0 ? Number(((ad.clicksCount / ad.impressionsCount) * 100).toFixed(2)) : 0,
+        displayStatus: ad.displayStatus,
+      }));
+
+    return {
+      totalAds: ads.length,
+      activeAds,
+      pendingAds,
+      rejectedAds,
+      expiredAds,
+      totalImpressions,
+      totalClicks,
+      totalRevenueUgx,
+      revenueByPackage: Array.from(pkgRevMap.values()).filter(x => x.count > 0 || x.revenueUgx > 0),
+      topAds,
+    };
   }
 }
 

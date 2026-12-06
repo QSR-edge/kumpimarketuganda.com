@@ -16,18 +16,265 @@ import {
   indexedDBLocalPersistence,
   User as FirebaseUser
 } from 'firebase/auth';
+import {
+  getFirestore,
+  doc,
+  collection,
+  query,
+  where,
+  limit,
+  onSnapshot,
+  setDoc,
+  updateDoc,
+  getDocFromServer,
+  serverTimestamp
+} from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { Advertisement } from '../types';
+import { Advertisement, User } from '../types';
+import { isAllowedGmailEmail } from './sanitize';
 
 // Silence Firebase internal SDK logs completely
 try {
   setAppLogLevel('silent');
 } catch {}
 
-// Initialize Firebase App strictly for Authentication (never Firestore or Firebase Storage)
+// Initialize Firebase App
 const app = getApps().find((a) => a.name === '[DEFAULT]') || initializeApp(firebaseConfig);
 
 export const auth = getAuth(app);
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+async function testConnection() {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+if (typeof window !== 'undefined') {
+  void testConnection();
+}
+
+export interface UserEnforcementSnapshot {
+  userId: string;
+  accountStatus: 'pending_onboarding' | 'active' | 'suspended' | 'banned';
+  suspensionReason?: string;
+  canAppeal: boolean;
+  canPostAds: boolean;
+  canMessage: boolean;
+  canPostWanted: boolean;
+  canContactSellers: boolean;
+  appealStatus: 'none' | 'pending' | 'approved' | 'rejected';
+  appealMessage?: string;
+  appealDecisionNote?: string;
+  updatedAt?: any;
+}
+
+const VALID_ENFORCEMENT_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
+
+export function subscribeUserEnforcement(
+  userId: string,
+  onChange: (snapshot: UserEnforcementSnapshot | null) => void
+): () => void {
+  const uid = (userId || '').trim();
+  const activeFbUser = auth.currentUser;
+  if (
+    !uid ||
+    !VALID_ENFORCEMENT_ID_REGEX.test(uid) ||
+    !activeFbUser ||
+    activeFbUser.uid !== uid ||
+    !isAllowedGmailEmail(activeFbUser.email)
+  ) {
+    return () => {};
+  }
+
+  const path = `user_enforcement/${uid}`;
+  const docRef = doc(db, 'user_enforcement', uid);
+  return onSnapshot(
+    docRef,
+    (snap) => {
+      if (!snap.exists()) {
+        onChange(null);
+        return;
+      }
+      const data = snap.data() as UserEnforcementSnapshot;
+      onChange(data);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, path);
+      } catch {
+        // Error already logged cleanly as structured FirestoreErrorInfo without crashing UI listeners
+      }
+    }
+  );
+}
+
+export async function syncUserEnforcementDoc(userId: string, source: Partial<User>): Promise<void> {
+  const uid = (userId || '').trim();
+  if (!uid || !VALID_ENFORCEMENT_ID_REGEX.test(uid)) return;
+  const activeFbUser = auth.currentUser;
+  if (
+    !activeFbUser ||
+    !activeFbUser.emailVerified ||
+    (activeFbUser.email || '').trim().toLowerCase() !== 'saviorquest3@gmail.com'
+  ) {
+    return;
+  }
+
+  const accountStatus: UserEnforcementSnapshot['accountStatus'] =
+    source.accountStatus === 'banned' ||
+    source.accountStatus === 'suspended' ||
+    source.accountStatus === 'pending_onboarding'
+      ? source.accountStatus
+      : 'active';
+
+  const appealStatus: UserEnforcementSnapshot['appealStatus'] =
+    source.appealStatus === 'pending' ||
+    source.appealStatus === 'approved' ||
+    source.appealStatus === 'rejected'
+      ? source.appealStatus
+      : 'none';
+
+  const payload: Record<string, any> = {
+    userId: uid,
+    accountStatus,
+    canAppeal: source.canAppeal !== false,
+    canPostAds: source.permissions?.canPostAds !== false,
+    canMessage: source.permissions?.canMessage !== false,
+    canPostWanted: source.permissions?.canPostWanted !== false,
+    canContactSellers: source.permissions?.canContactSellers !== false,
+    appealStatus,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (typeof source.suspensionReason === 'string' && source.suspensionReason.trim()) {
+    payload.suspensionReason = source.suspensionReason.trim().slice(0, 300);
+  }
+  if (typeof source.appealMessage === 'string' && source.appealMessage.trim()) {
+    payload.appealMessage = source.appealMessage.trim().slice(0, 1500);
+  }
+  if (typeof source.appealDecisionNote === 'string' && source.appealDecisionNote.trim()) {
+    payload.appealDecisionNote = source.appealDecisionNote.trim().slice(0, 400);
+  }
+
+  const path = `user_enforcement/${uid}`;
+  try {
+    await setDoc(doc(db, 'user_enforcement', uid), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function submitAppealToFirestore(userId: string, appealMessage: string): Promise<void> {
+  const uid = (userId || '').trim();
+  const activeFbUser = auth.currentUser;
+  if (
+    !uid ||
+    !VALID_ENFORCEMENT_ID_REGEX.test(uid) ||
+    !activeFbUser ||
+    activeFbUser.uid !== uid ||
+    !isAllowedGmailEmail(activeFbUser.email)
+  ) {
+    return;
+  }
+  const cleanMsg = String(appealMessage || '').trim().slice(0, 1500);
+  if (cleanMsg.length < 10) return;
+
+  const path = `user_enforcement/${uid}`;
+  try {
+    await updateDoc(doc(db, 'user_enforcement', uid), {
+      appealStatus: 'pending',
+      appealMessage: cleanMsg,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export function subscribePendingAppealsForAdmin(
+  onUpdate: (pendingAppeals: UserEnforcementSnapshot[]) => void
+): () => void {
+  const activeFbUser = auth.currentUser;
+  if (
+    !activeFbUser ||
+    !activeFbUser.emailVerified ||
+    (activeFbUser.email || '').trim().toLowerCase() !== 'saviorquest3@gmail.com'
+  ) {
+    return () => {};
+  }
+  const path = 'user_enforcement';
+  const liveQuery = query(
+    collection(db, path),
+    where('appealStatus', '==', 'pending'),
+    limit(50)
+  );
+  return onSnapshot(
+    liveQuery,
+    (snapshot) => {
+      const rows = snapshot.docs.map((d) => d.data() as UserEnforcementSnapshot);
+      onUpdate(rows);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch {
+        // Structured FirestoreErrorInfo logged cleanly without crashing listener
+      }
+    }
+  );
+}
 
 // Explicitly enforce local persistence so logged-in users remain signed in across reloads, tabs, and devices
 export async function ensureAuthPersistence(): Promise<void> {

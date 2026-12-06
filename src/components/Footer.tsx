@@ -1,10 +1,13 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
-import { Shield, HelpCircle, FileText, Mail, MapPin, Smartphone, Clock } from 'lucide-react';
+import { Shield, HelpCircle, FileText, Mail, Phone, MapPin, Smartphone, Clock } from 'lucide-react';
+import { DownloadAndroidSection } from './DownloadAndroidSection';
 
 const SOCIAL_FACEBOOK_URL = 'https://www.facebook.com/profile.php?id=61595707753277';
 const SOCIAL_X_URL = 'https://x.com/KMUgandacom';
+const OFFICIAL_CONTACT_PHONE = '+256 794364548';
+const OFFICIAL_CONTACT_TEL = 'tel:+256794364548';
 
 const FacebookBrandIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
   <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -250,19 +253,37 @@ export const Footer: React.FC = () => {
                   </button>
                 </li>
               </ul>
-              <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-1.5 md:block md:space-y-1">
-                <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">Official Email:</span>
-                <button
-                  type="button"
-                  onClick={openSupportContact}
-                  className="text-xs font-bold text-emerald-300 hover:text-emerald-200 hover:underline flex items-center gap-1.5 break-all transition-colors cursor-pointer text-left"
-                  title="Click to copy email & open options"
-                >
-                  <Mail className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
-                  <span>support@kumpimarketuganda.com</span>
-                </button>
+              <div className="pt-2 border-t border-slate-800 space-y-2">
+                <div className="space-y-0.5">
+                  <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block">Contact:</span>
+                  <a
+                    href={OFFICIAL_CONTACT_TEL}
+                    className="text-xs font-bold text-emerald-300 hover:text-emerald-200 hover:underline inline-flex items-center gap-1.5 transition-colors"
+                    title="Call +256 794364548"
+                  >
+                    <Phone className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                    <span>{OFFICIAL_CONTACT_PHONE}</span>
+                  </a>
+                </div>
+                <div className="space-y-0.5">
+                  <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block">Official Email:</span>
+                  <button
+                    type="button"
+                    onClick={openSupportContact}
+                    className="text-xs font-bold text-emerald-300 hover:text-emerald-200 hover:underline flex items-center gap-1.5 break-all transition-colors cursor-pointer text-left"
+                    title="Click to copy email & open options"
+                  >
+                    <Mail className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                    <span>support@kumpimarketuganda.com</span>
+                  </button>
+                </div>
               </div>
             </div>
+          </div>
+
+          {/* Android App Download Bar */}
+          <div className="py-4 border-b border-slate-800">
+            <DownloadAndroidSection />
           </div>
 
           {/* Bottom copyright line */}
@@ -275,12 +296,21 @@ export const Footer: React.FC = () => {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-3 pb-20 md:py-3.5 flex flex-wrap items-center justify-between gap-3 text-[11px] text-slate-300">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <span className="font-bold text-white">© {new Date().getFullYear()} Kumpi Market Uganda</span>
+            <a
+              href={OFFICIAL_CONTACT_TEL}
+              className="text-emerald-300 hover:text-emerald-200 font-semibold inline-flex items-center gap-1"
+              title="Call +256 794364548"
+            >
+              <Phone className="w-3 h-3 shrink-0" />
+              <span>{OFFICIAL_CONTACT_PHONE}</span>
+            </a>
             <button
               type="button"
               onClick={openSupportContact}
-              className="text-emerald-300 hover:text-emerald-200 font-semibold cursor-pointer"
+              className="text-emerald-300 hover:text-emerald-200 font-semibold cursor-pointer inline-flex items-center gap-1"
             >
-              support@kumpimarketuganda.com
+              <Mail className="w-3 h-3 shrink-0" />
+              <span>support@kumpimarketuganda.com</span>
             </button>
             <button
               type="button"

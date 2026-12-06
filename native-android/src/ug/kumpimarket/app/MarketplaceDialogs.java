@@ -1577,6 +1577,35 @@ public class MarketplaceDialogs {
         sub.setTextSize(11.5f);
         box.addView(sub, UiHelper.marginBottom(act, 10));
 
+        LinearLayout phoneBanner = new LinearLayout(act);
+        phoneBanner.setOrientation(LinearLayout.HORIZONTAL);
+        phoneBanner.setGravity(Gravity.CENTER_VERTICAL);
+        phoneBanner.setBackground(UiHelper.outlinedBg(act, UiHelper.EMERALD_LIGHT, Color.parseColor("#A7F3D0"), 12));
+        phoneBanner.setPadding(UiHelper.dp(act, 10), UiHelper.dp(act, 10), UiHelper.dp(act, 10), UiHelper.dp(act, 10));
+        ImageView phoneIco = new ImageView(act);
+        phoneIco.setImageBitmap(UiHelper.drawVectorIcon(act, "phone", UiHelper.EMERALD_DARK, 18));
+        LinearLayout.LayoutParams phIcoLp = new LinearLayout.LayoutParams(UiHelper.dp(act, 18), UiHelper.dp(act, 18));
+        phIcoLp.rightMargin = UiHelper.dp(act, 8);
+        phoneIco.setLayoutParams(phIcoLp);
+        phoneBanner.addView(phoneIco);
+        TextView phoneTv = new TextView(act);
+        phoneTv.setText("OFFICIAL CONTACT\n" + MainActivity.OFFICIAL_CONTACT_PHONE);
+        phoneTv.setTextColor(UiHelper.EMERALD_DEEP);
+        phoneTv.setTextSize(12);
+        phoneTv.setTypeface(null, Typeface.BOLD);
+        phoneTv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        phoneBanner.addView(phoneTv);
+        Button callPhoneBtn = UiHelper.smallPillButton(act, "Call", UiHelper.EMERALD_DARK, Color.WHITE);
+        callPhoneBtn.setOnClickListener(v -> {
+            try {
+                act.startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse(MainActivity.OFFICIAL_CONTACT_TEL)));
+            } catch (Exception e) {
+                Toast.makeText(act, MainActivity.OFFICIAL_CONTACT_PHONE, Toast.LENGTH_SHORT).show();
+            }
+        });
+        phoneBanner.addView(callPhoneBtn);
+        box.addView(phoneBanner, UiHelper.marginBottom(act, 10));
+
         LinearLayout emailBanner = new LinearLayout(act);
         emailBanner.setOrientation(LinearLayout.HORIZONTAL);
         emailBanner.setGravity(Gravity.CENTER_VERTICAL);
@@ -2334,7 +2363,9 @@ public class MarketplaceDialogs {
                 bodyContainer.addView(dataFb);
             } else {
                 addPolicySection(act, bodyContainer, "Privacy & Safety Contact Desk",
-                        "Email: " + SUPPORT_EMAIL + "\nSubmit a privacy question, data correction complaint, or general safety concern below.");
+                        "Contact: " + MainActivity.OFFICIAL_CONTACT_PHONE
+                                + "\nEmail: " + SUPPORT_EMAIL
+                                + "\nSubmit a privacy question, data correction complaint, or general safety concern below.");
 
                 LinearLayout privSocRow = new LinearLayout(act);
                 privSocRow.setOrientation(LinearLayout.HORIZONTAL);

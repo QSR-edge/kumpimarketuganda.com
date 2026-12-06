@@ -8,6 +8,7 @@ import {
   FileText,
   Lock,
   Mail,
+  Phone,
   Download,
   Trash2,
   Send,
@@ -221,6 +222,16 @@ export const PrivacySafetyModal: React.FC = () => {
                       className="font-semibold text-emerald-700 hover:underline"
                     >
                       support@kumpimarketuganda.com
+                    </a>
+                  </p>
+                  <p>
+                    Contact:{' '}
+                    <a
+                      href="tel:+256794364548"
+                      className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline"
+                    >
+                      <Phone className="w-3 h-3 shrink-0" />
+                      <span>+256 794364548</span>
                     </a>
                   </p>
                 </div>
@@ -1362,6 +1373,13 @@ export const PrivacySafetyModal: React.FC = () => {
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                   <div className="flex flex-wrap items-center gap-3 text-[11px]">
+                    <a
+                      href="tel:+256794364548"
+                      className="inline-flex items-center gap-1 font-semibold text-emerald-700 hover:underline"
+                    >
+                      <Phone className="w-3 h-3 shrink-0" />
+                      <span>+256 794364548</span>
+                    </a>
                     <a
                       href="mailto:support@kumpimarketuganda.com"
                       className="font-semibold text-emerald-700 hover:underline"

@@ -15,6 +15,9 @@ import {
   onFirebaseAuthChanged,
   ensureAuthPersistence,
   getFirebaseIdToken,
+  subscribeUserEnforcement,
+  submitAppealToFirestore,
+  UserEnforcementSnapshot,
   FirebaseUser
 } from '../lib/firebase';
 import { detectDeviceLocationAuto } from '../lib/location';
@@ -83,8 +86,8 @@ interface AppContextType {
   addSavedSearch: (search: Omit<SavedSearchItem, 'id' | 'createdAt'>) => void;
   removeSavedSearch: (id: string) => void;
 
-  currentView: 'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard';
-  setCurrentView: (view: 'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard') => void;
+  currentView: 'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard' | 'video_ads';
+  setCurrentView: (view: 'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard' | 'video_ads') => void;
   dashboardTab: 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile';
   setDashboardTab: (tab: 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile') => void;
   openDashboardTab: (tab?: 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile') => void;
@@ -165,6 +168,7 @@ interface AppContextType {
   }) => Promise<User>;
   loginWithGoogle: (preferredDistrict?: string, mode?: 'login' | 'register') => Promise<AuthActionResult>;
   sendPasswordReset: (email: string) => Promise<boolean>;
+  submitAccountAppeal: (appealMessage: string) => Promise<User>;
   logout: () => void;
 
   toasts: ToastMessage[];
@@ -242,7 +246,7 @@ function buildAdminBootstrap(fbUser: FirebaseUser, fallbackDistrict: string): Us
     onboardingCompleted: true,
     accountStatus: 'active',
     verificationStatus: 'approved',
-    permissions: { canPostAds: true, canMessage: true, canPostWanted: true }
+    permissions: { canPostAds: true, canMessage: true, canPostWanted: true, canContactSellers: true }
   };
 }
 
@@ -263,7 +267,7 @@ function buildPendingOnboardingUser(fbUser: FirebaseUser, fallbackDistrict: stri
     onboardingCompleted: false,
     accountStatus: 'pending_onboarding',
     verificationStatus: 'unsubmitted',
-    permissions: { canPostAds: true, canMessage: true, canPostWanted: true }
+    permissions: { canPostAds: true, canMessage: true, canPostWanted: true, canContactSellers: true }
   };
 }
 
@@ -303,6 +307,8 @@ function writeAuthCookie(user: User) {
       onboardingCompleted: Boolean(user.onboardingCompleted),
       accountStatus: user.accountStatus,
       verificationStatus: user.verificationStatus,
+      canAppeal: user.canAppeal,
+      appealStatus: user.appealStatus,
       permissions: user.permissions
     };
     const encoded = encodeURIComponent(JSON.stringify(compact));
@@ -394,6 +400,8 @@ function loadUserSavedSearches(userId?: string): SavedSearchItem[] {
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const isVerifyingAuthRef = useRef<boolean>(false);
+  const isRefreshingUserRef = useRef<boolean>(false);
+  const [firebaseUid, setFirebaseUid] = useState<string | null>(() => auth.currentUser?.uid || null);
   const [currentUser, setCurrentUser] = useState<User | null>(() => readPersistentSession());
   const currentUserRef = useRef<User | null>(currentUser);
   currentUserRef.current = currentUser;
@@ -456,8 +464,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [currentUser?.id]);
 
   const [currentView, setCurrentView] = useState<
-    'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard'
-  >('home');
+    'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard' | 'video_ads'
+  >(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        const p = new URLSearchParams(window.location.search);
+        if (p.get('view') === 'video_ads') return 'video_ads';
+      }
+    } catch {}
+    return 'home';
+  });
   const [dashboardTab, setDashboardTab] = useState<'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile'>('listings');
   const openDashboardTab = (tab: 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' = 'listings') => {
     setDashboardTab(tab);
@@ -487,7 +503,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {}
   }, [selectedListingId]);
 
-  const [isPostingAd, setIsPostingAd] = useState<boolean>(false);
+  const [isPostingAd, setIsPostingAdRaw] = useState<boolean>(false);
   const [isHowItWorksOpen, setIsHowItWorksOpen] = useState<boolean>(false);
   const [isPricingOpen, setIsPricingOpen] = useState<boolean>(false);
   const [isInstallModalOpen, setIsInstallModalOpen] = useState<boolean>(false);
@@ -510,10 +526,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [selectedPackageForPost, setSelectedPackageForPost] = useState<string>('standard');
 
+  const setIsPostingAd = (open: boolean) => {
+    if (open) {
+      const u = currentUserRef.current;
+      if (u && u.role !== 'admin') {
+        if (u.accountStatus === 'banned' || u.accountStatus === 'suspended') {
+          addToast('Your account is currently restricted. Submit an appeal if eligible.', 'error');
+          return;
+        }
+        if (u.permissions?.canPostAds === false) {
+          addToast('Posting advertisements is restricted on your account. You can submit an appeal from your dashboard.', 'error');
+          return;
+        }
+      }
+    }
+    setIsPostingAdRaw(open);
+  };
+
   const openPostAdWithPackage = (packageId: string = 'standard') => {
+    const u = currentUserRef.current;
+    if (u && u.role !== 'admin') {
+      if (u.accountStatus === 'banned' || u.accountStatus === 'suspended') {
+        addToast('Your account is currently restricted. Submit an appeal if eligible.', 'error');
+        return;
+      }
+      if (u.permissions?.canPostAds === false) {
+        addToast('Posting advertisements is restricted on your account. You can submit an appeal from your dashboard.', 'error');
+        return;
+      }
+    }
     setSelectedPackageForPost(packageId);
     setIsPricingOpen(false);
-    setIsPostingAd(true);
+    setIsPostingAdRaw(true);
   };
   const [reportListingTarget, setReportListingTarget] = useState<Advertisement | null>(null);
 
@@ -661,17 +705,85 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSearchState(INITIAL_SEARCH_STATE);
   };
 
-  const refreshCurrentUser = async (): Promise<User | null> => {
-    const token = await getFirebaseIdToken();
-    if (!token) return currentUserRef.current;
-    const profile = await api.getMyProfile().catch(() => null);
-    if (profile && profile.id) {
-      const normalized = normalizeSessionUser(profile) || profile;
-      setCurrentUser(normalized);
-      writePersistentSession(normalized, normalized.id);
-      return normalized;
+  const applyUserWithEnforcementToasts = (nextRaw: User): User => {
+    const next = normalizeSessionUser(nextRaw) || nextRaw;
+    const prev = currentUserRef.current;
+
+    if (prev && prev.id === next.id && next.role !== 'admin') {
+      const statusChanged = prev.accountStatus !== next.accountStatus;
+
+      if (statusChanged) {
+        if (next.accountStatus === 'banned') {
+          addToast('Your account has been banned by administration.', 'error');
+        } else if (next.accountStatus === 'suspended') {
+          addToast('Your account has been suspended by administration.', 'error');
+        } else if (
+          next.accountStatus === 'active' &&
+          (prev.accountStatus === 'banned' || prev.accountStatus === 'suspended')
+        ) {
+          addToast('Your account has been restored! You now have access again.', 'success');
+        }
+        triggerDataRefresh();
+      }
+
+      if (prev.appealStatus !== next.appealStatus) {
+        if (next.appealStatus === 'approved') {
+          addToast('Your appeal was approved and your account access has been restored.', 'success');
+        } else if (next.appealStatus === 'rejected') {
+          addToast('Your appeal was reviewed and declined by administration.', 'error');
+        }
+      }
+
+      const featureLabels: Array<[keyof NonNullable<User['permissions']>, string]> = [
+        ['canPostAds', 'post/edit/boost ads'],
+        ['canMessage', 'send messages'],
+        ['canPostWanted', 'post wanted requests'],
+        ['canContactSellers', 'call or WhatsApp sellers'],
+      ];
+      const newlyBlocked: string[] = [];
+      const newlyRestored: string[] = [];
+      for (const [permKey, label] of featureLabels) {
+        const wasAllowed = prev.permissions?.[permKey] !== false;
+        const isAllowed = next.permissions?.[permKey] !== false;
+        if (wasAllowed && !isAllowed) newlyBlocked.push(label);
+        if (!wasAllowed && isAllowed) newlyRestored.push(label);
+      }
+      if (newlyBlocked.length > 0 && next.accountStatus === 'active') {
+        addToast(`Restricted by Admin: You can no longer ${newlyBlocked.join(', ')}.`, 'error');
+      }
+      if (newlyRestored.length > 0 && next.accountStatus === 'active') {
+        addToast(`Access Restored: You can now ${newlyRestored.join(', ')} again.`, 'success');
+      }
     }
-    return currentUserRef.current;
+
+    if (
+      next.role !== 'admin' &&
+      (next.accountStatus === 'banned' ||
+        next.accountStatus === 'suspended' ||
+        next.permissions?.canPostAds === false)
+    ) {
+      setIsPostingAdRaw(false);
+    }
+
+    setCurrentUser(next);
+    writePersistentSession(next, next.id);
+    return next;
+  };
+
+  const refreshCurrentUser = async (): Promise<User | null> => {
+    if (isRefreshingUserRef.current) return currentUserRef.current;
+    isRefreshingUserRef.current = true;
+    try {
+      const token = await getFirebaseIdToken();
+      if (!token) return currentUserRef.current;
+      const profile = await api.getMyProfile().catch(() => null);
+      if (profile && profile.id) {
+        return applyUserWithEnforcementToasts(profile);
+      }
+      return currentUserRef.current;
+    } finally {
+      isRefreshingUserRef.current = false;
+    }
   };
 
   const login = async (identifier: string, password: string): Promise<AuthActionResult> => {
@@ -1064,10 +1176,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
+  const submitAccountAppeal = async (appealMessage: string): Promise<User> => {
+    const updated = await api.submitAccountAppeal(appealMessage);
+    if (updated?.id) {
+      void submitAppealToFirestore(updated.id, appealMessage).catch(() => {});
+    }
+    const normalized = applyUserWithEnforcementToasts(updated);
+    addToast('Your appeal has been submitted to administration for review.', 'success');
+    triggerDataRefresh();
+    return normalized;
+  };
+
   const logout = () => {
     api.lockAdminPanel();
     clearPersistentSession(true);
     firebaseSignOut(auth).catch(() => {});
+    setFirebaseUid(null);
     setCurrentUser(null);
     setFavorites([]);
     setSavedSearches([]);
@@ -1316,6 +1440,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const unsubscribe = onFirebaseAuthChanged(
       auth,
       async (fbUser) => {
+        setFirebaseUid(fbUser?.uid || null);
         if (isVerifyingAuthRef.current) return;
         if (!fbUser) return;
         if (isExplicitlyLoggedOut()) {
@@ -1342,9 +1467,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         if (resolved) {
-          const normalized = normalizeSessionUser(resolved) || resolved;
-          setCurrentUser(normalized);
-          writePersistentSession(normalized, fbUser.uid);
+          const normalized = applyUserWithEnforcementToasts(resolved);
           if ((!normalized.onboardingCompleted || !normalized.phone?.trim() || !normalized.district?.trim()) && normalized.role !== 'admin') {
             setAuthModalMode('complete_onboarding');
             setIsAuthModalOpen(true);
@@ -1383,6 +1506,87 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
+  // Force-close any open ad creation wizard immediately if posting gets restricted
+  useEffect(() => {
+    if (
+      currentUser &&
+      currentUser.role !== 'admin' &&
+      isPostingAd &&
+      (currentUser.accountStatus === 'banned' ||
+        currentUser.accountStatus === 'suspended' ||
+        currentUser.permissions?.canPostAds === false)
+    ) {
+      setIsPostingAdRaw(false);
+    }
+  }, [
+    currentUser?.accountStatus,
+    currentUser?.permissions?.canPostAds,
+    currentUser?.role,
+    isPostingAd
+  ]);
+
+  // Real-time enforcement channel: Firestore onSnapshot + focus/visibility/403 triggers + 15s polling
+  useEffect(() => {
+    const uid = currentUser?.id;
+    const isRootAdmin =
+      currentUser?.role === 'admin' &&
+      currentUser?.email?.toLowerCase().trim() === ADMIN_EMAIL;
+    if (!uid || isRootAdmin) return;
+
+    let unsubFirestore: () => void = () => {};
+    if (firebaseUid === uid) {
+      unsubFirestore = subscribeUserEnforcement(uid, (snap: UserEnforcementSnapshot | null) => {
+        if (!snap) return;
+        const base = currentUserRef.current;
+        if (!base || base.id !== uid) return;
+        const merged: User = {
+          ...base,
+          accountStatus: snap.accountStatus,
+          suspensionReason: snap.suspensionReason ?? base.suspensionReason,
+          canAppeal: snap.canAppeal,
+          appealStatus: snap.appealStatus,
+          appealMessage: snap.appealMessage ?? base.appealMessage,
+          appealDecisionNote: snap.appealDecisionNote ?? base.appealDecisionNote,
+          permissions: {
+            ...(base.permissions || {}),
+            canPostAds: snap.canPostAds,
+            canMessage: snap.canMessage,
+            canPostWanted: snap.canPostWanted,
+            canContactSellers: snap.canContactSellers
+          }
+        };
+        applyUserWithEnforcementToasts(merged);
+        void refreshCurrentUser();
+      });
+    }
+
+    const handleSyncNow = () => {
+      void refreshCurrentUser();
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshCurrentUser();
+      }
+    };
+
+    window.addEventListener('findit:enforcement-sync-needed', handleSyncNow);
+    window.addEventListener('focus', handleSyncNow);
+    document.addEventListener('visibilitychange', handleVisibility);
+    const pollInterval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshCurrentUser();
+      }
+    }, 15000);
+
+    return () => {
+      unsubFirestore();
+      window.removeEventListener('findit:enforcement-sync-needed', handleSyncNow);
+      window.removeEventListener('focus', handleSyncNow);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.clearInterval(pollInterval);
+    };
+  }, [currentUser?.id, currentUser?.role, currentUser?.email, firebaseUid]);
+
   return (
     <AppContext.Provider
       value={{
@@ -1406,6 +1610,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateOwnProfile,
         loginWithGoogle,
         sendPasswordReset,
+        submitAccountAppeal,
         logout,
         settings,
         refreshSettings,

@@ -17,6 +17,55 @@ function getJjumaSecretKey(): string {
   return String(process.env.JJUMA_SECRET_KEY || '').trim();
 }
 
+async function resolveVideoAdPackageFeeUgx(packageId: string): Promise<{ feeUgx: number; error?: string }> {
+  const pkgId = String(packageId || '').trim();
+  if (!pkgId) {
+    return { feeUgx: 0, error: 'Advertising package selection is required.' };
+  }
+  const accountId = (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+  const apiToken = (process.env.CLOUDFLARE_API_TOKEN || '').trim();
+  const dbId = (process.env.CLOUDFLARE_D1_DATABASE_ID || '').trim();
+  if (accountId && apiToken && dbId) {
+    try {
+      const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${dbId}/query`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sql: `SELECT price_ugx, is_active, raw_json FROM advertising_packages WHERE id = ? LIMIT 1`,
+          params: [pkgId],
+        }),
+      });
+      if (r.ok) {
+        const j: any = await r.json().catch(() => null);
+        const row = j?.result?.[0]?.results?.[0];
+        if (row) {
+          let isActive = Number(row.is_active) !== 0;
+          let priceUgx = Number(row.price_ugx || 0);
+          if (row.raw_json) {
+            try {
+              const parsed = JSON.parse(row.raw_json);
+              if (typeof parsed.isActive === 'boolean') isActive = parsed.isActive;
+              if (typeof parsed.priceUgx === 'number') priceUgx = parsed.priceUgx;
+            } catch {}
+          }
+          if (!isActive) return { feeUgx: 0, error: 'Selected advertising package is currently disabled.' };
+          if (priceUgx > 0) return { feeUgx: Math.round(priceUgx) };
+        }
+      }
+    } catch {}
+  }
+  try {
+    const mod: any = await import('./db.js');
+    if (mod?.db && typeof mod.db.getAdvertisingPackage === 'function') {
+      const pkg = mod.db.getAdvertisingPackage(pkgId);
+      if (!pkg) return { feeUgx: 0, error: 'Advertising package not found.' };
+      if (pkg.isActive === false) return { feeUgx: 0, error: 'Selected advertising package is currently disabled.' };
+      return { feeUgx: Math.max(0, Math.round(Number(pkg.priceUgx || 0))) };
+    }
+  } catch {}
+  return { feeUgx: 0, error: 'Advertising package could not be verified.' };
+}
+
 async function resolvePackageFeeFromD1OrDefault(packageId: unknown, type: unknown, requestedAmount: number, callerIsAdmin: boolean): Promise<number> {
   if (callerIsAdmin && Number.isFinite(requestedAmount) && requestedAmount > 0) {
     return Math.round(requestedAmount);
@@ -174,6 +223,45 @@ function parseJsonBody(body: any): Record<string, any> {
   return {};
 }
 
+async function checkJjumaCallerEnforcement(auth: { uid: string; email?: string }): Promise<{ allowed: boolean; error?: string }> {
+  try {
+    let userRec: any = null;
+    try {
+      const mod: any = await import('./db.js');
+      if (mod?.db) {
+        userRec = mod.db.getUser(auth.uid) || (auth.email ? mod.db.getUserByEmail(auth.email) : null);
+      }
+    } catch {}
+    const accountId = (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
+    const apiToken = (process.env.CLOUDFLARE_API_TOKEN || '').trim();
+    const usersDbId = (process.env.CLOUDFLARE_USERS_D1_DATABASE_ID || process.env.CLOUDFLARE_D1_DATABASE_ID || '').trim();
+    if (!userRec && accountId && apiToken && usersDbId) {
+      try {
+        const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${usersDbId}/query`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${apiToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sql: `SELECT raw_json FROM users WHERE id = ? OR LOWER(email) = LOWER(?) LIMIT 1`,
+            params: [auth.uid, auth.email || ''],
+          }),
+        });
+        if (r.ok) {
+          const j: any = await r.json().catch(() => null);
+          const rawJson = j?.result?.[0]?.results?.[0]?.raw_json;
+          if (rawJson) userRec = JSON.parse(rawJson);
+        }
+      } catch {}
+    }
+    if (userRec?.accountStatus === 'banned' || userRec?.accountStatus === 'suspended') {
+      return { allowed: false, error: 'Suspended or banned accounts cannot initiate payments.' };
+    }
+    if (userRec?.permissions?.canPostAds === false) {
+      return { allowed: false, error: 'Ad posting permission is currently disabled for your account.' };
+    }
+  } catch {}
+  return { allowed: true };
+}
+
 export default async function jjumaHandler(req: any, res: any) {
   const cors = getCorsHeaders(req.headers?.origin, 'GET, POST, OPTIONS');
   for (const [k, v] of Object.entries(cors)) {
@@ -204,13 +292,41 @@ export default async function jjumaHandler(req: any, res: any) {
         res.status(401).json({ success: false, error: 'Authentication required. Please sign in.' });
         return;
       }
+      if (!isAdminToken(auth)) {
+        const check = await checkJjumaCallerEnforcement(auth);
+        if (!check.allowed) {
+          res.status(403).json({ success: false, error: check.error || 'Account restricted from payments.' });
+          return;
+        }
+      }
       if (!secretKey) {
         res.status(503).json({ success: false, error: 'JJUMA_SECRET_KEY is not configured on the server.' });
         return;
       }
 
+      const requestedType = String(body.type || '').trim().toLowerCase();
       const requestedAmount = Number(body.amountUgx || body.amount || 0);
-      const amountUgx = await resolvePackageFeeFromD1OrDefault(body.packageId, body.type, requestedAmount, isAdminToken(auth));
+      let amountUgx = 0;
+      if (requestedType === 'video_ad') {
+        const clientTag = String(req.headers?.['x-kumpi-client'] || '').toLowerCase();
+        const ua = String(req.headers?.['user-agent'] || '');
+        if (clientTag === 'apk' || ua.includes('KumpiMarketApp')) {
+          res.status(403).json({
+            success: false,
+            error: 'Video advertisement submissions and payments are only available on the website.',
+          });
+          return;
+        }
+        const adPkgId = String(body.advertisingPackageId || body.packageId || '').trim();
+        const resolvedAdFee = await resolveVideoAdPackageFeeUgx(adPkgId);
+        if (resolvedAdFee.error || resolvedAdFee.feeUgx <= 0) {
+          res.status(400).json({ success: false, error: resolvedAdFee.error || 'Valid advertising package price required.' });
+          return;
+        }
+        amountUgx = resolvedAdFee.feeUgx;
+      } else {
+        amountUgx = await resolvePackageFeeFromD1OrDefault(body.packageId, body.type, requestedAmount, isAdminToken(auth));
+      }
       if (!Number.isFinite(amountUgx) || amountUgx <= 0) {
         res.status(400).json({ error: 'Valid positive amountUgx is required' });
         return;
@@ -330,6 +446,13 @@ export default async function jjumaHandler(req: any, res: any) {
       if (!auth) {
         res.status(401).json({ success: false, error: 'Authentication required. Please sign in.' });
         return;
+      }
+      if (!isAdminToken(auth)) {
+        const check = await checkJjumaCallerEnforcement(auth);
+        if (!check.allowed) {
+          res.status(403).json({ success: false, error: check.error || 'Account restricted from payments.' });
+          return;
+        }
       }
 
       const slug = String(body.slug || body.transactionId || '').trim();

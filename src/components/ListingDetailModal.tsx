@@ -70,10 +70,19 @@ export const ListingDetailModal: React.FC = () => {
       listing?.sellerId &&
       (currentUser.id === listing.sellerId || (currentUid && currentUid === listing.sellerId))
   );
+  const isAccountLocked = Boolean(
+    currentUser &&
+      !isAdmin &&
+      (currentUser.accountStatus === 'banned' || currentUser.accountStatus === 'suspended')
+  );
+  const canPostAds = !currentUser || isAdmin || (!isAccountLocked && currentUser.permissions?.canPostAds !== false);
+  const canMessageSeller = !currentUser || isAdmin || (!isAccountLocked && currentUser.permissions?.canMessage !== false);
+  const canContactSellers = !currentUser || isAdmin || (!isAccountLocked && currentUser.permissions?.canContactSellers !== false);
+
   const canDelete = isAdmin || isOwner;
   const expMs = listing?.expiresAt ? new Date(listing.expiresAt).getTime() : NaN;
   const isListingExpired = Boolean(Number.isFinite(expMs) && expMs <= Date.now());
-  const canBoostListing = Boolean((isAdmin || isOwner) && listing && listing.status === 'active' && !isListingExpired);
+  const canBoostListing = Boolean((isAdmin || isOwner) && canPostAds && listing && listing.status === 'active' && !isListingExpired);
   const isAlreadyBoosted = Boolean(
     listing?.isBoosted &&
       listing?.isBannerActive !== false &&
@@ -250,6 +259,10 @@ export const ListingDetailModal: React.FC = () => {
 
   const handleCall = () => {
     if (!listing) return;
+    if (!canContactSellers) {
+      addToast('Calling sellers is currently restricted on your account.', 'error');
+      return;
+    }
     setIsPhoneRevealed(true);
     api.trackContact(listing.id, 'phone').catch(() => {});
     window.location.href = `tel:${listing.sellerPhone}`;
@@ -257,6 +270,10 @@ export const ListingDetailModal: React.FC = () => {
 
   const handleWhatsApp = () => {
     if (!listing) return;
+    if (!canContactSellers) {
+      addToast('Contacting sellers on WhatsApp is currently restricted on your account.', 'error');
+      return;
+    }
     api.trackContact(listing.id, 'whatsapp').catch(() => {});
     const rawPhone = listing.sellerWhatsapp || listing.sellerPhone || '';
     const cleanPhone = rawPhone.replace(/[^0-9]/g, '');
@@ -331,6 +348,10 @@ export const ListingDetailModal: React.FC = () => {
 
     if (!currentUser) {
       addToast('Please sign in to send a message to the seller', 'info');
+      return;
+    }
+    if (!canMessageSeller) {
+      addToast('Messaging is currently restricted on your account.', 'error');
       return;
     }
 
@@ -645,22 +666,30 @@ export const ListingDetailModal: React.FC = () => {
                         </button>
                       )}
 
-                      <button
-                        onClick={handleCall}
-                        className="w-full min-h-[42px] flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg font-bold text-xs text-white bg-slate-900 hover:bg-slate-800 transition-colors shadow-2xs cursor-pointer"
-                      >
-                        <Phone className="w-4 h-4 text-emerald-400" />
-                        <span>{isPhoneRevealed ? listing.sellerPhone : 'Call Seller (Show Number)'}</span>
-                      </button>
+                      {canContactSellers ? (
+                        <>
+                          <button
+                            onClick={handleCall}
+                            className="w-full min-h-[42px] flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg font-bold text-xs text-white bg-slate-900 hover:bg-slate-800 transition-colors shadow-2xs cursor-pointer"
+                          >
+                            <Phone className="w-4 h-4 text-emerald-400" />
+                            <span>{isPhoneRevealed ? listing.sellerPhone : 'Call Seller (Show Number)'}</span>
+                          </button>
 
-                      {listing.sellerWhatsapp && (
-                        <button
-                          onClick={handleWhatsApp}
-                          className="w-full min-h-[42px] flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg font-bold text-xs text-white bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-2xs cursor-pointer"
-                        >
-                          <MessageCircle className="w-4 h-4" />
-                          <span>Chat on WhatsApp</span>
-                        </button>
+                          {listing.sellerWhatsapp && (
+                            <button
+                              onClick={handleWhatsApp}
+                              className="w-full min-h-[42px] flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg font-bold text-xs text-white bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-2xs cursor-pointer"
+                            >
+                              <MessageCircle className="w-4 h-4" />
+                              <span>Chat on WhatsApp</span>
+                            </button>
+                          )}
+                        </>
+                      ) : (
+                        <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 text-[11px] font-bold text-center">
+                          Calling &amp; WhatsApp seller contacts are restricted on your account. Submit an appeal from your Dashboard.
+                        </div>
                       )}
                     </div>
 
@@ -792,23 +821,29 @@ export const ListingDetailModal: React.FC = () => {
               <p className="text-[11px] text-slate-600 font-medium mb-2.5">
                 Inquiries are sent directly to the seller's dashboard.
               </p>
-              <form onSubmit={handleSendInquiry} className="flex gap-2">
-                <input
-                  type="text"
-                  value={inquiryText}
-                  onChange={(e) => setInquiryText(e.target.value)}
-                  placeholder={`Hi ${listing.sellerName}, is this available? Can we negotiate?`}
-                  className="flex-1 min-h-[42px] bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-emerald-600"
-                />
-                <button
-                  type="submit"
-                  disabled={isSendingMessage || !inquiryText.trim()}
-                  className="min-h-[42px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>Send</span>
-                </button>
-              </form>
+              {canMessageSeller ? (
+                <form onSubmit={handleSendInquiry} className="flex gap-2">
+                  <input
+                    type="text"
+                    value={inquiryText}
+                    onChange={(e) => setInquiryText(e.target.value)}
+                    placeholder={`Hi ${listing.sellerName}, is this available? Can we negotiate?`}
+                    className="flex-1 min-h-[42px] bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-emerald-600"
+                  />
+                  <button
+                    type="submit"
+                    disabled={isSendingMessage || !inquiryText.trim()}
+                    className="min-h-[42px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Send</span>
+                  </button>
+                </form>
+              ) : (
+                <div className="p-3 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 text-xs font-bold">
+                  Messaging sellers is currently restricted on your account. You can submit an appeal from your Dashboard.
+                </div>
+              )}
 
               {/* Report button */}
               <div className="mt-2.5 flex justify-end">

@@ -2,9 +2,12 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { AdminStats, Advertisement, ListingReport, PaymentTransaction, AuditLog, Category, User, PrivacyRequest, AdminPasscodeInfo } from '../types';
 import { api } from '../lib/api';
+import { syncUserEnforcementDoc, subscribePendingAppealsForAdmin } from '../lib/firebase';
 import { normalizePackagesMap } from '../lib/packages';
 import { ProtectedKycImage } from './ProtectedKycImage';
+import { AdminAdvertisingPanel } from './AdminAdvertisingPanel';
 import {
+  Video,
   ShieldCheck,
   DollarSign,
   Users,
@@ -103,7 +106,7 @@ export const AdminDashboard: React.FC = () => {
   const [workerCodeBusy, setWorkerCodeBusy] = useState<string | null>(null);
   const [copiedWorkerTarget, setCopiedWorkerTarget] = useState<'account' | 'public' | null>(null);
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'moderation' | 'banners' | 'pricing' | 'categories' | 'payments' | 'privacy' | 'audit' | 'security'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'moderation' | 'banners' | 'advertising' | 'pricing' | 'categories' | 'payments' | 'privacy' | 'audit' | 'security'>('overview');
 
   // Pagination states for tab pages
   const [usersPage, setUsersPage] = useState(1);
@@ -124,17 +127,20 @@ export const AdminDashboard: React.FC = () => {
   const [isBoostingManual, setIsBoostingManual] = useState(false);
 
   // Accounts & KYC Management State
-  const [userFilter, setUserFilter] = useState<'all' | 'pending' | 'approved' | 'rejected' | 'suspended' | 'business' | 'regular'>('all');
+  const [userFilter, setUserFilter] = useState<'all' | 'pending' | 'approved' | 'rejected' | 'suspended' | 'banned_suspended' | 'restricted' | 'appeals_pending' | 'business' | 'regular'>('all');
   const [userSearch, setUserSearch] = useState('');
   const [reviewingUser, setReviewingUser] = useState<User | null>(null);
   const [reviewNote, setReviewNote] = useState('');
   const [suspensionReasonInput, setSuspensionReasonInput] = useState('');
+  const [adminDecisionNote, setAdminDecisionNote] = useState('');
+  const [editCanAppeal, setEditCanAppeal] = useState(true);
   const [editRole, setEditRole] = useState<'buyer' | 'seller' | 'admin'>('seller');
   const [editAccountType, setEditAccountType] = useState<'regular' | 'business'>('regular');
   const [editPermissions, setEditPermissions] = useState({
     canPostAds: true,
     canMessage: true,
-    canPostWanted: true
+    canPostWanted: true,
+    canContactSellers: true
   });
   const [isUpdatingUserId, setIsUpdatingUserId] = useState<string | null>(null);
 
@@ -464,16 +470,39 @@ export const AdminDashboard: React.FC = () => {
     }
   }, [isPanelUnlocked, currentUser?.id, refreshDataCounter]);
 
+  const seenAppealSignatureRef = useRef<string>('');
+  useEffect(() => {
+    if (!isPanelUnlocked || currentUser?.email?.toLowerCase().trim() !== 'saviorquest3@gmail.com') {
+      seenAppealSignatureRef.current = '';
+      return;
+    }
+    const unsub = subscribePendingAppealsForAdmin((pendingList) => {
+      const sig = pendingList
+        .map((p) => `${p.userId}:${p.appealStatus}`)
+        .sort()
+        .join('|');
+      if (seenAppealSignatureRef.current && sig !== seenAppealSignatureRef.current && pendingList.length > 0) {
+        addToast(`Live update: ${pendingList.length} pending user appeal(s) waiting for review.`, 'info');
+      }
+      seenAppealSignatureRef.current = sig;
+      void loadAdminData();
+    });
+    return () => unsub();
+  }, [isPanelUnlocked, currentUser?.email]);
+
   const openUserReview = (u: User) => {
     setReviewingUser(u);
     setReviewNote(u.verificationNote || '');
     setSuspensionReasonInput(u.suspensionReason || '');
+    setAdminDecisionNote(u.appealDecisionNote || '');
+    setEditCanAppeal(u.canAppeal !== false);
     setEditRole(u.role === 'guest' ? 'buyer' : u.role);
     setEditAccountType(u.accountType === 'business' ? 'business' : 'regular');
     setEditPermissions({
       canPostAds: u.permissions?.canPostAds !== false,
       canMessage: u.permissions?.canMessage !== false,
-      canPostWanted: u.permissions?.canPostWanted !== false
+      canPostWanted: u.permissions?.canPostWanted !== false,
+      canContactSellers: u.permissions?.canContactSellers !== false
     });
   };
 
@@ -485,10 +514,13 @@ export const AdminDashboard: React.FC = () => {
       verificationNote?: string;
       allowDocumentUpdate?: boolean;
       accountType?: 'regular' | 'business';
-      accountStatus?: 'active' | 'suspended' | 'pending_onboarding';
+      accountStatus?: 'active' | 'suspended' | 'banned' | 'pending_onboarding';
       suspensionReason?: string;
+      canAppeal?: boolean;
+      appealStatus?: 'none' | 'pending' | 'approved' | 'rejected';
+      appealDecisionNote?: string;
       role?: 'buyer' | 'seller' | 'admin';
-      permissions?: { canPostAds?: boolean; canMessage?: boolean; canPostWanted?: boolean };
+      permissions?: { canPostAds?: boolean; canMessage?: boolean; canPostWanted?: boolean; canContactSellers?: boolean };
     },
     auditAction: string,
     auditDetails: string,
@@ -503,17 +535,21 @@ export const AdminDashboard: React.FC = () => {
         auditAction,
         auditDetails
       });
+      void syncUserEnforcementDoc(updated.id || targetUser.id, updated).catch(() => {});
       setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
       if (reviewingUser?.id === updated.id) {
         setReviewingUser(updated);
         setReviewNote(updated.verificationNote || '');
         setSuspensionReasonInput(updated.suspensionReason || '');
+        setAdminDecisionNote(updated.appealDecisionNote || '');
+        setEditCanAppeal(updated.canAppeal !== false);
         setEditRole(updated.role === 'guest' ? 'buyer' : updated.role);
         setEditAccountType(updated.accountType === 'business' ? 'business' : 'regular');
         setEditPermissions({
           canPostAds: updated.permissions?.canPostAds !== false,
           canMessage: updated.permissions?.canMessage !== false,
-          canPostWanted: updated.permissions?.canPostWanted !== false
+          canPostWanted: updated.permissions?.canPostWanted !== false,
+          canContactSellers: updated.permissions?.canContactSellers !== false
         });
       }
       addToast(successMessage, 'success');
@@ -1568,8 +1604,13 @@ export const AdminDashboard: React.FC = () => {
                 {users.length}
               </span>
               {users.filter((u) => u.verificationStatus === 'pending').length > 0 && (
-                <span className="px-1 py-0.2 bg-amber-400 text-slate-950 rounded-full text-[8px] font-black shrink-0">
+                <span className="px-1 py-0.2 bg-amber-400 text-slate-950 rounded-full text-[8px] font-black shrink-0" title="Pending KYC">
                   {users.filter((u) => u.verificationStatus === 'pending').length}
+                </span>
+              )}
+              {users.filter((u) => u.appealStatus === 'pending').length > 0 && (
+                <span className="px-1 py-0.2 bg-indigo-600 text-white rounded-full text-[8px] font-black shrink-0" title="Pending Appeals">
+                  {users.filter((u) => u.appealStatus === 'pending').length}
                 </span>
               )}
             </button>
@@ -1608,6 +1649,17 @@ export const AdminDashboard: React.FC = () => {
                   return true;
                 }).length}
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('advertising')}
+              className={`w-full text-left justify-start px-1.5 sm:px-2 py-1 min-h-[24px] sm:min-h-[28px] text-[clamp(9px,0.85vw,10.5px)] font-bold rounded-md transition-all flex items-center gap-1 sm:gap-1.5 cursor-pointer min-w-0 ${
+                activeTab === 'advertising' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <Video className={`w-3 h-3 shrink-0 ${activeTab === 'advertising' ? 'text-emerald-400' : 'text-emerald-700'}`} />
+              <span className="flex-1 truncate">Advertising Management</span>
             </button>
 
             <button
@@ -1700,11 +1752,20 @@ export const AdminDashboard: React.FC = () => {
       {/* TAB 1B: REGISTERED ACCOUNTS, KYC VERIFICATION, BADGES & PERMISSIONS */}
       {activeTab === 'users' && (() => {
         const q = userSearch.trim().toLowerCase();
+        const isFeatureRestrictedUser = (u: User) =>
+          u.permissions?.canPostAds === false ||
+          u.permissions?.canMessage === false ||
+          u.permissions?.canPostWanted === false ||
+          u.permissions?.canContactSellers === false;
+
         const filteredUsers = users.filter((u) => {
           if (userFilter === 'pending' && u.verificationStatus !== 'pending') return false;
           if (userFilter === 'approved' && u.verificationStatus !== 'approved') return false;
           if (userFilter === 'rejected' && u.verificationStatus !== 'rejected') return false;
           if (userFilter === 'suspended' && u.accountStatus !== 'suspended') return false;
+          if (userFilter === 'banned_suspended' && u.accountStatus !== 'banned' && u.accountStatus !== 'suspended') return false;
+          if (userFilter === 'restricted' && !isFeatureRestrictedUser(u)) return false;
+          if (userFilter === 'appeals_pending' && u.appealStatus !== 'pending') return false;
           if (userFilter === 'business' && u.accountType !== 'business') return false;
           if (userFilter === 'regular' && u.accountType === 'business') return false;
           if (!q) return true;
@@ -1720,7 +1781,9 @@ export const AdminDashboard: React.FC = () => {
 
         const pendingCount = users.filter((u) => u.verificationStatus === 'pending').length;
         const verifiedBusinessesCount = users.filter((u) => u.accountType === 'business' && u.isVerified).length;
-        const suspendedCount = users.filter((u) => u.accountStatus === 'suspended').length;
+        const bannedSuspendedCount = users.filter((u) => u.accountStatus === 'banned' || u.accountStatus === 'suspended').length;
+        const restrictedCount = users.filter(isFeatureRestrictedUser).length;
+        const appealsPendingCount = users.filter((u) => u.appealStatus === 'pending').length;
 
         const totalUsersPages = Math.max(1, Math.ceil(filteredUsers.length / ADMIN_PAGE_SIZE));
         const currentUsersPage = Math.min(usersPage, totalUsersPages);
@@ -1729,22 +1792,26 @@ export const AdminDashboard: React.FC = () => {
         return (
           <div className="space-y-1.5">
             {/* Summary Strip */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 sm:gap-1.5">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-1 sm:gap-1.5">
               <div className="bg-white px-2 py-1 rounded-lg border border-slate-200 shadow-2xs min-w-0">
                 <span className="text-[8px] font-bold text-slate-400 uppercase tracking-wider block leading-tight truncate">Registered Accounts</span>
                 <span className="text-xs font-black text-slate-900 tabular-nums">{users.length}</span>
               </div>
               <div className="bg-amber-50/70 px-2 py-1 rounded-lg border border-amber-200 shadow-2xs min-w-0">
-                <span className="text-[8px] font-bold text-amber-700 uppercase tracking-wider block leading-tight truncate">Pending KYC Review</span>
+                <span className="text-[8px] font-bold text-amber-700 uppercase tracking-wider block leading-tight truncate">Pending KYC</span>
                 <span className="text-xs font-black text-amber-900 tabular-nums">{pendingCount}</span>
               </div>
               <div className="bg-emerald-50/70 px-2 py-1 rounded-lg border border-emerald-200 shadow-2xs min-w-0">
                 <span className="text-[8px] font-bold text-emerald-700 uppercase tracking-wider block leading-tight truncate">Verified Businesses</span>
                 <span className="text-xs font-black text-emerald-900 tabular-nums">{verifiedBusinessesCount}</span>
               </div>
-              <div className="bg-rose-50/70 px-2 py-1 rounded-lg border border-rose-200 shadow-2xs min-w-0">
-                <span className="text-[8px] font-bold text-rose-700 uppercase tracking-wider block leading-tight truncate">Suspended Accounts</span>
-                <span className="text-xs font-black text-rose-900 tabular-nums">{suspendedCount}</span>
+              <div className={`px-2 py-1 rounded-lg border shadow-2xs min-w-0 ${appealsPendingCount > 0 ? 'bg-indigo-50 border-indigo-300' : 'bg-white border-slate-200'}`}>
+                <span className={`text-[8px] font-bold uppercase tracking-wider block leading-tight truncate ${appealsPendingCount > 0 ? 'text-indigo-700' : 'text-slate-400'}`}>Appeals Pending</span>
+                <span className={`text-xs font-black tabular-nums ${appealsPendingCount > 0 ? 'text-indigo-900' : 'text-slate-900'}`}>{appealsPendingCount}</span>
+              </div>
+              <div className="bg-rose-50/70 px-2 py-1 rounded-lg border border-rose-200 shadow-2xs min-w-0 col-span-2 sm:col-span-1">
+                <span className="text-[8px] font-bold text-rose-700 uppercase tracking-wider block leading-tight truncate">Banned / Restricted</span>
+                <span className="text-xs font-black text-rose-900 tabular-nums">{bannedSuspendedCount} / {restrictedCount}</span>
               </div>
             </div>
 
@@ -1769,12 +1836,14 @@ export const AdminDashboard: React.FC = () => {
               <div className="flex flex-wrap gap-1">
                 {([
                   { id: 'all', label: 'All Accounts' },
+                  { id: 'appeals_pending', label: `Appeals Pending (${appealsPendingCount})` },
+                  { id: 'banned_suspended', label: `Banned / Suspended (${bannedSuspendedCount})` },
+                  { id: 'restricted', label: `Feature Restricted (${restrictedCount})` },
                   { id: 'pending', label: `Pending Review (${pendingCount})` },
                   { id: 'approved', label: 'Verified / Approved' },
                   { id: 'rejected', label: 'Rejected KYC' },
                   { id: 'business', label: 'Business Accounts' },
-                  { id: 'regular', label: 'Regular Accounts' },
-                  { id: 'suspended', label: `Suspended (${suspendedCount})` }
+                  { id: 'regular', label: 'Regular Accounts' }
                 ] as const).map((f) => (
                   <button
                     key={f.id}
@@ -1783,7 +1852,9 @@ export const AdminDashboard: React.FC = () => {
                     className={`px-1.5 py-0.5 rounded text-[9.5px] font-bold transition-colors cursor-pointer ${
                       userFilter === f.id
                         ? 'bg-slate-900 text-white'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                        : f.id === 'appeals_pending' && appealsPendingCount > 0
+                          ? 'bg-indigo-100 text-indigo-900 hover:bg-indigo-200 border border-indigo-300'
+                          : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                     }`}
                   >
                     {f.label}
@@ -1849,7 +1920,7 @@ export const AdminDashboard: React.FC = () => {
                                   </p>
                                   <p className="lg:hidden text-[8px] text-slate-500 truncate mt-0.5">
                                     <span className="uppercase font-semibold">{u.accountType === 'business' ? 'Biz' : 'Reg'}</span>
-                                    <span className="sm:hidden"> · {u.phone || 'No phone'} · {u.accountStatus === 'suspended' ? 'Suspended' : u.onboardingCompleted ? 'Active' : 'Pending'}</span>
+                                    <span className="sm:hidden"> · {u.phone || 'No phone'} · {u.accountStatus === 'banned' ? 'Banned' : u.accountStatus === 'suspended' ? 'Suspended' : u.onboardingCompleted ? 'Active' : 'Pending'}</span>
                                     <span> · KYC: {u.verificationStatus || 'unsubmitted'}</span>
                                   </p>
                                 </div>
@@ -1890,26 +1961,36 @@ export const AdminDashboard: React.FC = () => {
                               <div className="flex flex-col items-start gap-0.5">
                                 <div className="flex items-center gap-1 flex-wrap">
                                   <span className={`px-1 py-0.2 rounded text-[8px] font-bold uppercase tracking-wider ${
+                                    u.accountStatus === 'banned' ? 'bg-rose-800 text-white' :
                                     u.accountStatus === 'suspended' ? 'bg-rose-600 text-white' :
                                     u.accountStatus === 'pending_onboarding' ? 'bg-amber-100 text-amber-800' :
                                     'bg-emerald-100 text-emerald-800'
                                   }`}>
-                                    {u.accountStatus === 'suspended'
-                                      ? 'Suspended'
-                                      : u.onboardingCompleted
-                                        ? 'Active'
-                                        : 'Pending'}
+                                    {u.accountStatus === 'banned'
+                                      ? 'Banned'
+                                      : u.accountStatus === 'suspended'
+                                        ? 'Suspended'
+                                        : u.onboardingCompleted
+                                          ? 'Active'
+                                          : 'Pending'}
                                   </span>
+                                  {u.appealStatus === 'pending' && (
+                                    <span className="px-1 rounded bg-indigo-600 text-white text-[8px] font-bold">
+                                      Appealed
+                                    </span>
+                                  )}
                                   {u.deletionRequestedAt && (
                                     <span className="px-1 rounded bg-rose-100 text-rose-800 text-[8px] font-bold">
                                       Deletion Req
                                     </span>
                                   )}
                                 </div>
-                                <span className="text-[9px] text-slate-500 truncate max-w-[130px]">
+                                <span className="text-[9px] text-slate-500 truncate max-w-[160px]">
                                   Role: <strong className="capitalize text-slate-700">{u.role}</strong>
                                   {u.permissions?.canPostAds === false ? ' · No Ads' : ''}
                                   {u.permissions?.canMessage === false ? ' · No Chat' : ''}
+                                  {u.permissions?.canPostWanted === false ? ' · No Wanted' : ''}
+                                  {u.permissions?.canContactSellers === false ? ' · No Seller Calls' : ''}
                                 </span>
                               </div>
                             </td>
@@ -2919,6 +3000,9 @@ export const AdminDashboard: React.FC = () => {
           </div>
         );
       })()}
+
+      {/* TAB 2C: ADVERTISING MANAGEMENT (Paid YouTube Video & URL Ads) */}
+      {activeTab === 'advertising' && <AdminAdvertisingPanel />}
 
       {/* TAB 3: PRICING & SETTINGS CONFIGURATION (Admin Publishing & Subscription Controls) */}
       {activeTab === 'pricing' && (
@@ -4272,8 +4356,13 @@ export const AdminDashboard: React.FC = () => {
                       <span className="font-bold uppercase text-slate-900">{reviewingUser.verificationStatus || 'unsubmitted'}</span>
 
                       <span className="text-slate-500">Account Status:</span>
-                      <span className={`font-bold uppercase ${reviewingUser.accountStatus === 'suspended' ? 'text-rose-700' : 'text-emerald-700'}`}>
+                      <span className={`font-bold uppercase ${reviewingUser.accountStatus === 'banned' || reviewingUser.accountStatus === 'suspended' ? 'text-rose-700' : 'text-emerald-700'}`}>
                         {reviewingUser.accountStatus || (reviewingUser.onboardingCompleted ? 'active' : 'pending_onboarding')}
+                      </span>
+
+                      <span className="text-slate-500">Appeal Status:</span>
+                      <span className="font-bold uppercase text-indigo-800">
+                        {reviewingUser.appealStatus || 'none'} {reviewingUser.canAppeal === false ? '(Closed)' : '(Allowed)'}
                       </span>
 
                       <span className="text-slate-500">ID Re-upload:</span>
@@ -4435,64 +4524,236 @@ export const AdminDashboard: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Section 2: Account Suspension & Reactivation */}
+                {/* Section 2: Account Ban, Suspension, Appeals & Restoration */}
                 {!isTargetAdmin && (
-                  <div className="p-2.5 rounded-lg border border-rose-200 bg-rose-50/40 space-y-2">
-                    <h4 className="text-[10.5px] font-black text-slate-900 uppercase tracking-wider">
-                      2. Account Suspension &amp; Security Controls
-                    </h4>
-                    <div className="flex flex-col sm:flex-row gap-1.5 items-stretch sm:items-center">
+                  <div className="p-2.5 rounded-lg border border-rose-200 bg-rose-50/40 space-y-2.5">
+                    <div className="flex items-center justify-between flex-wrap gap-1.5">
+                      <h4 className="text-[10.5px] font-black text-slate-900 uppercase tracking-wider">
+                        2. Account Ban, Suspension &amp; Appeal Controls
+                      </h4>
+                      <span className="text-[10px] font-bold text-slate-700">
+                        Status:{' '}
+                        <strong className={reviewingUser.accountStatus === 'banned' || reviewingUser.accountStatus === 'suspended' ? 'text-rose-700 uppercase' : 'text-emerald-700 uppercase'}>
+                          {reviewingUser.accountStatus || 'active'}
+                        </strong>
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5">
                       <input
                         type="text"
                         value={suspensionReasonInput}
                         onChange={(e) => setSuspensionReasonInput(e.target.value)}
-                        placeholder="Reason for suspending account..."
-                        className="flex-1 min-h-[30px] bg-white border border-slate-300 rounded-md px-2.5 py-1 text-[11px] text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                        placeholder="Reason for banning or suspending account (shown to user)..."
+                        className="w-full min-h-[30px] bg-white border border-slate-300 rounded-md px-2.5 py-1 text-[11px] text-slate-900 focus:outline-none focus:ring-2 focus:ring-rose-500"
                       />
-                      {reviewingUser.accountStatus === 'suspended' ? (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() =>
-                            handleAdminUserUpdate(
-                              reviewingUser,
-                              {
-                                accountStatus: reviewingUser.onboardingCompleted ? 'active' : 'pending_onboarding',
-                                suspensionReason: ''
-                              },
-                              'ADMIN_REACTIVATE_USER',
-                              `Reactivated account ${reviewingUser.email}`,
-                              'Account reactivated!'
-                            )
-                          }
-                          className="px-3 py-1 min-h-[30px] rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
-                        >
-                          <UserCheck className="w-3 h-3" />
-                          <span>Reactivate Account</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() =>
-                            handleAdminUserUpdate(
-                              reviewingUser,
-                              {
-                                accountStatus: 'suspended',
-                                suspensionReason: suspensionReasonInput.trim() || 'Suspended by platform administrator.'
-                              },
-                              'ADMIN_SUSPEND_USER',
-                              `Suspended account ${reviewingUser.email}`,
-                              'Account suspended.'
-                            )
-                          }
-                          className="px-3 py-1 min-h-[30px] rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
-                        >
-                          <Ban className="w-3 h-3" />
-                          <span>Suspend Account</span>
-                        </button>
-                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="inline-flex items-center gap-1.5 text-[10.5px] font-bold text-slate-800 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={editCanAppeal}
+                            onChange={(e) => {
+                              const nextVal = e.target.checked;
+                              setEditCanAppeal(nextVal);
+                              void handleAdminUserUpdate(
+                                reviewingUser,
+                                { canAppeal: nextVal },
+                                'ADMIN_TOGGLE_APPEAL',
+                                `${nextVal ? 'Enabled' : 'Disabled'} appeals for ${reviewingUser.email}`,
+                                nextVal ? 'User is now allowed to submit an appeal.' : 'Appeal button disabled for this user.'
+                              );
+                            }}
+                            disabled={busy}
+                            className="w-3.5 h-3.5 rounded text-indigo-600"
+                          />
+                          <span>Allow User to Submit Appeal (shows Appeal button when restricted/banned)</span>
+                        </label>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {(reviewingUser.accountStatus === 'banned' || reviewingUser.accountStatus === 'suspended') && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              handleAdminUserUpdate(
+                                reviewingUser,
+                                {
+                                  accountStatus: reviewingUser.onboardingCompleted ? 'active' : 'pending_onboarding',
+                                  suspensionReason: '',
+                                  canAppeal: true,
+                                  appealStatus: reviewingUser.appealStatus === 'pending' ? 'approved' : (reviewingUser.appealStatus || 'none'),
+                                  appealDecisionNote: adminDecisionNote.trim() || 'Account restored by administrator.',
+                                  permissions: {
+                                    canPostAds: true,
+                                    canMessage: true,
+                                    canPostWanted: true,
+                                    canContactSellers: true
+                                  }
+                                },
+                                'ADMIN_RESTORE_ACCOUNT',
+                                `Restored account and all permissions for ${reviewingUser.email}`,
+                                'Account & all marketplace features restored!'
+                              )
+                            }
+                            className="px-3 py-1 min-h-[30px] rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <UserCheck className="w-3 h-3" />
+                            <span>Restore Account &amp; Features</span>
+                          </button>
+                        )}
+
+                        {reviewingUser.accountStatus !== 'banned' && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              handleAdminUserUpdate(
+                                reviewingUser,
+                                {
+                                  accountStatus: 'banned',
+                                  suspensionReason: suspensionReasonInput.trim() || 'Banned by platform administrator.',
+                                  canAppeal: editCanAppeal
+                                },
+                                'ADMIN_BAN_USER',
+                                `Banned account ${reviewingUser.email} (canAppeal=${editCanAppeal})`,
+                                `Account banned${editCanAppeal ? ' (appeals enabled).' : ' (appeals disabled).'}`
+                              )
+                            }
+                            className="px-3 py-1 min-h-[30px] rounded-lg bg-rose-800 hover:bg-rose-900 disabled:opacity-50 text-white text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Ban className="w-3 h-3" />
+                            <span>Ban Account (Total Lockout)</span>
+                          </button>
+                        )}
+
+                        {reviewingUser.accountStatus !== 'suspended' && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              handleAdminUserUpdate(
+                                reviewingUser,
+                                {
+                                  accountStatus: 'suspended',
+                                  suspensionReason: suspensionReasonInput.trim() || 'Suspended by platform administrator.',
+                                  canAppeal: editCanAppeal
+                                },
+                                'ADMIN_SUSPEND_USER',
+                                `Suspended account ${reviewingUser.email} (canAppeal=${editCanAppeal})`,
+                                'Account suspended.'
+                              )
+                            }
+                            className="px-3 py-1 min-h-[30px] rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Ban className="w-3 h-3" />
+                            <span>Suspend Account</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
+
+                    {/* Appeal Review Box */}
+                    {(reviewingUser.appealStatus === 'pending' || Boolean(reviewingUser.appealMessage)) && (
+                      <div className="p-2.5 rounded-lg bg-indigo-50/90 border border-indigo-200 space-y-2">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="text-[10px] font-black uppercase tracking-wider text-indigo-900">
+                            User Appeal Submission ({reviewingUser.appealStatus || 'pending'})
+                          </span>
+                          {reviewingUser.appealSubmittedAt && (
+                            <span className="text-[9.5px] font-semibold text-indigo-700">
+                              Submitted: {new Date(reviewingUser.appealSubmittedAt).toLocaleString()}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-900 bg-white border border-indigo-200 rounded-md p-2 whitespace-pre-wrap leading-relaxed">
+                          {reviewingUser.appealMessage || 'No appeal message attached.'}
+                        </p>
+                        <input
+                          type="text"
+                          value={adminDecisionNote}
+                          onChange={(e) => setAdminDecisionNote(e.target.value)}
+                          placeholder="Decision note for user (optional)..."
+                          className="w-full min-h-[30px] bg-white border border-indigo-200 rounded-md px-2.5 py-1 text-[11px] text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              handleAdminUserUpdate(
+                                reviewingUser,
+                                {
+                                  accountStatus: reviewingUser.onboardingCompleted ? 'active' : 'pending_onboarding',
+                                  suspensionReason: '',
+                                  appealStatus: 'approved',
+                                  appealDecisionNote: adminDecisionNote.trim() || 'Appeal approved and full account access restored.',
+                                  canAppeal: true,
+                                  permissions: {
+                                    canPostAds: true,
+                                    canMessage: true,
+                                    canPostWanted: true,
+                                    canContactSellers: true
+                                  }
+                                },
+                                'ADMIN_APPROVE_APPEAL',
+                                `Approved appeal & restored account for ${reviewingUser.email}`,
+                                'Appeal approved! User account & features restored in real time.'
+                              )
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3 h-3" />
+                            <span>Approve Appeal &amp; Restore Account</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              handleAdminUserUpdate(
+                                reviewingUser,
+                                {
+                                  appealStatus: 'rejected',
+                                  canAppeal: true,
+                                  appealDecisionNote: adminDecisionNote.trim() || 'Appeal rejected. You may submit an updated appeal if needed.'
+                                },
+                                'ADMIN_REJECT_APPEAL',
+                                `Rejected appeal (re-appeal allowed) for ${reviewingUser.email}`,
+                                'Appeal rejected (user can submit a new appeal).'
+                              )
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <XCircle className="w-3 h-3" />
+                            <span>Reject (Allow Re-appeal)</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() =>
+                              handleAdminUserUpdate(
+                                reviewingUser,
+                                {
+                                  appealStatus: 'rejected',
+                                  canAppeal: false,
+                                  appealDecisionNote: adminDecisionNote.trim() || 'Appeal permanently denied. Appeals closed.'
+                                },
+                                'ADMIN_CLOSE_APPEAL',
+                                `Rejected appeal & closed future appeals for ${reviewingUser.email}`,
+                                'Appeal rejected and future appeals closed.'
+                              )
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-rose-700 hover:bg-rose-800 disabled:opacity-50 text-white text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Ban className="w-3 h-3" />
+                            <span>Reject &amp; Close Appeals</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -4537,7 +4798,7 @@ export const AdminDashboard: React.FC = () => {
                           onChange={(e) => setEditPermissions((p) => ({ ...p, canPostAds: e.target.checked }))}
                           className="w-3.5 h-3.5 rounded text-emerald-600"
                         />
-                        <span>Allow Posting Ads</span>
+                        <span>Allow Posting &amp; Boosting Ads</span>
                       </label>
                       <label className="flex items-center gap-1.5 text-[10.5px] font-semibold text-slate-800 cursor-pointer">
                         <input
@@ -4557,10 +4818,53 @@ export const AdminDashboard: React.FC = () => {
                         />
                         <span>Allow Wanted Leads</span>
                       </label>
+                      <label className="flex items-center gap-1.5 text-[10.5px] font-semibold text-slate-800 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={editPermissions.canContactSellers}
+                          onChange={(e) => setEditPermissions((p) => ({ ...p, canContactSellers: e.target.checked }))}
+                          className="w-3.5 h-3.5 rounded text-emerald-600"
+                        />
+                        <span>Allow Call / WhatsApp Sellers</span>
+                      </label>
                     </div>
                   </div>
 
-                  <div className="flex justify-end">
+                  <div className="flex flex-wrap justify-end gap-1.5">
+                    {(!editPermissions.canPostAds ||
+                      !editPermissions.canMessage ||
+                      !editPermissions.canPostWanted ||
+                      !editPermissions.canContactSellers) && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          const allAllowed = {
+                            canPostAds: true,
+                            canMessage: true,
+                            canPostWanted: true,
+                            canContactSellers: true
+                          };
+                          setEditPermissions(allAllowed);
+                          void handleAdminUserUpdate(
+                            reviewingUser,
+                            {
+                              permissions: allAllowed,
+                              appealStatus: reviewingUser.appealStatus === 'pending' ? 'approved' : reviewingUser.appealStatus,
+                              appealDecisionNote: adminDecisionNote.trim() || 'All marketplace features restored.'
+                            },
+                            'ADMIN_RESTORE_FEATURES',
+                            `Restored all feature permissions for ${reviewingUser.email}`,
+                            'All feature permissions restored in real time!'
+                          );
+                        }}
+                        className="px-3 py-1 min-h-[28px] rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <UserCheck className="w-3 h-3" />
+                        <span>Restore All Features</span>
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       disabled={busy}
@@ -4574,7 +4878,7 @@ export const AdminDashboard: React.FC = () => {
                           },
                           'ADMIN_UPDATE_PERMISSIONS',
                           `Updated accountType (${editAccountType}), role & permissions for ${reviewingUser.email}`,
-                          'Account settings & permissions saved!'
+                          'Account settings & permissions saved in real time!'
                         )
                       }
                       className="px-3 py-1 min-h-[28px] rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"

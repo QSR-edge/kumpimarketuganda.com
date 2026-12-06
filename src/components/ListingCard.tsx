@@ -45,6 +45,12 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
   const isAdmin = Boolean(currentUser && (currentUser.role === 'admin' || currentUser.email?.toLowerCase().trim() === 'saviorquest3@gmail.com'));
   const isOwner = Boolean(currentUser && listing.sellerId && currentUser.id === listing.sellerId);
   const canDelete = isAdmin || isOwner;
+  const canContactSellers =
+    !currentUser ||
+    isAdmin ||
+    (currentUser.accountStatus !== 'banned' &&
+      currentUser.accountStatus !== 'suspended' &&
+      currentUser.permissions?.canContactSellers !== false);
 
   const handleDeleteClick = async (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -80,6 +86,10 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
 
   const handleCall = (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!canContactSellers) {
+      addToast('Calling sellers has been restricted on your account.', 'error');
+      return;
+    }
     api.trackContact(listing.id, 'phone').catch(() => {});
     if (listing.sellerPhone) {
       window.location.href = `tel:${listing.sellerPhone}`;
@@ -88,6 +98,10 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
 
   const handleWhatsApp = (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!canContactSellers) {
+      addToast('Contacting sellers via WhatsApp has been restricted on your account.', 'error');
+      return;
+    }
     api.trackContact(listing.id, 'whatsapp').catch(() => {});
     const rawPhone = listing.sellerWhatsapp || listing.sellerPhone || '';
     const cleanPhone = rawPhone.replace(/[^0-9]/g, '');
@@ -278,18 +292,32 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
             {listing.sellerWhatsapp && (
               <button
                 onClick={handleWhatsApp}
-                title="Direct WhatsApp"
-                className="w-7 h-7 rounded-md bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100 transition-colors shrink-0 cursor-pointer flex items-center justify-center"
+                title={canContactSellers ? 'Direct WhatsApp' : 'Contacting sellers is restricted'}
+                className={`w-7 h-7 rounded-md border transition-colors shrink-0 cursor-pointer flex items-center justify-center ${
+                  canContactSellers
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                    : 'bg-slate-100 text-slate-400 border-slate-200 opacity-60'
+                }`}
               >
-                <MessageCircle className="w-3.5 h-3.5 text-emerald-700" />
+                <MessageCircle className={`w-3.5 h-3.5 ${canContactSellers ? 'text-emerald-700' : 'text-slate-400'}`} />
               </button>
             )}
             <button
               onClick={handleCall}
-              title={listing.sellerPhone ? `Call ${listing.sellerPhone}` : 'Call Seller'}
-              className="w-7 h-7 rounded-md bg-slate-100 text-slate-800 border border-slate-300 hover:bg-slate-200 transition-colors shrink-0 cursor-pointer flex items-center justify-center"
+              title={
+                !canContactSellers
+                  ? 'Calling sellers is restricted'
+                  : listing.sellerPhone
+                    ? `Call ${listing.sellerPhone}`
+                    : 'Call Seller'
+              }
+              className={`w-7 h-7 rounded-md border transition-colors shrink-0 cursor-pointer flex items-center justify-center ${
+                canContactSellers
+                  ? 'bg-slate-100 text-slate-800 border-slate-300 hover:bg-slate-200'
+                  : 'bg-slate-100 text-slate-400 border-slate-200 opacity-60'
+              }`}
             >
-              <Phone className="w-3.5 h-3.5 text-slate-700" />
+              <Phone className={`w-3.5 h-3.5 ${canContactSellers ? 'text-slate-700' : 'text-slate-400'}`} />
             </button>
           </div>
         </div>

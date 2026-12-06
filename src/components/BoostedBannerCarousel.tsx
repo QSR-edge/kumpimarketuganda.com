@@ -237,21 +237,21 @@ export const BoostedBannerCarousel: React.FC<BoostedBannerCarouselProps> = ({
         <div className="absolute -left-16 -top-16 w-44 h-44 bg-amber-500/15 rounded-full blur-2xl pointer-events-none" />
         <div className="absolute -right-16 -bottom-16 w-44 h-44 bg-orange-600/20 rounded-full blur-2xl pointer-events-none" />
 
-        <div className="relative z-10 flex flex-row items-center justify-between gap-3 sm:gap-5 px-3 sm:px-6 lg:px-7 py-2.5 sm:py-3.5 min-h-[104px] sm:min-h-[126px]">
-          {/* Left Column: Compact Product Info & CTA */}
-          <div className="flex-1 space-y-1 sm:space-y-1.5 w-full min-w-0">
+        <div className="relative z-10 flex flex-row items-center justify-between gap-[clamp(0.6rem,1.6vw,1.5rem)] px-[clamp(1.75rem,3vw,2.75rem)] py-[clamp(0.6rem,1.25vw,1.1rem)] min-h-[clamp(104px,14vw,160px)]">
+          {/* Left Column: Product Info & CTA */}
+          <div className="flex-1 space-y-[clamp(0.2rem,0.6vw,0.45rem)] min-w-0">
             {/* Top Badges */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500 text-slate-950 text-[10px] font-black uppercase tracking-wider shadow-xs">
-                <Flame className="w-3 h-3 fill-slate-950" />
+            <div className="flex flex-wrap items-center gap-[clamp(0.25rem,0.7vw,0.45rem)]">
+              <span className="inline-flex items-center gap-1 px-[clamp(0.35rem,0.8vw,0.55rem)] py-0.5 rounded bg-amber-500 text-slate-950 text-[clamp(8.5px,1vw,10.5px)] font-black uppercase tracking-wider shadow-xs">
+                <Flame className="w-[clamp(9.5px,1.1vw,12px)] h-[clamp(9.5px,1.1vw,12px)] fill-slate-950" />
                 Boosted Deal
               </span>
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/10 text-[10px] text-amber-200 font-medium truncate max-w-[120px] sm:max-w-none">
+              <span className="inline-flex items-center gap-1 px-[clamp(0.35rem,0.7vw,0.5rem)] py-0.5 rounded bg-white/10 text-[clamp(8.5px,1vw,10.5px)] text-amber-200 font-medium truncate max-w-[clamp(85px,20vw,210px)]">
                 <Tag className="w-2.5 h-2.5 shrink-0" />
                 <span className="truncate">{listing.categoryName || 'Marketplace'}</span>
               </span>
               {listing.sellerVerified && (
-                <span className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-semibold border border-emerald-500/30">
+                <span className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[clamp(9px,0.95vw,10.5px)] font-semibold border border-emerald-500/30">
                   <ShieldCheck className="w-2.5 h-2.5" />
                   Verified Seller
                 </span>
@@ -259,44 +259,44 @@ export const BoostedBannerCarousel: React.FC<BoostedBannerCarouselProps> = ({
             </div>
 
             {/* Title */}
-            <h2 className="text-xs sm:text-base lg:text-lg font-extrabold text-white tracking-tight line-clamp-1 sm:line-clamp-2 group-hover:text-amber-300 transition-colors">
+            <h2 className="text-[clamp(0.8rem,1.6vw,1.25rem)] leading-tight font-extrabold text-white tracking-tight line-clamp-1 sm:line-clamp-2 group-hover:text-amber-300 transition-colors">
               {listing.title}
             </h2>
 
             {/* Price & Location */}
-            <div className="flex flex-wrap items-baseline gap-2 sm:gap-3">
-              <span className="text-sm sm:text-lg lg:text-xl font-black text-amber-400 tabular-nums">
+            <div className="flex flex-wrap items-baseline gap-[clamp(0.4rem,1.1vw,0.85rem)]">
+              <span className="text-[clamp(0.85rem,1.75vw,1.35rem)] font-black text-amber-400 tabular-nums leading-tight">
                 {formattedPrice}
               </span>
               {listing.district && (
-                <div className="flex items-center gap-1 text-[10.5px] sm:text-xs text-slate-300 min-w-0">
-                  <MapPin className="w-3 h-3 text-amber-400 shrink-0" />
+                <div className="flex items-center gap-1 text-[clamp(10px,1.1vw,12px)] text-slate-300 min-w-0">
+                  <MapPin className="w-[clamp(10.5px,1.15vw,13px)] h-[clamp(10.5px,1.15vw,13px)] text-amber-400 shrink-0" />
                   <span className="truncate">{listing.district}</span>
                 </div>
               )}
             </div>
 
             {/* Seller & CTA Button */}
-            <div className="pt-0.5 flex flex-wrap items-center gap-2.5">
+            <div className="pt-[clamp(0.125rem,0.4vw,0.25rem)] flex flex-wrap items-center gap-[clamp(0.4rem,1vw,0.75rem)]">
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   handleCardClick(listing);
                 }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 sm:px-3.5 sm:py-1.5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-[11px] sm:text-xs rounded-lg shadow-sm transition-transform active:scale-95 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-[clamp(0.55rem,1.25vw,0.95rem)] py-[clamp(0.3rem,0.65vw,0.5rem)] bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-[clamp(10px,1.1vw,12.5px)] rounded-lg shadow-sm transition-transform active:scale-95 cursor-pointer"
               >
                 <span>View Product</span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                <ArrowRight className="w-[clamp(11.5px,1.2vw,14px)] h-[clamp(11.5px,1.2vw,14px)]" />
               </button>
-              <span className="text-[11px] text-slate-400 hidden sm:inline truncate">
+              <span className="text-[clamp(10px,1.05vw,12px)] text-slate-400 hidden sm:inline truncate">
                 Sold by <span className="text-slate-200 font-semibold">{listing.sellerName}</span>
               </span>
             </div>
           </div>
 
-          {/* Right Column: Compact Product Thumbnail */}
-          <div className="relative w-24 h-20 sm:w-44 sm:h-28 lg:w-52 lg:h-32 shrink-0 overflow-hidden rounded-lg bg-slate-950/60 border border-white/10 shadow-inner">
+          {/* Right Column: Balanced Responsive Product Thumbnail */}
+          <div className="relative w-[clamp(96px,22vw,240px)] aspect-[4/3] sm:aspect-[16/10] shrink-0 overflow-hidden rounded-lg bg-slate-950/60 border border-white/15 shadow-inner">
             <img
               src={primaryImage}
               alt={listing.title}
@@ -307,7 +307,7 @@ export const BoostedBannerCarousel: React.FC<BoostedBannerCarouselProps> = ({
               }}
             />
             {listing.condition && (
-              <div className="hidden sm:block absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/70 text-[9px] font-bold text-white uppercase tracking-wider">
+              <div className="hidden sm:block absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/70 text-[clamp(8px,0.8vw,9.5px)] font-bold text-white uppercase tracking-wider">
                 {listing.condition.replace(/_/g, ' ')}
               </div>
             )}
