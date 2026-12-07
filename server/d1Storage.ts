@@ -7,9 +7,9 @@ import type {
   PlatformSettings,
   User,
   WantedRequest,
-} from '../src/types';
-import { type AdminPasscodeRecord } from './db';
-import { normalizePackagesMap } from '../src/lib/packages';
+} from '../src/types.ts';
+import { type AdminPasscodeRecord } from './db.ts';
+import { normalizePackagesMap } from '../src/lib/packages.ts';
 
 export interface D1Config {
   accountId: string;
