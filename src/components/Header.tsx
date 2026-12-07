@@ -189,17 +189,7 @@ export const Header: React.FC = () => {
               <span>My Dashboard</span>
             </button>
 
-            {/* Direct Video Ads Portal Button (Auto-launches another browser tab) */}
-            <a
-              href="/?view=video_ads"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-1.5 h-9 px-2.5 text-xs font-bold rounded-lg border border-amber-300/80 bg-amber-500/25 hover:bg-amber-500/40 text-white transition-colors cursor-pointer whitespace-nowrap shrink-0 shadow-xs"
-              title="Advertise YouTube Video & Links (Auto-launches another browser tab)"
-            >
-              <Video className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-              <span>Video Ads</span>
-            </a>
+
 
             {/* Quick Favorites icon (visible on md+ screens) */}
             <button
@@ -544,15 +534,7 @@ export const Header: React.FC = () => {
               <LayoutDashboard className="w-4 h-4 text-emerald-600" />
               <span>My Dashboard</span>
             </button>
-            <a
-              href="/?view=video_ads"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full text-left py-2.5 px-3 text-sm font-bold flex items-center gap-2 rounded-lg text-amber-700 bg-amber-50 hover:bg-amber-100 transition-colors cursor-pointer"
-            >
-              <Video className="w-4 h-4 text-amber-600" />
-              <span>Video Ads Portal (New Tab)</span>
-            </a>
+
             <button
               onClick={() => {
                 openPrivacySafety('privacy');

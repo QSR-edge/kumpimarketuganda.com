@@ -13,57 +13,28 @@ const DEFAULT_PACKAGE_FEES_UGX: Record<string, number> = {
   renew: 2000,
 };
 
+const DEFAULT_PACKAGE_BOOST_FEES_UGX: Record<string, number> = {
+  standard: 4000,
+  featured: 5000,
+  agent: 7000,
+  bronze: 7000,
+  business_pro: 10000,
+  business_golden: 15000,
+  diamond: 20000,
+};
+
+const DEFAULT_PACKAGE_FEATURED_FEES_UGX: Record<string, number> = {
+  standard: 3000,
+  featured: 10000,
+  agent: 5000,
+  bronze: 5000,
+  business_pro: 8000,
+  business_golden: 12000,
+  diamond: 15000,
+};
+
 function getJjumaSecretKey(): string {
   return String(process.env.JJUMA_SECRET_KEY || '').trim();
-}
-
-async function resolveVideoAdPackageFeeUgx(packageId: string): Promise<{ feeUgx: number; error?: string }> {
-  const pkgId = String(packageId || '').trim();
-  if (!pkgId) {
-    return { feeUgx: 0, error: 'Advertising package selection is required.' };
-  }
-  const accountId = (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
-  const apiToken = (process.env.CLOUDFLARE_API_TOKEN || '').trim();
-  const dbId = (process.env.CLOUDFLARE_D1_DATABASE_ID || '').trim();
-  if (accountId && apiToken && dbId) {
-    try {
-      const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${dbId}/query`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${apiToken}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sql: `SELECT price_ugx, is_active, raw_json FROM advertising_packages WHERE id = ? LIMIT 1`,
-          params: [pkgId],
-        }),
-      });
-      if (r.ok) {
-        const j: any = await r.json().catch(() => null);
-        const row = j?.result?.[0]?.results?.[0];
-        if (row) {
-          let isActive = Number(row.is_active) !== 0;
-          let priceUgx = Number(row.price_ugx || 0);
-          if (row.raw_json) {
-            try {
-              const parsed = JSON.parse(row.raw_json);
-              if (typeof parsed.isActive === 'boolean') isActive = parsed.isActive;
-              if (typeof parsed.priceUgx === 'number') priceUgx = parsed.priceUgx;
-            } catch {}
-          }
-          if (!isActive) return { feeUgx: 0, error: 'Selected advertising package is currently disabled.' };
-          if (priceUgx > 0) return { feeUgx: Math.round(priceUgx) };
-        }
-      }
-    } catch {}
-  }
-  try {
-    const mod: any = await import('./db.js');
-    if (mod?.db && typeof mod.db.getAdvertisingPackage === 'function') {
-      const pkg = mod.db.getAdvertisingPackage(pkgId);
-      if (!pkg) return { feeUgx: 0, error: 'Advertising package not found.' };
-      if (pkg.isActive === false) return { feeUgx: 0, error: 'Selected advertising package is currently disabled.' };
-      return { feeUgx: Math.max(0, Math.round(Number(pkg.priceUgx || 0))) };
-    }
-  } catch {}
-  return { feeUgx: 0, error: 'Advertising package could not be verified.' };
 }
 
 async function resolvePackageFeeFromD1OrDefault(packageId: unknown, type: unknown, requestedAmount: number, callerIsAdmin: boolean): Promise<number> {
@@ -105,14 +76,17 @@ async function resolvePackageFeeFromD1OrDefault(packageId: unknown, type: unknow
 
   const isBoost = String(type || '').toLowerCase() === 'boost';
   const isFreeBoost = Boolean(settings?.freeBoostEnabled ?? settings?.free_boost_enabled);
-  const pkgObj = settings?.packages?.[normPkg];
+  const pkgObj = settings?.packages?.[normPkg] || (rawPkg === 'business' ? settings?.packages?.business : undefined);
+  const defaultBoost = DEFAULT_PACKAGE_BOOST_FEES_UGX[normPkg] ?? 4000;
   const resolvedBoostPrice = isFreeBoost
     ? 0
     : typeof pkgObj?.boostPriceUgx === 'number'
       ? Math.max(0, Number(pkgObj.boostPriceUgx))
-      : typeof settings?.boostPriceUgx === 'number'
-        ? Math.max(0, Number(settings.boostPriceUgx))
-        : 5000;
+      : typeof pkgObj?.boost_price_ugx === 'number'
+        ? Math.max(0, Number(pkgObj.boost_price_ugx))
+        : typeof settings?.boostPriceUgx === 'number'
+          ? Math.max(0, Number(settings.boostPriceUgx))
+          : defaultBoost;
 
   if (isBoost) {
     return resolvedBoostPrice;
@@ -141,7 +115,8 @@ async function resolvePackageFeeFromD1OrDefault(packageId: unknown, type: unknow
         : (DEFAULT_PACKAGE_FEES_UGX[normPkg] ?? DEFAULT_PACKAGE_FEES_UGX.standard);
 
   const boostAddon = resolvedBoostPrice;
-  const featAddon = isFreePosting ? 0 : Math.max(0, Number(pkgObj?.featuredPriceUgx ?? 10000));
+  const defaultFeat = DEFAULT_PACKAGE_FEATURED_FEES_UGX[normPkg] ?? 10000;
+  const featAddon = isFreePosting ? 0 : Math.max(0, Number(pkgObj?.featuredPriceUgx ?? pkgObj?.featured_price_ugx ?? defaultFeat));
   const roundedReq = Number.isFinite(requestedAmount) ? Math.round(requestedAmount) : 0;
   if (
     roundedReq > baseFee &&
@@ -304,29 +279,8 @@ export default async function jjumaHandler(req: any, res: any) {
         return;
       }
 
-      const requestedType = String(body.type || '').trim().toLowerCase();
       const requestedAmount = Number(body.amountUgx || body.amount || 0);
-      let amountUgx = 0;
-      if (requestedType === 'video_ad') {
-        const clientTag = String(req.headers?.['x-kumpi-client'] || '').toLowerCase();
-        const ua = String(req.headers?.['user-agent'] || '');
-        if (clientTag === 'apk' || ua.includes('KumpiMarketApp')) {
-          res.status(403).json({
-            success: false,
-            error: 'Video advertisement submissions and payments are only available on the website.',
-          });
-          return;
-        }
-        const adPkgId = String(body.advertisingPackageId || body.packageId || '').trim();
-        const resolvedAdFee = await resolveVideoAdPackageFeeUgx(adPkgId);
-        if (resolvedAdFee.error || resolvedAdFee.feeUgx <= 0) {
-          res.status(400).json({ success: false, error: resolvedAdFee.error || 'Valid advertising package price required.' });
-          return;
-        }
-        amountUgx = resolvedAdFee.feeUgx;
-      } else {
-        amountUgx = await resolvePackageFeeFromD1OrDefault(body.packageId, body.type, requestedAmount, isAdminToken(auth));
-      }
+      const amountUgx = await resolvePackageFeeFromD1OrDefault(body.packageId, body.type, requestedAmount, isAdminToken(auth));
       if (!Number.isFinite(amountUgx) || amountUgx <= 0) {
         res.status(400).json({ error: 'Valid positive amountUgx is required' });
         return;
@@ -488,12 +442,13 @@ export default async function jjumaHandler(req: any, res: any) {
       };
 
       const submitPay = async (quoteSnapshot: any) => {
+        const sessionAmount = Number(quoteSnapshot?.amount ?? amount);
         const displayAmount = Number(
           quoteSnapshot?.display_total_to_pay ??
             quoteSnapshot?.total_to_pay ??
             quoteSnapshot?.customer_pays ??
             body.displayAmount ??
-            amount
+            sessionAmount
         );
         const payPayload: Record<string, any> = {
           sender_name: senderName,
@@ -501,8 +456,8 @@ export default async function jjumaHandler(req: any, res: any) {
           sender_phone: senderPhone,
           message: '',
           anonymous_donation: false,
-          amount,
-          source_amount: amount,
+          amount: sessionAmount,
+          source_amount: sessionAmount,
           source_currency: 'UGX',
           currency: 'UGX',
           display_amount: displayAmount,

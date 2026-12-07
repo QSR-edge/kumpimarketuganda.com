@@ -5,9 +5,8 @@ import { api } from '../lib/api';
 import { syncUserEnforcementDoc, subscribePendingAppealsForAdmin } from '../lib/firebase';
 import { normalizePackagesMap } from '../lib/packages';
 import { ProtectedKycImage } from './ProtectedKycImage';
-import { AdminAdvertisingPanel } from './AdminAdvertisingPanel';
+
 import {
-  Video,
   ShieldCheck,
   DollarSign,
   Users,
@@ -106,7 +105,7 @@ export const AdminDashboard: React.FC = () => {
   const [workerCodeBusy, setWorkerCodeBusy] = useState<string | null>(null);
   const [copiedWorkerTarget, setCopiedWorkerTarget] = useState<'account' | 'public' | null>(null);
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'moderation' | 'banners' | 'advertising' | 'pricing' | 'categories' | 'payments' | 'privacy' | 'audit' | 'security'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'moderation' | 'banners' | 'pricing' | 'categories' | 'payments' | 'privacy' | 'audit' | 'security'>('overview');
 
   // Pagination states for tab pages
   const [usersPage, setUsersPage] = useState(1);
@@ -1653,17 +1652,6 @@ export const AdminDashboard: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => setActiveTab('advertising')}
-              className={`w-full text-left justify-start px-1.5 sm:px-2 py-1 min-h-[24px] sm:min-h-[28px] text-[clamp(9px,0.85vw,10.5px)] font-bold rounded-md transition-all flex items-center gap-1 sm:gap-1.5 cursor-pointer min-w-0 ${
-                activeTab === 'advertising' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              <Video className={`w-3 h-3 shrink-0 ${activeTab === 'advertising' ? 'text-emerald-400' : 'text-emerald-700'}`} />
-              <span className="flex-1 truncate">Advertising Management</span>
-            </button>
-
-            <button
-              type="button"
               onClick={() => setActiveTab('pricing')}
               className={`w-full text-left justify-start px-1.5 sm:px-2 py-1 min-h-[24px] sm:min-h-[28px] text-[clamp(9px,0.85vw,10.5px)] font-bold rounded-md transition-all flex items-center gap-1 sm:gap-1.5 cursor-pointer min-w-0 ${
                 activeTab === 'pricing' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-700 hover:bg-slate-100'
@@ -3001,8 +2989,6 @@ export const AdminDashboard: React.FC = () => {
         );
       })()}
 
-      {/* TAB 2C: ADVERTISING MANAGEMENT (Paid YouTube Video & URL Ads) */}
-      {activeTab === 'advertising' && <AdminAdvertisingPanel />}
 
       {/* TAB 3: PRICING & SETTINGS CONFIGURATION (Admin Publishing & Subscription Controls) */}
       {activeTab === 'pricing' && (
@@ -4576,11 +4562,15 @@ export const AdminDashboard: React.FC = () => {
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={() =>
-                              handleAdminUserUpdate(
+                            onClick={() => {
+                              const restoredStatus =
+                                reviewingUser.onboardingCompleted || (reviewingUser.phone && reviewingUser.district)
+                                  ? 'active'
+                                  : 'pending_onboarding';
+                              void handleAdminUserUpdate(
                                 reviewingUser,
                                 {
-                                  accountStatus: reviewingUser.onboardingCompleted ? 'active' : 'pending_onboarding',
+                                  accountStatus: restoredStatus,
                                   suspensionReason: '',
                                   canAppeal: true,
                                   appealStatus: reviewingUser.appealStatus === 'pending' ? 'approved' : (reviewingUser.appealStatus || 'none'),
@@ -4595,8 +4585,8 @@ export const AdminDashboard: React.FC = () => {
                                 'ADMIN_RESTORE_ACCOUNT',
                                 `Restored account and all permissions for ${reviewingUser.email}`,
                                 'Account & all marketplace features restored!'
-                              )
-                            }
+                              );
+                            }}
                             className="px-3 py-1 min-h-[30px] rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
                           >
                             <UserCheck className="w-3 h-3" />
@@ -4604,53 +4594,51 @@ export const AdminDashboard: React.FC = () => {
                           </button>
                         )}
 
-                        {reviewingUser.accountStatus !== 'banned' && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() =>
-                              handleAdminUserUpdate(
-                                reviewingUser,
-                                {
-                                  accountStatus: 'banned',
-                                  suspensionReason: suspensionReasonInput.trim() || 'Banned by platform administrator.',
-                                  canAppeal: editCanAppeal
-                                },
-                                'ADMIN_BAN_USER',
-                                `Banned account ${reviewingUser.email} (canAppeal=${editCanAppeal})`,
-                                `Account banned${editCanAppeal ? ' (appeals enabled).' : ' (appeals disabled).'}`
-                              )
-                            }
-                            className="px-3 py-1 min-h-[30px] rounded-lg bg-rose-800 hover:bg-rose-900 disabled:opacity-50 text-white text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <Ban className="w-3 h-3" />
-                            <span>Ban Account (Total Lockout)</span>
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            handleAdminUserUpdate(
+                              reviewingUser,
+                              {
+                                accountStatus: 'banned',
+                                suspensionReason: suspensionReasonInput.trim() || 'Banned by platform administrator.',
+                                canAppeal: editCanAppeal
+                              },
+                              'ADMIN_BAN_USER',
+                              `Banned account ${reviewingUser.email} (canAppeal=${editCanAppeal})`,
+                              reviewingUser.accountStatus === 'banned'
+                                ? 'Ban details updated.'
+                                : `Account banned${editCanAppeal ? ' (appeals enabled).' : ' (appeals disabled).'}`
+                            )
+                          }
+                          className="px-3 py-1 min-h-[30px] rounded-lg bg-rose-800 hover:bg-rose-900 disabled:opacity-50 text-white text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Ban className="w-3 h-3" />
+                          <span>{reviewingUser.accountStatus === 'banned' ? 'Update Ban Reason' : 'Ban Account (Total Lockout)'}</span>
+                        </button>
 
-                        {reviewingUser.accountStatus !== 'suspended' && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() =>
-                              handleAdminUserUpdate(
-                                reviewingUser,
-                                {
-                                  accountStatus: 'suspended',
-                                  suspensionReason: suspensionReasonInput.trim() || 'Suspended by platform administrator.',
-                                  canAppeal: editCanAppeal
-                                },
-                                'ADMIN_SUSPEND_USER',
-                                `Suspended account ${reviewingUser.email} (canAppeal=${editCanAppeal})`,
-                                'Account suspended.'
-                              )
-                            }
-                            className="px-3 py-1 min-h-[30px] rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <Ban className="w-3 h-3" />
-                            <span>Suspend Account</span>
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() =>
+                            handleAdminUserUpdate(
+                              reviewingUser,
+                              {
+                                accountStatus: 'suspended',
+                                suspensionReason: suspensionReasonInput.trim() || 'Suspended by platform administrator.',
+                                canAppeal: editCanAppeal
+                              },
+                              'ADMIN_SUSPEND_USER',
+                              `Suspended account ${reviewingUser.email} (canAppeal=${editCanAppeal})`,
+                              reviewingUser.accountStatus === 'suspended' ? 'Suspension details updated.' : 'Account suspended.'
+                            )
+                          }
+                          className="px-3 py-1 min-h-[30px] rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Ban className="w-3 h-3" />
+                          <span>{reviewingUser.accountStatus === 'suspended' ? 'Update Suspension Reason' : 'Suspend Account'}</span>
+                        </button>
                       </div>
                     </div>
 
@@ -4681,11 +4669,15 @@ export const AdminDashboard: React.FC = () => {
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={() =>
-                              handleAdminUserUpdate(
+                            onClick={() => {
+                              const restoredStatus =
+                                reviewingUser.onboardingCompleted || (reviewingUser.phone && reviewingUser.district)
+                                  ? 'active'
+                                  : 'pending_onboarding';
+                              void handleAdminUserUpdate(
                                 reviewingUser,
                                 {
-                                  accountStatus: reviewingUser.onboardingCompleted ? 'active' : 'pending_onboarding',
+                                  accountStatus: restoredStatus,
                                   suspensionReason: '',
                                   appealStatus: 'approved',
                                   appealDecisionNote: adminDecisionNote.trim() || 'Appeal approved and full account access restored.',
@@ -4700,8 +4692,8 @@ export const AdminDashboard: React.FC = () => {
                                 'ADMIN_APPROVE_APPEAL',
                                 `Approved appeal & restored account for ${reviewingUser.email}`,
                                 'Appeal approved! User account & features restored in real time.'
-                              )
-                            }
+                              );
+                            }}
                             className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
                           >
                             <CheckCircle2 className="w-3 h-3" />
@@ -4846,10 +4838,14 @@ export const AdminDashboard: React.FC = () => {
                             canContactSellers: true
                           };
                           setEditPermissions(allAllowed);
+                          setSuspensionReasonInput('');
                           void handleAdminUserUpdate(
                             reviewingUser,
                             {
                               permissions: allAllowed,
+                              ...(reviewingUser.accountStatus !== 'banned' && reviewingUser.accountStatus !== 'suspended'
+                                ? { suspensionReason: '' }
+                                : {}),
                               appealStatus: reviewingUser.appealStatus === 'pending' ? 'approved' : reviewingUser.appealStatus,
                               appealDecisionNote: adminDecisionNote.trim() || 'All marketplace features restored.'
                             },
@@ -4868,19 +4864,32 @@ export const AdminDashboard: React.FC = () => {
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() =>
-                        handleAdminUserUpdate(
+                      onClick={() => {
+                        const hasFeatureRestrictions =
+                          !editPermissions.canPostAds ||
+                          !editPermissions.canMessage ||
+                          !editPermissions.canPostWanted ||
+                          !editPermissions.canContactSellers;
+                        const trimmedReason = suspensionReasonInput.trim();
+                        const isAccountActive =
+                          reviewingUser.accountStatus !== 'banned' && reviewingUser.accountStatus !== 'suspended';
+                        void handleAdminUserUpdate(
                           reviewingUser,
                           {
                             accountType: editAccountType,
                             ...(isTargetAdmin ? {} : { role: editRole }),
-                            permissions: editPermissions
+                            permissions: editPermissions,
+                            ...(hasFeatureRestrictions && trimmedReason
+                              ? { suspensionReason: trimmedReason, canAppeal: editCanAppeal }
+                              : !hasFeatureRestrictions && isAccountActive
+                              ? { suspensionReason: '' }
+                              : {}),
                           },
                           'ADMIN_UPDATE_PERMISSIONS',
                           `Updated accountType (${editAccountType}), role & permissions for ${reviewingUser.email}`,
                           'Account settings & permissions saved in real time!'
-                        )
-                      }
+                        );
+                      }}
                       className="px-3 py-1 min-h-[28px] rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                     >
                       <Save className="w-3 h-3 text-emerald-400" />

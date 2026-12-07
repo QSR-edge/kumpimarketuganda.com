@@ -13,19 +13,12 @@ import {
   PromotionPackage,
   PrivacyRequest,
   AdminPasscodeInfo,
-  AdminPasscodeStatus,
-  VideoAdPlacement,
-  AdvertisingPackage,
-  VideoAdvertisement,
-  PublicVideoAdvertisement,
-  VideoAdPaymentRecord,
-  VideoAdAnalyticsSummary
+  AdminPasscodeStatus
 } from '../types';
 import { INITIAL_LISTINGS, INITIAL_SETTINGS, INITIAL_CATEGORIES, INITIAL_WANTED_REQUESTS } from '../data/initialData';
 import { getFirebaseIdToken } from './firebase';
 import { normalizePackagesMap } from './packages';
 import { isSafeMediaUrl, sanitizeAttributesRecord, sanitizePhoneInput, sanitizePlainText } from './sanitize';
-import { isApkRuntime } from './youtubeAds';
 
 export const ACCOUNT_WORKER_BASE = (
   import.meta.env.VITE_ACCOUNT_WORKER_URL || 'https://kumpimarketaccountworker.saviorquest3.workers.dev'
@@ -145,7 +138,7 @@ export function getAlternateImageUrl(url: string | undefined): string | null {
 }
 
 export interface ActiveCheckoutContext {
-  type: 'posting' | 'renewal';
+  type: 'posting' | 'renewal' | 'boost';
   slug?: string;
   reference?: string;
   referenceCode?: string;
@@ -154,6 +147,7 @@ export interface ActiveCheckoutContext {
   durationDays?: number;
   draftAd?: any;
   renewalListing?: Advertisement;
+  boostListing?: Advertisement;
   createdAt?: number;
 }
 
@@ -336,63 +330,6 @@ export async function fetchApi<T>(path: string, options: RequestInit = {}, user?
   return JSON.parse(text) as T;
 }
 
-async function fetchAdvertisingJson<T>(
-  subPath: string,
-  options: RequestInit = {},
-  requireAuth: boolean = false
-): Promise<T> {
-  const exec = async (forceRefresh: boolean) => {
-    const headers = new Headers(options.headers || {});
-    headers.set('Accept', 'application/json');
-    if (options.body && !headers.has('Content-Type')) {
-      headers.set('Content-Type', 'application/json');
-    }
-    if (isApkRuntime()) {
-      headers.set('X-Kumpi-Client', 'apk');
-    }
-    const idToken = await getFirebaseIdToken(forceRefresh).catch(() => null);
-    if (idToken) {
-      headers.set('Authorization', `Bearer ${idToken}`);
-    } else if (requireAuth) {
-      throw new Error('Authentication required. Please sign in to manage video advertisements.');
-    }
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10000);
-    try {
-      return await fetch(`${API_BASE}/advertising${subPath}`, {
-        ...options,
-        headers,
-        cache: 'no-store',
-        signal: options.signal || controller.signal
-      });
-    } finally {
-      clearTimeout(timer);
-    }
-  };
-
-  let response: Response;
-  try {
-    response = await exec(false);
-    if (response.status === 401 && requireAuth) {
-      response = await exec(true);
-    }
-  } catch (err: any) {
-    if (err?.message && err.message.includes('Authentication required')) throw err;
-    throw new Error(`Advertising endpoint ${subPath} unreachable (offline or timeout)`);
-  }
-
-  const ct = response.headers.get('content-type') || '';
-  if (!ct.includes('application/json')) {
-    throw new Error(`Advertising endpoint ${subPath} returned non-JSON response (${response.status})`);
-  }
-
-  const data = (await response.json().catch(() => ({}))) as any;
-  if (!response.ok) {
-    throw new Error(data?.error || data?.message || `Advertising request failed (${response.status})`);
-  }
-  return data as T;
-}
-
 let cachedSettings: PlatformSettings | null = null;
 let cachedSettingsAt = 0;
 let cachedCategories: Category[] | null = null;
@@ -446,6 +383,11 @@ export function invalidateAllCaches() {
       localStorage.removeItem('findit_cached_listings');
     }
   } catch {}
+}
+
+function isClientRejectableError(err: any): boolean {
+  const status = Number(err?.status || 0);
+  return status === 400 || status === 401 || status === 403 || status === 404 || status === 409 || status === 413 || status === 422 || status === 429;
 }
 
 async function syncRecordToBackend(
@@ -684,7 +626,8 @@ async function deleteListingInD1(id: string): Promise<boolean> {
       body: JSON.stringify({ id })
     });
     return Boolean(res?.success);
-  } catch {
+  } catch (err) {
+    if (isClientRejectableError(err)) throw err;
     return false;
   }
 }
@@ -1311,7 +1254,8 @@ export const api = {
     if (
       payload.isVerified !== undefined ||
       payload.verificationStatus !== undefined ||
-      payload.accountStatus !== undefined
+      payload.accountStatus !== undefined ||
+      payload.appealStatus !== undefined
     ) {
       await fetchD1Json('?action=sync-seller-badge', {
         method: 'POST',
@@ -1322,7 +1266,7 @@ export const api = {
         })
       }).catch(() => {});
     }
-    invalidateListingsCache();
+    invalidateAllCaches();
     return res.user;
   },
 
@@ -1626,7 +1570,7 @@ export const api = {
     }
 
     if (!params.sellerId && !params.phone && (!params.status || params.status === 'active')) {
-      all = all.filter(l => l.status === 'active');
+      all = all.filter(l => l.status === 'active' && (l as any).sellerSuspended !== true);
     }
 
     cachedListingsByQuery.set(cacheKey, { data: all, timestamp: now });
@@ -1645,11 +1589,28 @@ export const api = {
             ...res.listing,
             images: Array.isArray(res.listing.images) ? res.listing.images.map(normalizeImageUrl) : [normalizeImageUrl(undefined)]
           },
-          similar: Array.isArray(res.similar) ? res.similar.filter(s => !isMockListingId(s.id)).map(s => ({ ...s, images: Array.isArray(s.images) ? s.images.map(normalizeImageUrl) : [normalizeImageUrl(undefined)] })) : [],
-          sellerListings: Array.isArray(res.sellerListings) ? res.sellerListings.filter(s => !isMockListingId(s.id)).map(s => ({ ...s, images: Array.isArray(s.images) ? s.images.map(normalizeImageUrl) : [normalizeImageUrl(undefined)] })) : []
+          similar: Array.isArray(res.similar)
+            ? res.similar.filter(s => !isMockListingId(s.id) && (s as any).sellerSuspended !== true && s.status === 'active').map(s => ({ ...s, images: Array.isArray(s.images) ? s.images.map(normalizeImageUrl) : [normalizeImageUrl(undefined)] }))
+            : [],
+          sellerListings: Array.isArray(res.sellerListings)
+            ? res.sellerListings.filter(s => !isMockListingId(s.id) && (s as any).sellerSuspended !== true && s.status === 'active').map(s => ({ ...s, images: Array.isArray(s.images) ? s.images.map(normalizeImageUrl) : [normalizeImageUrl(undefined)] }))
+            : []
         };
       }
-    } catch {}
+    } catch (err: any) {
+      if (err?.status === 404 || err?.status === 403) {
+        try {
+          const cachedRaw = localStorage.getItem('findit_cached_listings');
+          if (cachedRaw) {
+            const parsed = JSON.parse(cachedRaw);
+            if (Array.isArray(parsed)) {
+              localStorage.setItem('findit_cached_listings', JSON.stringify(parsed.filter((l: any) => l?.id !== id)));
+            }
+          }
+        } catch {}
+        throw new Error(err?.message || 'Listing not found');
+      }
+    }
 
     let allListings: Advertisement[] = [];
     const cached = localStorage.getItem('findit_cached_listings');
@@ -1658,28 +1619,42 @@ export const api = {
         allListings = JSON.parse(cached).filter((l: Advertisement) => l && !isMockListingId(l.id));
       } catch {}
     }
-    let rawListing = allListings.find(l => l.id === id);
+    let rawListing: Advertisement | undefined;
+    try {
+      rawListing = (await getListingFromD1(id)) || undefined;
+      if (rawListing && isMockListingId(rawListing.id)) rawListing = undefined;
+    } catch {}
+
     if (!rawListing) {
-      try {
-        rawListing = (await getListingFromD1(id)) || undefined;
-        if (rawListing && isMockListingId(rawListing.id)) rawListing = undefined;
-      } catch {}
+      rawListing = allListings.find(l => l.id === id);
     }
-    if (!rawListing) {
+    const viewerIsOwnerOrAdmin = Boolean(
+      user && (user.role === 'admin' || (rawListing && rawListing.sellerId === user.id))
+    );
+    if (!rawListing || ((rawListing as any).sellerSuspended === true && !viewerIsOwnerOrAdmin)) {
+      try {
+        localStorage.setItem('findit_cached_listings', JSON.stringify(allListings.filter(l => l.id !== id)));
+      } catch {}
       throw new Error('Listing not found');
     }
     const listing = {
       ...rawListing,
       images: Array.isArray(rawListing.images) ? rawListing.images.map(normalizeImageUrl) : [normalizeImageUrl(undefined)]
     };
-    const similar = allListings.filter(l => l.id !== id && l.categoryId === listing.categoryId).slice(0, 4).map(s => ({
-      ...s,
-      images: Array.isArray(s.images) ? s.images.map(normalizeImageUrl) : [normalizeImageUrl(undefined)]
-    }));
-    const sellerListings = allListings.filter(l => l.id !== id && l.sellerId === listing.sellerId).slice(0, 3).map(s => ({
-      ...s,
-      images: Array.isArray(s.images) ? s.images.map(normalizeImageUrl) : [normalizeImageUrl(undefined)]
-    }));
+    const similar = allListings
+      .filter(l => l.id !== id && l.categoryId === listing.categoryId && l.status === 'active' && (l as any).sellerSuspended !== true)
+      .slice(0, 4)
+      .map(s => ({
+        ...s,
+        images: Array.isArray(s.images) ? s.images.map(normalizeImageUrl) : [normalizeImageUrl(undefined)]
+      }));
+    const sellerListings = allListings
+      .filter(l => l.id !== id && l.sellerId === listing.sellerId && l.status === 'active' && (l as any).sellerSuspended !== true)
+      .slice(0, 3)
+      .map(s => ({
+        ...s,
+        images: Array.isArray(s.images) ? s.images.map(normalizeImageUrl) : [normalizeImageUrl(undefined)]
+      }));
     return { listing, similar, sellerListings };
   },
 
@@ -1902,9 +1877,16 @@ export const api = {
     try {
       updatedAd = await fetchApi<Advertisement>(`/listings/${id}`, { method: 'PUT', body: JSON.stringify(patchData) }, user);
       savedOnBackend = true;
-    } catch {}
+    } catch (err) {
+      if (isClientRejectableError(err)) throw err;
+    }
 
-    // Merge into local cache (and Cloudflare D1 when static/serverless)
+    if (!savedOnBackend) {
+      const d1Updated = await updateListingInD1(id, patchData);
+      if (d1Updated) updatedAd = d1Updated;
+    }
+
+    // Merge into local cache only after server/D1 succeeded
     try {
       const stored = localStorage.getItem('findit_cached_listings');
       const existing: Advertisement[] = stored ? JSON.parse(stored) : [];
@@ -1913,24 +1895,11 @@ export const api = {
         const merged = updatedAd || { ...existing[index], ...patchData };
         existing[index] = merged;
         localStorage.setItem('findit_cached_listings', JSON.stringify(existing));
-        if (!savedOnBackend) {
-          await saveListingToD1(merged).catch(() => {});
-        }
         if (!updatedAd) updatedAd = merged;
       }
     } catch {}
 
-    if (updatedAd) {
-      if (!savedOnBackend) {
-        await saveListingToD1(updatedAd).catch(() => {});
-      }
-      return updatedAd;
-    }
-    if (!savedOnBackend) {
-      const d1Updated = await updateListingInD1(id, patchData);
-      if (d1Updated) return d1Updated;
-    }
-    return { id, ...patchData } as Advertisement;
+    return updatedAd || ({ id, ...patchData } as Advertisement);
   },
 
   bulkUpdateListingPrices: async (
@@ -2005,14 +1974,14 @@ export const api = {
       await fetchApi<{ success: boolean }>(`/listings/${id}`, { method: 'DELETE' }, user || undefined);
       deletedOnBackend = true;
     } catch (e) {
+      if (isClientRejectableError(e)) throw e;
       console.warn('Backend API deleteListing notice:', e);
     }
 
     if (!deletedOnBackend) {
-      try {
-        await deleteListingInD1(id);
-      } catch (e) {
-        console.error('deleteListingInD1 error:', e);
+      const d1Deleted = await deleteListingInD1(id);
+      if (!d1Deleted) {
+        throw new Error('Unable to delete advertisement right now.');
       }
     }
 
@@ -2067,7 +2036,7 @@ export const api = {
     } catch {}
 
     const all = await api.getListings({}, undefined, forceRefresh);
-    items = all.filter((ad) => ad && ad.status === 'active' && ad.isBoosted && ad.isBannerActive !== false);
+    items = all.filter((ad) => ad && ad.status === 'active' && (ad as any).sellerSuspended !== true && ad.isBoosted && ad.isBannerActive !== false);
     cachedBoostedBanner = items;
     cachedBoostedBannerAt = now;
     return items;
@@ -2159,6 +2128,9 @@ export const api = {
     if (!updatedAd) {
       throw new Error('Unable to activate boost. Please verify payment and try again.');
     }
+
+    invalidateListingsCache();
+    setActiveCheckoutContext(null);
 
     try {
       const stored = localStorage.getItem('findit_cached_listings');
@@ -2277,7 +2249,7 @@ export const api = {
       result = await fetchApi<Advertisement>(`/listings/${id}/action`, { method: 'POST', body: JSON.stringify({ action, reason }) }, user);
       savedOnBackend = true;
     } catch (err) {
-      // Fallback
+      if (isClientRejectableError(err)) throw err;
     }
 
     const statusMap: Record<string, AdvertisementStatus> = {
@@ -2285,31 +2257,22 @@ export const api = {
       reject: 'rejected',
       pause: 'paused',
       activate: 'active',
+      resume: 'active',
+      mark_sold: 'sold',
       archive: 'removed',
     };
     const targetStatus: AdvertisementStatus = statusMap[action] || 'active';
 
-    if (!result) {
-      try {
-        const cached = localStorage.getItem('findit_cached_listings');
-        const list: Advertisement[] = cached ? JSON.parse(cached) : [];
-        const item = list.find(l => l.id === id);
-        if (item) {
-          result = {
-            ...item,
-            status: targetStatus,
-            rejectionReason: action === 'reject' ? reason : undefined
-          };
-        }
-      } catch {}
+    if (!savedOnBackend) {
+      const updated = await updateListingInD1(id, {
+        status: targetStatus,
+        rejectionReason: action === 'reject' ? reason : undefined
+      });
+      if (updated) result = updated;
     }
 
     if (result) {
-      if (!savedOnBackend) {
-        await saveListingToD1(result).catch(() => {});
-      }
-
-      // Update local storage cache
+      // Update local storage cache only after backend/D1 confirmed
       try {
         const stored = localStorage.getItem('findit_cached_listings');
         if (stored) {
@@ -2322,14 +2285,6 @@ export const api = {
         }
       } catch {}
       return result;
-    }
-
-    if (!savedOnBackend) {
-      const updated = await updateListingInD1(id, {
-        status: targetStatus,
-        rejectionReason: action === 'reject' ? reason : undefined
-      });
-      if (updated) return updated;
     }
 
     return { id, status: targetStatus } as Advertisement;
@@ -2519,7 +2474,7 @@ export const api = {
     payload: {
       listingId?: string;
       draftListing?: any;
-      type?: 'posting' | 'renewal';
+      type?: 'posting' | 'renewal' | 'boost';
       packageId?: string;
       packageName?: string;
       amountUgx?: number;
@@ -2533,7 +2488,7 @@ export const api = {
     const resolvedPhone = (payload.customerPhone || user?.phone || '').trim();
     const rawUserEmail = user?.email && !user.email.includes('guest@') ? user.email.trim() : '';
     const resolvedEmail = (payload.customerEmail || rawUserEmail || '').trim();
-    const amountVal = payload.amountUgx || (payload.type === 'renewal' ? 2000 : 5000);
+    const amountVal = payload.amountUgx || (payload.type === 'boost' ? 4000 : payload.type === 'renewal' ? 2000 : 5000);
 
     // 1. Primary API path: /api/jjuma?action=create (works on both Express & Cloudflare Pages)
     try {
@@ -2545,9 +2500,11 @@ export const api = {
         customerEmail: resolvedEmail || undefined,
         customerPhone: resolvedPhone,
         description:
-          payload.type === 'renewal'
-            ? `Kumpi Market Ad Renewal (30 Days)`
-            : `Kumpi Market ${payload.packageName || 'Standard Ad'}: ${payload.draftListing?.title || 'Listing'}`
+          payload.type === 'boost'
+            ? `Kumpi Market Banner Boost`
+            : payload.type === 'renewal'
+              ? `Kumpi Market Ad Renewal (30 Days)`
+              : `Kumpi Market ${payload.packageName || 'Standard Ad'}: ${payload.draftListing?.title || 'Listing'}`
       });
 
       const txn: PaymentTransaction = {
@@ -2906,8 +2863,7 @@ export const api = {
 
   jjumaProxyCreate: async (payload: {
     packageId?: string;
-    advertisingPackageId?: string;
-    type?: 'posting' | 'renewal' | 'boost' | 'video_ad';
+    type?: 'posting' | 'renewal' | 'boost';
     amountUgx?: number;
     customerName?: string;
     customerEmail?: string;
@@ -2925,7 +2881,7 @@ export const api = {
     const idToken = await getFirebaseIdToken();
     const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
     if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
-    if (isApkRuntime()) headers['X-Kumpi-Client'] = 'apk';
+
     const response = await fetch(`${API_BASE}/jjuma?action=create`, {
       method: 'POST',
       headers,
@@ -3238,6 +3194,13 @@ export const api = {
     }
 
     // Offline / static hosting fallback
+    if (
+      user &&
+      user.role !== 'admin' &&
+      (user.accountStatus === 'suspended' || user.accountStatus === 'banned' || user.permissions?.canPostAds === false)
+    ) {
+      throw new Error('Your account is currently restricted from renewing or posting advertisements.');
+    }
     const s = await api.getSettings();
     if (!s?.freeRenewalEnabled) {
       throw new Error('Free renewal promotion is currently disabled.');
@@ -3266,7 +3229,16 @@ export const api = {
       rejectionReason: undefined
     };
 
-    await saveListingToD1(updated).catch(() => {});
+    const d1Saved = await updateListingInD1(listing.id, {
+      status: 'active',
+      expiresAt: newExpiresAt,
+      freeRenewalPromoId: elig.promoId,
+      freeRenewalClaimedAt: claimedAt,
+      rejectionReason: undefined
+    });
+    if (d1Saved) {
+      Object.assign(updated, d1Saved);
+    }
 
     try {
       const stored = localStorage.getItem('findit_cached_listings');
@@ -3495,22 +3467,43 @@ export const api = {
       responsesCount: 0
     };
 
-    const synced = await syncRecordToBackend('wanted_request', newReq, user);
-    if (!synced) {
+    let created = newReq;
+    let savedOnServer = false;
+    if (!isStaticHosting() && isServerBackendAvailable) {
+      try {
+        const expressRes = await fetchApi<WantedRequest>('/wanted-requests', {
+          method: 'POST',
+          body: JSON.stringify({
+            title: newReq.title,
+            description: newReq.description,
+            categoryId: newReq.categoryId,
+            district: newReq.district,
+            budgetUgx: newReq.budgetUgx
+          })
+        }, user);
+        if (expressRes?.id) {
+          created = expressRes;
+          savedOnServer = true;
+        }
+      } catch (err) {
+        if (isClientRejectableError(err)) throw err;
+      }
+    }
+    if (!savedOnServer) {
       await fetchD1Json('?action=push-item', {
         method: 'POST',
         body: JSON.stringify({ type: 'wanted_request', data: newReq })
-      }).catch(() => {});
+      });
     }
 
     try {
       const stored = localStorage.getItem('findit_wanted_requests');
       const list: WantedRequest[] = stored ? JSON.parse(stored) : [];
-      list.unshift(newReq);
+      list.unshift(created);
       localStorage.setItem('findit_wanted_requests', JSON.stringify(list));
     } catch {}
 
-    return newReq;
+    return created;
   },
 
   updateWantedRequestStatus: async (id: string, status: 'active' | 'fulfilled' | 'closed'): Promise<void> => {
@@ -3620,7 +3613,9 @@ export const api = {
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
         return await fetchApi<Conversation>('/conversations', { method: 'POST', body: JSON.stringify({ listingId, message: safeMessage }) }, user);
-      } catch {}
+      } catch (err) {
+        if (isClientRejectableError(err)) throw err;
+      }
     }
     let listingInfo: Advertisement | null = listingHint || null;
     if (!listingInfo) {
@@ -3651,30 +3646,23 @@ export const api = {
         }
       ]
     };
-    try {
-      const fastRes = await fetchD1Json<{ success?: boolean; conversation?: Conversation }>('?action=send-message', {
-        method: 'POST',
-        body: JSON.stringify({
-          conversationId: convId,
-          messageId: msgId,
-          text: safeMessage,
-          listingId,
-          listingTitle: newConv.listingTitle,
-          listingPrice: newConv.listingPrice,
-          sellerId: newConv.sellerId,
-          sellerName: newConv.sellerName,
-          buyerId: user.id,
-          buyerName: newConv.buyerName
-        })
-      });
-      if (fastRes?.conversation?.id) {
-        newConv = fastRes.conversation;
-      }
-    } catch {
-      await fetchD1Json('?action=push-item', {
-        method: 'POST',
-        body: JSON.stringify({ type: 'conversation', data: newConv })
-      }).catch(() => {});
+    const fastRes = await fetchD1Json<{ success?: boolean; conversation?: Conversation }>('?action=send-message', {
+      method: 'POST',
+      body: JSON.stringify({
+        conversationId: convId,
+        messageId: msgId,
+        text: safeMessage,
+        listingId,
+        listingTitle: newConv.listingTitle,
+        listingPrice: newConv.listingPrice,
+        sellerId: newConv.sellerId,
+        sellerName: newConv.sellerName,
+        buyerId: user.id,
+        buyerName: newConv.buyerName
+      })
+    });
+    if (fastRes?.conversation?.id) {
+      newConv = fastRes.conversation;
     }
     try {
       const stored = localStorage.getItem(`findit_conversations_${user.id}`);
@@ -3696,7 +3684,9 @@ export const api = {
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
         return await fetchApi<Conversation>(`/conversations/${conversationId}/messages`, { method: 'POST', body: JSON.stringify({ text: cleanText }) }, user);
-      } catch {}
+      } catch (err) {
+        if (isClientRejectableError(err)) throw err;
+      }
     }
     const msgId = clientMessageId || `msg_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
     const now = new Date().toISOString();
@@ -3708,32 +3698,30 @@ export const api = {
       timestamp: now
     };
 
-    try {
-      const fastRes = await fetchD1Json<{ success?: boolean; conversation?: Conversation }>('?action=send-message', {
-        method: 'POST',
-        body: JSON.stringify({
-          conversationId,
-          messageId: msgId,
-          text: cleanText,
-          listingId: contextConv?.listingId || '',
-          listingTitle: contextConv?.listingTitle || 'Listing Inquiry',
-          listingPrice: contextConv?.listingPrice || 0,
-          buyerId: contextConv?.buyerId || user.id,
-          buyerName: contextConv?.buyerName || user.name,
-          sellerId: contextConv?.sellerId || '',
-          sellerName: contextConv?.sellerName || 'Seller'
-        })
-      });
-      if (fastRes?.conversation?.id) {
-        try {
-          const stored = localStorage.getItem(`findit_conversations_${user.id}`);
-          const list: Conversation[] = stored ? JSON.parse(stored) : [];
-          const next = [fastRes.conversation, ...list.filter(c => c.id !== conversationId)];
-          localStorage.setItem(`findit_conversations_${user.id}`, JSON.stringify(next));
-        } catch {}
-        return fastRes.conversation;
-      }
-    } catch {}
+    const fastRes = await fetchD1Json<{ success?: boolean; conversation?: Conversation }>('?action=send-message', {
+      method: 'POST',
+      body: JSON.stringify({
+        conversationId,
+        messageId: msgId,
+        text: cleanText,
+        listingId: contextConv?.listingId || '',
+        listingTitle: contextConv?.listingTitle || 'Listing Inquiry',
+        listingPrice: contextConv?.listingPrice || 0,
+        buyerId: contextConv?.buyerId || user.id,
+        buyerName: contextConv?.buyerName || user.name,
+        sellerId: contextConv?.sellerId || '',
+        sellerName: contextConv?.sellerName || 'Seller'
+      })
+    });
+    if (fastRes?.conversation?.id) {
+      try {
+        const stored = localStorage.getItem(`findit_conversations_${user.id}`);
+        const list: Conversation[] = stored ? JSON.parse(stored) : [];
+        const next = [fastRes.conversation, ...list.filter(c => c.id !== conversationId)];
+        localStorage.setItem(`findit_conversations_${user.id}`, JSON.stringify(next));
+      } catch {}
+      return fastRes.conversation;
+    }
 
     let targetConv: Conversation | null = null;
     if (contextConv?.id === conversationId) {
@@ -3776,10 +3764,6 @@ export const api = {
         messages: [msg]
       };
     }
-    await fetchD1Json('?action=push-item', {
-      method: 'POST',
-      body: JSON.stringify({ type: 'conversation', data: targetConv })
-    }).catch(() => {});
     try {
       const stored = localStorage.getItem(`findit_conversations_${user.id}`);
       const list: Conversation[] = stored ? JSON.parse(stored) : [];
@@ -3808,7 +3792,9 @@ export const api = {
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
         return await fetchApi<ListingReport>('/reports', { method: 'POST', body: JSON.stringify({ listingId, reason, details: cleanDetails }) }, user);
-      } catch {}
+      } catch (err) {
+        if (isClientRejectableError(err)) throw err;
+      }
     }
     const validReasons = ['fraud', 'prohibited', 'misleading_price', 'spam_duplicate', 'inappropriate', 'other'] as const;
     const validatedReason = (validReasons as readonly string[]).includes(reason)
@@ -3829,7 +3815,7 @@ export const api = {
     await fetchD1Json('?action=push-item', {
       method: 'POST',
       body: JSON.stringify({ type: 'report', data: newReport })
-    }).catch(() => {});
+    });
     return newReport;
   },
 
@@ -4024,218 +4010,4 @@ export const api = {
     };
   },
 
-  // --- Paid YouTube Video & URL Advertising System ---
-  getAdvertisingPackages: async (adminAll: boolean = false): Promise<AdvertisingPackage[]> => {
-    const qs = adminAll ? '?all=1' : '';
-    const res = await fetchAdvertisingJson<{ success?: boolean; packages?: AdvertisingPackage[] }>(
-      `/packages${qs}`,
-      { method: 'GET' },
-      adminAll
-    );
-    return Array.isArray(res?.packages) ? res.packages : [];
-  },
-
-  saveAdvertisingPackage: async (pkg: Partial<AdvertisingPackage>): Promise<AdvertisingPackage> => {
-    const res = await fetchAdvertisingJson<{ success?: boolean; package?: AdvertisingPackage }>(
-      '/admin/packages',
-      { method: 'POST', body: JSON.stringify(pkg) },
-      true
-    );
-    if (!res?.package) throw new Error('Failed to save advertising package.');
-    return res.package;
-  },
-
-  deleteAdvertisingPackage: async (id: string): Promise<void> => {
-    await fetchAdvertisingJson<{ success?: boolean }>(
-      `/admin/packages/${encodeURIComponent(id)}`,
-      { method: 'DELETE' },
-      true
-    );
-  },
-
-  previewVideoAdUrl: async (
-    youtubeUrl: string,
-    websiteUrl?: string
-  ): Promise<{
-    youtubeUrl: string;
-    youtubeVideoId: string;
-    embedUrl: string;
-    thumbnailUrl: string;
-    title: string;
-    videoDurationSeconds: number;
-    isShort: boolean;
-    websiteUrl?: string;
-    websiteDomain?: string;
-    destinationUrl: string;
-  }> => {
-    const res = await fetchAdvertisingJson<{
-      success?: boolean;
-      preview?: {
-        youtubeUrl: string;
-        youtubeVideoId: string;
-        embedUrl: string;
-        thumbnailUrl: string;
-        title: string;
-        videoDurationSeconds: number;
-        isShort: boolean;
-        websiteUrl?: string;
-        websiteDomain?: string;
-        destinationUrl: string;
-      };
-    }>(
-      '/preview',
-      { method: 'POST', body: JSON.stringify({ youtubeUrl, websiteUrl }) },
-      true
-    );
-    if (!res?.preview) throw new Error('Failed to inspect YouTube video URL.');
-    return res.preview;
-  },
-
-  submitVideoAdDraft: async (payload: {
-    youtubeUrl: string;
-    websiteUrl?: string;
-    packageId: string;
-    title?: string;
-    description?: string;
-  }): Promise<{ advertisement: VideoAdvertisement; package: AdvertisingPackage }> => {
-    const res = await fetchAdvertisingJson<{
-      success?: boolean;
-      advertisement?: VideoAdvertisement;
-      package?: AdvertisingPackage;
-    }>(
-      '/submit',
-      { method: 'POST', body: JSON.stringify(payload) },
-      true
-    );
-    if (!res?.advertisement || !res?.package) {
-      throw new Error('Failed to create video advertisement draft.');
-    }
-    return { advertisement: res.advertisement, package: res.package };
-  },
-
-  verifyVideoAdPayment: async (payload: {
-    advertisementId: string;
-    transactionId: string;
-    reference?: string;
-    clientRequestId?: string;
-    accountOrPhone?: string;
-  }): Promise<{
-    advertisement: VideoAdvertisement;
-    payment: VideoAdPaymentRecord;
-    alreadyProcessed: boolean;
-  }> => {
-    const res = await fetchAdvertisingJson<{
-      success?: boolean;
-      advertisement?: VideoAdvertisement;
-      payment?: VideoAdPaymentRecord;
-      alreadyProcessed?: boolean;
-    }>(
-      '/verify-payment',
-      { method: 'POST', body: JSON.stringify(payload) },
-      true
-    );
-    if (!res?.advertisement || !res?.payment) {
-      throw new Error('Could not verify video advertisement payment.');
-    }
-    return {
-      advertisement: res.advertisement,
-      payment: res.payment,
-      alreadyProcessed: Boolean(res.alreadyProcessed)
-    };
-  },
-
-  getMyVideoAdvertisements: async (): Promise<VideoAdvertisement[]> => {
-    const res = await fetchAdvertisingJson<{ success?: boolean; advertisements?: VideoAdvertisement[] }>(
-      '/mine',
-      { method: 'GET' },
-      true
-    );
-    return Array.isArray(res?.advertisements) ? res.advertisements : [];
-  },
-
-  getLiveVideoAds: async (placement: VideoAdPlacement = 'hero_video'): Promise<PublicVideoAdvertisement[]> => {
-    const res = await fetchAdvertisingJson<{ success?: boolean; advertisements?: PublicVideoAdvertisement[] }>(
-      `/live?placement=${encodeURIComponent(placement)}`,
-      { method: 'GET' },
-      false
-    );
-    return Array.isArray(res?.advertisements) ? res.advertisements : [];
-  },
-
-  trackVideoAdEvent: async (
-    advertisementId: string,
-    event: 'impression' | 'click',
-    placement: VideoAdPlacement = 'hero_video'
-  ): Promise<void> => {
-    try {
-      await fetchAdvertisingJson<{ success?: boolean }>(
-        '/track',
-        {
-          method: 'POST',
-          body: JSON.stringify({ advertisementId, event, placement })
-        },
-        false
-      );
-    } catch {
-      // non-blocking analytics beacon
-    }
-  },
-
-  adminGetVideoAds: async (filters?: {
-    displayStatus?: string;
-    approvalStatus?: string;
-  }): Promise<{ advertisements: VideoAdvertisement[]; analytics: VideoAdAnalyticsSummary }> => {
-    const params = new URLSearchParams();
-    if (filters?.displayStatus && filters.displayStatus !== 'all') params.set('displayStatus', filters.displayStatus);
-    if (filters?.approvalStatus && filters.approvalStatus !== 'all') params.set('approvalStatus', filters.approvalStatus);
-    const qs = params.toString() ? `?${params.toString()}` : '';
-    const [adsRes, analyticsRes] = await Promise.all([
-      fetchAdvertisingJson<{ success?: boolean; advertisements?: VideoAdvertisement[] }>(`/admin/ads${qs}`, { method: 'GET' }, true),
-      fetchAdvertisingJson<{ success?: boolean; analytics?: VideoAdAnalyticsSummary }>('/admin/analytics', { method: 'GET' }, true)
-    ]);
-    return {
-      advertisements: Array.isArray(adsRes?.advertisements) ? adsRes.advertisements : [],
-      analytics: analyticsRes?.analytics || {
-        totalAds: 0,
-        activeAds: 0,
-        pendingAds: 0,
-        rejectedAds: 0,
-        expiredAds: 0,
-        pausedAds: 0,
-        totalImpressions: 0,
-        totalClicks: 0,
-        totalRevenueUgx: 0,
-        revenueByPackage: [],
-        topAds: []
-      }
-    };
-  },
-
-  adminActionVideoAd: async (
-    id: string,
-    body: {
-      action: 'approve' | 'reject' | 'pause' | 'resume' | 'update';
-      rejectionReason?: string;
-      durationDays?: number;
-      placements?: VideoAdPlacement[];
-      rotationPriority?: number;
-      title?: string;
-    }
-  ): Promise<VideoAdvertisement> => {
-    const res = await fetchAdvertisingJson<{ success?: boolean; advertisement?: VideoAdvertisement }>(
-      `/admin/${encodeURIComponent(id)}/action`,
-      { method: 'POST', body: JSON.stringify(body) },
-      true
-    );
-    if (!res?.advertisement) throw new Error('Failed to update video advertisement.');
-    return res.advertisement;
-  },
-
-  adminDeleteVideoAd: async (id: string): Promise<void> => {
-    await fetchAdvertisingJson<{ success?: boolean }>(
-      `/admin/${encodeURIComponent(id)}`,
-      { method: 'DELETE' },
-      true
-    );
-  }
 };

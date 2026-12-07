@@ -34,7 +34,6 @@ const AuthModal = React.lazy(() => import('./components/AuthModal').then(m => ({
 const InstallAppModal = React.lazy(() => import('./components/InstallAppModal').then(m => ({ default: m.InstallAppModal })));
 const ContactSupportModal = React.lazy(() => import('./components/ContactSupportModal').then(m => ({ default: m.ContactSupportModal })));
 const PrivacySafetyModal = React.lazy(() => import('./components/PrivacySafetyModal').then(m => ({ default: m.PrivacySafetyModal })));
-const VideoAdsManagerPanel = React.lazy(() => import('./components/VideoAdsManagerPanel').then(m => ({ default: m.VideoAdsManagerPanel })));
 import { inferRegionFromDistrict } from './lib/packages';
 import { Home, Compass, PlusCircle, Bell, LayoutDashboard } from 'lucide-react';
 
@@ -124,7 +123,6 @@ const AppContent: React.FC = () => {
     isInstallModalOpen,
     setIsInstallModalOpen,
     needsOnboarding,
-    isAuthModalOpen,
     setAuthModalMode,
     setIsAuthModalOpen
   } = useApp();
@@ -282,6 +280,29 @@ const AppContent: React.FC = () => {
           }).catch(() => null);
 
           if (statusRes?.verified) {
+            if (activeCtx?.type === 'boost' && activeCtx.boostListing) {
+              await api.boostListing(
+                activeCtx.boostListing,
+                {
+                  feePaidUgx: activeCtx.feePaidUgx || 4000,
+                  durationDays: activeCtx.durationDays || 14,
+                  jjumaTransactionId: slug || undefined,
+                  jjumaReference: statusRes.referenceCode || ref || undefined,
+                  clientRequestId: activeCtx.clientRequestId
+                },
+                currentUser ||
+                  ({
+                    id: activeCtx.boostListing.sellerId,
+                    name: activeCtx.boostListing.sellerName,
+                    role: 'seller'
+                  } as any)
+              );
+              setIsPostingAd(false);
+              setCurrentView('my_dashboard');
+              triggerDataRefresh();
+              addToast('Payment verified! Your listing is now live on the homepage rotating banner.', 'success');
+              return;
+            }
             if (activeCtx?.type === 'renewal' && activeCtx.renewalListing) {
               await api.activateVerifiedRenewal(
                 activeCtx.renewalListing,
@@ -390,11 +411,6 @@ const AppContent: React.FC = () => {
           {(currentView === 'my_dashboard' || currentView === 'seller_dashboard') && <MyDashboard />}
           {currentView === 'buyer_dashboard' && <BuyerDashboard />}
           {currentView === 'admin_dashboard' && <AdminDashboard />}
-          {currentView === 'video_ads' && (
-            <div className="max-w-5xl mx-auto px-4 py-6">
-              <VideoAdsManagerPanel />
-            </div>
-          )}
         </React.Suspense>
       </main>
 

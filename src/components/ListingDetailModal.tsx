@@ -152,7 +152,10 @@ export const ListingDetailModal: React.FC = () => {
       if (cached) {
         const list: Advertisement[] = JSON.parse(cached);
         const match = list.find((a: Advertisement) => a && a.id === selectedListingId);
-        if (match) {
+        const viewerIsOwnerOrAdmin = Boolean(
+          currentUser && (currentUser.role === 'admin' || (match && match.sellerId === currentUser.id))
+        );
+        if (match && (((match as any).sellerSuspended !== true && match.status === 'active') || viewerIsOwnerOrAdmin)) {
           foundInCache = true;
           const normMatch = {
             ...match,
@@ -162,14 +165,14 @@ export const ListingDetailModal: React.FC = () => {
           };
           setListing(normMatch);
           const sim = list
-            .filter((a: Advertisement) => a && a.id !== match.id && a.categoryId === match.categoryId && a.status === 'active')
+            .filter((a: Advertisement) => a && a.id !== match.id && a.categoryId === match.categoryId && a.status === 'active' && (a as any).sellerSuspended !== true)
             .slice(0, 4)
             .map(s => ({
               ...s,
               images: Array.isArray(s.images) && s.images.length > 0 ? s.images.map(normalizeImageUrl) : [normalizeImageUrl(undefined)]
             }));
           const sellerL = list
-            .filter((a: Advertisement) => a && a.id !== match.id && a.sellerId === match.sellerId && a.status === 'active')
+            .filter((a: Advertisement) => a && a.id !== match.id && a.sellerId === match.sellerId && a.status === 'active' && (a as any).sellerSuspended !== true)
             .slice(0, 4)
             .map(s => ({
               ...s,
@@ -201,8 +204,20 @@ export const ListingDetailModal: React.FC = () => {
         }
       })
       .catch((err) => {
-        if (!foundInCache) {
-          addToast(err.message || 'Failed to load listing', 'error');
+        const msg = String(err?.message || '').toLowerCase();
+        const unavailable = err?.status === 404 || err?.status === 403 || msg.includes('not found') || msg.includes('available');
+        if (!foundInCache || unavailable) {
+          try {
+            const cachedRaw = localStorage.getItem('findit_cached_listings');
+            if (cachedRaw) {
+              const parsed = JSON.parse(cachedRaw);
+              if (Array.isArray(parsed)) {
+                localStorage.setItem('findit_cached_listings', JSON.stringify(parsed.filter((l: any) => l?.id !== selectedListingId)));
+              }
+            }
+          } catch {}
+          setListing(null);
+          addToast(err?.message || 'Listing is no longer available', 'error');
           setSelectedListingId(null);
         }
       })

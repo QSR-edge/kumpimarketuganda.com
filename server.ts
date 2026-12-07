@@ -73,28 +73,9 @@ import {
   updateListingsSellerVerifiedInD1,
   updateReportStatusInD1,
   updateWantedStatusInD1,
-  getAdvertisingPackagesFromD1,
-  syncAdvertisingPackageToD1,
-  deleteAdvertisingPackageFromD1,
-  getVideoAdvertisementsFromD1,
-  getVideoAdvertisementByIdFromD1,
-  syncVideoAdvertisementToD1,
-  deleteVideoAdvertisementFromD1,
-  getAdvertisementPaymentsFromD1,
-  findAdvertisementPaymentInD1,
-  syncAdvertisementPaymentToD1,
-  recordVideoAdImpressionInD1,
-  recordVideoAdClickInD1,
 } from './server/d1Storage.ts';
-import {
-  fetchYouTubeAdPreviewServer,
-  parseServerYouTubeUrl,
-  sanitizeAdText,
-  validateSafePublicWebsiteUrlServer,
-  validateWebsiteRedirectChainServer,
-} from './server/videoAdUtils.ts';
 import { normalizePackagesMap } from './src/lib/packages.ts';
-import { User, Advertisement, PlatformSettings, AdvertisingPackage, VideoAdvertisement, VideoAdPlacement } from './src/types.ts';
+import { User, Advertisement, PlatformSettings } from './src/types.ts';
 import jjumaHandler from './server/jjumaHandler.ts';
 
 const ACCOUNT_WORKER_BASE = (
@@ -148,6 +129,62 @@ async function tryProxyToAccountWorker(
   } catch {
     return false;
   }
+}
+
+const accountWorkerUserCache = new Map<string, { user: User; fetchedAt: number }>();
+
+function invalidateAccountWorkerUserCache(uid?: string, email?: string) {
+  if (uid) accountWorkerUserCache.delete(`uid:${uid}`);
+  if (email) accountWorkerUserCache.delete(`email:${email.trim().toLowerCase()}`);
+}
+
+async function fetchLiveAccountWorkerUser(
+  bearer: string,
+  uid: string,
+  email?: string,
+  forceFresh = false
+): Promise<User | null> {
+  if (!ACCOUNT_WORKER_BASE.startsWith('https://') || !bearer || !uid) return null;
+  const cacheKey = `uid:${uid}`;
+  const cached = accountWorkerUserCache.get(cacheKey);
+  if (!forceFresh && cached && Date.now() - cached.fetchedAt < 8000) {
+    return cached.user;
+  }
+  try {
+    const upstream = await fetch(`${ACCOUNT_WORKER_BASE}/api/d1?action=user`, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${bearer}`,
+      },
+      signal: AbortSignal.timeout(forceFresh ? 3500 : 1800),
+    });
+    if (!upstream.ok) return null;
+    const data = (await upstream.json().catch(() => null)) as { user?: User | null } | null;
+    if (data?.user && data.user.id) {
+      const merged = db.upsertUserRecord(data.user);
+      accountWorkerUserCache.set(cacheKey, { user: merged, fetchedAt: Date.now() });
+      if (email) {
+        accountWorkerUserCache.set(`email:${email.trim().toLowerCase()}`, { user: merged, fetchedAt: Date.now() });
+      }
+      return merged;
+    }
+  } catch {
+    // Non-fatal fallback to local/D1 user record
+  }
+  return null;
+}
+
+function isListingSellerRestricted(listing: any): boolean {
+  if (!listing) return false;
+  if (listing.sellerSuspended === true) return true;
+  if (listing.sellerId) {
+    const seller = db.getUser(String(listing.sellerId));
+    if (seller && (seller.accountStatus === 'suspended' || seller.accountStatus === 'banned')) {
+      return true;
+    }
+  }
+  return false;
 }
 
 async function forwardAuditLogToAccountWorkerExpress(req: Request, logEntry: Record<string, any>): Promise<boolean> {
@@ -636,6 +673,21 @@ async function startServer() {
         }).catch(() => null);
         if (d1User) {
           resolved = db.upsertUserRecord(d1User as User);
+        }
+      }
+      const isMutationOrAuthCheck =
+        req.method.toUpperCase() !== 'GET' ||
+        req.path === '/auth/me' ||
+        (req.path === '/d1' && String(req.query?.action || '').toLowerCase() === 'user');
+      if (bearer && (!resolved || isMutationOrAuthCheck)) {
+        const liveUser = await fetchLiveAccountWorkerUser(
+          bearer,
+          auth.uid,
+          canLookupEmail ? auth.email : undefined,
+          req.path === '/auth/me' || req.method.toUpperCase() !== 'GET'
+        );
+        if (liveUser) {
+          resolved = liveUser;
         }
       }
       (req as any).resolvedActor = resolved || null;
@@ -1339,7 +1391,13 @@ async function startServer() {
       res.status(404).json({ error: 'Advertisement not found' });
       return;
     }
-    if (listing.status !== 'active' && !callerIsAdmin && listing.sellerId !== actor.id && listing.sellerId !== auth?.uid) {
+    const sellerRestricted = isListingSellerRestricted(listing);
+    if (
+      (listing.status !== 'active' || sellerRestricted) &&
+      !callerIsAdmin &&
+      listing.sellerId !== actor.id &&
+      listing.sellerId !== auth?.uid
+    ) {
       res.status(404).json({ error: 'Advertisement not found' });
       return;
     }
@@ -1347,17 +1405,17 @@ async function startServer() {
     const computeDetail = () => {
       db.incrementListingViews(id);
       const similar = db.getListings({ category: listing.categoryId })
-        .filter(l => l.id !== listing.id && l.status === 'active')
+        .filter(l => l.id !== listing.id && l.status === 'active' && !isListingSellerRestricted(l))
         .slice(0, 4);
 
       const sellerListings = db.getListings({ sellerId: listing.sellerId })
-        .filter(l => l.id !== listing.id && l.status === 'active')
+        .filter(l => l.id !== listing.id && l.status === 'active' && !isListingSellerRestricted(l))
         .slice(0, 4);
 
       return { listing, similar, sellerListings };
     };
 
-    if (listing.status === 'active' && !callerIsAdmin) {
+    if (listing.status === 'active' && !sellerRestricted && !callerIsAdmin) {
       await sendFastPublicJson(req, res, `listing:${id}`, computeDetail);
     } else {
       res.json(computeDetail());
@@ -1638,6 +1696,7 @@ async function startServer() {
     const updated = db.updateListing(id, patchBody);
 
     if (updated) {
+      publicApiCache.clear();
       await pushListingToFirestore(updated);
     }
 
@@ -1759,6 +1818,11 @@ async function startServer() {
       return;
     }
 
+    if (!callerIsAdmin && (actor.accountStatus === 'suspended' || actor.accountStatus === 'banned')) {
+      res.status(403).json({ error: 'Suspended or banned accounts cannot delete advertisements.' });
+      return;
+    }
+
     if (!callerIsAdmin && actor.id !== existing.sellerId && auth.uid !== existing.sellerId) {
       res.status(403).json({ error: 'Unauthorized to delete this advertisement' });
       return;
@@ -1768,6 +1832,7 @@ async function startServer() {
     if (existingLocal) {
       db.deleteListing(id, actor);
     }
+    publicApiCache.clear();
     void deleteListingFromD1(id);
 
     res.json({ success: true, message: 'Advertisement deleted from database.' });
@@ -1858,12 +1923,13 @@ async function startServer() {
         return;
       }
       const updated = db.updateListing(id, { status: 'paused' });
+      publicApiCache.clear();
       if (updated) await pushListingToFirestore(updated);
       res.json(updated);
       return;
     }
 
-    if (action === 'resume') {
+    if (action === 'resume' || action === 'activate') {
       if (!isOwner) {
         res.status(403).json({ error: 'Forbidden' });
         return;
@@ -1873,6 +1939,7 @@ async function startServer() {
         return;
       }
       const updated = db.updateListing(id, { status: 'active' });
+      publicApiCache.clear();
       if (updated) await pushListingToFirestore(updated);
       res.json(updated);
       return;
@@ -1884,6 +1951,7 @@ async function startServer() {
         return;
       }
       const updated = db.updateListing(id, { status: 'sold' });
+      publicApiCache.clear();
       if (updated) await pushListingToFirestore(updated);
       res.json(updated);
       return;
@@ -2003,11 +2071,13 @@ async function startServer() {
 
     const currentSettings = (cfg.configured ? await getSettingsFromD1().catch(() => null) : null) || db.getSettings();
     const pkgMap = normalizePackagesMap(currentSettings?.packages, currentSettings);
-    const chosenPkg = pkgMap[listing.packageId || 'standard'] || pkgMap.standard;
+    const rawListingPkg = String(listing.packageId || 'standard').trim();
+    const normListingPkg = rawListingPkg === 'business' ? 'business_pro' : rawListingPkg;
+    const chosenPkg = pkgMap[normListingPkg] || pkgMap.standard;
     const isFreeBoost = Boolean((currentSettings as any)?.freeBoostEnabled);
     const rawBoostPrice = typeof chosenPkg?.boostPriceUgx === 'number'
       ? chosenPkg.boostPriceUgx
-      : ((currentSettings as any)?.boostPriceUgx ?? 5000);
+      : ((currentSettings as any)?.boostPriceUgx ?? 4000);
     const boostPriceUgx = isFreeBoost ? 0 : Math.max(0, Number(rawBoostPrice));
 
     const durationDays = callerIsAdmin && Number(req.body.durationDays) > 0
@@ -2030,7 +2100,11 @@ async function startServer() {
         identifiers,
         boostPriceUgx,
         String(listing.sellerId || actor.id),
-        listing.id
+        listing.id,
+        {
+          clientRequestId: String(req.body?.clientRequestId || ''),
+          referenceCode: String(req.body?.jjumaReference || req.body?.reference || ''),
+        }
       );
 
       if (!payCheck.verified) {
@@ -2064,6 +2138,7 @@ async function startServer() {
     const updated = (cfg.configured ? await updateListingFieldsInD1(id, patch) : null) || db.updateListing(id, patch);
     if (updated) {
       db.upsertListingFromSync(updated);
+      publicApiCache.clear();
       if (cfg.configured) await syncListingToD1(updated).catch(() => false);
       await pushListingToFirestore(updated);
 
@@ -2081,7 +2156,7 @@ async function startServer() {
             provider: 'jjuma_pay',
             accountOrPhone: listing.paymentPhone || listing.sellerPhone || '',
             status: 'successful',
-            packageId: listing.packageId || 'standard',
+            packageId: normListingPkg || 'standard',
             packageName: `Banner Boost (${durationDays} Days)`,
             idempotencyKey: payId,
             notes: `Banner Boost for ${durationDays} days`
@@ -2142,6 +2217,7 @@ async function startServer() {
     const updated = (cfg.configured ? await updateListingFieldsInD1(id, patch) : null) || db.updateListing(id, patch);
     if (updated) {
       db.upsertListingFromSync(updated);
+      publicApiCache.clear();
       if (cfg.configured) await syncListingToD1(updated).catch(() => false);
       await pushListingToFirestore(updated);
       db.addAuditLog({
@@ -2181,7 +2257,8 @@ async function startServer() {
     identifiers: string[],
     minAmountUgx: number,
     sellerId?: string,
-    targetListingId?: string
+    targetListingId?: string,
+    options?: { clientRequestId?: string; referenceCode?: string }
   ): Promise<{ verified: boolean; replayed?: boolean; amountUgx: number; transactionId: string; reference: string; error?: string }> {
     const cleanIds = Array.from(new Set(identifiers.map((v) => String(v || '').trim()).filter(Boolean)));
     const minFee = Math.max(100, Number(minAmountUgx || 0));
@@ -2220,13 +2297,65 @@ async function startServer() {
             .filter((v) => typeof v === 'string' && v.trim())
             .map((v) => String(v).trim().toLowerCase());
           const isPaid = rawStatuses.some((s) => ['success', 'successful', 'completed', 'paid'].includes(s)) || d?.paid === true || d?.credited === true;
-          const paidAmount = Number(d?.source_amount ?? d?.amount ?? 0);
+          const paidAmount = Number(
+            d?.source_amount ?? d?.amount ?? d?.transaction?.source_amount ?? d?.transaction?.amount ?? 0
+          );
           if (isPaid && paidAmount >= minFee) {
             return {
               verified: true,
               amountUgx: paidAmount,
               transactionId: String(d?.transaction_id || vid),
               reference: String(d?.reference_code || d?.transaction_reference || d?.reference || vid)
+            };
+          }
+          if (isPaid && paidAmount > 0 && paidAmount < minFee) {
+            return {
+              verified: false,
+              amountUgx: paidAmount,
+              transactionId: String(d?.transaction_id || vid),
+              reference: String(d?.reference_code || d?.transaction_reference || d?.reference || vid),
+              error: `Paid amount (UGX ${paidAmount.toLocaleString()}) is less than required UGX ${minFee.toLocaleString()}.`
+            };
+          }
+        }
+      } catch {}
+    }
+
+    const primarySlug = cleanIds[0];
+    const refCode = String(options?.referenceCode || '').trim();
+    const reqId = String(options?.clientRequestId || '').trim();
+    if (primarySlug && (refCode || reqId)) {
+      try {
+        const cbQs = new URLSearchParams();
+        if (refCode) cbQs.set('ref', refCode);
+        else if (reqId) {
+          cbQs.set('recovery', 'attempt');
+          cbQs.set('client_request_id', reqId);
+        }
+        const cbRes = await fetch(`${JJUMA_CONFIG.apiBase}/api/pay/${encodeURIComponent(primarySlug)}/callback?${cbQs.toString()}`, {
+          headers: { Accept: 'application/json' }
+        });
+        if (cbRes.ok) {
+          const cbData: any = await cbRes.json().catch(() => ({}));
+          const cbStatuses = [cbData?.status, cbData?.transaction?.status, cbData?.transaction?.payment_status]
+            .filter((v) => typeof v === 'string' && v.trim())
+            .map((v) => String(v).trim().toLowerCase());
+          const cbPaid = cbStatuses.some((s) => ['success', 'successful', 'completed', 'paid'].includes(s));
+          const providerVerified = Boolean(cbData?.provider_verified);
+          const completionVerified = Boolean(cbData?.completion_verified);
+          const cbAmount = Number(
+            cbData?.transaction?.source_amount ?? cbData?.transaction?.amount ?? cbData?.source_amount ?? cbData?.amount ?? 0
+          );
+          if (
+            cbPaid &&
+            (providerVerified || completionVerified || cbData?.provider_verification_required === false) &&
+            cbAmount >= minFee
+          ) {
+            return {
+              verified: true,
+              amountUgx: cbAmount,
+              transactionId: primarySlug,
+              reference: String(cbData?.transaction?.reference_code || refCode || primarySlug)
             };
           }
         }
@@ -2435,10 +2564,18 @@ async function startServer() {
       res.status(401).json({ error: 'Authentication required' });
       return;
     }
+    if (
+      !isAdminToken(auth) &&
+      (actor.accountStatus === 'suspended' || actor.accountStatus === 'banned' || actor.permissions?.canPostAds === false)
+    ) {
+      res.status(403).json({ error: 'Your account is currently restricted from renewing or posting advertisements.' });
+      return;
+    }
     const { id } = req.params;
     const phoneHint = (req.body?.phone as string) || actor.phone;
     try {
       const result = db.claimFreeRenewal(id, actor, phoneHint);
+      publicApiCache.clear();
       await pushListingToFirestore(result.listing);
       res.json({
         success: true,
@@ -2620,16 +2757,16 @@ async function startServer() {
 
     const isRenewal = type === 'renewal';
     const isBoost = type === 'boost';
-    const targetPkgKey = String(packageId || draftListing?.packageId || (isRenewal && listingId ? (db.getListing(listingId)?.packageId) : '') || 'standard');
+    const targetPkgKey = String(packageId || draftListing?.packageId || ((isRenewal || isBoost) && listingId ? (db.getListing(listingId)?.packageId) : '') || 'standard');
     const resolvedPackageId = targetPkgKey === 'business' ? 'business_pro' : targetPkgKey;
     const matchedPkg = pkgMap[resolvedPackageId] || pkgMap.standard;
     const isFreePosting = Boolean(currentSettings?.freePostingEnabled);
     const isFreeBoost = Boolean((currentSettings as any)?.freeBoostEnabled);
     const pkgFee = isFreePosting ? 0 : (Number(matchedPkg?.feeUgx) > 0 ? Number(matchedPkg.feeUgx) : postingFeeUgx);
-    const pkgBoostFee = isFreeBoost ? 0 : Math.max(0, Number(matchedPkg?.boostPriceUgx ?? (currentSettings as any)?.boostPriceUgx ?? 5000));
+    const pkgBoostFee = isFreeBoost ? 0 : Math.max(0, Number(matchedPkg?.boostPriceUgx ?? (currentSettings as any)?.boostPriceUgx ?? 4000));
     const pkgRenewalFee = Number(matchedPkg?.renewalFeeUgx) > 0 ? Number(matchedPkg.renewalFeeUgx) : (currentSettings?.renewalFeeUgx ?? renewalFeeUgx);
     const resolvedPackageName = String(
-      packageName || matchedPkg?.name || (isRenewal ? 'Ad Renewal (30 Days)' : 'Standard Ad')
+      packageName || (isBoost ? `Banner Boost (${matchedPkg?.name || 'Standard'})` : matchedPkg?.name) || (isRenewal ? 'Ad Renewal (30 Days)' : 'Standard Ad')
     );
     const parsedRequested = Number(requestedAmount);
     const authoritativeFee = isBoost ? pkgBoostFee : isRenewal ? pkgRenewalFee : pkgFee;
@@ -2642,12 +2779,12 @@ async function startServer() {
     let sellerName = customerName || actor.name;
     let sellerPhone = customerPhone || actor.phone;
 
-    if (isRenewal || (!draftListing && listingId)) {
+    if (isRenewal || isBoost || (!draftListing && listingId)) {
       if (!listingId) {
-        res.status(400).json({ error: 'listingId is required for ad renewal' });
+        res.status(400).json({ error: `listingId is required for ${isBoost ? 'banner boost' : 'ad renewal'}` });
         return;
       }
-      const existingListing = db.getListing(listingId);
+      const existingListing = await resolveListingFromStoreOrRemote(listingId);
       if (!existingListing) {
         res.status(404).json({ error: 'Advertisement not found' });
         return;
@@ -2683,7 +2820,7 @@ async function startServer() {
       return;
     }
 
-    const reference = `JJPAY-${isRenewal ? 'REN' : 'POST'}-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`;
+    const reference = `JJPAY-${isBoost ? 'BOOST' : isRenewal ? 'REN' : 'POST'}-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`;
     const payerName = (sellerName || '').trim() || 'Kumpi Market Seller';
     const rawPhone = (sellerPhone || '').replace(/[\s\-()]/g, '').trim();
     const payerPhone = rawPhone
@@ -2736,9 +2873,11 @@ async function startServer() {
       const payload = {
         amount: amountUgx,
         currency: 'UGX',
-        description: isRenewal
-          ? `Kumpi Market Ad Renewal (30 Days): ${listingTitle.slice(0, 40)}`
-          : `Kumpi Market ${resolvedPackageName}: ${listingTitle.slice(0, 40)}`,
+        description: isBoost
+          ? `Kumpi Market Banner Boost: ${listingTitle.slice(0, 40)}`
+          : isRenewal
+            ? `Kumpi Market Ad Renewal (30 Days): ${listingTitle.slice(0, 40)}`
+            : `Kumpi Market ${resolvedPackageName}: ${listingTitle.slice(0, 40)}`,
         customer_name: payerName,
         customer_email: payerEmail,
         customer_phone: payerPhone,
@@ -3320,6 +3459,10 @@ async function startServer() {
     const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
     if (!auth || actor.id === 'usr_guest') {
       res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+    if (!isAdminToken(auth) && (actor.accountStatus === 'suspended' || actor.accountStatus === 'banned')) {
+      res.status(403).json({ error: 'Suspended or banned accounts cannot submit listing reports.' });
       return;
     }
     const listingId = String(req.body?.listingId || '').trim();
@@ -3994,7 +4137,7 @@ async function startServer() {
     if (action === 'listing') {
       const id = String(req.query.id || '').trim();
       const listing = await resolveListingFromStoreOrRemote(id);
-      if (listing && listing.status !== 'active') {
+      if (listing && (listing.status !== 'active' || isListingSellerRestricted(listing))) {
         if (!auth || (!callerIsAdmin && listing.sellerId !== actor.id && listing.sellerId !== auth.uid)) {
           res.status(404).json({ success: false, error: 'Listing not publicly available' });
           return;
@@ -4383,6 +4526,10 @@ async function startServer() {
       return;
     }
     let deleted = false;
+    if (!callerIsAdmin && (type === 'listing' || type === 'wanted_request') && (actor.accountStatus === 'suspended' || actor.accountStatus === 'banned')) {
+      res.status(403).json({ success: false, error: 'Suspended or banned accounts cannot delete content.' });
+      return;
+    }
     if (type === 'listing') {
       const existing = db.getListing(id) || (await getListingByIdFromD1(id));
       if (existing && !callerIsAdmin && existing.sellerId !== actor.id && existing.sellerId !== auth.uid) {
@@ -4390,6 +4537,7 @@ async function startServer() {
         return;
       }
       db.removeListingFromSync(id);
+      publicApiCache.clear();
       deleted = await deleteListingFromD1(id);
     } else if (type === 'category') {
       if (!callerIsAdmin) {
@@ -4397,6 +4545,7 @@ async function startServer() {
         return;
       }
       db.removeCategoryFromSync(id);
+      publicApiCache.clear();
       deleted = await deleteCategoryFromD1(id);
     } else if (type === 'wanted_request') {
       const existingW = db.getAllWantedRequestsRaw().find((w) => w.id === id);
@@ -4405,6 +4554,7 @@ async function startServer() {
         return;
       }
       db.removeWantedRequestFromSync(id);
+      publicApiCache.clear();
       deleted = await deleteWantedFromD1(id);
     }
     res.json({ success: true, deleted, configured: getD1Config().configured });
@@ -4951,8 +5101,11 @@ async function startServer() {
         };
       }
 
+      const isUserHidden = updated.accountStatus === 'suspended' || updated.accountStatus === 'banned';
       db.upsertUserRecord(updated);
-      db.updateSellerListingsVerified(updated.id, Boolean(updated.isVerified));
+      db.updateSellerListingsVerified(updated.id, Boolean(updated.isVerified), isUserHidden);
+      invalidateAccountWorkerUserCache(updated.id, updated.email);
+      publicApiCache.clear();
       const auditEntry = db.addAuditLog({
         actorId: actor.id,
         actorName: actor.name,
@@ -4968,12 +5121,44 @@ async function startServer() {
       const ucfg = getUsersD1Config();
       await Promise.all([
         syncUserToD1(updated).catch(() => false),
-        updateListingsSellerVerifiedInD1(updated.id, Boolean(updated.isVerified)).catch(() => 0),
+        updateListingsSellerVerifiedInD1(updated.id, Boolean(updated.isVerified), isUserHidden).catch(() => 0),
         ucfg.configured
           ? syncAuditLogToD1(auditEntry).catch(() => false)
           : forwardAuditLogToAccountWorkerExpress(req, auditEntry).catch(() => false),
       ]);
       res.json({ success: true, configured: cfg.configured, user: sanitizeUserForResponse(updated) });
+      return;
+    }
+
+    if (action === 'sync-seller-badge') {
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Admin permission required.' });
+        return;
+      }
+      const sellerId = String(body.sellerId || '').trim();
+      if (!sellerId) {
+        res.status(400).json({ success: false, error: 'sellerId is required.' });
+        return;
+      }
+      const targetUser = db.getUser(sellerId);
+      const verified = typeof body.isVerified === 'boolean' ? body.isVerified : Boolean(targetUser?.isVerified);
+      const hasStatus = typeof body.accountStatus === 'string';
+      const sellerSuspended = hasStatus
+        ? body.accountStatus === 'suspended' || body.accountStatus === 'banned'
+        : undefined;
+
+      if (targetUser && hasStatus && ['active', 'suspended', 'banned', 'pending_onboarding'].includes(body.accountStatus)) {
+        db.upsertUserRecord({
+          ...targetUser,
+          isVerified: verified,
+          accountStatus: body.accountStatus,
+        });
+      }
+      invalidateAccountWorkerUserCache(sellerId, targetUser?.email);
+      const updatedCount = db.updateSellerListingsVerified(sellerId, verified, sellerSuspended);
+      publicApiCache.clear();
+      await updateListingsSellerVerifiedInD1(sellerId, verified, sellerSuspended).catch(() => 0);
+      res.json({ success: true, updatedCount, configured: cfg.configured });
       return;
     }
 
@@ -5428,11 +5613,13 @@ async function startServer() {
       }
       const liveSettings = (cfg.configured ? await getSettingsFromD1().catch(() => null) : null) || db.getSettings();
       const pkgMap = normalizePackagesMap(liveSettings?.packages, liveSettings);
-      const chosenPkg = pkgMap[existing.packageId || 'standard'] || pkgMap.standard;
+      const rawExistingPkg = String(existing.packageId || 'standard').trim();
+      const normExistingPkg = rawExistingPkg === 'business' ? 'business_pro' : rawExistingPkg;
+      const chosenPkg = pkgMap[normExistingPkg] || pkgMap.standard;
       const isFreeBoost = Boolean((liveSettings as any)?.freeBoostEnabled);
       const rawBoostPrice = typeof chosenPkg?.boostPriceUgx === 'number'
         ? chosenPkg.boostPriceUgx
-        : ((liveSettings as any)?.boostPriceUgx ?? 5000);
+        : ((liveSettings as any)?.boostPriceUgx ?? 4000);
       const boostPriceUgx = isFreeBoost ? 0 : Math.max(0, Number(rawBoostPrice));
       const durationDays = callerIsAdmin && Number(body.durationDays) > 0
         ? Number(body.durationDays)
@@ -5451,7 +5638,11 @@ async function startServer() {
           ],
           boostPriceUgx,
           String(existing.sellerId || actor.id),
-          existing.id
+          existing.id,
+          {
+            clientRequestId: String(body.clientRequestId || ''),
+            referenceCode: String(body.jjumaReference || body.reference || ''),
+          }
         );
         if (!payCheck.verified) {
           res.status(payCheck.replayed ? 409 : 402).json({
@@ -5483,6 +5674,7 @@ async function startServer() {
       const updated = (cfg.configured ? await updateListingFieldsInD1(id, patch) : null) || db.updateListing(id, patch);
       if (updated) {
         db.upsertListingFromSync(updated);
+        publicApiCache.clear();
         if (cfg.configured) await syncListingToD1(updated).catch(() => false);
         await pushListingToFirestore(updated);
         if (verifiedFeeUgx > 0 && verifiedTxnId) {
@@ -5499,7 +5691,7 @@ async function startServer() {
               provider: 'jjuma_pay',
               accountOrPhone: existing.paymentPhone || existing.sellerPhone || '',
               status: 'successful',
-              packageId: existing.packageId || 'standard',
+              packageId: normExistingPkg || 'standard',
               packageName: `Banner Boost (${durationDays} Days)`,
               idempotencyKey: payId,
               notes: `Banner Boost for ${durationDays} days`
@@ -5541,6 +5733,7 @@ async function startServer() {
       const updated = (cfg.configured ? await updateListingFieldsInD1(id, patch) : null) || db.updateListing(id, patch);
       if (updated) {
         db.upsertListingFromSync(updated);
+        publicApiCache.clear();
         if (cfg.configured) await syncListingToD1(updated).catch(() => false);
         await pushListingToFirestore(updated);
       }
@@ -6179,611 +6372,6 @@ async function startServer() {
     res.status(result.success || !result.configured ? 200 : 502).json(result);
   });
 
-  // --- Paid YouTube Video & URL Advertising System API (/api/advertising/*) ---
-  const isApkClientRequest = (req: Request): boolean => {
-    const tag = String(req.headers['x-kumpi-client'] || '').trim().toLowerCase();
-    const ua = String(req.headers['user-agent'] || '');
-    return tag === 'apk' || ua.includes('KumpiMarketApp');
-  };
-
-  const ALLOWED_VIDEO_PLACEMENTS = new Set<VideoAdPlacement>(['hero_video', 'homepage', 'feed', 'mobile']);
-
-  const sanitizePlacements = (raw: unknown, fallback: VideoAdPlacement[] = ['hero_video']): VideoAdPlacement[] => {
-    if (!Array.isArray(raw)) return fallback;
-    const cleaned = Array.from(
-      new Set(
-        raw
-          .map((v) => String(v || '').trim().toLowerCase() as VideoAdPlacement)
-          .filter((v) => ALLOWED_VIDEO_PLACEMENTS.has(v))
-      )
-    );
-    return cleaned.length > 0 ? cleaned : fallback;
-  };
-
-  async function hydrateAdvertisingFromD1IfConfigured() {
-    if (!getD1Config().configured) return;
-    try {
-      const [d1Pkgs, d1Ads, d1Pays] = await Promise.all([
-        getAdvertisingPackagesFromD1(true),
-        getVideoAdvertisementsFromD1(),
-        getAdvertisementPaymentsFromD1(),
-      ]);
-      for (const p of d1Pkgs) {
-        if (p?.id) db.upsertAdvertisingPackage(p);
-      }
-      for (const a of d1Ads) {
-        if (a?.id) db.upsertVideoAdvertisement(a);
-      }
-      for (const pay of d1Pays) {
-        if (pay?.id && !db.findAdvertisementPaymentByTransaction(pay.transactionId!, pay.reference!)) {
-          try {
-            const ad = db.getVideoAdvertisement(pay.advertisementId!);
-            if (ad) {
-              db.recordVerifiedVideoAdPayment({
-                advertisementId: pay.advertisementId!,
-                userId: pay.userId!,
-                packageId: pay.packageId!,
-                amountUgx: pay.amountUgx,
-                transactionId: pay.transactionId!,
-                reference: pay.reference!,
-                provider: pay.provider!,
-                accountOrPhone: pay.accountOrPhone,
-              });
-            }
-          } catch {}
-        }
-      }
-    } catch {}
-  }
-
-  app.get('/api/advertising/packages', async (req: Request, res: Response) => {
-    await hydrateAdvertisingFromD1IfConfigured();
-    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
-    const includeInactive = String(req.query.all || req.query.admin || '') === '1' && isAdminToken(auth);
-    const packages = db.getAdvertisingPackages(includeInactive);
-    res.json({ success: true, packages });
-  });
-
-  app.post('/api/advertising/admin/packages', async (req: Request, res: Response) => {
-    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
-    if (!auth || !isAdminToken(auth)) {
-      res.status(403).json({ success: false, error: 'Administrator permission required.' });
-      return;
-    }
-    await hydrateAdvertisingFromD1IfConfigured();
-    const body = req.body || {};
-    const name = sanitizeAdText(body.name, 80);
-    const durationDays = Math.max(1, Math.min(365, Math.round(Number(body.durationDays || 7))));
-    const priceUgx = Math.max(100, Math.round(Number(body.priceUgx || 0)));
-    if (!name || !Number.isFinite(priceUgx) || priceUgx <= 0) {
-      res.status(400).json({ success: false, error: 'Package name, valid positive price (UGX), and duration are required.' });
-      return;
-    }
-    const existing = body.id ? db.getAdvertisingPackage(String(body.id)) : undefined;
-    const pkg: AdvertisingPackage = {
-      id: existing?.id || (body.id ? sanitizeAdText(body.id, 60).replace(/[^a-zA-Z0-9_-]/g, '_') : `adpkg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`),
-      name,
-      durationDays,
-      priceUgx,
-      isActive: body.isActive !== false,
-      allowedPlacements: sanitizePlacements(body.allowedPlacements, existing?.allowedPlacements || ['hero_video']),
-      rotationPriority: Math.max(1, Math.min(100, Math.round(Number(body.rotationPriority ?? existing?.rotationPriority ?? 1)))),
-      maxActiveAds: Math.max(0, Math.round(Number(body.maxActiveAds ?? existing?.maxActiveAds ?? 0))),
-      description: sanitizeAdText(body.description ?? existing?.description ?? '', 280),
-      createdAt: existing?.createdAt || new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
-    const saved = db.upsertAdvertisingPackage(pkg);
-    await syncAdvertisingPackageToD1(saved).catch(() => false);
-    const actor = getActor(req);
-    db.addAuditLog({
-      actorId: actor.id,
-      actorName: actor.name || auth.email,
-      actorRole: 'admin',
-      action: existing ? 'UPDATE_AD_PACKAGE' : 'CREATE_AD_PACKAGE',
-      targetType: 'setting',
-      targetId: saved.id,
-      details: `${existing ? 'Updated' : 'Created'} advertising package "${saved.name}" (UGX ${saved.priceUgx.toLocaleString()} / ${saved.durationDays} days)`,
-    });
-    res.status(existing ? 200 : 201).json({ success: true, package: saved });
-  });
-
-  app.delete('/api/advertising/admin/packages/:id', async (req: Request, res: Response) => {
-    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
-    if (!auth || !isAdminToken(auth)) {
-      res.status(403).json({ success: false, error: 'Administrator permission required.' });
-      return;
-    }
-    const id = String(req.params.id || '').trim();
-    if (!id) {
-      res.status(400).json({ success: false, error: 'Package id is required.' });
-      return;
-    }
-    const removed = db.deleteAdvertisingPackage(id);
-    await deleteAdvertisingPackageFromD1(id).catch(() => false);
-    res.json({ success: true, deleted: removed });
-  });
-
-  app.post('/api/advertising/preview', async (req: Request, res: Response) => {
-    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
-    if (!auth) {
-      res.status(401).json({ success: false, error: 'Sign in required to preview video advertisements.' });
-      return;
-    }
-    if (isApkClientRequest(req)) {
-      res.status(403).json({
-        success: false,
-        error: 'Submitting video advertisements is only available on the Kumpi Market Uganda website.',
-      });
-      return;
-    }
-    const callerIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.ip || 'unknown';
-    if (!checkServerRateLimit(`adprev:${auth.uid}:${callerIp}`, 25, 10 * 60 * 1000)) {
-      res.status(429).json({ success: false, error: 'Too many preview requests. Please wait a moment.' });
-      return;
-    }
-    const youtubeUrl = String(req.body?.youtubeUrl || req.body?.videoUrl || '').trim();
-    const websiteUrl = String(req.body?.websiteUrl || '').trim();
-    const preview = await fetchYouTubeAdPreviewServer({ youtubeUrl, websiteUrl });
-    if (!preview.ok) {
-      res.status(400).json({ success: false, error: preview.error || 'Unable to validate YouTube video URL.' });
-      return;
-    }
-    res.json({ success: true, preview });
-  });
-
-  app.post('/api/advertising/submit', async (req: Request, res: Response) => {
-    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
-    const actor = getActor(req);
-    if (!auth || actor.id === 'usr_guest') {
-      res.status(401).json({ success: false, error: 'Authentication required. Please sign in.' });
-      return;
-    }
-    if (isApkClientRequest(req)) {
-      res.status(403).json({
-        success: false,
-        code: 'WEBSITE_ONLY_FEATURE',
-        error: 'Video advertisement submissions are only available on the website (kumpimarketuganda.com).',
-      });
-      return;
-    }
-    const callerIsAdmin = isAdminToken(auth);
-    if (!callerIsAdmin && (actor.accountStatus === 'suspended' || actor.accountStatus === 'banned')) {
-      res.status(403).json({ success: false, error: 'Suspended or banned accounts cannot submit advertisements.' });
-      return;
-    }
-    if (!callerIsAdmin && actor.permissions?.canPostAds === false) {
-      res.status(403).json({ success: false, error: 'Ad posting permission is currently disabled for your account.' });
-      return;
-    }
-    if (!checkServerRateLimit(`adsub:${auth.uid}`, 15, 10 * 60 * 1000)) {
-      res.status(429).json({ success: false, error: 'Too many advertisement submissions. Please slow down.' });
-      return;
-    }
-
-    await hydrateAdvertisingFromD1IfConfigured();
-    const body = req.body || {};
-    const packageId = String(body.packageId || '').trim();
-    const pkg = db.getAdvertisingPackage(packageId);
-    if (!pkg || pkg.isActive === false) {
-      res.status(400).json({ success: false, error: 'Selected advertising package is invalid or currently disabled.' });
-      return;
-    }
-    if (pkg.maxActiveAds && pkg.maxActiveAds > 0) {
-      const currentActiveForPkg = db
-        .getVideoAdvertisements({ displayStatus: 'active' })
-        .filter((a) => a.packageId === pkg.id).length;
-      if (currentActiveForPkg >= pkg.maxActiveAds) {
-        res.status(409).json({
-          success: false,
-          error: `The "${pkg.name}" package has reached its maximum active slot capacity (${pkg.maxActiveAds}). Please choose another package.`,
-        });
-        return;
-      }
-    }
-
-    const yt = parseServerYouTubeUrl(body.youtubeUrl || body.videoUrl);
-    if (!yt.valid || !yt.videoId || !yt.canonicalUrl || !yt.embedUrl || !yt.thumbnailUrl) {
-      res.status(400).json({ success: false, error: yt.error || 'Only valid YouTube video URLs are allowed.' });
-      return;
-    }
-
-    let normalizedWebsiteUrl = '';
-    const rawWebsite = String(body.websiteUrl || '').trim();
-    if (rawWebsite) {
-      const webCheck = await validateSafePublicWebsiteUrlServer(rawWebsite);
-      if (!webCheck.valid) {
-        res.status(400).json({ success: false, error: webCheck.error || 'Invalid destination website URL.' });
-        return;
-      }
-      const redirectCheck = await validateWebsiteRedirectChainServer(webCheck.normalizedUrl);
-      if (!redirectCheck.valid) {
-        res.status(400).json({ success: false, error: redirectCheck.error || 'Destination redirect target blocked.' });
-        return;
-      }
-      normalizedWebsiteUrl = webCheck.normalizedUrl;
-    }
-
-    const preview = await fetchYouTubeAdPreviewServer({
-      youtubeUrl: yt.canonicalUrl,
-      websiteUrl: normalizedWebsiteUrl,
-    });
-    const customTitle = sanitizeAdText(body.title, 160);
-    const customDesc = sanitizeAdText(body.description, 320);
-    if (containsDangerousServerMarkup(customTitle) || containsDangerousServerMarkup(customDesc)) {
-      res.status(400).json({ success: false, error: 'Invalid markup characters detected.' });
-      return;
-    }
-
-    const nowIsoStr = new Date().toISOString();
-    const durationSeconds = Math.max(
-      5,
-      Math.min(600, Math.round(Number(preview.videoDurationSeconds || body.videoDurationSeconds || 30)))
-    );
-
-    const newAd: VideoAdvertisement = {
-      id: `vidad_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      userId: actor.id,
-      userName: actor.name || auth.name || 'Advertiser',
-      userEmail: actor.email || auth.email || '',
-      packageId: pkg.id,
-      packageName: pkg.name,
-      youtubeVideoId: yt.videoId,
-      youtubeUrl: yt.canonicalUrl,
-      embedUrl: yt.embedUrl,
-      websiteUrl: normalizedWebsiteUrl || undefined,
-      title: customTitle || preview.title || `YouTube Ad (${yt.videoId})`,
-      description: customDesc || preview.description || '',
-      thumbnailUrl: preview.previewImageUrl || yt.thumbnailUrl,
-      videoDurationSeconds: durationSeconds,
-      placements: pkg.allowedPlacements && pkg.allowedPlacements.length > 0 ? pkg.allowedPlacements : ['hero_video'],
-      rotationPriority: Math.max(1, Number(pkg.rotationPriority || 1)),
-      durationDays: Math.max(1, Number(pkg.durationDays || 7)),
-      amountUgx: Math.max(0, Number(pkg.priceUgx)),
-      paymentStatus: 'unpaid',
-      approvalStatus: 'pending',
-      displayStatus: 'inactive',
-      impressionsCount: 0,
-      clicksCount: 0,
-      createdAt: nowIsoStr,
-      updatedAt: nowIsoStr,
-    };
-
-    const saved = db.upsertVideoAdvertisement(newAd);
-    await syncVideoAdvertisementToD1(saved).catch(() => false);
-    res.status(201).json({ success: true, advertisement: saved, package: pkg });
-  });
-
-  app.post('/api/advertising/verify-payment', async (req: Request, res: Response) => {
-    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
-    const actor = getActor(req);
-    if (!auth || actor.id === 'usr_guest') {
-      res.status(401).json({ success: false, error: 'Authentication required.' });
-      return;
-    }
-    if (isApkClientRequest(req)) {
-      res.status(403).json({
-        success: false,
-        error: 'Video advertisement checkout verification is only available on the website.',
-      });
-      return;
-    }
-
-    await hydrateAdvertisingFromD1IfConfigured();
-    const body = req.body || {};
-    const advertisementId = String(body.advertisementId || '').trim();
-    const transactionId = String(body.transactionId || body.slug || '').trim();
-    const reference = String(body.reference || body.referenceCode || '').trim();
-    const clientRequestId = String(body.clientRequestId || '').trim();
-    const accountOrPhone = sanitizeAdText(body.accountOrPhone || actor.phone || '', 40);
-
-    if (!advertisementId || (!transactionId && !reference)) {
-      res.status(400).json({ success: false, error: 'advertisementId and payment transactionId are required.' });
-      return;
-    }
-
-    const ad = db.getVideoAdvertisement(advertisementId) || (await getVideoAdvertisementByIdFromD1(advertisementId));
-    if (!ad) {
-      res.status(404).json({ success: false, error: 'Video advertisement draft not found.' });
-      return;
-    }
-    const callerIsAdmin = isAdminToken(auth);
-    if (!callerIsAdmin && ad.userId !== actor.id && ad.userId !== auth.uid) {
-      res.status(403).json({ success: false, error: 'You do not have permission to verify payment for this advertisement.' });
-      return;
-    }
-
-    // Check cross-table replay first (cannot reuse listing payment or another video ad payment)
-    const existingAdPay = db.findAdvertisementPaymentByTransaction(transactionId, reference)
-      || (await findAdvertisementPaymentInD1(transactionId, reference));
-    if (existingAdPay && existingAdPay.advertisementId !== ad.id) {
-      res.status(409).json({
-        success: false,
-        error: 'This payment transaction has already been applied to another video advertisement.',
-      });
-      return;
-    }
-    const existingListingPay = db
-      .getPayments()
-      .find((p) => (transactionId && (p.id === transactionId || p.reference === transactionId)) || (reference && p.reference === reference));
-    if (existingListingPay) {
-      res.status(409).json({
-        success: false,
-        error: 'This payment transaction was already applied to a marketplace listing.',
-      });
-      return;
-    }
-
-    if (ad.paymentStatus === 'paid' && (!transactionId || ad.paymentTransactionId === transactionId)) {
-      res.json({ success: true, alreadyProcessed: true, advertisement: ad });
-      return;
-    }
-
-    const pkg = db.getAdvertisingPackage(ad.packageId!);
-    const requiredFee = Math.max(100, Number(pkg?.priceUgx ?? ad.amountUgx ?? 0));
-
-    let payCheck = await verifyJjumaUpstreamExpress(
-      [transactionId, reference].filter(Boolean),
-      requiredFee,
-      ad.userId!,
-      undefined
-    );
-
-    if (!payCheck.verified && transactionId && (reference || clientRequestId)) {
-      try {
-        const cbQs = new URLSearchParams();
-        if (reference) cbQs.set('ref', reference);
-        else if (clientRequestId) {
-          cbQs.set('recovery', 'attempt');
-          cbQs.set('client_request_id', clientRequestId);
-        }
-        const cbRes = await fetch(`${JJUMA_CONFIG.apiBase}/api/pay/${encodeURIComponent(transactionId)}/callback?${cbQs.toString()}`, {
-          headers: { Accept: 'application/json' },
-        });
-        if (cbRes.ok) {
-          const cbData: any = await cbRes.json().catch(() => ({}));
-          const cbStatuses = [cbData?.status, cbData?.transaction?.status, cbData?.transaction?.payment_status]
-            .filter((v) => typeof v === 'string' && v.trim())
-            .map((v) => String(v).trim().toLowerCase());
-          const cbPaid = cbStatuses.some((s) => ['success', 'successful', 'completed', 'paid'].includes(s));
-          const cbAmount = Number(cbData?.transaction?.source_amount ?? cbData?.transaction?.amount ?? cbData?.amount ?? 0);
-          if (
-            cbPaid &&
-            (Boolean(cbData?.provider_verified) || Boolean(cbData?.completion_verified) || cbData?.provider_verification_required === false) &&
-            cbAmount >= requiredFee
-          ) {
-            payCheck = {
-              verified: true,
-              amountUgx: cbAmount,
-              transactionId,
-              reference: String(cbData?.transaction?.reference_code || reference || transactionId),
-            };
-          }
-        }
-      } catch {}
-    }
-
-    if (!payCheck.verified) {
-      res.status(payCheck.replayed ? 409 : 402).json({
-        success: false,
-        error: payCheck.error || `Payment verification could not be confirmed for UGX ${requiredFee.toLocaleString()}.`,
-      });
-      return;
-    }
-
-    const outcome = db.recordVerifiedVideoAdPayment({
-      advertisementId: ad.id,
-      userId: ad.userId!,
-      packageId: ad.packageId!,
-      amountUgx: payCheck.amountUgx,
-      transactionId: payCheck.transactionId || transactionId,
-      reference: payCheck.reference || reference || transactionId,
-      provider: 'jjuma_pay',
-      accountOrPhone,
-    });
-
-    await Promise.all([
-      syncVideoAdvertisementToD1(outcome.advertisement).catch(() => false),
-      syncAdvertisementPaymentToD1(outcome.payment).catch(() => false),
-    ]);
-
-    res.json({
-      success: true,
-      alreadyProcessed: outcome.alreadyProcessed,
-      advertisement: outcome.advertisement,
-      payment: outcome.payment,
-    });
-  });
-
-  app.get('/api/advertising/mine', async (req: Request, res: Response) => {
-    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
-    const actor = getActor(req);
-    if (!auth || actor.id === 'usr_guest') {
-      res.status(401).json({ success: false, error: 'Authentication required.' });
-      return;
-    }
-    await hydrateAdvertisingFromD1IfConfigured();
-    const items = db.getVideoAdvertisements({ userId: actor.id });
-    res.json({ success: true, advertisements: items });
-  });
-
-  app.get('/api/advertising/live', async (req: Request, res: Response) => {
-    await hydrateAdvertisingFromD1IfConfigured();
-    const rawPlace = String(req.query.placement || 'hero_video').trim().toLowerCase() as VideoAdPlacement;
-    const placement: VideoAdPlacement = ALLOWED_VIDEO_PLACEMENTS.has(rawPlace) ? rawPlace : 'hero_video';
-    const ads = db.getLivePublicVideoAds(placement);
-    res.json({ success: true, advertisements: ads });
-  });
-
-  app.post('/api/advertising/track', async (req: Request, res: Response) => {
-    const callerIp =
-      (req.headers['cf-connecting-ip'] as string) ||
-      (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() ||
-      req.ip ||
-      'unknown';
-    if (!checkServerRateLimit(`advtrack:${callerIp}`, 120, 60 * 1000)) {
-      res.status(429).json({ success: false, error: 'Too many tracking events.' });
-      return;
-    }
-    const id = String(req.body?.advertisementId || req.body?.id || '').trim();
-    const event = String(req.body?.event || '').trim().toLowerCase();
-    const placement = String(req.body?.placement || 'hero_video').trim().toLowerCase();
-    const sessionKey = sanitizeAdText(req.body?.viewerKey || '', 48);
-    if (!id || (event !== 'impression' && event !== 'click')) {
-      res.status(400).json({ success: false, error: 'Valid advertisementId and event (impression|click) are required.' });
-      return;
-    }
-    const viewerKey = crypto
-      .createHash('sha256')
-      .update(`${callerIp}|${sessionKey || 'web'}`)
-      .digest('hex')
-      .slice(0, 24);
-    const tracked = db.recordVideoAdMetric(id, event, viewerKey);
-    if (tracked.counted && tracked.advertisement) {
-      if (event === 'click') {
-        const dest = tracked.advertisement.websiteUrl || tracked.advertisement.youtubeUrl;
-        void recordVideoAdClickInD1(id, viewerKey, dest).catch(() => false);
-      } else {
-        void recordVideoAdImpressionInD1(id, viewerKey, placement).catch(() => false);
-      }
-    }
-    res.json({ success: true, counted: tracked.counted });
-  });
-
-  app.get('/api/advertising/admin/ads', async (req: Request, res: Response) => {
-    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
-    if (!auth || !isAdminToken(auth)) {
-      res.status(403).json({ success: false, error: 'Administrator permission required.' });
-      return;
-    }
-    await hydrateAdvertisingFromD1IfConfigured();
-    const displayStatus = String(req.query.displayStatus || '').trim().toLowerCase() || undefined;
-    const approvalStatus = String(req.query.approvalStatus || '').trim().toLowerCase() || undefined;
-    const advertisements = db.getVideoAdvertisements({ displayStatus, approvalStatus });
-    const analytics = db.getVideoAdAnalytics();
-    res.json({ success: true, advertisements, analytics });
-  });
-
-  app.get('/api/advertising/admin/analytics', async (req: Request, res: Response) => {
-    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
-    if (!auth || !isAdminToken(auth)) {
-      res.status(403).json({ success: false, error: 'Administrator permission required.' });
-      return;
-    }
-    await hydrateAdvertisingFromD1IfConfigured();
-    res.json({ success: true, analytics: db.getVideoAdAnalytics() });
-  });
-
-  app.post('/api/advertising/admin/:id/action', async (req: Request, res: Response) => {
-    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
-    if (!auth || !isAdminToken(auth)) {
-      res.status(403).json({ success: false, error: 'Administrator permission required.' });
-      return;
-    }
-    await hydrateAdvertisingFromD1IfConfigured();
-    const id = String(req.params.id || '').trim();
-    const ad = db.getVideoAdvertisement(id) || (await getVideoAdvertisementByIdFromD1(id));
-    if (!ad) {
-      res.status(404).json({ success: false, error: 'Video advertisement not found.' });
-      return;
-    }
-    const action = String(req.body?.action || '').trim().toLowerCase();
-    const actor = getActor(req);
-    const now = new Date();
-    const updated: VideoAdvertisement = { ...ad, updatedAt: now.toISOString() };
-
-    if (action === 'approve') {
-      if (updated.paymentStatus !== 'paid') {
-        res.status(400).json({ success: false, error: 'Only paid advertisements can be approved and activated.' });
-        return;
-      }
-      const durationDays = Math.max(1, Number(req.body?.durationDays || updated.durationDays || 7));
-      const existingStartMs = updated.startAt ? new Date(updated.startAt).getTime() : 0;
-      const existingExpMs = updated.expiresAt ? new Date(updated.expiresAt).getTime() : 0;
-      const startAt = existingStartMs && existingExpMs > now.getTime() ? updated.startAt! : now.toISOString();
-      const expiresAt = new Date(now.getTime() + durationDays * 86400000).toISOString();
-      updated.approvalStatus = 'approved';
-      updated.displayStatus = 'active';
-      updated.rejectionReason = undefined;
-      updated.durationDays = durationDays;
-      updated.startAt = startAt;
-      updated.expiresAt = expiresAt;
-      updated.approvedBy = auth.email || actor.id;
-      updated.approvedAt = now.toISOString();
-      if (req.body?.placements) {
-        updated.placements = sanitizePlacements(req.body.placements, updated.placements);
-      }
-      if (typeof req.body?.rotationPriority === 'number') {
-        updated.rotationPriority = Math.max(1, Math.min(100, Math.round(req.body.rotationPriority)));
-      }
-    } else if (action === 'reject') {
-      const reason = sanitizeAdText(req.body?.rejectionReason || req.body?.reason, 300);
-      if (!reason) {
-        res.status(400).json({ success: false, error: 'Please provide a rejection reason.' });
-        return;
-      }
-      updated.approvalStatus = 'rejected';
-      updated.displayStatus = 'inactive';
-      updated.rejectionReason = reason;
-    } else if (action === 'pause') {
-      updated.displayStatus = 'paused';
-    } else if (action === 'resume') {
-      if (updated.paymentStatus !== 'paid' || updated.approvalStatus !== 'approved') {
-        res.status(400).json({ success: false, error: 'Only paid and approved advertisements can be resumed.' });
-        return;
-      }
-      if (updated.expiresAt && new Date(updated.expiresAt).getTime() <= now.getTime()) {
-        updated.displayStatus = 'expired';
-      } else {
-        updated.displayStatus = 'active';
-      }
-    } else if (action === 'update') {
-      if (req.body?.placements) {
-        updated.placements = sanitizePlacements(req.body.placements, updated.placements);
-      }
-      if (typeof req.body?.rotationPriority === 'number') {
-        updated.rotationPriority = Math.max(1, Math.min(100, Math.round(req.body.rotationPriority)));
-      }
-      if (typeof req.body?.durationDays === 'number' && req.body.durationDays >= 1) {
-        const days = Math.min(365, Math.round(req.body.durationDays));
-        updated.durationDays = days;
-        const baseMs = updated.startAt ? new Date(updated.startAt).getTime() : now.getTime();
-        updated.expiresAt = new Date(baseMs + days * 86400000).toISOString();
-      }
-      if (typeof req.body?.title === 'string' && req.body.title.trim()) {
-        updated.title = sanitizeAdText(req.body.title, 160);
-      }
-    } else {
-      res.status(400).json({ success: false, error: 'Unsupported action. Expected approve, reject, pause, resume, or update.' });
-      return;
-    }
-
-    const saved = db.upsertVideoAdvertisement(updated);
-    await syncVideoAdvertisementToD1(saved).catch(() => false);
-    db.addAuditLog({
-      actorId: actor.id,
-      actorName: actor.name || auth.email,
-      actorRole: 'admin',
-      action: `VIDEO_AD_${action.toUpperCase()}`,
-      targetType: 'listing',
-      targetId: saved.id,
-      details: `Video Ad "${saved.title}" action=${action}${saved.rejectionReason ? ` reason=${saved.rejectionReason}` : ''}`,
-    });
-    res.json({ success: true, advertisement: saved });
-  });
-
-  app.delete('/api/advertising/admin/:id', async (req: Request, res: Response) => {
-    const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
-    if (!auth || !isAdminToken(auth)) {
-      res.status(403).json({ success: false, error: 'Administrator permission required.' });
-      return;
-    }
-    const id = String(req.params.id || '').trim();
-    const removed = db.deleteVideoAdvertisement(id);
-    await deleteVideoAdvertisementFromD1(id).catch(() => false);
-    res.json({ success: true, deleted: removed });
-  });
-
   // Catch-all for unhandled /api/* routes
   app.all('/api/*', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'API route not found' });
@@ -6877,7 +6465,7 @@ async function startServer() {
           try {
             listing = await resolveListingFromStoreOrRemote(adId);
           } catch {}
-          if (listing && String(listing.status || '').toLowerCase() === 'active') {
+          if (listing && String(listing.status || '').toLowerCase() === 'active' && !isListingSellerRestricted(listing)) {
             const priceDisplay = listing.price ? Number(listing.price).toLocaleString() : 'Negotiable';
             const title = `${listing.title} - UGX ${priceDisplay} | Kumpi Market Uganda`;
             const description = `Buy ${listing.title} for UGX ${priceDisplay} (${listing.priceType || 'negotiable'}) in ${listing.district || 'Uganda'}. Connect directly with verified sellers on Kumpi Market Uganda.`;

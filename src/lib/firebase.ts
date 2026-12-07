@@ -195,18 +195,14 @@ export async function syncUserEnforcementDoc(userId: string, source: Partial<Use
     canPostWanted: source.permissions?.canPostWanted !== false,
     canContactSellers: source.permissions?.canContactSellers !== false,
     appealStatus,
+    suspensionReason:
+      typeof source.suspensionReason === 'string' ? source.suspensionReason.trim().slice(0, 300) : '',
+    appealMessage:
+      typeof source.appealMessage === 'string' ? source.appealMessage.trim().slice(0, 1500) : '',
+    appealDecisionNote:
+      typeof source.appealDecisionNote === 'string' ? source.appealDecisionNote.trim().slice(0, 400) : '',
     updatedAt: serverTimestamp(),
   };
-
-  if (typeof source.suspensionReason === 'string' && source.suspensionReason.trim()) {
-    payload.suspensionReason = source.suspensionReason.trim().slice(0, 300);
-  }
-  if (typeof source.appealMessage === 'string' && source.appealMessage.trim()) {
-    payload.appealMessage = source.appealMessage.trim().slice(0, 1500);
-  }
-  if (typeof source.appealDecisionNote === 'string' && source.appealDecisionNote.trim()) {
-    payload.appealDecisionNote = source.appealDecisionNote.trim().slice(0, 400);
-  }
 
   const path = `user_enforcement/${uid}`;
   try {

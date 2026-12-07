@@ -296,7 +296,7 @@ export const BoostedBannerCarousel: React.FC<BoostedBannerCarouselProps> = ({
           </div>
 
           {/* Right Column: Balanced Responsive Product Thumbnail */}
-          <div className="relative w-[clamp(96px,22vw,240px)] aspect-[4/3] sm:aspect-[16/10] shrink-0 overflow-hidden rounded-lg bg-slate-950/60 border border-white/15 shadow-inner">
+          <div className="relative w-[clamp(112px,25vw,280px)] aspect-[4/3] sm:aspect-[16/10] shrink-0 overflow-hidden rounded-lg bg-slate-950/60 border border-white/15 shadow-inner">
             <img
               src={primaryImage}
               alt={listing.title}

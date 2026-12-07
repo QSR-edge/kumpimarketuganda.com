@@ -7,11 +7,8 @@ import type {
   PlatformSettings,
   User,
   WantedRequest,
-  AdvertisingPackage,
-  VideoAdvertisement,
-  VideoAdPaymentRecord,
 } from '../src/types';
-import { INITIAL_ADVERTISING_PACKAGES, type AdminPasscodeRecord } from './db';
+import { type AdminPasscodeRecord } from './db';
 import { normalizePackagesMap } from '../src/lib/packages';
 
 export interface D1Config {
@@ -222,86 +219,7 @@ export const D1_SCHEMA_STATEMENTS: string[] = [
     synced_at TEXT NOT NULL,
     PRIMARY KEY (collection_name, doc_id)
   )`,
-  `CREATE TABLE IF NOT EXISTS advertising_packages (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    duration_days INTEGER NOT NULL DEFAULT 7,
-    price_ugx REAL NOT NULL DEFAULT 10000,
-    is_active INTEGER NOT NULL DEFAULT 1,
-    allowed_placements_json TEXT DEFAULT '["hero_video"]',
-    rotation_priority INTEGER DEFAULT 1,
-    max_active_ads INTEGER DEFAULT 0,
-    raw_json TEXT NOT NULL,
-    created_at TEXT DEFAULT '',
-    updated_at TEXT DEFAULT ''
-  )`,
-  `CREATE TABLE IF NOT EXISTS video_advertisements (
-    id TEXT PRIMARY KEY,
-    user_id TEXT NOT NULL,
-    package_id TEXT NOT NULL,
-    youtube_video_id TEXT NOT NULL,
-    youtube_url TEXT NOT NULL,
-    embed_url TEXT NOT NULL,
-    website_url TEXT DEFAULT '',
-    title TEXT DEFAULT '',
-    description TEXT DEFAULT '',
-    thumbnail_url TEXT DEFAULT '',
-    video_duration_seconds INTEGER DEFAULT 15,
-    placements_json TEXT DEFAULT '["hero_video"]',
-    rotation_priority INTEGER DEFAULT 1,
-    duration_days INTEGER DEFAULT 7,
-    amount_ugx REAL DEFAULT 0,
-    payment_status TEXT DEFAULT 'unpaid',
-    payment_reference TEXT DEFAULT '',
-    payment_transaction_id TEXT DEFAULT '',
-    approval_status TEXT DEFAULT 'pending',
-    display_status TEXT DEFAULT 'inactive',
-    rejection_reason TEXT DEFAULT '',
-    impressions_count INTEGER DEFAULT 0,
-    clicks_count INTEGER DEFAULT 0,
-    start_at TEXT DEFAULT '',
-    expires_at TEXT DEFAULT '',
-    created_at TEXT DEFAULT '',
-    updated_at TEXT DEFAULT '',
-    raw_json TEXT NOT NULL
-  )`,
-  `CREATE TABLE IF NOT EXISTS advertisement_payments (
-    id TEXT PRIMARY KEY,
-    advertisement_id TEXT NOT NULL,
-    user_id TEXT NOT NULL,
-    package_id TEXT NOT NULL,
-    amount_ugx REAL NOT NULL DEFAULT 0,
-    currency TEXT DEFAULT 'UGX',
-    provider TEXT DEFAULT 'jjuma_pay',
-    transaction_id TEXT DEFAULT '',
-    reference TEXT DEFAULT '',
-    status TEXT DEFAULT 'successful',
-    created_at TEXT DEFAULT '',
-    raw_json TEXT NOT NULL
-  )`,
-  `CREATE TABLE IF NOT EXISTS advertisement_impressions (
-    id TEXT PRIMARY KEY,
-    advertisement_id TEXT NOT NULL,
-    viewer_key TEXT DEFAULT '',
-    placement TEXT DEFAULT 'hero_video',
-    created_at TEXT DEFAULT ''
-  )`,
-  `CREATE TABLE IF NOT EXISTS advertisement_clicks (
-    id TEXT PRIMARY KEY,
-    advertisement_id TEXT NOT NULL,
-    viewer_key TEXT DEFAULT '',
-    destination_url TEXT DEFAULT '',
-    created_at TEXT DEFAULT ''
-  )`,
-  `CREATE INDEX IF NOT EXISTS idx_listings_status_district ON listings(status, district)`,
-  `CREATE INDEX IF NOT EXISTS idx_listings_category ON listings(category_id)`,
-  `CREATE INDEX IF NOT EXISTS idx_wanted_status ON wanted_requests(status)`,
-  `CREATE INDEX IF NOT EXISTS idx_payments_seller ON payments(seller_id, created_at)`,
-  `CREATE INDEX IF NOT EXISTS idx_video_ads_user ON video_advertisements(user_id, created_at)`,
-  `CREATE INDEX IF NOT EXISTS idx_video_ads_live ON video_advertisements(payment_status, approval_status, display_status, expires_at)`,
-  `CREATE INDEX IF NOT EXISTS idx_ad_payments_tx ON advertisement_payments(transaction_id, reference)`,
-  `CREATE INDEX IF NOT EXISTS idx_ad_impressions_ad ON advertisement_impressions(advertisement_id, created_at)`,
-  `CREATE INDEX IF NOT EXISTS idx_ad_clicks_ad ON advertisement_clicks(advertisement_id, created_at)`,
+
 ];
 
 const LEGACY_PRIVATE_TABLES_IN_PUBLIC_D1 = [
@@ -337,7 +255,7 @@ const USER_COLUMN_MIGRATIONS: string[] = [
   `ALTER TABLE users ADD COLUMN verification_note TEXT DEFAULT ''`,
   `ALTER TABLE users ADD COLUMN deletion_requested_at TEXT DEFAULT ''`,
   `ALTER TABLE users ADD COLUMN deletion_reason TEXT DEFAULT ''`,
-  `ALTER TABLE users ADD COLUMN permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true}'`,
+  `ALTER TABLE users ADD COLUMN permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true,"canContactSellers":true}'`,
 ];
 
 const USERS_ONLY_SCHEMA_STATEMENTS: string[] = [
@@ -370,7 +288,7 @@ const USERS_ONLY_SCHEMA_STATEMENTS: string[] = [
     verification_note TEXT DEFAULT '',
     deletion_requested_at TEXT DEFAULT '',
     deletion_reason TEXT DEFAULT '',
-    permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true}',
+    permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true,"canContactSellers":true}',
     raw_json TEXT NOT NULL,
     updated_at TEXT DEFAULT ''
   )`,
@@ -515,16 +433,6 @@ export async function ensureD1Schema(force = false): Promise<{ ok: boolean; erro
   const res = await d1Query(combined);
   if (!res.success) {
     return { ok: false, error: res.error };
-  }
-  await cleanupEmptyPrivateTablesFromPublicD1().catch(() => {});
-  const pkgCountRes = await d1Query<{ cnt: number }>(`SELECT COUNT(*) AS cnt FROM advertising_packages`).catch(() => ({
-    success: false,
-    results: [] as { cnt: number }[],
-  }));
-  if (pkgCountRes.success && Number(pkgCountRes.results[0]?.cnt || 0) === 0) {
-    for (const pkg of INITIAL_ADVERTISING_PACKAGES) {
-      await syncAdvertisingPackageToD1(pkg).catch(() => false);
-    }
   }
   schemaInitializedForDb = cfg.databaseId;
   return { ok: true };
@@ -806,7 +714,7 @@ function buildUserMutation(user: User | Record<string, any>): { sql: string; par
   const permsJson = JSON.stringify(
     safe.permissions && typeof safe.permissions === 'object'
       ? safe.permissions
-      : { canPostAds: true, canMessage: true, canPostWanted: true }
+      : { canPostAds: true, canMessage: true, canPostWanted: true, canContactSellers: true }
   );
   return [
     {
@@ -1288,7 +1196,11 @@ export async function getAuditLogsFromD1(): Promise<Record<string, any>[]> {
   return out;
 }
 
-export async function updateListingsSellerVerifiedInD1(sellerId: string, verified: boolean): Promise<void> {
+export async function updateListingsSellerVerifiedInD1(
+  sellerId: string,
+  verified: boolean,
+  sellerSuspended?: boolean
+): Promise<void> {
   const cfg = getD1Config();
   if (!cfg.configured || !sellerId) return;
   await ensureD1Schema().catch(() => {});
@@ -1297,11 +1209,21 @@ export async function updateListingsSellerVerifiedInD1(sellerId: string, verifie
     [sellerId]
   );
   if (!res.success) return;
+  const hasSuspended = typeof sellerSuspended === 'boolean';
   for (const row of res.results) {
     try {
       const ad = JSON.parse(row.raw_json);
-      if (ad?.id) {
+      if (!ad?.id) continue;
+      let changed = false;
+      if (Boolean(ad.sellerVerified) !== verified) {
         ad.sellerVerified = verified;
+        changed = true;
+      }
+      if (hasSuspended && Boolean(ad.sellerSuspended) !== sellerSuspended) {
+        ad.sellerSuspended = sellerSuspended;
+        changed = true;
+      }
+      if (changed) {
         await syncListingToD1(ad);
       }
     } catch {}
@@ -2044,300 +1966,4 @@ export async function deleteAdminPasscodeFromD1(id: string): Promise<boolean> {
   return res.success;
 }
 
-// --- Paid YouTube Video & URL Advertising D1 Operations ---
-export async function getAdvertisingPackagesFromD1(includeInactive = false): Promise<AdvertisingPackage[]> {
-  const cfg = getD1Config();
-  if (!cfg.configured) return [];
-  await ensureD1Schema().catch(() => {});
-  const sql = includeInactive
-    ? `SELECT raw_json FROM advertising_packages ORDER BY price_ugx ASC, rotation_priority ASC`
-    : `SELECT raw_json FROM advertising_packages WHERE is_active = 1 ORDER BY price_ugx ASC, rotation_priority ASC`;
-  const res = await d1Query<{ raw_json: string }>(sql);
-  if (!res.success) return [];
-  const out: AdvertisingPackage[] = [];
-  for (const row of res.results) {
-    try {
-      const p = JSON.parse(row.raw_json) as AdvertisingPackage;
-      if (p?.id) out.push(p);
-    } catch {}
-  }
-  return out;
-}
 
-export async function syncAdvertisingPackageToD1(pkg: AdvertisingPackage): Promise<boolean> {
-  const cfg = getD1Config();
-  if (!cfg.configured || !pkg?.id) return false;
-  const ts = pkg.updatedAt || nowIso();
-  const raw = JSON.stringify(pkg);
-  const res = await d1Query(
-    `INSERT INTO advertising_packages (
-       id, name, duration_days, price_ugx, is_active, allowed_placements_json,
-       rotation_priority, max_active_ads, raw_json, created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET
-       name = excluded.name,
-       duration_days = excluded.duration_days,
-       price_ugx = excluded.price_ugx,
-       is_active = excluded.is_active,
-       allowed_placements_json = excluded.allowed_placements_json,
-       rotation_priority = excluded.rotation_priority,
-       max_active_ads = excluded.max_active_ads,
-       raw_json = excluded.raw_json,
-       updated_at = excluded.updated_at`,
-    [
-      pkg.id,
-      pkg.name,
-      Number(pkg.durationDays || 7),
-      Number(pkg.priceUgx || 0),
-      pkg.isActive !== false ? 1 : 0,
-      JSON.stringify(pkg.allowedPlacements || ['hero_video']),
-      Number(pkg.rotationPriority || 1),
-      Number(pkg.maxActiveAds || 0),
-      raw,
-      pkg.createdAt || ts,
-      ts,
-    ]
-  );
-  return res.success;
-}
-
-export async function deleteAdvertisingPackageFromD1(id: string): Promise<boolean> {
-  const cfg = getD1Config();
-  if (!cfg.configured || !id) return false;
-  await ensureD1Schema().catch(() => {});
-  const res = await d1Query(`DELETE FROM advertising_packages WHERE id = ?`, [id]);
-  return res.success;
-}
-
-export async function getVideoAdvertisementsFromD1(filters?: { userId?: string }): Promise<VideoAdvertisement[]> {
-  const cfg = getD1Config();
-  if (!cfg.configured) return [];
-  await ensureD1Schema().catch(() => {});
-  const res = filters?.userId
-    ? await d1Query<{ raw_json: string }>(
-        `SELECT raw_json FROM video_advertisements WHERE user_id = ? ORDER BY created_at DESC`,
-        [filters.userId]
-      )
-    : await d1Query<{ raw_json: string }>(
-        `SELECT raw_json FROM video_advertisements ORDER BY created_at DESC`
-      );
-  if (!res.success) return [];
-  const out: VideoAdvertisement[] = [];
-  for (const row of res.results) {
-    try {
-      const ad = JSON.parse(row.raw_json) as VideoAdvertisement;
-      if (ad?.id) out.push(ad);
-    } catch {}
-  }
-  return out;
-}
-
-export async function getVideoAdvertisementByIdFromD1(id: string): Promise<VideoAdvertisement | null> {
-  const cfg = getD1Config();
-  if (!cfg.configured || !id) return null;
-  await ensureD1Schema().catch(() => {});
-  const res = await d1Query<{ raw_json: string }>(
-    `SELECT raw_json FROM video_advertisements WHERE id = ? LIMIT 1`,
-    [id]
-  );
-  if (!res.success || !res.results[0]?.raw_json) return null;
-  try {
-    return JSON.parse(res.results[0].raw_json) as VideoAdvertisement;
-  } catch {
-    return null;
-  }
-}
-
-export async function syncVideoAdvertisementToD1(ad: VideoAdvertisement): Promise<boolean> {
-  const cfg = getD1Config();
-  if (!cfg.configured || !ad?.id) return false;
-  await ensureD1Schema().catch(() => {});
-  const ts = ad.updatedAt || nowIso();
-  const raw = JSON.stringify(ad);
-  const res = await d1Query(
-    `INSERT INTO video_advertisements (
-       id, user_id, package_id, youtube_video_id, youtube_url, embed_url, website_url,
-       title, description, thumbnail_url, video_duration_seconds, placements_json,
-       rotation_priority, duration_days, amount_ugx, payment_status, payment_reference,
-       payment_transaction_id, approval_status, display_status, rejection_reason,
-       impressions_count, clicks_count, start_at, expires_at, created_at, updated_at, raw_json
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET
-       package_id = excluded.package_id,
-       youtube_video_id = excluded.youtube_video_id,
-       youtube_url = excluded.youtube_url,
-       embed_url = excluded.embed_url,
-       website_url = excluded.website_url,
-       title = excluded.title,
-       description = excluded.description,
-       thumbnail_url = excluded.thumbnail_url,
-       video_duration_seconds = excluded.video_duration_seconds,
-       placements_json = excluded.placements_json,
-       rotation_priority = excluded.rotation_priority,
-       duration_days = excluded.duration_days,
-       amount_ugx = excluded.amount_ugx,
-       payment_status = excluded.payment_status,
-       payment_reference = excluded.payment_reference,
-       payment_transaction_id = excluded.payment_transaction_id,
-       approval_status = excluded.approval_status,
-       display_status = excluded.display_status,
-       rejection_reason = excluded.rejection_reason,
-       impressions_count = excluded.impressions_count,
-       clicks_count = excluded.clicks_count,
-       start_at = excluded.start_at,
-       expires_at = excluded.expires_at,
-       updated_at = excluded.updated_at,
-       raw_json = excluded.raw_json`,
-    [
-      ad.id,
-      ad.userId,
-      ad.packageId,
-      ad.youtubeVideoId,
-      ad.youtubeUrl,
-      ad.embedUrl,
-      ad.websiteUrl || '',
-      ad.title,
-      ad.description || '',
-      ad.thumbnailUrl || '',
-      Number(ad.videoDurationSeconds || 15),
-      JSON.stringify(ad.placements || ['hero_video']),
-      Number(ad.rotationPriority || 1),
-      Number(ad.durationDays || 7),
-      Number(ad.amountUgx || 0),
-      ad.paymentStatus,
-      ad.paymentReference || '',
-      ad.paymentTransactionId || '',
-      ad.approvalStatus,
-      ad.displayStatus,
-      ad.rejectionReason || '',
-      Number(ad.impressionsCount || 0),
-      Number(ad.clicksCount || 0),
-      ad.startAt || '',
-      ad.expiresAt || '',
-      ad.createdAt || ts,
-      ts,
-      raw,
-    ]
-  );
-  return res.success;
-}
-
-export async function deleteVideoAdvertisementFromD1(id: string): Promise<boolean> {
-  const cfg = getD1Config();
-  if (!cfg.configured || !id) return false;
-  await ensureD1Schema().catch(() => {});
-  const res = await d1Query(`DELETE FROM video_advertisements WHERE id = ?`, [id]);
-  return res.success;
-}
-
-export async function getAdvertisementPaymentsFromD1(): Promise<VideoAdPaymentRecord[]> {
-  const cfg = getD1Config();
-  if (!cfg.configured) return [];
-  await ensureD1Schema().catch(() => {});
-  const res = await d1Query<{ raw_json: string }>(
-    `SELECT raw_json FROM advertisement_payments ORDER BY created_at DESC`
-  );
-  if (!res.success) return [];
-  const out: VideoAdPaymentRecord[] = [];
-  for (const row of res.results) {
-    try {
-      const p = JSON.parse(row.raw_json) as VideoAdPaymentRecord;
-      if (p?.id) out.push(p);
-    } catch {}
-  }
-  return out;
-}
-
-export async function findAdvertisementPaymentInD1(
-  transactionId: string,
-  reference?: string
-): Promise<VideoAdPaymentRecord | null> {
-  const cfg = getD1Config();
-  if (!cfg.configured || (!transactionId && !reference)) return null;
-  await ensureD1Schema().catch(() => {});
-  const res = await d1Query<{ raw_json: string }>(
-    `SELECT raw_json FROM advertisement_payments WHERE transaction_id = ? OR reference = ? LIMIT 1`,
-    [String(transactionId || ''), String(reference || transactionId || '')]
-  );
-  if (!res.success || !res.results[0]?.raw_json) return null;
-  try {
-    return JSON.parse(res.results[0].raw_json) as VideoAdPaymentRecord;
-  } catch {
-    return null;
-  }
-}
-
-export async function syncAdvertisementPaymentToD1(payment: VideoAdPaymentRecord): Promise<boolean> {
-  const cfg = getD1Config();
-  if (!cfg.configured || !payment?.id) return false;
-  await ensureD1Schema().catch(() => {});
-  const raw = JSON.stringify(payment);
-  const res = await d1Query(
-    `INSERT INTO advertisement_payments (
-       id, advertisement_id, user_id, package_id, amount_ugx, currency,
-       provider, transaction_id, reference, status, created_at, raw_json
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET
-       status = excluded.status,
-       raw_json = excluded.raw_json`,
-    [
-      payment.id,
-      payment.advertisementId,
-      payment.userId,
-      payment.packageId,
-      Number(payment.amountUgx || 0),
-      payment.currency || 'UGX',
-      payment.provider || 'jjuma_pay',
-      payment.transactionId,
-      payment.reference,
-      payment.status,
-      payment.createdAt || nowIso(),
-      raw,
-    ]
-  );
-  return res.success;
-}
-
-export async function recordVideoAdImpressionInD1(
-  advertisementId: string,
-  viewerKey: string,
-  placement: string
-): Promise<boolean> {
-  const cfg = getD1Config();
-  if (!cfg.configured || !advertisementId) return false;
-  await ensureD1Schema().catch(() => {});
-  const id = `imp_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
-  const now = nowIso();
-  const ins = await d1Query(
-    `INSERT INTO advertisement_impressions (id, advertisement_id, viewer_key, placement, created_at)
-     VALUES (?, ?, ?, ?, ?)`,
-    [id, advertisementId, viewerKey.slice(0, 80), placement.slice(0, 32), now]
-  );
-  await d1Query(
-    `UPDATE video_advertisements SET impressions_count = impressions_count + 1, updated_at = ? WHERE id = ?`,
-    [now, advertisementId]
-  );
-  return ins.success;
-}
-
-export async function recordVideoAdClickInD1(
-  advertisementId: string,
-  viewerKey: string,
-  destinationUrl: string
-): Promise<boolean> {
-  const cfg = getD1Config();
-  if (!cfg.configured || !advertisementId) return false;
-  await ensureD1Schema().catch(() => {});
-  const id = `clk_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`;
-  const now = nowIso();
-  const ins = await d1Query(
-    `INSERT INTO advertisement_clicks (id, advertisement_id, viewer_key, destination_url, created_at)
-     VALUES (?, ?, ?, ?, ?)`,
-    [id, advertisementId, viewerKey.slice(0, 80), destinationUrl.slice(0, 400), now]
-  );
-  await d1Query(
-    `UPDATE video_advertisements SET clicks_count = clicks_count + 1, updated_at = ? WHERE id = ?`,
-    [now, advertisementId]
-  );
-  return ins.success;
-}

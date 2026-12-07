@@ -30,7 +30,7 @@ const getInitialListings = (): Advertisement[] => {
     if (cached) {
       const parsed = JSON.parse(cached);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.filter(a => a && !isMockListingId(a.id));
+        return parsed.filter(a => a && !isMockListingId(a.id) && a.status === 'active' && (a as any).sellerSuspended !== true);
       }
     }
   } catch {}

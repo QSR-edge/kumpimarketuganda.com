@@ -478,7 +478,7 @@ var USER_COLUMN_MIGRATIONS = [
   `ALTER TABLE users ADD COLUMN verification_note TEXT DEFAULT ''`,
   `ALTER TABLE users ADD COLUMN deletion_requested_at TEXT DEFAULT ''`,
   `ALTER TABLE users ADD COLUMN deletion_reason TEXT DEFAULT ''`,
-  `ALTER TABLE users ADD COLUMN permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true}'`,
+  `ALTER TABLE users ADD COLUMN permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true,"canContactSellers":true}'`,
   `ALTER TABLE users ADD COLUMN tokens_valid_after_sec INTEGER DEFAULT 0`
 ];
 async function ensureUsersSchema(db, force = false) {

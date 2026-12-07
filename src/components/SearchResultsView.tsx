@@ -38,7 +38,7 @@ export const SearchResultsView: React.FC = () => {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) {
           let normalized = parsed
-            .filter((item: Advertisement) => item && !isMockListingId(item.id) && item.status === 'active')
+            .filter((item: Advertisement) => item && !isMockListingId(item.id) && item.status === 'active' && (item as any).sellerSuspended !== true)
             .map((item: Advertisement) => ({
               ...item,
               images: Array.isArray(item.images) && item.images.length > 0

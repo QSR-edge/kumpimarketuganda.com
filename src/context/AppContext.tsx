@@ -86,8 +86,8 @@ interface AppContextType {
   addSavedSearch: (search: Omit<SavedSearchItem, 'id' | 'createdAt'>) => void;
   removeSavedSearch: (id: string) => void;
 
-  currentView: 'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard' | 'video_ads';
-  setCurrentView: (view: 'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard' | 'video_ads') => void;
+  currentView: 'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard';
+  setCurrentView: (view: 'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard') => void;
   dashboardTab: 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile';
   setDashboardTab: (tab: 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile') => void;
   openDashboardTab: (tab?: 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile') => void;
@@ -464,16 +464,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [currentUser?.id]);
 
   const [currentView, setCurrentView] = useState<
-    'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard' | 'video_ads'
-  >(() => {
-    try {
-      if (typeof window !== 'undefined') {
-        const p = new URLSearchParams(window.location.search);
-        if (p.get('view') === 'video_ads') return 'video_ads';
-      }
-    } catch {}
-    return 'home';
-  });
+    'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard'
+  >('home');
   const [dashboardTab, setDashboardTab] = useState<'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile'>('listings');
   const openDashboardTab = (tab: 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' = 'listings') => {
     setDashboardTab(tab);
@@ -723,6 +715,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ) {
           addToast('Your account has been restored! You now have access again.', 'success');
         }
+        try {
+          localStorage.removeItem('findit_cached_listings');
+        } catch {}
         triggerDataRefresh();
       }
 
@@ -1542,11 +1537,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const merged: User = {
           ...base,
           accountStatus: snap.accountStatus,
-          suspensionReason: snap.suspensionReason ?? base.suspensionReason,
+          suspensionReason: snap.suspensionReason ?? '',
           canAppeal: snap.canAppeal,
           appealStatus: snap.appealStatus,
-          appealMessage: snap.appealMessage ?? base.appealMessage,
-          appealDecisionNote: snap.appealDecisionNote ?? base.appealDecisionNote,
+          appealMessage: snap.appealMessage ?? '',
+          appealDecisionNote: snap.appealDecisionNote ?? '',
           permissions: {
             ...(base.permissions || {}),
             canPostAds: snap.canPostAds,

@@ -37,7 +37,7 @@ export const RecentAdsView: React.FC = () => {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed)) {
           return parsed
-            .filter((item: Advertisement) => item && !isMockListingId(item.id))
+            .filter((item: Advertisement) => item && !isMockListingId(item.id) && item.status === 'active' && (item as any).sellerSuspended !== true)
             .sort((a: Advertisement, b: Advertisement) => getTimeMs(b.createdAt) - getTimeMs(a.createdAt));
         }
       }

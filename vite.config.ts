@@ -167,7 +167,7 @@ function emitBuildVersionPlugin() {
     closeBundle() {
       let apkSizeBytes = 525700;
       try {
-        const apkPath = path.resolve(__dirname, 'public', 'KumpiMarketUganda.apk');
+        const apkPath = path.resolve(process.cwd(), 'public', 'KumpiMarketUganda.apk');
         if (fs.existsSync(apkPath)) {
           apkSizeBytes = fs.statSync(apkPath).size;
         }
@@ -184,11 +184,11 @@ function emitBuildVersionPlugin() {
         builtAt: new Date().toISOString(),
       });
       try {
-        const distDir = path.resolve(__dirname, 'dist');
+        const distDir = path.resolve(process.cwd(), 'dist');
         if (fs.existsSync(distDir)) {
           fs.writeFileSync(path.join(distDir, 'version.json'), payload, 'utf8');
         }
-        fs.writeFileSync(path.resolve(__dirname, 'public', 'version.json'), payload, 'utf8');
+        fs.writeFileSync(path.resolve(process.cwd(), 'public', 'version.json'), payload, 'utf8');
       } catch {
         // non-fatal during build
       }
@@ -214,10 +214,14 @@ export default defineConfig(() => {
         }
       },
       universalCssCompatPlugin(),
-      legacy({
-        targets: ['defaults', 'chrome >= 60', 'android >= 6', 'ios >= 12', 'safari >= 12'],
-        renderModernChunks: true,
-      }),
+      ...(process.env.BUILD_LEGACY === 'true'
+        ? [
+            legacy({
+              targets: ['defaults', 'chrome >= 60', 'android >= 6', 'ios >= 12', 'safari >= 12'],
+              renderModernChunks: false,
+            }),
+          ]
+        : []),
       emitBuildVersionPlugin(),
       VitePWA({
         registerType: 'autoUpdate',
@@ -312,7 +316,7 @@ export default defineConfig(() => {
     ],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, '.'),
+        '@': path.resolve(process.cwd(), '.'),
       },
     },
     server: {
@@ -326,16 +330,7 @@ export default defineConfig(() => {
       target: ['es2020', 'chrome67', 'safari14', 'firefox68', 'edge79'],
       cssTarget: ['chrome60', 'safari12', 'firefox60', 'edge79'],
       sourcemap: false,
-      minify: 'terser' as const,
-      terserOptions: {
-        compress: {
-          drop_console: true,
-          drop_debugger: true,
-        },
-        format: {
-          comments: false,
-        },
-      },
+      minify: 'esbuild' as const,
       cssMinify: true,
       assetsInlineLimit: 4096,
       chunkSizeWarningLimit: 2000,

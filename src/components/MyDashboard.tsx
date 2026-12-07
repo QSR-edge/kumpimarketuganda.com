@@ -45,13 +45,10 @@ import {
   Mail,
   Flame,
   ChevronLeft,
-  ChevronRight,
-  Video
+  ChevronRight
 } from 'lucide-react';
 import { BoostListingModal } from './BoostListingModal';
 import { RestrictionAppealBanner } from './RestrictionAppealBanner';
-import { VideoAdsManagerPanel } from './VideoAdsManagerPanel';
-import { isApkRuntime } from '../lib/youtubeAds';
 
 export const MyDashboard: React.FC = () => {
   const {
