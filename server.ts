@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import express, { type Request, type Response } from 'express';
+import express, { Request, Response } from 'express';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import fs from 'fs';
@@ -75,7 +75,7 @@ import {
   updateWantedStatusInD1,
 } from './server/d1Storage.ts';
 import { normalizePackagesMap } from './src/lib/packages.ts';
-import type { User, Advertisement, PlatformSettings } from './src/types.ts';
+import { User, Advertisement, PlatformSettings } from './src/types.ts';
 import jjumaHandler from './server/jjumaHandler.ts';
 
 const ACCOUNT_WORKER_BASE = (

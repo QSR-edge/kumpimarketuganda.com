@@ -12,7 +12,6 @@ import { ALL_DISTRICTS } from '../data/districts';
 import { getPackagesForAccount, normalizePackagesMap } from '../lib/packages';
 import {
   X,
-  Check,
   CheckCircle2,
   AlertCircle,
   Upload,
@@ -1316,72 +1315,32 @@ export const PostAdWizardModal: React.FC = () => {
                   <div className="grid grid-cols-2 gap-3">
                     <button
                       type="button"
-                      aria-label="MTN MoMo"
-                      aria-pressed={paymentProvider === 'mtn_momo'}
                       onClick={() => setPaymentProvider('mtn_momo')}
-                      className={`relative min-h-[64px] py-1.5 px-2 rounded-xl bg-[#004f71] text-[#ffcb05] flex flex-col items-center justify-center cursor-pointer transition-all overflow-hidden ${
+                      className={`p-3.5 rounded-xl border flex items-center justify-center gap-2.5 cursor-pointer transition-all ${
                         paymentProvider === 'mtn_momo'
-                          ? 'ring-2 ring-yellow-400 ring-offset-1 shadow-md scale-[1.01]'
-                          : 'opacity-85 hover:opacity-100 border border-[#003b55]'
+                          ? 'border-yellow-500 bg-yellow-50/80 ring-2 ring-yellow-400 font-bold text-slate-900 shadow-xs'
+                          : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400'
                       }`}
                     >
-                      {paymentProvider === 'mtn_momo' && (
-                        <span className="absolute top-1 right-1 w-3.5 h-3.5 rounded-full bg-[#ffcb05] text-[#003852] flex items-center justify-center shadow-xs">
-                          <Check className="w-2 h-2 stroke-[3]" />
-                        </span>
-                      )}
-                      <div className="w-6 h-6 rounded bg-[#0b2d48] shadow-xs border border-white/10 flex flex-col justify-between overflow-hidden mb-1">
-                        <div className="flex-1 flex items-center justify-center p-0.5">
-                          <svg viewBox="0 0 36 32" className="w-3.5 h-3.5" fill="none" aria-hidden="true">
-                            <path
-                              d="M5 18.5L14.5 5.5C18.5 11.5 22.8 18 25.2 26.5C18.5 21.8 11.8 19.8 5 18.5Z"
-                              fill="#ffcb05"
-                            />
-                            <path
-                              d="M19.5 3.2C23.6 5.2 27.6 10.2 28.4 16.8C26.2 13.8 23.2 10.6 19.5 3.2Z"
-                              fill="#ffcb05"
-                            />
-                            <circle cx="15.2" cy="15.6" r="3" fill="#0b2d48" />
-                          </svg>
-                        </div>
-                        <div className="h-0.5 w-full bg-[#ffcb05]" />
+                      <div className="w-7 h-7 rounded-lg bg-yellow-400 text-slate-950 font-black flex items-center justify-center text-xs shadow-2xs">
+                        MTN
                       </div>
-                      <span className="text-xs sm:text-[13px] font-black leading-none tracking-tight text-[#ffcb05]">
-                        MoMo
-                      </span>
-                      <span className="text-[8px] sm:text-[9px] font-bold leading-tight mt-0.5 text-[#ffcb05]">
-                        from MTN
-                      </span>
+                      <span className="text-xs sm:text-sm font-bold">MTN MoMo</span>
                     </button>
 
                     <button
                       type="button"
-                      aria-label="Airtel Money"
-                      aria-pressed={paymentProvider === 'airtel_money'}
                       onClick={() => setPaymentProvider('airtel_money')}
-                      className={`relative min-h-[64px] py-1.5 px-2 rounded-xl bg-[#da1715] text-white flex flex-col items-center justify-center cursor-pointer transition-all overflow-hidden ${
+                      className={`p-3.5 rounded-xl border flex items-center justify-center gap-2.5 cursor-pointer transition-all ${
                         paymentProvider === 'airtel_money'
-                          ? 'ring-2 ring-red-500 ring-offset-1 shadow-md scale-[1.01]'
-                          : 'opacity-85 hover:opacity-100 border border-[#b31210]'
+                          ? 'border-red-500 bg-red-50/80 ring-2 ring-red-400 font-bold text-slate-900 shadow-xs'
+                          : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400'
                       }`}
                     >
-                      {paymentProvider === 'airtel_money' && (
-                        <span className="absolute top-1 right-1 w-3.5 h-3.5 rounded-full bg-white text-[#da1715] flex items-center justify-center shadow-xs">
-                          <Check className="w-2 h-2 stroke-[3]" />
-                        </span>
-                      )}
-                      <svg viewBox="0 0 64 54" className="w-6 h-5 mb-0.5" fill="none" aria-hidden="true">
-                        <path
-                          d="M42.8 6.5C30.4 4.2 16.2 12.1 14.2 24.4C13.3 29.8 16.2 33.4 20.6 31.8C24.2 30.5 27.9 27.6 31.8 24.2C36.8 19.8 40.9 19.9 42.1 22.8C43.5 26.2 39.2 33.6 31.5 39.5C27.2 42.8 24.5 41.9 25.8 38.3C27.1 34.7 31.5 32.1 35.1 33.4C37.2 34.1 36.2 36.5 33.8 36.8C31.5 37.1 30.6 35.4 31.5 34.2C27.8 34.1 23.6 37.6 22.8 41.9C21.8 47.4 27.3 49.4 35.3 44.3C46.5 37.1 53.9 24.6 51.6 14.3C50.4 9.1 47.2 7.3 42.8 6.5Z"
-                          fill="#ffffff"
-                        />
-                      </svg>
-                      <span className="text-xs sm:text-[13px] font-bold leading-none tracking-tight text-white lowercase">
-                        airtel
-                      </span>
-                      <span className="text-[8px] sm:text-[9px] font-normal leading-tight mt-0.5 text-white/95 lowercase">
-                        money
-                      </span>
+                      <div className="w-7 h-7 rounded-lg bg-red-600 text-white font-black flex items-center justify-center text-xs shadow-2xs">
+                        A
+                      </div>
+                      <span className="text-xs sm:text-sm font-bold">Airtel Money</span>
                     </button>
                   </div>
                 </div>

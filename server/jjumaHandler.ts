@@ -1,4 +1,4 @@
-import { extractBearerToken, getCorsHeaders, isAdminToken, verifyFirebaseIdToken } from './firebaseJwt.ts';
+import { extractBearerToken, getCorsHeaders, isAdminToken, verifyFirebaseIdToken } from './firebaseJwt.js';
 
 const JJUMA_API_BASE = 'https://api.jjuma.com';
 
@@ -67,7 +67,7 @@ async function resolvePackageFeeFromD1OrDefault(packageId: unknown, type: unknow
   }
   if (!settings) {
     try {
-      const mod: any = await import('./db.ts').catch(() => import('./db.js'));
+      const mod: any = await import('./db.js');
       if (mod?.db && typeof mod.db.getSettings === 'function') {
         settings = mod.db.getSettings();
       }
@@ -202,7 +202,7 @@ async function checkJjumaCallerEnforcement(auth: { uid: string; email?: string }
   try {
     let userRec: any = null;
     try {
-      const mod: any = await import('./db.ts').catch(() => import('./db.js'));
+      const mod: any = await import('./db.js');
       if (mod?.db) {
         userRec = mod.db.getUser(auth.uid) || (auth.email ? mod.db.getUserByEmail(auth.email) : null);
       }

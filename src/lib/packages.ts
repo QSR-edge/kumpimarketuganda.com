@@ -1,5 +1,5 @@
-import type { PlatformSettings, PromotionPackage, User } from '../types.ts';
-import { UGANDA_REGIONS } from '../data/districts.ts';
+import type { PlatformSettings, PromotionPackage, User } from '../types';
+import { UGANDA_REGIONS } from '../data/districts';
 
 export const DEFAULT_LISTING_PACKAGES: Record<string, PromotionPackage> = {
   standard: {
