@@ -897,7 +897,7 @@
       "boostExpiresAt": "2026-12-16T19:14:32.460Z",
       "isBannerActive": true,
       "bannerClickCount": 1,
-      "bannerViewCount": 81,
+      "bannerViewCount": 96,
       "createdAt": "2026-12-02T19:14:32.831Z",
       "expiresAt": "2027-01-01T19:14:32.831Z",
       "viewsCount": 10,
@@ -936,7 +936,7 @@
       "feePaidUgx": 0,
       "viewsCount": 7,
       "impressionsCount": 0,
-      "phoneClicksCount": 3,
+      "phoneClicksCount": 4,
       "whatsappClicksCount": 0,
       "inquiriesCount": 0,
       "favoritesCount": 0,
@@ -954,7 +954,7 @@
       "boostDurationDays": 14,
       "boostExpiresAt": "2026-12-30T19:12:39.954Z",
       "isBannerActive": true,
-      "bannerViewCount": 45,
+      "bannerViewCount": 57,
       "bannerClickCount": 0
     },
     {
@@ -1000,7 +1000,7 @@
       "boostDurationDays": 14,
       "boostExpiresAt": "2027-03-10T19:12:32.718Z",
       "isBannerActive": true,
-      "bannerViewCount": 62,
+      "bannerViewCount": 76,
       "bannerClickCount": 2
     }
   ],
