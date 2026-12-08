@@ -1491,15 +1491,7 @@ function scanAndStripImageBytes(
     }
     return { ok: true, ext: 'png', contentType: 'image/png', stripped };
   }
-  const webpInfo = inspectWebp(bytes);
-  if (webpInfo.ok) {
-    return { ok: true, ext: 'webp', contentType: 'image/webp', stripped: bytes };
-  }
-  const gifInfo = inspectGif(bytes);
-  if (gifInfo.ok) {
-    return { ok: true, ext: 'gif', contentType: 'image/gif', stripped: bytes };
-  }
-  return { ok: false, reason: 'Invalid image signature. Only genuine JPG, PNG, WebP, or GIF photos are accepted.' };
+  return { ok: false, reason: 'Only JPG, JPEG, and PNG image files are allowed. WebP, GIF, and other formats are not accepted.' };
 }
 
 async function uploadImagesToR2Binding(

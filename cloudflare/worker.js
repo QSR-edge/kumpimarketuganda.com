@@ -1010,9 +1010,6 @@ function containsSuspiciousMarkup(bytes) {
 function readU16BE(b, i) {
   return b[i] << 8 | b[i + 1];
 }
-function readU16LE(b, i) {
-  return b[i] | b[i + 1] << 8;
-}
 function readU32BE(b, i) {
   return (b[i] << 24 | b[i + 1] << 16 | b[i + 2] << 8 | b[i + 3]) >>> 0;
 }
@@ -1123,44 +1120,6 @@ function parseJpegAndStripMetadata(bytes) {
   }
   return { ok: true, stripped: out, width, height };
 }
-function inspectWebp(bytes) {
-  if (bytes.length < 30) return { ok: false };
-  const riff = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
-  const webp = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]);
-  if (riff !== "RIFF" || webp !== "WEBP") return { ok: false };
-  const riffSize = bytes[4] | bytes[5] << 8 | bytes[6] << 16 | bytes[7] << 24;
-  if (riffSize + 8 > bytes.length + 64 || riffSize < 20) return { ok: false };
-  const chunk = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
-  let width = 0;
-  let height = 0;
-  if (chunk === "VP8 " && bytes.length >= 30) {
-    width = readU16LE(bytes, 26) & 16383;
-    height = readU16LE(bytes, 28) & 16383;
-  } else if (chunk === "VP8L" && bytes.length >= 25) {
-    const bits = bytes[21] | bytes[22] << 8 | bytes[23] << 16 | bytes[24] << 24;
-    width = (bits & 16383) + 1;
-    height = (bits >> 14 & 16383) + 1;
-  } else if (chunk === "VP8X" && bytes.length >= 30) {
-    width = (bytes[24] | bytes[25] << 8 | bytes[26] << 16) + 1;
-    height = (bytes[27] | bytes[28] << 8 | bytes[29] << 16) + 1;
-  }
-  if (width < MIN_DIMENSION_PX || height < MIN_DIMENSION_PX || width > MAX_DIMENSION_PX || height > MAX_DIMENSION_PX) {
-    return { ok: false };
-  }
-  return { ok: true, width, height };
-}
-function inspectGif(bytes) {
-  if (bytes.length < 14) return { ok: false };
-  const hdr = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5]);
-  if (hdr !== "GIF87a" && hdr !== "GIF89a") return { ok: false };
-  const width = readU16LE(bytes, 6);
-  const height = readU16LE(bytes, 8);
-  if (width < MIN_DIMENSION_PX || height < MIN_DIMENSION_PX || width > MAX_DIMENSION_PX || height > MAX_DIMENSION_PX) {
-    return { ok: false };
-  }
-  if (bytes[bytes.length - 1] !== 59) return { ok: false };
-  return { ok: true, width, height };
-}
 function scanAndStripImageBytes(bytes, declaredMime) {
   if (!bytes || bytes.length < MIN_UPLOAD_IMAGE_BYTES || bytes.length > MAX_UPLOAD_IMAGE_BYTES) {
     return { ok: false, reason: "Image size must be between 100 bytes and 8 MB." };
@@ -1186,15 +1145,7 @@ function scanAndStripImageBytes(bytes, declaredMime) {
     }
     return { ok: true, ext: "png", contentType: "image/png", stripped };
   }
-  const webpInfo = inspectWebp(bytes);
-  if (webpInfo.ok) {
-    return { ok: true, ext: "webp", contentType: "image/webp", stripped: bytes };
-  }
-  const gifInfo = inspectGif(bytes);
-  if (gifInfo.ok) {
-    return { ok: true, ext: "gif", contentType: "image/gif", stripped: bytes };
-  }
-  return { ok: false, reason: "Invalid image signature. Only genuine JPG, PNG, WebP, or GIF photos are accepted." };
+  return { ok: false, reason: "Only JPG, JPEG, and PNG image files are allowed. WebP, GIF, and other formats are not accepted." };
 }
 async function uploadImagesToR2Binding(images, prefix, env, origin, ownerUid = "") {
   if (!Array.isArray(images) || images.length === 0) {

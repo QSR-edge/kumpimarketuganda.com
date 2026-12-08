@@ -29,7 +29,7 @@ const DANGEROUS_TEXT_SIGNATURES = [
   'onclick=',
 ];
 
-function detectImageSignature(bytes: Uint8Array): 'jpeg' | 'png' | 'webp' | 'gif' | 'bmp' | null {
+function detectImageSignature(bytes: Uint8Array): 'jpeg' | 'png' | null {
   if (bytes.length < 12) return null;
 
   // JPEG: FF D8 FF
@@ -48,34 +48,6 @@ function detectImageSignature(bytes: Uint8Array): 'jpeg' | 'png' | 'webp' | 'gif
     bytes[7] === 0x0a
   ) {
     return 'png';
-  }
-  // WebP: RIFF .... WEBP
-  if (
-    bytes[0] === 0x52 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x46 &&
-    bytes[8] === 0x57 &&
-    bytes[9] === 0x45 &&
-    bytes[10] === 0x42 &&
-    bytes[11] === 0x50
-  ) {
-    return 'webp';
-  }
-  // GIF: GIF87a / GIF89a
-  if (
-    bytes[0] === 0x47 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x38 &&
-    (bytes[4] === 0x37 || bytes[4] === 0x39) &&
-    bytes[5] === 0x61
-  ) {
-    return 'gif';
-  }
-  // BMP: BM
-  if (bytes[0] === 0x42 && bytes[1] === 0x4d) {
-    return 'bmp';
   }
   return null;
 }
@@ -138,18 +110,15 @@ export async function scanAndStandardizeImageFile(file: File): Promise<Standardi
   }
 
   const detectedFormat = detectImageSignature(bytes);
-  if (!detectedFormat) {
+  if (!detectedFormat || (detectedFormat !== 'jpeg' && detectedFormat !== 'png')) {
     throw new Error(
-      `"${file.name || 'File'}" failed the file content scan. Only genuine JPG, PNG, WebP, or GIF photos are allowed.`
+      `"${file.name || 'File'}" is not allowed. Only JPG, JPEG, and PNG photos are permitted.`
     );
   }
 
   const mimeByDetected: Record<typeof detectedFormat, string> = {
     jpeg: 'image/jpeg',
     png: 'image/png',
-    webp: 'image/webp',
-    gif: 'image/gif',
-    bmp: 'image/bmp',
   };
 
   const objectUrl = URL.createObjectURL(new Blob([bytes], { type: mimeByDetected[detectedFormat] }));

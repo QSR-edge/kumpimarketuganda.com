@@ -512,17 +512,7 @@ export function scanAndStripImageBuffer(
     return { safe: true, buffer: stripped, mimeType: 'image/png', ext: 'png', width: pngInfo.width, height: pngInfo.height };
   }
 
-  const webpInfo = inspectWebp(bytes);
-  if (webpInfo.ok) {
-    return { safe: true, buffer: rawBuffer, mimeType: 'image/webp', ext: 'webp', width: webpInfo.width, height: webpInfo.height };
-  }
-
-  const gifInfo = inspectGif(bytes);
-  if (gifInfo.ok) {
-    return { safe: true, buffer: rawBuffer, mimeType: 'image/gif', ext: 'gif', width: gifInfo.width, height: gifInfo.height };
-  }
-
-  return { safe: false, reason: 'Unsupported or corrupted image binary. Only verified JPEG, PNG, WebP, or GIF images are permitted.' };
+  return { safe: false, reason: 'Only JPG, JPEG, and PNG image files are allowed. WebP, GIF, and other formats are not accepted.' };
 }
 
 const LOCAL_UPLOADS_DIR = path.resolve(process.cwd(), 'data', 'uploads');
