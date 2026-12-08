@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import {
+import type {
   User,
   Category,
   Advertisement,
@@ -14,8 +14,8 @@ import {
   PlatformSettings,
   AdminStats,
   FreeRenewalClaim
-} from '../src/types';
-import { DEFAULT_LISTING_PACKAGES, normalizePackagesMap } from '../src/lib/packages';
+} from '../src/types.ts';
+import { DEFAULT_LISTING_PACKAGES, normalizePackagesMap } from '../src/lib/packages.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'database.json');

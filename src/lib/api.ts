@@ -315,6 +315,10 @@ export async function fetchApi<T>(path: string, options: RequestInit = {}, user?
         window.dispatchEvent(new CustomEvent('findit:enforcement-sync-needed'));
       } catch {}
     }
+    if (response.status === 404 && errorMsg.toLowerCase().includes('api endpoint not found')) {
+      isServerBackendAvailable = false;
+      errorCode = errorCode || 'ENDPOINT_NOT_FOUND';
+    }
     const err = new Error(errorMsg) as Error & { code?: string; status?: number };
     err.code = errorCode;
     err.status = response.status;
@@ -386,6 +390,7 @@ export function invalidateAllCaches() {
 }
 
 function isClientRejectableError(err: any): boolean {
+  if (err?.code === 'ENDPOINT_NOT_FOUND') return false;
   const status = Number(err?.status || 0);
   return status === 400 || status === 401 || status === 403 || status === 404 || status === 409 || status === 413 || status === 422 || status === 429;
 }
@@ -1672,34 +1677,41 @@ export const api = {
     const hasDataUri = images.some((img) => typeof img === 'string' && img.startsWith('data:'));
     if (!hasDataUri) return images.map((img) => normalizeImageUrl(img));
 
-    const token = await getFirebaseIdToken();
     const isPrivateMedia = prefix.startsWith('kyc') || prefix.startsWith('avatar');
     const postSingleUpload = async (endpoint: string, imgDataUrl: string): Promise<string | null> => {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 20000);
-      try {
-        const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
-        if (token) headers.Authorization = `Bearer ${token}`;
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ images: [imgDataUrl], prefix }),
-          signal: controller.signal,
-        });
-        const ct = res.headers.get('content-type') || '';
-        const json = ct.includes('application/json') ? await res.json().catch(() => null) : null;
-        if (!res.ok) {
-          if (json?.error && res.status >= 400 && res.status < 500 && res.status !== 404 && res.status !== 405) {
-            throw new Error(String(json.error));
-          }
-          return null;
+      const executeUpload = async (forceRefreshToken: boolean) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 20000);
+        try {
+          const token = await getFirebaseIdToken(forceRefreshToken);
+          const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
+          if (token) headers.Authorization = `Bearer ${token}`;
+          return await fetch(endpoint, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ images: [imgDataUrl], prefix }),
+            signal: controller.signal,
+          });
+        } finally {
+          clearTimeout(timer);
         }
-        const uploadedUrl = Array.isArray(json?.urls) && typeof json.urls[0] === 'string' ? json.urls[0] : '';
-        if (!uploadedUrl || uploadedUrl.startsWith('data:')) return null;
-        return normalizeImageUrl(uploadedUrl);
-      } finally {
-        clearTimeout(timer);
+      };
+
+      let res = await executeUpload(false);
+      if (res.status === 401) {
+        res = await executeUpload(true);
       }
+      const ct = res.headers.get('content-type') || '';
+      const json = ct.includes('application/json') ? await res.json().catch(() => null) : null;
+      if (!res.ok) {
+        if (json?.error && res.status >= 400 && res.status < 500 && res.status !== 404 && res.status !== 405) {
+          throw new Error(String(json.error));
+        }
+        return null;
+      }
+      const uploadedUrl = Array.isArray(json?.urls) && typeof json.urls[0] === 'string' ? json.urls[0] : '';
+      if (!uploadedUrl || uploadedUrl.startsWith('data:')) return null;
+      return normalizeImageUrl(uploadedUrl);
     };
 
     const uploadedResults: string[] = [];
@@ -1765,56 +1777,59 @@ export const api = {
       savedOnBackend = true;
     } catch (err: any) {
       // STRICT ZERO-FAKE-ADS SECURITY:
-      // If payment is required or server returned an error, NEVER fabricate an active ad.
-      if (err?.status === 402 || (err?.message && (err.message.includes('Publication fee') || err.message.includes('Payment')))) {
+      // If payment is required or server explicitly rejected the request, NEVER fabricate an active ad.
+      if (
+        err?.status === 402 ||
+        isClientRejectableError(err) ||
+        (err?.message && (err.message.includes('Publication fee') || err.message.includes('Payment')))
+      ) {
         throw err;
       }
+
+      const now = new Date();
+      const pkgDays =
+        Boolean(data.isFreeListing || data.paymentProvider === 'free_posting') && Boolean(cachedSettings?.freePostingEnabled)
+          ? (cachedSettings?.standardDurationDays || 30)
+          : (cachedSettings?.packages?.[data.packageId || 'standard']?.durationDays ||
+             INITIAL_SETTINGS.packages[data.packageId || 'standard']?.durationDays ||
+             30);
+      const expiresAt = new Date(now.getTime() + pkgDays * 24 * 60 * 60 * 1000).toISOString();
+      const generatedId = String(data.id || `ad_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`);
       const isAuthorizedFreeFallback =
         Boolean(data.isFreeListing || data.paymentProvider === 'free_posting') &&
         Boolean(cachedSettings?.freePostingEnabled);
-      if (user?.role !== 'admin' && !isAuthorizedFreeFallback) {
-        throw new Error(err?.message || 'Publication fee required via Mobile Money PIN prompt before ad can be published.');
-      }
 
-      // Admin or authorized free-posting offline/static fallback
-      const now = new Date();
-      const pkgDays = isAuthorizedFreeFallback
-        ? (cachedSettings?.standardDurationDays || 30)
-        : (cachedSettings?.packages?.[data.packageId || 'standard']?.durationDays ||
-           INITIAL_SETTINGS.packages[data.packageId || 'standard']?.durationDays ||
-           30);
-      const expiresAt = new Date(now.getTime() + pkgDays * 24 * 60 * 60 * 1000).toISOString();
-      const generatedId = `ad_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-      createdAd = {
+      const d1Candidate: Advertisement = {
+        ...payloadData,
         id: generatedId,
-        title: data.title || 'Untitled Ad',
-        description: data.description || '',
-        price: Number(data.price) || 0,
-        priceType: data.priceType || 'negotiable',
-        condition: data.condition || 'used_good',
-        categoryId: data.categoryId || 'cat_other',
-        categoryName: data.categoryName || 'General',
-        subcategory: data.subcategory || 'General',
-        district: data.district || 'Kampala Capital City',
-        town: data.town || '',
+        title: payloadData.title || 'Untitled Ad',
+        description: payloadData.description || '',
+        price: Number(payloadData.price) || 0,
+        priceType: payloadData.priceType || 'negotiable',
+        condition: payloadData.condition || 'used_good',
+        categoryId: payloadData.categoryId || 'cat_other',
+        categoryName: payloadData.categoryName || 'General',
+        subcategory: payloadData.subcategory || 'General',
+        district: payloadData.district || 'Kampala Capital City',
+        town: payloadData.town || '',
         images: Array.isArray(payloadData.images) && payloadData.images.length > 0
           ? payloadData.images.map(normalizeImageUrl)
           : ['/assets/images/hero_marketplace_uganda_1792597314940.jpg'],
-        attributes: data.attributes || {},
-        sellerId: user?.id || data.sellerId || `usr_${Date.now()}`,
-        sellerName: user?.name || data.sellerName || 'Verified Seller',
-        sellerPhone: data.sellerPhone || user?.phone || '',
-        sellerWhatsapp: data.sellerWhatsapp || user?.whatsapp || '',
+        attributes: payloadData.attributes || {},
+        sellerId: user?.id || payloadData.sellerId || '',
+        sellerName: user?.name || payloadData.sellerName || 'Verified Seller',
+        sellerPhone: payloadData.sellerPhone || user?.phone || '',
+        sellerWhatsapp: payloadData.sellerWhatsapp || user?.whatsapp || '',
         sellerVerified: user?.isVerified || false,
-        packageId: data.packageId || 'standard',
-        status: isAuthorizedFreeFallback && cachedSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active',
+        packageId: payloadData.packageId || 'standard',
+        status: isAuthorizedFreeFallback && cachedSettings?.autoApprovePaidListings === false ? 'pending_moderation' : (payloadData.status || 'active'),
         isPromoted: true,
-        isFeatured: Boolean((data as any).isFeatured || data.packageId === 'featured'),
-        isBoosted: Boolean((data as any).isBoosted),
-        boostedAt: (data as any).isBoosted ? now.toISOString() : undefined,
-        boostDurationDays: (data as any).boostDurationDays || ((data as any).isBoosted ? (cachedSettings?.boostBannerDurationDays || 14) : undefined),
-        boostExpiresAt: (data as any).boostExpiresAt || ((data as any).isBoosted ? new Date(now.getTime() + ((data as any).boostDurationDays || cachedSettings?.boostBannerDurationDays || 14) * 24 * 60 * 60 * 1000).toISOString() : undefined),
-        isBannerActive: (data as any).isBoosted ? true : false,
+        isFeatured: Boolean((payloadData as any).isFeatured || payloadData.packageId === 'featured'),
+        isBoosted: Boolean((payloadData as any).isBoosted),
+        boostedAt: (payloadData as any).isBoosted ? now.toISOString() : undefined,
+        boostDurationDays: (payloadData as any).boostDurationDays || ((payloadData as any).isBoosted ? (cachedSettings?.boostBannerDurationDays || 14) : undefined),
+        boostExpiresAt: (payloadData as any).boostExpiresAt || ((payloadData as any).isBoosted ? new Date(now.getTime() + ((payloadData as any).boostDurationDays || cachedSettings?.boostBannerDurationDays || 14) * 24 * 60 * 60 * 1000).toISOString() : undefined),
+        isBannerActive: (payloadData as any).isBoosted ? true : false,
         bannerClickCount: 0,
         bannerViewCount: 0,
         createdAt: now.toISOString(),
@@ -1826,10 +1841,21 @@ export const api = {
         inquiriesCount: 0,
         favoritesCount: 0,
         sharesCount: 0,
-        feePaidUgx: isAuthorizedFreeFallback ? 0 : (data.feePaidUgx || 5000),
-        isFreeListing: isAuthorizedFreeFallback || Boolean(data.isFreeListing),
-        paymentProvider: isAuthorizedFreeFallback ? 'free_posting' : data.paymentProvider
+        feePaidUgx: isAuthorizedFreeFallback ? 0 : (payloadData.feePaidUgx || 0),
+        isFreeListing: isAuthorizedFreeFallback || Boolean(payloadData.isFreeListing),
+        paymentProvider: isAuthorizedFreeFallback ? 'free_posting' : payloadData.paymentProvider
       };
+
+      // Fall back to direct Cloudflare D1 create-listing endpoint (which enforces Firebase auth, payment, and permissions)
+      const d1Res = await fetchD1Json<{ success?: boolean; listing?: Advertisement }>('?action=create-listing', {
+        method: 'POST',
+        body: JSON.stringify({ listing: d1Candidate })
+      });
+      if (!d1Res?.success || !d1Res?.listing) {
+        throw new Error('Failed to save advertisement to database.');
+      }
+      createdAd = d1Res.listing;
+      savedOnBackend = true;
     }
 
     if (!createdAd) {
@@ -1842,7 +1868,7 @@ export const api = {
 
     if (isLegitCreated) {
       if (!savedOnBackend) {
-        await saveListingToD1(createdAd).catch(() => {});
+        await saveListingToD1(createdAd);
       }
       try {
         const stored = localStorage.getItem('findit_cached_listings');

@@ -295,11 +295,44 @@ googleProvider.addScope('profile');
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 /**
+ * Wait for Firebase Auth persistence hydration before checking auth.currentUser.
+ */
+export async function waitForFirebaseAuthReady(timeoutMs = 5000): Promise<FirebaseUser | null> {
+  if (auth.currentUser) return auth.currentUser;
+  try {
+    const authWithReady = auth as typeof auth & { authStateReady?: () => Promise<void> };
+    if (typeof authWithReady.authStateReady === 'function') {
+      await Promise.race([
+        authWithReady.authStateReady(),
+        new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
+      ]);
+      if (auth.currentUser) return auth.currentUser;
+    }
+  } catch {}
+  return await new Promise<FirebaseUser | null>((resolve) => {
+    let settled = false;
+    const finish = (u: FirebaseUser | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { unsubscribe(); } catch {}
+      resolve(u);
+    };
+    const timer = setTimeout(() => finish(auth.currentUser), timeoutMs);
+    const unsubscribe = onFirebaseAuthChanged(
+      auth,
+      (u) => finish(u),
+      () => finish(auth.currentUser)
+    );
+  });
+}
+
+/**
  * Retrieve a fresh Firebase ID Token (JWT) for authenticating backend requests to Cloudflare D1 / R2.
  */
 export async function getFirebaseIdToken(forceRefresh = false): Promise<string | null> {
   try {
-    const user = auth.currentUser;
+    const user = auth.currentUser || (await waitForFirebaseAuthReady());
     if (!user) return null;
     const token = await user.getIdToken(forceRefresh);
     return token || null;

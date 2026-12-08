@@ -5270,8 +5270,18 @@ public class MainActivity extends Activity {
                     try {
                         FirebaseRestClient.deleteListing(ad.id);
                         allListings.remove(ad);
-                        mainHandler.post(this::renderCurrentTab);
-                    } catch (Exception ignored) {}
+                        mainHandler.post(() -> {
+                            Toast.makeText(MainActivity.this, "Listing deleted.", Toast.LENGTH_SHORT).show();
+                            renderCurrentTab();
+                        });
+                    } catch (Exception ex) {
+                        final String errMsg = ex.getMessage() != null && !ex.getMessage().isEmpty()
+                                ? ex.getMessage()
+                                : "Could not delete listing.";
+                        mainHandler.post(() ->
+                                Toast.makeText(MainActivity.this, errMsg, Toast.LENGTH_LONG).show()
+                        );
+                    }
                 }).start())
                 .show();
     }

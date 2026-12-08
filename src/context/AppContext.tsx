@@ -15,6 +15,7 @@ import {
   onFirebaseAuthChanged,
   ensureAuthPersistence,
   getFirebaseIdToken,
+  waitForFirebaseAuthReady,
   subscribeUserEnforcement,
   submitAppealToFirestore,
   UserEnforcementSnapshot,
@@ -68,6 +69,8 @@ export interface SavedSearchItem {
 
 interface AppContextType {
   currentUser: User | null;
+  firebaseUid: string | null;
+  isFirebaseAuthReady: boolean;
   setCurrentUser: (user: User | null) => void;
   needsOnboarding: boolean;
   availableUsers: User[];
@@ -402,6 +405,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const isVerifyingAuthRef = useRef<boolean>(false);
   const isRefreshingUserRef = useRef<boolean>(false);
   const [firebaseUid, setFirebaseUid] = useState<string | null>(() => auth.currentUser?.uid || null);
+  const [isFirebaseAuthReady, setIsFirebaseAuthReady] = useState<boolean>(() => Boolean(auth.currentUser));
   const [currentUser, setCurrentUser] = useState<User | null>(() => readPersistentSession());
   const currentUserRef = useRef<User | null>(currentUser);
   currentUserRef.current = currentUser;
@@ -809,6 +813,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { success: false, error: GMAIL_ONLY_ERROR };
       }
 
+      setFirebaseUid(fbUser.uid);
+      setIsFirebaseAuthReady(true);
+      await fbUser.getIdToken(true).catch(() => null);
+
       let profile = await api.getMyProfile().catch(() => null);
       if (!profile && isAdminEmail) {
         profile = buildAdminBootstrap(fbUser, userLocation);
@@ -970,6 +978,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await ensureAuthPersistence();
       const userCredential = await createUserWithEmailAndPassword(auth, emailLower, data.password);
       const fbUser = userCredential.user;
+      setFirebaseUid(fbUser.uid);
+      setIsFirebaseAuthReady(true);
 
       try {
         await updateProfile(fbUser, {
@@ -977,10 +987,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
       } catch {}
 
-      return await completeRegistrationOnboarding({
+      await fbUser.getIdToken(true).catch(() => null);
+
+      const pendingUser = buildPendingOnboardingUser(fbUser, data.district || userLocationRef.current || 'Kampala Capital City');
+      setCurrentUser(pendingUser);
+      writePersistentSession(pendingUser, fbUser.uid);
+
+      const onboardingRes = await completeRegistrationOnboarding({
         ...data,
         email: emailLower
       });
+      if (!onboardingRes.success && !onboardingRes.alreadyExists) {
+        setAuthModalMode('complete_onboarding');
+        setIsAuthModalOpen(true);
+      }
+      return onboardingRes;
     } catch (fbErr: any) {
       let userMsg = 'Registration failed. Please check your details.';
       let alreadyExists = false;
@@ -1054,6 +1075,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return { success: false, error: GMAIL_ONLY_ERROR };
     }
     const isAdminEmail = emailLower === ADMIN_EMAIL;
+
+    setFirebaseUid(fbUser.uid);
+    setIsFirebaseAuthReady(true);
+    await fbUser.getIdToken(true).catch(() => null);
 
     let profile = await api.getMyProfile().catch(() => null);
     if (!profile && isAdminEmail) {
@@ -1242,7 +1267,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const lastDataVersionRef = useRef<number | null>(null);
 
   useEffect(() => {
-    refreshUsers();
+    void waitForFirebaseAuthReady().then((fbUser) => {
+      if (fbUser) {
+        void refreshUsers();
+      }
+    });
     refreshSettings();
     refreshCategories();
 
@@ -1436,8 +1465,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       auth,
       async (fbUser) => {
         setFirebaseUid(fbUser?.uid || null);
+        setIsFirebaseAuthReady(true);
         if (isVerifyingAuthRef.current) return;
-        if (!fbUser) return;
+        if (!fbUser) {
+          const settledUser = await waitForFirebaseAuthReady(1500);
+          if (!settledUser && !isVerifyingAuthRef.current) {
+            setFirebaseUid(null);
+            if (currentUserRef.current) {
+              clearPersistentSession(false);
+              setCurrentUser(null);
+              api.lockAdminPanel();
+            }
+          }
+          return;
+        }
         if (isExplicitlyLoggedOut()) {
           firebaseSignOut(auth).catch(() => {});
           return;
@@ -1586,6 +1627,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     <AppContext.Provider
       value={{
         currentUser,
+        firebaseUid,
+        isFirebaseAuthReady,
         setCurrentUser: handleSetCurrentUser,
         needsOnboarding,
         availableUsers,

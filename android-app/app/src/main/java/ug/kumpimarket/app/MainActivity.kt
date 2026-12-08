@@ -307,7 +307,17 @@ fun KumpiMarketApp() {
                     onDeleteClick = { ad ->
                         scope.launch {
                             runCatching { FirebaseRepository.deleteListing(ad.id) }
-                            listings = listings.filterNot { it.id == ad.id }
+                                .onSuccess {
+                                    listings = listings.filterNot { it.id == ad.id }
+                                    android.widget.Toast.makeText(context, "Listing deleted.", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                                .onFailure { err ->
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        err.message ?: "Failed to delete listing.",
+                                        android.widget.Toast.LENGTH_LONG
+                                    ).show()
+                                }
                         }
                     },
                     onPostAdClick = { selectedTab = 2 },
@@ -865,9 +875,14 @@ fun PostAdScreen(
                 feePaidUgx = feeUgx,
                 durationDays = settings.standardDurationDays,
                 paymentPhone = payPhone,
-                isFree = isFree
+                isFree = isFree,
+                jjumaTransactionId = slugForAd,
+                jjumaReference = pendingRef,
+                clientRequestId = pendingCid
             )
             pendingSlug = null
+            pendingRef = null
+            pendingCid = null
             statusMessage = "Ad published live!"
             isProcessing = false
             onPublished(ad)

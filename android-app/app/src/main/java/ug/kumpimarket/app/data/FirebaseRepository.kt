@@ -15,6 +15,7 @@ import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.util.UUID
 
 object FirebaseRepository {
@@ -24,6 +25,7 @@ object FirebaseRepository {
     private const val STORAGE_BUCKET = "deductive-falcon-m3kqt.firebasestorage.app"
     private const val SENDER_ID = "467310946718"
     private const val D1_API_BASE = "https://www.kumpimarketuganda.com/api/d1"
+    private const val ACCOUNT_WORKER_BASE = "https://kumpimarketaccountworker.saviorquest3.workers.dev/api/d1"
 
     private var appInstance: FirebaseApp? = null
     private var authInstance: FirebaseAuth? = null
@@ -55,14 +57,62 @@ object FirebaseRepository {
         auth().signOut()
     }
 
-    private suspend fun getBearerToken(): String? {
+    private suspend fun getBearerToken(forceRefresh: Boolean = false): String? {
         val user = auth().currentUser ?: return null
-        return runCatching { user.getIdToken(false).await()?.token }.getOrNull()
+        return runCatching { user.getIdToken(forceRefresh).await()?.token }.getOrNull()
+    }
+
+    private suspend fun d1RequestWithAuthRetry(
+        method: String,
+        urlString: String,
+        jsonBody: String?,
+        requireAuth: Boolean = true
+    ): Pair<Int, String> {
+        var token = getBearerToken(false)
+        if (requireAuth && token.isNullOrBlank()) {
+            token = getBearerToken(true)
+        }
+        if (requireAuth && token.isNullOrBlank()) {
+            throw IllegalStateException("Authentication required. Please sign in.")
+        }
+        var result = d1Request(method, urlString, jsonBody, token)
+        if (result.first == 401 && requireAuth) {
+            val refreshed = getBearerToken(true)
+            if (!refreshed.isNullOrBlank()) {
+                result = d1Request(method, urlString, jsonBody, refreshed)
+            }
+        }
+        return result
+    }
+
+    private fun parseUserJson(u: JSONObject, fallbackUid: String): UserProfile {
+        val email = u.optString("email", "").lowercase()
+        val isAdmin = email == "saviorquest3@gmail.com"
+        return UserProfile(
+            id = u.optString("id", fallbackUid).ifBlank { fallbackUid },
+            email = email,
+            name = u.optString("name", ""),
+            ownerFullName = u.optString("ownerFullName", ""),
+            role = if (isAdmin) "admin" else u.optString("role", "buyer").ifBlank { "buyer" },
+            accountType = u.optString("accountType", "regular").ifBlank { "regular" },
+            phone = u.optString("phone", ""),
+            whatsapp = u.optString("whatsapp", ""),
+            district = u.optString("district", "Kampala Capital City").ifBlank { "Kampala Capital City" },
+            businessName = u.optString("businessName", ""),
+            isVerified = u.optBoolean("isVerified", false) || isAdmin,
+            joinedDate = u.optString("joinedDate", ""),
+            avatarUrl = u.optString("avatarUrl", ""),
+            nationalIdUrl = u.optString("nationalIdUrl", ""),
+            onboardingCompleted = u.optBoolean("onboardingCompleted", false) || isAdmin,
+            accountStatus = u.optString("accountStatus", "active"),
+            verificationStatus = u.optString("verificationStatus", "unsubmitted")
+        )
     }
 
     suspend fun signIn(email: String, password: String): UserProfile {
         val result = auth().signInWithEmailAndPassword(email.trim(), password).await()
         val fbUser = result.user ?: error("Sign-in succeeded without user session")
+        getBearerToken(true)
         val existing = fetchUserProfile(fbUser.uid)
         if (existing != null) return existing
 
@@ -91,71 +141,75 @@ object FirebaseRepository {
         phone: String,
         district: String,
         role: String
-    ): UserProfile {
-        val result = auth().createUserWithEmailAndPassword(email.trim(), password).await()
+    ): UserProfile = withContext(Dispatchers.IO) {
+        val cleanEmail = email.trim().lowercase()
+        val cleanName = name.trim().ifBlank { "Kumpi User" }
+        val cleanDistrict = district.ifBlank { "Kampala Capital City" }
+        val cleanPhone = JjumaPayClient.normalizeUgandaPhone(phone)
+
+        val result = auth().createUserWithEmailAndPassword(cleanEmail, password).await()
         val fbUser = result.user ?: error("Account creation failed")
         runCatching {
             fbUser.updateProfile(
-                UserProfileChangeRequest.Builder().setDisplayName(name.trim()).build()
+                UserProfileChangeRequest.Builder().setDisplayName(cleanName).build()
             ).await()
         }
-        val cleanEmail = email.trim().lowercase()
-        val cleanRole = when {
-            cleanEmail == "saviorquest3@gmail.com" -> "admin"
-            role == "seller" -> "seller"
-            else -> "buyer"
+        getBearerToken(true)
+
+        val payload = JSONObject().apply {
+            put("accountType", "regular")
+            put("name", cleanName)
+            put("ownerFullName", cleanName)
+            put("email", cleanEmail)
+            put("phone", cleanPhone)
+            put("whatsapp", cleanPhone.filter { it.isDigit() })
+            put("region", "Central Uganda")
+            put("district", cleanDistrict)
+            put("role", if (role == "seller") "seller" else "buyer")
         }
-        val cleanPhone = JjumaPayClient.normalizeUgandaPhone(phone)
-        return UserProfile(
-            id = fbUser.uid,
-            email = cleanEmail,
-            name = name.trim().ifBlank { "Kumpi User" },
-            ownerFullName = name.trim().ifBlank { "Kumpi User" },
-            role = cleanRole,
-            accountType = "regular",
-            phone = cleanPhone,
-            whatsapp = cleanPhone,
-            district = district.ifBlank { "Kampala Capital City" },
-            isVerified = false,
-            joinedDate = formatTodayDate(),
-            avatarUrl = "",
-            onboardingCompleted = false,
-            accountStatus = "pending_onboarding",
-            verificationStatus = "unsubmitted"
+
+        val endpoints = listOf(
+            "$ACCOUNT_WORKER_BASE?action=register-profile",
+            "$D1_API_BASE?action=register-profile"
         )
+        var lastError: String? = null
+        for (endpoint in endpoints) {
+            val (code, respBody) = d1RequestWithAuthRetry("POST", endpoint, payload.toString(), requireAuth = true)
+            val json = runCatching { JSONObject(respBody) }.getOrNull()
+            if (code in 200..299 && json?.optBoolean("success", false) == true) {
+                val u = json.optJSONObject("user")
+                if (u != null) return@withContext parseUserJson(u, fbUser.uid)
+            }
+            if (code == 409 && json?.optString("code") == "ALREADY_ONBOARDED") {
+                val u = json.optJSONObject("user")
+                if (u != null) return@withContext parseUserJson(u, fbUser.uid)
+            }
+            val msg = json?.optString("error")?.takeIf { it.isNotBlank() }
+            if (code in 400..499 && code != 404 && code != 405 && !msg.isNullOrBlank()) {
+                throw RuntimeException(msg)
+            }
+            lastError = msg ?: "Registration HTTP $code"
+        }
+        throw RuntimeException(lastError ?: "Could not complete account registration.")
     }
 
     suspend fun fetchUserProfile(uid: String): UserProfile? = withContext(Dispatchers.IO) {
-        try {
-            val token = getBearerToken() ?: return@withContext null
-            val (code, body) = d1Request("GET", "$D1_API_BASE?action=user&id=$uid", null, token)
-            if (code !in 200..299) return@withContext null
-            val json = JSONObject(body)
-            val u = json.optJSONObject("user") ?: return@withContext null
-            val email = u.optString("email", "").lowercase()
-            val isAdmin = email == "saviorquest3@gmail.com"
-            UserProfile(
-                id = u.optString("id", uid).ifBlank { uid },
-                email = email,
-                name = u.optString("name", ""),
-                ownerFullName = u.optString("ownerFullName", ""),
-                role = if (isAdmin) "admin" else u.optString("role", "buyer").ifBlank { "buyer" },
-                accountType = u.optString("accountType", "regular").ifBlank { "regular" },
-                phone = u.optString("phone", ""),
-                whatsapp = u.optString("whatsapp", ""),
-                district = u.optString("district", "Kampala Capital City").ifBlank { "Kampala Capital City" },
-                businessName = u.optString("businessName", ""),
-                isVerified = u.optBoolean("isVerified", false) || isAdmin,
-                joinedDate = u.optString("joinedDate", ""),
-                avatarUrl = u.optString("avatarUrl", ""),
-                nationalIdUrl = u.optString("nationalIdUrl", ""),
-                onboardingCompleted = u.optBoolean("onboardingCompleted", false) || isAdmin,
-                accountStatus = u.optString("accountStatus", "active"),
-                verificationStatus = u.optString("verificationStatus", "unsubmitted")
-            )
-        } catch (_: Exception) {
-            null
+        val encodedUid = URLEncoder.encode(uid, "UTF-8")
+        val endpoints = listOf(
+            "$ACCOUNT_WORKER_BASE?action=user&id=$encodedUid",
+            "$D1_API_BASE?action=user&id=$encodedUid"
+        )
+        for (endpoint in endpoints) {
+            try {
+                val (code, body) = d1RequestWithAuthRetry("GET", endpoint, null, requireAuth = true)
+                if (code !in 200..299) continue
+                val json = JSONObject(body)
+                val u = json.optJSONObject("user") ?: continue
+                return@withContext parseUserJson(u, uid)
+            } catch (_: Exception) {
+            }
         }
+        null
     }
 
     suspend fun fetchPlatformSettings(): PlatformSettings = withContext(Dispatchers.IO) {
@@ -219,18 +273,21 @@ object FirebaseRepository {
         feePaidUgx: Long,
         durationDays: Int,
         paymentPhone: String,
-        isFree: Boolean
+        isFree: Boolean,
+        jjumaTransactionId: String? = null,
+        jjumaReference: String? = null,
+        clientRequestId: String? = null
     ): Advertisement = withContext(Dispatchers.IO) {
         val adId = "ad-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(6)}"
         val nowIso = formatIsoNow()
         val expiresIso = formatIsoNowPlusDays(durationDays)
         val cleanPhone = JjumaPayClient.normalizeUgandaPhone(sellerPhone)
         val cleanPayPhone = JjumaPayClient.normalizeUgandaPhone(paymentPhone)
-        val isPromoted = packageId == "featured" || packageId == "spotlight"
+        val isPromoted = true
 
         val ad = Advertisement(
             id = adId,
-            sellerId = seller?.id ?: "guest-${cleanPhone.filter { it.isDigit() }}",
+            sellerId = seller?.id ?: (currentFirebaseUid() ?: "guest-${cleanPhone.filter { it.isDigit() }}"),
             sellerName = seller?.name?.ifBlank { "Verified Seller" } ?: "Kumpi Seller",
             sellerPhone = cleanPhone,
             sellerWhatsapp = seller?.whatsapp?.ifBlank { cleanPhone } ?: cleanPhone,
@@ -288,13 +345,14 @@ object FirebaseRepository {
             put("paymentPhone", ad.paymentPhone)
             put("paymentProvider", ad.paymentProvider)
             put("isFreeListing", ad.isFreeListing)
+            if (!jjumaTransactionId.isNullOrBlank()) put("jjumaTransactionId", jjumaTransactionId.trim())
+            if (!jjumaReference.isNullOrBlank()) put("jjumaReference", jjumaReference.trim())
+            if (!clientRequestId.isNullOrBlank()) put("clientRequestId", clientRequestId.trim())
         }
         val bodyPayload = JSONObject().apply {
             put("listing", listingObj)
         }
-        val token = getBearerToken()
-            ?: throw IllegalStateException("Please sign in to publish a listing.")
-        val (code, respBody) = d1Request("POST", "$D1_API_BASE?action=create-listing", bodyPayload.toString(), token)
+        val (code, respBody) = d1RequestWithAuthRetry("POST", "$D1_API_BASE?action=create-listing", bodyPayload.toString(), requireAuth = true)
         if (code !in 200..299) {
             val err = runCatching { JSONObject(respBody).optString("error") }.getOrNull()
             throw RuntimeException(err?.takeIf { it.isNotBlank() } ?: "Failed to publish listing (HTTP $code)")
@@ -325,9 +383,7 @@ object FirebaseRepository {
             put("id", ad.id)
             put("patch", patch)
         }
-        val token = getBearerToken()
-            ?: throw IllegalStateException("Please sign in to renew your advertisement.")
-        val (code, respBody) = d1Request("POST", "$D1_API_BASE?action=update-listing", payload.toString(), token)
+        val (code, respBody) = d1RequestWithAuthRetry("POST", "$D1_API_BASE?action=update-listing", payload.toString(), requireAuth = true)
         if (code !in 200..299) {
             val err = runCatching { JSONObject(respBody).optString("error") }.getOrNull()
             throw RuntimeException(err?.takeIf { it.isNotBlank() } ?: "Renewal failed (HTTP $code)")
@@ -340,9 +396,8 @@ object FirebaseRepository {
     }
 
     suspend fun deleteListing(listingId: String) = withContext(Dispatchers.IO) {
-        val token = getBearerToken()
-            ?: throw IllegalStateException("Please sign in to delete your listing.")
-        val (code, respBody) = d1Request("DELETE", "$D1_API_BASE?type=listing&id=$listingId", null, token)
+        val encodedId = URLEncoder.encode(listingId, "UTF-8")
+        val (code, respBody) = d1RequestWithAuthRetry("DELETE", "$D1_API_BASE?type=listing&id=$encodedId", null, requireAuth = true)
         if (code !in 200..299) {
             val err = runCatching { JSONObject(respBody).optString("error") }.getOrNull()
             throw RuntimeException(err?.takeIf { it.isNotBlank() } ?: "Delete failed (HTTP $code)")

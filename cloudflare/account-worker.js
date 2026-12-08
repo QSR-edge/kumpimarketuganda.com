@@ -266,7 +266,7 @@ async function verifyFirebaseRequestToken(request, env) {
     const nowSec = Math.floor(Date.now() / 1e3);
     const expectedIss = `https://securetoken.google.com/${projectId}`;
     if (payloadJson.aud !== projectId || payloadJson.iss !== expectedIss) return null;
-    if (typeof payloadJson.sub !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(payloadJson.sub)) return null;
+    if (typeof payloadJson.sub !== "string" || !/^[A-Za-z0-9_.:-]{1,128}$/.test(payloadJson.sub)) return null;
     if (payloadJson.user_id !== void 0 && payloadJson.user_id !== payloadJson.sub) return null;
     if (typeof payloadJson.exp !== "number" || !Number.isFinite(payloadJson.exp) || payloadJson.exp <= nowSec) {
       return null;
@@ -1028,7 +1028,7 @@ function isOwnerOfRecord(auth, dbUser, ownerId) {
   return false;
 }
 function isSafePrivateKey(key) {
-  return Boolean(key) && /^(kyc|avatars)\/[a-zA-Z0-9_-]{1,64}\/[a-zA-Z0-9._-]+$/.test(key) && !key.includes("..");
+  return Boolean(key) && /^(kyc|avatars)\/[a-zA-Z0-9_.-]{1,128}\/[a-zA-Z0-9._-]+$/.test(key) && !key.includes("..");
 }
 function extractPrivateR2KeyFromUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== "string") return null;
@@ -1386,8 +1386,8 @@ async function uploadPrivateFileToR2(dataUrl, kind, env, origin, ownerUid) {
   if (!bucket) {
     return { url: "", key: "", error: 'Private R2 bucket ("Users private files ") is not bound to this Worker.' };
   }
-  const cleanUid = ownerUid.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
-  if (!cleanUid || cleanUid !== ownerUid) {
+  const cleanUid = ownerUid.replace(/[^a-zA-Z0-9_.-]/g, "").slice(0, 128);
+  if (!cleanUid) {
     return { url: "", key: "", error: "Valid authenticated UID required for private file storage." };
   }
   const match = dataUrl.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,([A-Za-z0-9+/=\s]+)$/);

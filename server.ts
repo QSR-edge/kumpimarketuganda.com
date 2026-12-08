@@ -1833,7 +1833,7 @@ async function startServer() {
       db.deleteListing(id, actor);
     }
     publicApiCache.clear();
-    void deleteListingFromD1(id);
+    await deleteListingFromD1(id).catch(() => false);
 
     res.json({ success: true, message: 'Advertisement deleted from database.' });
   });

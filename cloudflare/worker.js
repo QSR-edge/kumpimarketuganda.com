@@ -298,7 +298,13 @@ async function proxyToAccountWorker(request, env, targetAction, parsedBody) {
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 9e3);
-    const upstream = await fetch(`${base}/api/d1?action=${encodeURIComponent(targetAction)}`, {
+    const upstreamUrl = new URL(`${base}/api/d1`);
+    const incomingUrl = new URL(request.url);
+    incomingUrl.searchParams.forEach((value, key) => {
+      upstreamUrl.searchParams.append(key, value);
+    });
+    upstreamUrl.searchParams.set("action", targetAction);
+    const upstream = await fetch(upstreamUrl.toString(), {
       ...init,
       signal: controller.signal
     }).finally(() => clearTimeout(timer));
@@ -943,7 +949,10 @@ async function purgeExpiredListingsInWorker(db, bucket, env) {
         const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
         const isPastGrace = !isNaN(expMs) && now >= expMs + threeDaysMs;
         const isLegitFree = Boolean(ad.isFreeListing) || ad.paymentProvider === "free_posting";
-        const isUnpaidFake = ad.status === "awaiting_payment" || (!ad.feePaidUgx || Number(ad.feePaidUgx) <= 0) && !isLegitFree;
+        const draftTs = ad.updatedAt ? new Date(ad.updatedAt).getTime() : ad.createdAt ? new Date(ad.createdAt).getTime() : NaN;
+        const draftGraceMs = 2 * 60 * 60 * 1e3;
+        const isFreshPaymentDraft = ad.status === "awaiting_payment" && (isNaN(draftTs) || now - draftTs < draftGraceMs);
+        const isUnpaidFake = ad.status === "awaiting_payment" && !isFreshPaymentDraft || ad.status !== "awaiting_payment" && (!ad.feePaidUgx || Number(ad.feePaidUgx) <= 0) && !isLegitFree;
         if (isPastGrace || isUnpaidFake) {
           await deleteListingCascade(db, bucket, env, ad.id);
           purgedCount++;
@@ -2724,8 +2733,10 @@ async function handleD1(request, url, env) {
       return jsonResponse({ success: true, configured: true, wantedRequests });
     }
     if (action === "user") {
-      if (!usersDb) return jsonResponse({ success: false, configured: false, error: "D1 not configured" }, 503);
       if (!auth) return jsonResponse({ success: false, error: "Authentication required" }, 401);
+      if (!usersDb || !usersDbDedicated) {
+        return proxyToAccountWorker(request, env, "user");
+      }
       await ensureUsersD1Schema(usersDb, usersDbDedicated);
       const reqId = String(url.searchParams.get("id") || "").trim();
       const reqEmail = String(url.searchParams.get("email") || "").trim().toLowerCase();
@@ -2750,9 +2761,11 @@ async function handleD1(request, url, env) {
       return jsonResponse({ success: Boolean(found), configured: true, user: found }, found ? 200 : 404);
     }
     if (action === "users") {
-      if (!usersDb) return jsonResponse({ success: false, configured: false, error: "D1 not configured" }, 503);
       if (!auth) return jsonResponse({ success: false, error: "Authentication required" }, 401);
       if (!callerIsAdmin) return jsonResponse({ success: false, error: "Admin permission required" }, 403);
+      if (!usersDb || !usersDbDedicated) {
+        return proxyToAccountWorker(request, env, "users");
+      }
       await ensureUsersD1Schema(usersDb, usersDbDedicated);
       const qRes = await usersDb.prepare(`SELECT raw_json FROM users ORDER BY updated_at DESC`).all();
       const users = [];
@@ -2900,10 +2913,12 @@ async function handleD1(request, url, env) {
       });
     }
     if (action === "privacy-requests") {
-      if (!usersDb) return jsonResponse({ success: false, configured: false, error: "D1 not configured" }, 503);
       if (!auth) return jsonResponse({ success: false, error: "Authentication required" }, 401);
       if (url.searchParams.get("all") === "1" && !callerIsAdmin) {
         return jsonResponse({ success: false, error: "Admin permission required" }, 403);
+      }
+      if (!usersDb || !usersDbDedicated) {
+        return proxyToAccountWorker(request, env, "privacy-requests");
       }
       await ensureUsersD1Schema(usersDb, usersDbDedicated);
       const targetId = callerUser?.id || auth.uid;
@@ -3249,8 +3264,8 @@ async function handleD1(request, url, env) {
       return jsonResponse({ success: false, error: "Authentication required. Please sign in." }, 401);
     }
     if (postAction === "register-profile") {
-      if (!usersDb) {
-        return jsonResponse({ success: false, error: "Users D1 database not configured." }, 503);
+      if (!usersDb || !usersDbDedicated) {
+        return proxyToAccountWorker(request, env, "register-profile", body);
       }
       const rl = await enforceWorkerRateLimit(db, `reg:${auth.uid}:${clientIp}`, 15, 600);
       if (!rl.allowed) {
@@ -3354,7 +3369,9 @@ async function handleD1(request, url, env) {
       return jsonResponse({ success: true, configured: true, user: sanitizeUserRecord(newProfile) }, 201);
     }
     if (postAction === "submit-verification") {
-      if (!usersDb) return jsonResponse({ success: false, error: "Users D1 not configured." }, 503);
+      if (!usersDb || !usersDbDedicated) {
+        return proxyToAccountWorker(request, env, "submit-verification", body);
+      }
       const rl = await enforceWorkerRateLimit(db, `kyc:${auth.uid}`, 10, 600);
       if (!rl.allowed) {
         return jsonResponse({ success: false, error: "Too many verification attempts. Please wait." }, 429);
@@ -3407,7 +3424,9 @@ async function handleD1(request, url, env) {
       return jsonResponse({ success: ok2, configured: true, user: sanitizeUserRecord(updatedUser) }, ok2 ? 200 : 502);
     }
     if (postAction === "update-profile") {
-      if (!usersDb) return jsonResponse({ success: false, error: "Users D1 not configured." }, 503);
+      if (!usersDb || !usersDbDedicated) {
+        return proxyToAccountWorker(request, env, "update-profile", body);
+      }
       const rl = await enforceWorkerRateLimit(db, `prof:${auth.uid}`, 20, 600);
       if (!rl.allowed) {
         return jsonResponse({ success: false, error: "Too many profile updates. Please slow down." }, 429);
@@ -3467,7 +3486,9 @@ async function handleD1(request, url, env) {
       return jsonResponse({ success: ok2, configured: true, user: sanitizeUserRecord(updatedUser) }, ok2 ? 200 : 502);
     }
     if (postAction === "request-account-deletion") {
-      if (!usersDb) return jsonResponse({ success: false, error: "Users D1 not configured." }, 503);
+      if (!usersDb || !usersDbDedicated) {
+        return proxyToAccountWorker(request, env, "request-account-deletion", body);
+      }
       const existing = callerUser || await findUserForAuth(usersDb, auth);
       if (!existing) {
         return jsonResponse({ success: false, error: "Account not found." }, 404);
@@ -3506,7 +3527,9 @@ async function handleD1(request, url, env) {
       if (!callerIsAdmin) {
         return jsonResponse({ success: false, error: "Admin permission required." }, 403);
       }
-      if (!usersDb) return jsonResponse({ success: false, error: "Users D1 not configured." }, 503);
+      if (!usersDb || !usersDbDedicated) {
+        return proxyToAccountWorker(request, env, "admin-update-privacy-request", body);
+      }
       await ensureUsersD1Schema(usersDb, usersDbDedicated);
       const id = String(body.id || "").trim();
       const status = String(body.status || "").trim();
@@ -3531,7 +3554,36 @@ async function handleD1(request, url, env) {
       if (!callerIsAdmin) {
         return jsonResponse({ success: false, error: "Admin permission required." }, 403);
       }
-      if (!usersDb) return jsonResponse({ success: false, error: "Users D1 not configured." }, 503);
+      if (!usersDb || !usersDbDedicated) {
+        const proxied = await proxyToAccountWorker(request, env, "admin-update-user", body);
+        if (proxied.ok) {
+          try {
+            const pJson = await proxied.clone().json().catch(() => null);
+            const upd = pJson?.user;
+            if (upd?.id && db) {
+              const isUserHidden2 = upd.accountStatus === "suspended" || upd.accountStatus === "banned";
+              const sellerListings2 = await db.prepare(`SELECT raw_json FROM listings WHERE seller_id = ?`).bind(upd.id).all();
+              const mainMutations2 = [];
+              for (const lr of sellerListings2.results || []) {
+                try {
+                  const ad = JSON.parse(lr.raw_json);
+                  if (ad?.id && (Boolean(ad.sellerVerified) !== Boolean(upd.isVerified) || Boolean(ad.sellerSuspended) !== isUserHidden2)) {
+                    ad.sellerVerified = Boolean(upd.isVerified);
+                    ad.sellerSuspended = isUserHidden2;
+                    mainMutations2.push(...buildListingMutation(ad));
+                  }
+                } catch {
+                }
+              }
+              if (mainMutations2.length > 0) {
+                await runBatchMutations(db, mainMutations2);
+              }
+            }
+          } catch {
+          }
+        }
+        return proxied;
+      }
       await ensureUsersD1Schema(usersDb, usersDbDedicated);
       const targetId = String(body.userId || body.id || "").trim();
       if (!targetId) {
@@ -3863,7 +3915,12 @@ async function handleD1(request, url, env) {
           listing.isBoosted = false;
           listing.isBannerActive = false;
         } else {
-          const wantsFree = raw.isFreeListing === true || raw.paymentProvider === "free_posting" || Number(raw.feePaidUgx ?? 0) === 0;
+          const hasPaymentIdentifier = Boolean(
+            String(
+              raw.jjumaTransactionId || body.jjumaTransactionId || raw.jjumaReference || body.jjumaReference || raw.paymentReference || raw.transactionId || ""
+            ).trim()
+          );
+          const wantsFree = raw.isFreeListing === true || raw.paymentProvider === "free_posting" || Number(raw.feePaidUgx ?? 0) === 0 && !hasPaymentIdentifier;
           if (wantsFree && (!wantsBoost || boostAddOnFee === 0)) {
             if (!liveSettings?.freePostingEnabled) {
               return jsonResponse({
@@ -5999,6 +6056,140 @@ function applyAssetHeaders(response, pathname) {
     headers
   });
 }
+async function handleListingsRest(request, url, env) {
+  const methods = "GET, POST, PUT, DELETE, OPTIONS";
+  if (request.method === "OPTIONS") {
+    return new Response(null, { status: 204, headers: buildWorkerCorsHeaders(request, methods, env) });
+  }
+  const pathname = url.pathname.replace(/\/+$/, "");
+  const idMatch = pathname.match(/^\/api\/listings\/([^/]+)$/);
+  const listingId = idMatch ? decodeURIComponent(idMatch[1]).trim() : "";
+  const buildSubHeaders = () => {
+    const headers = new Headers();
+    const authHeader = request.headers.get("authorization") || request.headers.get("Authorization");
+    if (authHeader) headers.set("Authorization", authHeader);
+    const passcodeToken = request.headers.get("X-Admin-Passcode-Token") || request.headers.get("x-admin-passcode-token");
+    if (passcodeToken) headers.set("X-Admin-Passcode-Token", passcodeToken);
+    const origin = request.headers.get("Origin");
+    if (origin) headers.set("Origin", origin);
+    headers.set("Accept", "application/json");
+    return headers;
+  };
+  if (request.method === "GET" && !listingId) {
+    const d1Url = new URL(`${url.origin}/api/d1`);
+    url.searchParams.forEach((v, k) => d1Url.searchParams.append(k, v));
+    d1Url.searchParams.set("action", "listings");
+    const subReq = new Request(d1Url.toString(), { method: "GET", headers: buildSubHeaders() });
+    const d1Res = await handleD1(subReq, d1Url, env);
+    const json = await d1Res.json().catch(() => null);
+    if (!d1Res.ok) {
+      return workerJsonResponse(request, env, json || { error: "Failed to load listings" }, d1Res.status, methods);
+    }
+    return workerJsonResponse(request, env, Array.isArray(json?.listings) ? json.listings : [], 200, methods);
+  }
+  if (request.method === "GET" && listingId) {
+    const d1Url = new URL(`${url.origin}/api/d1?action=listing&id=${encodeURIComponent(listingId)}`);
+    const subReq = new Request(d1Url.toString(), { method: "GET", headers: buildSubHeaders() });
+    const d1Res = await handleD1(subReq, d1Url, env);
+    const json = await d1Res.json().catch(() => null);
+    if (!d1Res.ok) {
+      return workerJsonResponse(request, env, json || { error: "Advertisement not found" }, d1Res.status, methods);
+    }
+    return workerJsonResponse(request, env, json?.listing || null, json?.listing ? 200 : 404, methods);
+  }
+  if (request.method === "POST" && !listingId) {
+    const parsed = await readJsonBodyWithLimit(request, 6 * 1024 * 1024);
+    if (parsed.tooLarge) {
+      return workerJsonResponse(request, env, { success: false, error: "Request payload too large." }, 413, methods);
+    }
+    if (parsed.invalidJson) {
+      return workerJsonResponse(request, env, { success: false, error: "Invalid JSON request payload." }, 400, methods);
+    }
+    const rawBody = parsed.body || {};
+    const generatedId = `ad_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const listingPayload = {
+      ...rawBody,
+      id: String(rawBody.id || generatedId).trim(),
+      createdAt: rawBody.createdAt || nowIso()
+    };
+    const d1Url = new URL(`${url.origin}/api/d1?action=create-listing`);
+    const headers = buildSubHeaders();
+    headers.set("Content-Type", "application/json");
+    const subReq = new Request(d1Url.toString(), {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ listing: listingPayload })
+    });
+    const d1Res = await handleD1(subReq, d1Url, env);
+    const json = await d1Res.json().catch(() => null);
+    if (!d1Res.ok || !json?.listing) {
+      return workerJsonResponse(
+        request,
+        env,
+        json || { success: false, error: "Failed to create listing." },
+        d1Res.ok ? 502 : d1Res.status,
+        methods
+      );
+    }
+    return workerJsonResponse(request, env, json.listing, 201, methods);
+  }
+  if (request.method === "PUT" && listingId) {
+    const parsed = await readJsonBodyWithLimit(request, 6 * 1024 * 1024);
+    if (parsed.tooLarge) {
+      return workerJsonResponse(request, env, { success: false, error: "Request payload too large." }, 413, methods);
+    }
+    if (parsed.invalidJson) {
+      return workerJsonResponse(request, env, { success: false, error: "Invalid JSON request payload." }, 400, methods);
+    }
+    const d1Url = new URL(`${url.origin}/api/d1?action=update-listing`);
+    const headers = buildSubHeaders();
+    headers.set("Content-Type", "application/json");
+    const subReq = new Request(d1Url.toString(), {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ id: listingId, patch: parsed.body || {} })
+    });
+    const d1Res = await handleD1(subReq, d1Url, env);
+    const json = await d1Res.json().catch(() => null);
+    if (!d1Res.ok || !json?.listing) {
+      return workerJsonResponse(
+        request,
+        env,
+        json || { success: false, error: "Failed to update advertisement." },
+        d1Res.ok ? 404 : d1Res.status,
+        methods
+      );
+    }
+    return workerJsonResponse(request, env, json.listing, 200, methods);
+  }
+  if (request.method === "DELETE" && listingId) {
+    const d1Url = new URL(`${url.origin}/api/d1?type=listing&id=${encodeURIComponent(listingId)}`);
+    const subReq = new Request(d1Url.toString(), { method: "DELETE", headers: buildSubHeaders() });
+    const d1Res = await handleD1(subReq, d1Url, env);
+    const json = await d1Res.json().catch(() => null);
+    if (!d1Res.ok) {
+      return workerJsonResponse(
+        request,
+        env,
+        json || { success: false, error: "Failed to delete advertisement." },
+        d1Res.status,
+        methods
+      );
+    }
+    return workerJsonResponse(
+      request,
+      env,
+      {
+        success: Boolean(json?.success),
+        deleted: Boolean(json?.deleted),
+        message: "Advertisement deleted from database."
+      },
+      200,
+      methods
+    );
+  }
+  return workerJsonResponse(request, env, { success: false, error: "Method not allowed" }, 405, methods);
+}
 async function handleApiRequest(request, env) {
   const url = new URL(request.url);
   const pathname = url.pathname;
@@ -6010,6 +6201,9 @@ async function handleApiRequest(request, env) {
       r2: Boolean(resolveR2Binding(env)),
       jjumaConfigured: Boolean(env.JJUMA_SECRET_KEY)
     });
+  }
+  if (pathname === "/api/listings" || pathname === "/api/listings/" || pathname.startsWith("/api/listings/")) {
+    return handleListingsRest(request, url, env);
   }
   if (pathname === "/api/d1" || pathname === "/api/d1/") {
     return handleD1(request, url, env);

@@ -59,6 +59,10 @@ import {
 export const AdminDashboard: React.FC = () => {
   const {
     currentUser,
+    firebaseUid,
+    isFirebaseAuthReady,
+    openLoginModal,
+    logout,
     settings,
     refreshSettings,
     categories,
@@ -398,6 +402,16 @@ export const AdminDashboard: React.FC = () => {
       setPasscodeStatusLoading(false);
       return;
     }
+    if (!isFirebaseAuthReady) {
+      setPasscodeStatusLoading(true);
+      return;
+    }
+    if (!firebaseUid) {
+      setIsPanelUnlocked(false);
+      setPasscodeStatusLoading(false);
+      setUnlockError('Authentication required. Please sign in again with your Admin account.');
+      return;
+    }
     setPasscodeStatusLoading(true);
     setUnlockError(null);
     try {
@@ -416,7 +430,7 @@ export const AdminDashboard: React.FC = () => {
 
   useEffect(() => {
     void checkAdminPasscodeGate();
-  }, [currentUser?.id, currentUser?.email]);
+  }, [currentUser?.id, currentUser?.email, firebaseUid, isFirebaseAuthReady]);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const bannerRef = useRef<HTMLDivElement>(null);
@@ -1247,12 +1261,21 @@ export const AdminDashboard: React.FC = () => {
   const isAdmin = Boolean(currentUser && currentUser.email?.toLowerCase().trim() === ADMIN_EMAIL);
   if (!isAdmin) {
     return (
-      <div className="max-w-sm mx-auto my-8 p-5 bg-white rounded-xl border border-slate-200 text-center">
-        <ShieldCheck className="w-9 h-9 text-slate-300 mx-auto mb-2" />
-        <h2 className="text-sm font-bold text-slate-900">Administrator Access Required</h2>
-        <p className="text-[11px] text-slate-500 mt-1">
-          This portal is restricted to authorized platform administrators. Please sign in with an administrator account.
-        </p>
+      <div className="max-w-sm mx-auto my-8 p-5 bg-white rounded-xl border border-slate-200 text-center space-y-3">
+        <ShieldCheck className="w-9 h-9 text-slate-300 mx-auto" />
+        <div>
+          <h2 className="text-sm font-bold text-slate-900">Administrator Access Required</h2>
+          <p className="text-[11px] text-slate-500 mt-1">
+            This portal is restricted to authorized platform administrators. Please sign in with an administrator account.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={openLoginModal}
+          className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+        >
+          Sign In as Admin
+        </button>
       </div>
     );
   }
@@ -1296,11 +1319,25 @@ export const AdminDashboard: React.FC = () => {
             </div>
 
             {unlockError && (
-              <div className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-medium flex items-start gap-1.5">
-                <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
-                <div className="flex-1">
-                  <p>{unlockError}</p>
+              <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-[11px] font-medium space-y-2">
+                <div className="flex items-start gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
+                  <div className="flex-1">
+                    <p>{unlockError}</p>
+                  </div>
                 </div>
+                {(!firebaseUid || unlockError.toLowerCase().includes('authentication required') || unlockError.toLowerCase().includes('sign in')) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      logout();
+                      openLoginModal();
+                    }}
+                    className="w-full min-h-[30px] rounded-md bg-rose-700 hover:bg-rose-800 text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    Sign In with Admin Account
+                  </button>
+                )}
               </div>
             )}
 
