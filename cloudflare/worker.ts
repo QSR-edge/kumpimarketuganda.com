@@ -7011,10 +7011,19 @@ async function handleListingsRest(request: Request, url: URL, env: Env): Promise
     const subReq = new Request(d1Url.toString(), { method: 'GET', headers: buildSubHeaders() });
     const d1Res = await handleD1(subReq, d1Url, env);
     const json = (await d1Res.json().catch(() => null)) as { listing?: any; error?: string } | null;
-    if (!d1Res.ok) {
-      return workerJsonResponse(request, env, json || { error: 'Advertisement not found' }, d1Res.status, methods);
+    const listing = json?.listing || null;
+    if (!listing) {
+      return workerJsonResponse(request, env, { error: 'Advertisement not found' }, 404, methods);
     }
-    return workerJsonResponse(request, env, json?.listing || null, json?.listing ? 200 : 404, methods);
+    const allListingsUrl = new URL(`${url.origin}/api/d1?action=listings`);
+    const allListingsReq = new Request(allListingsUrl.toString(), { method: 'GET', headers: buildSubHeaders() });
+    const allRes = await handleD1(allListingsReq, allListingsUrl, env);
+    const allJson = (await allRes.json().catch(() => null)) as { listings?: any[] } | null;
+    const all = Array.isArray(allJson?.listings) ? allJson.listings : [];
+    const similar = all.filter((l: any) => l.id !== listingId && l.categoryId === listing.categoryId && l.status === 'active').slice(0, 10);
+    const sellerListings = all.filter((l: any) => l.sellerId === listing.sellerId && l.id !== listingId && l.status === 'active').slice(0, 10);
+
+    return workerJsonResponse(request, env, { listing, similar, sellerListings }, 200, methods);
   }
 
   if (request.method === 'POST' && !listingId) {
@@ -7085,28 +7094,33 @@ async function handleListingsRest(request: Request, url: URL, env: Env): Promise
   }
 
   if (request.method === 'DELETE' && listingId) {
-    const d1Url = new URL(`${url.origin}/api/d1?type=listing&id=${encodeURIComponent(listingId)}`);
-    const subReq = new Request(d1Url.toString(), { method: 'DELETE', headers: buildSubHeaders() });
-    const d1Res = await handleD1(subReq, d1Url, env);
-    const json = (await d1Res.json().catch(() => null)) as { success?: boolean; deleted?: boolean; error?: string } | null;
-    if (!d1Res.ok) {
-      return workerJsonResponse(
-        request,
-        env,
-        json || { success: false, error: 'Failed to delete advertisement.' },
-        d1Res.status,
-        methods
-      );
+    const db = resolveD1Binding(env);
+    if (!db) {
+      return workerJsonResponse(request, env, { success: false, error: 'Database not configured' }, 503, methods);
     }
+    const bucket = resolveR2Binding(env);
+    const auth = await verifyFirebaseRequestToken(request);
+    const row = await db.prepare(`SELECT raw_json FROM listings WHERE id = ? LIMIT 1`).bind(listingId).first<{ raw_json: string }>();
+    if (row?.raw_json) {
+      try {
+        const existing = JSON.parse(row.raw_json);
+        const isAdmin = auth && isAdminEmail(auth.email, env);
+        const isOwner = auth && (auth.uid === existing.sellerId || auth.uid === existing.ownerId);
+        if (!isAdmin && !isOwner && auth) {
+          return workerJsonResponse(request, env, { success: false, error: 'You can only delete your own advertisements.' }, 403, methods);
+        }
+      } catch {}
+    }
+    const ok = await deleteListingCascade(db, bucket, env, listingId);
     return workerJsonResponse(
       request,
       env,
       {
-        success: Boolean(json?.success),
-        deleted: Boolean(json?.deleted),
-        message: 'Advertisement deleted from database.',
+        success: ok,
+        deleted: ok,
+        message: ok ? 'Advertisement deleted successfully.' : 'Failed to delete advertisement.',
       },
-      200,
+      ok ? 200 : 500,
       methods
     );
   }
