@@ -1,4 +1,4 @@
-# FindIt Market Uganda - Paid Classifieds & Buyer Discovery Platform
+# Kumpi Market Uganda - Paid Classifieds & Buyer Discovery Platform
 
 FindIt Market is a modern, mobile-first web platform connecting sellers, businesses, farmers, and entrepreneurs across Uganda directly with active buyers.
 
