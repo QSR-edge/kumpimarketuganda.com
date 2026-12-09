@@ -3,7 +3,7 @@ import { useApp } from '../context/AppContext';
 import { X, CheckCircle, Shield, Phone, DollarSign, Search, Users, Mail } from 'lucide-react';
 
 export const HowItWorksModal: React.FC = () => {
-  const { isHowItWorksOpen, setIsHowItWorksOpen, setIsPostingAd, settings, openSupportContact } = useApp();
+  const { isHowItWorksOpen, setIsHowItWorksOpen, openUploadFlow, settings, openSupportContact } = useApp();
 
   if (!isHowItWorksOpen) return null;
 
@@ -112,7 +112,7 @@ export const HowItWorksModal: React.FC = () => {
             <button
               onClick={() => {
                 setIsHowItWorksOpen(false);
-                setIsPostingAd(true);
+                void openUploadFlow();
               }}
               className="min-h-[40px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-2xs cursor-pointer"
             >

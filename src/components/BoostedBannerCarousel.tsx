@@ -47,7 +47,7 @@ export const BoostedBannerCarousel: React.FC<BoostedBannerCarouselProps> = ({
   listings,
   onSelectListing
 }) => {
-  const { settings, setSelectedListingId, setIsPostingAd } = useApp();
+  const { settings, setSelectedListingId, openUploadFlow } = useApp();
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [isViewportVisible, setIsViewportVisible] = useState(true);
@@ -193,7 +193,9 @@ export const BoostedBannerCarousel: React.FC<BoostedBannerCarouselProps> = ({
               </p>
             </div>
             <button
-              onClick={() => setIsPostingAd(true)}
+              onClick={() => {
+                void openUploadFlow();
+              }}
               className="shrink-0 px-3.5 py-1.5 bg-white text-orange-700 hover:bg-amber-50 active:scale-95 font-extrabold text-xs rounded-lg shadow-sm transition-all flex items-center gap-1.5 cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5 text-orange-600" />

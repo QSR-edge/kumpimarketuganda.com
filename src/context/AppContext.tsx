@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useRef } from 'react';
-import { User, PlatformSettings, Category, Advertisement } from '../types';
+import { User, PlatformSettings, Category, Advertisement, UserSubscriptionSummary } from '../types';
 import { api, saveUserToD1 } from '../lib/api';
 import {
   auth,
@@ -123,6 +123,23 @@ interface AppContextType {
   selectedPackageForPost: string;
   setSelectedPackageForPost: (packageId: string) => void;
   openPostAdWithPackage: (packageId?: string) => void;
+
+  // Premium Subscription Package System
+  userSubscription: UserSubscriptionSummary | null;
+  subscriptionLoading: boolean;
+  refreshUserSubscription: () => Promise<UserSubscriptionSummary | null>;
+  subscriptionGateOpen: boolean;
+  setSubscriptionGateOpen: (open: boolean) => void;
+  subscriptionGateReason: 'unauthenticated' | 'no_subscription' | 'expired' | 'limit_reached' | 'select_plan';
+  setSubscriptionGateReason: (reason: 'unauthenticated' | 'no_subscription' | 'expired' | 'limit_reached' | 'select_plan') => void;
+  preselectedGatePackageId: string | null;
+  setPreselectedGatePackageId: (pkgId: string | null) => void;
+  openSubscriptionCheckout: (packageId?: string, mode?: 'purchase' | 'renewal' | 'upgrade') => void;
+  replacingListing: Advertisement | null;
+  setReplacingListing: (ad: Advertisement | null) => void;
+  editingListing: Advertisement | null;
+  setEditingListing: (ad: Advertisement | null) => void;
+  openUploadFlow: (options?: { bypassGateToSingleAd?: boolean; preselectPackageId?: string }) => Promise<void>;
 
   reportListingTarget: Advertisement | null;
   setReportListingTarget: (ad: Advertisement | null) => void;
@@ -522,6 +539,159 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [selectedPackageForPost, setSelectedPackageForPost] = useState<string>('standard');
 
+  // Premium Subscription Package State
+  const [userSubscription, setUserSubscription] = useState<UserSubscriptionSummary | null>(null);
+  const userSubscriptionRef = useRef<UserSubscriptionSummary | null>(null);
+  userSubscriptionRef.current = userSubscription;
+  const [subscriptionLoading, setSubscriptionLoading] = useState<boolean>(false);
+  const [subscriptionGateOpen, setSubscriptionGateOpen] = useState<boolean>(false);
+  const [subscriptionGateReason, setSubscriptionGateReason] = useState<
+    'unauthenticated' | 'no_subscription' | 'expired' | 'limit_reached' | 'select_plan'
+  >('no_subscription');
+  const [preselectedGatePackageId, setPreselectedGatePackageId] = useState<string | null>(null);
+  const [replacingListing, setReplacingListing] = useState<Advertisement | null>(null);
+  const [editingListing, setEditingListing] = useState<Advertisement | null>(null);
+  const expiryWarnedRef = useRef<string | null>(null);
+
+  const refreshUserSubscription = async (): Promise<UserSubscriptionSummary | null> => {
+    const active = currentUserRef.current;
+    if (!active?.id) {
+      setUserSubscription(null);
+      return null;
+    }
+    setSubscriptionLoading(true);
+    try {
+      const summary = await api.fetchUserSubscription(active);
+      setUserSubscription(summary);
+      if (
+        summary?.isActive &&
+        summary.isExpiringSoon &&
+        summary.subscription?.id &&
+        expiryWarnedRef.current !== summary.subscription.id
+      ) {
+        expiryWarnedRef.current = summary.subscription.id;
+        addToast(
+          `Your ${summary.subscription.packageName} subscription expires in ${summary.remainingDays} day(s). Renew from My Subscription to keep posting.`,
+          'info'
+        );
+      }
+      return summary;
+    } catch {
+      return userSubscriptionRef.current;
+    } finally {
+      setSubscriptionLoading(false);
+    }
+  };
+
+  const openSubscriptionCheckout = (
+    packageId?: string,
+    mode: 'purchase' | 'renewal' | 'upgrade' = 'purchase'
+  ) => {
+    const u = currentUserRef.current;
+    if (u && u.role !== 'admin') {
+      if (u.accountStatus === 'banned' || u.accountStatus === 'suspended') {
+        addToast('Your account is currently restricted. Submit an appeal if eligible.', 'error');
+        return;
+      }
+      if (u.permissions?.canPostAds === false) {
+        addToast('Posting advertisements is restricted on your account.', 'error');
+        return;
+      }
+    }
+    if (!u?.id) {
+      setSubscriptionGateReason('unauthenticated');
+      setPreselectedGatePackageId(packageId || null);
+      setSubscriptionGateOpen(true);
+      return;
+    }
+    setPreselectedGatePackageId(packageId || null);
+    setSubscriptionGateReason(
+      mode === 'renewal' ? 'expired' : 'select_plan'
+    );
+    setIsPricingOpen(false);
+    setSubscriptionGateOpen(true);
+  };
+
+  const openUploadFlow = async (options?: {
+    bypassGateToSingleAd?: boolean;
+    preselectPackageId?: string;
+  }) => {
+    const u = currentUserRef.current;
+    if (u && u.role !== 'admin') {
+      if (u.accountStatus === 'banned' || u.accountStatus === 'suspended') {
+        addToast('Your account is currently restricted. Submit an appeal if eligible.', 'error');
+        return;
+      }
+      if (u.permissions?.canPostAds === false) {
+        addToast('Posting advertisements is restricted on your account. You can submit an appeal from your dashboard.', 'error');
+        return;
+      }
+    }
+
+    if (!u?.id) {
+      setReplacingListing(null);
+      setEditingListing(null);
+      setPreselectedGatePackageId(options?.preselectPackageId || null);
+      setSubscriptionGateReason('unauthenticated');
+      setSubscriptionGateOpen(true);
+      return;
+    }
+
+    if (
+      u.role !== 'admin' &&
+      (!u.onboardingCompleted || !u.phone?.trim() || !u.district?.trim())
+    ) {
+      addToast('Complete your account profile details before uploading products.', 'info');
+      setAuthModalMode('complete_onboarding');
+      setIsAuthModalOpen(true);
+      return;
+    }
+
+    if (options?.bypassGateToSingleAd) {
+      setReplacingListing(null);
+      setEditingListing(null);
+      setSelectedPackageForPost(options.preselectPackageId || 'standard');
+      setIsPricingOpen(false);
+      setSubscriptionGateOpen(false);
+      setIsPostingAdRaw(true);
+      return;
+    }
+
+    const summary = (await refreshUserSubscription()) || userSubscriptionRef.current;
+
+    if (summary?.isActive && summary.subscription) {
+      if (summary.availableSlots > 0) {
+        setReplacingListing(null);
+        setEditingListing(null);
+        setSelectedPackageForPost(options?.preselectPackageId || summary.subscription.packageId);
+        setIsPricingOpen(false);
+        setSubscriptionGateOpen(false);
+        setIsPostingAdRaw(true);
+        return;
+      }
+      // Active subscription but all slots used
+      setPreselectedGatePackageId(null);
+      setSubscriptionGateReason('limit_reached');
+      setIsPricingOpen(false);
+      setSubscriptionGateOpen(true);
+      return;
+    }
+
+    if (summary?.isExpired) {
+      setPreselectedGatePackageId(summary.subscription?.packageId || null);
+      setSubscriptionGateReason('expired');
+      setIsPricingOpen(false);
+      setSubscriptionGateOpen(true);
+      return;
+    }
+
+    // No eligible active subscription yet -> show Subscription Gate modal (allows picking one of the 4 plans or continuing to single paid ad)
+    setPreselectedGatePackageId(options?.preselectPackageId || null);
+    setSubscriptionGateReason('no_subscription');
+    setIsPricingOpen(false);
+    setSubscriptionGateOpen(true);
+  };
+
   const setIsPostingAd = (open: boolean) => {
     if (open) {
       const u = currentUserRef.current;
@@ -535,6 +705,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return;
         }
       }
+    } else {
+      setReplacingListing(null);
+      setEditingListing(null);
     }
     setIsPostingAdRaw(open);
   };
@@ -551,8 +724,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
     }
+    setReplacingListing(null);
+    setEditingListing(null);
     setSelectedPackageForPost(packageId);
     setIsPricingOpen(false);
+    setSubscriptionGateOpen(false);
     setIsPostingAdRaw(true);
   };
   const [reportListingTarget, setReportListingTarget] = useState<Advertisement | null>(null);
@@ -1623,6 +1799,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [currentUser?.id, currentUser?.role, currentUser?.email, firebaseUid]);
 
+  // Keep user subscription summary synchronized with authentication & listing mutations
+  useEffect(() => {
+    if (!currentUser?.id) {
+      setUserSubscription(null);
+      return;
+    }
+    void refreshUserSubscription();
+  }, [currentUser?.id, refreshDataCounter]);
+
   return (
     <AppContext.Provider
       value={{
@@ -1686,6 +1871,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         selectedPackageForPost,
         setSelectedPackageForPost,
         openPostAdWithPackage,
+        userSubscription,
+        subscriptionLoading,
+        refreshUserSubscription,
+        subscriptionGateOpen,
+        setSubscriptionGateOpen,
+        subscriptionGateReason,
+        setSubscriptionGateReason,
+        preselectedGatePackageId,
+        setPreselectedGatePackageId,
+        openSubscriptionCheckout,
+        replacingListing,
+        setReplacingListing,
+        editingListing,
+        setEditingListing,
+        openUploadFlow,
         reportListingTarget,
         setReportListingTarget,
         searchState,

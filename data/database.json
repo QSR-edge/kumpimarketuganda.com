@@ -11,12 +11,12 @@
     "airtelMoneyEnabled": true,
     "cardPaymentsEnabled": true,
     "sandboxMode": true,
-    "freePostingEnabled": false,
-    "freeRenewalEnabled": false,
+    "freePostingEnabled": true,
+    "freeRenewalEnabled": true,
     "freeRenewalLimitPerUser": 1,
     "freeRenewalPromoId": "promo_1",
     "heroNotice": "Notice: Ads stay visible for 30 days. Buyers contact sellers directly with zero middleman fees.",
-    "freeBoostEnabled": false,
+    "freeBoostEnabled": true,
     "boostBannerDurationDays": 14,
     "boostBannerRotationSeconds": 5,
     "packages": {
@@ -63,6 +63,15 @@
         "badge": "Bronze",
         "boostPriceUgx": 5000,
         "featuredPriceUgx": 10000,
+        "privileges": {
+          "freeReposting": true,
+          "freeEditingAndReplacement": true,
+          "priorityPlacement": true,
+          "featuredBadge": false,
+          "storefrontHighlight": false,
+          "urgentLeadAlerts": false,
+          "maxImagesPerListing": 4
+        },
         "features": [
           "1 agent-priority product listing",
           "Highlighted Agent contact card",
@@ -93,6 +102,15 @@
         "badge": "Business Pro",
         "boostPriceUgx": 5000,
         "featuredPriceUgx": 10000,
+        "privileges": {
+          "freeReposting": true,
+          "freeEditingAndReplacement": true,
+          "priorityPlacement": true,
+          "featuredBadge": true,
+          "storefrontHighlight": true,
+          "urgentLeadAlerts": false,
+          "maxImagesPerListing": 4
+        },
         "features": [
           "Up to 5 product listings (or single-product boost)",
           "45 days extended marketplace duration",
@@ -123,6 +141,15 @@
         "badge": "Business Golden",
         "boostPriceUgx": 5000,
         "featuredPriceUgx": 10000,
+        "privileges": {
+          "freeReposting": true,
+          "freeEditingAndReplacement": true,
+          "priorityPlacement": true,
+          "featuredBadge": true,
+          "storefrontHighlight": true,
+          "urgentLeadAlerts": true,
+          "maxImagesPerListing": 4
+        },
         "features": [
           "Up to 15 product listings (single-product eligible)",
           "60 days extended visibility",
@@ -153,6 +180,15 @@
         "badge": "Diamond",
         "boostPriceUgx": 5000,
         "featuredPriceUgx": 10000,
+        "privileges": {
+          "freeReposting": true,
+          "freeEditingAndReplacement": true,
+          "priorityPlacement": true,
+          "featuredBadge": true,
+          "storefrontHighlight": true,
+          "urgentLeadAlerts": true,
+          "maxImagesPerListing": 4
+        },
         "features": [
           "Up to 30 listings or flagship single-product Diamond spotlight",
           "90 days nationwide top-banner priority",
@@ -191,7 +227,7 @@
         ]
       }
     },
-    "updatedAt": "2026-12-07T09:18:40.926Z",
+    "updatedAt": "2026-12-08T14:17:36.516Z",
     "site_name": "Kumpi Market Uganda",
     "default_currency": "UGX",
     "standard_listing_fee_ugx": 2000,
@@ -204,14 +240,14 @@
     "businessGoldenFeeUgx": 65000,
     "diamondListingFeeUgx": 100000,
     "standard_duration_days": 30,
-    "free_posting_enabled": false,
-    "free_renewal_enabled": false,
+    "free_posting_enabled": true,
+    "free_renewal_enabled": true,
     "hero_notice": "Notice: Ads stay visible for 30 days. Buyers contact sellers directly with zero middleman fees.",
     "packages_json": "{\"standard\":{\"id\":\"standard\",\"name\":\"Standard Ad\",\"tagline\":\"Single-product visibility in search & district listings\",\"feeUgx\":2000,\"renewalFeeUgx\":2000,\"durationDays\":30,\"listingQuantity\":1,\"allowedAccountTypes\":\"all\",\"isActive\":true,\"badge\":\"Standard\",\"boostPriceUgx\":5000,\"featuredPriceUgx\":10000,\"features\":[\"1 active product listing\",\"30 days public visibility\",\"Direct phone & WhatsApp buyer contact\",\"Search & district placement across Uganda\"],\"fee_ugx\":2000,\"renewal_fee_ugx\":2000,\"duration_days\":30,\"listing_quantity\":1,\"allowed_account_types\":\"all\",\"is_active\":true,\"isRenewal\":false,\"is_renewal\":false,\"boost_price_ugx\":5000,\"featured_price_ugx\":10000},\"featured\":{\"id\":\"featured\",\"name\":\"Featured\",\"tagline\":\"Priority homepage showcase and top of category search\",\"feeUgx\":15000,\"renewalFeeUgx\":5000,\"durationDays\":30,\"listingQuantity\":1,\"allowedAccountTypes\":\"all\",\"isActive\":true,\"badge\":\"Featured\",\"boostPriceUgx\":5000,\"featuredPriceUgx\":10000,\"features\":[\"1 featured product listing\",\"Homepage priority showcase\",\"Top of category search results\",\"Featured highlight badge for 30 days\"]},\"agent\":{\"id\":\"agent\",\"name\":\"Bronze\",\"tagline\":\"Built for independent agents & brokers selling high-value items\",\"feeUgx\":20000,\"renewalFeeUgx\":7000,\"durationDays\":30,\"listingQuantity\":1,\"allowedAccountTypes\":\"all\",\"isActive\":true,\"badge\":\"Bronze\",\"boostPriceUgx\":5000,\"featuredPriceUgx\":10000,\"features\":[\"1 agent-priority product listing\",\"Highlighted Agent contact card\",\"30 days priority lead matching\",\"Zero sales commission\"],\"fee_ugx\":20000,\"renewal_fee_ugx\":7000,\"duration_days\":30,\"listing_quantity\":1,\"allowed_account_types\":\"all\",\"is_active\":true,\"isRenewal\":false,\"is_renewal\":false,\"boost_price_ugx\":5000,\"featured_price_ugx\":10000},\"business_pro\":{\"id\":\"business_pro\",\"name\":\"Business Pro Pack\",\"tagline\":\"Multi-item or single-product promotion for verified Uganda shops\",\"feeUgx\":35000,\"renewalFeeUgx\":12000,\"durationDays\":45,\"listingQuantity\":5,\"allowedAccountTypes\":\"business\",\"isActive\":true,\"badge\":\"Business Pro\",\"boostPriceUgx\":5000,\"featuredPriceUgx\":10000,\"features\":[\"Up to 5 product listings (or single-product boost)\",\"45 days extended marketplace duration\",\"Business storefront highlight\",\"Priority buyer inquiry routing\"],\"fee_ugx\":35000,\"renewal_fee_ugx\":12000,\"duration_days\":45,\"listing_quantity\":5,\"allowed_account_types\":\"business\",\"is_active\":true,\"isRenewal\":false,\"is_renewal\":false,\"boost_price_ugx\":5000,\"featured_price_ugx\":10000},\"business_golden\":{\"id\":\"business_golden\",\"name\":\"Business Golden\",\"tagline\":\"Premium high-volume business tier with homepage & district priority\",\"feeUgx\":65000,\"renewalFeeUgx\":25000,\"durationDays\":60,\"listingQuantity\":15,\"allowedAccountTypes\":\"business\",\"isActive\":true,\"badge\":\"Business Golden\",\"boostPriceUgx\":5000,\"featuredPriceUgx\":10000,\"features\":[\"Up to 15 product listings (single-product eligible)\",\"60 days extended visibility\",\"Golden business placement across categories\",\"Priority WhatsApp & call lead alerts\"],\"fee_ugx\":65000,\"renewal_fee_ugx\":25000,\"duration_days\":60,\"listing_quantity\":15,\"allowed_account_types\":\"business\",\"is_active\":true,\"isRenewal\":false,\"is_renewal\":false,\"boost_price_ugx\":5000,\"featured_price_ugx\":10000},\"diamond\":{\"id\":\"diamond\",\"name\":\"Diamond\",\"tagline\":\"Maximum nationwide spotlight for flagship listings & enterprise brands\",\"feeUgx\":100000,\"renewalFeeUgx\":40000,\"durationDays\":90,\"listingQuantity\":30,\"allowedAccountTypes\":\"business\",\"isActive\":true,\"badge\":\"Diamond\",\"boostPriceUgx\":5000,\"featuredPriceUgx\":10000,\"features\":[\"Up to 30 listings or flagship single-product Diamond spotlight\",\"90 days nationwide top-banner priority\",\"Top placement in search & categories\",\"Dedicated VIP marketplace visibility\"],\"fee_ugx\":100000,\"renewal_fee_ugx\":40000,\"duration_days\":90,\"listing_quantity\":30,\"allowed_account_types\":\"business\",\"is_active\":true,\"isRenewal\":false,\"is_renewal\":false,\"boost_price_ugx\":5000,\"featured_price_ugx\":10000}}",
     "free_renewal_limit_per_user": 1,
     "free_renewal_promo_id": "promo_1",
     "freeRenewalCampaignClaims": 0,
-    "free_boost_enabled": false,
+    "free_boost_enabled": true,
     "boostPriceUgx": 5000,
     "boost_price_ugx": 5000,
     "boost_banner_duration_days": 14,
@@ -839,18 +875,6 @@
       "icon": "Tag"
     },
     {
-      "id": "cat_construction",
-      "listingFeeUgx": 2000
-    },
-    {
-      "id": "cat_fashion",
-      "listingFeeUgx": 2000
-    },
-    {
-      "id": "cat_jobs",
-      "listingFeeUgx": 2000
-    },
-    {
       "id": "cat_1795040814303",
       "listingFeeUgx": 2000,
       "fields": [],
@@ -866,51 +890,6 @@
     }
   ],
   "listings": [
-    {
-      "id": "ad_1796238872831_rr4c0",
-      "title": "Ghuihggg",
-      "description": "Ggu huuhh yu",
-      "price": 20000,
-      "priceType": "negotiable",
-      "condition": "used_good",
-      "categoryId": "cat_phones",
-      "categoryName": "Phones and accessories",
-      "subcategory": "General",
-      "district": "Kampala Capital City",
-      "town": "Vghuyyuuiy",
-      "images": [
-        "https://www.kumpimarketuganda.com/api/uploads?key=listings%2F2026-12%2FbpzCx5PnIcQTJKRuq6GHl9mHCnN2_ad_4da7d25e60c56278ae45.jpg"
-      ],
-      "attributes": {},
-      "sellerId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
-      "sellerName": "Quest Savior",
-      "sellerPhone": "0794364548",
-      "sellerWhatsapp": "",
-      "sellerVerified": true,
-      "packageId": "standard",
-      "status": "active",
-      "isPromoted": true,
-      "isFeatured": false,
-      "isBoosted": true,
-      "boostedAt": "2026-12-02T19:14:32.831Z",
-      "boostDurationDays": 14,
-      "boostExpiresAt": "2026-12-16T19:14:32.460Z",
-      "isBannerActive": true,
-      "bannerClickCount": 1,
-      "bannerViewCount": 96,
-      "createdAt": "2026-12-02T19:14:32.831Z",
-      "expiresAt": "2027-01-01T19:14:32.831Z",
-      "viewsCount": 10,
-      "impressionsCount": 5,
-      "phoneClicksCount": 2,
-      "whatsappClicksCount": 0,
-      "inquiriesCount": 0,
-      "favoritesCount": 0,
-      "sharesCount": 0,
-      "feePaidUgx": 0,
-      "isFreeListing": true,
-      "paymentProvider": "free_posting"
-    },
     {
       "id": "ad-1796139535404-596609",
       "sellerId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
@@ -934,7 +913,7 @@
       "status": "active",
       "packageId": "standard",
       "feePaidUgx": 0,
-      "viewsCount": 7,
+      "viewsCount": 10,
       "impressionsCount": 0,
       "phoneClicksCount": 4,
       "whatsappClicksCount": 0,
@@ -954,7 +933,7 @@
       "boostDurationDays": 14,
       "boostExpiresAt": "2026-12-30T19:12:39.954Z",
       "isBannerActive": true,
-      "bannerViewCount": 57,
+      "bannerViewCount": 79,
       "bannerClickCount": 0
     },
     {
@@ -980,7 +959,7 @@
       "status": "active",
       "packageId": "standard",
       "feePaidUgx": 0,
-      "viewsCount": 11,
+      "viewsCount": 12,
       "impressionsCount": 0,
       "phoneClicksCount": 1,
       "whatsappClicksCount": 1,
@@ -1000,8 +979,8 @@
       "boostDurationDays": 14,
       "boostExpiresAt": "2027-03-10T19:12:32.718Z",
       "isBannerActive": true,
-      "bannerViewCount": 76,
-      "bannerClickCount": 2
+      "bannerViewCount": 108,
+      "bannerClickCount": 5
     }
   ],
   "payments": [
@@ -1299,6 +1278,17 @@
   "reports": [],
   "auditLogs": [
     {
+      "actorId": "test_u1",
+      "actorName": "Tester 1",
+      "actorRole": "seller",
+      "action": "DELETE_LISTING",
+      "targetType": "listing",
+      "targetId": "ad_1796810708548_caeb",
+      "details": "Deleted listing Bronze Slot Item 1",
+      "id": "log_1796810708550_rfs3",
+      "timestamp": "2026-12-09T10:05:08.550Z"
+    },
+    {
       "actorId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
       "actorName": "Savior Quest",
       "actorRole": "admin",
@@ -1468,5 +1458,379 @@
       "createdBy": "saviorquest3@gmail.com"
     }
   ],
-  "adminPanelHmacSecret": "5a49236c6cc60128a1541c7045739f386f76e98832d5b90dfe4e4becebb9aec8"
+  "adminPanelHmacSecret": "5a49236c6cc60128a1541c7045739f386f76e98832d5b90dfe4e4becebb9aec8",
+  "packageSubscriptions": [
+    {
+      "id": "sub_1796810708547_wz10a",
+      "userId": "test_u4",
+      "userEmail": "test_u4@gmail.com",
+      "userName": "Tester test_u4",
+      "userPhone": "",
+      "packageId": "diamond",
+      "packageName": "Diamond",
+      "paymentReference": "REF-DIAM-1",
+      "transactionId": "TXN-REF-DIAM-1",
+      "amountUgx": 20000,
+      "listingLimit": 30,
+      "purchaseDate": "2026-12-09T10:05:08.547Z",
+      "expiresAt": "2027-03-09T10:05:08.547Z",
+      "status": "active",
+      "privileges": {
+        "freeReposting": true,
+        "freeEditingAndReplacement": true,
+        "priorityPlacement": true,
+        "featuredBadge": true,
+        "storefrontHighlight": true,
+        "urgentLeadAlerts": true,
+        "maxImagesPerListing": 4
+      },
+      "history": [
+        {
+          "id": "subhist_1796810708547_n6rj",
+          "type": "purchase",
+          "packageId": "diamond",
+          "packageName": "Diamond",
+          "amountUgx": 20000,
+          "paymentReference": "REF-DIAM-1",
+          "transactionId": "TXN-REF-DIAM-1",
+          "provider": "jjuma_pay",
+          "purchasedAt": "2026-12-09T10:05:08.547Z",
+          "newExpiresAt": "2027-03-09T10:05:08.547Z",
+          "listingLimit": 30
+        }
+      ],
+      "activity": {
+        "uploads": 0,
+        "edits": 0,
+        "deletes": 0,
+        "replaces": 0,
+        "reposts": 0
+      },
+      "createdAt": "2026-12-09T10:05:08.547Z",
+      "updatedAt": "2026-12-09T10:05:08.547Z"
+    },
+    {
+      "id": "sub_1796810708543_a9fkg",
+      "userId": "test_u3",
+      "userEmail": "test_u3@gmail.com",
+      "userName": "Tester test_u3",
+      "userPhone": "",
+      "packageId": "business_golden",
+      "packageName": "Business Golden",
+      "paymentReference": "REF-GOLD-1",
+      "transactionId": "TXN-REF-GOLD-1",
+      "amountUgx": 20000,
+      "listingLimit": 15,
+      "purchaseDate": "2026-12-09T10:05:08.543Z",
+      "expiresAt": "2027-02-07T10:05:08.543Z",
+      "status": "active",
+      "privileges": {
+        "freeReposting": true,
+        "freeEditingAndReplacement": true,
+        "priorityPlacement": true,
+        "featuredBadge": true,
+        "storefrontHighlight": true,
+        "urgentLeadAlerts": true,
+        "maxImagesPerListing": 4
+      },
+      "history": [
+        {
+          "id": "subhist_1796810708543_3e58",
+          "type": "purchase",
+          "packageId": "business_golden",
+          "packageName": "Business Golden",
+          "amountUgx": 20000,
+          "paymentReference": "REF-GOLD-1",
+          "transactionId": "TXN-REF-GOLD-1",
+          "provider": "jjuma_pay",
+          "purchasedAt": "2026-12-09T10:05:08.543Z",
+          "newExpiresAt": "2027-02-07T10:05:08.543Z",
+          "listingLimit": 15
+        }
+      ],
+      "activity": {
+        "uploads": 0,
+        "edits": 0,
+        "deletes": 0,
+        "replaces": 0,
+        "reposts": 0
+      },
+      "createdAt": "2026-12-09T10:05:08.543Z",
+      "updatedAt": "2026-12-09T10:05:08.543Z"
+    },
+    {
+      "id": "sub_1796810708543_nnlm8",
+      "userId": "test_u2",
+      "userEmail": "test_u2@gmail.com",
+      "userName": "Tester test_u2",
+      "userPhone": "",
+      "packageId": "business_pro",
+      "packageName": "Business Pro Pack",
+      "paymentReference": "REF-PRO-1",
+      "transactionId": "TXN-REF-PRO-1",
+      "amountUgx": 20000,
+      "listingLimit": 5,
+      "purchaseDate": "2026-12-09T10:05:08.543Z",
+      "expiresAt": "2027-01-23T10:05:08.543Z",
+      "status": "active",
+      "privileges": {
+        "freeReposting": true,
+        "freeEditingAndReplacement": true,
+        "priorityPlacement": true,
+        "featuredBadge": true,
+        "storefrontHighlight": true,
+        "urgentLeadAlerts": false,
+        "maxImagesPerListing": 4
+      },
+      "history": [
+        {
+          "id": "subhist_1796810708543_u2cm",
+          "type": "purchase",
+          "packageId": "business_pro",
+          "packageName": "Business Pro Pack",
+          "amountUgx": 20000,
+          "paymentReference": "REF-PRO-1",
+          "transactionId": "TXN-REF-PRO-1",
+          "provider": "jjuma_pay",
+          "purchasedAt": "2026-12-09T10:05:08.543Z",
+          "newExpiresAt": "2027-01-23T10:05:08.543Z",
+          "listingLimit": 5
+        }
+      ],
+      "activity": {
+        "uploads": 0,
+        "edits": 0,
+        "deletes": 0,
+        "replaces": 0,
+        "reposts": 0
+      },
+      "createdAt": "2026-12-09T10:05:08.543Z",
+      "updatedAt": "2026-12-09T10:05:08.543Z"
+    },
+    {
+      "id": "sub_1796810708542_ikr3w",
+      "userId": "test_u1",
+      "userEmail": "test_u1@gmail.com",
+      "userName": "Tester test_u1",
+      "userPhone": "",
+      "packageId": "agent",
+      "packageName": "Bronze",
+      "paymentReference": "REF-BRONZE-RENEW",
+      "transactionId": "TXN-BRONZE-RENEW",
+      "amountUgx": 30000,
+      "listingLimit": 4,
+      "purchaseDate": "2026-12-09T10:05:08.542Z",
+      "expiresAt": "2027-01-08T10:05:08.550Z",
+      "status": "active",
+      "privileges": {
+        "freeReposting": true,
+        "freeEditingAndReplacement": true,
+        "priorityPlacement": true,
+        "featuredBadge": false,
+        "storefrontHighlight": false,
+        "urgentLeadAlerts": false,
+        "maxImagesPerListing": 4
+      },
+      "history": [
+        {
+          "id": "subhist_1796810708550_ee31",
+          "type": "renewal",
+          "packageId": "agent",
+          "packageName": "Bronze",
+          "amountUgx": 10000,
+          "paymentReference": "REF-BRONZE-RENEW",
+          "transactionId": "TXN-BRONZE-RENEW",
+          "provider": "jjuma_pay",
+          "purchasedAt": "2026-12-09T10:05:08.550Z",
+          "previousExpiresAt": "2026-12-08T10:05:08.548Z",
+          "newExpiresAt": "2027-01-08T10:05:08.550Z",
+          "listingLimit": 1
+        },
+        {
+          "id": "subhist_1796810708542_kuzi",
+          "type": "purchase",
+          "packageId": "agent",
+          "packageName": "Bronze",
+          "amountUgx": 20000,
+          "paymentReference": "REF-BRONZE-1",
+          "transactionId": "TXN-REF-BRONZE-1",
+          "provider": "jjuma_pay",
+          "purchasedAt": "2026-12-09T10:05:08.542Z",
+          "newExpiresAt": "2027-01-08T10:05:08.542Z",
+          "listingLimit": 1
+        }
+      ],
+      "activity": {
+        "uploads": 0,
+        "edits": 0,
+        "deletes": 0,
+        "replaces": 0,
+        "reposts": 0
+      },
+      "createdAt": "2026-12-09T10:05:08.542Z",
+      "updatedAt": "2026-12-09T10:05:08.551Z"
+    }
+  ],
+  "subscriptionPaymentLocks": {
+    "TXN-REF-BRONZE-1": {
+      "subscriptionId": "sub_1796810708542_ikr3w",
+      "userId": "test_u1",
+      "packageId": "agent",
+      "createdAt": "2026-12-09T10:05:08.542Z"
+    },
+    "REF-BRONZE-1": {
+      "subscriptionId": "sub_1796810708542_ikr3w",
+      "userId": "test_u1",
+      "packageId": "agent",
+      "createdAt": "2026-12-09T10:05:08.542Z"
+    },
+    "TXN-REF-PRO-1": {
+      "subscriptionId": "sub_1796810708543_nnlm8",
+      "userId": "test_u2",
+      "packageId": "business_pro",
+      "createdAt": "2026-12-09T10:05:08.543Z"
+    },
+    "REF-PRO-1": {
+      "subscriptionId": "sub_1796810708543_nnlm8",
+      "userId": "test_u2",
+      "packageId": "business_pro",
+      "createdAt": "2026-12-09T10:05:08.543Z"
+    },
+    "TXN-REF-GOLD-1": {
+      "subscriptionId": "sub_1796810708543_a9fkg",
+      "userId": "test_u3",
+      "packageId": "business_golden",
+      "createdAt": "2026-12-09T10:05:08.543Z"
+    },
+    "REF-GOLD-1": {
+      "subscriptionId": "sub_1796810708543_a9fkg",
+      "userId": "test_u3",
+      "packageId": "business_golden",
+      "createdAt": "2026-12-09T10:05:08.543Z"
+    },
+    "TXN-REF-DIAM-1": {
+      "subscriptionId": "sub_1796810708547_wz10a",
+      "userId": "test_u4",
+      "packageId": "diamond",
+      "createdAt": "2026-12-09T10:05:08.547Z"
+    },
+    "REF-DIAM-1": {
+      "subscriptionId": "sub_1796810708547_wz10a",
+      "userId": "test_u4",
+      "packageId": "diamond",
+      "createdAt": "2026-12-09T10:05:08.547Z"
+    },
+    "TXN-BRONZE-RENEW": {
+      "subscriptionId": "sub_1796810708542_ikr3w",
+      "userId": "test_u1",
+      "packageId": "agent",
+      "createdAt": "2026-12-09T10:05:08.550Z"
+    },
+    "REF-BRONZE-RENEW": {
+      "subscriptionId": "sub_1796810708542_ikr3w",
+      "userId": "test_u1",
+      "packageId": "agent",
+      "createdAt": "2026-12-09T10:05:08.550Z"
+    }
+  },
+  "subscriptionAuditLogs": [
+    {
+      "subscriptionId": "sub_1796810708542_ikr3w",
+      "userId": "test_u1",
+      "userName": "Tester test_u1",
+      "actorId": "admin_1",
+      "actorName": "Admin",
+      "actorRole": "admin",
+      "action": "ADMIN_UPDATED_LISTING_LIMIT",
+      "packageId": "agent",
+      "packageName": "Bronze",
+      "details": "Adjusted listing limit for Bronze from 1 to 4 — Promotional slot boost",
+      "id": "sublog_1796810708551_5dla",
+      "timestamp": "2026-12-09T10:05:08.551Z"
+    },
+    {
+      "subscriptionId": "sub_1796810708542_ikr3w",
+      "userId": "test_u1",
+      "userName": "",
+      "actorId": "test_u1",
+      "actorName": "Subscriber",
+      "actorRole": "seller",
+      "action": "SUBSCRIPTION_RENEWED",
+      "packageId": "agent",
+      "packageName": "Bronze",
+      "details": "Bronze renewed (Slots: 1, Expires: 2027-01-08T10:05:08.550Z, Ref: REF-BRONZE-RENEW)",
+      "id": "sublog_1796810708550_lqc1",
+      "timestamp": "2026-12-09T10:05:08.550Z"
+    },
+    {
+      "subscriptionId": "sub_1796810708542_ikr3w",
+      "userId": "test_u1",
+      "userName": "Tester test_u1",
+      "actorId": "system",
+      "actorName": "System Expiry Enforcer",
+      "actorRole": "system",
+      "action": "SUBSCRIPTION_EXPIRED",
+      "packageId": "agent",
+      "packageName": "Bronze",
+      "details": "Bronze subscription expired automatically. Premium privileges paused while preserving products and history.",
+      "id": "sublog_1796810708548_pn3s",
+      "timestamp": "2026-12-09T10:05:08.548Z"
+    },
+    {
+      "subscriptionId": "sub_1796810708547_wz10a",
+      "userId": "test_u4",
+      "userName": "Tester test_u4",
+      "actorId": "test_u4",
+      "actorName": "Tester test_u4",
+      "actorRole": "seller",
+      "action": "SUBSCRIPTION_ACTIVATED",
+      "packageId": "diamond",
+      "packageName": "Diamond",
+      "details": "Diamond activated (Slots: 30, Expires: 2027-03-09T10:05:08.547Z, Ref: REF-DIAM-1)",
+      "id": "sublog_1796810708547_6h4w",
+      "timestamp": "2026-12-09T10:05:08.547Z"
+    },
+    {
+      "subscriptionId": "sub_1796810708543_a9fkg",
+      "userId": "test_u3",
+      "userName": "Tester test_u3",
+      "actorId": "test_u3",
+      "actorName": "Tester test_u3",
+      "actorRole": "seller",
+      "action": "SUBSCRIPTION_ACTIVATED",
+      "packageId": "business_golden",
+      "packageName": "Business Golden",
+      "details": "Business Golden activated (Slots: 15, Expires: 2027-02-07T10:05:08.543Z, Ref: REF-GOLD-1)",
+      "id": "sublog_1796810708543_53f2",
+      "timestamp": "2026-12-09T10:05:08.543Z"
+    },
+    {
+      "subscriptionId": "sub_1796810708543_nnlm8",
+      "userId": "test_u2",
+      "userName": "Tester test_u2",
+      "actorId": "test_u2",
+      "actorName": "Tester test_u2",
+      "actorRole": "seller",
+      "action": "SUBSCRIPTION_ACTIVATED",
+      "packageId": "business_pro",
+      "packageName": "Business Pro Pack",
+      "details": "Business Pro Pack activated (Slots: 5, Expires: 2027-01-23T10:05:08.543Z, Ref: REF-PRO-1)",
+      "id": "sublog_1796810708543_vfhl",
+      "timestamp": "2026-12-09T10:05:08.543Z"
+    },
+    {
+      "subscriptionId": "sub_1796810708542_ikr3w",
+      "userId": "test_u1",
+      "userName": "Tester test_u1",
+      "actorId": "test_u1",
+      "actorName": "Tester test_u1",
+      "actorRole": "seller",
+      "action": "SUBSCRIPTION_ACTIVATED",
+      "packageId": "agent",
+      "packageName": "Bronze",
+      "details": "Bronze activated (Slots: 1, Expires: 2027-01-08T10:05:08.542Z, Ref: REF-BRONZE-1)",
+      "id": "sublog_1796810708542_2y9g",
+      "timestamp": "2026-12-09T10:05:08.542Z"
+    }
+  ]
 }

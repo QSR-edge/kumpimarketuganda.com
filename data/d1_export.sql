@@ -392,57 +392,7 @@ INSERT INTO firestore_documents (collection_name, doc_id, data_json, synced_at)
             ON CONFLICT(collection_name, doc_id) DO UPDATE SET
               data_json = excluded.data_json,
               synced_at = excluded.synced_at;
-INSERT INTO categories (id, name, slug, icon, description, listing_fee_ugx, subcategories_json, fields_json, raw_json, updated_at)
-            VALUES ('cat_construction', '', 'cat_construction', '', '', 2000, '[]', '[]', '{"id":"cat_construction","listingFeeUgx":2000}', '2026-11-23T09:11:28.864Z')
-            ON CONFLICT(id) DO UPDATE SET
-              name = excluded.name,
-              slug = excluded.slug,
-              icon = excluded.icon,
-              description = excluded.description,
-              listing_fee_ugx = excluded.listing_fee_ugx,
-              subcategories_json = excluded.subcategories_json,
-              fields_json = excluded.fields_json,
-              raw_json = excluded.raw_json,
-              updated_at = excluded.updated_at;
-INSERT INTO firestore_documents (collection_name, doc_id, data_json, synced_at)
-            VALUES ('categories', 'cat_construction', '{"id":"cat_construction","listingFeeUgx":2000}', '2026-11-23T09:11:28.864Z')
-            ON CONFLICT(collection_name, doc_id) DO UPDATE SET
-              data_json = excluded.data_json,
-              synced_at = excluded.synced_at;
-INSERT INTO categories (id, name, slug, icon, description, listing_fee_ugx, subcategories_json, fields_json, raw_json, updated_at)
-            VALUES ('cat_fashion', '', 'cat_fashion', '', '', 2000, '[]', '[]', '{"id":"cat_fashion","listingFeeUgx":2000}', '2026-11-23T09:11:28.864Z')
-            ON CONFLICT(id) DO UPDATE SET
-              name = excluded.name,
-              slug = excluded.slug,
-              icon = excluded.icon,
-              description = excluded.description,
-              listing_fee_ugx = excluded.listing_fee_ugx,
-              subcategories_json = excluded.subcategories_json,
-              fields_json = excluded.fields_json,
-              raw_json = excluded.raw_json,
-              updated_at = excluded.updated_at;
-INSERT INTO firestore_documents (collection_name, doc_id, data_json, synced_at)
-            VALUES ('categories', 'cat_fashion', '{"id":"cat_fashion","listingFeeUgx":2000}', '2026-11-23T09:11:28.864Z')
-            ON CONFLICT(collection_name, doc_id) DO UPDATE SET
-              data_json = excluded.data_json,
-              synced_at = excluded.synced_at;
-INSERT INTO categories (id, name, slug, icon, description, listing_fee_ugx, subcategories_json, fields_json, raw_json, updated_at)
-            VALUES ('cat_jobs', '', 'cat_jobs', '', '', 2000, '[]', '[]', '{"id":"cat_jobs","listingFeeUgx":2000}', '2026-11-23T09:11:28.864Z')
-            ON CONFLICT(id) DO UPDATE SET
-              name = excluded.name,
-              slug = excluded.slug,
-              icon = excluded.icon,
-              description = excluded.description,
-              listing_fee_ugx = excluded.listing_fee_ugx,
-              subcategories_json = excluded.subcategories_json,
-              fields_json = excluded.fields_json,
-              raw_json = excluded.raw_json,
-              updated_at = excluded.updated_at;
-INSERT INTO firestore_documents (collection_name, doc_id, data_json, synced_at)
-            VALUES ('categories', 'cat_jobs', '{"id":"cat_jobs","listingFeeUgx":2000}', '2026-11-23T09:11:28.864Z')
-            ON CONFLICT(collection_name, doc_id) DO UPDATE SET
-              data_json = excluded.data_json,
-              synced_at = excluded.synced_at;
+
 INSERT INTO categories (id, name, slug, icon, description, listing_fee_ugx, subcategories_json, fields_json, raw_json, updated_at)
             VALUES ('cat_1795040814303', 'Phone accessories', 'phone-accessories-', 'Tag', 'Phone spears', 2000, '["General","Commercial","Accessories"]', '[]', '{"id":"cat_1795040814303","listingFeeUgx":2000,"fields":[],"description":"Phone spears","name":"Phone accessories","subcategories":["General","Commercial","Accessories"],"icon":"Tag","slug":"phone-accessories-"}', '2026-11-23T09:11:28.864Z')
             ON CONFLICT(id) DO UPDATE SET

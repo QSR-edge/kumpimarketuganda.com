@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { syncUserEnforcementDoc, subscribePendingAppealsForAdmin } from '../lib/firebase';
 import { normalizePackagesMap } from '../lib/packages';
 import { ProtectedKycImage } from './ProtectedKycImage';
+import { AdminSubscriptionsTab } from './AdminSubscriptionsTab';
 
 import {
   ShieldCheck,
@@ -53,7 +54,8 @@ import {
   Download,
   ChevronLeft,
   ChevronRight,
-  Activity
+  Activity,
+  Crown
 } from 'lucide-react';
 
 export const AdminDashboard: React.FC = () => {
@@ -109,7 +111,7 @@ export const AdminDashboard: React.FC = () => {
   const [workerCodeBusy, setWorkerCodeBusy] = useState<string | null>(null);
   const [copiedWorkerTarget, setCopiedWorkerTarget] = useState<'account' | 'public' | null>(null);
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'moderation' | 'banners' | 'pricing' | 'categories' | 'payments' | 'privacy' | 'audit' | 'security'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'moderation' | 'banners' | 'pricing' | 'subscriptions' | 'categories' | 'payments' | 'privacy' | 'audit' | 'security'>('overview');
 
   // Pagination states for tab pages
   const [usersPage, setUsersPage] = useState(1);
@@ -137,7 +139,6 @@ export const AdminDashboard: React.FC = () => {
   const [suspensionReasonInput, setSuspensionReasonInput] = useState('');
   const [adminDecisionNote, setAdminDecisionNote] = useState('');
   const [editCanAppeal, setEditCanAppeal] = useState(true);
-  const [editRole, setEditRole] = useState<'buyer' | 'seller' | 'admin'>('seller');
   const [editAccountType, setEditAccountType] = useState<'regular' | 'business'>('regular');
   const [editPermissions, setEditPermissions] = useState({
     canPostAds: true,
@@ -509,7 +510,6 @@ export const AdminDashboard: React.FC = () => {
     setSuspensionReasonInput(u.suspensionReason || '');
     setAdminDecisionNote(u.appealDecisionNote || '');
     setEditCanAppeal(u.canAppeal !== false);
-    setEditRole(u.role === 'guest' ? 'buyer' : u.role);
     setEditAccountType(u.accountType === 'business' ? 'business' : 'regular');
     setEditPermissions({
       canPostAds: u.permissions?.canPostAds !== false,
@@ -556,7 +556,6 @@ export const AdminDashboard: React.FC = () => {
         setSuspensionReasonInput(updated.suspensionReason || '');
         setAdminDecisionNote(updated.appealDecisionNote || '');
         setEditCanAppeal(updated.canAppeal !== false);
-        setEditRole(updated.role === 'guest' ? 'buyer' : updated.role);
         setEditAccountType(updated.accountType === 'business' ? 'business' : 'regular');
         setEditPermissions({
           canPostAds: updated.permissions?.canPostAds !== false,
@@ -1700,6 +1699,17 @@ export const AdminDashboard: React.FC = () => {
 
             <button
               type="button"
+              onClick={() => setActiveTab('subscriptions')}
+              className={`w-full text-left justify-start px-1.5 sm:px-2 py-1 min-h-[24px] sm:min-h-[28px] text-[clamp(9px,0.85vw,10.5px)] font-bold rounded-md transition-all flex items-center gap-1 sm:gap-1.5 cursor-pointer min-w-0 ${
+                activeTab === 'subscriptions' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <Crown className={`w-3 h-3 shrink-0 ${activeTab === 'subscriptions' ? 'text-amber-400' : 'text-amber-600'}`} />
+              <span className="flex-1 truncate">Subscriptions</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveTab('categories')}
               className={`w-full text-left justify-start px-1.5 sm:px-2 py-1 min-h-[24px] sm:min-h-[28px] text-[clamp(9px,0.85vw,10.5px)] font-bold rounded-md transition-all flex items-center gap-1 sm:gap-1.5 cursor-pointer min-w-0 ${
                 activeTab === 'categories' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-700 hover:bg-slate-100'
@@ -2011,11 +2021,15 @@ export const AdminDashboard: React.FC = () => {
                                   )}
                                 </div>
                                 <span className="text-[9px] text-slate-500 truncate max-w-[160px]">
-                                  Role: <strong className="capitalize text-slate-700">{u.role}</strong>
+                                  {isTargetAdmin ? (
+                                    <>Role: <strong className="text-indigo-700">Admin</strong></>
+                                  ) : (
+                                    <>Account: <strong className="text-slate-700">{u.accountType === 'business' ? 'Business' : 'Regular'}</strong></>
+                                  )}
                                   {u.permissions?.canPostAds === false ? ' · No Ads' : ''}
                                   {u.permissions?.canMessage === false ? ' · No Chat' : ''}
                                   {u.permissions?.canPostWanted === false ? ' · No Wanted' : ''}
-                                  {u.permissions?.canContactSellers === false ? ' · No Seller Calls' : ''}
+                                  {u.permissions?.canContactSellers === false ? ' · No Calls' : ''}
                                 </span>
                               </div>
                             </td>
@@ -3615,6 +3629,23 @@ export const AdminDashboard: React.FC = () => {
         </div>
       )}
 
+      {/* TAB 3B: PREMIUM PACKAGE SUBSCRIPTIONS & 4-TIER TRACKING */}
+      {activeTab === 'subscriptions' && currentUser && (
+        <AdminSubscriptionsTab
+          currentUser={currentUser}
+          users={users}
+          settings={settings}
+          onSettingsUpdated={() => {
+            void refreshSettings();
+          }}
+          onDataChanged={() => {
+            void loadAdminData();
+            triggerDataRefresh();
+          }}
+          addToast={addToast}
+        />
+      )}
+
       {/* TAB 4: CATEGORY MANAGER */}
       {activeTab === 'categories' && (() => {
         const totalCatPages = Math.max(1, Math.ceil(categories.length / ADMIN_PAGE_SIZE));
@@ -3668,6 +3699,7 @@ export const AdminDashboard: React.FC = () => {
                       <th className="hidden md:table-cell px-2 py-1">Slug</th>
                       <th className="px-1.5 sm:px-2 py-1">Listing Fee (UGX)</th>
                       <th className="hidden sm:table-cell px-2 py-1">Subcategories</th>
+                      <th className="px-1.5 sm:px-2 py-1 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -3720,6 +3752,28 @@ export const AdminDashboard: React.FC = () => {
                           )}
                         </td>
                         <td className="hidden sm:table-cell px-2 py-1 text-slate-500 truncate max-w-[140px] lg:max-w-[260px]">{Array.isArray(c.subcategories) ? c.subcategories.join(', ') : 'None'}</td>
+                        <td className="px-1.5 sm:px-2 py-1 text-right">
+                          <button
+                            onClick={async () => {
+                              if (!currentUser) return;
+                              if (confirm(`Are you sure you want to delete category "${c.name}"?`)) {
+                                try {
+                                  await api.deleteCategory(c.id, currentUser);
+                                  addToast(`Category "${c.name}" deleted successfully`, 'success');
+                                  refreshCategories();
+                                  triggerDataRefresh();
+                                } catch (err: any) {
+                                  addToast(err?.message || 'Failed to delete category', 'error');
+                                }
+                              }
+                            }}
+                            className="px-2 py-0.5 bg-rose-600 hover:bg-rose-700 text-white rounded text-[9px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                            title="Delete Category"
+                          >
+                            <Trash2 className="w-2.5 h-2.5" />
+                            <span>Delete</span>
+                          </button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -4407,7 +4461,7 @@ export const AdminDashboard: React.FC = () => {
                     <div className="flex items-center justify-between">
                       <h4 className="font-black text-slate-900 uppercase tracking-wider text-[10px] flex items-center gap-1">
                         <FileCheck className="w-3 h-3 text-emerald-700" />
-                        <span>Optional Seller National ID</span>
+                        <span>Optional National ID (KYC)</span>
                       </h4>
                       <span className="text-[9.5px] font-semibold text-slate-500">Private • Admin Only</span>
                     </div>
@@ -4422,20 +4476,20 @@ export const AdminDashboard: React.FC = () => {
                     ) : (
                       <div className="aspect-[16/10] w-full rounded-lg border border-dashed border-slate-300 bg-white flex flex-col items-center justify-center p-3 text-center">
                         <ShieldAlert className="w-5 h-5 text-slate-400 mb-1" />
-                        <p className="text-[11px] font-bold text-slate-700">No Seller Verification Submitted</p>
+                        <p className="text-[11px] font-bold text-slate-700">No Verification Submitted</p>
                         <p className="text-[10px] text-slate-500 mt-0.5">
-                          National ID is optional and only submitted by sellers requesting a Verified Badge.
+                          National ID is optional and only submitted by Business or Regular accounts requesting a Verified Badge.
                         </p>
                       </div>
                     )}
                   </div>
                 </div>
 
-                {/* Section 1: Seller Verification, Badge & ID Re-upload Control */}
+                {/* Section 1: Account Verification, Badge & ID Re-upload Control */}
                 <div className="p-2.5 rounded-lg border border-emerald-200 bg-emerald-50/40 space-y-2">
                   <div className="flex items-center justify-between flex-wrap gap-1.5">
                     <h4 className="text-[10.5px] font-black text-slate-900 uppercase tracking-wider">
-                      1. Seller Verification, Badge &amp; Document Re-upload
+                      1. Account Verification, Badge &amp; Document Re-upload
                     </h4>
                     <span className="text-[10px] font-bold text-slate-700">
                       Current Badge: {reviewingUser.isVerified ? 'Awarded' : 'Not Awarded'}
@@ -4450,7 +4504,7 @@ export const AdminDashboard: React.FC = () => {
                       type="text"
                       value={reviewNote}
                       onChange={(e) => setReviewNote(e.target.value)}
-                      placeholder="e.g. National ID verified for seller badge."
+                      placeholder="e.g. National ID verified for account badge."
                       className="w-full min-h-[30px] bg-white border border-slate-300 rounded-md px-2.5 py-1 text-[11px] text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     />
                   </div>
@@ -4535,8 +4589,8 @@ export const AdminDashboard: React.FC = () => {
                           'ADMIN_TOGGLE_DOC_UPDATE',
                           `${!reviewingUser.allowDocumentUpdate ? 'Enabled' : 'Locked'} ID re-upload for ${reviewingUser.email}`,
                           !reviewingUser.allowDocumentUpdate
-                            ? 'Seller allowed to update/re-upload National ID.'
-                            : 'Seller ID upload locked.'
+                            ? 'Account allowed to update/re-upload National ID.'
+                            : 'Account ID upload locked.'
                         )
                       }
                       className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 disabled:opacity-50 text-slate-800 text-[10.5px] font-bold inline-flex items-center gap-1 cursor-pointer"
@@ -4786,37 +4840,30 @@ export const AdminDashboard: React.FC = () => {
                   </div>
                 )}
 
-                {/* Section 3: Account Type, Role & Marketplace Permissions */}
+                {/* Section 3: Account Type & Marketplace Permissions */}
                 <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50 space-y-2">
                   <h4 className="text-[10.5px] font-black text-slate-900 uppercase tracking-wider">
-                    3. Account Type, Role &amp; Feature Permissions
+                    3. Account Type &amp; Feature Permissions
                   </h4>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-700 mb-0.5">Account Type</label>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <label className="block text-[10px] font-bold text-slate-700">
+                        Account Type (Business or Regular)
+                      </label>
                       <select
                         value={editAccountType}
                         onChange={(e) => setEditAccountType(e.target.value as 'regular' | 'business')}
-                        className="w-full min-h-[30px] bg-white border border-slate-300 rounded-md px-2 py-1 text-[11px] font-bold text-slate-900"
+                        className="w-full min-h-[32px] bg-white border border-slate-300 rounded-md px-2 py-1 text-[11px] font-bold text-slate-900"
                       >
                         <option value="regular">Regular Account</option>
                         <option value="business">Business Account</option>
                       </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-700 mb-0.5">Account Role</label>
-                      <select
-                        value={editRole}
-                        disabled={isTargetAdmin}
-                        onChange={(e) => setEditRole(e.target.value as 'buyer' | 'seller' | 'admin')}
-                        className="w-full min-h-[30px] bg-white border border-slate-300 rounded-md px-2 py-1 text-[11px] font-bold text-slate-900 disabled:opacity-60"
-                      >
-                        <option value="seller">Seller</option>
-                        <option value="buyer">Buyer</option>
-                        {isTargetAdmin && <option value="admin">Admin</option>}
-                      </select>
+                      {isTargetAdmin && (
+                        <span className="inline-block px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[10px] font-bold uppercase">
+                          Platform Administrator
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex flex-col justify-center gap-1">
@@ -4914,7 +4961,6 @@ export const AdminDashboard: React.FC = () => {
                           reviewingUser,
                           {
                             accountType: editAccountType,
-                            ...(isTargetAdmin ? {} : { role: editRole }),
                             permissions: editPermissions,
                             ...(hasFeatureRestrictions && trimmedReason
                               ? { suspensionReason: trimmedReason, canAppeal: editCanAppeal }
@@ -4923,7 +4969,7 @@ export const AdminDashboard: React.FC = () => {
                               : {}),
                           },
                           'ADMIN_UPDATE_PERMISSIONS',
-                          `Updated accountType (${editAccountType}), role & permissions for ${reviewingUser.email}`,
+                          `Updated accountType (${editAccountType}) & permissions for ${reviewingUser.email}`,
                           'Account settings & permissions saved in real time!'
                         );
                       }}

@@ -41,7 +41,7 @@ export const HomeView: React.FC = () => {
   const {
     setSearchState,
     setCurrentView,
-    setIsPostingAd,
+    openUploadFlow,
     setIsHowItWorksOpen,
     refreshDataCounter,
     settings,
@@ -319,7 +319,7 @@ export const HomeView: React.FC = () => {
             <p className="font-bold text-slate-900">No active local ads yet in {userLocation}.</p>
             <p className="text-slate-600">Be the first seller in {userLocation} to publish a listing, or pick another district below.</p>
             <button
-              onClick={() => setIsPostingAd(true)}
+              onClick={() => void openUploadFlow()}
               className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-700 text-white rounded-lg font-bold text-xs hover:bg-emerald-800 cursor-pointer"
             >
               <PlusCircle className="w-4 h-4" />

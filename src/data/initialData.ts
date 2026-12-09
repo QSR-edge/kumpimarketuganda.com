@@ -165,3 +165,44 @@ export const INITIAL_CATEGORIES: Category[] = [
 export const INITIAL_LISTINGS: Advertisement[] = [];
 
 export const INITIAL_WANTED_REQUESTS: WantedRequest[] = [];
+
+export const getCategoryDisplayName = (id?: string | null, fallbackName?: string | null): string => {
+  if (fallbackName && typeof fallbackName === 'string' && fallbackName.trim().length > 0) {
+    return fallbackName.trim();
+  }
+  if (!id) return 'General';
+  const match = INITIAL_CATEGORIES.find(c => c.id === id || c.slug === id);
+  if (match) return match.name;
+  return id.replace(/^cat_/, '').replace(/[_-]/g, ' ').replace(/\b\w/g, l => l.toUpperCase());
+};
+
+export const normalizeCategories = (cats?: (Partial<Category> | null | undefined)[]): Category[] => {
+  const catMap = new Map<string, Category>();
+  INITIAL_CATEGORIES.forEach(c => {
+    catMap.set(c.id, { ...c });
+  });
+
+  if (Array.isArray(cats)) {
+    cats.forEach(c => {
+      if (!c || !c.id) return;
+      const existing = catMap.get(c.id);
+      const name = (typeof c.name === 'string' && c.name.trim().length > 0)
+        ? c.name.trim()
+        : (existing?.name || getCategoryDisplayName(c.id));
+      catMap.set(c.id, {
+        ...(existing || {}),
+        ...c,
+        id: c.id,
+        name,
+        slug: (typeof c.slug === 'string' && c.slug.trim().length > 0) ? c.slug.trim() : (existing?.slug || c.id),
+        icon: (typeof c.icon === 'string' && c.icon.trim().length > 0) ? c.icon.trim() : (existing?.icon || 'Tag'),
+        description: typeof c.description === 'string' ? c.description : (existing?.description || ''),
+        subcategories: Array.isArray(c.subcategories) && c.subcategories.length > 0 ? c.subcategories : (existing?.subcategories || []),
+        fields: Array.isArray(c.fields) && c.fields.length > 0 ? c.fields : (existing?.fields || []),
+        listingFeeUgx: typeof c.listingFeeUgx === 'number' ? c.listingFeeUgx : (existing?.listingFeeUgx ?? 5000),
+      } as Category);
+    });
+  }
+
+  return Array.from(catMap.values());
+};

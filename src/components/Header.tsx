@@ -31,7 +31,7 @@ export const Header: React.FC = () => {
     currentView,
     setCurrentView,
     openDashboardTab,
-    setIsPostingAd,
+    openUploadFlow,
     setIsHowItWorksOpen,
     setIsPricingOpen,
     setIsInstallModalOpen,
@@ -213,7 +213,7 @@ export const Header: React.FC = () => {
                   className="h-9 w-9 flex items-center justify-center text-white/95 hover:text-white hover:bg-white/15 active:bg-white/25 rounded-lg transition-colors shrink-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-white/40"
                   aria-expanded={isUserMenuOpen}
                   aria-label="User profile menu"
-                  title={`${currentUser.name} (${isAdminUser ? 'Admin' : currentUser.role})`}
+                  title={`${currentUser.name} (${isAdminUser ? 'Admin' : currentUser.accountType === 'business' ? 'Business Account' : 'Regular Account'})`}
                 >
                   <User className="w-4.5 h-4.5 stroke-[2.2]" />
                 </button>
@@ -244,9 +244,13 @@ export const Header: React.FC = () => {
                           <p className="text-xs text-slate-700 font-medium truncate">{currentUser.email}</p>
                           <div className="flex items-center gap-1.5 mt-0.5">
                             <span className={`text-[10px] font-semibold uppercase px-1.5 py-0.5 rounded ${
-                              isAdminUser ? 'bg-indigo-100 text-indigo-800' : 'bg-emerald-100 text-emerald-800'
+                              isAdminUser
+                                ? 'bg-indigo-100 text-indigo-800'
+                                : currentUser.accountType === 'business'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-slate-200 text-slate-800'
                             }`}>
-                              {isAdminUser ? 'Admin' : currentUser.role}
+                              {isAdminUser ? 'Admin' : currentUser.accountType === 'business' ? 'Business' : 'Regular'}
                             </span>
                             <span className="text-[10px] text-slate-700 font-semibold">• {currentUser.district}</span>
                           </div>
@@ -298,7 +302,7 @@ export const Header: React.FC = () => {
                         <MessageCircle className="w-4 h-4 text-emerald-600 shrink-0" />
                         <div className="flex flex-col">
                           <span>Messages</span>
-                          <span className="text-[10px] text-slate-400 font-normal">Fast in-app buyer &amp; seller chats</span>
+                          <span className="text-[10px] text-slate-400 font-normal">Fast in-app marketplace chats</span>
                         </div>
                       </button>
 
@@ -396,7 +400,7 @@ export const Header: React.FC = () => {
 
             {/* Primary CTA: Post an Ad */}
             <button
-              onClick={() => setIsPostingAd(true)}
+              onClick={() => void openUploadFlow()}
               title={canPostAds ? 'Post an Ad' : 'Ad posting is restricted on your account'}
               className={`hidden sm:flex h-9 items-center gap-1.5 px-3 text-xs font-bold text-white rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer border border-white/20 ${
                 canPostAds ? 'bg-slate-950 hover:bg-black' : 'bg-slate-700/80 opacity-75'
@@ -441,7 +445,9 @@ export const Header: React.FC = () => {
                 </div>
                 <div className="min-w-0">
                   <p className="text-xs font-bold text-slate-900 truncate">{currentUser.businessName || currentUser.name}</p>
-                  <p className="text-[11px] text-slate-600 font-semibold capitalize truncate">{currentUser.role} · {currentUser.district}</p>
+                  <p className="text-[11px] text-slate-600 font-semibold truncate">
+                    {isAdminUser ? 'Admin' : currentUser.accountType === 'business' ? 'Business Account' : 'Regular Account'} · {currentUser.district}
+                  </p>
                 </div>
               </div>
               <button

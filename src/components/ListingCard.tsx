@@ -145,13 +145,15 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
       ? { text: 'Featured', cls: 'bg-amber-400 text-slate-950' }
       : listing.packageId === 'urgent'
         ? { text: 'Urgent', cls: 'bg-rose-600 text-white' }
-        : listing.packageId === 'business' || listing.packageId === 'business_pro'
-          ? { text: 'Business', cls: 'bg-emerald-700 text-white' }
-          : listing.packageId === 'business_golden'
-            ? { text: 'Golden', cls: 'bg-amber-500 text-slate-950' }
-            : listing.packageId === 'diamond'
-              ? { text: 'Diamond', cls: 'bg-emerald-900 text-amber-300' }
-              : null;
+        : listing.packageId === 'agent' || listing.packageId === 'bronze' || listing.subscriptionPackageId === 'agent'
+          ? { text: 'Bronze', cls: 'bg-amber-800 text-white' }
+          : listing.packageId === 'business' || listing.packageId === 'business_pro' || listing.subscriptionPackageId === 'business_pro'
+            ? { text: 'Business Pro', cls: 'bg-emerald-700 text-white' }
+            : listing.packageId === 'business_golden' || listing.subscriptionPackageId === 'business_golden'
+              ? { text: 'Golden', cls: 'bg-amber-500 text-slate-950' }
+              : listing.packageId === 'diamond' || listing.subscriptionPackageId === 'diamond'
+                ? { text: 'Diamond', cls: 'bg-emerald-900 text-amber-300' }
+                : null;
 
   return (
     <div

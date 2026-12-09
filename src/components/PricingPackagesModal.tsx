@@ -1,6 +1,6 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
-import { getPackagesForAccount } from '../lib/packages';
+import { getPackagesForAccount, isEligibleSubscriptionPackage, resolveSubscriptionTierId } from '../lib/packages';
 import { PromotionPackage } from '../types';
 import {
   X,
@@ -78,7 +78,10 @@ export const PricingPackagesModal: React.FC = () => {
     setIsPricingOpen,
     settings,
     currentUser,
-    openPostAdWithPackage
+    userSubscription,
+    openPostAdWithPackage,
+    openSubscriptionCheckout,
+    openUploadFlow
   } = useApp();
 
   if (!isPricingOpen) return null;
@@ -225,13 +228,48 @@ export const PricingPackagesModal: React.FC = () => {
                   </div>
 
                   <div className="pt-1">
-                    <button
-                      onClick={() => openPostAdWithPackage(pkg.id)}
-                      className={`w-full min-h-[38px] py-2 px-3 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${visual.btnColor}`}
-                    >
-                      <span>{isFreePosting ? 'Post Free Ad' : `Choose ${pkg.name}`}</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
+                    {(() => {
+                      const isSubTier = isEligibleSubscriptionPackage(pkg.id, pkg);
+                      const tier = resolveSubscriptionTierId(pkg.id, pkg);
+                      const activeTier = userSubscription?.isActive && userSubscription.subscription
+                        ? resolveSubscriptionTierId(userSubscription.subscription.packageId)
+                        : null;
+                      const hasFreeSlotOnThisTier = Boolean(
+                        isSubTier && tier && activeTier === tier && (userSubscription?.availableSlots ?? 0) > 0
+                      );
+                      return (
+                        <button
+                          onClick={() => {
+                            if (hasFreeSlotOnThisTier) {
+                              void openUploadFlow({ preselectPackageId: pkg.id });
+                            } else if (isSubTier) {
+                              openSubscriptionCheckout(
+                                pkg.id,
+                                userSubscription?.hasSubscription ? (activeTier === tier ? 'renewal' : 'upgrade') : 'purchase'
+                              );
+                            } else {
+                              openPostAdWithPackage(pkg.id);
+                            }
+                          }}
+                          className={`w-full min-h-[38px] py-2 px-3 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${visual.btnColor}`}
+                        >
+                          <span>
+                            {hasFreeSlotOnThisTier
+                              ? `Upload Free (${userSubscription?.availableSlots} slot left)`
+                              : isSubTier
+                                ? activeTier === tier
+                                  ? `Renew ${pkg.name}`
+                                  : userSubscription?.hasSubscription
+                                    ? `Upgrade to ${pkg.name}`
+                                    : `Subscribe to ${pkg.name}`
+                                : isFreePosting
+                                  ? 'Post Free Ad'
+                                  : `Choose ${pkg.name}`}
+                          </span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      );
+                    })()}
                   </div>
                 </div>
               );

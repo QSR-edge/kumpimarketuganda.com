@@ -9,7 +9,12 @@ import {
   STANDARD_IMAGE_HEIGHT,
 } from '../lib/imageStandard';
 import { ALL_DISTRICTS } from '../data/districts';
-import { getPackagesForAccount, normalizePackagesMap } from '../lib/packages';
+import {
+  getPackagesForAccount,
+  isEligibleSubscriptionPackage,
+  normalizePackagesMap,
+  resolveSubscriptionTierId
+} from '../lib/packages';
 import {
   X,
   Check,
@@ -57,7 +62,13 @@ export const PostAdWizardModal: React.FC = () => {
     setCurrentView,
     settings,
     selectedPackageForPost,
-    setSelectedPackageForPost
+    setSelectedPackageForPost,
+    userSubscription,
+    refreshUserSubscription,
+    replacingListing,
+    setReplacingListing,
+    editingListing,
+    setEditingListing
   } = useApp();
 
   // Selected visibility & promotion package
@@ -68,18 +79,53 @@ export const PostAdWizardModal: React.FC = () => {
   // Sync preselected package and account info when wizard modal opens or user updates
   useEffect(() => {
     if (isPostingAd) {
-      setSelectedPackageId(selectedPackageForPost || 'standard');
-      if (currentUser) {
-        setSellerName(prev => prev || currentUser.name || '');
-        setSellerPhone(prev => prev || currentUser.phone || '');
-        setSellerWhatsapp(prev => prev || currentUser.whatsapp || currentUser.phone || '');
-        setPaymentPhone(prev => prev || currentUser.phone || '');
-        if (currentUser.district) {
-          setDistrict(currentUser.district);
+      if (editingListing) {
+        setSelectedCategoryId(editingListing.categoryId || '');
+        setTitle(editingListing.title || '');
+        setPrice(String(editingListing.price ?? ''));
+        setQuantityAvailable(String(editingListing.quantityAvailable ?? 1));
+        setPriceType(editingListing.priceType || 'negotiable');
+        setCondition(editingListing.condition || 'used_good');
+        setDistrict(editingListing.district || currentUser?.district || 'Kampala');
+        setTown(editingListing.town || '');
+        setSellerName(editingListing.sellerName || currentUser?.name || '');
+        setSellerPhone(editingListing.sellerPhone || currentUser?.phone || '');
+        setSellerWhatsapp(editingListing.sellerWhatsapp || currentUser?.whatsapp || '');
+        setDescription(editingListing.description || '');
+        setUploadedImages(Array.isArray(editingListing.images) ? editingListing.images : []);
+        setSelectedPackageId(editingListing.packageId || selectedPackageForPost || 'standard');
+        setFormPage(2);
+      } else if (replacingListing) {
+        setSelectedCategoryId(replacingListing.categoryId || '');
+        setTitle('');
+        setPrice('');
+        setQuantityAvailable('1');
+        setPriceType(replacingListing.priceType || 'negotiable');
+        setCondition('used_good');
+        setDistrict(replacingListing.district || currentUser?.district || 'Kampala');
+        setTown(replacingListing.town || '');
+        setSellerName(replacingListing.sellerName || currentUser?.name || '');
+        setSellerPhone(replacingListing.sellerPhone || currentUser?.phone || '');
+        setSellerWhatsapp(replacingListing.sellerWhatsapp || currentUser?.whatsapp || '');
+        setDescription('');
+        setUploadedImages([]);
+        setSelectedPackageId(userSubscription?.subscription?.packageId || replacingListing.packageId || 'standard');
+        setFormPage(1);
+      } else {
+        const activeSubPkgId = userSubscription?.isActive ? userSubscription.subscription?.packageId : undefined;
+        setSelectedPackageId(selectedPackageForPost || activeSubPkgId || 'standard');
+        if (currentUser) {
+          setSellerName(prev => prev || currentUser.name || '');
+          setSellerPhone(prev => prev || currentUser.phone || '');
+          setSellerWhatsapp(prev => prev || currentUser.whatsapp || currentUser.phone || '');
+          setPaymentPhone(prev => prev || currentUser.phone || '');
+          if (currentUser.district) {
+            setDistrict(currentUser.district);
+          }
         }
       }
     }
-  }, [isPostingAd, currentUser, selectedPackageForPost]);
+  }, [isPostingAd, currentUser, selectedPackageForPost, editingListing?.id, replacingListing?.id, userSubscription?.subscription?.packageId]);
 
   // State: 'form' | 'jjuma_checkout' | 'success'
   const [step, setStep] = useState<'form' | 'jjuma_checkout' | 'success'>('form');
@@ -196,13 +242,29 @@ export const PostAdWizardModal: React.FC = () => {
   const featuredPrice = Math.max(0, Number(rawFeaturedPrice));
   const isBusinessUser = currentUser?.accountType === 'business' || currentUser?.role === 'admin';
 
-  const basePackageFee = isFreePosting ? 0 : Math.max(0, Number(currentPkg?.feeUgx ?? 5000));
+  const activeSub = userSubscription?.isActive ? userSubscription.subscription : null;
+  const activeSubTier = activeSub ? resolveSubscriptionTierId(activeSub.packageId) : null;
+  const selectedPkgTier = resolveSubscriptionTierId(selectedPackageId);
+  const isCoveredByActiveSubscription = Boolean(
+    activeSub &&
+      (editingListing ||
+        replacingListing ||
+        ((userSubscription?.availableSlots ?? 0) > 0 &&
+          activeSubTier &&
+          selectedPkgTier === activeSubTier))
+  );
+
+  const basePackageFee = isFreePosting || isCoveredByActiveSubscription || editingListing || replacingListing
+    ? 0
+    : Math.max(0, Number(currentPkg?.feeUgx ?? 5000));
   const PUBLISHING_FEE_UGX =
     basePackageFee +
     (isAddOnBoost ? boostPrice : 0) +
-    (!isFreePosting && isAddOnFeatured ? featuredPrice : 0);
+    (!isFreePosting && !isCoveredByActiveSubscription && isAddOnFeatured ? featuredPrice : 0);
   const isTotalZeroCost = PUBLISHING_FEE_UGX === 0;
-  const VISIBILITY_DAYS = currentPkg?.durationDays || settings?.standardDurationDays || 30;
+  const VISIBILITY_DAYS = isCoveredByActiveSubscription && activeSub
+    ? Math.max(1, userSubscription?.remainingDays || currentPkg?.durationDays || 30)
+    : (currentPkg?.durationDays || settings?.standardDurationDays || 30);
   const RENEWAL_FEE_UGX = settings?.renewalFeeUgx ?? 2000;
 
   useEffect(() => {
@@ -251,6 +313,18 @@ export const PostAdWizardModal: React.FC = () => {
               VISIBILITY_DAYS
             ));
 
+          if (activeSubTier === null && isEligibleSubscriptionPackage(selectedPackageId)) {
+            await api.activateSubscription({
+              packageId: selectedPackageId,
+              mode: userSubscription?.hasSubscription ? 'upgrade' : 'purchase',
+              transactionId: slug,
+              jjumaTransactionId: slug,
+              paymentReference: res.referenceCode || ref,
+              jjumaReference: res.referenceCode || ref,
+              clientRequestId: payFlowInfo?.clientRequestId
+            }, currentUser).catch(() => {});
+          }
+          await refreshUserSubscription();
           setCreatedListing(liveAd);
           triggerDataRefresh();
           setStep('success');
@@ -269,7 +343,10 @@ export const PostAdWizardModal: React.FC = () => {
 
   const handleClose = () => {
     setIsPostingAd(false);
+    setReplacingListing(null);
+    setEditingListing(null);
     setStep('form');
+    setFormPage(1);
     setSelectedPackageId('standard');
     setSelectedPackageForPost('standard');
     setDraftAd(null);
@@ -562,8 +639,71 @@ export const PostAdWizardModal: React.FC = () => {
       }
       const finalImages = await api.uploadImagesToStorage(uploadedImages, 'ad');
 
-      // If total payable amount is UGX 0 (e.g. Free Posting or UGX 0 package/boost), publish directly without checkout
+      // Edit existing product (free for active package holders / owners)
+      if (editingListing) {
+        const editedAd = await api.updateListing(
+          editingListing.id,
+          {
+            categoryId: selectedCategoryId,
+            categoryName: selectedCat ? selectedCat.name : editingListing.categoryName || 'General',
+            title: title.trim(),
+            description: description.trim(),
+            price: Number(price),
+            quantityAvailable: Math.max(1, Number(quantityAvailable) || 1),
+            priceType,
+            condition,
+            district,
+            town: town.trim(),
+            images: finalImages,
+            sellerName: sellerName.trim() || effectiveUser.name,
+            sellerPhone: contactPhone,
+            sellerWhatsapp: sellerWhatsapp.trim() || undefined,
+          },
+          effectiveUser
+        );
+        await refreshUserSubscription();
+        setCreatedListing(editedAd);
+        triggerDataRefresh();
+        addToast(`"${editedAd.title}" updated successfully!`, 'success');
+        setStep('success');
+        return;
+      }
+
+      // Replace existing subscription product atomically for UGX 0 (keeps slot occupied cleanly)
+      if (replacingListing) {
+        const replaceRes = await api.replaceSubscriptionListing(
+          replacingListing.id,
+          {
+            categoryId: selectedCategoryId,
+            categoryName: selectedCat ? selectedCat.name : 'General',
+            subcategory: 'General',
+            title: title.trim(),
+            description: description.trim(),
+            price: Number(price),
+            quantityAvailable: Math.max(1, Number(quantityAvailable) || 1),
+            priceType,
+            condition,
+            district,
+            town: town.trim(),
+            images: finalImages,
+            attributes: {},
+            sellerName: sellerName.trim() || effectiveUser.name,
+            sellerPhone: contactPhone,
+            sellerWhatsapp: sellerWhatsapp.trim() || undefined,
+          },
+          effectiveUser
+        );
+        await refreshUserSubscription();
+        setCreatedListing(replaceRes.listing);
+        triggerDataRefresh();
+        addToast(`"${replacingListing.title}" replaced with "${replaceRes.listing.title}" for FREE!`, 'success');
+        setStep('success');
+        return;
+      }
+
+      // If total payable amount is UGX 0 (Active Subscription Slot, Free Posting, or UGX 0 package), publish directly without checkout
       if (isTotalZeroCost) {
+        const subPriv = userSubscription?.privileges || {};
         const publishedFreeAd = await api.createListing(
           {
             categoryId: selectedCategoryId,
@@ -584,11 +724,16 @@ export const PostAdWizardModal: React.FC = () => {
             sellerPhone: contactPhone,
             sellerWhatsapp: sellerWhatsapp.trim() || undefined,
             sellerVerified: effectiveUser.isVerified || false,
-            packageId: selectedPackageId,
-            status: settings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active',
+            packageId: isCoveredByActiveSubscription && activeSub ? activeSub.packageId : selectedPackageId,
+            subscriptionId: isCoveredByActiveSubscription && activeSub ? activeSub.id : undefined,
+            subscriptionPackageId: isCoveredByActiveSubscription && activeSub ? activeSub.packageId : undefined,
+            coveredBySubscription: isCoveredByActiveSubscription,
+            status: settings?.autoApprovePaidListings === false && !isCoveredByActiveSubscription ? 'pending_moderation' : 'active',
             feePaidUgx: 0,
-            isPromoted: true,
-            isFeatured: selectedPackageId === 'featured' || (isBusinessUser && isAddOnFeatured),
+            isPromoted: isCoveredByActiveSubscription ? Boolean(subPriv.priorityPlacement ?? true) : true,
+            isFeatured: isCoveredByActiveSubscription
+              ? Boolean(subPriv.featuredBadge)
+              : (selectedPackageId === 'featured' || (isBusinessUser && isAddOnFeatured)),
             isBoosted: isAddOnBoost,
             boostedAt: isAddOnBoost ? new Date().toISOString() : undefined,
             boostDurationDays: isAddOnBoost ? (settings?.boostBannerDurationDays || 14) : undefined,
@@ -596,17 +741,20 @@ export const PostAdWizardModal: React.FC = () => {
             isBannerActive: isAddOnBoost ? true : false,
             bannerClickCount: 0,
             bannerViewCount: 0,
-            isFreeListing: true,
-            paymentProvider: 'free_posting'
+            isFreeListing: !isCoveredByActiveSubscription,
+            paymentProvider: isCoveredByActiveSubscription ? 'package_subscription' : 'free_posting'
           },
           effectiveUser
         );
+        await refreshUserSubscription();
         setCreatedListing(publishedFreeAd);
         triggerDataRefresh();
         addToast(
-          publishedFreeAd.status === 'pending_moderation'
-            ? 'Your free ad was submitted and is awaiting admin approval!'
-            : 'Your free advertisement is now live across Uganda!',
+          isCoveredByActiveSubscription
+            ? `"${publishedFreeAd.title}" published under your ${activeSub?.packageName} subscription!`
+            : publishedFreeAd.status === 'pending_moderation'
+              ? 'Your free ad was submitted and is awaiting admin approval!'
+              : 'Your free advertisement is now live across Uganda!',
           'success'
         );
         setStep('success');
@@ -699,7 +847,7 @@ export const PostAdWizardModal: React.FC = () => {
           type: 'posting',
           amountUgx: PUBLISHING_FEE_UGX,
           customerName: resolvedCustomerName,
-          customerEmail: resolvedCustomerEmail,
+          customerEmail: resolvedCustomerEmail || undefined,
           customerPhone: effectivePaymentPhone,
           description: `Kumpi Market ${currentPkg.name}: ${title.trim().slice(0, 45)}`
         });
@@ -730,7 +878,7 @@ export const PostAdWizardModal: React.FC = () => {
             packageName: currentPkg.name,
             amountUgx: PUBLISHING_FEE_UGX,
             customerName: resolvedCustomerName,
-            customerEmail: resolvedCustomerEmail,
+            customerEmail: resolvedCustomerEmail || undefined,
             customerPhone: effectivePaymentPhone
           }, effectiveUser);
 
@@ -739,8 +887,8 @@ export const PostAdWizardModal: React.FC = () => {
           sessionAmount = jjumaRes.amountUgx || PUBLISHING_FEE_UGX;
         } catch (createErr: any) {
           throw new Error(
-            createErr?.message ||
-              proxyErr?.message ||
+            proxyErr?.message ||
+              createErr?.message ||
               'Unable to initialize Jjuma Pay API session. Please check your internet connection and try again.'
           );
         }
@@ -858,6 +1006,18 @@ export const PostAdWizardModal: React.FC = () => {
           amountToCharge,
           VISIBILITY_DAYS
         );
+        if (activeSubTier === null && isEligibleSubscriptionPackage(selectedPackageId)) {
+          await api.activateSubscription({
+            packageId: selectedPackageId,
+            mode: userSubscription?.hasSubscription ? 'upgrade' : 'purchase',
+            transactionId: jjumaSession.transactionId,
+            jjumaTransactionId: jjumaSession.transactionId,
+            paymentReference: payRes.referenceCode || jjumaSession.reference,
+            jjumaReference: payRes.referenceCode || jjumaSession.reference,
+            clientRequestId: payRes.clientRequestId || clientRequestId
+          }, currentUser).catch(() => {});
+        }
+        await refreshUserSubscription();
         setCreatedListing(liveAd);
         triggerDataRefresh();
         setStep('success');
@@ -906,6 +1066,18 @@ export const PostAdWizardModal: React.FC = () => {
             jjumaSession?.amountUgx || PUBLISHING_FEE_UGX,
             VISIBILITY_DAYS
           ));
+        if (activeSubTier === null && isEligibleSubscriptionPackage(selectedPackageId)) {
+          await api.activateSubscription({
+            packageId: selectedPackageId,
+            mode: userSubscription?.hasSubscription ? 'upgrade' : 'purchase',
+            transactionId: slug,
+            jjumaTransactionId: slug,
+            paymentReference: res.referenceCode || ref,
+            jjumaReference: res.referenceCode || ref,
+            clientRequestId: payFlowInfo?.clientRequestId
+          }, currentUser).catch(() => {});
+        }
+        await refreshUserSubscription();
         setCreatedListing(liveAd);
         triggerDataRefresh();
         setStep('success');
@@ -981,7 +1153,13 @@ export const PostAdWizardModal: React.FC = () => {
               UGX
             </div>
             <div>
-              <h3 className="text-sm sm:text-base font-bold text-white">Post an Advertisement</h3>
+              <h3 className="text-sm sm:text-base font-bold text-white">
+                {editingListing
+                  ? 'Edit Product'
+                  : replacingListing
+                    ? 'Replace Product (Free Slot Swap)'
+                    : 'Post an Advertisement'}
+              </h3>
             </div>
           </div>
           <button
@@ -993,6 +1171,18 @@ export const PostAdWizardModal: React.FC = () => {
             <X className="w-4 h-4" />
           </button>
         </div>
+
+        {(replacingListing || editingListing || isCoveredByActiveSubscription) && step === 'form' && (
+          <div className="px-4 py-2 bg-emerald-50 border-b border-emerald-200 text-emerald-950 text-[11px] font-bold flex items-center justify-between gap-2">
+            <span className="truncate">
+              {replacingListing
+                ? `Replacing "${replacingListing.title}" — Covered Free (UGX 0) by ${activeSub?.packageName || 'Subscription'}`
+                : editingListing
+                  ? `Editing "${editingListing.title}" — Free Update (UGX 0)`
+                  : `${activeSub?.packageName} Active (${userSubscription?.availableSlots}/${userSubscription?.maxSlots} slots available · UGX 0)`}
+            </span>
+          </div>
+        )}
 
         {/* STEP: PAGE BY PAGE WIZARD FORM */}
         {step === 'form' && (
@@ -1247,7 +1437,23 @@ export const PostAdWizardModal: React.FC = () => {
             {/* PAGE 4: PACKAGE */}
             {formPage === 4 && (
               <div className="space-y-3.5 py-1">
-                {isFreePosting ? (
+                {isCoveredByActiveSubscription && activeSub ? (
+                  <div className="p-5 bg-emerald-50 border border-emerald-300 rounded-2xl text-center space-y-2">
+                    <div className="w-12 h-12 rounded-full bg-emerald-700 text-white flex items-center justify-center mx-auto shadow-md">
+                      <ShieldCheck className="w-6 h-6" />
+                    </div>
+                    <h4 className="text-sm sm:text-base font-black text-emerald-950 uppercase tracking-wider">
+                      Covered by {activeSub.packageName} (UGX 0)
+                    </h4>
+                    <p className="text-xs text-emerald-900 max-w-sm mx-auto">
+                      {replacingListing
+                        ? `Replacing "${replacingListing.title}" uses your existing slot at zero additional cost.`
+                        : editingListing
+                          ? 'Saving updates to this listing is completely free while your package is active.'
+                          : `You have ${userSubscription?.availableSlots} of ${userSubscription?.maxSlots} slots available (${userSubscription?.remainingDays} days left).`}
+                    </p>
+                  </div>
+                ) : isFreePosting ? (
                   <div className="p-5 bg-emerald-50 border border-emerald-300 rounded-2xl text-center space-y-2">
                     <div className="w-12 h-12 rounded-full bg-emerald-600 text-white flex items-center justify-center mx-auto shadow-md">
                       <Sparkles className="w-6 h-6" />
@@ -1425,7 +1631,7 @@ export const PostAdWizardModal: React.FC = () => {
                 </button>
               )}
 
-              {((formPage === 4 && (isFreePosting || isTotalZeroCost)) || (formPage === 5) || (formPage === 4 && publishablePackageList.length === 0)) ? (
+              {((formPage === 4 && (isFreePosting || isTotalZeroCost || isCoveredByActiveSubscription || Boolean(editingListing) || Boolean(replacingListing))) || (formPage === 5) || (formPage === 4 && publishablePackageList.length === 0)) ? (
                 <button
                   type="submit"
                   disabled={isSubmitting}
@@ -1439,7 +1645,17 @@ export const PostAdWizardModal: React.FC = () => {
                   ) : (
                     <>
                       <ShieldCheck className="w-4 h-4" />
-                      <span>{isFreePosting || isTotalZeroCost ? 'Publish Ad for Free' : `Pay UGX ${PUBLISHING_FEE_UGX.toLocaleString()} & Publish`}</span>
+                      <span>
+                        {editingListing
+                          ? 'Save Changes (UGX 0)'
+                          : replacingListing
+                            ? 'Replace Product (UGX 0)'
+                            : isCoveredByActiveSubscription
+                              ? `Publish via ${activeSub?.packageName} (UGX 0)`
+                              : isFreePosting || isTotalZeroCost
+                                ? 'Publish Ad for Free'
+                                : `Pay UGX ${PUBLISHING_FEE_UGX.toLocaleString()} & Publish`}
+                      </span>
                     </>
                   )}
                 </button>

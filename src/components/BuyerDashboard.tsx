@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Advertisement, Conversation, WantedRequest } from '../types';
-import { api } from '../lib/api';
+import { api, normalizeImageUrl, getAlternateImageUrl } from '../lib/api';
 import { ListingCard } from './ListingCard';
 import { ProtectedKycImage } from './ProtectedKycImage';
+import { MySubscriptionPanel } from './MySubscriptionPanel';
 import {
   Heart,
   Bookmark,
@@ -13,7 +14,14 @@ import {
   Trash2,
   ExternalLink,
   Send,
-  Lock
+  Lock,
+  Package,
+  PlusCircle,
+  Edit3,
+  RefreshCw,
+  RotateCw,
+  ShoppingBag,
+  Clock
 } from 'lucide-react';
 import { RestrictionAppealBanner } from './RestrictionAppealBanner';
 
@@ -25,13 +33,28 @@ export const BuyerDashboard: React.FC = () => {
     removeSavedSearch,
     setSearchState,
     setCurrentView,
-    addToast
+    addToast,
+    userSubscription,
+    refreshUserSubscription,
+    openUploadFlow,
+    openSubscriptionCheckout,
+    setEditingListing,
+    setReplacingListing,
+    setIsPostingAd,
+    setSelectedListingId,
+    refreshDataCounter,
+    triggerDataRefresh
   } = useApp();
 
   const [favListings, setFavListings] = useState<Advertisement[]>([]);
+  const [myProducts, setMyProducts] = useState<Advertisement[]>([]);
+  const [loadingMyProducts, setLoadingMyProducts] = useState(false);
+  const [productToDelete, setProductToDelete] = useState<Advertisement | null>(null);
+  const [isDeletingProduct, setIsDeletingProduct] = useState(false);
+  const [repostingId, setRepostingId] = useState<string | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [myWanted, setMyWanted] = useState<WantedRequest[]>([]);
-  const [activeTab, setActiveTab] = useState<'favorites' | 'saved_searches' | 'my_wanted' | 'messages'>('favorites');
+  const [activeTab, setActiveTab] = useState<'manage_products' | 'favorites' | 'saved_searches' | 'my_wanted' | 'messages'>('manage_products');
   const [selectedConv, setSelectedConv] = useState<Conversation | null>(null);
   const [replyText, setReplyText] = useState('');
   const [isSending, setIsSending] = useState(false);
@@ -42,6 +65,22 @@ export const BuyerDashboard: React.FC = () => {
       chatScrollRef.current.scrollTop = chatScrollRef.current.scrollHeight;
     }
   }, [selectedConv?.id, selectedConv?.messages?.length]);
+
+  const loadMyProducts = async () => {
+    if (!currentUser?.id) {
+      setMyProducts([]);
+      return;
+    }
+    setLoadingMyProducts(true);
+    try {
+      const list = await api.getListings({ sellerId: currentUser.id }, currentUser, true);
+      setMyProducts((list || []).filter((item) => item.sellerId === currentUser.id));
+    } catch {
+      // ignore error
+    } finally {
+      setLoadingMyProducts(false);
+    }
+  };
 
   useEffect(() => {
     // Load favorites
@@ -56,6 +95,7 @@ export const BuyerDashboard: React.FC = () => {
     }
 
     if (currentUser) {
+      void loadMyProducts();
       api.getConversations(currentUser)
         .then((convs) => {
           setConversations(convs);
@@ -67,11 +107,45 @@ export const BuyerDashboard: React.FC = () => {
         .then((w) => setMyWanted(w.filter(r => r.buyerId === currentUser.id)))
         .catch(() => {});
     } else {
+      setMyProducts([]);
       setConversations([]);
       setSelectedConv(null);
       setMyWanted([]);
     }
-  }, [currentUser, favorites]);
+  }, [currentUser, favorites, refreshDataCounter]);
+
+  const handleConfirmDeleteProduct = async () => {
+    if (!productToDelete || !currentUser || isDeletingProduct) return;
+    setIsDeletingProduct(true);
+    try {
+      await api.deleteListing(productToDelete.id, currentUser);
+      addToast(`Deleted "${productToDelete.title}". Your listing slot is now free.`, 'success');
+      setProductToDelete(null);
+      await refreshUserSubscription();
+      await loadMyProducts();
+      triggerDataRefresh();
+    } catch (err: any) {
+      addToast(err?.message || 'Failed to delete product.', 'error');
+    } finally {
+      setIsDeletingProduct(false);
+    }
+  };
+
+  const handleRepostProductFree = async (ad: Advertisement) => {
+    if (!currentUser || repostingId) return;
+    setRepostingId(ad.id);
+    try {
+      await api.repostSubscriptionListing(ad.id, currentUser);
+      addToast(`"${ad.title}" reposted for free under your active subscription!`, 'success');
+      await refreshUserSubscription();
+      await loadMyProducts();
+      triggerDataRefresh();
+    } catch (err: any) {
+      addToast(err?.message || 'Unable to repost product right now.', 'error');
+    } finally {
+      setRepostingId(null);
+    }
+  };
 
   useEffect(() => {
     if (!currentUser?.id || activeTab !== 'messages') return;
@@ -191,9 +265,22 @@ export const BuyerDashboard: React.FC = () => {
             />
           </div>
           <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-bold text-slate-900 truncate">{currentUser ? (currentUser.businessName || currentUser.name) : 'Buyer Portal'}</h1>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-lg sm:text-xl font-bold text-slate-900 truncate">
+                {currentUser ? (currentUser.businessName || currentUser.name) : 'Account Portal'}
+              </h1>
+              {currentUser && (
+                <span className={`px-2 py-0.5 rounded text-[10.5px] font-bold uppercase border ${
+                  currentUser.accountType === 'business'
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'bg-slate-100 text-slate-700 border-slate-200'
+                }`}>
+                  {currentUser.accountType === 'business' ? 'Business Account' : 'Regular Account'}
+                </span>
+              )}
+            </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Manage saved listings, search alert notifications, and direct seller inquiries
+              Manage your subscription, products, saved advertisements, search alerts, and marketplace chats
             </p>
           </div>
         </div>
@@ -209,8 +296,23 @@ export const BuyerDashboard: React.FC = () => {
 
       <RestrictionAppealBanner />
 
+      {/* My Subscription Section */}
+      <MySubscriptionPanel
+        onManageProductsClick={() => setActiveTab('manage_products')}
+      />
+
       {/* Navigation Tabs */}
       <div className="flex items-center gap-2 border-b border-slate-200 pb-2 overflow-x-auto">
+        <button
+          onClick={() => setActiveTab('manage_products')}
+          className={`px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
+            activeTab === 'manage_products' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Package className="w-3.5 h-3.5" />
+          <span>Manage My Products ({myProducts.length})</span>
+        </button>
+
         <button
           onClick={() => setActiveTab('favorites')}
           className={`px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
@@ -248,9 +350,216 @@ export const BuyerDashboard: React.FC = () => {
           }`}
         >
           <MessageCircle className="w-3.5 h-3.5" />
-          <span>Seller Chats ({conversations.length})</span>
+          <span>Messages ({conversations.length})</span>
         </button>
       </div>
+
+      {/* TAB 0: MANAGE MY PRODUCTS */}
+      {activeTab === 'manage_products' && (
+        <div className="space-y-4">
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-black text-slate-900">Manage My Products</h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {userSubscription?.isActive
+                  ? `${userSubscription.availableSlots} of ${userSubscription.maxSlots} active slots available • Edit, replace, delete, and repost free while active.`
+                  : 'Upload, edit, replace, delete, or repost your marketplace products.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {userSubscription?.isExpired && userSubscription.subscription && (
+                <button
+                  type="button"
+                  onClick={() => openSubscriptionCheckout(userSubscription.subscription!.packageId, 'renewal')}
+                  className="px-3.5 py-2 min-h-[38px] bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCw className="w-3.5 h-3.5" />
+                  <span>Renew Subscription</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  void openUploadFlow();
+                }}
+                className="px-4 py-2 min-h-[38px] bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <PlusCircle className="w-4 h-4" />
+                <span>Upload Product</span>
+              </button>
+            </div>
+          </div>
+
+          {loadingMyProducts ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500">
+              Loading your products...
+            </div>
+          ) : myProducts.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-10 text-center space-y-3">
+              <ShoppingBag className="w-10 h-10 text-slate-300 mx-auto" />
+              <div>
+                <h3 className="text-base font-bold text-slate-900">No products uploaded yet</h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Tap Upload Product to publish under your package slots or pick an eligible package plan.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  void openUploadFlow();
+                }}
+                className="px-4 py-2.5 min-h-[40px] bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <PlusCircle className="w-4 h-4" />
+                <span>Upload Your First Product</span>
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 gap-3">
+              {myProducts.map((ad) => {
+                const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : 0;
+                const isExpired = ad.status === 'expired' || (expMs > 0 && expMs <= Date.now());
+                const canUseSubActions = Boolean(userSubscription?.isActive);
+                const canRepostFree = Boolean(
+                  canUseSubActions &&
+                    (userSubscription?.availableSlots ?? 0) > 0 &&
+                    (isExpired || ad.status === 'paused' || ad.status === 'sold')
+                );
+
+                return (
+                  <div
+                    key={ad.id}
+                    className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:border-slate-300 transition-colors"
+                  >
+                    <div
+                      onClick={() => setSelectedListingId(ad.id)}
+                      className="flex items-start gap-3.5 min-w-0 flex-1 cursor-pointer"
+                    >
+                      <div className="w-20 h-20 rounded-xl bg-slate-50 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
+                        {ad.images && ad.images.length > 0 ? (
+                          <img
+                            src={normalizeImageUrl(ad.images[0])}
+                            alt={ad.title}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-contain"
+                            onError={(e) => {
+                              const t = e.target as HTMLImageElement;
+                              if (!t.dataset.altTried) {
+                                const alt = getAlternateImageUrl(t.src);
+                                if (alt && alt !== t.src) {
+                                  t.dataset.altTried = '1';
+                                  t.src = alt;
+                                  return;
+                                }
+                              }
+                              t.style.display = 'none';
+                            }}
+                          />
+                        ) : (
+                          <ShoppingBag className="w-6 h-6 text-slate-300" />
+                        )}
+                      </div>
+
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                              isExpired
+                                ? 'bg-rose-100 text-rose-800'
+                                : ad.status === 'active'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'bg-slate-100 text-slate-700'
+                            }`}
+                          >
+                            {isExpired ? 'Expired' : ad.status.replace('_', ' ')}
+                          </span>
+                          <span className="text-[11px] text-slate-500">
+                            {ad.categoryName || 'General'} · {ad.district}
+                          </span>
+                          {ad.expiresAt && !isExpired && (
+                            <span className="inline-flex items-center gap-1 text-[10.5px] text-slate-500">
+                              <Clock className="w-3 h-3" />
+                              Expires {new Date(ad.expiresAt).toLocaleDateString()}
+                            </span>
+                          )}
+                        </div>
+
+                        <h4 className="text-sm font-bold text-slate-900 truncate">{ad.title}</h4>
+                        <p className="text-xs font-black text-emerald-700 tabular-nums">
+                          {ad.price > 0 ? `UGX ${Number(ad.price).toLocaleString()}` : 'Contact for Price'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedListingId(ad.id)}
+                        className="px-3 py-1.5 min-h-[36px] rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>View</span>
+                      </button>
+
+                      {canUseSubActions && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingListing(ad);
+                              setIsPostingAd(true);
+                            }}
+                            className="px-3 py-1.5 min-h-[36px] rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>Edit Free</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReplacingListing(ad);
+                              setIsPostingAd(true);
+                            }}
+                            className="px-3 py-1.5 min-h-[36px] rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                            title="Replace this product in the same active slot for free"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            <span>Replace</span>
+                          </button>
+                        </>
+                      )}
+
+                      {canRepostFree && (
+                        <button
+                          type="button"
+                          disabled={repostingId === ad.id}
+                          onClick={() => {
+                            void handleRepostProductFree(ad);
+                          }}
+                          className="px-3 py-1.5 min-h-[36px] rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <RotateCw className={`w-3.5 h-3.5 ${repostingId === ad.id ? 'animate-spin' : ''}`} />
+                          <span>{repostingId === ad.id ? 'Reposting...' : 'Repost Free'}</span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => setProductToDelete(ad)}
+                        className="p-2 min-h-[36px] min-w-[36px] rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 flex items-center justify-center cursor-pointer"
+                        title="Delete product and immediately free listing slot"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* TAB 1: FAVORITES */}
       {activeTab === 'favorites' && (
@@ -369,7 +678,7 @@ export const BuyerDashboard: React.FC = () => {
         <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm grid grid-cols-1 md:grid-cols-12 min-h-[420px]">
           <div className="md:col-span-4 border-b md:border-b-0 md:border-r border-slate-200 bg-slate-50/50 p-3 space-y-1">
             <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider px-2 py-1 block">
-              Seller Inquiries
+              Conversations
             </span>
             {conversations.length === 0 ? (
               <p className="text-xs text-slate-400 p-4 text-center">No messages sent yet.</p>
@@ -383,7 +692,9 @@ export const BuyerDashboard: React.FC = () => {
                   }`}
                 >
                   <div className="flex justify-between items-baseline">
-                    <span className="text-xs font-bold text-slate-900 truncate">{c.sellerName}</span>
+                    <span className="text-xs font-bold text-slate-900 truncate">
+                      {c.buyerId === currentUser?.id ? c.sellerName : c.buyerName}
+                    </span>
                     <span className="text-[10px] text-slate-400">{new Date(c.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                   </div>
                   <p className="text-[11px] text-emerald-700 truncate mt-0.5">{c.listingTitle}</p>
@@ -399,7 +710,9 @@ export const BuyerDashboard: React.FC = () => {
             {selectedConv ? (
               <>
                 <div className="pb-3 border-b border-slate-200">
-                  <h3 className="text-sm font-bold text-slate-900">Seller: {selectedConv.sellerName}</h3>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Chat with: {selectedConv.buyerId === currentUser?.id ? selectedConv.sellerName : selectedConv.buyerName}
+                  </h3>
                   <p className="text-xs text-slate-500 truncate">
                     Listing: {selectedConv.listingTitle}
                   </p>
@@ -438,7 +751,7 @@ export const BuyerDashboard: React.FC = () => {
                       type="text"
                       value={replyText}
                       onChange={(e) => setReplyText(e.target.value)}
-                      placeholder="Type your reply to the seller..."
+                      placeholder="Type your message..."
                       className="flex-1 min-h-[42px] bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-xs font-medium focus:outline-none focus:border-emerald-600"
                     />
                     <button
@@ -457,6 +770,42 @@ export const BuyerDashboard: React.FC = () => {
                 Select a conversation on the left to see messages.
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Delete Product Confirmation Modal */}
+      {productToDelete && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-rose-200 space-y-4 text-slate-800">
+            <div className="flex items-center gap-2.5 text-rose-600 font-bold text-sm">
+              <div className="w-8 h-8 rounded-full bg-rose-100 flex items-center justify-center shrink-0">
+                <Trash2 className="w-4 h-4 text-rose-600" />
+              </div>
+              <span>Delete Product</span>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Delete <strong>"{productToDelete.title}"</strong> permanently? Your package slot will be freed immediately so you can upload or repost another item.
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setProductToDelete(null)}
+                disabled={isDeletingProduct}
+                className="px-4 py-2 min-h-[38px] rounded-xl border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteProduct}
+                disabled={isDeletingProduct}
+                className="px-4 py-2 min-h-[38px] rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{isDeletingProduct ? 'Deleting...' : 'Delete Permanently'}</span>
+              </button>
+            </div>
           </div>
         </div>
       )}

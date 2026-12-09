@@ -34,6 +34,7 @@ const AuthModal = React.lazy(() => import('./components/AuthModal').then(m => ({
 const InstallAppModal = React.lazy(() => import('./components/InstallAppModal').then(m => ({ default: m.InstallAppModal })));
 const ContactSupportModal = React.lazy(() => import('./components/ContactSupportModal').then(m => ({ default: m.ContactSupportModal })));
 const PrivacySafetyModal = React.lazy(() => import('./components/PrivacySafetyModal').then(m => ({ default: m.PrivacySafetyModal })));
+const SubscriptionGateModal = React.lazy(() => import('./components/SubscriptionGateModal').then(m => ({ default: m.SubscriptionGateModal })));
 import { inferRegionFromDistrict } from './lib/packages';
 import { Home, Compass, PlusCircle, Bell, LayoutDashboard } from 'lucide-react';
 
@@ -117,6 +118,10 @@ const AppContent: React.FC = () => {
     setCurrentView,
     isPostingAd,
     setIsPostingAd,
+    openUploadFlow,
+    userSubscription,
+    refreshUserSubscription,
+    openSubscriptionCheckout,
     triggerDataRefresh,
     addToast,
     resetSearch,
@@ -280,6 +285,30 @@ const AppContent: React.FC = () => {
           }).catch(() => null);
 
           if (statusRes?.verified) {
+            if (
+              (activeCtx?.type === 'subscription' ||
+                activeCtx?.type === 'subscription_renewal' ||
+                activeCtx?.type === 'subscription_upgrade') &&
+              activeCtx.subscriptionPackageId
+            ) {
+              await api.activateSubscription(
+                {
+                  packageId: activeCtx.subscriptionPackageId,
+                  mode: activeCtx.subscriptionMode || 'purchase',
+                  transactionId: slug || undefined,
+                  jjumaTransactionId: slug || undefined,
+                  paymentReference: statusRes.referenceCode || ref || undefined,
+                  jjumaReference: statusRes.referenceCode || ref || undefined,
+                  clientRequestId: activeCtx.clientRequestId
+                },
+                currentUser
+              );
+              await refreshUserSubscription();
+              setCurrentView('my_dashboard');
+              triggerDataRefresh();
+              addToast('Payment verified! Your package subscription is now active.', 'success');
+              return;
+            }
             if (activeCtx?.type === 'boost' && activeCtx.boostListing) {
               await api.boostListing(
                 activeCtx.boostListing,
@@ -401,6 +430,23 @@ const AppContent: React.FC = () => {
       {/* Top Bar */}
       <Header />
 
+      {/* Subtle Pre-Expiry Notification Strip when Subscription is <= 7 days remaining */}
+      {userSubscription?.isActive && userSubscription.isExpiringSoon && userSubscription.subscription && (
+        <div className="bg-amber-100 border-b border-amber-300 text-amber-950 px-3 py-2 text-xs font-semibold flex flex-wrap items-center justify-center gap-2">
+          <span>
+            Your <strong>{userSubscription.subscription.packageName}</strong> subscription expires in{' '}
+            <strong>{userSubscription.remainingDays} day{userSubscription.remainingDays === 1 ? '' : 's'}</strong>.
+          </span>
+          <button
+            type="button"
+            onClick={() => openSubscriptionCheckout(userSubscription.subscription?.packageId, 'renewal')}
+            className="px-2.5 py-1 rounded-md bg-amber-900 hover:bg-black text-white font-bold text-[11px] cursor-pointer"
+          >
+            Renew Now
+          </button>
+        </div>
+      )}
+
       {/* Main Page Content by Active View */}
       <main className="flex-1 pb-24 md:pb-0 w-full max-w-full min-w-0 kmu-main-scroll">
         <React.Suspense fallback={null}>
@@ -447,7 +493,7 @@ const AppContent: React.FC = () => {
 
         {/* Center Raised Post Ad Button */}
         <button
-          onClick={() => setIsPostingAd(true)}
+          onClick={() => void openUploadFlow()}
           className={`flex flex-col items-center justify-end pb-1 px-1 rounded-lg cursor-pointer min-w-0 ${
             !canPostAds ? 'opacity-50' : ''
           }`}
@@ -503,6 +549,7 @@ const AppContent: React.FC = () => {
       <ToastContainer />
       <React.Suspense fallback={null}>
         {isPostingAd && <PostAdWizardModal />}
+        <SubscriptionGateModal />
         <HowItWorksModal />
         <PricingPackagesModal />
         <ReportListingModal />

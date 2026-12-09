@@ -45,10 +45,13 @@ import {
   Mail,
   Flame,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Edit3,
+  RefreshCw
 } from 'lucide-react';
 import { BoostListingModal } from './BoostListingModal';
 import { RestrictionAppealBanner } from './RestrictionAppealBanner';
+import { MySubscriptionPanel } from './MySubscriptionPanel';
 
 export const MyDashboard: React.FC = () => {
   const {
@@ -69,7 +72,12 @@ export const MyDashboard: React.FC = () => {
     setIsAuthModalOpen,
     dashboardTab,
     setDashboardTab,
-    settings
+    settings,
+    userSubscription,
+    refreshUserSubscription,
+    openUploadFlow,
+    setEditingListing,
+    setReplacingListing
   } = useApp();
 
   const renewalFeeUgx = settings?.renewalFeeUgx ?? 2000;
@@ -97,6 +105,7 @@ export const MyDashboard: React.FC = () => {
   const [isVerifyingPendingPin, setIsVerifyingPendingPin] = useState(false);
   const [listingToDelete, setListingToDelete] = useState<Advertisement | null>(null);
   const [isDeletingListing, setIsDeletingListing] = useState(false);
+  const [repostingListingId, setRepostingListingId] = useState<string | null>(null);
 
   // Profile Editor State (changeable fields only, without creating a new account)
   const [editAccountType, setEditAccountType] = useState<'regular' | 'business'>(currentUser?.accountType || 'regular');
@@ -567,12 +576,29 @@ export const MyDashboard: React.FC = () => {
       await api.deleteListing(listingToDelete.id, currentUser || { id: 'guest', name: 'Seller' } as any);
       addToast(`Advertisement "${listingToDelete.title}" deleted successfully.`, 'success');
       setListingToDelete(null);
+      await refreshUserSubscription();
       triggerDataRefresh();
       loadDashboardData();
     } catch (err: any) {
       addToast(err.message || 'Failed to delete listing', 'error');
     } finally {
       setIsDeletingListing(false);
+    }
+  };
+
+  const handleRepostWithSubscription = async (ad: Advertisement) => {
+    if (!currentUser || repostingListingId) return;
+    setRepostingListingId(ad.id);
+    try {
+      await api.repostSubscriptionListing(ad.id, currentUser);
+      addToast(`"${ad.title}" reposted for free under your active subscription!`, 'success');
+      await refreshUserSubscription();
+      triggerDataRefresh();
+      loadDashboardData();
+    } catch (err: any) {
+      addToast(err?.message || 'Unable to repost product right now.', 'error');
+    } finally {
+      setRepostingListingId(null);
     }
   };
 
@@ -1146,7 +1172,9 @@ export const MyDashboard: React.FC = () => {
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
-            onClick={() => setIsPostingAd(true)}
+            onClick={() => {
+              void openUploadFlow();
+            }}
             className={`px-4 py-2 min-h-[40px] rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer ${
               canPostAds
                 ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
@@ -1154,7 +1182,13 @@ export const MyDashboard: React.FC = () => {
             }`}
           >
             {canPostAds ? <PlusCircle className="w-4 h-4" /> : <Lock className="w-4 h-4 text-rose-500" />}
-            <span>{canPostAds ? `Post New Ad (UGX ${publishingFeeUgx.toLocaleString()})` : 'Posting Restricted'}</span>
+            <span>
+              {!canPostAds
+                ? 'Posting Restricted'
+                : userSubscription?.isActive && userSubscription.availableSlots > 0
+                  ? `Upload Product (${userSubscription.availableSlots} Slots Left)`
+                  : `Post New Ad (UGX ${publishingFeeUgx.toLocaleString()})`}
+            </span>
           </button>
         </div>
       </div>
@@ -1220,13 +1254,16 @@ export const MyDashboard: React.FC = () => {
         </div>
       </div>
 
+      {/* 2b. My Subscription Card */}
+      <MySubscriptionPanel compact onManageProductsClick={() => setActiveTab('listings')} />
+
       {/* 3. Main Dashboard Layout: Left-Hand Sidebar Navigation + Right-Hand Active Page Content */}
       <div className="flex flex-col lg:flex-row gap-6 items-start w-full min-w-0">
         {/* Left-Hand Sidebar Navigation Panel */}
         <aside className="w-full lg:w-64 xl:w-72 shrink-0">
           <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-xs space-y-1.5 lg:sticky lg:top-4">
             <div className="px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-slate-400">
-              Seller Navigation
+              Account Navigation
             </div>
 
             <button
@@ -1345,7 +1382,9 @@ export const MyDashboard: React.FC = () => {
 
               <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
                 <button
-                  onClick={() => setIsPostingAd(true)}
+                  onClick={() => {
+                    void openUploadFlow();
+                  }}
                   className={`px-5 py-2.5 min-h-[42px] rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-2 cursor-pointer ${
                     canPostAds
                       ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
@@ -1353,7 +1392,13 @@ export const MyDashboard: React.FC = () => {
                   }`}
                 >
                   {canPostAds ? <PlusCircle className="w-4 h-4" /> : <Lock className="w-4 h-4 text-rose-500" />}
-                  <span>{canPostAds ? `Post Advertisement (UGX ${publishingFeeUgx.toLocaleString()})` : 'Posting Restricted'}</span>
+                  <span>
+                    {!canPostAds
+                      ? 'Posting Restricted'
+                      : userSubscription?.isActive && userSubscription.availableSlots > 0
+                        ? `Upload Product (${userSubscription.availableSlots} Free Slots)`
+                        : `Post Advertisement (UGX ${publishingFeeUgx.toLocaleString()})`}
+                  </span>
                 </button>
 
                 {!currentUser && (
@@ -1720,8 +1765,30 @@ export const MyDashboard: React.FC = () => {
                         )
                       )}
 
+                      {/* Free Repost with Active Subscription Package */}
+                      {!isPending &&
+                        (isExpired || ad.status === 'paused' || ad.status === 'sold') &&
+                        userSubscription?.isActive &&
+                        (userSubscription?.availableSlots ?? 0) > 0 && (
+                          <button
+                            type="button"
+                            disabled={repostingListingId === ad.id}
+                            onClick={() => {
+                              void handleRepostWithSubscription(ad);
+                            }}
+                            className="px-3.5 py-2 min-h-[40px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-black rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <RotateCw className={`w-3.5 h-3.5 ${repostingListingId === ad.id ? 'animate-spin' : ''}`} />
+                            <span>
+                              {repostingListingId === ad.id
+                                ? 'Reposting...'
+                                : `Repost Free (${userSubscription.subscription?.packageName})`}
+                            </span>
+                          </button>
+                        )}
+
                       {/* Renewal / Re-subscription or Promotional Free Renewal Claim (shows only once expired) */}
-                      {!isPending && isExpired && (
+                      {!isPending && isExpired && !(userSubscription?.isActive && (userSubscription?.availableSlots ?? 0) > 0) && (
                         Boolean(settings?.freeRenewalEnabled) && freeRenewalEligibility.remaining > 0 ? (
                           <div className="flex flex-col items-end gap-1">
                             <button
@@ -1772,6 +1839,35 @@ export const MyDashboard: React.FC = () => {
                           <ExternalLink className="w-3.5 h-3.5" />
                           <span>View</span>
                         </button>
+
+                        {!isPending && userSubscription?.isActive && canPostAds && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingListing(ad);
+                                setIsPostingAd(true);
+                              }}
+                              className="px-3 py-1.5 min-h-[36px] bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-bold rounded-lg transition-colors cursor-pointer flex items-center gap-1"
+                              title="Edit product details for free under active package"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                              <span>Edit Free</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReplacingListing(ad);
+                                setIsPostingAd(true);
+                              }}
+                              className="px-3 py-1.5 min-h-[36px] bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold rounded-lg transition-colors cursor-pointer flex items-center gap-1"
+                              title="Replace this product in the same slot without extra fee"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" />
+                              <span>Replace</span>
+                            </button>
+                          </>
+                        )}
 
                         {/* Boost to Homepage Banner */}
                         {!isExpired && ad.status === 'active' && (() => {
@@ -2152,7 +2248,7 @@ export const MyDashboard: React.FC = () => {
                   </div>
                   <div>
                     <h3 className="text-sm font-black text-slate-900">Messages ({conversations.length})</h3>
-                    <p className="text-xs text-slate-500">Fast in-app buyer &amp; seller chats</p>
+                    <p className="text-xs text-slate-500">Fast in-app marketplace chats</p>
                   </div>
                 </div>
                 <button
@@ -2379,13 +2475,13 @@ export const MyDashboard: React.FC = () => {
                 </button>
               </form>
 
-              {/* Optional Seller Identity Verification */}
+              {/* Optional Account Identity Verification */}
               <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <h3 className="text-sm font-black text-slate-900">Optional Seller Identity Verification</h3>
+                    <h3 className="text-sm font-black text-slate-900">Optional Account Verification</h3>
                     <p className="text-xs text-slate-500 mt-0.5">
-                      Sellers who want a Verified Seller Badge may optionally submit verification details for private administrator review.
+                      Business and Regular accounts wanting a Verified Badge may optionally submit verification details for private administrator review.
                     </p>
                   </div>
                   <span
@@ -2469,7 +2565,7 @@ export const MyDashboard: React.FC = () => {
                       <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                         <IdCard className="w-4 h-4 text-emerald-700" />
                         <span>
-                          {currentUser.nationalIdUrl ? 'Re-upload Seller National ID' : 'Apply for Verified Seller Badge (Optional)'}
+                          {currentUser.nationalIdUrl ? 'Re-upload National ID' : 'Apply for Verified Badge (Optional)'}
                         </span>
                       </span>
                     </div>
@@ -2528,7 +2624,7 @@ export const MyDashboard: React.FC = () => {
                       className="w-full min-h-[40px] py-2 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <ShieldCheck className="w-4 h-4" />
-                      <span>{isSubmittingKyc ? 'Uploading Privately...' : 'Submit for Verified Seller Badge'}</span>
+                      <span>{isSubmittingKyc ? 'Uploading Privately...' : 'Submit for Verified Badge'}</span>
                     </button>
                   </form>
                 ) : (

@@ -13,9 +13,24 @@ import type {
   AuditLog,
   PlatformSettings,
   AdminStats,
-  FreeRenewalClaim
+  FreeRenewalClaim,
+  PackageSubscription,
+  SubscriptionAuditLog,
+  SubscriptionPaymentHistoryEntry,
+  UserSubscriptionSummary,
+  AdminSubscriptionOverview,
+  EligibleSubscriptionTier,
+  PromotionPackage,
 } from '../src/types.ts';
-import { DEFAULT_LISTING_PACKAGES, normalizePackagesMap } from '../src/lib/packages.ts';
+import {
+  DEFAULT_LISTING_PACKAGES,
+  ELIGIBLE_SUBSCRIPTION_TIER_ORDER,
+  getCanonicalTierLabel,
+  getDefaultPrivilegesForTier,
+  isListingCountedAsActiveSlot,
+  normalizePackagesMap,
+  resolveSubscriptionTierId,
+} from '../src/lib/packages.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'database.json');
@@ -71,6 +86,9 @@ export interface DatabaseSchema {
   privacyRequests?: PrivacyRequest[];
   adminPasscodes?: AdminPasscodeRecord[];
   adminPanelHmacSecret?: string;
+  packageSubscriptions?: PackageSubscription[];
+  subscriptionPaymentLocks?: Record<string, { subscriptionId: string; userId: string; packageId: string; createdAt: string }>;
+  subscriptionAuditLogs?: SubscriptionAuditLog[];
 }
 
 const defaultSettings: PlatformSettings = {
@@ -409,6 +427,18 @@ class Database {
           (raw as any).adminPasscodes = [];
           modified = true;
         }
+        if (!Array.isArray((raw as any).packageSubscriptions)) {
+          (raw as any).packageSubscriptions = [];
+          modified = true;
+        }
+        if (!(raw as any).subscriptionPaymentLocks || typeof (raw as any).subscriptionPaymentLocks !== 'object') {
+          (raw as any).subscriptionPaymentLocks = {};
+          modified = true;
+        }
+        if (!Array.isArray((raw as any).subscriptionAuditLogs)) {
+          (raw as any).subscriptionAuditLogs = [];
+          modified = true;
+        }
 
         if (Array.isArray(raw.users)) {
           raw.users = raw.users.map((u: any) => {
@@ -453,6 +483,9 @@ class Database {
       freeRenewalClaims: [],
       privacyRequests: [],
       adminPasscodes: [],
+      packageSubscriptions: [],
+      subscriptionPaymentLocks: {},
+      subscriptionAuditLogs: [],
     };
     this.saveData(initialData);
     return initialData;
@@ -1128,6 +1161,13 @@ class Database {
 
     this.data.listings = this.data.listings.filter(ad => {
       const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
+      const isSubscriptionLinked =
+        Boolean(ad.subscriptionId) ||
+        Boolean(ad.coveredBySubscription) ||
+        ad.paymentProvider === 'package_subscription';
+      if (isSubscriptionLinked && ad.status !== 'awaiting_payment') {
+        return true;
+      }
       // Permanent auto-deletion triggers after the 3-day grace period has passed,
       // or if any unverified unpaid fake listing with awaiting_payment is detected.
       const isPastGrace = !isNaN(expMs) && now >= expMs + threeDaysMs;
@@ -1486,15 +1526,19 @@ class Database {
 
   upsertListingFromSync(ad: Advertisement): boolean {
     if (!ad || !ad.id || this.isMockSyncId(ad.id)) return false;
-    // Enforce zero-fake-ads & auto-purge rules while allowing authorized free-posting ads
-    const isLegitFree = Boolean(ad.isFreeListing) || ad.paymentProvider === 'free_posting';
+    // Enforce zero-fake-ads & auto-purge rules while allowing authorized free-posting & subscription-covered ads
+    const isSubLinked =
+      Boolean(ad.subscriptionId) ||
+      Boolean(ad.coveredBySubscription) ||
+      ad.paymentProvider === 'package_subscription';
+    const isLegitFree = Boolean(ad.isFreeListing) || ad.paymentProvider === 'free_posting' || isSubLinked;
     if (ad.status === 'awaiting_payment' || ((!ad.feePaidUgx || Number(ad.feePaidUgx) <= 0) && !isLegitFree)) {
       return false;
     }
     const now = Date.now();
     const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
     const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
-    if (!isNaN(expMs) && now >= expMs + threeDaysMs) {
+    if (!isSubLinked && !isNaN(expMs) && now >= expMs + threeDaysMs) {
       return false;
     }
 
@@ -1774,6 +1818,597 @@ class Database {
     return false;
   }
 
+  // --- Package Subscriptions (Bronze, Business Pro Pack, Business Golden, Diamond) ---
+
+  private resolvePkgForSubscriptionTier(rawPkgId: string): { key: string; tier: EligibleSubscriptionTier; pkg: PromotionPackage } | null {
+    const tier = resolveSubscriptionTierId(rawPkgId);
+    if (!tier) return null;
+    const pkgMap = normalizePackagesMap(this.data.settings.packages, this.data.settings);
+    const targetKey = tier === 'bronze' ? (pkgMap.agent ? 'agent' : 'bronze') : tier;
+    const pkg = pkgMap[targetKey] || Object.values(pkgMap).find((p) => resolveSubscriptionTierId(p?.id, p) === tier);
+    if (!pkg) return null;
+    return { key: String(pkg.id || targetKey), tier, pkg };
+  }
+
+  getPackageSubscriptions(): PackageSubscription[] {
+    if (!Array.isArray(this.data.packageSubscriptions)) this.data.packageSubscriptions = [];
+    return [...this.data.packageSubscriptions].sort(
+      (a, b) => new Date(b.updatedAt || b.purchaseDate).getTime() - new Date(a.updatedAt || a.purchaseDate).getTime()
+    );
+  }
+
+  getUserPackageSubscriptions(userId: string): PackageSubscription[] {
+    return this.getPackageSubscriptions().filter((s) => s.userId === userId);
+  }
+
+  getSubscriptionAuditLogs(): SubscriptionAuditLog[] {
+    if (!Array.isArray(this.data.subscriptionAuditLogs)) this.data.subscriptionAuditLogs = [];
+    return [...this.data.subscriptionAuditLogs].sort(
+      (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+    );
+  }
+
+  addSubscriptionAuditLog(entry: Omit<SubscriptionAuditLog, 'id' | 'timestamp'>): SubscriptionAuditLog {
+    if (!Array.isArray(this.data.subscriptionAuditLogs)) this.data.subscriptionAuditLogs = [];
+    const rec: SubscriptionAuditLog = {
+      ...entry,
+      id: `sublog_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: new Date().toISOString(),
+    };
+    this.data.subscriptionAuditLogs.unshift(rec);
+    if (this.data.subscriptionAuditLogs.length > 500) {
+      this.data.subscriptionAuditLogs = this.data.subscriptionAuditLogs.slice(0, 500);
+    }
+    this.persist();
+    return rec;
+  }
+
+  enforceSubscriptionExpiry(targetUserId?: string): number {
+    if (!Array.isArray(this.data.packageSubscriptions)) return 0;
+    const nowMs = Date.now();
+    const now = new Date().toISOString();
+    let expiredCount = 0;
+
+    for (let i = 0; i < this.data.packageSubscriptions.length; i++) {
+      const sub = this.data.packageSubscriptions[i];
+      if (!sub || sub.status !== 'active') continue;
+      if (targetUserId && sub.userId !== targetUserId) continue;
+      const expMs = sub.expiresAt ? new Date(sub.expiresAt).getTime() : NaN;
+      if (isNaN(expMs) || expMs > nowMs) continue;
+
+      this.data.packageSubscriptions[i] = {
+        ...sub,
+        status: 'expired',
+        updatedAt: now,
+      };
+
+      for (const ad of this.data.listings) {
+        if (ad.sellerId !== sub.userId) continue;
+        const covered =
+          ad.subscriptionId === sub.id ||
+          Boolean(ad.coveredBySubscription) ||
+          resolveSubscriptionTierId(ad.packageId) !== null;
+        if (!covered) continue;
+        if (ad.status === 'active' || ad.status === 'pending_moderation') {
+          ad.status = 'expired';
+          ad.isFeatured = false;
+          ad.isPromoted = false;
+          ad.isBannerActive = false;
+        }
+      }
+
+      this.addSubscriptionAuditLog({
+        subscriptionId: sub.id,
+        userId: sub.userId,
+        userName: sub.userName || '',
+        actorId: 'system',
+        actorName: 'System Expiry Enforcer',
+        actorRole: 'system',
+        action: 'SUBSCRIPTION_EXPIRED',
+        packageId: sub.packageId,
+        packageName: sub.packageName,
+        details: `${sub.packageName} subscription expired automatically. Premium privileges paused while preserving products and history.`,
+      });
+      expiredCount++;
+    }
+
+    if (expiredCount > 0) this.persist();
+    return expiredCount;
+  }
+
+  computeUserSubscriptionSummary(userId: string): UserSubscriptionSummary {
+    this.enforceSubscriptionExpiry(userId);
+    const historySubs = this.getUserPackageSubscriptions(userId);
+    const nowMs = Date.now();
+    const activeSub =
+      historySubs.find((s) => s.status === 'active' && new Date(s.expiresAt).getTime() > nowMs) || null;
+    const currentSub = activeSub || historySubs[0] || null;
+
+    const activeListingIds = this.data.listings
+      .filter((ad) => ad.sellerId === userId && isListingCountedAsActiveSlot(ad, nowMs))
+      .map((ad) => ad.id);
+
+    const resolvedPkg = currentSub ? this.resolvePkgForSubscriptionTier(currentSub.packageId) : null;
+    const tier = resolvedPkg?.tier || (currentSub ? resolveSubscriptionTierId(currentSub.packageId) : null);
+    const defaultPriv = tier ? getDefaultPrivilegesForTier(tier) : {};
+    const privileges =
+      currentSub?.status === 'active' && activeSub
+        ? { ...defaultPriv, ...(resolvedPkg?.pkg?.privileges || {}), ...(currentSub.privileges || {}) }
+        : {};
+
+    const expMs = currentSub?.expiresAt ? new Date(currentSub.expiresAt).getTime() : 0;
+    const remainingMs = activeSub && !isNaN(expMs) ? Math.max(0, expMs - nowMs) : 0;
+    const remainingDays = activeSub ? Math.max(1, Math.ceil(remainingMs / (24 * 60 * 60 * 1000))) : 0;
+    const maxSlots = currentSub ? Math.max(1, Number(currentSub.listingLimit || resolvedPkg?.pkg?.listingQuantity || 1)) : 0;
+    const usedSlots = activeListingIds.length;
+    const availableSlots = activeSub ? Math.max(0, maxSlots - usedSlots) : 0;
+
+    return {
+      hasSubscription: Boolean(currentSub),
+      subscription: currentSub,
+      history: historySubs,
+      isActive: Boolean(activeSub),
+      isExpired: Boolean(currentSub && currentSub.status === 'expired'),
+      isExpiringSoon: Boolean(activeSub && remainingDays > 0 && remainingDays <= 7),
+      remainingDays,
+      maxSlots,
+      usedSlots,
+      availableSlots,
+      activeListingIds,
+      privileges,
+    };
+  }
+
+  recordSubscriptionActivity(
+    userId: string,
+    field: 'uploads' | 'edits' | 'deletes' | 'replaces' | 'reposts',
+    subscriptionId?: string
+  ): void {
+    if (!Array.isArray(this.data.packageSubscriptions)) return;
+    const idx = subscriptionId
+      ? this.data.packageSubscriptions.findIndex((s) => s.id === subscriptionId)
+      : this.data.packageSubscriptions.findIndex((s) => s.userId === userId && s.status === 'active');
+    if (idx === -1) return;
+    const sub = this.data.packageSubscriptions[idx];
+    const act = sub.activity ? { ...sub.activity } : { uploads: 0, edits: 0, deletes: 0, replaces: 0, reposts: 0 };
+    act[field] = Math.max(0, Number(act[field] || 0) + 1);
+    act.lastActivityAt = new Date().toISOString();
+    this.data.packageSubscriptions[idx] = { ...sub, activity: act, updatedAt: act.lastActivityAt };
+    this.persist();
+  }
+
+  reserveSubscriptionPaymentIntent(keys: string[], userId: string, packageId: string): { ok: boolean; error?: string } {
+    if (!this.data.subscriptionPaymentLocks || typeof this.data.subscriptionPaymentLocks !== 'object') {
+      this.data.subscriptionPaymentLocks = {};
+    }
+    const cleanKeys = Array.from(new Set(keys.map((k) => String(k || '').trim()).filter(Boolean)));
+    for (const k of cleanKeys) {
+      const existing = this.data.subscriptionPaymentLocks[k];
+      if (existing) {
+        if (existing.subscriptionId && !existing.subscriptionId.startsWith('pending_intent_')) {
+          return { ok: false, error: 'Payment reference was already used to activate a subscription.' };
+        }
+        if (existing.userId !== userId) {
+          return { ok: false, error: 'Payment reference belongs to another user.' };
+        }
+      }
+    }
+    const now = new Date().toISOString();
+    for (const k of cleanKeys) {
+      this.data.subscriptionPaymentLocks[k] = {
+        subscriptionId: `pending_intent_${Date.now()}`,
+        userId,
+        packageId,
+        createdAt: now,
+      };
+    }
+    this.persist();
+    return { ok: true };
+  }
+
+  getPendingSubscriptionLock(keys: string[]): { subscriptionId: string; userId: string; packageId: string; createdAt: string } | null {
+    const locks = this.data.subscriptionPaymentLocks || {};
+    for (const k of keys.map((v) => String(v || '').trim()).filter(Boolean)) {
+      if (locks[k]) return locks[k];
+    }
+    return null;
+  }
+
+  activateOrUpdateSubscription(params: {
+    userId: string;
+    userEmail?: string;
+    userName?: string;
+    userPhone?: string;
+    packageId: string;
+    mode?: 'purchase' | 'renewal' | 'upgrade' | 'admin_grant';
+    paymentReference: string;
+    transactionId?: string;
+    amountUgx: number;
+    actorId?: string;
+    actorName?: string;
+    actorRole?: 'admin' | 'seller' | 'buyer' | 'system';
+    provider?: string;
+    skipPaymentLock?: boolean;
+  }): { ok: boolean; alreadyActivated?: boolean; conflictError?: string; subscription?: PackageSubscription } {
+    if (!Array.isArray(this.data.packageSubscriptions)) this.data.packageSubscriptions = [];
+    if (!this.data.subscriptionPaymentLocks) this.data.subscriptionPaymentLocks = {};
+
+    const resolved = this.resolvePkgForSubscriptionTier(params.packageId);
+    if (!resolved) {
+      return { ok: false, conflictError: 'Only Bronze, Business Pro Pack, Business Golden, and Diamond support package subscriptions.' };
+    }
+
+    const lockKeys = Array.from(
+      new Set([String(params.transactionId || '').trim(), String(params.paymentReference || '').trim()].filter(Boolean))
+    );
+    if (!params.skipPaymentLock && lockKeys.length > 0) {
+      for (const k of lockKeys) {
+        const existingLock = this.data.subscriptionPaymentLocks[k];
+        if (existingLock) {
+          if (existingLock.userId === params.userId && existingLock.subscriptionId && !existingLock.subscriptionId.startsWith('pending_intent_')) {
+            const existingSub = this.data.packageSubscriptions.find((s) => s.id === existingLock.subscriptionId);
+            if (existingSub) return { ok: true, alreadyActivated: true, subscription: existingSub };
+          }
+          if (!existingLock.subscriptionId.startsWith('pending_intent_')) {
+            return { ok: false, conflictError: 'This payment reference has already been used to activate a subscription.' };
+          }
+          if (existingLock.userId !== params.userId) {
+            return { ok: false, conflictError: 'This payment reference belongs to another account.' };
+          }
+        }
+      }
+    }
+
+    const now = new Date().toISOString();
+    const nowMs = Date.now();
+    const pkg = resolved.pkg;
+    const durationDays = Math.max(1, Number(pkg.durationDays || 30));
+    const listingLimit = Math.max(1, Number(pkg.listingQuantity || 1));
+    const privileges = { ...getDefaultPrivilegesForTier(resolved.tier), ...(pkg.privileges || {}) };
+    const mode = params.mode || 'purchase';
+
+    const userSubs = this.getUserPackageSubscriptions(params.userId);
+    const activeSub = userSubs.find((s) => s.status === 'active' && new Date(s.expiresAt).getTime() > nowMs) || null;
+    const latestSameTier = userSubs.find((s) => resolveSubscriptionTierId(s.packageId) === resolved.tier) || null;
+
+    let targetSub: PackageSubscription;
+
+    if (mode === 'renewal' && (activeSub || latestSameTier)) {
+      const baseSub =
+        activeSub && resolveSubscriptionTierId(activeSub.packageId) === resolved.tier
+          ? activeSub
+          : (latestSameTier || activeSub)!;
+      const prevExpMs = baseSub.expiresAt ? new Date(baseSub.expiresAt).getTime() : nowMs;
+      const startMs = Math.max(nowMs, isNaN(prevExpMs) ? nowMs : prevExpMs);
+      const newExpiresAt = new Date(startMs + durationDays * 24 * 60 * 60 * 1000).toISOString();
+      const histEntry: SubscriptionPaymentHistoryEntry = {
+        id: `subhist_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        type: 'renewal',
+        packageId: resolved.key,
+        packageName: pkg.name,
+        amountUgx: params.amountUgx,
+        paymentReference: params.paymentReference,
+        transactionId: params.transactionId,
+        provider: params.provider || 'jjuma_pay',
+        purchasedAt: now,
+        previousExpiresAt: baseSub.expiresAt,
+        newExpiresAt,
+        listingLimit,
+      };
+      targetSub = {
+        ...baseSub,
+        userEmail: params.userEmail || baseSub.userEmail || '',
+        userName: params.userName || baseSub.userName || '',
+        userPhone: params.userPhone || baseSub.userPhone || '',
+        packageId: resolved.key,
+        packageName: pkg.name,
+        paymentReference: params.paymentReference,
+        transactionId: params.transactionId || baseSub.transactionId,
+        amountUgx: Number(baseSub.amountUgx || 0) + params.amountUgx,
+        listingLimit,
+        expiresAt: newExpiresAt,
+        status: 'active',
+        privileges,
+        history: [histEntry, ...(Array.isArray(baseSub.history) ? baseSub.history : [])],
+        updatedAt: now,
+      };
+      const idx = this.data.packageSubscriptions.findIndex((s) => s.id === baseSub.id);
+      if (idx !== -1) this.data.packageSubscriptions[idx] = targetSub;
+      else this.data.packageSubscriptions.unshift(targetSub);
+    } else {
+      if (activeSub && activeSub.id) {
+        const prevIdx = this.data.packageSubscriptions.findIndex((s) => s.id === activeSub.id);
+        if (prevIdx !== -1) {
+          this.data.packageSubscriptions[prevIdx] = {
+            ...activeSub,
+            status: mode === 'upgrade' ? 'upgraded' : 'expired',
+            updatedAt: now,
+          };
+        }
+      }
+      const newSubId = `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const newExpiresAt = new Date(nowMs + durationDays * 24 * 60 * 60 * 1000).toISOString();
+      const histEntry: SubscriptionPaymentHistoryEntry = {
+        id: `subhist_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        type: mode === 'admin_grant' ? 'admin_grant' : mode === 'upgrade' ? 'upgrade' : 'purchase',
+        packageId: resolved.key,
+        packageName: pkg.name,
+        amountUgx: params.amountUgx,
+        paymentReference: params.paymentReference,
+        transactionId: params.transactionId,
+        provider: params.provider || 'jjuma_pay',
+        purchasedAt: now,
+        previousExpiresAt: activeSub?.expiresAt,
+        newExpiresAt,
+        listingLimit,
+      };
+      targetSub = {
+        id: newSubId,
+        userId: params.userId,
+        userEmail: params.userEmail || '',
+        userName: params.userName || '',
+        userPhone: params.userPhone || '',
+        packageId: resolved.key,
+        packageName: pkg.name,
+        paymentReference: params.paymentReference,
+        transactionId: params.transactionId || '',
+        amountUgx: params.amountUgx,
+        listingLimit,
+        purchaseDate: now,
+        expiresAt: newExpiresAt,
+        status: 'active',
+        privileges,
+        history: [histEntry],
+        activity: { uploads: 0, edits: 0, deletes: 0, replaces: 0, reposts: 0 },
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.data.packageSubscriptions.unshift(targetSub);
+    }
+
+    for (const ad of this.data.listings) {
+      if (ad.sellerId !== params.userId) continue;
+      if ((ad.status === 'active' || ad.status === 'pending_moderation') && (ad.subscriptionId || ad.coveredBySubscription)) {
+        ad.subscriptionId = targetSub.id;
+        ad.subscriptionPackageId = targetSub.packageId;
+        ad.packageId = targetSub.packageId as any;
+        ad.coveredBySubscription = true;
+        ad.expiresAt = targetSub.expiresAt;
+        ad.isPromoted = Boolean(privileges.priorityPlacement ?? true);
+        ad.isFeatured = Boolean(privileges.featuredBadge);
+      }
+    }
+
+    if (!params.skipPaymentLock) {
+      for (const k of lockKeys) {
+        this.data.subscriptionPaymentLocks[k] = {
+          subscriptionId: targetSub.id,
+          userId: params.userId,
+          packageId: resolved.key,
+          createdAt: now,
+        };
+      }
+    }
+
+    this.addSubscriptionAuditLog({
+      subscriptionId: targetSub.id,
+      userId: params.userId,
+      userName: params.userName || '',
+      actorId: params.actorId || params.userId,
+      actorName: params.actorName || params.userName || 'Subscriber',
+      actorRole: params.actorRole || 'seller',
+      action:
+        mode === 'renewal'
+          ? 'SUBSCRIPTION_RENEWED'
+          : mode === 'upgrade'
+            ? 'SUBSCRIPTION_UPGRADED'
+            : mode === 'admin_grant'
+              ? 'ADMIN_GRANTED'
+              : 'SUBSCRIPTION_ACTIVATED',
+      packageId: resolved.key,
+      packageName: pkg.name,
+      details: `${pkg.name} ${mode === 'renewal' ? 'renewed' : mode === 'upgrade' ? 'upgraded' : 'activated'} (Slots: ${listingLimit}, Expires: ${targetSub.expiresAt}, Ref: ${params.paymentReference})`,
+    });
+
+    this.persist();
+    return { ok: true, subscription: targetSub };
+  }
+
+  adminManageSubscription(params: {
+    actionType: 'extend' | 'change_package' | 'update_limit' | 'set_status' | 'grant';
+    subscriptionId?: string;
+    userId?: string;
+    packageId?: string;
+    extendDays?: number;
+    listingLimit?: number;
+    status?: PackageSubscription['status'];
+    note?: string;
+    actor: User;
+  }): { ok: boolean; error?: string; subscription?: PackageSubscription } {
+    if (!Array.isArray(this.data.packageSubscriptions)) this.data.packageSubscriptions = [];
+    const { actionType, actor } = params;
+
+    if (actionType === 'grant') {
+      const targetUserId = String(params.userId || '').trim();
+      const resolved = this.resolvePkgForSubscriptionTier(String(params.packageId || ''));
+      if (!targetUserId || !resolved) {
+        return { ok: false, error: 'Valid userId and eligible packageId required.' };
+      }
+      const targetUser = this.getUser(targetUserId);
+      const granted = this.activateOrUpdateSubscription({
+        userId: targetUserId,
+        userEmail: targetUser?.email || '',
+        userName: targetUser?.businessName || targetUser?.name || 'Subscriber',
+        userPhone: targetUser?.phone || '',
+        packageId: resolved.key,
+        mode: 'admin_grant',
+        paymentReference: `ADMIN-GRANT-${Date.now()}`,
+        amountUgx: 0,
+        actorId: actor.id,
+        actorName: actor.name,
+        actorRole: 'admin',
+        provider: 'admin_grant',
+        skipPaymentLock: true,
+      });
+      return granted.ok ? { ok: true, subscription: granted.subscription } : { ok: false, error: granted.conflictError };
+    }
+
+    const idx = this.data.packageSubscriptions.findIndex((s) => s.id === params.subscriptionId);
+    if (idx === -1) return { ok: false, error: 'Subscription not found.' };
+    const existing = this.data.packageSubscriptions[idx];
+    const now = new Date().toISOString();
+    const nowMs = Date.now();
+    let updated: PackageSubscription = { ...existing, updatedAt: now };
+    let auditAction = 'ADMIN_UPDATED_SUBSCRIPTION';
+    let details = '';
+
+    if (actionType === 'extend') {
+      const days = Math.max(1, Math.min(3650, Math.round(Number(params.extendDays || 30))));
+      const baseMs = Math.max(nowMs, existing.expiresAt ? new Date(existing.expiresAt).getTime() : nowMs);
+      updated.expiresAt = new Date(baseMs + days * 24 * 60 * 60 * 1000).toISOString();
+      updated.status = 'active';
+      auditAction = 'ADMIN_EXTENDED_SUBSCRIPTION';
+      details = `Extended ${existing.packageName} by ${days} days until ${updated.expiresAt}${params.note ? ` — ${params.note}` : ''}`;
+    } else if (actionType === 'change_package') {
+      const resolved = this.resolvePkgForSubscriptionTier(String(params.packageId || ''));
+      if (!resolved) return { ok: false, error: 'Selected package is not an eligible subscription package.' };
+      updated.packageId = resolved.key;
+      updated.packageName = resolved.pkg.name;
+      updated.listingLimit = Math.max(1, Number(resolved.pkg.listingQuantity || existing.listingLimit || 1));
+      updated.privileges = { ...getDefaultPrivilegesForTier(resolved.tier), ...(resolved.pkg.privileges || {}) };
+      auditAction = 'ADMIN_CHANGED_PACKAGE';
+      details = `Changed subscription package from ${existing.packageName} to ${resolved.pkg.name}${params.note ? ` — ${params.note}` : ''}`;
+    } else if (actionType === 'update_limit') {
+      const nextLimit = Math.max(1, Math.min(10000, Math.round(Number(params.listingLimit || existing.listingLimit || 1))));
+      updated.listingLimit = nextLimit;
+      auditAction = 'ADMIN_UPDATED_LISTING_LIMIT';
+      details = `Adjusted listing limit for ${existing.packageName} from ${existing.listingLimit} to ${nextLimit}${params.note ? ` — ${params.note}` : ''}`;
+    } else if (actionType === 'set_status') {
+      const nextStatus = params.status;
+      if (!nextStatus || !['active', 'expired', 'cancelled', 'upgraded'].includes(nextStatus)) {
+        return { ok: false, error: 'Valid status (active, expired, cancelled) is required.' };
+      }
+      updated.status = nextStatus;
+      auditAction = 'ADMIN_SET_SUBSCRIPTION_STATUS';
+      details = `Changed subscription status from ${existing.status} to ${nextStatus}${params.note ? ` — ${params.note}` : ''}`;
+    } else {
+      return { ok: false, error: 'Unsupported admin subscription action.' };
+    }
+
+    this.data.packageSubscriptions[idx] = updated;
+    if (updated.status === 'active') {
+      for (const ad of this.data.listings) {
+        if (ad.sellerId !== updated.userId) continue;
+        if ((ad.subscriptionId === updated.id || ad.coveredBySubscription) && (ad.status === 'active' || ad.status === 'pending_moderation')) {
+          ad.packageId = updated.packageId as any;
+          ad.subscriptionPackageId = updated.packageId;
+          ad.expiresAt = updated.expiresAt;
+        }
+      }
+    } else if (updated.status === 'expired' || updated.status === 'cancelled') {
+      for (const ad of this.data.listings) {
+        if (ad.sellerId !== updated.userId) continue;
+        if ((ad.subscriptionId === updated.id || ad.coveredBySubscription) && (ad.status === 'active' || ad.status === 'pending_moderation')) {
+          ad.status = 'expired';
+          ad.isFeatured = false;
+          ad.isPromoted = false;
+          ad.isBannerActive = false;
+        }
+      }
+    }
+
+    this.addSubscriptionAuditLog({
+      subscriptionId: updated.id,
+      userId: updated.userId,
+      userName: updated.userName || '',
+      actorId: actor.id,
+      actorName: actor.name,
+      actorRole: 'admin',
+      action: auditAction,
+      packageId: updated.packageId,
+      packageName: updated.packageName,
+      details,
+    });
+    this.persist();
+    return { ok: true, subscription: updated };
+  }
+
+  getAdminSubscriptionOverview(): AdminSubscriptionOverview {
+    this.enforceSubscriptionExpiry();
+    const nowMs = Date.now();
+    const pkgMap = normalizePackagesMap(this.data.settings.packages, this.data.settings);
+    const allSubs = this.getPackageSubscriptions().map((s) => {
+      const user = this.getUser(s.userId);
+      const userListings = this.data.listings.filter((ad) => ad.sellerId === s.userId);
+      const userActiveSlots = userListings.filter((ad) => isListingCountedAsActiveSlot(ad, nowMs));
+      const matchingSubProducts = userListings.filter(
+        (ad) => ad.subscriptionId === s.id || resolveSubscriptionTierId(ad.packageId) === resolveSubscriptionTierId(s.packageId)
+      );
+      const expMs = s.expiresAt ? new Date(s.expiresAt).getTime() : 0;
+      const isAct = s.status === 'active' && !isNaN(expMs) && expMs > nowMs;
+      const remainingDays = isAct ? Math.max(1, Math.ceil((expMs - nowMs) / (24 * 60 * 60 * 1000))) : 0;
+      const maxSlots = Math.max(1, Number(s.listingLimit || 1));
+      const usedSlots = isAct ? userActiveSlots.length : 0;
+      return {
+        ...s,
+        userName: user?.businessName || user?.name || s.userName || 'Subscriber',
+        userEmail: user?.email || s.userEmail || '',
+        userPhone: user?.phone || s.userPhone || '',
+        remainingDays,
+        isExpiringSoon: isAct && remainingDays > 0 && remainingDays <= 7,
+        usedSlots,
+        availableSlots: isAct ? Math.max(0, maxSlots - usedSlots) : 0,
+        activeListingsCount: userActiveSlots.length,
+        totalProductsCount: matchingSubProducts.length,
+      };
+    });
+
+    const uniqueUserIds = new Set(allSubs.map((s) => s.userId).filter(Boolean));
+    const activeSubs = allSubs.filter((s) => s.status === 'active' && s.remainingDays > 0);
+    const expiredSubs = allSubs.filter((s) => s.status === 'expired');
+    const expiringSoonSubs = activeSubs.filter((s) => s.isExpiringSoon);
+    const totalPackageRevenueUgx = allSubs.reduce((sum, s) => sum + Math.max(0, Number(s.amountUgx || 0)), 0);
+    const totalActiveSubscribedListings = this.data.listings.filter((ad) => isListingCountedAsActiveSlot(ad, nowMs)).length;
+
+    const byPackage = ELIGIBLE_SUBSCRIPTION_TIER_ORDER.map((tier) => {
+      const targetKey = tier === 'bronze' ? (pkgMap.agent ? 'agent' : 'bronze') : tier;
+      const pkg = pkgMap[targetKey];
+      const tierSubs = allSubs.filter((s) => resolveSubscriptionTierId(s.packageId) === tier);
+      const tierActive = tierSubs.filter((s) => s.status === 'active' && s.remainingDays > 0);
+      const tierActivityCount = tierSubs.reduce((acc, s) => {
+        const a = s.activity || { uploads: 0, edits: 0, deletes: 0, replaces: 0, reposts: 0 };
+        return acc + Number(a.uploads || 0) + Number(a.edits || 0) + Number(a.deletes || 0) + Number(a.replaces || 0) + Number(a.reposts || 0);
+      }, 0);
+      const activeListingsCount = this.data.listings.filter(
+        (ad) => isListingCountedAsActiveSlot(ad, nowMs) && resolveSubscriptionTierId(ad.packageId) === tier
+      ).length;
+      return {
+        packageId: pkg?.id || targetKey,
+        packageName: pkg?.name || getCanonicalTierLabel(tier),
+        activeCount: tierActive.length,
+        expiredCount: tierSubs.filter((s) => s.status === 'expired').length,
+        expiringSoonCount: tierActive.filter((s) => s.isExpiringSoon).length,
+        revenueUgx: tierSubs.reduce((sum, s) => sum + Math.max(0, Number(s.amountUgx || 0)), 0),
+        activeListingsCount,
+        activityCount: tierActivityCount,
+      };
+    });
+
+    return {
+      stats: {
+        totalSubscribers: allSubs.length,
+        uniqueSubscribers: uniqueUserIds.size,
+        activeSubscriptions: activeSubs.length,
+        expiredSubscriptions: expiredSubs.length,
+        expiringSoonCount: expiringSoonSubs.length,
+        totalPackageRevenueUgx,
+        totalActiveSubscribedListings,
+      },
+      byPackage,
+      subscriptions: allSubs,
+      auditLogs: this.getSubscriptionAuditLogs().slice(0, 120),
+    };
+  }
 
 }
 

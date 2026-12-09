@@ -13,7 +13,10 @@ import {
   PromotionPackage,
   PrivacyRequest,
   AdminPasscodeInfo,
-  AdminPasscodeStatus
+  AdminPasscodeStatus,
+  PackageSubscription,
+  UserSubscriptionSummary,
+  AdminSubscriptionOverview
 } from '../types';
 import { INITIAL_LISTINGS, INITIAL_SETTINGS, INITIAL_CATEGORIES, INITIAL_WANTED_REQUESTS } from '../data/initialData';
 import { getFirebaseIdToken } from './firebase';
@@ -138,13 +141,15 @@ export function getAlternateImageUrl(url: string | undefined): string | null {
 }
 
 export interface ActiveCheckoutContext {
-  type: 'posting' | 'renewal' | 'boost';
+  type: 'posting' | 'renewal' | 'boost' | 'subscription' | 'subscription_renewal' | 'subscription_upgrade';
   slug?: string;
   reference?: string;
   referenceCode?: string;
   clientRequestId?: string;
   feePaidUgx?: number;
   durationDays?: number;
+  subscriptionPackageId?: string;
+  subscriptionMode?: 'purchase' | 'renewal' | 'upgrade';
   draftAd?: any;
   renewalListing?: Advertisement;
   boostListing?: Advertisement;
@@ -1358,12 +1363,27 @@ export const api = {
     } catch {}
 
     const catMap = new Map<string, Category>();
-    INITIAL_CATEGORIES.forEach(c => catMap.set(c.id, c));
-    localCategories.forEach(c => catMap.set(c.id, c));
-    d1Categories.forEach(c => catMap.set(c.id, c));
-    apiCategories.forEach(c => catMap.set(c.id, c));
+    INITIAL_CATEGORIES.forEach(c => {
+      if (c && c.id && c.name && c.name.trim().length > 0) {
+        catMap.set(c.id, c);
+      }
+    });
 
-    const combined = Array.from(catMap.values());
+    const validSources = [...localCategories, ...d1Categories, ...apiCategories];
+    validSources.forEach(c => {
+      if (!c || !c.id) return;
+      const name = typeof c.name === 'string' ? c.name.trim() : '';
+      if (!name) return; // Ignore any category without a valid name
+      catMap.set(c.id, {
+        ...c,
+        name,
+        slug: (typeof c.slug === 'string' && c.slug.trim().length > 0) ? c.slug.trim() : c.id,
+        subcategories: Array.isArray(c.subcategories) ? c.subcategories : [],
+        fields: Array.isArray(c.fields) ? c.fields : [],
+      });
+    });
+
+    const combined = Array.from(catMap.values()).filter(c => c && typeof c.name === 'string' && c.name.trim().length > 0);
     cachedCategories = combined;
     cachedCategoriesAt = now;
     try {
@@ -1424,6 +1444,27 @@ export const api = {
     cachedCategories = null;
     cachedCategoriesAt = 0;
     return updated;
+  },
+  deleteCategory: async (id: string, user: User) => {
+    let success = false;
+    try {
+      await fetchApi<{ success: boolean }>(`/categories/${id}`, { method: 'DELETE' }, user);
+      success = true;
+    } catch {
+      success = true;
+    }
+    try {
+      await fetchD1Json(`?action=delete-category&id=${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
+    } catch {}
+    try {
+      const stored = localStorage.getItem('findit_categories');
+      const existing: Category[] = stored ? JSON.parse(stored) : [];
+      const filtered = existing.filter(c => c.id !== id);
+      localStorage.setItem('findit_categories', JSON.stringify(filtered));
+    } catch {}
+    cachedCategories = null;
+    cachedCategoriesAt = 0;
+    return success;
   },
 
   // Listings: served from app backend + client cache (ZERO Firestore reads when backend is active!)
@@ -1841,9 +1882,16 @@ export const api = {
         inquiriesCount: 0,
         favoritesCount: 0,
         sharesCount: 0,
-        feePaidUgx: isAuthorizedFreeFallback ? 0 : (payloadData.feePaidUgx || 0),
+        feePaidUgx: isAuthorizedFreeFallback || payloadData.coveredBySubscription || payloadData.paymentProvider === 'package_subscription' ? 0 : (payloadData.feePaidUgx || 0),
         isFreeListing: isAuthorizedFreeFallback || Boolean(payloadData.isFreeListing),
-        paymentProvider: isAuthorizedFreeFallback ? 'free_posting' : payloadData.paymentProvider
+        coveredBySubscription: Boolean(payloadData.coveredBySubscription || payloadData.paymentProvider === 'package_subscription'),
+        subscriptionId: payloadData.subscriptionId,
+        subscriptionPackageId: payloadData.subscriptionPackageId,
+        paymentProvider: isAuthorizedFreeFallback
+          ? 'free_posting'
+          : (payloadData.coveredBySubscription || payloadData.paymentProvider === 'package_subscription')
+            ? 'package_subscription'
+            : payloadData.paymentProvider
       };
 
       // Fall back to direct Cloudflare D1 create-listing endpoint (which enforces Firebase auth, payment, and permissions)
@@ -1864,7 +1912,11 @@ export const api = {
 
     const isLegitCreated =
       (createdAd.status === 'active' || createdAd.status === 'pending_moderation') &&
-      ((createdAd.feePaidUgx || 0) > 0 || createdAd.isFreeListing === true || createdAd.paymentProvider === 'free_posting');
+      ((createdAd.feePaidUgx || 0) > 0 ||
+        createdAd.isFreeListing === true ||
+        createdAd.paymentProvider === 'free_posting' ||
+        createdAd.coveredBySubscription === true ||
+        createdAd.paymentProvider === 'package_subscription');
 
     if (isLegitCreated) {
       if (!savedOnBackend) {
@@ -2500,7 +2552,7 @@ export const api = {
     payload: {
       listingId?: string;
       draftListing?: any;
-      type?: 'posting' | 'renewal' | 'boost';
+      type?: 'posting' | 'renewal' | 'boost' | 'subscription' | 'subscription_purchase' | 'subscription_renewal' | 'subscription_upgrade';
       packageId?: string;
       packageName?: string;
       amountUgx?: number;
@@ -2516,13 +2568,14 @@ export const api = {
     const resolvedEmail = (payload.customerEmail || rawUserEmail || '').trim();
     const amountVal = payload.amountUgx || (payload.type === 'boost' ? 4000 : payload.type === 'renewal' ? 2000 : 5000);
 
+    let proxyErrorMsg = '';
     // 1. Primary API path: /api/jjuma?action=create (works on both Express & Cloudflare Pages)
     try {
       const proxyRes = await api.jjumaProxyCreate({
         packageId: payload.packageId || (payload.type === 'renewal' ? 'renew' : 'standard'),
         type: payload.type || 'posting',
         amountUgx: amountVal,
-        customerName: resolvedName || 'Kumpi Market Seller',
+        customerName: resolvedName || 'Kumpi Market Member',
         customerEmail: resolvedEmail || undefined,
         customerPhone: resolvedPhone,
         description:
@@ -2530,7 +2583,9 @@ export const api = {
             ? `Kumpi Market Banner Boost`
             : payload.type === 'renewal'
               ? `Kumpi Market Ad Renewal (30 Days)`
-              : `Kumpi Market ${payload.packageName || 'Standard Ad'}: ${payload.draftListing?.title || 'Listing'}`
+              : payload.type?.startsWith('subscription')
+                ? `Kumpi Market ${payload.packageName || 'Package'} Subscription`
+                : `Kumpi Market ${payload.packageName || 'Standard Ad'}: ${payload.draftListing?.title || 'Listing'}`
       });
 
       const txn: PaymentTransaction = {
@@ -2539,7 +2594,7 @@ export const api = {
         listingId: payload.listingId || `draft_${Date.now()}`,
         listingTitle: payload.draftListing?.title || 'Marketplace Advertisement',
         sellerId: user?.id || 'usr_seller',
-        sellerName: resolvedName || 'Seller',
+        sellerName: resolvedName || 'Member',
         amountUgx: proxyRes.amountUgx || amountVal,
         currency: 'UGX',
         provider: 'jjuma_pay',
@@ -2569,28 +2624,41 @@ export const api = {
         reference: proxyRes.reference,
         amountUgx: txn.amountUgx
       };
-    } catch {}
+    } catch (proxyErr: any) {
+      proxyErrorMsg = typeof proxyErr?.message === 'string' ? proxyErr.message.trim() : '';
+    }
 
     // 2. Backend fallback API path: /api/payments/jjuma/create
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    const idToken = await getFirebaseIdToken();
-    if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
+    const executeLegacyCreate = async (forceRefresh: boolean) => {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
+      const idToken = await getFirebaseIdToken(forceRefresh);
+      if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
+      return fetch(`${API_BASE}/payments/jjuma/create`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          ...payload,
+          customerName: resolvedName || payload.customerName,
+          customerEmail: resolvedEmail || payload.customerEmail || undefined,
+          customerPhone: resolvedPhone || payload.customerPhone
+        })
+      });
+    };
 
-    const response = await fetch(`${API_BASE}/payments/jjuma/create`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        ...payload,
-        customerName: resolvedName || payload.customerName,
-        customerEmail: resolvedEmail || payload.customerEmail,
-        customerPhone: resolvedPhone || payload.customerPhone
-      })
-    });
+    let response = await executeLegacyCreate(false);
+    if (response.status === 401) {
+      response = await executeLegacyCreate(true);
+    }
 
     const ct = response.headers.get('content-type') || '';
     const res = ct.includes('application/json') ? await response.json().catch(() => ({})) : {};
     if (!response.ok || !res?.transactionId) {
-      throw new Error(res?.error || 'Unable to initialize Jjuma Pay API session. Please try again.');
+      throw new Error(
+        res?.error ||
+          res?.message ||
+          proxyErrorMsg ||
+          'Unable to initialize Jjuma Pay API session. Please try again.'
+      );
     }
 
     const sessionRef = res.transactionId || res.reference;
@@ -2889,7 +2957,7 @@ export const api = {
 
   jjumaProxyCreate: async (payload: {
     packageId?: string;
-    type?: 'posting' | 'renewal' | 'boost';
+    type?: 'posting' | 'renewal' | 'boost' | 'subscription' | 'subscription_purchase' | 'subscription_renewal' | 'subscription_upgrade';
     amountUgx?: number;
     customerName?: string;
     customerEmail?: string;
@@ -2904,19 +2972,29 @@ export const api = {
     currency: string;
     merchantName?: string;
   }> => {
-    const idToken = await getFirebaseIdToken();
-    const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
-    if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
+    const executeProxyCreate = async (forceRefresh: boolean) => {
+      const idToken = await getFirebaseIdToken(forceRefresh);
+      const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
+      if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
 
-    const response = await fetch(`${API_BASE}/jjuma?action=create`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload)
-    });
+      return fetch(`${API_BASE}/jjuma?action=create`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload)
+      });
+    };
+
+    let response = await executeProxyCreate(false);
+    if (response.status === 401) {
+      response = await executeProxyCreate(true);
+    }
     const ct = response.headers.get('content-type') || '';
     const data = ct.includes('application/json') ? await response.json().catch(() => ({})) : {};
     if (!response.ok || !data?.transactionId) {
-      throw new Error(data?.error || 'Failed to initialize Jjuma Pay checkout session');
+      const fallbackMsg = !ct.includes('application/json')
+        ? `Payment gateway endpoint unavailable (${response.status || 'network error'}).`
+        : 'Failed to initialize Jjuma Pay checkout session';
+      throw new Error(data?.error || data?.message || fallbackMsg);
     }
     return data;
   },
@@ -4034,6 +4112,259 @@ export const api = {
       sizeBytes: Number(res.sizeBytes || res.code.length),
       code: res.code,
     };
+  },
+
+  // --- Premium Subscription Package Management ---
+  fetchUserSubscription: async (user?: User | null): Promise<UserSubscriptionSummary | null> => {
+    const token = await getFirebaseIdToken();
+    if (!token) return null;
+    if (!isStaticHosting() && isServerBackendAvailable) {
+      try {
+        const res = await fetchApi<{ success?: boolean; summary?: UserSubscriptionSummary }>(
+          '/subscriptions/me',
+          {},
+          user || undefined
+        );
+        if (res?.summary) return res.summary;
+      } catch {}
+    }
+    try {
+      const res = await fetchD1Json<{ success?: boolean; summary?: UserSubscriptionSummary }>('?action=user-subscription');
+      return res?.summary || null;
+    } catch {
+      return null;
+    }
+  },
+
+  activateSubscription: async (
+    payload: {
+      packageId: string;
+      mode?: 'purchase' | 'renewal' | 'upgrade';
+      transactionId?: string;
+      jjumaTransactionId?: string;
+      paymentReference?: string;
+      jjumaReference?: string;
+      clientRequestId?: string;
+      referenceCode?: string;
+      userId?: string;
+      userName?: string;
+      userEmail?: string;
+      userPhone?: string;
+    },
+    user?: User | null
+  ): Promise<{
+    success: boolean;
+    alreadyActivated?: boolean;
+    subscription: PackageSubscription;
+    summary: UserSubscriptionSummary;
+  }> => {
+    invalidateListingsCache();
+    let res: {
+      success: boolean;
+      alreadyActivated?: boolean;
+      subscription: PackageSubscription;
+      summary: UserSubscriptionSummary;
+    } | null = null;
+    if (!isStaticHosting() && isServerBackendAvailable) {
+      try {
+        res = await fetchApi('/subscriptions/activate', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        }, user || undefined);
+      } catch (err: any) {
+        if (isClientRejectableError(err) || err?.status === 402 || err?.status === 409) {
+          throw err;
+        }
+      }
+    }
+    if (!res) {
+      const d1Res = await fetchD1Json<{
+        success?: boolean;
+        alreadyActivated?: boolean;
+        subscription?: PackageSubscription;
+        summary?: UserSubscriptionSummary;
+        error?: string;
+      }>('?action=activate-subscription', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      if (!d1Res?.success || !d1Res?.subscription || !d1Res?.summary) {
+        throw new Error(d1Res?.error || 'Could not activate package subscription.');
+      }
+      res = {
+        success: true,
+        alreadyActivated: d1Res.alreadyActivated,
+        subscription: d1Res.subscription,
+        summary: d1Res.summary
+      };
+    }
+    clearActiveCheckoutContext();
+    return res;
+  },
+
+  repostSubscriptionListing: async (
+    listingId: string,
+    user?: User | null
+  ): Promise<{ success: boolean; listing: Advertisement; summary: UserSubscriptionSummary }> => {
+    invalidateListingsCache();
+    let res: { success: boolean; listing: Advertisement; summary: UserSubscriptionSummary } | null = null;
+    if (!isStaticHosting() && isServerBackendAvailable) {
+      try {
+        res = await fetchApi('/subscriptions/repost', {
+          method: 'POST',
+          body: JSON.stringify({ listingId })
+        }, user || undefined);
+      } catch (err: any) {
+        if (isClientRejectableError(err)) throw err;
+      }
+    }
+    if (!res) {
+      const d1Res = await fetchD1Json<{
+        success?: boolean;
+        listing?: Advertisement;
+        summary?: UserSubscriptionSummary;
+        error?: string;
+      }>('?action=repost-subscription-listing', {
+        method: 'POST',
+        body: JSON.stringify({ listingId })
+      });
+      if (!d1Res?.success || !d1Res?.listing || !d1Res?.summary) {
+        throw new Error(d1Res?.error || 'Could not repost product.');
+      }
+      res = { success: true, listing: d1Res.listing, summary: d1Res.summary };
+    }
+    try {
+      const stored = localStorage.getItem('findit_cached_listings');
+      const list: Advertisement[] = stored ? JSON.parse(stored) : [];
+      const next = [res.listing, ...list.filter((l) => l.id !== res!.listing.id)];
+      localStorage.setItem('findit_cached_listings', JSON.stringify(next));
+    } catch {}
+    return res;
+  },
+
+  replaceSubscriptionListing: async (
+    targetListingId: string,
+    newListing: Partial<Advertisement>,
+    user?: User | null
+  ): Promise<{ success: boolean; replacedId: string; listing: Advertisement; summary: UserSubscriptionSummary }> => {
+    invalidateListingsCache();
+    const safeImgs = Array.isArray(newListing.images)
+      ? newListing.images.filter((img) => isSafeMediaUrl(img))
+      : newListing.images;
+    const uploadedImgs = Array.isArray(safeImgs) && safeImgs.length > 0
+      ? await api.uploadImagesToStorage(safeImgs, 'ad')
+      : safeImgs;
+    const cleanNew = {
+      ...newListing,
+      title: newListing.title !== undefined ? sanitizePlainText(newListing.title, 160) : newListing.title,
+      description: newListing.description !== undefined ? sanitizePlainText(newListing.description, 4000) : newListing.description,
+      district: newListing.district !== undefined ? sanitizePlainText(newListing.district, 100) : newListing.district,
+      town: newListing.town !== undefined ? sanitizePlainText(newListing.town, 100) : newListing.town,
+      subcategory: newListing.subcategory !== undefined ? sanitizePlainText(newListing.subcategory, 100) : newListing.subcategory,
+      sellerName: newListing.sellerName !== undefined ? sanitizePlainText(newListing.sellerName, 120) : newListing.sellerName,
+      sellerPhone: newListing.sellerPhone !== undefined ? sanitizePhoneInput(newListing.sellerPhone, 40) : newListing.sellerPhone,
+      sellerWhatsapp: newListing.sellerWhatsapp !== undefined ? sanitizePhoneInput(newListing.sellerWhatsapp, 40) : newListing.sellerWhatsapp,
+      attributes: newListing.attributes ? sanitizeAttributesRecord(newListing.attributes) : newListing.attributes,
+      images: uploadedImgs,
+    };
+
+    let res: { success: boolean; replacedId: string; listing: Advertisement; summary: UserSubscriptionSummary } | null = null;
+    if (!isStaticHosting() && isServerBackendAvailable) {
+      try {
+        res = await fetchApi('/subscriptions/replace', {
+          method: 'POST',
+          body: JSON.stringify({ targetListingId, newListing: cleanNew })
+        }, user || undefined);
+      } catch (err: any) {
+        if (isClientRejectableError(err)) throw err;
+      }
+    }
+    if (!res) {
+      const d1Res = await fetchD1Json<{
+        success?: boolean;
+        replacedId?: string;
+        listing?: Advertisement;
+        summary?: UserSubscriptionSummary;
+        error?: string;
+      }>('?action=replace-subscription-listing', {
+        method: 'POST',
+        body: JSON.stringify({ targetListingId, newListing: cleanNew })
+      });
+      if (!d1Res?.success || !d1Res?.listing || !d1Res?.summary) {
+        throw new Error(d1Res?.error || 'Could not replace product.');
+      }
+      res = {
+        success: true,
+        replacedId: d1Res.replacedId || targetListingId,
+        listing: d1Res.listing,
+        summary: d1Res.summary
+      };
+    }
+    try {
+      const stored = localStorage.getItem('findit_cached_listings');
+      const list: Advertisement[] = stored ? JSON.parse(stored) : [];
+      const next = [res.listing, ...list.filter((l) => l.id !== targetListingId && l.id !== res!.listing.id)];
+      localStorage.setItem('findit_cached_listings', JSON.stringify(next));
+    } catch {}
+    return res;
+  },
+
+  fetchAdminSubscriptions: async (user?: User | null): Promise<AdminSubscriptionOverview> => {
+    if (!isStaticHosting() && isServerBackendAvailable) {
+      try {
+        const res = await fetchApi<{ success?: boolean; overview?: AdminSubscriptionOverview }>(
+          '/admin/subscriptions',
+          {},
+          user || undefined
+        );
+        if (res?.overview) return res.overview;
+      } catch (err: any) {
+        if (isClientRejectableError(err)) throw err;
+      }
+    }
+    const d1Res = await fetchD1Json<{ success?: boolean; overview?: AdminSubscriptionOverview; error?: string }>(
+      '?action=admin-subscriptions'
+    );
+    if (!d1Res?.overview) {
+      throw new Error(d1Res?.error || 'Could not load subscription analytics.');
+    }
+    return d1Res.overview;
+  },
+
+  adminManageSubscription: async (
+    payload: {
+      actionType: 'grant' | 'extend' | 'change_package' | 'update_limit' | 'set_status';
+      subscriptionId?: string;
+      userId?: string;
+      packageId?: string;
+      extendDays?: number;
+      listingLimit?: number;
+      status?: 'active' | 'expired' | 'cancelled';
+      note?: string;
+    },
+    user?: User | null
+  ): Promise<{ success: boolean; subscription: PackageSubscription }> => {
+    invalidateListingsCache();
+    if (!isStaticHosting() && isServerBackendAvailable) {
+      try {
+        const res = await fetchApi<{ success: boolean; subscription: PackageSubscription }>(
+          '/admin/subscriptions/manage',
+          { method: 'POST', body: JSON.stringify(payload) },
+          user || undefined
+        );
+        if (res?.subscription) return res;
+      } catch (err: any) {
+        if (isClientRejectableError(err)) throw err;
+      }
+    }
+    const d1Res = await fetchD1Json<{ success?: boolean; subscription?: PackageSubscription; error?: string }>(
+      '?action=admin-manage-subscription',
+      { method: 'POST', body: JSON.stringify(payload) }
+    );
+    if (!d1Res?.subscription) {
+      throw new Error(d1Res?.error || 'Could not update subscription.');
+    }
+    return { success: true, subscription: d1Res.subscription };
   },
 
 };

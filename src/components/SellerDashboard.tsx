@@ -29,6 +29,7 @@ export const SellerDashboard: React.FC = () => {
     currentUser,
     setSelectedListingId,
     setIsPostingAd,
+    openUploadFlow,
     addToast,
     refreshDataCounter,
     triggerDataRefresh,
@@ -198,7 +199,9 @@ export const SellerDashboard: React.FC = () => {
         </div>
 
         <button
-          onClick={() => setIsPostingAd(true)}
+          onClick={() => {
+            void openUploadFlow();
+          }}
           className={`px-5 py-2.5 min-h-[42px] w-full md:w-auto justify-center rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-2 shrink-0 cursor-pointer ${
             canPostAds
               ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
@@ -278,7 +281,9 @@ export const SellerDashboard: React.FC = () => {
                 Publish your first listing to reach thousands of buyers across Uganda.
               </p>
               <button
-                onClick={() => setIsPostingAd(true)}
+                onClick={() => {
+                  void openUploadFlow();
+                }}
                 className={`px-4 py-2.5 min-h-[40px] rounded-xl text-xs font-bold cursor-pointer ${
                   canPostAds ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-600 border border-slate-300'
                 }`}

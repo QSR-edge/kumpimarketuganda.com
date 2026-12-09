@@ -81,6 +81,17 @@ export type AdvertisementStatus =
 export type PriceType = 'fixed' | 'negotiable' | 'contact_for_price';
 export type ItemCondition = 'new' | 'used_like_new' | 'used_good' | 'used_fair' | 'not_applicable';
 
+export interface PackagePrivileges {
+  freeReposting?: boolean;
+  freeEditingAndReplacement?: boolean;
+  priorityPlacement?: boolean;
+  featuredBadge?: boolean;
+  storefrontHighlight?: boolean;
+  urgentLeadAlerts?: boolean;
+  maxImagesPerListing?: number;
+  customNotes?: string;
+}
+
 export interface PromotionPackage {
   id: string;
   name: string;
@@ -96,6 +107,7 @@ export interface PromotionPackage {
   boostPriceUgx?: number;
   featuredPriceUgx?: number;
   features: string[];
+  privileges?: PackagePrivileges;
 }
 
 export interface Advertisement {
@@ -146,6 +158,119 @@ export interface Advertisement {
   freeRenewalCount?: number;
   freeRenewalPromoId?: string;
   freeRenewalClaimedAt?: string;
+  subscriptionId?: string;
+  coveredBySubscription?: boolean;
+  subscriptionPackageId?: string;
+}
+
+export type EligibleSubscriptionTier = 'bronze' | 'business_pro' | 'business_golden' | 'diamond';
+
+export interface SubscriptionPaymentHistoryEntry {
+  id: string;
+  type: 'purchase' | 'renewal' | 'upgrade' | 'admin_grant' | 'admin_extend' | 'admin_adjustment';
+  packageId: string;
+  packageName: string;
+  amountUgx: number;
+  paymentReference: string;
+  transactionId?: string;
+  provider?: string;
+  purchasedAt: string;
+  previousExpiresAt?: string;
+  newExpiresAt: string;
+  listingLimit?: number;
+  notes?: string;
+}
+
+export interface SubscriptionActivityCounts {
+  uploads: number;
+  edits: number;
+  deletes: number;
+  replaces: number;
+  reposts: number;
+  lastActivityAt?: string;
+}
+
+export interface PackageSubscription {
+  id: string;
+  userId: string;
+  userEmail?: string;
+  userName?: string;
+  userPhone?: string;
+  packageId: string;
+  packageName: string;
+  paymentReference: string;
+  transactionId?: string;
+  amountUgx: number;
+  listingLimit: number;
+  purchaseDate: string;
+  expiresAt: string;
+  status: 'active' | 'expired' | 'cancelled' | 'upgraded';
+  privileges?: PackagePrivileges;
+  history: SubscriptionPaymentHistoryEntry[];
+  activity?: SubscriptionActivityCounts;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UserSubscriptionSummary {
+  hasSubscription: boolean;
+  subscription: PackageSubscription | null;
+  history: PackageSubscription[];
+  isActive: boolean;
+  isExpired: boolean;
+  isExpiringSoon: boolean;
+  remainingDays: number;
+  maxSlots: number;
+  usedSlots: number;
+  availableSlots: number;
+  activeListingIds: string[];
+  privileges: PackagePrivileges;
+}
+
+export interface SubscriptionAuditLog {
+  id: string;
+  subscriptionId: string;
+  userId: string;
+  userName?: string;
+  actorId: string;
+  actorName: string;
+  actorRole: string;
+  action: string;
+  packageId: string;
+  packageName: string;
+  details: string;
+  timestamp: string;
+}
+
+export interface AdminSubscriptionOverview {
+  stats: {
+    totalSubscribers: number;
+    uniqueSubscribers: number;
+    activeSubscriptions: number;
+    expiredSubscriptions: number;
+    expiringSoonCount: number;
+    totalPackageRevenueUgx: number;
+    totalActiveSubscribedListings: number;
+  };
+  byPackage: Array<{
+    packageId: string;
+    packageName: string;
+    activeCount: number;
+    expiredCount: number;
+    expiringSoonCount: number;
+    revenueUgx: number;
+    activeListingsCount: number;
+    activityCount: number;
+  }>;
+  subscriptions: Array<PackageSubscription & {
+    remainingDays: number;
+    isExpiringSoon: boolean;
+    usedSlots: number;
+    availableSlots: number;
+    activeListingsCount: number;
+    totalProductsCount: number;
+  }>;
+  auditLogs: SubscriptionAuditLog[];
 }
 
 export interface PaymentTransaction {

@@ -97,6 +97,88 @@ function resolveUsersD1Binding(env: Env): { db: WorkerD1Database | undefined; de
   return { db: undefined, dedicated: false };
 }
 
+const ELIGIBLE_SUBSCRIPTION_TIERS = ['bronze', 'business_pro', 'business_golden', 'diamond'] as const;
+type WorkerSubscriptionTier = (typeof ELIGIBLE_SUBSCRIPTION_TIERS)[number];
+
+function getDefaultWorkerPrivilegesForTier(tierId: string): Record<string, any> {
+  switch (tierId) {
+    case 'bronze':
+    case 'agent':
+      return {
+        freeReposting: true,
+        freeEditingAndReplacement: true,
+        priorityPlacement: true,
+        featuredBadge: false,
+        storefrontHighlight: false,
+        urgentLeadAlerts: false,
+        maxImagesPerListing: 4,
+      };
+    case 'business_pro':
+    case 'business':
+      return {
+        freeReposting: true,
+        freeEditingAndReplacement: true,
+        priorityPlacement: true,
+        featuredBadge: true,
+        storefrontHighlight: true,
+        urgentLeadAlerts: false,
+        maxImagesPerListing: 4,
+      };
+    case 'business_golden':
+      return {
+        freeReposting: true,
+        freeEditingAndReplacement: true,
+        priorityPlacement: true,
+        featuredBadge: true,
+        storefrontHighlight: true,
+        urgentLeadAlerts: true,
+        maxImagesPerListing: 4,
+      };
+    case 'diamond':
+      return {
+        freeReposting: true,
+        freeEditingAndReplacement: true,
+        priorityPlacement: true,
+        featuredBadge: true,
+        storefrontHighlight: true,
+        urgentLeadAlerts: true,
+        maxImagesPerListing: 4,
+      };
+    default:
+      return {};
+  }
+}
+
+function resolveWorkerSubscriptionTier(
+  rawPkgId?: unknown,
+  pkg?: Record<string, any> | null
+): WorkerSubscriptionTier | null {
+  const clean = String(rawPkgId || '').trim().toLowerCase();
+  const cleanName = String(pkg?.name || '').trim().toLowerCase();
+
+  if (clean === 'bronze') return 'bronze';
+  if (clean === 'agent') {
+    if (cleanName === 'agent') return null;
+    return 'bronze';
+  }
+  if (clean === 'business_pro' || clean === 'business' || clean === 'business_pro_pack') {
+    return 'business_pro';
+  }
+  if (clean === 'business_golden') return 'business_golden';
+  if (clean === 'diamond') return 'diamond';
+
+  if (cleanName === 'bronze') return 'bronze';
+  if (cleanName === 'business pro' || cleanName === 'business pro pack') return 'business_pro';
+  if (cleanName === 'business golden') return 'business_golden';
+  if (cleanName === 'diamond') return 'diamond';
+
+  return null;
+}
+
+function isEligibleWorkerSubscriptionPackage(rawPkgId?: unknown, pkg?: Record<string, any> | null): boolean {
+  return resolveWorkerSubscriptionTier(rawPkgId, pkg) !== null;
+}
+
 const DEFAULT_WORKER_PACKAGES: Record<string, Record<string, any>> = {
   standard: {
     id: 'standard',
@@ -151,8 +233,9 @@ const DEFAULT_WORKER_PACKAGES: Record<string, Record<string, any>> = {
     badge: 'Bronze',
     boostPriceUgx: 7000,
     featuredPriceUgx: 5000,
+    privileges: getDefaultWorkerPrivilegesForTier('bronze'),
     features: [
-      '1 Bronze-priority product listing',
+      '1 Bronze-priority product listing (free edit, replace & repost)',
       'Highlighted Bronze seller card',
       '30 days priority lead matching',
       'Zero sales commission',
@@ -160,19 +243,20 @@ const DEFAULT_WORKER_PACKAGES: Record<string, Record<string, any>> = {
   },
   business_pro: {
     id: 'business_pro',
-    name: 'Business Pro',
+    name: 'Business Pro Pack',
     tagline: 'Multi-item or single-product promotion for verified Uganda shops',
     feeUgx: 35000,
     renewalFeeUgx: 15000,
     durationDays: 45,
     listingQuantity: 5,
-    allowedAccountTypes: 'business',
+    allowedAccountTypes: 'all',
     isActive: true,
-    badge: 'Business Pro',
+    badge: 'Business Pro Pack',
     boostPriceUgx: 10000,
     featuredPriceUgx: 8000,
+    privileges: getDefaultWorkerPrivilegesForTier('business_pro'),
     features: [
-      'Up to 5 product listings (or single-product boost)',
+      'Up to 5 active product listings (free edit, delete, replace & repost)',
       '45 days extended marketplace duration',
       'Business storefront highlight',
       'Priority buyer inquiry routing',
@@ -186,13 +270,14 @@ const DEFAULT_WORKER_PACKAGES: Record<string, Record<string, any>> = {
     renewalFeeUgx: 25000,
     durationDays: 60,
     listingQuantity: 15,
-    allowedAccountTypes: 'business',
+    allowedAccountTypes: 'all',
     isActive: true,
     badge: 'Business Golden',
     boostPriceUgx: 15000,
     featuredPriceUgx: 12000,
+    privileges: getDefaultWorkerPrivilegesForTier('business_golden'),
     features: [
-      'Up to 15 product listings (single-product eligible)',
+      'Up to 15 active product listings (free edit, delete, replace & repost)',
       '60 days extended visibility',
       'Golden business placement across categories',
       'Priority WhatsApp & call lead alerts',
@@ -206,21 +291,161 @@ const DEFAULT_WORKER_PACKAGES: Record<string, Record<string, any>> = {
     renewalFeeUgx: 40000,
     durationDays: 90,
     listingQuantity: 30,
-    allowedAccountTypes: 'business',
+    allowedAccountTypes: 'all',
     isActive: true,
     badge: 'Diamond',
     boostPriceUgx: 20000,
     featuredPriceUgx: 15000,
+    privileges: getDefaultWorkerPrivilegesForTier('diamond'),
     features: [
-      'Up to 30 listings or flagship single-product Diamond spotlight',
-      '90 days nationwide top-banner priority',
+      'Up to 30 active listings (free edit, delete, replace & repost)',
+      '90 days nationwide priority placement',
       'Top placement in search & categories',
       'Dedicated VIP marketplace visibility',
     ],
   },
 };
 
+const DEFAULT_WORKER_CATEGORIES: Record<string, any>[] = [
+  {
+    id: 'cat_electronics',
+    name: 'Electronics and computers',
+    slug: 'electronics-computers',
+    icon: 'Laptop',
+    description: 'Laptops, desktops, audio gear, TVs, and computer parts',
+    listingFeeUgx: 5000,
+    subcategories: ['Laptops', 'Desktop PCs', 'Computer Accessories', 'Audio & Speakers', 'TV & Monitors', 'Printers & Scanners'],
+    fields: [
+      { name: 'brand', label: 'Brand', type: 'text', required: true },
+      { name: 'model', label: 'Model', type: 'text' }
+    ]
+  },
+  {
+    id: 'cat_phones',
+    name: 'Phones and accessories',
+    slug: 'phones-accessories',
+    icon: 'Smartphone',
+    description: 'Smartphones, feature phones, tablets, smartwatches, and accessories',
+    listingFeeUgx: 5000,
+    subcategories: ['Smartphones', 'Feature Phones', 'Tablets & iPads', 'Smartwatches', 'Cases & Chargers'],
+    fields: [
+      { name: 'brand', label: 'Brand', type: 'text', required: true },
+      { name: 'storage', label: 'Storage', type: 'text' }
+    ]
+  },
+  {
+    id: 'cat_vehicles',
+    name: 'Vehicles and motorcycles',
+    slug: 'vehicles-motorcycles',
+    icon: 'Car',
+    description: 'Cars, boda bodas, trucks, tractors, and genuine spare parts',
+    listingFeeUgx: 5000,
+    subcategories: ['Cars & SUVs', 'Motorcycles & Boda Bodas', 'Commercial Trucks & Vans', 'Tractors & Machinery', 'Auto Parts & Tyres'],
+    fields: [
+      { name: 'make', label: 'Make / Brand', type: 'text', required: true },
+      { name: 'model', label: 'Model', type: 'text', required: true }
+    ]
+  },
+  {
+    id: 'cat_property_sale',
+    name: 'Property for sale',
+    slug: 'property-for-sale',
+    icon: 'Building2',
+    description: 'Residential houses, commercial estates, and apartment blocks',
+    listingFeeUgx: 5000,
+    subcategories: ['Residential Houses', 'Commercial Buildings', 'Apartments & Condos', 'Warehouses'],
+    fields: [
+      { name: 'propertyType', label: 'Property Type', type: 'text' }
+    ]
+  },
+  {
+    id: 'cat_rentals',
+    name: 'Houses and rooms for rent',
+    slug: 'houses-rooms-for-rent',
+    icon: 'Home',
+    description: 'Furnished & unfurnished apartments, self-contained rooms, and shops',
+    listingFeeUgx: 5000,
+    subcategories: ['Self-contained Apartments', 'Single Rooms', 'Furnished Airbnbs', 'Commercial Retail Shops'],
+    fields: [
+      { name: 'rentPeriod', label: 'Rent Frequency', type: 'text' }
+    ]
+  },
+  {
+    id: 'cat_land',
+    name: 'Land and plots',
+    slug: 'land-and-plots',
+    icon: 'MapPin',
+    description: 'Residential surveyed plots, commercial acreage, and agricultural farms',
+    listingFeeUgx: 5000,
+    subcategories: ['Surveyed 50x100 Plots', '100x100 Plots', 'Commercial Highway Land', 'Agricultural Farm Land (Acres)'],
+    fields: [
+      { name: 'plotSize', label: 'Size / Dimensions', type: 'text', required: true }
+    ]
+  },
+  {
+    id: 'cat_furniture',
+    name: 'Furniture and home appliances',
+    slug: 'furniture-home-appliances',
+    icon: 'Armchair',
+    description: 'Sofas, orthopaedic beds, refrigerators, cookers, and solar systems',
+    listingFeeUgx: 5000,
+    subcategories: ['Living Room Sets', 'Beds & Mattresses', 'Kitchen & Cookers', 'Fridges & Freezers'],
+    fields: []
+  },
+  {
+    id: 'cat_agriculture',
+    name: 'Agriculture and farm produce',
+    slug: 'agriculture-produce',
+    icon: 'Wheat',
+    description: 'Grain cereals, wholesale coffee, matooke, sunflower, and dairy',
+    listingFeeUgx: 5000,
+    subcategories: ['Maize & Cereals', 'Beans & Pulses', 'Coffee & Cocoa', 'Animal Feeds'],
+    fields: []
+  },
+  {
+    id: 'cat_livestock',
+    name: 'Livestock and poultry',
+    slug: 'livestock-poultry',
+    icon: 'Egg',
+    description: 'Dairy cattle, goats, Kuroiler chicken, pigs, and fish fingerlings',
+    listingFeeUgx: 5000,
+    subcategories: ['Dairy Cattle & Bulls', 'Boer & Local Goats', 'Layers & Broilers', 'Pigs & Piglets'],
+    fields: []
+  },
+  {
+    id: 'cat_construction',
+    name: 'Building and construction materials',
+    slug: 'building-construction',
+    icon: 'Hammer',
+    description: 'Cement, iron sheets, timber, steel bars, sand, and aggregates',
+    listingFeeUgx: 5000,
+    subcategories: ['Cement & Aggregates', 'Iron Sheets & Roofing', 'Steel & Rebars', 'Treated Timber'],
+    fields: []
+  },
+  {
+    id: 'cat_jobs',
+    name: 'Jobs and commercial services',
+    slug: 'jobs-services',
+    icon: 'Briefcase',
+    description: 'Employment openings, transport, logistics, and professional trades',
+    listingFeeUgx: 5000,
+    subcategories: ['Job Vacancies', 'Transport & Trucking', 'Carpentry & Electrical', 'Plumbing & Construction'],
+    fields: []
+  },
+  {
+    id: 'cat_fashion',
+    name: 'Fashion and personal beauty',
+    slug: 'fashion-beauty',
+    icon: 'Tag',
+    description: 'Shoes, clothing, kitenge fabrics, perfumes, and cosmetics',
+    listingFeeUgx: 5000,
+    subcategories: ['Men Shoes & Clothing', 'Women Fashion', 'Kitenge & Traditional', 'Bags & Accessories'],
+    fields: []
+  }
+];
+
 function normalizeWorkerPackagesMap(
+
   rawPackages?: Record<string, any> | null,
   _settings?: Record<string, any> | null
 ): Record<string, Record<string, any>> {
@@ -242,7 +467,13 @@ function normalizeWorkerPackagesMap(
       ) {
         continue;
       }
-      const key = rawKey === 'business' ? 'business_pro' : rawKey;
+      const key =
+        rawKey === 'business' || rawKey === 'business_pro_pack'
+          ? 'business_pro'
+          : rawKey === 'bronze'
+            ? 'agent'
+            : rawKey;
+      const tier = resolveWorkerSubscriptionTier(key, rawVal);
       const base = merged[key] || {
         id: key,
         name: key === 'agent' ? 'Bronze' : String(rawVal.name || key),
@@ -257,14 +488,18 @@ function normalizeWorkerPackagesMap(
         badge: key === 'agent' ? 'Bronze' : (rawVal.badge || key),
         boostPriceUgx: typeof rawVal.boostPriceUgx === 'number' ? Math.max(0, rawVal.boostPriceUgx) : 5000,
         featuredPriceUgx: typeof rawVal.featuredPriceUgx === 'number' ? Math.max(0, rawVal.featuredPriceUgx) : 10000,
+        privileges: tier ? getDefaultWorkerPrivilegesForTier(tier) : undefined,
         features: Array.isArray(rawVal.features) ? rawVal.features.map(String) : [],
       };
-      const isBizDefault = key === 'business_pro' || key === 'business_golden' || key === 'diamond';
       let resolvedName = String(rawVal.name || base.name);
       let resolvedBadge = rawVal.badge || base.badge;
       if (key === 'agent' && (resolvedName === 'Agent' || resolvedBadge === 'Agent')) {
         resolvedName = 'Bronze';
         resolvedBadge = 'Bronze';
+      }
+      if (key === 'business_pro' && resolvedName === 'Business Pro') {
+        resolvedName = 'Business Pro Pack';
+        if (resolvedBadge === 'Business Pro') resolvedBadge = 'Business Pro Pack';
       }
       const rawFee = typeof rawVal.feeUgx === 'number'
         ? Math.max(0, rawVal.feeUgx)
@@ -280,7 +515,7 @@ function normalizeWorkerPackagesMap(
       const rawQuantity = typeof rawVal.listingQuantity === 'number' && rawVal.listingQuantity > 0
         ? rawVal.listingQuantity
         : (typeof rawVal.listing_quantity === 'number' && rawVal.listing_quantity > 0 ? rawVal.listing_quantity : (base.listingQuantity || 1));
-      const rawScope = rawVal.allowedAccountTypes || rawVal.allowed_account_types || (isBizDefault ? 'business' : base.allowedAccountTypes || 'all');
+      const rawScope = rawVal.allowedAccountTypes || rawVal.allowed_account_types || base.allowedAccountTypes || 'all';
       const rawActive = rawVal.isActive !== undefined
         ? Boolean(rawVal.isActive)
         : (rawVal.is_active !== undefined ? Boolean(rawVal.is_active) : base.isActive !== false);
@@ -290,6 +525,11 @@ function normalizeWorkerPackagesMap(
       const rawFeatPrice = typeof rawVal.featuredPriceUgx === 'number'
         ? Math.max(0, rawVal.featuredPriceUgx)
         : (typeof rawVal.featured_price_ugx === 'number' ? Math.max(0, rawVal.featured_price_ugx) : (base.featuredPriceUgx ?? 10000));
+      const defaultPriv = tier ? getDefaultWorkerPrivilegesForTier(tier) : undefined;
+      const mergedPrivileges =
+        defaultPriv || rawVal.privileges
+          ? { ...(defaultPriv || {}), ...(base.privileges || {}), ...(rawVal.privileges && typeof rawVal.privileges === 'object' ? rawVal.privileges : {}) }
+          : undefined;
 
       merged[key] = {
         ...base,
@@ -316,6 +556,7 @@ function normalizeWorkerPackagesMap(
         boost_price_ugx: rawBoostPrice,
         featuredPriceUgx: rawFeatPrice,
         featured_price_ugx: rawFeatPrice,
+        privileges: mergedPrivileges,
         features: Array.isArray(rawVal.features) && rawVal.features.length > 0 ? rawVal.features.map(String) : base.features,
       };
     }
@@ -767,11 +1008,47 @@ const D1_SCHEMA_STATEMENTS: string[] = [
     count INTEGER NOT NULL DEFAULT 0,
     reset_at INTEGER NOT NULL DEFAULT 0
   )`,
+  `CREATE TABLE IF NOT EXISTS package_subscriptions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    package_id TEXT NOT NULL,
+    package_name TEXT DEFAULT '',
+    payment_reference TEXT DEFAULT '',
+    transaction_id TEXT DEFAULT '',
+    amount_ugx REAL DEFAULT 0,
+    listing_limit INTEGER NOT NULL DEFAULT 1,
+    purchase_date TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active',
+    raw_json TEXT NOT NULL,
+    updated_at TEXT DEFAULT ''
+  )`,
+  `CREATE TABLE IF NOT EXISTS subscription_payment_locks (
+    payment_key TEXT PRIMARY KEY,
+    subscription_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    package_id TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS subscription_audit_logs (
+    id TEXT PRIMARY KEY,
+    subscription_id TEXT DEFAULT '',
+    user_id TEXT DEFAULT '',
+    actor_id TEXT DEFAULT '',
+    action TEXT NOT NULL,
+    package_id TEXT DEFAULT '',
+    details TEXT DEFAULT '',
+    timestamp TEXT NOT NULL,
+    raw_json TEXT NOT NULL
+  )`,
   `CREATE INDEX IF NOT EXISTS idx_listings_status_district ON listings(status, district)`,
   `CREATE INDEX IF NOT EXISTS idx_listings_category ON listings(category_id)`,
   `CREATE INDEX IF NOT EXISTS idx_wanted_status ON wanted_requests(status)`,
   `CREATE INDEX IF NOT EXISTS idx_payments_seller ON payments(seller_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_pkg_subs_user ON package_subscriptions(user_id, status, expires_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_pkg_subs_exp ON package_subscriptions(status, expires_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_pkg_sub_audit_ts ON subscription_audit_logs(timestamp)`,
 ];
 
 const USER_COLUMN_MIGRATIONS: string[] = [
@@ -964,8 +1241,19 @@ function sanitizeUserRecord(u: Record<string, any>): Record<string, any> {
 }
 
 function sanitizeMessage(msg: unknown, fallback = ''): string {
-  if (typeof msg !== 'string') return fallback;
-  const cleaned = msg.replace(/haggai\s*tidol\s*ebong/gi, 'Kumpi Market Uganda').trim();
+  let raw = '';
+  if (typeof msg === 'string') {
+    raw = msg;
+  } else if (Array.isArray(msg)) {
+    raw = msg
+      .map((item: any) => (typeof item === 'string' ? item : item?.msg || item?.message || ''))
+      .filter(Boolean)
+      .join('; ');
+  } else if (msg && typeof msg === 'object') {
+    raw = String((msg as any).message || (msg as any).msg || (msg as any).detail || '');
+  }
+  if (!raw) return fallback;
+  const cleaned = raw.replace(/haggai\s*tidol\s*ebong/gi, 'Kumpi Market Uganda').trim();
   return cleaned || fallback;
 }
 
@@ -1186,6 +1474,12 @@ async function purgeExpiredListingsInWorker(
       try {
         const ad = JSON.parse(row.raw_json);
         if (!ad || !ad.id) continue;
+        // Preserve subscription-linked products (history + free repost upon renewal)
+        const isSubscriptionCovered =
+          Boolean(ad.subscriptionId) ||
+          Boolean(ad.coveredBySubscription) ||
+          ad.paymentProvider === 'package_subscription';
+        if (isSubscriptionCovered) continue;
         const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
         const isPastGrace = !isNaN(expMs) && now >= expMs + threeDaysMs;
         const isLegitFree = Boolean(ad.isFreeListing) || ad.paymentProvider === 'free_posting';
@@ -1205,6 +1499,513 @@ async function purgeExpiredListingsInWorker(
   } catch {
     return 0;
   }
+}
+
+function buildPackageSubscriptionMutation(sub: Record<string, any>): SqlMutation[] {
+  const raw = JSON.stringify(sub);
+  const ts = String(sub.updatedAt || nowIso());
+  return [
+    {
+      sql: `INSERT INTO package_subscriptions (
+              id, user_id, package_id, package_name, payment_reference, transaction_id,
+              amount_ugx, listing_limit, purchase_date, expires_at, status, raw_json, updated_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              package_id = excluded.package_id,
+              package_name = excluded.package_name,
+              payment_reference = excluded.payment_reference,
+              transaction_id = excluded.transaction_id,
+              amount_ugx = excluded.amount_ugx,
+              listing_limit = excluded.listing_limit,
+              purchase_date = excluded.purchase_date,
+              expires_at = excluded.expires_at,
+              status = excluded.status,
+              raw_json = excluded.raw_json,
+              updated_at = excluded.updated_at`,
+      params: [
+        String(sub.id),
+        String(sub.userId || ''),
+        String(sub.packageId || 'agent'),
+        String(sub.packageName || ''),
+        String(sub.paymentReference || ''),
+        String(sub.transactionId || ''),
+        Number(sub.amountUgx || 0),
+        Math.max(1, Number(sub.listingLimit || 1)),
+        String(sub.purchaseDate || nowIso()),
+        String(sub.expiresAt || nowIso()),
+        String(sub.status || 'active'),
+        raw,
+        ts,
+      ],
+    },
+  ];
+}
+
+function buildSubscriptionAuditLogMutation(log: Record<string, any>): SqlMutation[] {
+  const raw = JSON.stringify(log);
+  return [
+    {
+      sql: `INSERT INTO subscription_audit_logs (
+              id, subscription_id, user_id, actor_id, action, package_id, details, timestamp, raw_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO NOTHING`,
+      params: [
+        String(log.id),
+        String(log.subscriptionId || ''),
+        String(log.userId || ''),
+        String(log.actorId || ''),
+        String(log.action || ''),
+        String(log.packageId || ''),
+        String(log.details || ''),
+        String(log.timestamp || nowIso()),
+        raw,
+      ],
+    },
+  ];
+}
+
+async function getWorkerSettingsAndPackages(db: WorkerD1Database): Promise<{
+  liveSettings: Record<string, any> | null;
+  pkgMap: Record<string, Record<string, any>>;
+}> {
+  let liveSettings: Record<string, any> | null = null;
+  try {
+    const setRow = await db.prepare(`SELECT raw_json FROM settings WHERE id = 'platform' LIMIT 1`).first<{ raw_json: string }>();
+    if (setRow?.raw_json) liveSettings = JSON.parse(setRow.raw_json);
+  } catch {}
+  return {
+    liveSettings,
+    pkgMap: normalizeWorkerPackagesMap(liveSettings?.packages, liveSettings),
+  };
+}
+
+function resolveWorkerPkgForTier(
+  pkgMap: Record<string, Record<string, any>>,
+  rawPkgId: unknown
+): { key: string; tier: WorkerSubscriptionTier; pkg: Record<string, any> } | null {
+  const clean = String(rawPkgId || '').trim();
+  if (clean && pkgMap[clean]) {
+    const tier = resolveWorkerSubscriptionTier(clean, pkgMap[clean]);
+    if (tier) return { key: clean, tier, pkg: pkgMap[clean] };
+  }
+  const tier = resolveWorkerSubscriptionTier(rawPkgId);
+  if (!tier) return null;
+  const targetKey = tier === 'bronze' ? (pkgMap.agent ? 'agent' : 'bronze') : tier;
+  const pkg = pkgMap[targetKey] || Object.values(pkgMap).find((p) => resolveWorkerSubscriptionTier(p?.id, p) === tier);
+  if (!pkg) return null;
+  return { key: String(pkg.id || targetKey), tier, pkg };
+}
+
+function isWorkerListingActiveSlot(ad: Record<string, any> | null | undefined, nowMs = Date.now()): boolean {
+  if (!ad || !ad.id) return false;
+  const st = String(ad.status || '').toLowerCase();
+  if (st !== 'active' && st !== 'pending_moderation') return false;
+  if (ad.expiresAt) {
+    const expMs = new Date(ad.expiresAt).getTime();
+    if (!isNaN(expMs) && expMs <= nowMs) return false;
+  }
+  return Boolean(ad.subscriptionId || ad.coveredBySubscription || resolveWorkerSubscriptionTier(ad.packageId) !== null);
+}
+
+async function enforceSubscriptionExpiryInWorker(
+  db: WorkerD1Database,
+  targetUserId?: string
+): Promise<number> {
+  await ensureD1Schema(db);
+  const nowMs = Date.now();
+  const qRes = targetUserId
+    ? await db
+        .prepare(`SELECT raw_json FROM package_subscriptions WHERE user_id = ? AND status = 'active'`)
+        .bind(targetUserId)
+        .all<{ raw_json: string }>()
+        .catch(() => ({ results: [] as { raw_json: string }[] }))
+    : await db
+        .prepare(`SELECT raw_json FROM package_subscriptions WHERE status = 'active'`)
+        .all<{ raw_json: string }>()
+        .catch(() => ({ results: [] as { raw_json: string }[] }));
+
+  let expiredCount = 0;
+  for (const row of qRes.results || []) {
+    try {
+      const sub = JSON.parse(row.raw_json);
+      if (!sub || sub.status !== 'active') continue;
+      const expMs = sub.expiresAt ? new Date(sub.expiresAt).getTime() : NaN;
+      if (isNaN(expMs) || expMs > nowMs) continue;
+
+      const updatedSub = {
+        ...sub,
+        status: 'expired',
+        updatedAt: nowIso(),
+      };
+      const mutations: SqlMutation[] = [...buildPackageSubscriptionMutation(updatedSub)];
+
+      const userAds = await db
+        .prepare(`SELECT raw_json FROM listings WHERE seller_id = ?`)
+        .bind(String(sub.userId || ''))
+        .all<{ raw_json: string }>()
+        .catch(() => ({ results: [] as { raw_json: string }[] }));
+
+      for (const adRow of userAds.results || []) {
+        try {
+          const ad = JSON.parse(adRow.raw_json);
+          if (!ad || !ad.id) continue;
+          const covered =
+            ad.subscriptionId === sub.id ||
+            Boolean(ad.coveredBySubscription) ||
+            resolveWorkerSubscriptionTier(ad.packageId) !== null;
+          if (!covered) continue;
+          if (ad.status === 'active' || ad.status === 'pending_moderation') {
+            ad.status = 'expired';
+            ad.isFeatured = false;
+            ad.isPromoted = false;
+            ad.isBannerActive = false;
+            ad.updatedAt = nowIso();
+            mutations.push(...buildListingMutation(ad));
+          }
+        } catch {}
+      }
+
+      mutations.push(
+        ...buildSubscriptionAuditLogMutation({
+          id: `sublog_exp_${sub.id}_${Date.now()}`,
+          subscriptionId: sub.id,
+          userId: sub.userId,
+          userName: sub.userName || '',
+          actorId: 'system',
+          actorName: 'System Expiry Enforcer',
+          actorRole: 'system',
+          action: 'SUBSCRIPTION_EXPIRED',
+          packageId: sub.packageId,
+          packageName: sub.packageName,
+          details: `${sub.packageName} subscription expired automatically. Premium privileges paused while preserving products and history.`,
+          timestamp: nowIso(),
+        })
+      );
+
+      await runBatchMutations(db, mutations);
+      expiredCount++;
+    } catch {}
+  }
+  return expiredCount;
+}
+
+async function computeUserSubscriptionSummary(
+  db: WorkerD1Database,
+  userId: string
+): Promise<Record<string, any>> {
+  await enforceSubscriptionExpiryInWorker(db, userId);
+  const { pkgMap } = await getWorkerSettingsAndPackages(db);
+
+  const subRes = await db
+    .prepare(`SELECT raw_json FROM package_subscriptions WHERE user_id = ? ORDER BY updated_at DESC, purchase_date DESC`)
+    .bind(userId)
+    .all<{ raw_json: string }>()
+    .catch(() => ({ results: [] as { raw_json: string }[] }));
+
+  const historySubs: Record<string, any>[] = [];
+  for (const r of subRes.results || []) {
+    try {
+      const s = JSON.parse(r.raw_json);
+      if (s?.id) historySubs.push(s);
+    } catch {}
+  }
+
+  const nowMs = Date.now();
+  const activeSub =
+    historySubs.find((s) => s.status === 'active' && new Date(s.expiresAt).getTime() > nowMs) || null;
+  const currentSub = activeSub || historySubs[0] || null;
+
+  const adsRes = await db
+    .prepare(`SELECT raw_json FROM listings WHERE seller_id = ?`)
+    .bind(userId)
+    .all<{ raw_json: string }>()
+    .catch(() => ({ results: [] as { raw_json: string }[] }));
+
+  const activeListingIds: string[] = [];
+  for (const r of adsRes.results || []) {
+    try {
+      const ad = JSON.parse(r.raw_json);
+      if (isWorkerListingActiveSlot(ad, nowMs)) {
+        activeListingIds.push(String(ad.id));
+      }
+    } catch {}
+  }
+
+  const resolvedPkg = currentSub ? resolveWorkerPkgForTier(pkgMap, currentSub.packageId) : null;
+  const tier = resolvedPkg?.tier || (currentSub ? resolveWorkerSubscriptionTier(currentSub.packageId) : null);
+  const defaultPriv = tier ? getDefaultWorkerPrivilegesForTier(tier) : {};
+  const privileges = currentSub?.status === 'active' && activeSub
+    ? { ...defaultPriv, ...(resolvedPkg?.pkg?.privileges || {}), ...(currentSub.privileges || {}) }
+    : {};
+
+  const expMs = currentSub?.expiresAt ? new Date(currentSub.expiresAt).getTime() : 0;
+  const remainingMs = activeSub && !isNaN(expMs) ? Math.max(0, expMs - nowMs) : 0;
+  const remainingDays = activeSub ? Math.max(1, Math.ceil(remainingMs / (24 * 60 * 60 * 1000))) : 0;
+  const maxSlots = currentSub ? Math.max(1, Number(currentSub.listingLimit || resolvedPkg?.pkg?.listingQuantity || 1)) : 0;
+  const usedSlots = activeListingIds.length;
+  const availableSlots = activeSub ? Math.max(0, maxSlots - usedSlots) : 0;
+
+  return {
+    hasSubscription: Boolean(currentSub),
+    subscription: currentSub,
+    history: historySubs,
+    isActive: Boolean(activeSub),
+    isExpired: Boolean(currentSub && currentSub.status === 'expired'),
+    isExpiringSoon: Boolean(activeSub && remainingDays > 0 && remainingDays <= 7),
+    remainingDays,
+    maxSlots,
+    usedSlots,
+    availableSlots,
+    activeListingIds,
+    privileges,
+  };
+}
+
+async function recordSubscriptionActivityInWorker(
+  db: WorkerD1Database,
+  userId: string,
+  field: 'uploads' | 'edits' | 'deletes' | 'replaces' | 'reposts',
+  subscriptionId?: string
+): Promise<void> {
+  try {
+    const row = subscriptionId
+      ? await db.prepare(`SELECT raw_json FROM package_subscriptions WHERE id = ? LIMIT 1`).bind(subscriptionId).first<{ raw_json: string }>()
+      : await db.prepare(`SELECT raw_json FROM package_subscriptions WHERE user_id = ? AND status = 'active' ORDER BY updated_at DESC LIMIT 1`).bind(userId).first<{ raw_json: string }>();
+    if (!row?.raw_json) return;
+    const sub = JSON.parse(row.raw_json);
+    if (!sub?.id) return;
+    const act = sub.activity && typeof sub.activity === 'object'
+      ? { ...sub.activity }
+      : { uploads: 0, edits: 0, deletes: 0, replaces: 0, reposts: 0 };
+    act[field] = Math.max(0, Number(act[field] || 0) + 1);
+    act.lastActivityAt = nowIso();
+    const updated = { ...sub, activity: act, updatedAt: nowIso() };
+    await runBatchMutations(db, buildPackageSubscriptionMutation(updated));
+  } catch {}
+}
+
+async function activateOrUpdateSubscriptionInWorker(
+  db: WorkerD1Database,
+  params: {
+    userId: string;
+    userEmail?: string;
+    userName?: string;
+    userPhone?: string;
+    packageId: string;
+    mode?: 'purchase' | 'renewal' | 'upgrade' | 'admin_grant';
+    paymentReference: string;
+    transactionId?: string;
+    amountUgx: number;
+    actorId?: string;
+    actorName?: string;
+    actorRole?: string;
+    provider?: string;
+    skipPaymentLock?: boolean;
+  }
+): Promise<{ ok: boolean; alreadyActivated?: boolean; conflictError?: string; subscription?: Record<string, any> }> {
+  await ensureD1Schema(db);
+  const { pkgMap } = await getWorkerSettingsAndPackages(db);
+  const resolved = resolveWorkerPkgForTier(pkgMap, params.packageId);
+  if (!resolved) {
+    return { ok: false, conflictError: 'Only Bronze, Business Pro Pack, Business Golden, and Diamond support package subscriptions.' };
+  }
+
+  const lockKeys = Array.from(
+    new Set([String(params.transactionId || '').trim(), String(params.paymentReference || '').trim()].filter(Boolean))
+  );
+
+  if (!params.skipPaymentLock && lockKeys.length > 0) {
+    for (const k of lockKeys) {
+      const existingLock = await db
+        .prepare(`SELECT subscription_id, user_id, package_id FROM subscription_payment_locks WHERE payment_key = ? LIMIT 1`)
+        .bind(k)
+        .first<{ subscription_id: string; user_id: string; package_id: string }>()
+        .catch(() => null);
+      if (existingLock) {
+        if (existingLock.user_id === params.userId && existingLock.subscription_id && !existingLock.subscription_id.startsWith('pending_')) {
+          const existingSubRow = await db
+            .prepare(`SELECT raw_json FROM package_subscriptions WHERE id = ? LIMIT 1`)
+            .bind(existingLock.subscription_id)
+            .first<{ raw_json: string }>()
+            .catch(() => null);
+          if (existingSubRow?.raw_json) {
+            try {
+              return { ok: true, alreadyActivated: true, subscription: JSON.parse(existingSubRow.raw_json) };
+            } catch {}
+          }
+        }
+        return { ok: false, conflictError: 'This payment reference has already been used to activate a subscription.' };
+      }
+    }
+  }
+
+  const now = nowIso();
+  const nowMs = Date.now();
+  const pkg = resolved.pkg;
+  const durationDays = Math.max(1, Number(pkg.durationDays || 30));
+  const listingLimit = Math.max(1, Number(pkg.listingQuantity || 1));
+  const privileges = { ...getDefaultWorkerPrivilegesForTier(resolved.tier), ...(pkg.privileges || {}) };
+  const mode = params.mode || 'purchase';
+
+  const existingRes = await db
+    .prepare(`SELECT raw_json FROM package_subscriptions WHERE user_id = ? ORDER BY updated_at DESC, purchase_date DESC`)
+    .bind(params.userId)
+    .all<{ raw_json: string }>()
+    .catch(() => ({ results: [] as { raw_json: string }[] }));
+
+  const existingSubs = (existingRes.results || [])
+    .map((r) => {
+      try { return JSON.parse(r.raw_json); } catch { return null; }
+    })
+    .filter(Boolean) as Record<string, any>[];
+
+  const activeSub = existingSubs.find((s) => s.status === 'active' && new Date(s.expiresAt).getTime() > nowMs) || null;
+  const latestSameTier = existingSubs.find((s) => resolveWorkerSubscriptionTier(s.packageId) === resolved.tier) || null;
+  const mutations: SqlMutation[] = [];
+
+  let targetSub: Record<string, any>;
+
+  if (mode === 'renewal' && (activeSub || latestSameTier)) {
+    const baseSub = activeSub && resolveWorkerSubscriptionTier(activeSub.packageId) === resolved.tier
+      ? activeSub
+      : (latestSameTier || activeSub)!;
+    const prevExpMs = baseSub.expiresAt ? new Date(baseSub.expiresAt).getTime() : nowMs;
+    const startMs = Math.max(nowMs, isNaN(prevExpMs) ? nowMs : prevExpMs);
+    const newExpiresAt = new Date(startMs + durationDays * 24 * 60 * 60 * 1000).toISOString();
+    const histEntry = {
+      id: `subhist_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      type: 'renewal',
+      packageId: resolved.key,
+      packageName: pkg.name,
+      amountUgx: params.amountUgx,
+      paymentReference: params.paymentReference,
+      transactionId: params.transactionId,
+      provider: params.provider || 'jjuma_pay',
+      purchasedAt: now,
+      previousExpiresAt: baseSub.expiresAt,
+      newExpiresAt,
+      listingLimit,
+    };
+    targetSub = {
+      ...baseSub,
+      userEmail: params.userEmail || baseSub.userEmail || '',
+      userName: params.userName || baseSub.userName || '',
+      userPhone: params.userPhone || baseSub.userPhone || '',
+      packageId: resolved.key,
+      packageName: pkg.name,
+      paymentReference: params.paymentReference,
+      transactionId: params.transactionId || baseSub.transactionId,
+      amountUgx: Number(baseSub.amountUgx || 0) + params.amountUgx,
+      listingLimit,
+      expiresAt: newExpiresAt,
+      status: 'active',
+      privileges,
+      history: [histEntry, ...(Array.isArray(baseSub.history) ? baseSub.history : [])],
+      updatedAt: now,
+    };
+    mutations.push(...buildPackageSubscriptionMutation(targetSub));
+  } else {
+    if (activeSub && activeSub.id) {
+      const superseded = {
+        ...activeSub,
+        status: mode === 'upgrade' ? 'upgraded' : 'expired',
+        updatedAt: now,
+      };
+      mutations.push(...buildPackageSubscriptionMutation(superseded));
+    }
+    const newSubId = `sub_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const newExpiresAt = new Date(nowMs + durationDays * 24 * 60 * 60 * 1000).toISOString();
+    const histEntry = {
+      id: `subhist_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      type: mode === 'admin_grant' ? 'admin_grant' : mode === 'upgrade' ? 'upgrade' : 'purchase',
+      packageId: resolved.key,
+      packageName: pkg.name,
+      amountUgx: params.amountUgx,
+      paymentReference: params.paymentReference,
+      transactionId: params.transactionId,
+      provider: params.provider || 'jjuma_pay',
+      purchasedAt: now,
+      previousExpiresAt: activeSub?.expiresAt,
+      newExpiresAt,
+      listingLimit,
+    };
+    targetSub = {
+      id: newSubId,
+      userId: params.userId,
+      userEmail: params.userEmail || '',
+      userName: params.userName || '',
+      userPhone: params.userPhone || '',
+      packageId: resolved.key,
+      packageName: pkg.name,
+      paymentReference: params.paymentReference,
+      transactionId: params.transactionId || '',
+      amountUgx: params.amountUgx,
+      listingLimit,
+      purchaseDate: now,
+      expiresAt: newExpiresAt,
+      status: 'active',
+      privileges,
+      history: [histEntry],
+      activity: { uploads: 0, edits: 0, deletes: 0, replaces: 0, reposts: 0 },
+      createdAt: now,
+      updatedAt: now,
+    };
+    mutations.push(...buildPackageSubscriptionMutation(targetSub));
+  }
+
+  // Migrate/refresh any existing active subscription listings under the user to match active package expiry & privileges
+  const userAdsRes = await db
+    .prepare(`SELECT raw_json FROM listings WHERE seller_id = ?`)
+    .bind(params.userId)
+    .all<{ raw_json: string }>()
+    .catch(() => ({ results: [] as { raw_json: string }[] }));
+  for (const r of userAdsRes.results || []) {
+    try {
+      const ad = JSON.parse(r.raw_json);
+      if (!ad?.id) continue;
+      if ((ad.status === 'active' || ad.status === 'pending_moderation') && (ad.subscriptionId || ad.coveredBySubscription)) {
+        ad.subscriptionId = targetSub.id;
+        ad.subscriptionPackageId = targetSub.packageId;
+        ad.packageId = targetSub.packageId;
+        ad.coveredBySubscription = true;
+        ad.expiresAt = targetSub.expiresAt;
+        ad.isPromoted = Boolean(privileges.priorityPlacement ?? true);
+        ad.isFeatured = Boolean(privileges.featuredBadge);
+        ad.updatedAt = now;
+        mutations.push(...buildListingMutation(ad));
+      }
+    } catch {}
+  }
+
+  if (!params.skipPaymentLock) {
+    for (const k of lockKeys) {
+      mutations.push({
+        sql: `INSERT OR REPLACE INTO subscription_payment_locks (payment_key, subscription_id, user_id, package_id, created_at)
+              VALUES (?, ?, ?, ?, ?)`,
+        params: [k, targetSub.id, params.userId, resolved.key, now],
+      });
+    }
+  }
+
+  mutations.push(
+    ...buildSubscriptionAuditLogMutation({
+      id: `sublog_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      subscriptionId: targetSub.id,
+      userId: params.userId,
+      userName: params.userName || '',
+      actorId: params.actorId || params.userId,
+      actorName: params.actorName || params.userName || 'Subscriber',
+      actorRole: params.actorRole || 'seller',
+      action: mode === 'renewal' ? 'SUBSCRIPTION_RENEWED' : mode === 'upgrade' ? 'SUBSCRIPTION_UPGRADED' : mode === 'admin_grant' ? 'ADMIN_GRANTED' : 'SUBSCRIPTION_ACTIVATED',
+      packageId: resolved.key,
+      packageName: pkg.name,
+      details: `${pkg.name} (${listingLimit} slots) activated via ${params.provider || 'JjumaPay'} ref ${params.paymentReference} (UGX ${Number(params.amountUgx || 0).toLocaleString()}). Expires ${targetSub.expiresAt.split('T')[0]}.`,
+      timestamp: now,
+    })
+  );
+
+  const ok = await runBatchMutations(db, mutations);
+  return { ok, subscription: targetSub };
 }
 
 function decodeBase64Bytes(b64: string): Uint8Array {
@@ -3123,17 +3924,33 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
     }
 
     if (action === 'categories') {
-      if (!db) return jsonResponse({ success: true, configured: false, categories: [] });
-      await ensureD1Schema(db);
-      const qRes = await db.prepare(`SELECT raw_json FROM categories ORDER BY name ASC`).all<{ raw_json: string }>();
-      const categories: Record<string, any>[] = [];
-      for (const row of qRes.results || []) {
+      const catMap = new Map<string, Record<string, any>>();
+      (DEFAULT_WORKER_CATEGORIES || []).forEach(c => {
+        if (c?.id) catMap.set(c.id, { ...c });
+      });
+      if (db) {
         try {
-          const c = JSON.parse(row.raw_json);
-          if (c?.id) categories.push(c);
+          await ensureD1Schema(db);
+          const qRes = await db.prepare(`SELECT raw_json FROM categories ORDER BY name ASC`).all<{ raw_json: string }>();
+          for (const row of qRes.results || []) {
+            try {
+              const c = JSON.parse(row.raw_json);
+              if (c?.id) {
+                const existing = catMap.get(c.id);
+                const name = (typeof c.name === 'string' && c.name.trim().length > 0) ? c.name.trim() : (existing?.name || c.id);
+                catMap.set(c.id, {
+                  ...(existing || {}),
+                  ...c,
+                  id: c.id,
+                  name,
+                  subcategories: Array.isArray(c.subcategories) && c.subcategories.length > 0 ? c.subcategories : (existing?.subcategories || []),
+                });
+              }
+            } catch {}
+          }
         } catch {}
       }
-      return jsonResponse({ success: true, configured: true, categories });
+      return jsonResponse({ success: true, configured: true, categories: Array.from(catMap.values()) });
     }
 
     if (action === 'settings') {
@@ -3216,7 +4033,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       const eligiblePackages = Object.values(packages).filter((p: any) => {
         if (p.isActive === false) return false;
         if (p.isRenewal || p.id === 'renew') return false;
-        if (p.allowedAccountTypes === 'business' && !isBusiness) return false;
+        if (p.allowedAccountTypes === 'business' && !isBusiness && !isEligibleWorkerSubscriptionPackage(p.id, p)) return false;
         return true;
       });
       return jsonResponse({ success: true, configured, packages, eligiblePackages });
@@ -3599,6 +4416,131 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       });
     }
 
+    if (action === 'user-subscription') {
+      if (!db) return jsonResponse({ success: false, configured: false, error: 'D1 not configured' }, 503);
+      if (!auth) return jsonResponse({ success: false, error: 'Authentication required' }, 401);
+      const reqUserId = String(url.searchParams.get('userId') || '').trim();
+      const targetUserId = callerIsAdmin && reqUserId ? reqUserId : (callerUser?.id || auth.uid);
+      const summary = await computeUserSubscriptionSummary(db, targetUserId);
+      return jsonResponse({ success: true, configured: true, summary });
+    }
+
+    if (action === 'admin-subscriptions') {
+      if (!db) return jsonResponse({ success: false, configured: false, error: 'D1 not configured' }, 503);
+      if (!auth) return jsonResponse({ success: false, error: 'Authentication required' }, 401);
+      if (!callerIsAdmin) return jsonResponse({ success: false, error: 'Administrator permission required' }, 403);
+      await enforceSubscriptionExpiryInWorker(db);
+      const { pkgMap } = await getWorkerSettingsAndPackages(db);
+
+      const [subsRes, listingsRes, logsRes] = await Promise.all([
+        db.prepare(`SELECT raw_json FROM package_subscriptions ORDER BY updated_at DESC, purchase_date DESC`).all<{ raw_json: string }>(),
+        db.prepare(`SELECT raw_json FROM listings`).all<{ raw_json: string }>(),
+        db.prepare(`SELECT raw_json FROM subscription_audit_logs ORDER BY timestamp DESC LIMIT 300`).all<{ raw_json: string }>(),
+      ]);
+
+      const usersById = new Map<string, Record<string, any>>();
+      if (usersDb) {
+        try {
+          const uRes = await usersDb.prepare(`SELECT raw_json FROM users`).all<{ raw_json: string }>();
+          for (const ur of uRes.results || []) {
+            try {
+              const u = JSON.parse(ur.raw_json);
+              if (u?.id) usersById.set(String(u.id), sanitizeUserRecord(u));
+            } catch {}
+          }
+        } catch {}
+      }
+
+      const subscriptionsRaw = (subsRes.results || [])
+        .map((r) => { try { return JSON.parse(r.raw_json); } catch { return null; } })
+        .filter(Boolean) as Record<string, any>[];
+      const allListings = (listingsRes.results || [])
+        .map((r) => { try { return JSON.parse(r.raw_json); } catch { return null; } })
+        .filter(Boolean) as Record<string, any>[];
+      const auditLogs = (logsRes.results || [])
+        .map((r) => { try { return JSON.parse(r.raw_json); } catch { return null; } })
+        .filter(Boolean) as Record<string, any>[];
+
+      const nowMs = Date.now();
+      const enrichedSubs: Array<Record<string, any>> = subscriptionsRaw.map((s: Record<string, any>) => {
+        const u = usersById.get(String(s.userId || ''));
+        const userListings = allListings.filter((ad) => String(ad.sellerId || '') === String(s.userId || ''));
+        const activeUserSlots = userListings.filter((ad) => isWorkerListingActiveSlot(ad, nowMs));
+        const matchingSubProducts = userListings.filter(
+          (ad) => ad.subscriptionId === s.id || resolveWorkerSubscriptionTier(ad.packageId) === resolveWorkerSubscriptionTier(s.packageId)
+        );
+        const expMs = s.expiresAt ? new Date(s.expiresAt).getTime() : 0;
+        const isAct = s.status === 'active' && !isNaN(expMs) && expMs > nowMs;
+        const remDays = isAct ? Math.max(1, Math.ceil((expMs - nowMs) / (24 * 60 * 60 * 1000))) : 0;
+        const maxSlots = Math.max(1, Number(s.listingLimit || 1));
+        const usedSlots = isAct ? activeUserSlots.length : 0;
+        return {
+          ...s,
+          userName: s.userName || u?.name || u?.businessName || 'Subscriber',
+          userEmail: s.userEmail || u?.email || '',
+          userPhone: s.userPhone || u?.phone || '',
+          remainingDays: remDays,
+          isExpiringSoon: isAct && remDays > 0 && remDays <= 7,
+          usedSlots,
+          availableSlots: isAct ? Math.max(0, maxSlots - usedSlots) : 0,
+          activeListingsCount: activeUserSlots.length,
+          totalProductsCount: matchingSubProducts.length,
+        };
+      });
+
+      const activeSubs = enrichedSubs.filter((s) => s.status === 'active');
+      const expiredSubs = enrichedSubs.filter((s) => s.status === 'expired');
+      const expiringSoon = activeSubs.filter((s) => s.isExpiringSoon);
+      const uniqueUserIds = new Set(enrichedSubs.map((s) => String(s.userId || '')).filter(Boolean));
+      const totalPackageRevenueUgx = enrichedSubs.reduce((sum, s) => sum + Math.max(0, Number(s.amountUgx || 0)), 0);
+      const totalActiveSubscribedListings = allListings.filter((ad) => isWorkerListingActiveSlot(ad, nowMs)).length;
+
+      const byPackage = ELIGIBLE_SUBSCRIPTION_TIERS.map((tierId) => {
+        const resolved = resolveWorkerPkgForTier(pkgMap, tierId);
+        const tierSubs = enrichedSubs.filter((s) => resolveWorkerSubscriptionTier(s.packageId) === tierId);
+        const actCount = tierSubs.filter((s) => s.status === 'active').length;
+        const expCount = tierSubs.filter((s) => s.status === 'expired').length;
+        const soonCount = tierSubs.filter((s) => s.isExpiringSoon).length;
+        const revenueUgx = tierSubs.reduce((sum, s) => sum + Math.max(0, Number(s.amountUgx || 0)), 0);
+        const activeListingsCount = allListings.filter(
+          (ad) => isWorkerListingActiveSlot(ad, nowMs) && resolveWorkerSubscriptionTier(ad.packageId) === tierId
+        ).length;
+        const activityCount = tierSubs.reduce((sum, s) => {
+          const a = s.activity || {};
+          return sum + Number(a.uploads || 0) + Number(a.edits || 0) + Number(a.deletes || 0) + Number(a.replaces || 0) + Number(a.reposts || 0);
+        }, 0);
+        return {
+          packageId: resolved?.key || tierId,
+          packageName: resolved?.pkg?.name || tierId,
+          activeCount: actCount,
+          expiredCount: expCount,
+          expiringSoonCount: soonCount,
+          revenueUgx,
+          activeListingsCount,
+          activityCount,
+        };
+      });
+
+      return jsonResponse({
+        success: true,
+        configured: true,
+        overview: {
+          stats: {
+            totalSubscribers: enrichedSubs.length,
+            uniqueSubscribers: uniqueUserIds.size,
+            activeSubscriptions: activeSubs.length,
+            expiredSubscriptions: expiredSubs.length,
+            expiringSoonCount: expiringSoon.length,
+            totalPackageRevenueUgx,
+            totalActiveSubscribedListings,
+          },
+          byPackage,
+          subscriptions: enrichedSubs,
+          auditLogs,
+        },
+      });
+    }
+
     let tables: Record<string, number> | null = null;
     if (db) {
       await ensureD1Schema(db);
@@ -3663,15 +4605,19 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
     }
     if (type === 'listing') {
       const row = await db.prepare(`SELECT raw_json FROM listings WHERE id = ? LIMIT 1`).bind(id).first<{ raw_json: string }>();
+      let existingAd: Record<string, any> | null = null;
       if (row?.raw_json) {
-        const existing = JSON.parse(row.raw_json);
-        if (!callerIsAdmin && !isOwnerOfRecord(auth, callerUser, String(existing?.sellerId || ''))) {
+        existingAd = JSON.parse(row.raw_json);
+        if (!callerIsAdmin && !isOwnerOfRecord(auth, callerUser, String(existingAd?.sellerId || ''))) {
           return jsonResponse({ success: false, error: 'You can only delete your own listings.' }, 403);
         }
       } else if (!callerIsAdmin) {
         return jsonResponse({ success: false, error: 'Listing not found' }, 404);
       }
       deleted = await deleteListingCascade(db, bucket, env, id);
+      if (deleted && existingAd?.sellerId) {
+        await recordSubscriptionActivityInWorker(db, String(existingAd.sellerId), 'deletes', existingAd.subscriptionId);
+      }
     } else if (type === 'category') {
       if (!callerIsAdmin) return jsonResponse({ success: false, error: 'Admin permission required' }, 403);
       deleted = await runBatchMutations(db, [
@@ -3698,7 +4644,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
     const queryAction = String(url.searchParams.get('action') || '').toLowerCase();
     const maxBodyBytes = queryAction === 'privacy-complaint'
       ? 16 * 1024
-      : ['create-listing', 'update-listing', 'register-profile', 'submit-verification', 'update-profile', 'push-item', 'sync', ''].includes(queryAction)
+      : ['create-listing', 'update-listing', 'replace-subscription-listing', 'register-profile', 'submit-verification', 'update-profile', 'push-item', 'sync', ''].includes(queryAction)
       ? 6 * 1024 * 1024
       : 256 * 1024;
     const parsedReq = await readJsonBodyWithLimit(request, maxBodyBytes);
@@ -4480,14 +5426,16 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         }
       }
 
-      const requestedPkgId = String(raw.packageId || 'standard') === 'business' ? 'business_pro' : String(raw.packageId || 'standard');
-      let liveSettings: Record<string, any> | null = null;
-      const setRow = await db.prepare(`SELECT raw_json FROM settings WHERE id = 'platform' LIMIT 1`).first<{ raw_json: string }>().catch(() => null);
-      if (setRow?.raw_json) {
-        try { liveSettings = JSON.parse(setRow.raw_json); } catch {}
-      }
-      const pkgMap = normalizeWorkerPackagesMap(liveSettings?.packages, liveSettings);
+      const rawReqPkgId = String(raw.packageId || 'standard').trim();
+      const requestedPkgId =
+        rawReqPkgId === 'business' || rawReqPkgId === 'business_pro_pack'
+          ? 'business_pro'
+          : rawReqPkgId === 'bronze'
+            ? 'agent'
+            : rawReqPkgId;
+      const { liveSettings, pkgMap } = await getWorkerSettingsAndPackages(db);
       const chosenPkg = pkgMap[requestedPkgId];
+      const requestedTier = resolveWorkerSubscriptionTier(requestedPkgId, chosenPkg);
       if (!callerIsAdmin) {
         if (!chosenPkg) {
           return jsonResponse({ success: false, error: 'Selected listing package is invalid.' }, 400);
@@ -4495,10 +5443,10 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         if (chosenPkg.isActive === false) {
           return jsonResponse({ success: false, error: `The package "${chosenPkg.name}" is currently inactive.` }, 400);
         }
-        if (chosenPkg.allowedAccountTypes === 'business' && callerUser?.accountType !== 'business') {
+        if (chosenPkg.allowedAccountTypes === 'business' && callerUser?.accountType !== 'business' && !requestedTier) {
           return jsonResponse({
             success: false,
-            error: `Package "${chosenPkg.name}" is available for Business Accounts only. Please contact support or select Standard, Featured, Boosted, or Agent.`,
+            error: `Package "${chosenPkg.name}" is available for Business Accounts only. Please contact support or select Standard, Featured, Boosted, or an eligible subscription package.`,
           }, 403);
         }
       }
@@ -4521,6 +5469,8 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       const isBusinessAccount = callerIsAdmin || String(callerUser?.accountType || '').toLowerCase() === 'business';
       const durationDays = Math.max(1, Number(chosenPkg?.durationDays || liveSettings?.standardDurationDays || 30));
       let verifiedPaymentRecord: Record<string, any> | null = null;
+      let activatedSubRecord: Record<string, any> | null = null;
+      let usedActiveSubscriptionSlot = false;
 
       if (!callerIsAdmin) {
         listing.sellerVerified = Boolean(callerUser?.isVerified);
@@ -4555,98 +5505,175 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
                 ''
             ).trim()
           );
-          const wantsFree =
-            raw.isFreeListing === true ||
-            raw.paymentProvider === 'free_posting' ||
-            (Number(raw.feePaidUgx ?? 0) === 0 && !hasPaymentIdentifier);
-          if (wantsFree && (!wantsBoost || boostAddOnFee === 0)) {
-            if (!liveSettings?.freePostingEnabled) {
-              return jsonResponse({
-                success: false,
-                error: 'Free posting is currently disabled. Mobile Money payment is required to publish this advertisement.',
-              }, 402);
-            }
-            listing.feePaidUgx = 0;
-            listing.isFreeListing = true;
-            listing.isPromoted = isPromotedTier;
-            listing.isFeatured = requestedPkgId === 'featured' || wantsFeat;
-            listing.isBoosted = wantsBoost;
-            listing.isBannerActive = wantsBoost;
-            if (wantsBoost) {
-              listing.boostedAt = listing.boostedAt || nowIso();
-              listing.boostDurationDays = boostDays;
-              listing.boostExpiresAt = new Date(Date.now() + boostDays * 24 * 60 * 60 * 1000).toISOString();
-            }
-            listing.paymentProvider = 'free_posting';
-            listing.status = liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
-          } else {
-            if (wantsFree && !liveSettings?.freePostingEnabled) {
-              return jsonResponse({
-                success: false,
-                error: 'Free posting is currently disabled. Mobile Money payment is required to publish this advertisement.',
-              }, 402);
-            }
-            const baseFee = liveSettings?.freePostingEnabled ? 0 : Math.max(100, Number(chosenPkg?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000));
-            const requiredFee = baseFee + (wantsBoost ? boostAddOnFee : 0) + (wantsFeat ? featuredAddOnFee : 0);
-            const payCheck = await verifyJjumaPaymentServerSide(db, env, {
-              identifiers: [
-                String(raw.jjumaTransactionId || body.jjumaTransactionId || ''),
-                String(raw.jjumaReference || body.jjumaReference || ''),
-                String(raw.paymentReference || raw.transactionId || ''),
-              ],
-              expectedMinAmountUgx: requiredFee,
-              targetListingId: String(raw.id),
-              sellerId,
-              authUid: auth.uid,
-              clientRequestId: String(raw.clientRequestId || body.clientRequestId || ''),
-              referenceCode: String(raw.jjumaReference || body.jjumaReference || ''),
-            });
-            if (!payCheck.verified) {
+
+          const wantsSubscriptionCoverage =
+            Boolean(raw.coveredBySubscription || body.useSubscription) ||
+            raw.paymentProvider === 'package_subscription' ||
+            (Boolean(requestedTier) && !hasPaymentIdentifier && Number(raw.feePaidUgx ?? 0) === 0 && !liveSettings?.freePostingEnabled);
+
+          if (wantsSubscriptionCoverage) {
+            const subSummary = await computeUserSubscriptionSummary(db, sellerId);
+            if (!subSummary.isActive || !subSummary.subscription) {
               return jsonResponse(
-                { success: false, error: payCheck.error || `Verified payment of UGX ${requiredFee.toLocaleString()} is required.` },
-                payCheck.replayed ? 409 : 402
+                {
+                  success: false,
+                  code: subSummary.isExpired ? 'SUBSCRIPTION_EXPIRED' : 'SUBSCRIPTION_REQUIRED',
+                  error: subSummary.isExpired
+                    ? 'Your subscription package has expired. Please renew or upgrade your package before posting.'
+                    : 'An active Bronze, Business Pro Pack, Business Golden, or Diamond subscription is required.',
+                },
+                403
               );
             }
-            const paidForFeaturedAddOn = wantsFeat && payCheck.amountUgx >= baseFee + featuredAddOnFee;
-            const paidForBoostAddOn = wantsBoost && payCheck.amountUgx >= baseFee + boostAddOnFee;
-            listing.feePaidUgx = payCheck.amountUgx;
-            listing.isFreeListing = Boolean(liveSettings?.freePostingEnabled);
-            listing.isPromoted = isPromotedTier;
-            listing.isFeatured = requestedPkgId === 'featured' || paidForFeaturedAddOn;
-            listing.isBoosted = paidForBoostAddOn;
-            listing.isBannerActive = paidForBoostAddOn;
-            if (paidForBoostAddOn) {
-              listing.boostedAt = listing.boostedAt || nowIso();
-              listing.boostDurationDays = boostDays;
-              listing.boostExpiresAt = new Date(Date.now() + boostDays * 24 * 60 * 60 * 1000).toISOString();
+            if (subSummary.availableSlots <= 0) {
+              return jsonResponse(
+                {
+                  success: false,
+                  code: 'LISTING_LIMIT_REACHED',
+                  error: `Listing slot limit reached (${subSummary.usedSlots}/${subSummary.maxSlots}) for your ${subSummary.subscription.packageName} package. Delete or replace an existing product, or upgrade your plan.`,
+                },
+                403
+              );
             }
-            listing.jjumaTransactionId = payCheck.transactionId;
-            listing.jjumaReference = payCheck.reference;
-            listing.paymentProvider = String(raw.paymentProvider || 'jjuma_pay');
+            const activeSub = subSummary.subscription;
+            const subPrivileges = subSummary.privileges || {};
+            listing.packageId = String(activeSub.packageId || requestedPkgId);
+            listing.subscriptionId = activeSub.id;
+            listing.subscriptionPackageId = activeSub.packageId;
+            listing.coveredBySubscription = true;
+            listing.feePaidUgx = 0;
+            listing.isFreeListing = false;
+            listing.paymentProvider = 'package_subscription';
+            listing.isPromoted = Boolean(subPrivileges.priorityPlacement ?? true);
+            listing.isFeatured = Boolean(subPrivileges.featuredBadge);
+            listing.isBoosted = false;
+            listing.isBannerActive = false;
+            listing.expiresAt = activeSub.expiresAt;
             listing.status = liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
-            const payId = `pay_${payCheck.transactionId}_${payCheck.amountUgx}`;
-            verifiedPaymentRecord = {
-              id: payId,
-              reference: payCheck.reference || payCheck.transactionId,
-              listingId: listing.id,
-              listingTitle: listing.title,
-              sellerId: listing.sellerId,
-              sellerName: listing.sellerName || callerUser?.name || 'Seller',
-              amountUgx: payCheck.amountUgx,
-              currency: 'UGX',
-              provider: listing.paymentProvider || 'jjuma_pay',
-              accountOrPhone: listing.paymentPhone || listing.sellerPhone || '',
-              status: 'successful',
-              packageId: listing.packageId || 'standard',
-              packageName: chosenPkg?.name || listing.packageId || 'Standard Ad',
-              idempotencyKey: payId,
-              createdAt: listing.createdAt || nowIso(),
-              completedAt: nowIso(),
-              receiptNumber: `REC-${Date.now().toString().slice(-6)}`,
-            };
-          }
-          if (!listing.expiresAt) {
-            listing.expiresAt = new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000).toISOString();
+            usedActiveSubscriptionSlot = true;
+          } else {
+            const wantsFree =
+              raw.isFreeListing === true ||
+              raw.paymentProvider === 'free_posting' ||
+              (Number(raw.feePaidUgx ?? 0) === 0 && !hasPaymentIdentifier);
+            if (wantsFree && (!wantsBoost || boostAddOnFee === 0)) {
+              if (!liveSettings?.freePostingEnabled) {
+                return jsonResponse({
+                  success: false,
+                  error: 'Free posting is currently disabled. Mobile Money payment is required to publish this advertisement.',
+                }, 402);
+              }
+              listing.feePaidUgx = 0;
+              listing.isFreeListing = true;
+              listing.isPromoted = isPromotedTier;
+              listing.isFeatured = requestedPkgId === 'featured' || wantsFeat;
+              listing.isBoosted = wantsBoost;
+              listing.isBannerActive = wantsBoost;
+              if (wantsBoost) {
+                listing.boostedAt = listing.boostedAt || nowIso();
+                listing.boostDurationDays = boostDays;
+                listing.boostExpiresAt = new Date(Date.now() + boostDays * 24 * 60 * 60 * 1000).toISOString();
+              }
+              listing.paymentProvider = 'free_posting';
+              listing.status = liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
+            } else {
+              if (wantsFree && !liveSettings?.freePostingEnabled) {
+                return jsonResponse({
+                  success: false,
+                  error: 'Free posting is currently disabled. Mobile Money payment is required to publish this advertisement.',
+                }, 402);
+              }
+              const baseFee = liveSettings?.freePostingEnabled ? 0 : Math.max(100, Number(chosenPkg?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000));
+              const requiredFee = baseFee + (wantsBoost ? boostAddOnFee : 0) + (wantsFeat ? featuredAddOnFee : 0);
+              const payCheck = await verifyJjumaPaymentServerSide(db, env, {
+                identifiers: [
+                  String(raw.jjumaTransactionId || body.jjumaTransactionId || ''),
+                  String(raw.jjumaReference || body.jjumaReference || ''),
+                  String(raw.paymentReference || raw.transactionId || ''),
+                ],
+                expectedMinAmountUgx: requiredFee,
+                targetListingId: String(raw.id),
+                sellerId,
+                authUid: auth.uid,
+                clientRequestId: String(raw.clientRequestId || body.clientRequestId || ''),
+                referenceCode: String(raw.jjumaReference || body.jjumaReference || ''),
+              });
+              if (!payCheck.verified) {
+                return jsonResponse(
+                  { success: false, error: payCheck.error || `Verified payment of UGX ${requiredFee.toLocaleString()} is required.` },
+                  payCheck.replayed ? 409 : 402
+                );
+              }
+              const paidForFeaturedAddOn = wantsFeat && payCheck.amountUgx >= baseFee + featuredAddOnFee;
+              const paidForBoostAddOn = wantsBoost && payCheck.amountUgx >= baseFee + boostAddOnFee;
+              listing.feePaidUgx = payCheck.amountUgx;
+              listing.isFreeListing = Boolean(liveSettings?.freePostingEnabled);
+              listing.isPromoted = isPromotedTier;
+              listing.isFeatured = requestedPkgId === 'featured' || paidForFeaturedAddOn;
+              listing.isBoosted = paidForBoostAddOn;
+              listing.isBannerActive = paidForBoostAddOn;
+              if (paidForBoostAddOn) {
+                listing.boostedAt = listing.boostedAt || nowIso();
+                listing.boostDurationDays = boostDays;
+                listing.boostExpiresAt = new Date(Date.now() + boostDays * 24 * 60 * 60 * 1000).toISOString();
+              }
+              listing.jjumaTransactionId = payCheck.transactionId;
+              listing.jjumaReference = payCheck.reference;
+              listing.paymentProvider = String(raw.paymentProvider || 'jjuma_pay');
+              listing.status = liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
+
+              if (requestedTier) {
+                const actRes = await activateOrUpdateSubscriptionInWorker(db, {
+                  userId: sellerId,
+                  userEmail: callerUser?.email || auth.email,
+                  userName: cleanSellerName,
+                  userPhone: listing.paymentPhone || listing.sellerPhone || callerUser?.phone,
+                  packageId: requestedPkgId,
+                  mode: 'purchase',
+                  paymentReference: payCheck.reference || payCheck.transactionId,
+                  transactionId: payCheck.transactionId,
+                  amountUgx: payCheck.amountUgx,
+                  actorId: sellerId,
+                  actorName: cleanSellerName,
+                  actorRole: callerUser?.role || 'seller',
+                  provider: listing.paymentProvider,
+                });
+                if (actRes.ok && actRes.subscription) {
+                  activatedSubRecord = actRes.subscription;
+                  listing.subscriptionId = actRes.subscription.id;
+                  listing.subscriptionPackageId = actRes.subscription.packageId;
+                  listing.coveredBySubscription = true;
+                  listing.expiresAt = actRes.subscription.expiresAt;
+                  if (actRes.subscription.privileges?.featuredBadge) {
+                    listing.isFeatured = true;
+                  }
+                }
+              }
+
+              const payId = `pay_${payCheck.transactionId}_${payCheck.amountUgx}`;
+              verifiedPaymentRecord = {
+                id: payId,
+                reference: payCheck.reference || payCheck.transactionId,
+                listingId: listing.id,
+                listingTitle: listing.title,
+                sellerId: listing.sellerId,
+                sellerName: listing.sellerName || callerUser?.name || 'Seller',
+                amountUgx: payCheck.amountUgx,
+                currency: 'UGX',
+                provider: listing.paymentProvider || 'jjuma_pay',
+                accountOrPhone: listing.paymentPhone || listing.sellerPhone || '',
+                status: 'successful',
+                packageId: listing.packageId || 'standard',
+                packageName: chosenPkg?.name || listing.packageId || 'Standard Ad',
+                idempotencyKey: payId,
+                createdAt: listing.createdAt || nowIso(),
+                completedAt: nowIso(),
+                receiptNumber: `REC-${Date.now().toString().slice(-6)}`,
+              };
+            }
+            if (!listing.expiresAt) {
+              listing.expiresAt = new Date(Date.now() + durationDays * 24 * 60 * 60 * 1000).toISOString();
+            }
           }
         }
       }
@@ -4689,7 +5716,11 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       }
 
       const ok = await runBatchMutations(db, mutations);
-      return jsonResponse({ success: ok, configured: true, listing }, ok ? 200 : 503);
+      if (ok && (usedActiveSubscriptionSlot || activatedSubRecord)) {
+        await recordSubscriptionActivityInWorker(db, sellerId, 'uploads', activatedSubRecord?.id || listing.subscriptionId);
+      }
+      const subscriptionSummary = ok && listing.coveredBySubscription ? await computeUserSubscriptionSummary(db, sellerId) : undefined;
+      return jsonResponse({ success: ok, configured: true, listing, subscriptionSummary }, ok ? 200 : 503);
     }
 
     if (postAction === 'update-listing') {
@@ -4765,142 +5796,222 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         const existingExpMs = existing.expiresAt ? new Date(existing.expiresAt).getTime() : 0;
         const nextExpMs = nextPatch.expiresAt ? new Date(nextPatch.expiresAt).getTime() : existingExpMs;
         const extendingExpiry = Number.isFinite(nextExpMs) && nextExpMs > existingExpMs + 60 * 60 * 1000;
-        const targetPkgId = String(nextPatch.packageId || existing.packageId || 'standard') === 'business'
-          ? 'business_pro'
-          : String(nextPatch.packageId || existing.packageId || 'standard');
+        const rawNextPkgId = String(nextPatch.packageId || existing.packageId || 'standard').trim();
+        const targetPkgId =
+          rawNextPkgId === 'business' || rawNextPkgId === 'business_pro_pack'
+            ? 'business_pro'
+            : rawNextPkgId === 'bronze'
+              ? 'agent'
+              : rawNextPkgId;
         const chosenPkg = pkgMap[targetPkgId];
+        const targetTier = resolveWorkerSubscriptionTier(targetPkgId, chosenPkg);
         const changingPackage = Boolean(nextPatch.packageId && targetPkgId !== String(existing.packageId || 'standard'));
 
         if ((activatingDraft || changingPackage) && chosenPkg) {
           if (chosenPkg.isActive === false) {
             return jsonResponse({ success: false, error: `The package "${chosenPkg.name}" is currently inactive.` }, 400);
           }
-          if (chosenPkg.allowedAccountTypes === 'business' && callerUser?.accountType !== 'business') {
+          if (chosenPkg.allowedAccountTypes === 'business' && callerUser?.accountType !== 'business' && !targetTier) {
             return jsonResponse({ success: false, error: `Package "${chosenPkg.name}" is available for Business Accounts only.` }, 403);
           }
         }
 
-        if (activatingDraft || extendingExpiry || changingPackage) {
-          const wantsFree =
-            nextPatch.isFreeListing === true ||
-            nextPatch.paymentProvider === 'free_posting' ||
-            nextPatch.paymentProvider === 'free_renewal' ||
-            Number(nextPatch.feePaidUgx ?? 1) === 0;
-          const isBizUpd = callerIsAdmin || String(callerUser?.accountType || '').toLowerCase() === 'business';
-          const wantsBoost = Boolean(nextPatch.isBoosted ?? existing.isBoosted);
-          const wantsFeat = isBizUpd && Boolean(nextPatch.isFeatured ?? existing.isFeatured);
-          const isFreeBoost = Boolean(liveSettings?.freeBoostEnabled ?? liveSettings?.free_boost_enabled);
-          const boostAddOn = isFreeBoost ? 0 : Math.max(0, Number(chosenPkg?.boostPriceUgx ?? liveSettings?.boostPriceUgx ?? 5000));
-          const featAddOn = liveSettings?.freePostingEnabled ? 0 : Number(chosenPkg?.featuredPriceUgx ?? 10000);
-          const boostDays = Math.max(1, Number(liveSettings?.boostBannerDurationDays || 14));
+        const ownerSellerId = String(existing.sellerId || callerUser?.id || auth.uid);
+        let didSubscriptionActivation = false;
+        let didSubscriptionEdit = false;
 
-          if (activatingDraft && wantsFree && (!wantsBoost || boostAddOn === 0)) {
-            if (!liveSettings?.freePostingEnabled) {
-              return jsonResponse({ success: false, error: 'Free posting is disabled. Payment verification is required to activate this listing.' }, 402);
-            }
-            nextPatch.feePaidUgx = 0;
-            nextPatch.isFreeListing = true;
-            nextPatch.isBoosted = wantsBoost;
-            nextPatch.isBannerActive = wantsBoost;
-            if (wantsBoost) {
-              nextPatch.boostedAt = existing.boostedAt || new Date().toISOString();
-              nextPatch.boostDurationDays = boostDays;
-              nextPatch.boostExpiresAt = new Date(Date.now() + boostDays * 24 * 60 * 60 * 1000).toISOString();
-            }
-            nextPatch.paymentProvider = 'free_posting';
-            nextPatch.status = liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
-          } else if (extendingExpiry && !activatingDraft && wantsFree) {
-            if (!liveSettings?.freeRenewalEnabled) {
-              return jsonResponse({ success: false, error: 'Free renewal is disabled. Mobile Money payment is required to renew.' }, 402);
-            }
-            const maxFreeRenewals = Math.max(0, Number(liveSettings?.freeRenewalMaxPerUser ?? 2));
-            if (maxFreeRenewals > 0) {
-              const allSellerRows = await db
-                .prepare(`SELECT raw_json FROM listings WHERE seller_id = ?`)
-                .bind(existing.sellerId)
-                .all<{ raw_json: string }>()
-                .catch(() => ({ results: [] as { raw_json: string }[] }));
-              let usedFreeRenewals = 0;
-              for (const r of allSellerRows.results || []) {
-                try {
-                  const adObj = JSON.parse(r.raw_json);
-                  usedFreeRenewals += Number(adObj?.freeRenewalCount || 0);
-                } catch {}
-              }
-              if (usedFreeRenewals >= maxFreeRenewals) {
-                return jsonResponse({ success: false, error: 'Free renewal quota reached for your account. Paid renewal is required.' }, 403);
-              }
-            }
-            nextPatch.feePaidUgx = existing.feePaidUgx || 0;
-            nextPatch.paymentProvider = 'free_renewal';
-            nextPatch.status = 'active';
-            nextPatch.freeRenewalCount = Number(existing.freeRenewalCount || 0) + 1;
-          } else {
-            const baseRenewalFee = Math.max(100, Number(liveSettings?.renewalFeeUgx ?? 2000));
-            const pkgRenewalFee = Number(chosenPkg?.renewalFeeUgx || 0);
-            const basePkgFee = (activatingDraft && liveSettings?.freePostingEnabled)
-              ? 0
-              : Math.max(100, Number(chosenPkg?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000));
-            const requiredFee = activatingDraft || changingPackage
-              ? basePkgFee + (activatingDraft && wantsBoost ? boostAddOn : 0) + (activatingDraft && wantsFeat ? featAddOn : 0)
-              : Math.min(pkgRenewalFee > 0 ? pkgRenewalFee : baseRenewalFee, baseRenewalFee);
-            const payCheck = await verifyJjumaPaymentServerSide(db, env, {
-              identifiers: [
-                String(nextPatch.jjumaTransactionId || body.jjumaTransactionId || ''),
-                String(nextPatch.jjumaReference || body.jjumaReference || ''),
-                String(nextPatch.transactionId || body.transactionId || ''),
-              ],
-              expectedMinAmountUgx: requiredFee,
-              targetListingId: existing.id,
-              sellerId: String(existing.sellerId || callerUser?.id || auth.uid),
-              authUid: auth.uid,
-              clientRequestId: String(nextPatch.clientRequestId || body.clientRequestId || ''),
-              referenceCode: String(nextPatch.jjumaReference || body.jjumaReference || ''),
-            });
-            if (!payCheck.verified) {
+        if (activatingDraft || extendingExpiry || changingPackage) {
+          const wantsSubCoverage =
+            nextPatch.paymentProvider === 'package_subscription' ||
+            nextPatch.coveredBySubscription === true ||
+            (Boolean(existing.coveredBySubscription) && Number(nextPatch.feePaidUgx ?? 0) === 0 && !nextPatch.jjumaTransactionId && !nextPatch.jjumaReference);
+
+          if (wantsSubCoverage) {
+            const subSummary = await computeUserSubscriptionSummary(db, ownerSellerId);
+            if (!subSummary.isActive || !subSummary.subscription) {
               return jsonResponse(
-                { success: false, error: payCheck.error || `Verified payment of UGX ${requiredFee.toLocaleString()} is required.` },
-                payCheck.replayed ? 409 : 402
+                {
+                  success: false,
+                  code: subSummary.isExpired ? 'SUBSCRIPTION_EXPIRED' : 'SUBSCRIPTION_REQUIRED',
+                  error: 'Your subscription has expired. Please renew or upgrade your package to activate or repost products.',
+                },
+                403
               );
             }
-            nextPatch.feePaidUgx = activatingDraft ? payCheck.amountUgx : Number(existing.feePaidUgx || 0) + payCheck.amountUgx;
-            nextPatch.isFreeListing = Boolean(activatingDraft && liveSettings?.freePostingEnabled);
-            nextPatch.isPromoted = true;
-            if (activatingDraft) {
-              nextPatch.isFeatured = targetPkgId === 'featured' || (isBizUpd && wantsFeat && payCheck.amountUgx >= basePkgFee + featAddOn);
-              nextPatch.isBoosted = wantsBoost && payCheck.amountUgx >= basePkgFee + boostAddOn;
-              nextPatch.isBannerActive = nextPatch.isBoosted;
-              if (nextPatch.isBoosted) {
+            const alreadyActiveSlot = subSummary.activeListingIds.includes(existing.id);
+            if (!alreadyActiveSlot && subSummary.availableSlots <= 0) {
+              return jsonResponse(
+                {
+                  success: false,
+                  code: 'LISTING_LIMIT_REACHED',
+                  error: `Listing slot limit reached (${subSummary.usedSlots}/${subSummary.maxSlots}) for ${subSummary.subscription.packageName}. Delete or replace an existing product or upgrade.`,
+                },
+                403
+              );
+            }
+            const activeSub = subSummary.subscription;
+            const subPriv = subSummary.privileges || {};
+            nextPatch.packageId = String(activeSub.packageId);
+            nextPatch.subscriptionId = activeSub.id;
+            nextPatch.subscriptionPackageId = activeSub.packageId;
+            nextPatch.coveredBySubscription = true;
+            nextPatch.feePaidUgx = 0;
+            nextPatch.isFreeListing = false;
+            nextPatch.paymentProvider = 'package_subscription';
+            nextPatch.isPromoted = Boolean(subPriv.priorityPlacement ?? true);
+            nextPatch.isFeatured = Boolean(subPriv.featuredBadge);
+            nextPatch.expiresAt = activeSub.expiresAt;
+            nextPatch.status = activatingDraft && liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
+            didSubscriptionActivation = true;
+          } else {
+            const wantsFree =
+              nextPatch.isFreeListing === true ||
+              nextPatch.paymentProvider === 'free_posting' ||
+              nextPatch.paymentProvider === 'free_renewal' ||
+              Number(nextPatch.feePaidUgx ?? 1) === 0;
+            const isBizUpd = callerIsAdmin || String(callerUser?.accountType || '').toLowerCase() === 'business';
+            const wantsBoost = Boolean(nextPatch.isBoosted ?? existing.isBoosted);
+            const wantsFeat = isBizUpd && Boolean(nextPatch.isFeatured ?? existing.isFeatured);
+            const isFreeBoost = Boolean(liveSettings?.freeBoostEnabled ?? liveSettings?.free_boost_enabled);
+            const boostAddOn = isFreeBoost ? 0 : Math.max(0, Number(chosenPkg?.boostPriceUgx ?? liveSettings?.boostPriceUgx ?? 5000));
+            const featAddOn = liveSettings?.freePostingEnabled ? 0 : Number(chosenPkg?.featuredPriceUgx ?? 10000);
+            const boostDays = Math.max(1, Number(liveSettings?.boostBannerDurationDays || 14));
+
+            if (activatingDraft && wantsFree && (!wantsBoost || boostAddOn === 0)) {
+              if (!liveSettings?.freePostingEnabled) {
+                return jsonResponse({ success: false, error: 'Free posting is disabled. Payment verification is required to activate this listing.' }, 402);
+              }
+              nextPatch.feePaidUgx = 0;
+              nextPatch.isFreeListing = true;
+              nextPatch.isBoosted = wantsBoost;
+              nextPatch.isBannerActive = wantsBoost;
+              if (wantsBoost) {
                 nextPatch.boostedAt = existing.boostedAt || new Date().toISOString();
                 nextPatch.boostDurationDays = boostDays;
                 nextPatch.boostExpiresAt = new Date(Date.now() + boostDays * 24 * 60 * 60 * 1000).toISOString();
               }
+              nextPatch.paymentProvider = 'free_posting';
+              nextPatch.status = liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
+            } else if (extendingExpiry && !activatingDraft && wantsFree) {
+              if (!liveSettings?.freeRenewalEnabled) {
+                return jsonResponse({ success: false, error: 'Free renewal is disabled. Mobile Money payment is required to renew.' }, 402);
+              }
+              const maxFreeRenewals = Math.max(0, Number(liveSettings?.freeRenewalMaxPerUser ?? 2));
+              if (maxFreeRenewals > 0) {
+                const allSellerRows = await db
+                  .prepare(`SELECT raw_json FROM listings WHERE seller_id = ?`)
+                  .bind(existing.sellerId)
+                  .all<{ raw_json: string }>()
+                  .catch(() => ({ results: [] as { raw_json: string }[] }));
+                let usedFreeRenewals = 0;
+                for (const r of allSellerRows.results || []) {
+                  try {
+                    const adObj = JSON.parse(r.raw_json);
+                    usedFreeRenewals += Number(adObj?.freeRenewalCount || 0);
+                  } catch {}
+                }
+                if (usedFreeRenewals >= maxFreeRenewals) {
+                  return jsonResponse({ success: false, error: 'Free renewal quota reached for your account. Paid renewal is required.' }, 403);
+                }
+              }
+              nextPatch.feePaidUgx = existing.feePaidUgx || 0;
+              nextPatch.paymentProvider = 'free_renewal';
+              nextPatch.status = 'active';
+              nextPatch.freeRenewalCount = Number(existing.freeRenewalCount || 0) + 1;
+            } else {
+              const baseRenewalFee = Math.max(100, Number(liveSettings?.renewalFeeUgx ?? 2000));
+              const pkgRenewalFee = Number(chosenPkg?.renewalFeeUgx || 0);
+              const basePkgFee = (activatingDraft && liveSettings?.freePostingEnabled)
+                ? 0
+                : Math.max(100, Number(chosenPkg?.feeUgx ?? liveSettings?.standardListingFeeUgx ?? 5000));
+              const requiredFee = activatingDraft || changingPackage
+                ? basePkgFee + (activatingDraft && wantsBoost ? boostAddOn : 0) + (activatingDraft && wantsFeat ? featAddOn : 0)
+                : Math.min(pkgRenewalFee > 0 ? pkgRenewalFee : baseRenewalFee, baseRenewalFee);
+              const payCheck = await verifyJjumaPaymentServerSide(db, env, {
+                identifiers: [
+                  String(nextPatch.jjumaTransactionId || body.jjumaTransactionId || ''),
+                  String(nextPatch.jjumaReference || body.jjumaReference || ''),
+                  String(nextPatch.transactionId || body.transactionId || ''),
+                ],
+                expectedMinAmountUgx: requiredFee,
+                targetListingId: existing.id,
+                sellerId: ownerSellerId,
+                authUid: auth.uid,
+                clientRequestId: String(nextPatch.clientRequestId || body.clientRequestId || ''),
+                referenceCode: String(nextPatch.jjumaReference || body.jjumaReference || ''),
+              });
+              if (!payCheck.verified) {
+                return jsonResponse(
+                  { success: false, error: payCheck.error || `Verified payment of UGX ${requiredFee.toLocaleString()} is required.` },
+                  payCheck.replayed ? 409 : 402
+                );
+              }
+              nextPatch.feePaidUgx = activatingDraft ? payCheck.amountUgx : Number(existing.feePaidUgx || 0) + payCheck.amountUgx;
+              nextPatch.isFreeListing = Boolean(activatingDraft && liveSettings?.freePostingEnabled);
+              nextPatch.isPromoted = true;
+              if (activatingDraft) {
+                nextPatch.isFeatured = targetPkgId === 'featured' || (isBizUpd && wantsFeat && payCheck.amountUgx >= basePkgFee + featAddOn);
+                nextPatch.isBoosted = wantsBoost && payCheck.amountUgx >= basePkgFee + boostAddOn;
+                nextPatch.isBannerActive = nextPatch.isBoosted;
+                if (nextPatch.isBoosted) {
+                  nextPatch.boostedAt = existing.boostedAt || new Date().toISOString();
+                  nextPatch.boostDurationDays = boostDays;
+                  nextPatch.boostExpiresAt = new Date(Date.now() + boostDays * 24 * 60 * 60 * 1000).toISOString();
+                }
+              }
+              nextPatch.jjumaTransactionId = payCheck.transactionId;
+              nextPatch.jjumaReference = payCheck.reference;
+              nextPatch.status = activatingDraft && liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
+
+              if ((activatingDraft || changingPackage) && targetTier) {
+                const actRes = await activateOrUpdateSubscriptionInWorker(db, {
+                  userId: ownerSellerId,
+                  userEmail: callerUser?.email || auth.email,
+                  userName: existing.sellerName || callerUser?.name || auth.name,
+                  userPhone: nextPatch.paymentPhone || existing.sellerPhone || callerUser?.phone,
+                  packageId: targetPkgId,
+                  mode: activatingDraft ? 'purchase' : 'upgrade',
+                  paymentReference: payCheck.reference || payCheck.transactionId,
+                  transactionId: payCheck.transactionId,
+                  amountUgx: payCheck.amountUgx,
+                  actorId: ownerSellerId,
+                  actorName: existing.sellerName || callerUser?.name || 'Seller',
+                  actorRole: callerUser?.role || 'seller',
+                  provider: String(nextPatch.paymentProvider || 'jjuma_pay'),
+                });
+                if (actRes.ok && actRes.subscription) {
+                  nextPatch.subscriptionId = actRes.subscription.id;
+                  nextPatch.subscriptionPackageId = actRes.subscription.packageId;
+                  nextPatch.coveredBySubscription = true;
+                  nextPatch.expiresAt = actRes.subscription.expiresAt;
+                  if (actRes.subscription.privileges?.featuredBadge) nextPatch.isFeatured = true;
+                  didSubscriptionActivation = true;
+                }
+              }
+
+              const payId = `pay_${payCheck.transactionId}_${payCheck.amountUgx}`;
+              extraMutations.push(
+                ...buildPaymentMutation({
+                  id: payId,
+                  reference: payCheck.reference || payCheck.transactionId,
+                  listingId: existing.id,
+                  listingTitle: nextPatch.title || existing.title,
+                  sellerId: ownerSellerId,
+                  sellerName: existing.sellerName || callerUser?.name || 'Seller',
+                  amountUgx: payCheck.amountUgx,
+                  currency: 'UGX',
+                  provider: nextPatch.paymentProvider || 'jjuma_pay',
+                  accountOrPhone: nextPatch.paymentPhone || existing.sellerPhone || '',
+                  status: 'successful',
+                  packageId: activatingDraft ? targetPkgId : 'renew',
+                  packageName: activatingDraft ? (chosenPkg?.name || targetPkgId) : 'Ad Renewal (30 Days)',
+                  idempotencyKey: payId,
+                  createdAt: nowIso(),
+                  completedAt: nowIso(),
+                  receiptNumber: `REC-${Date.now().toString().slice(-6)}`,
+                })
+              );
             }
-            nextPatch.jjumaTransactionId = payCheck.transactionId;
-            nextPatch.jjumaReference = payCheck.reference;
-            nextPatch.status = activatingDraft && liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
-            const payId = `pay_${payCheck.transactionId}_${payCheck.amountUgx}`;
-            extraMutations.push(
-              ...buildPaymentMutation({
-                id: payId,
-                reference: payCheck.reference || payCheck.transactionId,
-                listingId: existing.id,
-                listingTitle: nextPatch.title || existing.title,
-                sellerId: String(existing.sellerId || callerUser?.id || auth.uid),
-                sellerName: existing.sellerName || callerUser?.name || 'Seller',
-                amountUgx: payCheck.amountUgx,
-                currency: 'UGX',
-                provider: nextPatch.paymentProvider || 'jjuma_pay',
-                accountOrPhone: nextPatch.paymentPhone || existing.sellerPhone || '',
-                status: 'successful',
-                packageId: activatingDraft ? targetPkgId : 'renew',
-                packageName: activatingDraft ? (chosenPkg?.name || targetPkgId) : 'Ad Renewal (30 Days)',
-                idempotencyKey: payId,
-                createdAt: nowIso(),
-                completedAt: nowIso(),
-                receiptNumber: `REC-${Date.now().toString().slice(-6)}`,
-              })
-            );
           }
         } else {
           // Non-payment edit: prevent privilege/fee tampering or self-approving rejected/moderated listings
@@ -4917,10 +6028,38 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
           delete nextPatch.packageId;
           delete nextPatch.expiresAt;
           delete nextPatch.paymentProvider;
+          delete nextPatch.subscriptionId;
+          delete nextPatch.coveredBySubscription;
+          delete nextPatch.subscriptionPackageId;
           if ((existingStatus === 'rejected' || existingStatus === 'pending_moderation') && nextStatus === 'active') {
             nextPatch.status = existingStatus;
           }
+          if (existing.subscriptionId || existing.coveredBySubscription) {
+            didSubscriptionEdit = true;
+          }
         }
+
+        if (Array.isArray(nextPatch.images) && nextPatch.images.some((u: unknown) => typeof u === 'string' && u.startsWith('data:'))) {
+          const uploaded = await uploadImagesToR2Binding(nextPatch.images, `ad_${id}`, env, origin, String(existing.sellerId || auth.uid));
+          if (uploaded.error) {
+            return jsonResponse({ success: false, configured: true, error: uploaded.error }, 400);
+          }
+          nextPatch.images = uploaded.urls;
+        }
+        if (Array.isArray(nextPatch.images)) {
+          nextPatch.images = canonicalizeWorkerListingImages(nextPatch.images, env, origin);
+        }
+        const merged: Record<string, any> = { ...existing, ...nextPatch, id: existing.id };
+        const ok = await runBatchMutations(db, [...buildListingMutation(merged), ...extraMutations]);
+        if (ok && (didSubscriptionEdit || didSubscriptionActivation)) {
+          await recordSubscriptionActivityInWorker(
+            db,
+            ownerSellerId,
+            didSubscriptionActivation && !activatingDraft ? 'reposts' : 'edits',
+            merged.subscriptionId
+          );
+        }
+        return jsonResponse({ success: ok, configured: true, listing: merged }, ok ? 200 : 503);
       }
 
       if (Array.isArray(nextPatch.images) && nextPatch.images.some((u: unknown) => typeof u === 'string' && u.startsWith('data:'))) {
@@ -5086,9 +6225,10 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       const id = String(body.id || url.searchParams.get('id') || '').trim();
       if (!id) return jsonResponse({ success: false, error: 'id is required' }, 400);
       const row = await db.prepare(`SELECT raw_json FROM listings WHERE id = ? LIMIT 1`).bind(id).first<{ raw_json: string }>();
+      let existingAd: Record<string, any> | null = null;
       if (row?.raw_json) {
-        const existing = JSON.parse(row.raw_json);
-        if (!callerIsAdmin && !isOwnerOfRecord(auth, callerUser, String(existing?.sellerId || ''))) {
+        existingAd = JSON.parse(row.raw_json);
+        if (!callerIsAdmin && !isOwnerOfRecord(auth, callerUser, String(existingAd?.sellerId || ''))) {
           return jsonResponse({ success: false, error: 'You can only delete your own advertisements.' }, 403);
         }
       } else if (!callerIsAdmin) {
@@ -5099,7 +6239,513 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       }
       const bucket = resolveR2Binding(env);
       const ok = await deleteListingCascade(db, bucket, env, id);
+      if (ok && existingAd?.sellerId) {
+        await recordSubscriptionActivityInWorker(db, String(existingAd.sellerId), 'deletes', existingAd.subscriptionId);
+      }
       return jsonResponse({ success: ok, configured: true });
+    }
+
+    if (postAction === 'activate-subscription') {
+      if (!callerIsAdmin && (callerUser?.accountStatus === 'suspended' || callerUser?.accountStatus === 'banned')) {
+        return jsonResponse({ success: false, error: 'Suspended or banned accounts cannot purchase subscriptions.' }, 403);
+      }
+      const { pkgMap } = await getWorkerSettingsAndPackages(db);
+      const resolved = resolveWorkerPkgForTier(pkgMap, body.packageId);
+      if (!resolved) {
+        return jsonResponse({ success: false, error: 'Subscription is only available for Bronze, Business Pro Pack, Business Golden, and Diamond.' }, 400);
+      }
+      if (resolved.pkg.isActive === false && !callerIsAdmin) {
+        return jsonResponse({ success: false, error: `The ${resolved.pkg.name} package is currently inactive.` }, 400);
+      }
+
+      const targetUserId = callerIsAdmin && body.userId ? String(body.userId) : (callerUser?.id || auth.uid);
+      const mode: 'purchase' | 'renewal' | 'upgrade' = ['renewal', 'upgrade'].includes(String(body.mode || '').toLowerCase())
+        ? (String(body.mode).toLowerCase() as 'renewal' | 'upgrade')
+        : 'purchase';
+
+      const requiredFee =
+        mode === 'renewal' && typeof resolved.pkg.renewalFeeUgx === 'number' && resolved.pkg.renewalFeeUgx > 0
+          ? Math.max(100, Number(resolved.pkg.renewalFeeUgx))
+          : Math.max(100, Number(resolved.pkg.feeUgx || 20000));
+
+      let verifiedAmount = requiredFee;
+      let verifiedTxnId = String(body.jjumaTransactionId || body.transactionId || '').trim();
+      let verifiedRef = String(body.jjumaReference || body.reference || body.paymentReference || '').trim();
+
+      if (!callerIsAdmin || verifiedTxnId || verifiedRef) {
+        const payCheck = await verifyJjumaPaymentServerSide(db, env, {
+          identifiers: [verifiedTxnId, verifiedRef],
+          expectedMinAmountUgx: requiredFee,
+          sellerId: targetUserId,
+          authUid: auth.uid,
+          clientRequestId: String(body.clientRequestId || ''),
+          referenceCode: verifiedRef,
+        });
+        if (!payCheck.verified) {
+          return jsonResponse(
+            { success: false, error: payCheck.error || `Verified payment of UGX ${requiredFee.toLocaleString()} is required.` },
+            payCheck.replayed ? 409 : 402
+          );
+        }
+        verifiedAmount = payCheck.amountUgx;
+        verifiedTxnId = payCheck.transactionId;
+        verifiedRef = payCheck.reference || payCheck.transactionId;
+      } else {
+        verifiedTxnId = verifiedTxnId || `adm_sub_${Date.now()}`;
+        verifiedRef = verifiedRef || verifiedTxnId;
+      }
+
+      const actRes = await activateOrUpdateSubscriptionInWorker(db, {
+        userId: targetUserId,
+        userEmail: callerUser?.email || auth.email,
+        userName: String(body.customerName || callerUser?.name || auth.name || 'Subscriber'),
+        userPhone: String(body.paymentPhone || callerUser?.phone || ''),
+        packageId: resolved.key,
+        mode,
+        paymentReference: verifiedRef,
+        transactionId: verifiedTxnId,
+        amountUgx: verifiedAmount,
+        actorId: callerUser?.id || auth.uid,
+        actorName: callerUser?.name || auth.name || 'Subscriber',
+        actorRole: callerUser?.role || 'seller',
+        provider: String(body.provider || 'jjuma_pay'),
+      });
+
+      if (!actRes.ok) {
+        return jsonResponse(
+          { success: false, error: actRes.conflictError || 'Failed to activate subscription package.' },
+          actRes.conflictError ? 409 : 500
+        );
+      }
+
+      if (!actRes.alreadyActivated && verifiedAmount > 0) {
+        const payId = `pay_sub_${verifiedTxnId}_${verifiedAmount}`;
+        await runBatchMutations(
+          db,
+          buildPaymentMutation({
+            id: payId,
+            reference: verifiedRef || verifiedTxnId,
+            listingId: actRes.subscription?.id || `sub_${verifiedTxnId}`,
+            listingTitle: `${resolved.pkg.name} Subscription (${mode})`,
+            sellerId: targetUserId,
+            sellerName: String(body.customerName || callerUser?.name || auth.name || 'Subscriber'),
+            amountUgx: verifiedAmount,
+            currency: 'UGX',
+            provider: 'jjuma_pay',
+            accountOrPhone: String(body.paymentPhone || callerUser?.phone || ''),
+            status: 'successful',
+            packageId: resolved.key,
+            packageName: resolved.pkg.name,
+            idempotencyKey: payId,
+            createdAt: nowIso(),
+            completedAt: nowIso(),
+            receiptNumber: `SUB-${Date.now().toString().slice(-6)}`,
+          })
+        );
+      }
+
+      const summary = await computeUserSubscriptionSummary(db, targetUserId);
+      return jsonResponse({
+        success: true,
+        alreadyActivated: Boolean(actRes.alreadyActivated),
+        subscription: actRes.subscription,
+        summary,
+      });
+    }
+
+    if (postAction === 'repost-subscription-listing') {
+      const listingId = String(body.listingId || body.id || '').trim();
+      if (!listingId) return jsonResponse({ success: false, error: 'listingId is required' }, 400);
+      await ensureD1Schema(db);
+      const row = await db.prepare(`SELECT raw_json FROM listings WHERE id = ? LIMIT 1`).bind(listingId).first<{ raw_json: string }>();
+      if (!row?.raw_json) return jsonResponse({ success: false, error: 'Listing not found.' }, 404);
+      const existing = JSON.parse(row.raw_json);
+      if (!callerIsAdmin && !isOwnerOfRecord(auth, callerUser, String(existing.sellerId || ''))) {
+        return jsonResponse({ success: false, error: 'You can only repost your own products.' }, 403);
+      }
+      if (!callerIsAdmin && (callerUser?.accountStatus === 'suspended' || callerUser?.accountStatus === 'banned')) {
+        return jsonResponse({ success: false, error: 'Suspended or banned accounts cannot repost products.' }, 403);
+      }
+      const ownerId = String(existing.sellerId || callerUser?.id || auth.uid);
+      const subSummary = await computeUserSubscriptionSummary(db, ownerId);
+      if (!subSummary.isActive || !subSummary.subscription) {
+        return jsonResponse(
+          {
+            success: false,
+            code: subSummary.isExpired ? 'SUBSCRIPTION_EXPIRED' : 'SUBSCRIPTION_REQUIRED',
+            error: 'Your package subscription is not active. Renew or upgrade to repost products for free.',
+          },
+          403
+        );
+      }
+      const alreadyCounted = subSummary.activeListingIds.includes(existing.id);
+      if (!alreadyCounted && subSummary.availableSlots <= 0) {
+        return jsonResponse(
+          {
+            success: false,
+            code: 'LISTING_LIMIT_REACHED',
+            error: `All ${subSummary.maxSlots} active slots are in use (${subSummary.usedSlots}/${subSummary.maxSlots}). Delete or replace an active product first.`,
+          },
+          403
+        );
+      }
+
+      const { liveSettings } = await getWorkerSettingsAndPackages(db);
+      const activeSub = subSummary.subscription;
+      const priv = subSummary.privileges || {};
+      const now = nowIso();
+      const updated = {
+        ...existing,
+        status: liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active',
+        packageId: activeSub.packageId,
+        subscriptionId: activeSub.id,
+        subscriptionPackageId: activeSub.packageId,
+        coveredBySubscription: true,
+        paymentProvider: 'package_subscription',
+        isFreeListing: false,
+        isPromoted: Boolean(priv.priorityPlacement ?? true),
+        isFeatured: Boolean(priv.featuredBadge),
+        expiresAt: activeSub.expiresAt,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const ok = await runBatchMutations(db, buildListingMutation(updated));
+      if (ok) {
+        await recordSubscriptionActivityInWorker(db, ownerId, 'reposts', activeSub.id);
+      }
+      const nextSummary = await computeUserSubscriptionSummary(db, ownerId);
+      return jsonResponse({ success: ok, listing: updated, summary: nextSummary }, ok ? 200 : 500);
+    }
+
+    if (postAction === 'replace-subscription-listing') {
+      const targetListingId = String(body.targetListingId || body.listingId || body.id || '').trim();
+      const rawNew = body.listing || body.data || {};
+      if (!targetListingId) return jsonResponse({ success: false, error: 'targetListingId is required' }, 400);
+      await ensureD1Schema(db);
+      const row = await db.prepare(`SELECT raw_json FROM listings WHERE id = ? LIMIT 1`).bind(targetListingId).first<{ raw_json: string }>();
+      if (!row?.raw_json) return jsonResponse({ success: false, error: 'Original product listing not found.' }, 404);
+      const existing = JSON.parse(row.raw_json);
+      if (!callerIsAdmin && !isOwnerOfRecord(auth, callerUser, String(existing.sellerId || ''))) {
+        return jsonResponse({ success: false, error: 'You can only replace your own products.' }, 403);
+      }
+      if (!callerIsAdmin && (callerUser?.accountStatus === 'suspended' || callerUser?.accountStatus === 'banned')) {
+        return jsonResponse({ success: false, error: 'Suspended or banned accounts cannot replace products.' }, 403);
+      }
+
+      const ownerId = String(existing.sellerId || callerUser?.id || auth.uid);
+      const subSummary = await computeUserSubscriptionSummary(db, ownerId);
+      if (!subSummary.isActive || !subSummary.subscription) {
+        return jsonResponse(
+          {
+            success: false,
+            code: subSummary.isExpired ? 'SUBSCRIPTION_EXPIRED' : 'SUBSCRIPTION_REQUIRED',
+            error: 'An active subscription package is required for free product replacement.',
+          },
+          403
+        );
+      }
+      const targetWasActive = subSummary.activeListingIds.includes(existing.id);
+      if (!targetWasActive && subSummary.availableSlots <= 0) {
+        return jsonResponse(
+          {
+            success: false,
+            code: 'LISTING_LIMIT_REACHED',
+            error: `All ${subSummary.maxSlots} active listing slots are currently occupied. Replace an active listing or delete one first.`,
+          },
+          403
+        );
+      }
+
+      const cleanTitle = sanitizeWorkerText(rawNew.title, 180);
+      const cleanDesc = sanitizeWorkerText(rawNew.description, 5000);
+      const cleanDistrict = sanitizeWorkerText(rawNew.district || existing.district, 100);
+      const cleanTown = sanitizeWorkerText(rawNew.town ?? existing.town, 120);
+      const parsedPrice = Number(rawNew.price);
+      if (!cleanTitle || cleanTitle.length < 3 || !Number.isFinite(parsedPrice) || parsedPrice < 0 || !cleanDistrict) {
+        return jsonResponse({ success: false, error: 'Valid replacement product title, price, and district are required.' }, 400);
+      }
+      if (
+        containsDangerousWorkerMarkup(cleanTitle) ||
+        containsDangerousWorkerMarkup(cleanDesc) ||
+        containsDangerousWorkerMarkup(cleanDistrict) ||
+        containsDangerousWorkerMarkup(cleanTown)
+      ) {
+        return jsonResponse({ success: false, error: 'Invalid characters detected in replacement product.' }, 400);
+      }
+
+      let nextImages = Array.isArray(rawNew.images) ? rawNew.images.slice(0, 15) : existing.images || [];
+      for (const img of nextImages) {
+        if (typeof img !== 'string' || (!img.startsWith('data:') && !isSafeWorkerMediaUrl(img))) {
+          return jsonResponse({ success: false, error: 'Invalid replacement image reference.' }, 400);
+        }
+      }
+      if (nextImages.some((u: unknown) => typeof u === 'string' && u.startsWith('data:'))) {
+        const uploaded = await uploadImagesToR2Binding(nextImages, `rep_${targetListingId}`, env, origin, ownerId);
+        if (uploaded.error) return jsonResponse({ success: false, error: uploaded.error }, 400);
+        nextImages = uploaded.urls;
+      }
+      nextImages = canonicalizeWorkerListingImages(nextImages, env, origin);
+
+      // Clean up orphaned R2 images from replaced product
+      try {
+        const bucket = resolveR2Binding(env);
+        const keptSet = new Set(Array.isArray(nextImages) ? nextImages.map(String) : []);
+        const oldImgs = Array.isArray(existing.images) ? existing.images : [];
+        const orphanKeys: string[] = [];
+        for (const oldUrl of oldImgs) {
+          if (!keptSet.has(String(oldUrl))) {
+            const k = extractR2KeyFromUrl(String(oldUrl || ''), env);
+            if (k && isSafeStorageKey(k)) orphanKeys.push(k);
+          }
+        }
+        if (bucket && orphanKeys.length > 0) {
+          await bucket.delete(Array.from(new Set(orphanKeys)));
+        }
+      } catch {}
+
+      const { liveSettings } = await getWorkerSettingsAndPackages(db);
+      const activeSub = subSummary.subscription;
+      const priv = subSummary.privileges || {};
+      const now = nowIso();
+      const replaced = {
+        ...existing,
+        categoryId: String(rawNew.categoryId || existing.categoryId || ''),
+        categoryName: sanitizeWorkerText(rawNew.categoryName || existing.categoryName, 100),
+        subcategory: sanitizeWorkerText(rawNew.subcategory ?? existing.subcategory, 100),
+        title: cleanTitle,
+        description: cleanDesc,
+        price: parsedPrice,
+        quantityAvailable: rawNew.quantityAvailable !== undefined ? Number(rawNew.quantityAvailable) : existing.quantityAvailable,
+        priceType: rawNew.priceType || existing.priceType || 'negotiable',
+        condition: rawNew.condition || existing.condition || 'used_good',
+        district: cleanDistrict,
+        town: cleanTown,
+        images: nextImages,
+        attributes: sanitizeWorkerAttributes(rawNew.attributes ?? existing.attributes),
+        sellerPhone: sanitizeWorkerText(rawNew.sellerPhone || existing.sellerPhone, 40),
+        sellerWhatsapp: sanitizeWorkerText(rawNew.sellerWhatsapp || existing.sellerWhatsapp, 40),
+        status: liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active',
+        packageId: activeSub.packageId,
+        subscriptionId: activeSub.id,
+        subscriptionPackageId: activeSub.packageId,
+        coveredBySubscription: true,
+        paymentProvider: 'package_subscription',
+        feePaidUgx: 0,
+        isFreeListing: false,
+        isPromoted: Boolean(priv.priorityPlacement ?? true),
+        isFeatured: Boolean(priv.featuredBadge),
+        viewsCount: 0,
+        impressionsCount: 0,
+        phoneClicksCount: 0,
+        whatsappClicksCount: 0,
+        inquiriesCount: 0,
+        favoritesCount: 0,
+        sharesCount: 0,
+        createdAt: now,
+        updatedAt: now,
+        expiresAt: activeSub.expiresAt,
+      };
+
+      const ok = await runBatchMutations(db, buildListingMutation(replaced));
+      if (ok) {
+        await recordSubscriptionActivityInWorker(db, ownerId, 'replaces', activeSub.id);
+      }
+      const nextSummary = await computeUserSubscriptionSummary(db, ownerId);
+      return jsonResponse({ success: ok, listing: replaced, summary: nextSummary }, ok ? 200 : 500);
+    }
+
+    if (postAction === 'admin-manage-subscription') {
+      if (!callerIsAdmin) {
+        return jsonResponse({ success: false, error: 'Administrator access required.' }, 403);
+      }
+      await ensureD1Schema(db);
+      const operation = String(body.operation || body.actionType || '').trim().toLowerCase();
+      const subscriptionId = String(body.subscriptionId || '').trim();
+      const userId = String(body.userId || '').trim();
+      const { pkgMap } = await getWorkerSettingsAndPackages(db);
+      const now = nowIso();
+      const nowMs = Date.now();
+      const actorId = callerUser?.id || auth.uid;
+      const actorName = callerUser?.name || auth.email || 'Admin';
+
+      if (operation === 'grant') {
+        if (!userId || !body.packageId) {
+          return jsonResponse({ success: false, error: 'userId and packageId are required to grant a subscription.' }, 400);
+        }
+        const resolved = resolveWorkerPkgForTier(pkgMap, body.packageId);
+        if (!resolved) return jsonResponse({ success: false, error: 'Package must be Bronze, Business Pro Pack, Business Golden, or Diamond.' }, 400);
+        const amountUgx = Math.max(0, Number(body.amountUgx ?? resolved.pkg.feeUgx ?? 0));
+        const customDays = Number(body.durationDays || 0);
+        const customLimit = Number(body.listingLimit || 0);
+        const grantRes = await activateOrUpdateSubscriptionInWorker(db, {
+          userId,
+          userEmail: String(body.userEmail || ''),
+          userName: String(body.userName || ''),
+          userPhone: String(body.userPhone || ''),
+          packageId: resolved.key,
+          mode: 'admin_grant',
+          paymentReference: String(body.paymentReference || `ADMIN-${Date.now().toString().slice(-6)}`),
+          amountUgx,
+          actorId,
+          actorName,
+          actorRole: 'admin',
+          provider: 'admin_manual',
+          skipPaymentLock: true,
+        });
+        if (!grantRes.ok || !grantRes.subscription) {
+          return jsonResponse({ success: false, error: grantRes.conflictError || 'Failed to grant subscription.' }, 500);
+        }
+        if (customDays > 0 || customLimit > 0) {
+          const patched = {
+            ...grantRes.subscription,
+            ...(customDays > 0 ? { expiresAt: new Date(nowMs + customDays * 86400000).toISOString() } : {}),
+            ...(customLimit > 0 ? { listingLimit: customLimit } : {}),
+            updatedAt: nowIso(),
+          };
+          await runBatchMutations(db, buildPackageSubscriptionMutation(patched));
+          return jsonResponse({ success: true, subscription: patched });
+        }
+        return jsonResponse({ success: true, subscription: grantRes.subscription });
+      }
+
+      if (!subscriptionId) {
+        return jsonResponse({ success: false, error: 'subscriptionId is required.' }, 400);
+      }
+      const row = await db.prepare(`SELECT raw_json FROM package_subscriptions WHERE id = ? LIMIT 1`).bind(subscriptionId).first<{ raw_json: string }>();
+      if (!row?.raw_json) return jsonResponse({ success: false, error: 'Subscription not found.' }, 404);
+      const sub = JSON.parse(row.raw_json);
+      const mutations: SqlMutation[] = [];
+      let auditAction = 'ADMIN_SUBSCRIPTION_UPDATE';
+      let auditDetails = '';
+      let updatedSub = { ...sub, updatedAt: now };
+
+      if (operation === 'extend') {
+        const addDays = Math.max(1, Number(body.days || 30));
+        const baseMs = Math.max(nowMs, sub.expiresAt ? new Date(sub.expiresAt).getTime() : nowMs);
+        const nextExpiresAt = new Date(baseMs + addDays * 86400000).toISOString();
+        updatedSub.expiresAt = nextExpiresAt;
+        updatedSub.status = 'active';
+        updatedSub.history = [
+          {
+            id: `subhist_${Date.now()}_ext`,
+            type: 'admin_extend',
+            packageId: updatedSub.packageId,
+            packageName: updatedSub.packageName,
+            amountUgx: Math.max(0, Number(body.amountUgx || 0)),
+            paymentReference: String(body.paymentReference || `ADMIN-EXT-${Date.now().toString().slice(-6)}`),
+            provider: 'admin_manual',
+            purchasedAt: now,
+            previousExpiresAt: sub.expiresAt,
+            newExpiresAt: nextExpiresAt,
+            listingLimit: updatedSub.listingLimit,
+            notes: sanitizeWorkerText(body.notes, 240),
+          },
+          ...(Array.isArray(sub.history) ? sub.history : []),
+        ];
+        auditAction = 'ADMIN_EXTENDED_SUBSCRIPTION';
+        auditDetails = `Extended ${updatedSub.packageName} by ${addDays} days to ${nextExpiresAt.split('T')[0]}.`;
+      } else if (operation === 'change_package') {
+        const resolved = resolveWorkerPkgForTier(pkgMap, body.packageId);
+        if (!resolved) return jsonResponse({ success: false, error: 'Target package must be one of the 4 eligible tiers.' }, 400);
+        const newLimit = Math.max(1, Number(body.listingLimit || resolved.pkg.listingQuantity || 1));
+        const priv = { ...getDefaultWorkerPrivilegesForTier(resolved.tier), ...(resolved.pkg.privileges || {}) };
+        updatedSub.packageId = resolved.key;
+        updatedSub.packageName = resolved.pkg.name;
+        updatedSub.listingLimit = newLimit;
+        updatedSub.privileges = priv;
+        updatedSub.history = [
+          {
+            id: `subhist_${Date.now()}_chg`,
+            type: 'admin_adjustment',
+            packageId: resolved.key,
+            packageName: resolved.pkg.name,
+            amountUgx: 0,
+            paymentReference: `ADMIN-PKG-${Date.now().toString().slice(-6)}`,
+            provider: 'admin_manual',
+            purchasedAt: now,
+            previousExpiresAt: sub.expiresAt,
+            newExpiresAt: updatedSub.expiresAt,
+            listingLimit: newLimit,
+            notes: `Switched package from ${sub.packageName} to ${resolved.pkg.name}`,
+          },
+          ...(Array.isArray(sub.history) ? sub.history : []),
+        ];
+        auditAction = 'ADMIN_CHANGED_PACKAGE';
+        auditDetails = `Changed subscriber package from ${sub.packageName} to ${resolved.pkg.name} (${newLimit} slots).`;
+      } else if (operation === 'set_limit') {
+        const newLimit = Math.max(1, Number(body.listingLimit || 1));
+        updatedSub.listingLimit = newLimit;
+        auditAction = 'ADMIN_UPDATED_LIMIT';
+        auditDetails = `Updated listing slot limit for ${updatedSub.packageName} from ${sub.listingLimit} to ${newLimit}.`;
+      } else if (operation === 'set_status') {
+        const nextStatus = ['active', 'expired', 'cancelled'].includes(String(body.status || '').toLowerCase())
+          ? String(body.status).toLowerCase()
+          : 'expired';
+        updatedSub.status = nextStatus;
+        if (nextStatus === 'active' && new Date(updatedSub.expiresAt).getTime() <= nowMs) {
+          updatedSub.expiresAt = new Date(nowMs + 30 * 86400000).toISOString();
+        }
+        auditAction = `ADMIN_SET_STATUS_${nextStatus.toUpperCase()}`;
+        auditDetails = `Set ${updatedSub.packageName} subscription status to ${nextStatus}.`;
+      } else {
+        return jsonResponse({ success: false, error: 'Unsupported subscription management operation.' }, 400);
+      }
+
+      mutations.push(...buildPackageSubscriptionMutation(updatedSub));
+
+      // Sync subscriber listings based on updated status/package/expiry
+      const userAds = await db
+        .prepare(`SELECT raw_json FROM listings WHERE seller_id = ?`)
+        .bind(String(updatedSub.userId || ''))
+        .all<{ raw_json: string }>()
+        .catch(() => ({ results: [] as { raw_json: string }[] }));
+      for (const lr of userAds.results || []) {
+        try {
+          const ad = JSON.parse(lr.raw_json);
+          if (!ad?.id || (!ad.subscriptionId && !ad.coveredBySubscription)) continue;
+          if (updatedSub.status !== 'active') {
+            if (ad.status === 'active' || ad.status === 'pending_moderation') {
+              ad.status = 'expired';
+              ad.isFeatured = false;
+              ad.isPromoted = false;
+              ad.isBannerActive = false;
+              ad.updatedAt = now;
+              mutations.push(...buildListingMutation(ad));
+            }
+          } else {
+            ad.packageId = updatedSub.packageId;
+            ad.subscriptionId = updatedSub.id;
+            ad.subscriptionPackageId = updatedSub.packageId;
+            ad.expiresAt = updatedSub.expiresAt;
+            if (ad.status === 'active' || ad.status === 'pending_moderation') {
+              ad.isPromoted = Boolean(updatedSub.privileges?.priorityPlacement ?? true);
+              ad.isFeatured = Boolean(updatedSub.privileges?.featuredBadge);
+            }
+            ad.updatedAt = now;
+            mutations.push(...buildListingMutation(ad));
+          }
+        } catch {}
+      }
+
+      mutations.push(
+        ...buildSubscriptionAuditLogMutation({
+          id: `sublog_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          subscriptionId: updatedSub.id,
+          userId: updatedSub.userId,
+          userName: updatedSub.userName || '',
+          actorId,
+          actorName,
+          actorRole: 'admin',
+          action: auditAction,
+          packageId: updatedSub.packageId,
+          packageName: updatedSub.packageName,
+          details: auditDetails,
+          timestamp: now,
+        })
+      );
+
+      const ok = await runBatchMutations(db, mutations);
+      return jsonResponse({ success: ok, subscription: updatedSub }, ok ? 200 : 500);
     }
 
     if (postAction === 'purge-expired' || postAction === 'purge') {
@@ -6109,10 +7755,18 @@ async function resolveAuthoritativeFeeUgx(
   }
   const pkgMap = normalizeWorkerPackagesMap(liveSettings?.packages, liveSettings);
   const rawPkg = String(packageId || bodyPkgId || '').trim();
-  const normalizedPkg = rawPkg === 'business' ? 'business_pro' : rawPkg;
-  const isRenewal = String(type || '').toLowerCase() === 'renewal' || String(packageId || '').toLowerCase() === 'renew';
+  const normalizedPkg =
+    rawPkg === 'business' || rawPkg === 'business_pro_pack'
+      ? 'business_pro'
+      : rawPkg === 'bronze'
+        ? 'agent'
+        : rawPkg;
+  const reqType = String(type || '').toLowerCase();
+  const isSubPurchase = reqType === 'subscription' || reqType === 'subscription_purchase' || reqType === 'subscription_upgrade';
+  const isSubRenewal = reqType === 'subscription_renewal';
+  const isRenewal = reqType === 'renewal' || String(packageId || '').toLowerCase() === 'renew';
 
-  const isBoost = String(type || '').toLowerCase() === 'boost';
+  const isBoost = reqType === 'boost';
   const isFreeBoost = Boolean(liveSettings?.freeBoostEnabled ?? liveSettings?.free_boost_enabled);
   const targetPkg = (normalizedPkg && pkgMap[normalizedPkg]) ? pkgMap[normalizedPkg] : pkgMap.standard;
   const resolvedBoostPrice = isFreeBoost
@@ -6123,6 +7777,12 @@ async function resolveAuthoritativeFeeUgx(
         ? Math.max(0, Number(liveSettings.boostPriceUgx))
         : 4000;
 
+  if (isSubPurchase) {
+    return Math.max(100, Number(targetPkg?.feeUgx ?? 20000));
+  }
+  if (isSubRenewal) {
+    return Math.max(100, Number(targetPkg?.renewalFeeUgx ?? targetPkg?.feeUgx ?? 10000));
+  }
   if (isBoost) {
     return resolvedBoostPrice;
   }
@@ -6206,8 +7866,8 @@ async function handleJjuma(request: Request, url: URL, env: Env): Promise<Respon
       if (!Number.isFinite(amountUgx) || amountUgx <= 0) {
         return jsonResponse({ error: 'Valid positive amountUgx is required' }, 400);
       }
-      const customerName = sanitizeWorkerText(body.customerName || auth.name, 100) || 'Kumpi Market Seller';
-      const customerPhone = normalizeUgandaPhone(body.customerPhone || '');
+      const customerName = sanitizeWorkerText(body.customerName || auth.name, 100) || 'Kumpi Market Member';
+      const customerPhone = normalizeUgandaPhone(body.customerPhone || '') || '+256700000000';
       const rawEmail = String(auth.email || body.customerEmail || '').trim();
       const customerEmail =
         rawEmail && !rawEmail.includes('guest@')
@@ -6218,7 +7878,8 @@ async function handleJjuma(request: Request, url: URL, env: Env): Promise<Respon
         body.reference || `KMU-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`,
         64
       );
-      const runtimeOrigin = String(env.APP_URL || url.origin || 'https://www.kumpimarketuganda.com').replace(/\/$/, '');
+      const candidateOrigin = String(env.APP_URL || url.origin || 'https://www.kumpimarketuganda.com').replace(/\/$/, '');
+      const runtimeOrigin = candidateOrigin.startsWith('https://') ? candidateOrigin : 'https://www.kumpimarketuganda.com';
 
       const upstreamRes = await fetch(`${JJUMA_API_BASE}/api/v1/payments/create`, {
         method: 'POST',
@@ -6245,10 +7906,30 @@ async function handleJjuma(request: Request, url: URL, env: Env): Promise<Respon
         return jsonResponse(
           {
             success: false,
-            error: sanitizeMessage(upstreamJson?.detail || upstreamJson?.message, 'Failed to initialize payment session'),
+            error: sanitizeMessage(
+              upstreamJson?.detail || upstreamJson?.message || upstreamJson?.error,
+              'Failed to initialize payment session'
+            ),
           },
           upstreamRes.status || 502
         );
+      }
+
+      // Record pending subscription intent so webhook completion can auto-activate reliably without duplication
+      const reqPayType = String(body.type || '').toLowerCase();
+      if (db && ['subscription', 'subscription_purchase', 'subscription_renewal', 'subscription_upgrade'].includes(reqPayType) && isEligibleWorkerSubscriptionPackage(body.packageId)) {
+        try {
+          await ensureD1Schema(db);
+          const pendingKey = `pending_intent_${String(data.transaction_id)}`;
+          const modeLabel = reqPayType === 'subscription_renewal' ? 'renewal' : reqPayType === 'subscription_upgrade' ? 'upgrade' : 'purchase';
+          await db
+            .prepare(
+              `INSERT OR REPLACE INTO subscription_payment_locks (payment_key, subscription_id, user_id, package_id, created_at)
+               VALUES (?, ?, ?, ?, ?)`
+            )
+            .bind(pendingKey, `pending_${modeLabel}:${customerPhone}`, auth.uid, String(body.packageId || 'agent'), nowIso())
+            .run();
+        } catch {}
       }
 
       return jsonResponse({
@@ -6627,8 +8308,13 @@ async function handleLegacyJjumaCreate(request: Request, url: URL, env: Env): Pr
     customerPhone,
   } = body;
 
-  const isRenewal = type === 'renewal';
+  const reqTypeLower = String(type || 'posting').toLowerCase();
+  const isSubscriptionPayment = ['subscription', 'subscription_purchase', 'subscription_renewal', 'subscription_upgrade'].includes(reqTypeLower);
+  const isRenewal = reqTypeLower === 'renewal';
   const resolvedPackageId = isRenewal ? 'renew' : String(packageId || draftListing?.packageId || 'standard');
+  if (isSubscriptionPayment && !isEligibleWorkerSubscriptionPackage(resolvedPackageId)) {
+    return jsonResponse({ success: false, error: 'Subscriptions are only available for Bronze, Business Pro Pack, Business Golden, and Diamond.' }, 400);
+  }
   const amountUgx = await resolveAuthoritativeFeeUgx(
     db,
     resolvedPackageId,
@@ -6638,11 +8324,11 @@ async function handleLegacyJjumaCreate(request: Request, url: URL, env: Env): Pr
   );
 
   const listingTitle = sanitizeWorkerText(
-    draftListing?.title || (isRenewal ? 'Ad Re-subscription' : 'Marketplace Advertisement'),
+    draftListing?.title || (isSubscriptionPayment ? `${packageName || 'Package'} Subscription` : isRenewal ? 'Ad Re-subscription' : 'Marketplace Advertisement'),
     120
   );
   const resolvedPackageName = sanitizeWorkerText(packageName || (isRenewal ? 'Ad Renewal (30 Days)' : 'Standard Ad'), 80);
-  const payerName = sanitizeWorkerText(customerName || draftListing?.sellerName || auth.name, 100) || 'Kumpi Market Seller';
+  const payerName = sanitizeWorkerText(customerName || draftListing?.sellerName || auth.name, 100) || 'Kumpi Market Member';
   const rawPhone = sanitizeWorkerText(customerPhone || draftListing?.sellerPhone, 30).replace(/[\s\-()]/g, '').trim();
   const payerPhone = normalizeUgandaPhone(rawPhone) || '+256700000000';
   const rawEmail = String(auth.email || (typeof customerEmail === 'string' ? customerEmail.trim() : '')).trim();
@@ -6650,8 +8336,9 @@ async function handleLegacyJjumaCreate(request: Request, url: URL, env: Env): Pr
     rawEmail && !rawEmail.includes('guest@')
       ? rawEmail
       : `seller_${payerPhone.replace(/[^0-9]/g, '') || Date.now()}@kumpimarketuganda.com`;
-  const reference = `JJPAY-${isRenewal ? 'REN' : 'POST'}-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`;
-  const runtimeOrigin = String(env.APP_URL || url.origin || 'https://www.kumpimarketuganda.com').replace(/\/$/, '');
+  const reference = `JJPAY-${isSubscriptionPayment ? 'SUB' : isRenewal ? 'REN' : 'POST'}-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`;
+  const candidateOrigin = String(env.APP_URL || url.origin || 'https://www.kumpimarketuganda.com').replace(/\/$/, '');
+  const runtimeOrigin = candidateOrigin.startsWith('https://') ? candidateOrigin : 'https://www.kumpimarketuganda.com';
 
   const upstreamRes = await fetch(`${JJUMA_API_BASE}/api/v1/payments/create`, {
     method: 'POST',
@@ -6663,9 +8350,11 @@ async function handleLegacyJjumaCreate(request: Request, url: URL, env: Env): Pr
     body: JSON.stringify({
       amount: amountUgx,
       currency: 'UGX',
-      description: isRenewal
-        ? `Kumpi Market Ad Renewal: ${listingTitle.slice(0, 40)}`
-        : `Kumpi Market ${resolvedPackageName}: ${listingTitle.slice(0, 40)}`,
+      description: isSubscriptionPayment
+        ? `Kumpi Market ${resolvedPackageName} Subscription`
+        : isRenewal
+          ? `Kumpi Market Ad Renewal: ${listingTitle.slice(0, 40)}`
+          : `Kumpi Market ${resolvedPackageName}: ${listingTitle.slice(0, 40)}`,
       customer_name: payerName,
       customer_email: payerEmail,
       customer_phone: payerPhone,
@@ -6679,6 +8368,20 @@ async function handleLegacyJjumaCreate(request: Request, url: URL, env: Env): Pr
   if (upstreamRes.ok && jjumaData?.transaction_id) {
     const jjumaTxnId = String(jjumaData.transaction_id);
     const jjumaRef = String(jjumaData.reference || reference);
+    if (db && isSubscriptionPayment) {
+      try {
+        await ensureD1Schema(db);
+        const pendingKey = `pending_intent_${jjumaTxnId}`;
+        const modeLabel = reqTypeLower === 'subscription_renewal' ? 'renewal' : reqTypeLower === 'subscription_upgrade' ? 'upgrade' : 'purchase';
+        await db
+          .prepare(
+            `INSERT OR REPLACE INTO subscription_payment_locks (payment_key, subscription_id, user_id, package_id, created_at)
+             VALUES (?, ?, ?, ?, ?)`
+          )
+          .bind(pendingKey, `pending_${modeLabel}:${payerPhone}`, auth.uid, resolvedPackageId, nowIso())
+          .run();
+      } catch {}
+    }
     return jsonResponse(
       {
         success: true,
@@ -6711,7 +8414,10 @@ async function handleLegacyJjumaCreate(request: Request, url: URL, env: Env): Pr
   return jsonResponse(
     {
       success: false,
-      error: sanitizeMessage(upstreamJson?.detail || upstreamJson?.message, 'Unable to initialize Jjuma Pay API session.'),
+      error: sanitizeMessage(
+        upstreamJson?.detail || upstreamJson?.message || upstreamJson?.error,
+        'Unable to initialize Jjuma Pay API session.'
+      ),
     },
     upstreamRes.status || 502
   );
@@ -6901,6 +8607,34 @@ async function handleJjumaWebhook(request: Request, env: Env): Promise<Response>
           })
         );
       }
+
+      // If this webhook matches a pending subscription checkout intent, auto-activate idempotently
+      if (transactionId) {
+        try {
+          const pendingLock = await db
+            .prepare(`SELECT subscription_id, user_id, package_id FROM subscription_payment_locks WHERE payment_key = ? LIMIT 1`)
+            .bind(`pending_intent_${transactionId}`)
+            .first<{ subscription_id: string; user_id: string; package_id: string }>()
+            .catch(() => null);
+          if (pendingLock?.user_id && pendingLock?.package_id && pendingLock.subscription_id?.startsWith('pending_')) {
+            const meta = pendingLock.subscription_id.slice('pending_'.length).split(':');
+            const mode = ['renewal', 'upgrade'].includes(meta[0]) ? (meta[0] as 'renewal' | 'upgrade') : 'purchase';
+            await activateOrUpdateSubscriptionInWorker(db, {
+              userId: pendingLock.user_id,
+              userPhone: meta[1] || '',
+              packageId: pendingLock.package_id,
+              mode,
+              paymentReference: reference || transactionId,
+              transactionId,
+              amountUgx: Number.isFinite(amountUgx) && amountUgx > 0 ? amountUgx : 0,
+              actorId: pendingLock.user_id,
+              actorName: 'Webhook Activation',
+              actorRole: 'system',
+              provider: 'jjuma_pay',
+            });
+          }
+        } catch {}
+      }
     }
 
     return jsonResponse({
@@ -7086,33 +8820,27 @@ async function handleListingsRest(request: Request, url: URL, env: Env): Promise
   }
 
   if (request.method === 'DELETE' && listingId) {
-    const db = resolveD1Binding(env);
-    if (!db) {
-      return workerJsonResponse(request, env, { success: false, error: 'Database not configured' }, 503, methods);
-    }
-    const bucket = resolveR2Binding(env);
-    const auth = await verifyFirebaseRequestToken(request);
-    const row = await db.prepare(`SELECT raw_json FROM listings WHERE id = ? LIMIT 1`).bind(listingId).first<{ raw_json: string }>();
-    if (row?.raw_json) {
-      try {
-        const existing = JSON.parse(row.raw_json);
-        const isAdmin = auth && isAdminEmail(auth.email, env);
-        const isOwner = auth && (auth.uid === existing.sellerId || auth.uid === existing.ownerId);
-        if (!isAdmin && !isOwner && auth) {
-          return workerJsonResponse(request, env, { success: false, error: 'You can only delete your own advertisements.' }, 403, methods);
-        }
-      } catch {}
-    }
-    const ok = await deleteListingCascade(db, bucket, env, listingId);
+    const d1Url = new URL(`${url.origin}/api/d1?action=delete-listing`);
+    const headers = buildSubHeaders();
+    headers.set('Content-Type', 'application/json');
+    const subReq = new Request(d1Url.toString(), {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ id: listingId }),
+    });
+    const d1Res = await handleD1(subReq, d1Url, env);
+    const json = (await d1Res.json().catch(() => null)) as { success?: boolean; error?: string } | null;
+    const ok = Boolean(d1Res.ok && json?.success);
     return workerJsonResponse(
       request,
       env,
       {
         success: ok,
         deleted: ok,
-        message: ok ? 'Advertisement deleted successfully.' : 'Failed to delete advertisement.',
+        error: json?.error,
+        message: ok ? 'Advertisement deleted successfully.' : json?.error || 'Failed to delete advertisement.',
       },
-      ok ? 200 : 500,
+      d1Res.ok ? (ok ? 200 : 500) : d1Res.status,
       methods
     );
   }
@@ -7167,6 +8895,33 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
     return handleJjumaWebhook(request, env);
   }
 
+  const routeToD1Action = (d1Action: string) => {
+    const d1Url = new URL(request.url);
+    d1Url.pathname = '/api/d1';
+    d1Url.searchParams.set('action', d1Action);
+    const subReq = new Request(d1Url.toString(), request);
+    return handleD1(subReq, d1Url, env);
+  };
+
+  if (pathname === '/api/subscriptions/me' || pathname === '/api/subscriptions/me/') {
+    return routeToD1Action('user-subscription');
+  }
+  if (pathname === '/api/subscriptions/activate' || pathname === '/api/subscriptions/activate/') {
+    return routeToD1Action('activate-subscription');
+  }
+  if (pathname === '/api/subscriptions/repost' || pathname === '/api/subscriptions/repost/') {
+    return routeToD1Action('repost-subscription-listing');
+  }
+  if (pathname === '/api/subscriptions/replace' || pathname === '/api/subscriptions/replace/') {
+    return routeToD1Action('replace-subscription-listing');
+  }
+  if (pathname === '/api/admin/subscriptions' || pathname === '/api/admin/subscriptions/') {
+    return routeToD1Action('admin-subscriptions');
+  }
+  if (pathname === '/api/admin/subscriptions/manage' || pathname === '/api/admin/subscriptions/manage/') {
+    return routeToD1Action('admin-manage-subscription');
+  }
+
   return null;
 }
 
@@ -7176,7 +8931,10 @@ export default {
       const db = resolveD1Binding(env);
       const bucket = resolveR2Binding(env);
       if (db) {
-        const p = purgeExpiredListingsInWorker(db, bucket, env).catch(() => {});
+        const p = Promise.all([
+          purgeExpiredListingsInWorker(db, bucket, env),
+          enforceSubscriptionExpiryInWorker(db),
+        ]).catch(() => {});
         if (ctx && typeof ctx.waitUntil === 'function') {
           ctx.waitUntil(p);
         } else {
@@ -7257,7 +9015,12 @@ export default {
     const db = resolveD1Binding(env);
     const bucket = resolveR2Binding(env);
     if (db) {
-      ctx.waitUntil(purgeExpiredListingsInWorker(db, bucket, env).catch(() => {}));
+      ctx.waitUntil(
+        Promise.all([
+          purgeExpiredListingsInWorker(db, bucket, env),
+          enforceSubscriptionExpiryInWorker(db),
+        ]).catch(() => {})
+      );
     }
   },
 };

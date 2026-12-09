@@ -41,9 +41,18 @@ async function resolvePackageFeeFromD1OrDefault(packageId: unknown, type: unknow
   if (callerIsAdmin && Number.isFinite(requestedAmount) && requestedAmount > 0) {
     return Math.round(requestedAmount);
   }
-  const isRenewal = String(type || '').toLowerCase() === 'renewal' || String(packageId || '').toLowerCase() === 'renew';
+  const reqType = String(type || '').toLowerCase();
+  const isSubPurchase = reqType === 'subscription' || reqType === 'subscription_purchase' || reqType === 'subscription_upgrade';
+  const isSubRenewal = reqType === 'subscription_renewal';
+  const isRenewal = reqType === 'renewal' || String(packageId || '').toLowerCase() === 'renew';
   const rawPkg = String(packageId || '').trim();
-  const normPkg = isRenewal ? 'renew' : (rawPkg === 'business' ? 'business_pro' : rawPkg || 'standard');
+  const normPkg = isRenewal
+    ? 'renew'
+    : rawPkg === 'business' || rawPkg === 'business_pro_pack'
+      ? 'business_pro'
+      : rawPkg === 'bronze'
+        ? 'agent'
+        : rawPkg || 'standard';
 
   let settings: any = null;
   const accountId = (process.env.CLOUDFLARE_ACCOUNT_ID || '').trim();
@@ -74,7 +83,7 @@ async function resolvePackageFeeFromD1OrDefault(packageId: unknown, type: unknow
     } catch {}
   }
 
-  const isBoost = String(type || '').toLowerCase() === 'boost';
+  const isBoost = reqType === 'boost';
   const isFreeBoost = Boolean(settings?.freeBoostEnabled ?? settings?.free_boost_enabled);
   const pkgObj = settings?.packages?.[normPkg] || (rawPkg === 'business' ? settings?.packages?.business : undefined);
   const defaultBoost = DEFAULT_PACKAGE_BOOST_FEES_UGX[normPkg] ?? 4000;
@@ -87,6 +96,13 @@ async function resolvePackageFeeFromD1OrDefault(packageId: unknown, type: unknow
         : typeof settings?.boostPriceUgx === 'number'
           ? Math.max(0, Number(settings.boostPriceUgx))
           : defaultBoost;
+
+  if (isSubPurchase) {
+    return Math.max(100, Number(pkgObj?.feeUgx ?? DEFAULT_PACKAGE_FEES_UGX[normPkg] ?? 20000));
+  }
+  if (isSubRenewal) {
+    return Math.max(100, Number(pkgObj?.renewalFeeUgx ?? pkgObj?.feeUgx ?? DEFAULT_PACKAGE_FEES_UGX[normPkg] ?? 10000));
+  }
 
   if (isBoost) {
     return resolvedBoostPrice;
@@ -130,8 +146,19 @@ async function resolvePackageFeeFromD1OrDefault(packageId: unknown, type: unknow
 }
 
 function sanitizeMessage(msg: unknown, fallback = ''): string {
-  if (typeof msg !== 'string') return fallback;
-  const cleaned = msg
+  let raw = '';
+  if (typeof msg === 'string') {
+    raw = msg;
+  } else if (Array.isArray(msg)) {
+    raw = msg
+      .map((item: any) => (typeof item === 'string' ? item : item?.msg || item?.message || ''))
+      .filter(Boolean)
+      .join('; ');
+  } else if (msg && typeof msg === 'object') {
+    raw = String((msg as any).message || (msg as any).msg || (msg as any).detail || '');
+  }
+  if (!raw) return fallback;
+  const cleaned = raw
     .replace(/[\u0000-\u001F\u007F-\u009F]/g, ' ')
     .replace(/haggai\s*tidol\s*ebong/gi, 'Kumpi Market Uganda')
     .replace(/\s+/g, ' ')
@@ -286,8 +313,8 @@ export default async function jjumaHandler(req: any, res: any) {
         return;
       }
 
-      const customerName = sanitizePaymentText(body.customerName || auth.name, 100, 'Kumpi Market Seller');
-      const customerPhone = normalizeUgandaPhone(body.customerPhone || '');
+      const customerName = sanitizePaymentText(body.customerName || auth.name, 100, 'Kumpi Market Member');
+      const customerPhone = normalizeUgandaPhone(body.customerPhone || '') || '+256700000000';
       const rawEmail = String(auth.email || body.customerEmail || '').trim().slice(0, 150);
       const customerEmail =
         rawEmail && !rawEmail.includes('guest@')
@@ -302,11 +329,14 @@ export default async function jjumaHandler(req: any, res: any) {
 
       const reqHost = req.headers?.['x-forwarded-host'] || req.headers?.host;
       const reqProto = req.headers?.['x-forwarded-proto'] || 'https';
-      const runtimeOrigin = (
+      const candidateOrigin = (
         process.env.APP_URL ||
         (reqHost ? `${reqProto}://${reqHost}` : '') ||
         'https://www.kumpimarketuganda.com'
       ).replace(/\/$/, '');
+      const runtimeOrigin = candidateOrigin.startsWith('https://')
+        ? candidateOrigin
+        : 'https://www.kumpimarketuganda.com';
 
       const upstreamRes = await fetch(`${JJUMA_API_BASE}/api/v1/payments/create`, {
         method: 'POST',
@@ -333,9 +363,31 @@ export default async function jjumaHandler(req: any, res: any) {
       if (!upstreamRes.ok || !data.transaction_id) {
         res.status(upstreamRes.status || 502).json({
           success: false,
-          error: sanitizeMessage(upstreamJson?.detail || upstreamJson?.message, 'Failed to initialize payment session')
+          error: sanitizeMessage(
+            upstreamJson?.detail || upstreamJson?.message || upstreamJson?.error,
+            'Failed to initialize payment session'
+          )
         });
         return;
+      }
+
+      const reqTypeLower = String(body.type || '').toLowerCase();
+      if (
+        reqTypeLower === 'subscription' ||
+        reqTypeLower === 'subscription_purchase' ||
+        reqTypeLower === 'subscription_renewal' ||
+        reqTypeLower === 'subscription_upgrade'
+      ) {
+        try {
+          const mod: any = await import('./db.ts').catch(() => import('./db.js'));
+          if (mod?.db && typeof mod.db.reserveSubscriptionPaymentIntent === 'function') {
+            mod.db.reserveSubscriptionPaymentIntent(
+              [String(data.transaction_id), String(data.reference || reference)],
+              auth.uid,
+              String(body.packageId || 'agent')
+            );
+          }
+        } catch {}
       }
 
       res.status(200).json({
