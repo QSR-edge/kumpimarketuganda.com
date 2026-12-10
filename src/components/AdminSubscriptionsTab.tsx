@@ -547,8 +547,8 @@ export const AdminSubscriptionsTab: React.FC<AdminSubscriptionsTabProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="block text-[9.5px] font-bold uppercase text-slate-500 mb-0.5">
-                        Listing Limit
+                      <label className="block text-[9.5px] font-black uppercase text-emerald-800 mb-0.5">
+                        Listing Slots (Limit)
                       </label>
                       <input
                         type="number"

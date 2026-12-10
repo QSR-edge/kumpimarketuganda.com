@@ -166,6 +166,8 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
           <img
             src={primaryImageSrc}
             alt={listing.title}
+            width={300}
+            height={225}
             loading="lazy"
             decoding="async"
             referrerPolicy="no-referrer"
@@ -285,7 +287,7 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
             </span>
             {listing.sellerVerified && (
               <span title="Verified Seller" className="inline-flex shrink-0">
-                <img src="/assets/aistudio/image_4af1c5f2.png" alt="Verified" className="w-3.5 h-3.5 object-contain" />
+                <img src="/assets/aistudio/image_4af1c5f2.png" alt="Verified" width={14} height={14} loading="lazy" decoding="async" className="w-3.5 h-3.5 object-contain" />
               </span>
             )}
           </div>

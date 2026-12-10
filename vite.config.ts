@@ -267,8 +267,9 @@ export default defineConfig(() => {
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
-          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,ico,png,svg,webp,woff,woff2}'],
+          maximumFileSizeToCacheInBytes: 1.5 * 1024 * 1024,
+          globPatterns: ['**/*.{js,css,ico,woff,woff2}', 'brand-emblem.png', 'pwa-*.png', 'apple-touch-icon.png'],
+          globIgnores: ['**/KumpiMarketUganda.apk', '**/kumpi-market.apk', '**/*.apk', '**/assets/aistudio/**', '**/assets/images/**'],
           navigateFallback: undefined,
           runtimeCaching: [
             {
@@ -279,6 +280,20 @@ export default defineConfig(() => {
                 networkTimeoutSeconds: 3,
                 cacheableResponse: {
                   statuses: [200],
+                },
+              },
+            },
+            {
+              urlPattern: /\.(?:png|jpg|jpeg|svg|webp|gif|ico)$/i,
+              handler: 'StaleWhileRevalidate',
+              options: {
+                cacheName: 'app-images-cache',
+                expiration: {
+                  maxEntries: 60,
+                  maxAgeSeconds: 30 * 24 * 60 * 60,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
                 },
               },
             },
@@ -333,7 +348,31 @@ export default defineConfig(() => {
       minify: 'esbuild' as const,
       cssMinify: true,
       assetsInlineLimit: 4096,
-      chunkSizeWarningLimit: 2000,
+      chunkSizeWarningLimit: 800,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules')) {
+              if (id.includes('firebase')) {
+                return 'vendor-firebase';
+              }
+              if (id.includes('lucide-react')) {
+                return 'vendor-lucide';
+              }
+              if (
+                id.includes('/react/') ||
+                id.includes('/react-dom/') ||
+                id.includes('/scheduler/') ||
+                id.endsWith('/react') ||
+                id.endsWith('/react-dom')
+              ) {
+                return 'vendor-react';
+              }
+              return 'vendor-libs';
+            }
+          },
+        },
+      },
     },
   };
 });

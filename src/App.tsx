@@ -15,11 +15,11 @@ import {
 import { GMAIL_ONLY_ERROR, isAllowedGmailEmail } from './lib/sanitize';
 import { Header } from './components/Header';
 import { HomeView } from './components/HomeView';
-import { ListingDetailModal } from './components/ListingDetailModal';
 import { ToastContainer } from './components/ToastContainer';
 import { Footer } from './components/Footer';
-import { BannedAccountGate } from './components/BannedAccountGate';
 
+const ListingDetailModal = React.lazy(() => import('./components/ListingDetailModal').then(m => ({ default: m.ListingDetailModal })));
+const BannedAccountGate = React.lazy(() => import('./components/BannedAccountGate').then(m => ({ default: m.BannedAccountGate })));
 const RecentAdsView = React.lazy(() => import('./components/RecentAdsView').then(m => ({ default: m.RecentAdsView })));
 const SearchResultsView = React.lazy(() => import('./components/SearchResultsView').then(m => ({ default: m.SearchResultsView })));
 const WantedRequestsView = React.lazy(() => import('./components/WantedRequestsView').then(m => ({ default: m.WantedRequestsView })));
@@ -415,10 +415,10 @@ const AppContent: React.FC = () => {
 
   if (isAccountLocked) {
     return (
-      <>
+      <React.Suspense fallback={null}>
         <BannedAccountGate />
         <ToastContainer />
-      </>
+      </React.Suspense>
     );
   }
 
@@ -545,9 +545,9 @@ const AppContent: React.FC = () => {
       </nav>
 
       {/* Modals & Overlays */}
-      <ListingDetailModal />
       <ToastContainer />
       <React.Suspense fallback={null}>
+        <ListingDetailModal />
         {isPostingAd && <PostAdWizardModal />}
         <SubscriptionGateModal />
         <HowItWorksModal />

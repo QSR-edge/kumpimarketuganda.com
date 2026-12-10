@@ -3262,9 +3262,14 @@ export const AdminDashboard: React.FC = () => {
           {/* Dynamic Packages Configuration */}
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-1.5">
-              <h4 className="text-[10px] font-bold text-slate-700 uppercase tracking-wider">
-                Dynamic Listing Packages (Website &amp; APK)
-              </h4>
+              <div>
+                <h4 className="text-[10px] font-bold text-slate-700 uppercase tracking-wider">
+                  Dynamic Listing Packages &amp; Slots (Website &amp; APK)
+                </h4>
+                <p className="text-[9px] text-slate-500">
+                  Edit listing slot limits (Qty), pricing, and visibility days. Synced live immediately across the entire marketplace.
+                </p>
+              </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 <span className="text-[9.5px] font-bold text-emerald-800 bg-emerald-100 px-1.5 py-0.5 rounded-full">
                   {Object.entries(editedPackages || {}).filter(([k, p]: [string, any]) => k !== 'renew' && !p?.isRenewal).length} Packages
@@ -3276,6 +3281,15 @@ export const AdminDashboard: React.FC = () => {
                 >
                   <Plus className="w-2.5 h-2.5" />
                   <span>{showAddPkgForm ? 'Close' : 'Add Package'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveSettings}
+                  disabled={isSaving}
+                  className="px-2.5 py-0.5 min-h-[22px] rounded bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-[9.5px] font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <Save className={`w-2.5 h-2.5 ${isSaving ? 'animate-spin' : ''}`} />
+                  <span>{isSaving ? 'Saving...' : 'Save Packages & Slots'}</span>
                 </button>
               </div>
             </div>
@@ -3529,7 +3543,7 @@ export const AdminDashboard: React.FC = () => {
                         />
                       </div>
                       <div>
-                        <label className="text-[8px] font-bold text-slate-500 uppercase block">Qty</label>
+                        <label className="text-[8px] font-black text-emerald-800 uppercase block" title="Maximum active product listing slots allowed">Slots (Qty)</label>
                         <input
                           type="number"
                           min="1"

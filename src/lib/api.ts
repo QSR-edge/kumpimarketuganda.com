@@ -848,12 +848,14 @@ export const api = {
       localStorage.setItem('findit_settings', JSON.stringify(res));
       window.dispatchEvent(new CustomEvent('findit_settings_updated', { detail: res }));
     } catch {}
-    if (!savedOnBackend) {
-      await fetchD1Json('?action=push-item', {
-        method: 'POST',
-        body: JSON.stringify({ type: 'settings', data: res })
-      }).catch(() => {});
-    }
+
+    // Always push immediately to Cloudflare D1 so both backend and D1 are synchronized live
+    fetchD1Json('?action=push-item', {
+      method: 'POST',
+      body: JSON.stringify({ type: 'settings', data: res })
+    }).catch(() => {});
+
+    invalidateListingsCache();
     return res;
   },
 
@@ -2989,10 +2991,10 @@ export const api = {
       response = await executeProxyCreate(true);
     }
     const ct = response.headers.get('content-type') || '';
-    const data = ct.includes('application/json') ? await response.json().catch(() => ({})) : {};
+    const data = await response.json().catch(() => ({}));
     if (!response.ok || !data?.transactionId) {
-      const fallbackMsg = !ct.includes('application/json')
-        ? `Payment gateway endpoint unavailable (${response.status || 'network error'}).`
+      const fallbackMsg = !response.ok
+        ? `Payment gateway endpoint returned ${response.status} ${response.statusText}`
         : 'Failed to initialize Jjuma Pay checkout session';
       throw new Error(data?.error || data?.message || fallbackMsg);
     }

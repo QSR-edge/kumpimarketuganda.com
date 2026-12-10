@@ -106,6 +106,11 @@ export const Header: React.FC = () => {
               <img
                 src="/brand-emblem.png"
                 alt="Kumpi Market Uganda"
+                width={36}
+                height={36}
+                loading="eager"
+                fetchPriority="high"
+                decoding="async"
                 className="w-8 h-8 sm:w-9 sm:h-9 aspect-square object-contain shrink-0 rounded-full bg-transparent animate-spin"
                 style={{
                   animationDuration: '5s',

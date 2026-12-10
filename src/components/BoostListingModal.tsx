@@ -577,7 +577,7 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
                         <a
                           href={payFlowInfo.actionUrl}
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noopener noreferrer"
                           className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-900 underline"
                         >
                           <span>Open Payment Gateway</span>
