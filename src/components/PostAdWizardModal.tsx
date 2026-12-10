@@ -1978,52 +1978,29 @@ export const PostAdWizardModal: React.FC = () => {
                 </div>
               </div>
 
-              {/* Autofilled Payer Details */}
-              <div className="p-2.5 bg-white border border-slate-200 rounded-xl space-y-2">
-                <div className="text-[11px] font-bold text-slate-800 flex items-center gap-1.5">
-                  <Smartphone className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Payer Details</span>
+              {/* Autofilled Phone Number */}
+              <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-2">
+                <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                  <Smartphone className="w-4 h-4 text-emerald-600" />
+                  <span>Mobile Money Number for Payment</span>
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Full Name</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    MoMo / Airtel Phone Number <span className="text-rose-600">*</span>
+                  </label>
                   <input
-                    type="text"
-                    value={payerName}
-                    onChange={(e) => setPayerName(e.target.value)}
-                    placeholder="Your full name"
-                    className="w-full min-h-[36px] px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    type="tel"
+                    value={paymentPhone}
+                    onChange={(e) => {
+                      setPaymentPhone(e.target.value);
+                      clearFieldError('checkoutPhone');
+                    }}
+                    placeholder="e.g. 0772 123 456"
+                    className={`w-full min-h-[42px] px-3 py-2 text-sm bg-slate-50 border rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 ${
+                      validationErrors.checkoutPhone ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
+                    }`}
                   />
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                      MoMo / Airtel Phone <span className="text-rose-600">*</span>
-                    </label>
-                    <input
-                      type="tel"
-                      value={paymentPhone}
-                      onChange={(e) => {
-                        setPaymentPhone(e.target.value);
-                        clearFieldError('checkoutPhone');
-                      }}
-                      placeholder="0772 123 456"
-                      className={`w-full min-h-[36px] px-2.5 py-1.5 text-xs bg-slate-50 border rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 ${
-                        validationErrors.checkoutPhone ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
-                      }`}
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Email (Receipt)</label>
-                    <input
-                      type="email"
-                      value={payerEmail}
-                      onChange={(e) => setPayerEmail(e.target.value)}
-                      placeholder="you@example.com"
-                      className="w-full min-h-[36px] px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                    />
-                  </div>
                 </div>
               </div>
 

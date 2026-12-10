@@ -753,46 +753,25 @@ export const SubscriptionGateModal: React.FC = () => {
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                 <div className="font-bold text-slate-800 flex items-center gap-1.5">
                   <Smartphone className="w-4 h-4 text-emerald-700" />
-                  <span>MTN MoMo / Airtel Money Details</span>
+                  <span>MTN MoMo / Airtel Money Number</span>
                 </div>
 
                 <div>
-                  <label className="block font-semibold text-slate-600 mb-1">Subscriber Full Name</label>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Mobile Money Number <span className="text-rose-600">*</span>
+                  </label>
                   <input
-                    type="text"
-                    value={payerName}
-                    onChange={(e) => setPayerName(e.target.value)}
-                    className="w-full min-h-[38px] px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-medium"
+                    type="tel"
+                    value={payerPhone}
+                    onChange={(e) => {
+                      setPayerPhone(e.target.value);
+                      if (checkoutWarning) setCheckoutWarning('');
+                    }}
+                    placeholder="e.g. 0772123456"
+                    className={`w-full min-h-[42px] px-3 py-2 bg-white border rounded-xl text-sm font-semibold ${
+                      checkoutWarning ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
+                    }`}
                   />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div>
-                    <label className="block font-semibold text-slate-600 mb-1">
-                      Mobile Money Number <span className="text-rose-600">*</span>
-                    </label>
-                    <input
-                      type="tel"
-                      value={payerPhone}
-                      onChange={(e) => {
-                        setPayerPhone(e.target.value);
-                        if (checkoutWarning) setCheckoutWarning('');
-                      }}
-                      placeholder="e.g. 0772123456"
-                      className={`w-full min-h-[38px] px-3 py-1.5 bg-white border rounded-lg text-xs font-semibold ${
-                        checkoutWarning ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
-                      }`}
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-semibold text-slate-600 mb-1">Receipt Email</label>
-                    <input
-                      type="email"
-                      value={payerEmail}
-                      onChange={(e) => setPayerEmail(e.target.value)}
-                      className="w-full min-h-[40px] px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs"
-                    />
-                  </div>
                 </div>
               </div>
 

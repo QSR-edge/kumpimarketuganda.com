@@ -2827,37 +2827,16 @@ export const MyDashboard: React.FC = () => {
             {/* Jjuma Pay Native In-App Renewal Checkout */}
             {renewProvider === 'jjuma_pay' ? (
               <div className="space-y-3 pt-1">
-                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5 text-xs">
+                <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2 text-xs">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Payer Name</label>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Mobile Money Number</label>
                     <input
-                      type="text"
-                      value={renewName}
-                      onChange={(e) => setRenewName(e.target.value)}
-                      className="w-full px-3 py-2 min-h-[42px] text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      type="tel"
+                      value={renewPhone}
+                      onChange={(e) => setRenewPhone(e.target.value)}
+                      placeholder="e.g. 0772 123 456"
+                      className="w-full px-3 py-2.5 min-h-[42px] text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 font-semibold text-slate-900"
                     />
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">Mobile Money Phone</label>
-                      <input
-                        type="tel"
-                        value={renewPhone}
-                        onChange={(e) => setRenewPhone(e.target.value)}
-                        placeholder="e.g. 0772 123 456"
-                        className="w-full px-3 py-2 min-h-[42px] text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-600 mb-1">Email (Optional)</label>
-                      <input
-                        type="email"
-                        value={renewEmail}
-                        onChange={(e) => setRenewEmail(e.target.value)}
-                        placeholder="you@example.com"
-                        className="w-full px-3 py-2 min-h-[42px] text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500"
-                      />
-                    </div>
                   </div>
                 </div>
 
