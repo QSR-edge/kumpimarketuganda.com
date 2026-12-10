@@ -37,7 +37,7 @@ export const PrivacySafetyModal: React.FC = () => {
   const [contactType, setContactType] = useState<'privacy' | 'complaint' | 'data_request' | 'contact'>('privacy');
   const [contactName, setContactName] = useState(currentUser?.name || '');
   const [contactEmail, setContactEmail] = useState(currentUser?.email || '');
-  const [contactPhone, setContactPhone] = useState(currentUser?.phone || '');
+  const [contactPhone, setContactPhone] = useState(currentUser?.phone || currentUser?.whatsapp || '');
   const [contactSubject, setContactSubject] = useState('');
   const [contactMessage, setContactMessage] = useState('');
   const [isSubmittingContact, setIsSubmittingContact] = useState(false);
@@ -47,7 +47,7 @@ export const PrivacySafetyModal: React.FC = () => {
     if (currentUser) {
       setContactName((prev) => prev || currentUser.name || '');
       setContactEmail((prev) => prev || currentUser.email || '');
-      setContactPhone((prev) => prev || currentUser.phone || '');
+      setContactPhone((prev) => prev || currentUser.phone || currentUser.whatsapp || '');
     }
   }, [currentUser]);
 
@@ -138,9 +138,9 @@ export const PrivacySafetyModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
       <div
-        className="bg-white rounded-2xl max-w-3xl w-full shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[92vh] flex flex-col text-slate-800"
+        className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[80dvh] flex flex-col text-slate-800"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

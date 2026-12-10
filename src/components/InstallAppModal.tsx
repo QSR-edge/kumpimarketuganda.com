@@ -37,14 +37,14 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({ isOpen, onClos
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70"
+      className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 bg-slate-900/70 overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label="Download Kumpi Market App"
       onClick={onClose}
     >
       <div
-        className="bg-white rounded-xl max-w-md w-full shadow-xl border border-slate-200 overflow-hidden"
+        className="bg-white rounded-xl max-w-[380px] w-full shadow-xl border border-slate-200 overflow-y-auto max-h-[78dvh] my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Clean Header */}

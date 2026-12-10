@@ -776,8 +776,8 @@ export const BuyerDashboard: React.FC = () => {
 
       {/* Delete Product Confirmation Modal */}
       {productToDelete && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-rose-200 space-y-4 text-slate-800">
+        <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-4 sm:p-5 shadow-2xl border border-rose-200 space-y-4 text-slate-800 max-h-[76dvh] overflow-y-auto my-auto">
             <div className="flex items-center gap-2.5 text-rose-600 font-bold text-sm">
               <div className="w-8 h-8 rounded-full bg-rose-100 flex items-center justify-center shrink-0">
                 <Trash2 className="w-4 h-4 text-rose-600" />

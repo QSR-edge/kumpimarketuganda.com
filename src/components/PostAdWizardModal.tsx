@@ -77,6 +77,9 @@ export const PostAdWizardModal: React.FC = () => {
   const [isAddOnBoost, setIsAddOnBoost] = useState<boolean>(false);
   const [isAddOnFeatured, setIsAddOnFeatured] = useState<boolean>(false);
 
+  const accountPhone = (currentUser?.phone || currentUser?.whatsapp || '').trim();
+  const accountWhatsapp = (currentUser?.whatsapp || currentUser?.phone || '').trim();
+
   // Sync preselected package and account info when wizard modal opens or user updates
   useEffect(() => {
     if (isPostingAd) {
@@ -90,8 +93,9 @@ export const PostAdWizardModal: React.FC = () => {
         setDistrict(editingListing.district || currentUser?.district || 'Kampala');
         setTown(editingListing.town || '');
         setSellerName(editingListing.sellerName || currentUser?.name || '');
-        setSellerPhone(editingListing.sellerPhone || currentUser?.phone || '');
-        setSellerWhatsapp(editingListing.sellerWhatsapp || currentUser?.whatsapp || '');
+        setSellerPhone(accountPhone || editingListing.sellerPhone || '');
+        setSellerWhatsapp(accountWhatsapp || editingListing.sellerWhatsapp || accountPhone || '');
+        setPaymentPhone(prev => prev || accountPhone || editingListing.sellerPhone || '');
         setDescription(editingListing.description || '');
         setUploadedImages(Array.isArray(editingListing.images) ? editingListing.images : []);
         setSelectedPackageId(editingListing.packageId || selectedPackageForPost || 'standard');
@@ -106,8 +110,9 @@ export const PostAdWizardModal: React.FC = () => {
         setDistrict(replacingListing.district || currentUser?.district || 'Kampala');
         setTown(replacingListing.town || '');
         setSellerName(replacingListing.sellerName || currentUser?.name || '');
-        setSellerPhone(replacingListing.sellerPhone || currentUser?.phone || '');
-        setSellerWhatsapp(replacingListing.sellerWhatsapp || currentUser?.whatsapp || '');
+        setSellerPhone(accountPhone || replacingListing.sellerPhone || '');
+        setSellerWhatsapp(accountWhatsapp || replacingListing.sellerWhatsapp || accountPhone || '');
+        setPaymentPhone(prev => prev || accountPhone || replacingListing.sellerPhone || '');
         setDescription('');
         setUploadedImages([]);
         setSelectedPackageId(userSubscription?.subscription?.packageId || replacingListing.packageId || 'standard');
@@ -117,16 +122,16 @@ export const PostAdWizardModal: React.FC = () => {
         setSelectedPackageId(selectedPackageForPost || activeSubPkgId || 'standard');
         if (currentUser) {
           setSellerName(prev => prev || currentUser.name || '');
-          setSellerPhone(prev => prev || currentUser.phone || '');
-          setSellerWhatsapp(prev => prev || currentUser.whatsapp || currentUser.phone || '');
-          setPaymentPhone(prev => prev || currentUser.phone || '');
+          setSellerPhone(prev => prev || accountPhone);
+          setSellerWhatsapp(prev => prev || accountWhatsapp);
+          setPaymentPhone(prev => prev || accountPhone);
           if (currentUser.district) {
             setDistrict(currentUser.district);
           }
         }
       }
     }
-  }, [isPostingAd, currentUser, selectedPackageForPost, editingListing?.id, replacingListing?.id, userSubscription?.subscription?.packageId]);
+  }, [isPostingAd, currentUser?.id, accountPhone, accountWhatsapp, currentUser?.name, currentUser?.district, selectedPackageForPost, editingListing?.id, replacingListing?.id, userSubscription?.subscription?.packageId]);
 
   // State: 'form' | 'jjuma_checkout' | 'success'
   const [step, setStep] = useState<'form' | 'jjuma_checkout' | 'success'>('form');
@@ -142,8 +147,8 @@ export const PostAdWizardModal: React.FC = () => {
   const [district, setDistrict] = useState<string>(currentUser?.district || 'Kampala');
   const [town, setTown] = useState<string>('');
   const [sellerName, setSellerName] = useState<string>(currentUser?.name || '');
-  const [sellerPhone, setSellerPhone] = useState<string>(currentUser?.phone || '');
-  const [sellerWhatsapp, setSellerWhatsapp] = useState<string>(currentUser?.whatsapp || '');
+  const [sellerPhone, setSellerPhone] = useState<string>(accountPhone);
+  const [sellerWhatsapp, setSellerWhatsapp] = useState<string>(accountWhatsapp);
   const [description, setDescription] = useState<string>('');
   const [imagePreview, setImagePreview] = useState<string>('');
   const [uploadedImages, setUploadedImages] = useState<string[]>([]);
@@ -152,7 +157,7 @@ export const PostAdWizardModal: React.FC = () => {
 
   // Payment Details (Jjuma Pay / MTN MoMo / Airtel Money)
   const [paymentProvider, setPaymentProvider] = useState<'jjuma_pay' | 'mtn_momo' | 'airtel_money'>('jjuma_pay');
-  const [paymentPhone, setPaymentPhone] = useState<string>(currentUser?.phone || '');
+  const [paymentPhone, setPaymentPhone] = useState<string>(accountPhone);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [draftAd, setDraftAd] = useState<any>(null);
   const [createdListing, setCreatedListing] = useState<Advertisement | null>(null);
@@ -384,6 +389,9 @@ export const PostAdWizardModal: React.FC = () => {
     setImagePreview('');
     setUploadedImages([]);
     setIsProcessingImage(false);
+    setSellerPhone(accountPhone);
+    setSellerWhatsapp(accountWhatsapp);
+    setPaymentPhone(accountPhone);
     setValidationErrors({});
     setValidationBanner('');
   };
@@ -414,11 +422,11 @@ export const PostAdWizardModal: React.FC = () => {
   if (isPostingRestricted) {
     return (
       <div
-        className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm"
+        className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-sm overflow-y-auto"
         onClick={handleClose}
       >
         <div
-          className="w-full max-w-md bg-white rounded-2xl border border-rose-200 shadow-2xl p-6 text-center space-y-4"
+          className="w-full max-w-[350px] bg-white rounded-2xl border border-rose-200 shadow-2xl p-4 text-center space-y-3 my-auto"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center mx-auto">
@@ -614,6 +622,9 @@ export const PostAdWizardModal: React.FC = () => {
       setFormPage(formPage + 1);
     } else if (formPage === 4) {
       if (!isTotalZeroCost && !isFreePosting) {
+        if (!paymentPhone.trim()) {
+          setPaymentPhone(accountPhone || sellerPhone.trim());
+        }
         setFormPage(5);
       }
     }
@@ -646,8 +657,11 @@ export const PostAdWizardModal: React.FC = () => {
     setValidationErrors({});
     setValidationBanner('');
 
-    const contactPhone = sellerPhone.trim();
-    const effectivePaymentPhone = paymentPhone.trim() || contactPhone;
+    const contactPhone = sellerPhone.trim() || accountPhone;
+    const effectivePaymentPhone = paymentPhone.trim() || accountPhone || contactPhone;
+    if (effectivePaymentPhone && !paymentPhone.trim()) {
+      setPaymentPhone(effectivePaymentPhone);
+    }
 
     if (!currentUser?.id) {
       setValidationBanner('Please sign in or register an account before publishing your advertisement.');
@@ -1201,16 +1215,16 @@ export const PostAdWizardModal: React.FC = () => {
           handleClose();
         }
       }}
-      className="fixed inset-0 z-[70] overflow-y-auto bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
+      className="fixed inset-0 z-[80] overflow-y-auto bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
         className={`relative bg-white w-full ${
-          step === 'jjuma_checkout' ? 'max-w-[440px]' : 'max-w-[410px]'
-        } rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[82dvh] my-auto text-slate-800`}
+          step === 'jjuma_checkout' ? 'max-w-[356px] sm:max-w-[380px]' : 'max-w-[344px] sm:max-w-[368px]'
+        } rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[72dvh] my-auto text-slate-800`}
       >
         {/* Compact Modal Header */}
-        <div className="shrink-0 bg-slate-900 text-white px-3.5 py-2.5 flex items-center justify-between gap-2">
+        <div className="shrink-0 bg-slate-900 text-white px-3 py-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <div className="w-6 h-6 rounded-md bg-emerald-600 flex items-center justify-center text-white font-black text-[10px] shrink-0">
               UGX
@@ -1219,14 +1233,14 @@ export const PostAdWizardModal: React.FC = () => {
               {editingListing
                 ? 'Edit Product'
                 : replacingListing
-                  ? 'Replace Product (Free Swap)'
-                  : 'Post an Advertisement'}
+                  ? 'Replace Product'
+                  : 'Post an Ad'}
             </h3>
           </div>
           <button
             type="button"
             onClick={handleClose}
-            className="p-1.5 text-slate-300 hover:text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+            className="p-1 text-slate-300 hover:text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
             aria-label="Close modal"
           >
             <X className="w-4 h-4" />
@@ -1234,7 +1248,7 @@ export const PostAdWizardModal: React.FC = () => {
         </div>
 
         {(replacingListing || editingListing || isCoveredByActiveSubscription) && step === 'form' && (
-          <div className="shrink-0 px-3.5 py-1.5 bg-emerald-50 border-b border-emerald-200 text-emerald-950 text-[11px] font-bold flex items-center justify-between gap-2">
+          <div className="shrink-0 px-3 py-1 bg-emerald-50 border-b border-emerald-200 text-emerald-950 text-[10.5px] font-bold flex items-center justify-between gap-2">
             <span className="truncate">
               {replacingListing
                 ? `Replacing "${replacingListing.title}" — UGX 0 (${activeSub?.packageName || 'Subscription'})`
@@ -1249,13 +1263,13 @@ export const PostAdWizardModal: React.FC = () => {
         {step === 'form' && (
           <form onSubmit={handlePublishAd} noValidate className="flex flex-col flex-1 min-h-0 overflow-hidden text-xs">
             {/* Fixed Compact Step Indicator Header */}
-            <div className="shrink-0 px-3.5 py-2 border-b border-slate-200 bg-slate-50/80 space-y-1.5">
+            <div className="shrink-0 px-3 py-1.5 border-b border-slate-200 bg-slate-50/80 space-y-1">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="w-5 h-5 rounded-full bg-emerald-600 text-white font-bold text-[11px] flex items-center justify-center shrink-0">
+                  <span className="w-4 h-4 rounded-full bg-emerald-600 text-white font-bold text-[10px] flex items-center justify-center shrink-0">
                     {formPage}
                   </span>
-                  <span className="font-extrabold text-slate-900 text-xs truncate">
+                  <span className="font-extrabold text-slate-900 text-[11.5px] truncate">
                     {formPage === 1 && 'Select Category'}
                     {formPage === 2 && 'Product Details'}
                     {formPage === 3 && 'Item Photos'}
@@ -1263,7 +1277,7 @@ export const PostAdWizardModal: React.FC = () => {
                     {formPage === 5 && 'Mobile Money Payment'}
                   </span>
                 </div>
-                <span className="text-[11px] font-semibold text-slate-500 shrink-0 tabular-nums">
+                <span className="text-[10.5px] font-semibold text-slate-500 shrink-0 tabular-nums">
                   {formPage} / {totalPages}
                 </span>
               </div>
@@ -1286,7 +1300,7 @@ export const PostAdWizardModal: React.FC = () => {
             </div>
 
             {/* Scrollable Compact Form Body */}
-            <div ref={formScrollRef} className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3 space-y-2.5">
+            <div ref={formScrollRef} className="flex-1 min-h-0 overflow-y-auto px-3 py-2.5 space-y-2">
               {/* Inline Missing-Field Warning Summary */}
               {validationBanner && (
                 <div
@@ -1819,12 +1833,12 @@ export const PostAdWizardModal: React.FC = () => {
             </div>
 
             {/* Sticky Compact Navigation Buttons */}
-            <div className="shrink-0 px-3.5 py-2.5 border-t border-slate-200 bg-white flex items-center justify-between gap-2">
+            <div className="shrink-0 px-3 py-2 border-t border-slate-200 bg-white flex items-center justify-between gap-2">
               {formPage > 1 ? (
                 <button
                   type="button"
                   onClick={handlePrevPage}
-                  className="min-h-[40px] px-3.5 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+                  className="min-h-[36px] px-3 py-1.5 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
                 >
                   Back
                 </button>
@@ -1832,7 +1846,7 @@ export const PostAdWizardModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleClose}
-                  className="min-h-[40px] px-3.5 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
+                  className="min-h-[36px] px-3 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -1842,7 +1856,7 @@ export const PostAdWizardModal: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="min-h-[40px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
+                  className="min-h-[36px] px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
                 >
                   {isSubmitting ? (
                     <>
@@ -1851,7 +1865,7 @@ export const PostAdWizardModal: React.FC = () => {
                     </>
                   ) : (
                     <>
-                      <ShieldCheck className="w-4 h-4 shrink-0" />
+                      <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">
                         {editingListing
                           ? 'Save Changes (UGX 0)'
@@ -1870,7 +1884,7 @@ export const PostAdWizardModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleNextPage}
-                  className="min-h-[40px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
+                  className="min-h-[36px] px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
                 >
                   <span>Next</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -1929,11 +1943,11 @@ export const PostAdWizardModal: React.FC = () => {
             </div>
 
             {/* Checkout Body */}
-            <div ref={checkoutScrollRef} className="flex-1 min-h-0 p-3.5 space-y-2.5 overflow-y-auto text-xs text-slate-800">
+            <div ref={checkoutScrollRef} className="flex-1 min-h-0 p-3 space-y-2 overflow-y-auto text-xs text-slate-800">
               {validationBanner && (
                 <div
                   role="alert"
-                  className="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-950 text-[11px] flex items-start gap-2"
+                  className="p-2 rounded-xl bg-rose-50 border border-rose-300 text-rose-950 text-[11px] flex items-start gap-2"
                 >
                   <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                   <span className="font-semibold">{validationBanner}</span>
@@ -1941,7 +1955,7 @@ export const PostAdWizardModal: React.FC = () => {
               )}
 
               {/* Fee Quote Breakdown */}
-              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
+              <div className="p-2 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
                 <div className="flex justify-between items-center">
                   <span className="text-slate-600">{currentPkg.name} ({VISIBILITY_DAYS}d)</span>
                   <span className="font-bold text-slate-900 tabular-nums">
@@ -1978,7 +1992,7 @@ export const PostAdWizardModal: React.FC = () => {
                     value={payerName}
                     onChange={(e) => setPayerName(e.target.value)}
                     placeholder="Your full name"
-                    className="w-full min-h-[38px] px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    className="w-full min-h-[36px] px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500"
                   />
                 </div>
 
@@ -1995,7 +2009,7 @@ export const PostAdWizardModal: React.FC = () => {
                         clearFieldError('checkoutPhone');
                       }}
                       placeholder="0772 123 456"
-                      className={`w-full min-h-[38px] px-2.5 py-1.5 text-xs bg-slate-50 border rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 ${
+                      className={`w-full min-h-[36px] px-2.5 py-1.5 text-xs bg-slate-50 border rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 ${
                         validationErrors.checkoutPhone ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
                       }`}
                     />
@@ -2007,7 +2021,7 @@ export const PostAdWizardModal: React.FC = () => {
                       value={payerEmail}
                       onChange={(e) => setPayerEmail(e.target.value)}
                       placeholder="you@example.com"
-                      className="w-full min-h-[38px] px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      className="w-full min-h-[36px] px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500"
                     />
                   </div>
                 </div>
@@ -2028,12 +2042,12 @@ export const PostAdWizardModal: React.FC = () => {
             </div>
 
             {/* Sticky Always-Visible Payment Footer */}
-            <div className="shrink-0 border-t border-slate-200 bg-white px-3.5 py-2.5 space-y-1.5">
+            <div className="shrink-0 border-t border-slate-200 bg-white px-3 py-2 space-y-1">
               <button
                 type="button"
                 onClick={handleTriggerJjumaPay}
                 disabled={isInitiatingPay}
-                className="w-full min-h-[42px] py-2 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
+                className="w-full min-h-[38px] py-2 px-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer"
               >
                 {isInitiatingPay ? (
                   <>

@@ -877,10 +877,10 @@ export const AdminSubscriptionsTab: React.FC<AdminSubscriptionsTabProps> = ({
 
       {/* Grant Package Modal */}
       {showGrantModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
           <form
             onSubmit={handleGrantPackage}
-            className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-4"
+            className="bg-white rounded-2xl max-w-md w-full p-4 sm:p-5 shadow-2xl border border-slate-200 space-y-3 max-h-[78dvh] overflow-y-auto my-auto"
           >
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <h3 className="text-sm font-black text-slate-900 flex items-center gap-1.5">
@@ -987,10 +987,10 @@ export const AdminSubscriptionsTab: React.FC<AdminSubscriptionsTabProps> = ({
 
       {/* Manage Subscriber Modal */}
       {managingSub && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
           <form
             onSubmit={handleSubmitManageSubscriber}
-            className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-4"
+            className="bg-white rounded-2xl max-w-md w-full p-4 sm:p-5 shadow-2xl border border-slate-200 space-y-3 max-h-[78dvh] overflow-y-auto my-auto"
           >
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <div>

@@ -396,7 +396,7 @@ export const SellerDashboard: React.FC = () => {
                         <button
                           onClick={() => {
                             setRenewingAd(ad);
-                            setRenewPhone(currentUser?.phone || '');
+                            setRenewPhone(currentUser?.phone || currentUser?.whatsapp || ad.sellerPhone || '');
                           }}
                           className="px-3.5 py-2 min-h-[38px] bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold shadow-sm flex items-center gap-1.5 transition-all cursor-pointer"
                         >
@@ -408,7 +408,7 @@ export const SellerDashboard: React.FC = () => {
                           <button
                             onClick={() => {
                               setRenewingAd(ad);
-                              setRenewPhone(currentUser?.phone || '');
+                              setRenewPhone(currentUser?.phone || currentUser?.whatsapp || ad.sellerPhone || '');
                             }}
                             className="px-3 py-2 min-h-[38px] bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-800 rounded-lg text-xs font-semibold flex items-center gap-1 cursor-pointer"
                             title="Renew visibility for another 30 days"
@@ -621,8 +621,8 @@ export const SellerDashboard: React.FC = () => {
 
       {/* Receipt View Modal */}
       {selectedReceipt && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4">
+        <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-[365px] w-full p-4 shadow-2xl border border-slate-200 space-y-3 my-auto">
             <div className="flex justify-between items-center pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2">
                 <Receipt className="w-5 h-5 text-emerald-600" />
@@ -676,8 +676,8 @@ export const SellerDashboard: React.FC = () => {
 
       {/* RE-SUBSCRIBE / RENEWAL MODAL (UGX 2,000 for 30 Days) */}
       {renewingAd && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 animate-fade-in">
-          <div className="bg-white rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 relative text-slate-800 max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-fade-in">
+          <div className="bg-white rounded-2xl max-w-[365px] w-full p-4 shadow-2xl border border-slate-200 relative text-slate-800 max-h-[76dvh] overflow-y-auto my-auto">
             <button
               onClick={() => setRenewingAd(null)}
               className="absolute top-4 right-4 p-1.5 text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"

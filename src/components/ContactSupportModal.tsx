@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import {
   X,
@@ -18,9 +18,18 @@ export const ContactSupportModal: React.FC = () => {
   const [copied, setCopied] = useState(false);
   const [messageSubject, setMessageSubject] = useState('');
   const [messageBody, setMessageBody] = useState('');
-  const [senderContact, setSenderContact] = useState(currentUser?.email || currentUser?.phone || '');
+  const [senderContact, setSenderContact] = useState(currentUser?.phone || currentUser?.whatsapp || currentUser?.email || '');
   const [isSending, setIsSending] = useState(false);
   const [isSent, setIsSent] = useState(false);
+
+  useEffect(() => {
+    if (isContactSupportOpen && currentUser) {
+      const preferredContact = (currentUser.phone || currentUser.whatsapp || currentUser.email || '').trim();
+      if (preferredContact) {
+        setSenderContact(prev => prev || preferredContact);
+      }
+    }
+  }, [isContactSupportOpen, currentUser?.phone, currentUser?.whatsapp, currentUser?.email]);
 
   if (!isContactSupportOpen) return null;
 
@@ -77,17 +86,17 @@ export const ContactSupportModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 animate-fade-in">
-      <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden text-slate-800">
+    <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-fade-in">
+      <div className="bg-white rounded-2xl max-w-[380px] w-full shadow-2xl border border-slate-200 overflow-hidden text-slate-800 my-auto max-h-[76dvh] flex flex-col">
         {/* Header */}
-        <div className="bg-slate-900 text-white p-4 flex items-center justify-between">
+        <div className="shrink-0 bg-slate-900 text-white p-3.5 flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-emerald-600 flex items-center justify-center text-white font-bold">
-              <Mail className="w-4 h-4" />
+            <div className="w-7 h-7 rounded-lg bg-emerald-600 flex items-center justify-center text-white font-bold">
+              <Mail className="w-3.5 h-3.5" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-white">Contact Official Support</h3>
-              <p className="text-[10.5px] text-slate-400">Kumpi Market Uganda Help &amp; Safety Desk</p>
+              <h3 className="text-xs sm:text-sm font-bold text-white">Contact Official Support</h3>
+              <p className="text-[10px] text-slate-400">Kumpi Market Uganda Help &amp; Safety Desk</p>
             </div>
           </div>
           <button
@@ -98,7 +107,7 @@ export const ContactSupportModal: React.FC = () => {
           </button>
         </div>
 
-        <div className="p-4 sm:p-5 space-y-4 max-h-[80vh] overflow-y-auto text-xs">
+        <div className="flex-1 min-h-0 p-3.5 space-y-3 overflow-y-auto text-xs">
           {/* Official Contact Phone Banner */}
           <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2">
             <div className="min-w-0 flex items-center gap-2.5">

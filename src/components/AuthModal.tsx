@@ -17,7 +17,6 @@ import {
   EyeOff,
   ArrowRight,
   ArrowLeft,
-  ShieldCheck,
   Briefcase,
   Crosshair,
   AlertCircle,
@@ -139,13 +138,14 @@ export const AuthModal: React.FC = () => {
       if (currentUser.name && !regOwnerFullName) setRegOwnerFullName(currentUser.name);
       if (currentUser.businessName && !regBusinessName) setRegBusinessName(currentUser.businessName);
       if (currentUser.accountType === 'business') setAccountType('business');
-      if (currentUser.phone && (regPhone === '+256 ' || !regPhone)) setRegPhone(currentUser.phone);
+      const registeredPhone = currentUser.phone || currentUser.whatsapp || '';
+      if (registeredPhone && (regPhone === '+256 ' || !regPhone.trim())) setRegPhone(registeredPhone);
       if (currentUser.district) {
         setRegDistrict(currentUser.district);
         setRegRegion(currentUser.region || inferRegionFromDistrict(currentUser.district));
       }
     }
-  }, [isAuthModalOpen, authModalMode, currentUser?.id, currentUser?.email]);
+  }, [isAuthModalOpen, authModalMode, currentUser?.id, currentUser?.email, currentUser?.phone, currentUser?.whatsapp]);
 
   useEffect(() => {
     if (detectedDistrict && !currentUser?.district) {
@@ -347,70 +347,62 @@ export const AuthModal: React.FC = () => {
   };
 
   const renderOnboardingFields = (isCompleting: boolean) => (
-    <div className="space-y-4">
-      {/* Simple registration info */}
-      <div className="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] text-emerald-950 flex items-start gap-2 leading-relaxed">
-        <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
-        <span>
-          <strong>Quick Setup:</strong> Complete these essential details once to activate your account.
-        </span>
-      </div>
-
+    <div className="space-y-2.5">
       {/* Account Type Selector: Regular Account vs Business Account */}
       <div>
-        <label className="block text-xs font-bold text-slate-800 mb-1.5">
-          5. Select Account Type <span className="text-rose-500">*</span>
+        <label className="block text-[11px] font-bold text-slate-800 mb-1">
+          Account Type <span className="text-rose-500">*</span>
         </label>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={() => setAccountType('regular')}
-            className={`p-3 rounded-xl border text-left flex flex-col gap-1 transition-all cursor-pointer ${
+            className={`p-2 rounded-xl border text-left flex flex-col gap-0.5 transition-all cursor-pointer ${
               accountType === 'regular'
-                ? 'border-emerald-600 bg-emerald-50/90 ring-2 ring-emerald-500/20'
+                ? 'border-emerald-600 bg-emerald-50/90 ring-1 ring-emerald-500/30'
                 : 'border-slate-200 bg-white hover:bg-slate-50'
             }`}
           >
-            <div className="flex items-center gap-2">
-              <User className={`w-4 h-4 ${accountType === 'regular' ? 'text-emerald-700' : 'text-slate-500'}`} />
-              <span className={`text-xs font-bold ${accountType === 'regular' ? 'text-emerald-950' : 'text-slate-800'}`}>
-                Regular Account
+            <div className="flex items-center gap-1.5">
+              <User className={`w-3.5 h-3.5 shrink-0 ${accountType === 'regular' ? 'text-emerald-700' : 'text-slate-500'}`} />
+              <span className={`text-[11px] font-bold ${accountType === 'regular' ? 'text-emerald-950' : 'text-slate-800'}`}>
+                Regular
               </span>
             </div>
-            <span className="text-[11px] text-slate-500 leading-snug">
-              Packages: Standard, Featured &amp; Bronze.
+            <span className="text-[10px] text-slate-500 leading-tight line-clamp-1">
+              Standard, Featured &amp; Bronze
             </span>
           </button>
 
           <button
             type="button"
             onClick={() => setAccountType('business')}
-            className={`p-3 rounded-xl border text-left flex flex-col gap-1 transition-all cursor-pointer ${
+            className={`p-2 rounded-xl border text-left flex flex-col gap-0.5 transition-all cursor-pointer ${
               accountType === 'business'
-                ? 'border-emerald-600 bg-emerald-50/90 ring-2 ring-emerald-500/20'
+                ? 'border-emerald-600 bg-emerald-50/90 ring-1 ring-emerald-500/30'
                 : 'border-slate-200 bg-white hover:bg-slate-50'
             }`}
           >
-            <div className="flex items-center gap-2">
-              <Briefcase className={`w-4 h-4 ${accountType === 'business' ? 'text-emerald-700' : 'text-slate-500'}`} />
-              <span className={`text-xs font-bold ${accountType === 'business' ? 'text-emerald-950' : 'text-slate-800'}`}>
-                Business Account
+            <div className="flex items-center gap-1.5">
+              <Briefcase className={`w-3.5 h-3.5 shrink-0 ${accountType === 'business' ? 'text-emerald-700' : 'text-slate-500'}`} />
+              <span className={`text-[11px] font-bold ${accountType === 'business' ? 'text-emerald-950' : 'text-slate-800'}`}>
+                Business
               </span>
             </div>
-            <span className="text-[11px] text-slate-500 leading-snug">
-              All Regular + Business Pro Pack, Business Golden &amp; Diamond.
+            <span className="text-[10px] text-slate-500 leading-tight line-clamp-1">
+              Pro, Golden &amp; Diamond
             </span>
           </button>
         </div>
       </div>
 
-      {/* 1. Full Name (+ optional Business Name if Business Account) */}
+      {/* Full Name (+ optional Business Name if Business Account) */}
       <div>
-        <label className="block text-xs font-semibold text-slate-700 mb-1">
-          1. Full Name <span className="text-rose-500">*</span>
+        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+          Full Name <span className="text-rose-500">*</span>
         </label>
         <div className="relative">
-          <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <User className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             required
@@ -420,103 +412,102 @@ export const AuthModal: React.FC = () => {
               setRegOwnerFullName(e.target.value);
             }}
             placeholder="e.g. John Baptist Mugisha"
-            className="w-full min-h-[44px] pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+            className="w-full min-h-[38px] pl-8 pr-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
           />
         </div>
       </div>
 
       {accountType === 'business' && (
         <div>
-          <label className="block text-xs font-semibold text-slate-700 mb-1">
+          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
             Business / Shop Name (Optional)
           </label>
           <div className="relative">
-            <Building className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Building className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={regBusinessName}
               onChange={(e) => setRegBusinessName(e.target.value)}
               placeholder="e.g. Kampala Gadget Masters Ltd"
-              className="w-full min-h-[44px] pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+              className="w-full min-h-[38px] pl-8 pr-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
             />
           </div>
         </div>
       )}
 
-      {/* 2. Email Address */}
+      {/* Email Address */}
       {isCompleting ? (
         <div>
-          <label className="block text-xs font-semibold text-slate-700 mb-1">
-            2. Email Address (From Google / Account)
+          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+            Email Address
           </label>
           <div className="relative">
-            <Mail className="w-4 h-4 text-emerald-600 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Mail className="w-3.5 h-3.5 text-emerald-600 absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               type="email"
               readOnly
               value={currentUser?.email || regEmail}
-              className="w-full min-h-[44px] pl-9 pr-3 py-2.5 text-sm bg-slate-100 text-slate-700 font-semibold border border-slate-200 rounded-xl cursor-not-allowed"
+              className="w-full min-h-[38px] pl-8 pr-2.5 py-1.5 text-xs bg-slate-100 text-slate-700 font-semibold border border-slate-200 rounded-xl cursor-not-allowed"
             />
           </div>
         </div>
       ) : (
         <>
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              2. Gmail Address (@gmail.com only) <span className="text-rose-500">*</span>
+            <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+              Gmail Address (@gmail.com) <span className="text-rose-500">*</span>
             </label>
             <div className="relative">
-              <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Mail className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input
                 type="email"
                 required
                 value={regEmail}
                 onChange={e => setRegEmail(e.target.value)}
                 placeholder="e.g. mugisha@gmail.com"
-                className="w-full min-h-[44px] pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                className="w-full min-h-[38px] pl-8 pr-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
               />
             </div>
-            <p className="text-[11px] text-slate-500 mt-1">Only @gmail.com email addresses are allowed.</p>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Password (min 6 chars) <span className="text-rose-500">*</span>
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Password <span className="text-rose-500">*</span>
               </label>
               <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Lock className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <input
                   type={showRegPassword ? 'text' : 'password'}
                   required
                   value={regPassword}
                   onChange={e => setRegPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full min-h-[44px] pl-9 pr-9 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                  placeholder="Min 6 chars"
+                  className="w-full min-h-[38px] pl-8 pr-8 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
                 />
                 <button
                   type="button"
                   onClick={() => setShowRegPassword(!showRegPassword)}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
                 >
-                  {showRegPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  {showRegPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                 </button>
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Confirm Password <span className="text-rose-500">*</span>
+              <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                Confirm <span className="text-rose-500">*</span>
               </label>
               <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <Lock className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                 <input
                   type={showRegPassword ? 'text' : 'password'}
                   required
                   value={regConfirmPassword}
                   onChange={e => setRegConfirmPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="w-full min-h-[44px] pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                  placeholder="Repeat"
+                  className="w-full min-h-[38px] pl-8 pr-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
                 />
               </div>
             </div>
@@ -524,118 +515,112 @@ export const AuthModal: React.FC = () => {
         </>
       )}
 
-      {/* 3. Phone Number */}
+      {/* Phone Number */}
       <div>
-        <label className="block text-xs font-semibold text-slate-700 mb-1">
-          3. Phone Number <span className="text-rose-500">*</span>
+        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+          Phone Number <span className="text-rose-500">*</span>
         </label>
         <div className="relative">
-          <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Phone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
             type="tel"
             required
             value={regPhone}
             onChange={e => setRegPhone(e.target.value)}
             placeholder="+256 772 123 456"
-            className="w-full min-h-[44px] pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+            className="w-full min-h-[38px] pl-8 pr-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
           />
         </div>
       </div>
 
-      {/* 4. Region & District */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {/* Region & District */}
+      <div className="grid grid-cols-2 gap-2">
         <div>
-          <label className="block text-xs font-semibold text-slate-700 mb-1">
-            4a. Region <span className="text-rose-500">*</span>
+          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+            Region <span className="text-rose-500">*</span>
           </label>
-          <div className="relative">
-            <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <select
-              value={regRegion}
-              onChange={(e) => handleRegionChange(e.target.value)}
-              required
-              className="w-full min-h-[44px] pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 cursor-pointer"
-            >
-              {UGANDA_REGIONS.map((grp) => (
-                <option key={grp.region} value={grp.region}>
-                  {grp.region}
-                </option>
-              ))}
-            </select>
-          </div>
+          <select
+            value={regRegion}
+            onChange={(e) => handleRegionChange(e.target.value)}
+            required
+            className="w-full min-h-[38px] px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 cursor-pointer"
+          >
+            {UGANDA_REGIONS.map((grp) => (
+              <option key={grp.region} value={grp.region}>
+                {grp.region}
+              </option>
+            ))}
+          </select>
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-slate-700 mb-1">
-            4b. District <span className="text-rose-500">*</span>
+          <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+            District <span className="text-rose-500">*</span>
           </label>
-          <div className="relative">
-            <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <select
-              value={regDistrict}
-              onChange={(e) => setRegDistrict(e.target.value)}
-              required
-              className="w-full min-h-[44px] pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 cursor-pointer"
-            >
-              {districtsForRegion.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-              {!districtsForRegion.includes(regDistrict) && regDistrict && (
-                <option value={regDistrict}>{regDistrict}</option>
-              )}
-            </select>
-          </div>
+          <select
+            value={regDistrict}
+            onChange={(e) => setRegDistrict(e.target.value)}
+            required
+            className="w-full min-h-[38px] px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 cursor-pointer"
+          >
+            {districtsForRegion.map((d) => (
+              <option key={d} value={d}>
+                {d}
+              </option>
+            ))}
+            {!districtsForRegion.includes(regDistrict) && regDistrict && (
+              <option value={regDistrict}>{regDistrict}</option>
+            )}
+          </select>
         </div>
       </div>
 
       {/* WhatsApp toggle */}
-      <div className="flex items-center justify-between text-xs text-slate-600 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+      <div className="flex items-center justify-between text-[11px] text-slate-600 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200">
         <label className="flex items-center gap-2 cursor-pointer font-medium">
           <input
             type="checkbox"
             checked={sameAsPhone}
             onChange={e => setSameAsPhone(e.target.checked)}
-            className="w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500"
+            className="w-3.5 h-3.5 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500"
           />
-          <span>WhatsApp number is the same as Phone</span>
+          <span>WhatsApp same as Phone</span>
         </label>
       </div>
 
       {!sameAsPhone && (
         <div>
-          <label className="block text-xs font-semibold text-slate-700 mb-1">WhatsApp Number</label>
+          <label className="block text-[11px] font-semibold text-slate-700 mb-1">WhatsApp Number</label>
           <input
             type="tel"
             value={regWhatsapp}
             onChange={e => setRegWhatsapp(e.target.value)}
             placeholder="e.g. +256 772 000 000"
-            className="w-full min-h-[44px] px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+            className="w-full min-h-[38px] px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
           />
         </div>
       )}
 
       {/* Terms & Privacy agreement */}
-      <div className="flex items-start gap-2.5 pt-1">
+      <div className="flex items-start gap-2 pt-0.5">
         <input
           type="checkbox"
           id="agreeTerms"
           required
           checked={agreeTerms}
           onChange={e => setAgreeTerms(e.target.checked)}
-          className="mt-0.5 w-4 h-4 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500"
+          className="mt-0.5 w-3.5 h-3.5 text-emerald-600 rounded border-slate-300 focus:ring-emerald-500"
         />
-        <label htmlFor="agreeTerms" className="text-xs text-slate-600 leading-snug cursor-pointer">
-          I agree to the Kumpi Market Uganda{' '}
+        <label htmlFor="agreeTerms" className="text-[11px] text-slate-600 leading-snug cursor-pointer">
+          I agree to Kumpi Market Uganda{' '}
           <button
             type="button"
             onClick={() => openPrivacySafety('terms')}
             className="font-semibold text-emerald-700 hover:underline cursor-pointer"
           >
-            Terms &amp; Conditions
+            Terms
           </button>{' '}
-          and{' '}
+          &amp;{' '}
           <button
             type="button"
             onClick={() => openPrivacySafety('privacy')}
@@ -649,35 +634,39 @@ export const AuthModal: React.FC = () => {
   );
 
   return (
-    <div className="fixed inset-0 z-[70] overflow-y-auto bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4">
+    <div
+      onClick={closeAuthModal}
+      className="fixed inset-0 z-[80] overflow-y-auto bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+    >
       <div
-        className="relative bg-white rounded-2xl shadow-2xl max-w-[420px] w-full overflow-hidden border border-slate-200 max-h-[84dvh] flex flex-col my-auto text-slate-800"
+        className="relative bg-white rounded-2xl shadow-2xl max-w-[336px] sm:max-w-[356px] w-full overflow-hidden border border-slate-200 max-h-[72dvh] flex flex-col my-auto text-slate-800"
         onClick={e => e.stopPropagation()}
       >
-        {/* Header / Tabs Banner */}
-        <div className="bg-slate-900 text-white p-4 relative shrink-0">
+        {/* Compact Header / Tabs Banner */}
+        <div className="bg-slate-900 text-white px-3 py-2.5 relative shrink-0">
           <button
+            type="button"
             onClick={closeAuthModal}
-            className="absolute top-3 right-3 p-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+            className="absolute top-2 right-2 p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
             aria-label="Close modal"
           >
             <X className="w-4 h-4" />
           </button>
 
-          <div className="flex items-center gap-2.5 mb-3">
-            <div className="w-8 h-8 rounded-lg bg-emerald-500 text-white font-black text-sm flex items-center justify-center shadow-xs shrink-0">
+          <div className="flex items-center gap-2 pr-8 mb-2">
+            <div className="w-7 h-7 rounded-lg bg-emerald-500 text-white font-black text-xs flex items-center justify-center shadow-xs shrink-0">
               K
             </div>
-            <div>
-              <h2 className="text-sm sm:text-base font-bold tracking-tight text-white flex items-center gap-1.5">
+            <div className="min-w-0">
+              <h2 className="text-xs sm:text-sm font-bold tracking-tight text-white truncate">
                 Kumpi Market Uganda
               </h2>
-              <p className="text-[11px] text-slate-300">
+              <p className="text-[10.5px] text-slate-300 truncate">
                 {activeTab === 'complete_onboarding'
-                  ? 'Complete Your Profile Details'
+                  ? 'Complete Profile Setup'
                   : activeTab === 'login'
-                    ? 'Sign In with Google or Email'
-                    : 'Register with Google First or Email'}
+                    ? 'Sign in with Google or Gmail'
+                    : 'Create your permanent account'}
               </p>
             </div>
           </div>
@@ -693,13 +682,13 @@ export const AuthModal: React.FC = () => {
                   setLoginError(null);
                   setRedirectNotice(null);
                 }}
-                className={`flex-1 min-h-[38px] py-2 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                className={`flex-1 min-h-[34px] py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                   activeTab === 'login'
                     ? 'bg-emerald-600 text-white shadow-xs'
                     : 'text-slate-300 hover:text-white hover:bg-slate-700/50'
                 }`}
               >
-                <Lock className="w-3.5 h-3.5" />
+                <Lock className="w-3 h-3" />
                 <span>Sign In</span>
               </button>
               <button
@@ -711,13 +700,13 @@ export const AuthModal: React.FC = () => {
                   setRegError(null);
                   setRegAlreadyExistsEmail(null);
                 }}
-                className={`flex-1 min-h-[38px] py-2 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+                className={`flex-1 min-h-[34px] py-1.5 text-xs font-semibold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
                   activeTab === 'register'
                     ? 'bg-emerald-600 text-white shadow-xs'
                     : 'text-slate-300 hover:text-white hover:bg-slate-700/50'
                 }`}
               >
-                <User className="w-3.5 h-3.5" />
+                <User className="w-3 h-3" />
                 <span>Register</span>
               </button>
             </div>
@@ -725,135 +714,120 @@ export const AuthModal: React.FC = () => {
         </div>
 
         {/* Modal Body */}
-        <div className="p-4 sm:p-5 overflow-y-auto flex-1">
+        <div className="p-3 sm:p-3.5 overflow-y-auto flex-1 min-h-0">
           {/* STEP 1: DEVICE LOCATION */}
           {authStep === 'location' && activeTab !== 'complete_onboarding' && (
-            <div className="space-y-5 py-2">
-              <div className="text-center space-y-2">
+            <div className="space-y-3 py-1">
+              <div className="text-center space-y-1.5">
                 <div
-                  className={`mx-auto w-16 h-16 rounded-2xl flex items-center justify-center shadow-sm border transition-all ${
+                  className={`mx-auto w-11 h-11 rounded-xl flex items-center justify-center shadow-xs border transition-all ${
                     isDetectingLocation && !detectedDistrict
                       ? 'bg-slate-100 border-slate-200 text-slate-600'
                       : 'bg-emerald-100 border-emerald-300 text-emerald-700'
                   }`}
                 >
                   {isDetectingLocation ? (
-                    <RefreshCw className="w-8 h-8 animate-spin" />
+                    <RefreshCw className="w-5 h-5 animate-spin" />
                   ) : (
-                    <MapPin className="w-8 h-8" />
+                    <MapPin className="w-5 h-5" />
                   )}
                 </div>
 
                 <div>
-                  <span className="inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded bg-emerald-100 text-emerald-800 border border-emerald-200 mb-1.5">
-                    Step 1 • Device Location
-                  </span>
-                  <h3 className="text-lg font-extrabold text-slate-900">
-                    {isDetectingLocation && !detectedDistrict ? 'Detecting Your Location...' : 'Your Device Location'}
+                  <h3 className="text-sm font-extrabold text-slate-900">
+                    {isDetectingLocation && !detectedDistrict ? 'Detecting Location...' : 'Your Device Location'}
                   </h3>
-                  <p className="text-xs text-slate-500 max-w-xs mx-auto mt-1 leading-relaxed">
-                    Kumpi Market detects your device location so nearby products and local sellers appear first. Returning accounts always keep their saved district.
-                  </p>
                 </div>
               </div>
 
               <div
-                className={`rounded-2xl p-4 border-2 transition-all text-center ${
+                className={`rounded-xl p-3 border text-center ${
                   isDetectingLocation && !detectedDistrict
                     ? 'bg-slate-50 border-slate-200'
-                    : 'bg-emerald-50 border-emerald-400 shadow-xs'
+                    : 'bg-emerald-50 border-emerald-300'
                 }`}
               >
-                <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-800 mb-1">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-800 mb-0.5">
                   {isDetectingLocation && !detectedDistrict
-                    ? 'Scanning Device GPS / Network'
+                    ? 'Scanning Device Location'
                     : detectedSource === 'gps'
-                      ? 'Auto-Selected via Device GPS'
-                      : 'Auto-Selected via Network Location'}
+                      ? 'Auto-Selected via GPS'
+                      : 'Auto-Selected via Network'}
                 </p>
-                <div className="flex items-center justify-center gap-2 py-1">
+                <div className="flex items-center justify-center gap-1.5 py-0.5">
                   <MapPin
-                    className={`w-5 h-5 shrink-0 ${
+                    className={`w-4 h-4 shrink-0 ${
                       isDetectingLocation && !detectedDistrict ? 'text-slate-400' : 'text-emerald-600'
                     }`}
                   />
-                  <span className="text-lg font-black text-slate-900">
-                    {isDetectingLocation && !detectedDistrict ? 'Locating device...' : detectedDistrict}
+                  <span className="text-sm font-black text-slate-900">
+                    {isDetectingLocation && !detectedDistrict ? 'Locating...' : detectedDistrict}
                   </span>
                 </div>
-                <div className="mt-3 pt-3 border-t border-emerald-200/70 flex justify-center">
+                <div className="mt-2 pt-2 border-t border-emerald-200/70 flex justify-center">
                   <button
                     type="button"
                     onClick={() => runAutoDeviceLocation(true)}
                     disabled={isDetectingLocation}
-                    className="inline-flex items-center gap-1.5 min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100 transition-colors cursor-pointer disabled:opacity-60"
+                    className="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1 rounded-lg text-[11px] font-semibold bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100 transition-colors cursor-pointer disabled:opacity-60"
                   >
-                    <Crosshair className={`w-3.5 h-3.5 ${isDetectingLocation ? 'animate-spin' : ''}`} />
-                    <span>{isDetectingLocation ? 'Detecting Device...' : 'Refresh Device Location'}</span>
+                    <Crosshair className={`w-3 h-3 ${isDetectingLocation ? 'animate-spin' : ''}`} />
+                    <span>{isDetectingLocation ? 'Detecting...' : 'Refresh Location'}</span>
                   </button>
                 </div>
               </div>
 
-              <div className="space-y-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setAuthStep('form')}
-                  className="w-full min-h-[46px] py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <span>{activeTab === 'login' ? 'Continue to Sign In' : 'Continue to Registration'}</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => setAuthStep('form')}
+                className="w-full min-h-[38px] py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span>{activeTab === 'login' ? 'Continue to Sign In' : 'Continue to Registration'}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
             </div>
           )}
 
           {/* STEP 2: FORMS */}
           {authStep === 'form' && (
-            <div className="space-y-4">
+            <div className="space-y-2.5">
               {activeTab !== 'complete_onboarding' && (
-                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <MapPin className="w-4 h-4 text-emerald-700 shrink-0" />
+                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <MapPin className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                     <div className="min-w-0">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block leading-none">
-                        Detected Location ({detectedSource === 'gps' ? 'GPS' : 'Device'})
+                      <span className="text-[9.5px] font-bold uppercase tracking-wider text-emerald-700 block leading-none">
+                        Location ({detectedSource === 'gps' ? 'GPS' : 'Device'})
                       </span>
-                      <span className="text-xs font-bold text-slate-900 truncate block">{detectedDistrict}</span>
+                      <span className="text-[11px] font-bold text-slate-900 truncate block">{detectedDistrict}</span>
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => setAuthStep('location')}
-                    className="shrink-0 inline-flex items-center gap-1 min-h-[34px] px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100 transition-colors cursor-pointer"
+                    className="shrink-0 inline-flex items-center gap-1 min-h-[28px] px-2 py-1 rounded-lg text-[11px] font-semibold bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-100 transition-colors cursor-pointer"
                   >
-                    <ArrowLeft className="w-3.5 h-3.5" />
-                    <span>Location</span>
+                    <ArrowLeft className="w-3 h-3" />
+                    <span>Change</span>
                   </button>
                 </div>
               )}
 
               {/* ======================= TAB 1: SIGN IN ======================= */}
               {activeTab === 'login' && !isForgotPassword && (
-                <form onSubmit={handleLoginSubmit} className="space-y-4">
-                  <div>
-                    <h3 className="text-base font-bold text-slate-900">Sign in to your account</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Sign in with your registered Google account or Email &amp; Password to automatically restore your profile, listings, and dashboard across any device.
-                    </p>
-                  </div>
-
+                <form onSubmit={handleLoginSubmit} className="space-y-2.5">
                   {/* Google Sign-In */}
                   <button
                     type="button"
                     onClick={handleGoogleSignIn}
                     disabled={googleLoading}
-                    className="w-full min-h-[44px] py-2.5 px-4 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs sm:text-sm rounded-xl border border-slate-300 shadow-xs transition-all flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60"
+                    className="w-full min-h-[38px] py-2 px-3 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs rounded-xl border border-slate-300 shadow-2xs transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                   >
                     {googleLoading ? (
                       <div className="w-4 h-4 border-2 border-slate-500 border-t-transparent rounded-full animate-spin" />
                     ) : (
                       <>
-                        <svg className="w-4 h-4" viewBox="0 0 24 24">
+                        <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
                           <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
                           <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
                           <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
@@ -864,65 +838,66 @@ export const AuthModal: React.FC = () => {
                     )}
                   </button>
 
-                  <div className="relative flex items-center justify-center my-2">
-                    <div className="border-t border-slate-200 w-full" />
-                    <span className="bg-white px-3 text-[10px] font-semibold text-slate-400 uppercase tracking-wider absolute">
+                  <div className="flex items-center gap-2 my-1">
+                    <div className="h-px bg-slate-200 flex-1" />
+                    <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider shrink-0">
                       or sign in with email
                     </span>
+                    <div className="h-px bg-slate-200 flex-1" />
                   </div>
 
                   {loginError && (
-                    <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs font-medium flex items-start gap-2">
-                      <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
+                    <div className="p-2 bg-red-50 border border-red-200 rounded-xl text-red-700 text-[11px] font-medium flex items-start gap-1.5">
+                      <AlertCircle className="w-3.5 h-3.5 text-red-500 shrink-0 mt-0.5" />
                       <span>{loginError}</span>
                     </div>
                   )}
 
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Registered Gmail Address (@gmail.com only)</label>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">Registered Gmail (@gmail.com)</label>
                     <div className="relative">
-                      <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <Mail className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                       <input
                         type="email"
                         required
                         value={loginEmail}
                         onChange={e => setLoginEmail(e.target.value)}
                         placeholder="e.g. yourname@gmail.com"
-                        className="w-full min-h-[44px] pl-9 pr-3 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                        className="w-full min-h-[38px] pl-8 pr-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
                       />
                     </div>
                   </div>
 
                   <div>
                     <div className="flex items-center justify-between mb-1">
-                      <label className="text-xs font-semibold text-slate-700">Password</label>
+                      <label className="text-[11px] font-semibold text-slate-700">Password</label>
                       <button
                         type="button"
                         onClick={() => {
                           setForgotInput(loginEmail);
                           setIsForgotPassword(true);
                         }}
-                        className="text-xs text-emerald-600 hover:text-emerald-700 font-medium cursor-pointer"
+                        className="text-[11px] text-emerald-600 hover:text-emerald-700 font-medium cursor-pointer"
                       >
                         Forgot password?
                       </button>
                     </div>
                     <div className="relative">
-                      <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <Lock className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                       <input
                         type={showLoginPassword ? 'text' : 'password'}
                         required
                         value={loginPassword}
                         onChange={e => setLoginPassword(e.target.value)}
                         placeholder="Enter your password"
-                        className="w-full min-h-[44px] pl-9 pr-10 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                        className="w-full min-h-[38px] pl-8 pr-8 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
                       />
                       <button
                         type="button"
                         onClick={() => setShowLoginPassword(!showLoginPassword)}
-                        className="absolute right-2 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                        className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
                       >
-                        {showLoginPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        {showLoginPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                       </button>
                     </div>
                   </div>
@@ -930,20 +905,20 @@ export const AuthModal: React.FC = () => {
                   <button
                     type="submit"
                     disabled={loginLoading}
-                    className="w-full min-h-[46px] py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                    className="w-full min-h-[40px] py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     {loginLoading ? (
-                      <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
                     ) : (
                       <>
                         <span>Sign In</span>
-                        <ArrowRight className="w-4 h-4" />
+                        <ArrowRight className="w-3.5 h-3.5" />
                       </>
                     )}
                   </button>
 
-                  <div className="text-center pt-2 border-t border-slate-100">
-                    <p className="text-xs text-slate-600">
+                  <div className="text-center pt-1.5 border-t border-slate-100">
+                    <p className="text-[11px] text-slate-600">
                       New to Kumpi Market?{' '}
                       <button
                         type="button"
@@ -954,7 +929,7 @@ export const AuthModal: React.FC = () => {
                         }}
                         className="text-emerald-700 hover:text-emerald-800 font-bold hover:underline cursor-pointer"
                       >
-                        Register one permanent account
+                        Create account
                       </button>
                     </p>
                   </div>
@@ -963,46 +938,46 @@ export const AuthModal: React.FC = () => {
 
               {/* ======================= FORGOT PASSWORD ======================= */}
               {activeTab === 'login' && isForgotPassword && (
-                <div className="space-y-4">
+                <div className="space-y-2.5">
                   <div>
-                    <h3 className="text-base font-bold text-slate-900">Reset Your Password</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Enter your registered @gmail.com address to receive a password reset link.
+                    <h3 className="text-sm font-bold text-slate-900">Reset Password</h3>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Enter your @gmail.com address for a reset link.
                     </p>
                   </div>
 
                   {forgotMsg && (
-                    <div className={`p-3 rounded-xl text-xs font-medium border ${forgotMsg === GMAIL_ONLY_ERROR ? 'bg-red-50 border-red-200 text-red-700' : 'bg-emerald-50 border-emerald-200 text-emerald-800'}`}>
+                    <div className={`p-2 rounded-xl text-[11px] font-medium border ${forgotMsg === GMAIL_ONLY_ERROR ? 'bg-red-50 border-red-200 text-red-700' : 'bg-emerald-50 border-emerald-200 text-emerald-800'}`}>
                       {forgotMsg}
                     </div>
                   )}
 
-                  <form onSubmit={handleForgotPasswordSubmit} className="space-y-3">
+                  <form onSubmit={handleForgotPasswordSubmit} className="space-y-2.5">
                     <div>
-                      <label className="block text-xs font-semibold text-slate-700 mb-1">Registered Gmail Address (@gmail.com only)</label>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">Registered Gmail (@gmail.com)</label>
                       <input
                         type="email"
                         required
                         value={forgotInput}
                         onChange={e => setForgotInput(e.target.value)}
                         placeholder="e.g. yourname@gmail.com"
-                        className="w-full min-h-[44px] px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                        className="w-full min-h-[38px] px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
                       />
                     </div>
 
-                    <div className="flex gap-2.5">
+                    <div className="flex gap-2">
                       <button
                         type="button"
                         onClick={() => setIsForgotPassword(false)}
-                        className="flex-1 min-h-[42px] py-2.5 px-3 border border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold text-xs rounded-xl transition-colors cursor-pointer"
+                        className="flex-1 min-h-[38px] py-2 px-2.5 border border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold text-xs rounded-xl transition-colors cursor-pointer"
                       >
-                        Back to Sign In
+                        Back
                       </button>
                       <button
                         type="submit"
-                        className="flex-1 min-h-[42px] py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl shadow transition-colors cursor-pointer"
+                        className="flex-1 min-h-[38px] py-2 px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl shadow transition-colors cursor-pointer"
                       >
-                        Send Reset Link
+                        Send Link
                       </button>
                     </div>
                   </form>
@@ -1011,33 +986,26 @@ export const AuthModal: React.FC = () => {
 
               {/* ======================= TAB 2: REGISTER (NEW USER) ======================= */}
               {activeTab === 'register' && (
-                <form onSubmit={handleRegisterOrCompleteSubmit} className="space-y-4">
-                  <div>
-                    <h3 className="text-base font-bold text-slate-900">Create Permanent Account</h3>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Register with Google or Email &amp; Password. One permanent account per email across all devices.
-                    </p>
-                  </div>
-
+                <form onSubmit={handleRegisterOrCompleteSubmit} className="space-y-2.5">
                   {redirectNotice && (
-                    <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-amber-950 text-xs font-medium flex items-start gap-2">
-                      <AlertCircle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                    <div className="p-2 bg-amber-50 border border-amber-300 rounded-xl text-amber-950 text-[11px] font-medium flex items-start gap-1.5">
+                      <AlertCircle className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" />
                       <span>{redirectNotice}</span>
                     </div>
                   )}
 
-                  {/* Step A: Google Sign-Up (redirects to complete_onboarding for new users) */}
+                  {/* Step A: Google Sign-Up */}
                   <button
                     type="button"
                     onClick={handleGoogleSignIn}
                     disabled={googleLoading}
-                    className="w-full min-h-[44px] py-2.5 px-4 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs sm:text-sm rounded-xl border border-slate-300 shadow-xs transition-all flex items-center justify-center gap-2.5 cursor-pointer disabled:opacity-60"
+                    className="w-full min-h-[38px] py-2 px-3 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs rounded-xl border border-slate-300 shadow-2xs transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                   >
                     {googleLoading ? (
                       <div className="w-4 h-4 border-2 border-slate-500 border-t-transparent rounded-full animate-spin" />
                     ) : (
                       <>
-                        <svg className="w-4 h-4" viewBox="0 0 24 24">
+                        <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
                           <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
                           <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
                           <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
@@ -1048,17 +1016,18 @@ export const AuthModal: React.FC = () => {
                     )}
                   </button>
 
-                  <div className="relative flex items-center justify-center my-2">
-                    <div className="border-t border-slate-200 w-full" />
-                    <span className="bg-white px-3 text-[10px] font-semibold text-slate-400 uppercase tracking-wider absolute">
-                      or register with email &amp; password
+                  <div className="flex items-center gap-2 my-1">
+                    <div className="h-px bg-slate-200 flex-1" />
+                    <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider shrink-0">
+                      or email &amp; password
                     </span>
+                    <div className="h-px bg-slate-200 flex-1" />
                   </div>
 
                   {regError && (
-                    <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs font-medium space-y-2">
-                      <div className="flex items-start gap-2">
-                        <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
+                    <div className="p-2 bg-red-50 border border-red-200 rounded-xl text-red-700 text-[11px] font-medium space-y-1.5">
+                      <div className="flex items-start gap-1.5">
+                        <AlertCircle className="w-3.5 h-3.5 text-red-500 shrink-0 mt-0.5" />
                         <span>{regError}</span>
                       </div>
                       {regAlreadyExistsEmail && (
@@ -1071,7 +1040,7 @@ export const AuthModal: React.FC = () => {
                             setRegError(null);
                             setRegAlreadyExistsEmail(null);
                           }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-red-300 text-emerald-700 font-bold text-[11px] hover:bg-emerald-50 cursor-pointer"
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-red-300 text-emerald-700 font-bold text-[10.5px] hover:bg-emerald-50 cursor-pointer"
                         >
                           <span>Sign in with {regAlreadyExistsEmail}</span>
                           <ArrowRight className="w-3 h-3" />
@@ -1085,20 +1054,20 @@ export const AuthModal: React.FC = () => {
                   <button
                     type="submit"
                     disabled={regLoading}
-                    className="w-full min-h-[46px] py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                    className="w-full min-h-[40px] py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     {regLoading ? (
-                      <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
                     ) : (
                       <>
-                        <CheckCircle2 className="w-4 h-4" />
+                        <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>Create Account</span>
                       </>
                     )}
                   </button>
 
-                  <div className="text-center pt-2 border-t border-slate-100">
-                    <p className="text-xs text-slate-600">
+                  <div className="text-center pt-1.5 border-t border-slate-100">
+                    <p className="text-[11px] text-slate-600">
                       Already registered?{' '}
                       <button
                         type="button"
@@ -1118,13 +1087,13 @@ export const AuthModal: React.FC = () => {
 
               {/* ======================= TAB 3: COMPLETE ONBOARDING (POST-GOOGLE/EMAIL) ======================= */}
               {activeTab === 'complete_onboarding' && (
-                <form onSubmit={handleRegisterOrCompleteSubmit} className="space-y-4">
-                  <div className="flex items-center justify-between gap-2 p-3 rounded-xl bg-slate-100 border border-slate-200">
+                <form onSubmit={handleRegisterOrCompleteSubmit} className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-100 border border-slate-200">
                     <div className="min-w-0">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 block">
+                      <span className="text-[9.5px] font-bold uppercase tracking-wider text-emerald-700 block">
                         Signed In With Google / Email
                       </span>
-                      <span className="text-xs font-bold text-slate-900 truncate block">
+                      <span className="text-[11px] font-bold text-slate-900 truncate block">
                         {currentUser?.email || regEmail}
                       </span>
                     </div>
@@ -1135,16 +1104,16 @@ export const AuthModal: React.FC = () => {
                         setAuthModalMode('login');
                         setActiveTab('login');
                       }}
-                      className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-[11px] font-semibold cursor-pointer"
+                      className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 text-[10.5px] font-semibold cursor-pointer"
                     >
                       <LogOut className="w-3 h-3" />
-                      <span>Switch Account</span>
+                      <span>Switch</span>
                     </button>
                   </div>
 
                   {regError && (
-                    <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-700 text-xs font-medium flex items-start gap-2">
-                      <AlertCircle className="w-4 h-4 text-red-500 shrink-0 mt-0.5" />
+                    <div className="p-2 bg-red-50 border border-red-200 rounded-xl text-red-700 text-[11px] font-medium flex items-start gap-1.5">
+                      <AlertCircle className="w-3.5 h-3.5 text-red-500 shrink-0 mt-0.5" />
                       <span>{regError}</span>
                     </div>
                   )}
@@ -1154,14 +1123,14 @@ export const AuthModal: React.FC = () => {
                   <button
                     type="submit"
                     disabled={regLoading}
-                    className="w-full min-h-[46px] py-3 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-sm rounded-xl shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
+                    className="w-full min-h-[40px] py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl shadow-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     {regLoading ? (
-                      <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
                     ) : (
                       <>
-                        <CheckCircle2 className="w-4 h-4" />
-                        <span>Save &amp; Access My Account</span>
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Save &amp; Continue</span>
                       </>
                     )}
                   </button>

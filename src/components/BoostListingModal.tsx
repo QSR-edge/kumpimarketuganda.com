@@ -124,7 +124,8 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
   useEffect(() => {
     if (!listing) return;
     boostOnceRef.current = false;
-    const contactPhone = listing.sellerPhone || currentUser?.phone || '';
+    const accountPhone = (currentUser?.phone || currentUser?.whatsapp || '').trim();
+    const contactPhone = accountPhone || listing.sellerPhone || '';
     const contactName = (currentUser?.name || listing.sellerName || '').trim() || 'Kumpi Market Seller';
     const contactEmail =
       currentUser?.email && !currentUser.email.includes('guest@') ? currentUser.email.trim() : '';
@@ -233,6 +234,14 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
     };
   }, [listing?.id, pkgKey, effectiveFee, durationDays]);
 
+  useEffect(() => {
+    if (!listing) return;
+    const fallbackPhone = (currentUser?.phone || currentUser?.whatsapp || listing.sellerPhone || '').trim();
+    if (fallbackPhone) {
+      setPayerPhone(prev => prev || fallbackPhone);
+    }
+  }, [listing?.id, currentUser?.phone, currentUser?.whatsapp, listing?.sellerPhone]);
+
   // Auto-polling only starts once user has initiated payment prompt
   useEffect(() => {
     if (!listing || activeFee <= 0 || !txSlug || !payFlowInfo) return;
@@ -295,7 +304,7 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
       addToast('Boosting advertisements is restricted on your account.', 'error');
       return;
     }
-    const cleanPhone = payerPhone.trim() || listing.sellerPhone || '';
+    const cleanPhone = payerPhone.trim() || currentUser?.phone || currentUser?.whatsapp || listing.sellerPhone || '';
     if (!cleanPhone || cleanPhone.length < 8) {
       setFormWarning('Please enter a valid Mobile Money phone number (at least 8 digits).');
       addToast('Please enter a valid Mobile Money phone number', 'error');
@@ -453,39 +462,39 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-sm animate-in fade-in duration-200"
+      className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-[420px] bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[82dvh] my-auto"
+        className="relative w-full max-w-[350px] sm:max-w-[372px] bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[74dvh] my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="shrink-0 bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 px-3.5 py-2.5 text-white flex items-center justify-between gap-2">
+        <div className="shrink-0 bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 px-3 py-2 text-white flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-white/20 backdrop-blur-sm flex items-center justify-center shrink-0">
-              <Flame className="w-4 h-4 text-amber-200" />
+            <div className="w-7 h-7 rounded-lg bg-white/20 backdrop-blur-sm flex items-center justify-center shrink-0">
+              <Flame className="w-3.5 h-3.5 text-amber-200" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-sm font-black tracking-tight truncate">
+              <h3 className="text-xs sm:text-sm font-black tracking-tight truncate">
                 {isCurrentlyBoosted ? 'Extend Banner Boost' : 'Boost to Homepage Banner'}
               </h3>
-              <p className="text-[11px] text-amber-100/90 font-medium truncate">
-                {durationDays} days on the rotating homepage banner
+              <p className="text-[10.5px] text-amber-100/90 font-medium truncate">
+                {durationDays} days on the homepage banner
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+            className="p-1 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 min-h-0 p-3.5 space-y-2.5 overflow-y-auto">
+        <div className="flex-1 min-h-0 p-3 space-y-2 overflow-y-auto">
           {formWarning && (
             <div role="alert" className="p-2.5 bg-rose-50 border border-rose-300 rounded-xl flex items-start gap-2 text-[11px] text-rose-900">
               <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />

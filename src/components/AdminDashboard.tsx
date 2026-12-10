@@ -4368,8 +4368,8 @@ export const AdminDashboard: React.FC = () => {
         const busy = isUpdatingUserId === reviewingUser.id;
 
         return (
-          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-2.5 overflow-y-auto">
-            <div className="bg-white rounded-xl max-w-2xl w-full shadow-2xl border border-slate-200 my-4 overflow-hidden">
+          <div className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 overflow-y-auto">
+            <div className="bg-white rounded-xl max-w-2xl w-full shadow-2xl border border-slate-200 my-auto max-h-[82dvh] overflow-y-auto">
               {/* Header */}
               <div className="bg-slate-900 text-white px-4 py-2.5 flex items-center justify-between gap-2.5">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -5002,7 +5002,7 @@ export const AdminDashboard: React.FC = () => {
 
       {/* In-App Confirmation Modal (Does not use window.confirm which is blocked in iframes) */}
       {deleteTarget && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3">
+        <div className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 overflow-y-auto">
           <div className="bg-white rounded-xl max-w-sm w-full p-4 shadow-2xl border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
             <div className="flex items-center gap-2.5 text-rose-600 mb-2">
               <div className="w-8 h-8 rounded-full bg-rose-100 flex items-center justify-center shrink-0">
@@ -5052,7 +5052,7 @@ export const AdminDashboard: React.FC = () => {
 
       {/* In-App Confirmation Modal for Passcode Deletion */}
       {deletePasscodeTarget && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3">
+        <div className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 overflow-y-auto">
           <div className="bg-white rounded-xl max-w-sm w-full p-4 shadow-2xl border border-slate-200">
             <div className="flex items-center gap-2.5 text-rose-600 mb-2">
               <div className="w-8 h-8 rounded-full bg-rose-100 flex items-center justify-center shrink-0">

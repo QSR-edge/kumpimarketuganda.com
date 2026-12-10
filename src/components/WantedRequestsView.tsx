@@ -117,6 +117,7 @@ export const WantedRequestsView: React.FC = () => {
       addToast('Posting Wanted Requests is restricted on your account.', 'error');
       return;
     }
+    setContactPhone(prev => prev || currentUser.phone || currentUser.whatsapp || '');
     setFormErrors({});
     setFormWarningBanner('');
     setIsModalOpen(true);
@@ -409,11 +410,11 @@ export const WantedRequestsView: React.FC = () => {
       {isModalOpen && (
         <div
           onClick={() => setIsModalOpen(false)}
-          className="fixed inset-0 z-[70] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto"
+          className="fixed inset-0 z-[80] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl max-w-[410px] w-full shadow-2xl border border-slate-200 my-auto max-h-[82dvh] flex flex-col overflow-hidden"
+            className="bg-white rounded-2xl max-w-[348px] sm:max-w-[368px] w-full shadow-2xl border border-slate-200 my-auto max-h-[74dvh] flex flex-col overflow-hidden"
           >
             <div className="shrink-0 bg-slate-900 text-white px-3.5 py-2.5 flex items-center justify-between gap-2">
               <h3 className="text-xs sm:text-sm font-bold text-white">Post a Buyer Wanted Request</h3>

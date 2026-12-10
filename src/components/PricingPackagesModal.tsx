@@ -116,11 +116,11 @@ export const PricingPackagesModal: React.FC = () => {
   return (
     <div
       onClick={() => setIsPricingOpen(false)}
-      className="fixed inset-0 z-[70] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-[80] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-2xl max-w-3xl w-full p-3.5 sm:p-4 shadow-2xl border border-slate-300 overflow-hidden relative my-auto max-h-[84dvh] flex flex-col"
+        className="bg-white rounded-2xl max-w-2xl w-full p-3.5 sm:p-4 shadow-2xl border border-slate-300 overflow-hidden relative my-auto max-h-[76dvh] flex flex-col"
       >
         {/* Header Bar */}
         <div className="shrink-0 flex items-start justify-between gap-2.5 pb-2.5 border-b border-slate-200">

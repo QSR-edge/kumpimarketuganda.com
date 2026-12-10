@@ -385,8 +385,8 @@ export const ListingDetailModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-200">
-      <div className="relative bg-white w-full max-w-2xl rounded-xl shadow-xl border border-slate-300 my-auto max-h-[92vh] flex flex-col overflow-hidden text-slate-800">
+    <div className="fixed inset-0 z-[80] overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
+      <div className="relative bg-white w-full max-w-2xl rounded-xl shadow-xl border border-slate-300 my-auto max-h-[82dvh] flex flex-col overflow-hidden text-slate-800">
         {/* Top Sticky Bar inside modal */}
         <div className="shrink-0 relative z-20 bg-white border-b border-slate-200 px-4 sm:px-5 py-2.5 flex items-center justify-between gap-2 shadow-2xs">
           <div className="flex items-center gap-1.5 text-xs text-slate-700 font-semibold truncate min-w-0">
@@ -956,7 +956,7 @@ export const ListingDetailModal: React.FC = () => {
 
       {/* In-App Confirmation Modal Dialog (No window.confirm!) */}
       {showDeleteConfirm && listing && (
-        <div className="fixed inset-0 z-[60] bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-3 animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-[85] bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-3 animate-in fade-in duration-150">
           <div className="bg-white rounded-xl max-w-sm w-full p-4 border border-rose-200 shadow-2xl space-y-3">
             <div className="flex items-center gap-2 text-rose-600 font-bold text-sm">
               <Trash2 className="w-4 h-4 shrink-0" />

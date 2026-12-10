@@ -111,7 +111,16 @@ export const SubscriptionGateModal: React.FC = () => {
       const defPkg = eligiblePackages.find((p) => p.tierId === 'business_pro') || eligiblePackages[0];
       setSelectedPkgId(defPkg.id);
     }
-  }, [subscriptionGateOpen, preselectedGatePackageId, userSubscription?.subscription?.packageId]);
+  }, [subscriptionGateOpen, preselectedGatePackageId, userSubscription?.subscription?.packageId, currentUser?.phone, currentUser?.whatsapp]);
+
+  useEffect(() => {
+    if (!subscriptionGateOpen || !currentUser) return;
+    const acctPhone = (currentUser.phone || currentUser.whatsapp || '').trim();
+    if (acctPhone) setPayerPhone(prev => prev || acctPhone);
+    const acctName = (currentUser.businessName || currentUser.name || '').trim();
+    if (acctName) setPayerName(prev => prev || acctName);
+    if (currentUser.email) setPayerEmail(prev => prev || currentUser.email || '');
+  }, [subscriptionGateOpen, currentUser?.id, currentUser?.phone, currentUser?.whatsapp, currentUser?.name, currentUser?.businessName, currentUser?.email]);
 
   useEffect(() => {
     if (!subscriptionGateOpen) return;
@@ -459,11 +468,11 @@ export const SubscriptionGateModal: React.FC = () => {
       onClick={(e) => {
         if (e.target === e.currentTarget) setSubscriptionGateOpen(false);
       }}
-      className="fixed inset-0 z-[70] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-[80] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full ${step === 'checkout' ? 'max-w-[440px]' : 'max-w-3xl'} bg-white rounded-2xl border border-slate-300 shadow-2xl overflow-hidden my-auto max-h-[84dvh] flex flex-col text-slate-900`}
+        className={`w-full ${step === 'checkout' ? 'max-w-[360px] sm:max-w-[385px]' : 'max-w-2xl'} bg-white rounded-2xl border border-slate-300 shadow-2xl overflow-hidden my-auto max-h-[76dvh] flex flex-col text-slate-900`}
       >
         {/* Top Modal Header */}
         <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-3 shrink-0">

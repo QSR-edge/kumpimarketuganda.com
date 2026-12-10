@@ -766,7 +766,7 @@ export const MyDashboard: React.FC = () => {
     }
     setRenewingAd(ad);
     setRenewProvider('jjuma_pay');
-    const phone = ad.sellerPhone || currentUser?.phone || '';
+    const phone = (currentUser?.phone || currentUser?.whatsapp || ad.sellerPhone || '').trim();
     const payerName = (currentUser?.name || ad.sellerName || '').trim() || 'Kumpi Market Seller';
     const payerEmail =
       currentUser?.email && !currentUser.email.includes('guest@') ? currentUser.email.trim() : '';
@@ -849,7 +849,7 @@ export const MyDashboard: React.FC = () => {
       addToast('Ad renewal is restricted on your account.', 'error');
       return;
     }
-    const cleanPhone = renewPhone.trim() || renewingAd.sellerPhone || '';
+    const cleanPhone = (renewPhone.trim() || currentUser?.phone || currentUser?.whatsapp || renewingAd.sellerPhone || '').trim();
     if (!cleanPhone || cleanPhone.length < 8) {
       addToast('Please enter a valid Mobile Money phone number.', 'error');
       return;
@@ -2743,8 +2743,8 @@ export const MyDashboard: React.FC = () => {
 
       {/* Renewal / Re-subscription Modal (UGX 2,000 for 30 days) */}
       {renewingAd && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-fade-in">
-          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-5 animate-scale-up max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-fade-in">
+          <div className="bg-white rounded-2xl max-w-[365px] sm:max-w-[390px] w-full p-3.5 sm:p-4 shadow-2xl border border-slate-200 space-y-3 animate-scale-up max-h-[76dvh] overflow-y-auto my-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center">
@@ -2970,8 +2970,8 @@ export const MyDashboard: React.FC = () => {
 
       {/* Official Payment Receipt Modal */}
       {selectedReceipt && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4">
+        <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-[360px] sm:max-w-[385px] w-full p-4 shadow-2xl border border-slate-200 space-y-3 max-h-[76dvh] overflow-y-auto my-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <Receipt className="w-5 h-5 text-emerald-700" />
@@ -3032,8 +3032,8 @@ export const MyDashboard: React.FC = () => {
 
       {/* 8. Pending Payment & PIN Auto-Detection Modal */}
       {verifyingPendingAd && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-fade-in">
-          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-5 animate-scale-up text-slate-800 max-h-[92vh] overflow-y-auto">
+        <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-fade-in">
+          <div className="bg-white rounded-2xl max-w-[365px] sm:max-w-[390px] w-full p-4 shadow-2xl border border-slate-200 space-y-3 animate-scale-up text-slate-800 max-h-[76dvh] overflow-y-auto my-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-900 flex items-center justify-center font-bold">
@@ -3140,8 +3140,8 @@ export const MyDashboard: React.FC = () => {
 
       {/* 9. Delete Confirmation Modal (In-App Dialog, No window.confirm) */}
       {listingToDelete && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-fade-in">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-rose-200 space-y-4 animate-scale-up text-slate-800">
+        <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-fade-in">
+          <div className="bg-white rounded-2xl max-w-sm w-full p-4 shadow-2xl border border-rose-200 space-y-3 animate-scale-up text-slate-800 my-auto">
             <div className="flex items-center gap-2.5 text-rose-600 font-bold text-sm">
               <div className="w-8 h-8 rounded-full bg-rose-100 flex items-center justify-center shrink-0">
                 <Trash2 className="w-4 h-4 text-rose-600" />
