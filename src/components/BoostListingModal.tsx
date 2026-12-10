@@ -36,6 +36,7 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [isCheckingStatus, setIsCheckingStatus] = useState<boolean>(false);
   const [initError, setInitError] = useState<string>('');
+  const [formWarning, setFormWarning] = useState<string>('');
 
   // JJuma session states
   const [txSlug, setTxSlug] = useState<string>('');
@@ -296,9 +297,11 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
     }
     const cleanPhone = payerPhone.trim() || listing.sellerPhone || '';
     if (!cleanPhone || cleanPhone.length < 8) {
+      setFormWarning('Please enter a valid Mobile Money phone number (at least 8 digits).');
       addToast('Please enter a valid Mobile Money phone number', 'error');
       return;
     }
+    setFormWarning('');
     const cleanName = payerName.trim() || listing.sellerName || 'Kumpi Market Seller';
     const cleanEmail = payerEmail.trim() || undefined;
 
@@ -454,35 +457,41 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]"
+        className="relative w-full max-w-[420px] bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[82dvh] my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="shrink-0 bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 p-4 sm:p-5 text-white flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-sm flex items-center justify-center shrink-0">
-              <Flame className="w-5 h-5 text-amber-200" />
+        <div className="shrink-0 bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 px-3.5 py-2.5 text-white flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-white/20 backdrop-blur-sm flex items-center justify-center shrink-0">
+              <Flame className="w-4 h-4 text-amber-200" />
             </div>
-            <div>
-              <h3 className="text-base sm:text-lg font-black tracking-tight">
+            <div className="min-w-0">
+              <h3 className="text-sm font-black tracking-tight truncate">
                 {isCurrentlyBoosted ? 'Extend Banner Boost' : 'Boost to Homepage Banner'}
               </h3>
-              <p className="text-xs text-amber-100/90 font-medium">
-                {durationDays} days on the rotating homepage promotional banner
+              <p className="text-[11px] text-amber-100/90 font-medium truncate">
+                {durationDays} days on the rotating homepage banner
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 min-h-0 p-4 sm:p-5 space-y-3.5 overflow-y-auto">
+        <div className="flex-1 min-h-0 p-3.5 space-y-2.5 overflow-y-auto">
+          {formWarning && (
+            <div role="alert" className="p-2.5 bg-rose-50 border border-rose-300 rounded-xl flex items-start gap-2 text-[11px] text-rose-900">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+              <span className="font-semibold">{formWarning}</span>
+            </div>
+          )}
           {isBoostRestricted ? (
             <div className="p-5 bg-rose-50 border border-rose-200 rounded-xl text-center space-y-2.5">
               <Lock className="w-8 h-8 text-rose-600 mx-auto" />
@@ -659,8 +668,8 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
               <button
                 type="button"
                 onClick={handleTriggerMobileMoneyPrompt}
-                disabled={isSubmitting || !payerPhone.trim()}
-                className="flex-1 min-h-[44px] py-2.5 px-4 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-black text-xs sm:text-sm rounded-xl shadow-md transition-all disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
+                disabled={isSubmitting}
+                className="flex-1 min-h-[42px] py-2 px-4 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-black text-xs rounded-xl shadow-md transition-all disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
               >
                 {isSubmitting ? <RotateCw className="w-4 h-4 animate-spin" /> : <Flame className="w-4 h-4" />}
                 <span>

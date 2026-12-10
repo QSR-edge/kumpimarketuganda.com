@@ -76,6 +76,7 @@ export const SubscriptionGateModal: React.FC = () => {
     checkoutUrl?: string;
   } | null>(null);
   const [activatedPkgName, setActivatedPkgName] = useState<string>('');
+  const [checkoutWarning, setCheckoutWarning] = useState<string>('');
 
   const currentSubTier = userSubscription?.subscription
     ? resolveSubscriptionTierId(userSubscription.subscription.packageId)
@@ -90,6 +91,7 @@ export const SubscriptionGateModal: React.FC = () => {
       setIsCreatingSession(false);
       setIsInitiatingPay(false);
       setIsVerifying(false);
+      setCheckoutWarning('');
       return;
     }
 
@@ -351,9 +353,11 @@ export const SubscriptionGateModal: React.FC = () => {
     if (!jjumaSession || !selectedPkg) return;
     const cleanPhone = payerPhone.trim();
     if (!cleanPhone || cleanPhone.length < 8) {
+      setCheckoutWarning('Please enter a valid MTN or Airtel Mobile Money phone number (at least 8 digits).');
       addToast('Please enter a valid MTN or Airtel Mobile Money phone number.', 'error');
       return;
     }
+    setCheckoutWarning('');
 
     setIsInitiatingPay(true);
     try {
@@ -459,15 +463,15 @@ export const SubscriptionGateModal: React.FC = () => {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-4xl bg-white rounded-2xl border border-slate-300 shadow-2xl overflow-hidden my-auto max-h-[92vh] flex flex-col text-slate-900"
+        className={`w-full ${step === 'checkout' ? 'max-w-[440px]' : 'max-w-3xl'} bg-white rounded-2xl border border-slate-300 shadow-2xl overflow-hidden my-auto max-h-[84dvh] flex flex-col text-slate-900`}
       >
         {/* Top Modal Header */}
-        <div className="bg-slate-900 text-white px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 shrink-0">
+        <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
               Kumpi Market Uganda · Premium Packages
             </div>
-            <h2 className="text-sm sm:text-base font-black text-white truncate">
+            <h2 className="text-xs sm:text-sm font-black text-white truncate">
               {step === 'plans' &&
                 (subscriptionGateReason === 'unauthenticated'
                   ? 'Sign In to Upload & Manage Products'
@@ -492,7 +496,7 @@ export const SubscriptionGateModal: React.FC = () => {
 
         {/* Body */}
         {step === 'plans' && (
-          <div className="overflow-y-auto p-4 sm:p-5 space-y-4 flex-1">
+          <div className="overflow-y-auto p-3.5 sm:p-4 space-y-3 flex-1 min-h-0">
             {/* Contextual Status Banner */}
             {subscriptionGateReason === 'unauthenticated' && (
               <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -717,8 +721,14 @@ export const SubscriptionGateModal: React.FC = () => {
               </button>
             </div>
 
-            <div className="overflow-y-auto p-4 sm:p-5 space-y-3.5 text-xs flex-1">
-              <div className="p-3.5 rounded-xl bg-emerald-950 text-white flex items-center justify-between gap-2">
+            <div className="overflow-y-auto p-3.5 space-y-3 text-xs flex-1 min-h-0">
+              {checkoutWarning && (
+                <div role="alert" className="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-950 text-[11px] flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span className="font-semibold">{checkoutWarning}</span>
+                </div>
+              )}
+              <div className="p-3 rounded-xl bg-emerald-950 text-white flex items-center justify-between gap-2">
                 <div>
                   <div className="font-black text-sm">{selectedPkg.name}</div>
                   <div className="text-[11px] text-emerald-200">
@@ -731,7 +741,7 @@ export const SubscriptionGateModal: React.FC = () => {
                 </div>
               </div>
 
-              <div className="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
                 <div className="font-bold text-slate-800 flex items-center gap-1.5">
                   <Smartphone className="w-4 h-4 text-emerald-700" />
                   <span>MTN MoMo / Airtel Money Details</span>
@@ -743,19 +753,26 @@ export const SubscriptionGateModal: React.FC = () => {
                     type="text"
                     value={payerName}
                     onChange={(e) => setPayerName(e.target.value)}
-                    className="w-full min-h-[40px] px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium"
+                    className="w-full min-h-[38px] px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-medium"
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <div>
-                    <label className="block font-semibold text-slate-600 mb-1">Mobile Money Number</label>
+                    <label className="block font-semibold text-slate-600 mb-1">
+                      Mobile Money Number <span className="text-rose-600">*</span>
+                    </label>
                     <input
                       type="tel"
                       value={payerPhone}
-                      onChange={(e) => setPayerPhone(e.target.value)}
+                      onChange={(e) => {
+                        setPayerPhone(e.target.value);
+                        if (checkoutWarning) setCheckoutWarning('');
+                      }}
                       placeholder="e.g. 0772123456"
-                      className="w-full min-h-[40px] px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-semibold"
+                      className={`w-full min-h-[38px] px-3 py-1.5 bg-white border rounded-lg text-xs font-semibold ${
+                        checkoutWarning ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
+                      }`}
                     />
                   </div>
                   <div>

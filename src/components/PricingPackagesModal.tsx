@@ -114,21 +114,27 @@ export const PricingPackagesModal: React.FC = () => {
   });
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/65 flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto">
-      <div className="bg-white rounded-xl max-w-5xl w-full p-4 sm:p-5 shadow-xl border border-slate-300 overflow-hidden relative my-auto max-h-[92vh] flex flex-col">
+    <div
+      onClick={() => setIsPricingOpen(false)}
+      className="fixed inset-0 z-[70] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white rounded-2xl max-w-3xl w-full p-3.5 sm:p-4 shadow-2xl border border-slate-300 overflow-hidden relative my-auto max-h-[84dvh] flex flex-col"
+      >
         {/* Header Bar */}
-        <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-200">
+        <div className="shrink-0 flex items-start justify-between gap-2.5 pb-2.5 border-b border-slate-200">
           <div className="min-w-0">
-            <div className="text-[11px] font-bold text-emerald-700 uppercase tracking-wider">
+            <div className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider">
               {packageList.length} Packages · {isBusinessOrAdmin ? 'Business Account Tiers' : 'Regular Account Tiers'}
             </div>
-            <h2 className="text-sm sm:text-base font-extrabold text-slate-900 mt-0.5">
+            <h2 className="text-sm font-extrabold text-slate-900 mt-0.5">
               Advertisement Visibility &amp; Promotion Packages
             </h2>
-            <p className="text-xs text-slate-600 font-medium max-w-2xl mt-0.5">
+            <p className="text-[11px] text-slate-600 font-medium max-w-xl mt-0.5 leading-snug">
               {isBusinessOrAdmin
-                ? 'Choose any single-product or multi-item business tier including Business Pro, Business Golden, and Diamond, plus optional Boost & Featured add-ons.'
-                : 'Select Standard or Bronze for your listing, plus optional banner Boost. Business accounts unlock Business Pro, Business Golden, and Diamond.'}
+                ? 'Choose any single-product or multi-item business tier plus optional Boost & Featured add-ons.'
+                : 'Select Standard or Bronze for your listing, plus optional banner Boost.'}
             </p>
           </div>
           <button
@@ -141,21 +147,21 @@ export const PricingPackagesModal: React.FC = () => {
         </div>
 
         {/* Scrollable Package Cards Grid */}
-        <div className="overflow-y-auto py-3.5 pr-0.5 flex-1 space-y-3">
+        <div className="overflow-y-auto py-3 pr-0.5 flex-1 min-h-0 space-y-2.5">
           {isFreePosting && (
-            <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-950 text-xs font-bold flex items-center gap-2">
+            <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-950 text-[11px] font-bold flex items-center gap-2">
               <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
               <span>Free Ad Posting is active — publish any new advertisement for FREE (UGX 0).</span>
             </div>
           )}
           {isFreeRenewal && (
-            <div className="p-2.5 rounded-lg bg-teal-50 border border-teal-300 text-teal-950 text-xs font-bold flex items-center gap-2">
+            <div className="p-2 rounded-lg bg-teal-50 border border-teal-300 text-teal-950 text-[11px] font-bold flex items-center gap-2">
               <RotateCw className="w-4 h-4 text-teal-700 shrink-0" />
               <span>Free Renewal active — claim a 30-day extension in My Dashboard for up to {freeRenewalLimit} expired item(s).</span>
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
             {packageList.map((pkg) => {
               const visual = getPackageVisuals(pkg);
               const IconComp = visual.icon;
@@ -167,7 +173,7 @@ export const PricingPackagesModal: React.FC = () => {
               return (
                 <div
                   key={pkg.id}
-                  className={`rounded-xl p-3.5 sm:p-4 border transition-colors flex flex-col justify-between ${visual.accentColor}`}
+                  className={`rounded-xl p-3 border transition-colors flex flex-col justify-between ${visual.accentColor}`}
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-2">

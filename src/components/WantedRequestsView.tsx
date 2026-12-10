@@ -13,7 +13,9 @@ import {
   Clock,
   CheckCircle2,
   X,
-  Lock
+  Lock,
+  AlertTriangle,
+  AlertCircle
 } from 'lucide-react';
 import { RestrictionAppealBanner } from './RestrictionAppealBanner';
 
@@ -50,6 +52,18 @@ export const WantedRequestsView: React.FC = () => {
   const [formDistrict, setFormDistrict] = useState('Kampala');
   const [budgetUgx, setBudgetUgx] = useState('');
   const [contactPhone, setContactPhone] = useState(currentUser?.phone || currentUser?.whatsapp || '');
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
+  const [formWarningBanner, setFormWarningBanner] = useState('');
+
+  const clearWantedFieldError = (key: string) => {
+    setFormErrors(prev => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      if (Object.keys(next).length === 0) setFormWarningBanner('');
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (currentUser?.phone || currentUser?.whatsapp) {
@@ -103,15 +117,51 @@ export const WantedRequestsView: React.FC = () => {
       addToast('Posting Wanted Requests is restricted on your account.', 'error');
       return;
     }
+    setFormErrors({});
+    setFormWarningBanner('');
     setIsModalOpen(true);
   };
 
   const handleCreateWanted = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !formCategory || !formDistrict) {
-      addToast('Please fill in title, category, and district', 'error');
+    const errs: Record<string, string> = {};
+    const missing: string[] = [];
+
+    if (!title.trim() || title.trim().length < 3) {
+      errs.title = !title.trim() ? 'Enter what you are looking for.' : 'Title must be at least 3 characters.';
+      missing.push('Item Title');
+    }
+    if (!formCategory) {
+      errs.formCategory = 'Select a category.';
+      missing.push('Category');
+    }
+    if (!formDistrict) {
+      errs.formDistrict = 'Select a district.';
+      missing.push('District');
+    }
+    const cleanPhone = contactPhone.trim();
+    if (!cleanPhone || cleanPhone.length < 8) {
+      errs.contactPhone = 'Enter a valid phone or WhatsApp number (at least 8 digits).';
+      missing.push('Phone Number');
+    }
+    if (!description.trim() || description.trim().length < 6) {
+      errs.description = 'Add brief specifications or requirements (at least 6 characters).';
+      missing.push('Description');
+    }
+
+    if (Object.keys(errs).length > 0) {
+      const summary =
+        missing.length > 1
+          ? `Please complete missing fields: ${missing.join(', ')}.`
+          : Object.values(errs)[0];
+      setFormErrors(errs);
+      setFormWarningBanner(summary);
+      addToast(summary, 'error');
       return;
     }
+
+    setFormErrors({});
+    setFormWarningBanner('');
 
     if (!currentUser) {
       addToast('Please sign in to post a wanted request', 'info');
@@ -357,128 +407,209 @@ export const WantedRequestsView: React.FC = () => {
 
       {/* Post Wanted Request Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-2xl border border-slate-200 my-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-4">
-              <h3 className="text-base font-bold text-slate-900">Post a Buyer Wanted Request</h3>
-              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-600 p-1 cursor-pointer">
-                <X className="w-5 h-5" />
+        <div
+          onClick={() => setIsModalOpen(false)}
+          className="fixed inset-0 z-[70] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4 overflow-y-auto"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-[410px] w-full shadow-2xl border border-slate-200 my-auto max-h-[82dvh] flex flex-col overflow-hidden"
+          >
+            <div className="shrink-0 bg-slate-900 text-white px-3.5 py-2.5 flex items-center justify-between gap-2">
+              <h3 className="text-xs sm:text-sm font-bold text-white">Post a Buyer Wanted Request</h3>
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                className="text-slate-300 hover:text-white p-1.5 rounded-lg hover:bg-slate-800 cursor-pointer"
+                aria-label="Close modal"
+              >
+                <X className="w-4 h-4" />
               </button>
             </div>
 
             {isRestrictedFromWanted ? (
-              <div className="p-5 bg-rose-50 border border-rose-200 rounded-xl text-center space-y-3">
-                <Lock className="w-8 h-8 text-rose-600 mx-auto" />
-                <p className="text-sm font-black text-rose-950">Posting Wanted Requests Restricted</p>
-                <p className="text-xs text-rose-800">
+              <div className="p-4 bg-rose-50 text-center space-y-2.5 overflow-y-auto">
+                <Lock className="w-7 h-7 text-rose-600 mx-auto" />
+                <p className="text-xs sm:text-sm font-black text-rose-950">Posting Wanted Requests Restricted</p>
+                <p className="text-[11px] text-rose-800 leading-snug">
                   Your account permission to post Wanted Requests was disabled by an administrator. Submit an appeal from the restriction banner to request restoration.
                 </p>
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 bg-slate-900 text-white rounded-lg text-xs font-bold cursor-pointer"
+                  className="min-h-[38px] px-4 py-2 bg-slate-900 text-white rounded-lg text-xs font-bold cursor-pointer"
                 >
                   Close
                 </button>
               </div>
             ) : (
-            <form onSubmit={handleCreateWanted} className="space-y-4">
-              <div>
-                <label className="text-xs font-bold text-slate-800 block mb-1">
-                  What are you looking for? *
-                </label>
-                <input
-                  type="text"
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="e.g. Need 40 bags of dry white maize or used Dell Core i7"
-                  className="w-full min-h-[42px] bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:border-emerald-600"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-bold text-slate-800 block mb-1">Category *</label>
-                  <select
-                    value={formCategory}
-                    onChange={(e) => setFormCategory(e.target.value)}
-                    className="w-full min-h-[42px] bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-xs sm:text-sm font-medium"
+            <form onSubmit={handleCreateWanted} noValidate className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-2.5 text-xs">
+                {formWarningBanner && (
+                  <div
+                    role="alert"
+                    className="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-950 text-[11px] flex items-start gap-2"
                   >
-                    <option value="">Select Category</option>
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
-                    ))}
-                  </select>
+                    <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <div className="font-extrabold text-rose-900">Missing Required Information</div>
+                      <p className="text-rose-800 font-medium leading-snug mt-0.5">{formWarningBanner}</p>
+                    </div>
+                  </div>
+                )}
+
+                <div>
+                  <label className="text-[11px] font-bold text-slate-800 block mb-1">
+                    What are you looking for? <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={title}
+                    onChange={(e) => {
+                      setTitle(e.target.value);
+                      clearWantedFieldError('title');
+                    }}
+                    placeholder="e.g. 40 bags dry maize or Dell Core i7"
+                    className={`w-full min-h-[38px] bg-slate-50 border rounded-xl px-3 py-1.5 text-xs font-medium text-slate-900 focus:outline-none focus:border-emerald-600 ${
+                      formErrors.title ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
+                    }`}
+                  />
+                  {formErrors.title && (
+                    <p className="mt-1 text-[10.5px] font-semibold text-rose-700 flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3 shrink-0" />
+                      <span>{formErrors.title}</span>
+                    </p>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-800 block mb-1">
+                      Category <span className="text-rose-600">*</span>
+                    </label>
+                    <select
+                      value={formCategory}
+                      onChange={(e) => {
+                        setFormCategory(e.target.value);
+                        clearWantedFieldError('formCategory');
+                      }}
+                      className={`w-full min-h-[38px] bg-slate-50 border rounded-xl px-2.5 py-1.5 text-xs font-medium ${
+                        formErrors.formCategory ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
+                      }`}
+                    >
+                      <option value="">Select Category</option>
+                      {categories.map((c) => (
+                        <option key={c.id} value={c.id}>{c.name}</option>
+                      ))}
+                    </select>
+                    {formErrors.formCategory && (
+                      <p className="mt-1 text-[10.5px] font-semibold text-rose-700 flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3 shrink-0" />
+                        <span>{formErrors.formCategory}</span>
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-800 block mb-1">
+                      District <span className="text-rose-600">*</span>
+                    </label>
+                    <select
+                      value={formDistrict}
+                      onChange={(e) => {
+                        setFormDistrict(e.target.value);
+                        clearWantedFieldError('formDistrict');
+                      }}
+                      className={`w-full min-h-[38px] bg-slate-50 border rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer ${
+                        formErrors.formDistrict ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
+                      }`}
+                    >
+                      {UGANDA_REGIONS.map((group) => (
+                        <optgroup key={group.region} label={group.region}>
+                          {group.districts.map((d) => (
+                            <option key={d} value={d}>{d}</option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-800 block mb-1">
+                      Phone / WhatsApp <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={contactPhone}
+                      onChange={(e) => {
+                        setContactPhone(e.target.value);
+                        clearWantedFieldError('contactPhone');
+                      }}
+                      placeholder="0772 123 456"
+                      className={`w-full min-h-[38px] bg-slate-50 border rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-emerald-600 ${
+                        formErrors.contactPhone ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
+                      }`}
+                    />
+                    {formErrors.contactPhone && (
+                      <p className="mt-1 text-[10.5px] font-semibold text-rose-700 flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3 shrink-0" />
+                        <span>{formErrors.contactPhone}</span>
+                      </p>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-800 block mb-1">
+                      Budget (UGX, Opt.)
+                    </label>
+                    <input
+                      type="number"
+                      value={budgetUgx}
+                      onChange={(e) => setBudgetUgx(e.target.value)}
+                      placeholder="e.g. 1500000"
+                      className="w-full min-h-[38px] bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-bold tabular-nums"
+                    />
+                  </div>
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold text-slate-800 block mb-1">District *</label>
-                  <select
-                    value={formDistrict}
-                    onChange={(e) => setFormDistrict(e.target.value)}
-                    className="w-full min-h-[42px] bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-xs sm:text-sm font-medium cursor-pointer"
-                  >
-                    {UGANDA_REGIONS.map((group) => (
-                      <optgroup key={group.region} label={group.region}>
-                        {group.districts.map((d) => (
-                          <option key={d} value={d}>{d}</option>
-                        ))}
-                      </optgroup>
-                    ))}
-                  </select>
+                  <label className="text-[11px] font-bold text-slate-800 block mb-1">
+                    Requirements &amp; Details <span className="text-rose-600">*</span>
+                  </label>
+                  <textarea
+                    rows={3}
+                    value={description}
+                    onChange={(e) => {
+                      setDescription(e.target.value);
+                      clearWantedFieldError('description');
+                    }}
+                    placeholder="Specifications, delivery terms, preferred condition..."
+                    className={`w-full bg-slate-50 border rounded-xl p-2.5 text-xs font-medium resize-none ${
+                      formErrors.description ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
+                    }`}
+                  />
+                  {formErrors.description && (
+                    <p className="mt-1 text-[10.5px] font-semibold text-rose-700 flex items-center gap-1">
+                      <AlertCircle className="w-3 h-3 shrink-0" />
+                      <span>{formErrors.description}</span>
+                    </p>
+                  )}
                 </div>
               </div>
 
-              <div>
-                <label className="text-xs font-bold text-slate-800 block mb-1">
-                  Your Phone / WhatsApp Number for Sellers *
-                </label>
-                <input
-                  type="text"
-                  value={contactPhone}
-                  onChange={(e) => setContactPhone(e.target.value)}
-                  placeholder="e.g. +256 772 123 456 or 0701234567"
-                  className="w-full min-h-[42px] bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none focus:border-emerald-600"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-slate-800 block mb-1">
-                  Budget (UGX, Optional)
-                </label>
-                <input
-                  type="number"
-                  value={budgetUgx}
-                  onChange={(e) => setBudgetUgx(e.target.value)}
-                  placeholder="e.g. 1500000"
-                  className="w-full min-h-[42px] bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-xs sm:text-sm font-bold tabular-nums"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-slate-800 block mb-1">
-                  Specific Requirements or Details
-                </label>
-                <textarea
-                  rows={3}
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder="Provide specifications, required delivery timeline, inspection terms..."
-                  className="w-full bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-xs sm:text-sm font-medium"
-                />
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 flex justify-end gap-2">
+              <div className="shrink-0 px-3.5 py-2.5 border-t border-slate-200 bg-white flex justify-between items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="min-h-[40px] px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
+                  className="min-h-[40px] px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[40px] px-5 py-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow-sm cursor-pointer"
+                  className="min-h-[40px] px-4 py-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-xs cursor-pointer"
                 >
                   Publish Wanted Request
                 </button>

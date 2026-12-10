@@ -649,9 +649,9 @@ export const AuthModal: React.FC = () => {
   );
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-fade-in">
+    <div className="fixed inset-0 z-[70] overflow-y-auto bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4">
       <div
-        className="relative bg-white rounded-2xl shadow-xl max-w-lg w-full overflow-hidden border border-slate-200 transition-all max-h-[92vh] flex flex-col text-slate-800"
+        className="relative bg-white rounded-2xl shadow-2xl max-w-[420px] w-full overflow-hidden border border-slate-200 max-h-[84dvh] flex flex-col my-auto text-slate-800"
         onClick={e => e.stopPropagation()}
       >
         {/* Header / Tabs Banner */}

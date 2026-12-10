@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { Advertisement, PriceType, ItemCondition, User } from '../types';
 import { api, setActiveCheckoutContext } from '../lib/api';
@@ -20,6 +20,7 @@ import {
   Check,
   CheckCircle2,
   AlertCircle,
+  AlertTriangle,
   Upload,
   Phone,
   MessageCircle,
@@ -184,6 +185,30 @@ export const PostAdWizardModal: React.FC = () => {
   } | null>(null);
   const [isVerifyingJjuma, setIsVerifyingJjuma] = useState<boolean>(false);
   const [manualRefInput, setManualRefInput] = useState<string>('');
+  const [validationErrors, setValidationErrors] = useState<Record<string, string>>({});
+  const [validationBanner, setValidationBanner] = useState<string>('');
+  const formScrollRef = useRef<HTMLDivElement | null>(null);
+  const checkoutScrollRef = useRef<HTMLDivElement | null>(null);
+
+  const clearFieldError = (fieldKey: string) => {
+    setValidationErrors(prev => {
+      if (!prev[fieldKey]) return prev;
+      const next = { ...prev };
+      delete next[fieldKey];
+      if (Object.keys(next).length === 0) {
+        setValidationBanner('');
+      }
+      return next;
+    });
+  };
+
+  const scrollFormTop = () => {
+    formScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const scrollCheckoutTop = () => {
+    checkoutScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const packageVisualForId = (pkgId: string) => {
     switch (pkgId) {
@@ -359,6 +384,8 @@ export const PostAdWizardModal: React.FC = () => {
     setImagePreview('');
     setUploadedImages([]);
     setIsProcessingImage(false);
+    setValidationErrors({});
+    setValidationBanner('');
   };
 
   // Close modal on Escape key press
@@ -444,6 +471,7 @@ export const PostAdWizardModal: React.FC = () => {
 
       if (newImages.length > 0) {
         setUploadedImages(prev => [...prev, ...newImages].slice(0, 4));
+        clearFieldError('images');
         addToast(
           `Scanned & standardized ${newImages.length} photo(s) to ${STANDARD_IMAGE_WIDTH}×${STANDARD_IMAGE_HEIGHT} JPEG!`,
           'success'
@@ -492,51 +520,100 @@ export const PostAdWizardModal: React.FC = () => {
     e.target.value = '';
   };
 
-  const handleNextPage = () => {
-    if (formPage === 1) {
+  const collectPageErrors = (page: number): { errors: Record<string, string>; summary: string; firstMessage: string } => {
+    const errors: Record<string, string> = {};
+    const missingLabels: string[] = [];
+
+    if (page === 1) {
       if (!selectedCategoryId) {
-        addToast('Please select a category for your ad', 'error');
-        return;
+        errors.category = 'Please choose a category for your advertisement.';
+        missingLabels.push('Category');
       }
-      setFormPage(2);
-    } else if (formPage === 2) {
+    } else if (page === 2) {
       if (!title.trim() || title.trim().length < 3) {
-        addToast('Please enter an ad title (at least 3 characters)', 'error');
-        return;
+        errors.title = !title.trim() ? 'Ad title is required.' : 'Ad title must be at least 3 characters.';
+        missingLabels.push('Ad Title');
       }
       if (!price || isNaN(Number(price)) || Number(price) <= 0) {
-        addToast('Please enter a valid price in UGX', 'error');
-        return;
+        errors.price = 'Enter a valid price greater than UGX 0.';
+        missingLabels.push('Price (UGX)');
       }
       const qtyNum = Number(quantityAvailable);
       if (!quantityAvailable || isNaN(qtyNum) || qtyNum < 1) {
-        addToast('Please enter a valid number of products available (at least 1)', 'error');
-        return;
+        errors.quantityAvailable = 'Quantity must be at least 1.';
+        missingLabels.push('Quantity');
       }
       if (!district) {
-        addToast('Please choose a district in Uganda', 'error');
-        return;
+        errors.district = 'Select a district in Uganda.';
+        missingLabels.push('District');
       }
       const contactPhone = sellerPhone.trim();
       if (!contactPhone || contactPhone.length < 8) {
-        addToast('Please enter a valid phone number for buyers to reach you', 'error');
-        return;
+        errors.sellerPhone = !contactPhone
+          ? 'Contact phone number is required.'
+          : 'Enter a valid phone number (at least 8 digits).';
+        missingLabels.push('Phone Number');
       }
       if (!description.trim() || description.trim().length < 6) {
-        addToast('Please write a brief description of what you are selling', 'error');
-        return;
+        errors.description = !description.trim()
+          ? 'Description is required.'
+          : 'Write at least 6 characters describing your item.';
+        missingLabels.push('Description');
       }
-      setFormPage(3);
-    } else if (formPage === 3) {
-      if (uploadedImages.length === 0) {
-        addToast('Please attach at least one item photo before continuing', 'error');
-        return;
+    } else if (page === 3) {
+      if (isProcessingImage) {
+        errors.images = 'Please wait until your photo finishes processing.';
+        missingLabels.push('Photo processing');
+      } else if (uploadedImages.length === 0) {
+        errors.images = 'Please attach at least 1 item photo before continuing.';
+        missingLabels.push('Item Photo');
       }
-      setFormPage(4);
+    } else if (page === 4) {
+      if (!isFreePosting && !isCoveredByActiveSubscription && !editingListing && !replacingListing && publishablePackageList.length > 0 && !selectedPackageId) {
+        errors.packageId = 'Please select a visibility package.';
+        missingLabels.push('Package');
+      }
+    } else if (page === 5) {
+      if (!isTotalZeroCost && !isFreePosting) {
+        if (paymentProvider !== 'mtn_momo' && paymentProvider !== 'airtel_money') {
+          errors.paymentProvider = 'Please select MTN MoMo or Airtel Money.';
+          missingLabels.push('Mobile Money Network');
+        }
+        const effectivePaymentPhone = paymentPhone.trim() || sellerPhone.trim();
+        if (!effectivePaymentPhone || effectivePaymentPhone.length < 8) {
+          errors.paymentPhone = 'Enter a valid Mobile Money phone number (at least 8 digits).';
+          missingLabels.push('Mobile Money Phone');
+        }
+      }
+    }
+
+    const errorValues = Object.values(errors);
+    const firstMessage = errorValues[0] || '';
+    const summary =
+      missingLabels.length > 1
+        ? `Please complete all required fields: ${missingLabels.join(', ')}.`
+        : firstMessage;
+
+    return { errors, summary, firstMessage };
+  };
+
+  const handleNextPage = () => {
+    const { errors, summary, firstMessage } = collectPageErrors(formPage);
+    if (Object.keys(errors).length > 0) {
+      setValidationErrors(errors);
+      setValidationBanner(summary);
+      scrollFormTop();
+      addToast(summary || firstMessage, 'error');
+      return;
+    }
+
+    setValidationErrors({});
+    setValidationBanner('');
+
+    if (formPage < 4) {
+      setFormPage(formPage + 1);
     } else if (formPage === 4) {
-      if (isTotalZeroCost || isFreePosting) {
-        return;
-      } else {
+      if (!isTotalZeroCost && !isFreePosting) {
         setFormPage(5);
       }
     }
@@ -544,6 +621,8 @@ export const PostAdWizardModal: React.FC = () => {
 
   const handlePrevPage = () => {
     if (formPage > 1) {
+      setValidationErrors({});
+      setValidationBanner('');
       setFormPage(formPage - 1);
     }
   };
@@ -551,55 +630,28 @@ export const PostAdWizardModal: React.FC = () => {
   const handlePublishAd = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!selectedCategoryId) {
-      addToast('Please select a category for your ad', 'error');
-      return;
+    const pagesToCheck = !isTotalZeroCost && !isFreePosting ? [1, 2, 3, 4, 5] : [1, 2, 3, 4];
+    for (const pg of pagesToCheck) {
+      const { errors, summary, firstMessage } = collectPageErrors(pg);
+      if (Object.keys(errors).length > 0) {
+        setFormPage(pg);
+        setValidationErrors(errors);
+        setValidationBanner(summary);
+        scrollFormTop();
+        addToast(summary || firstMessage, 'error');
+        return;
+      }
     }
 
-    if (!title.trim() || title.trim().length < 3) {
-      addToast('Please enter an ad title (at least 3 characters)', 'error');
-      return;
-    }
-
-    if (!price || isNaN(Number(price)) || Number(price) <= 0) {
-      addToast('Please enter a valid price in UGX', 'error');
-      return;
-    }
-
-    const qtyNum = Number(quantityAvailable);
-    if (!quantityAvailable || isNaN(qtyNum) || qtyNum < 1) {
-      addToast('Please enter a valid number of products available (at least 1)', 'error');
-      return;
-    }
-
-    if (!district) {
-      addToast('Please choose a district in Uganda', 'error');
-      return;
-    }
+    setValidationErrors({});
+    setValidationBanner('');
 
     const contactPhone = sellerPhone.trim();
-    if (!contactPhone || contactPhone.length < 8) {
-      addToast('Please enter a valid phone number for buyers to reach you', 'error');
-      return;
-    }
-
-    if (!description.trim() || description.trim().length < 6) {
-      addToast('Please write a brief description of what you are selling', 'error');
-      return;
-    }
-
     const effectivePaymentPhone = paymentPhone.trim() || contactPhone;
-    if (!isTotalZeroCost && (!effectivePaymentPhone || effectivePaymentPhone.length < 8)) {
-      addToast('Please enter a valid Mobile Money phone number', 'error');
-      return;
-    }
-
-    if (isProcessingImage) {
-      addToast('Please wait while your photo finishes scanning and standardizing.', 'info');
-      return;
-    }
 
     if (!currentUser?.id) {
+      setValidationBanner('Please sign in or register an account before publishing your advertisement.');
+      scrollFormTop();
       addToast('Please sign in or register an account before posting an advertisement.', 'error');
       setIsPostingAd(false);
       openLoginModal();
@@ -944,15 +996,22 @@ export const PostAdWizardModal: React.FC = () => {
 
   const handleTriggerJjumaPay = async () => {
     if (!jjumaSession?.transactionId) {
+      setValidationBanner('Checkout session is not ready yet. Please go back and try again.');
+      scrollCheckoutTop();
       addToast('Checkout session not ready yet. Please go back and try again.', 'error');
       return;
     }
     const cleanName = payerName.trim() || sellerName.trim() || 'Kumpi Market Seller';
     const cleanPhone = paymentPhone.trim() || sellerPhone.trim();
     if (!cleanPhone || cleanPhone.length < 8) {
+      setValidationErrors(prev => ({ ...prev, checkoutPhone: 'Enter a valid Mobile Money phone number (at least 8 digits).' }));
+      setValidationBanner('Please enter a valid Mobile Money phone number before paying.');
+      scrollCheckoutTop();
       addToast('Please enter a valid Mobile Money phone number.', 'error');
       return;
     }
+    setValidationErrors({});
+    setValidationBanner('');
 
     setIsInitiatingPay(true);
     try {
@@ -1133,6 +1192,8 @@ export const PostAdWizardModal: React.FC = () => {
     }
   };
 
+  const totalPages = isFreePosting || isTotalZeroCost ? 4 : 5;
+
   return (
     <div
       onClick={(e) => {
@@ -1140,32 +1201,32 @@ export const PostAdWizardModal: React.FC = () => {
           handleClose();
         }
       }}
-      className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2.5 sm:p-4"
+      className="fixed inset-0 z-[70] overflow-y-auto bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`relative bg-white w-full ${step === 'jjuma_checkout' ? 'max-w-xl' : 'max-w-lg'} rounded-2xl shadow-xl border border-slate-200 overflow-hidden my-2 animate-fade-in text-slate-800 transition-all`}
+        className={`relative bg-white w-full ${
+          step === 'jjuma_checkout' ? 'max-w-[440px]' : 'max-w-[410px]'
+        } rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[82dvh] my-auto text-slate-800`}
       >
-        {/* Modal Header */}
-        <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-6 h-6 rounded-md bg-emerald-600 flex items-center justify-center text-white font-black text-[10px]">
+        {/* Compact Modal Header */}
+        <div className="shrink-0 bg-slate-900 text-white px-3.5 py-2.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="w-6 h-6 rounded-md bg-emerald-600 flex items-center justify-center text-white font-black text-[10px] shrink-0">
               UGX
             </div>
-            <div>
-              <h3 className="text-sm sm:text-base font-bold text-white">
-                {editingListing
-                  ? 'Edit Product'
-                  : replacingListing
-                    ? 'Replace Product (Free Slot Swap)'
-                    : 'Post an Advertisement'}
-              </h3>
-            </div>
+            <h3 className="text-xs sm:text-sm font-bold text-white truncate">
+              {editingListing
+                ? 'Edit Product'
+                : replacingListing
+                  ? 'Replace Product (Free Swap)'
+                  : 'Post an Advertisement'}
+            </h3>
           </div>
           <button
             type="button"
             onClick={handleClose}
-            className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
+            className="p-1.5 text-slate-300 hover:text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
             aria-label="Close modal"
           >
             <X className="w-4 h-4" />
@@ -1173,451 +1234,597 @@ export const PostAdWizardModal: React.FC = () => {
         </div>
 
         {(replacingListing || editingListing || isCoveredByActiveSubscription) && step === 'form' && (
-          <div className="px-4 py-2 bg-emerald-50 border-b border-emerald-200 text-emerald-950 text-[11px] font-bold flex items-center justify-between gap-2">
+          <div className="shrink-0 px-3.5 py-1.5 bg-emerald-50 border-b border-emerald-200 text-emerald-950 text-[11px] font-bold flex items-center justify-between gap-2">
             <span className="truncate">
               {replacingListing
-                ? `Replacing "${replacingListing.title}" — Covered Free (UGX 0) by ${activeSub?.packageName || 'Subscription'}`
+                ? `Replacing "${replacingListing.title}" — UGX 0 (${activeSub?.packageName || 'Subscription'})`
                 : editingListing
                   ? `Editing "${editingListing.title}" — Free Update (UGX 0)`
-                  : `${activeSub?.packageName} Active (${userSubscription?.availableSlots}/${userSubscription?.maxSlots} slots available · UGX 0)`}
+                  : `${activeSub?.packageName} Active (${userSubscription?.availableSlots}/${userSubscription?.maxSlots} slots · UGX 0)`}
             </span>
           </div>
         )}
 
         {/* STEP: PAGE BY PAGE WIZARD FORM */}
         {step === 'form' && (
-          <form onSubmit={handlePublishAd} className="p-4 sm:p-5 space-y-4 max-h-[84vh] overflow-y-auto text-xs sm:text-sm">
-            {/* Page Header Indicator */}
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
-              <div className="flex items-center gap-2">
-                <span className="w-6 h-6 rounded-full bg-emerald-600 text-white font-bold text-xs flex items-center justify-center">
-                  {formPage}
-                </span>
-                <span className="font-extrabold text-slate-900 text-xs sm:text-sm">
-                  {formPage === 1 && 'Step 1: Select Category'}
-                  {formPage === 2 && 'Step 2: Upload Description & Details'}
-                  {formPage === 3 && 'Step 3: Item Photos'}
-                  {formPage === 4 && 'Step 4: Promotion & Package'}
-                  {formPage === 5 && 'Step 5: Payment Network'}
+          <form onSubmit={handlePublishAd} noValidate className="flex flex-col flex-1 min-h-0 overflow-hidden text-xs">
+            {/* Fixed Compact Step Indicator Header */}
+            <div className="shrink-0 px-3.5 py-2 border-b border-slate-200 bg-slate-50/80 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="w-5 h-5 rounded-full bg-emerald-600 text-white font-bold text-[11px] flex items-center justify-center shrink-0">
+                    {formPage}
+                  </span>
+                  <span className="font-extrabold text-slate-900 text-xs truncate">
+                    {formPage === 1 && 'Select Category'}
+                    {formPage === 2 && 'Product Details'}
+                    {formPage === 3 && 'Item Photos'}
+                    {formPage === 4 && 'Visibility Package'}
+                    {formPage === 5 && 'Mobile Money Payment'}
+                  </span>
+                </div>
+                <span className="text-[11px] font-semibold text-slate-500 shrink-0 tabular-nums">
+                  {formPage} / {totalPages}
                 </span>
               </div>
-              <span className="text-[11px] font-semibold text-slate-500">
-                Page {formPage} of {isFreePosting || isTotalZeroCost ? 4 : 5}
-              </span>
+
+              <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${totalPages}, minmax(0, 1fr))` }}>
+                {Array.from({ length: totalPages }, (_, idx) => {
+                  const stepNum = idx + 1;
+                  const isActive = stepNum === formPage;
+                  const isDone = stepNum < formPage;
+                  return (
+                    <div
+                      key={stepNum}
+                      className={`h-1 rounded-full transition-colors ${
+                        isActive ? 'bg-emerald-600' : isDone ? 'bg-emerald-300' : 'bg-slate-200'
+                      }`}
+                    />
+                  );
+                })}
+              </div>
             </div>
 
-            {!currentUser?.id ? (
-              <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-amber-950 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <span className="font-semibold">
-                  Sign in or register your permanent account to publish advertisements.
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsPostingAd(false);
-                    openLoginModal();
-                  }}
-                  className="shrink-0 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer"
+            {/* Scrollable Compact Form Body */}
+            <div ref={formScrollRef} className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3 space-y-2.5">
+              {/* Inline Missing-Field Warning Summary */}
+              {validationBanner && (
+                <div
+                  role="alert"
+                  className="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-950 text-[11px] flex items-start gap-2"
                 >
-                  Sign In / Register
-                </button>
-              </div>
-            ) : null}
-
-            {/* PAGE 1: CATEGORY */}
-            {formPage === 1 && (
-              <div className="space-y-3 py-2">
-                <label className="block text-xs font-bold text-slate-800 mb-1">
-                  Choose Ad Category <span className="text-rose-500">*</span>
-                </label>
-                <select
-                  value={selectedCategoryId}
-                  onChange={(e) => setSelectedCategoryId(e.target.value)}
-                  className="w-full min-h-[46px] px-3.5 py-3 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-all cursor-pointer font-medium"
-                >
-                  <option value="">-- Select Category --</option>
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-                <p className="text-[11px] text-slate-500">
-                  Select the most appropriate category for your product or service.
-                </p>
-              </div>
-            )}
-
-            {/* PAGE 2: UPLOAD DESCRIPTION & DETAILS */}
-            {formPage === 2 && (
-              <div className="space-y-3.5 py-1">
-                <div>
-                  <label className="block text-xs font-bold text-slate-800 mb-1">
-                    Ad Title <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="e.g. Toyota Fielder 2015 or iPhone 13 Pro"
-                    className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white"
-                  />
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-extrabold text-rose-900">Missing or Incomplete Information</div>
+                    <p className="text-rose-800 font-medium leading-snug mt-0.5">{validationBanner}</p>
+                  </div>
                 </div>
+              )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {!currentUser?.id && (
+                <div className="p-2.5 bg-amber-50 border border-amber-300 rounded-xl text-amber-950 text-[11px] flex items-center justify-between gap-2">
+                  <span className="font-semibold leading-snug">
+                    Sign in to publish your advertisement.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsPostingAd(false);
+                      openLoginModal();
+                    }}
+                    className="shrink-0 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] cursor-pointer"
+                  >
+                    Sign In
+                  </button>
+                </div>
+              )}
+
+              {/* PAGE 1: CATEGORY */}
+              {formPage === 1 && (
+                <div className="space-y-2">
+                  <label className="block text-xs font-bold text-slate-800">
+                    Choose Ad Category <span className="text-rose-600">*</span>
+                  </label>
+                  <select
+                    value={selectedCategoryId}
+                    onChange={(e) => {
+                      setSelectedCategoryId(e.target.value);
+                      clearFieldError('category');
+                    }}
+                    aria-invalid={Boolean(validationErrors.category)}
+                    className={`w-full min-h-[42px] px-3 py-2 text-xs bg-slate-50 border rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-all cursor-pointer font-medium ${
+                      validationErrors.category ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
+                    }`}
+                  >
+                    <option value="">-- Select Category --</option>
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  {validationErrors.category ? (
+                    <p className="text-[11px] font-semibold text-rose-700 flex items-center gap-1">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{validationErrors.category}</span>
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-slate-500">
+                      Pick the category that best fits what you are selling.
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* PAGE 2: UPLOAD DESCRIPTION & DETAILS */}
+              {formPage === 2 && (
+                <div className="space-y-2.5">
                   <div>
-                    <label className="block text-xs font-bold text-slate-800 mb-1">
-                      Price in UGX <span className="text-rose-500">*</span>
+                    <label className="block text-[11px] font-bold text-slate-800 mb-1">
+                      Ad Title <span className="text-rose-600">*</span>
                     </label>
                     <input
-                      type="number"
-                      value={price}
-                      onChange={(e) => setPrice(e.target.value)}
-                      placeholder="e.g. 850000"
-                      min="1"
-                      className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl font-semibold"
+                      type="text"
+                      value={title}
+                      onChange={(e) => {
+                        setTitle(e.target.value);
+                        clearFieldError('title');
+                      }}
+                      aria-invalid={Boolean(validationErrors.title)}
+                      placeholder="e.g. Toyota Fielder 2015 or iPhone 13 Pro"
+                      className={`w-full min-h-[40px] px-3 py-1.5 text-xs bg-slate-50 border rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white ${
+                        validationErrors.title ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
+                      }`}
                     />
+                    {validationErrors.title && (
+                      <p className="mt-1 text-[10.5px] font-semibold text-rose-700 flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3 shrink-0" />
+                        <span>{validationErrors.title}</span>
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-800 mb-1">
+                        Price (UGX) <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="number"
+                        value={price}
+                        onChange={(e) => {
+                          setPrice(e.target.value);
+                          clearFieldError('price');
+                        }}
+                        aria-invalid={Boolean(validationErrors.price)}
+                        placeholder="e.g. 850000"
+                        min="1"
+                        className={`w-full min-h-[40px] px-2.5 py-1.5 text-xs bg-slate-50 border rounded-xl font-semibold focus:outline-none focus:ring-1 focus:ring-emerald-500 ${
+                          validationErrors.price ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
+                        }`}
+                      />
+                      {validationErrors.price && (
+                        <p className="mt-1 text-[10.5px] font-semibold text-rose-700 flex items-center gap-1">
+                          <AlertCircle className="w-3 h-3 shrink-0" />
+                          <span>{validationErrors.price}</span>
+                        </p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-800 mb-1">
+                        Quantity <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="number"
+                        value={quantityAvailable}
+                        onChange={(e) => {
+                          setQuantityAvailable(e.target.value);
+                          clearFieldError('quantityAvailable');
+                        }}
+                        aria-invalid={Boolean(validationErrors.quantityAvailable)}
+                        placeholder="e.g. 1"
+                        min="1"
+                        className={`w-full min-h-[40px] px-2.5 py-1.5 text-xs bg-slate-50 border rounded-xl font-semibold focus:outline-none focus:ring-1 focus:ring-emerald-500 ${
+                          validationErrors.quantityAvailable ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
+                        }`}
+                      />
+                      {validationErrors.quantityAvailable && (
+                        <p className="mt-1 text-[10.5px] font-semibold text-rose-700 flex items-center gap-1">
+                          <AlertCircle className="w-3 h-3 shrink-0" />
+                          <span>{validationErrors.quantityAvailable}</span>
+                        </p>
+                      )}
+                    </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-800 mb-1">
-                      Quantity Available <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="number"
-                      value={quantityAvailable}
-                      onChange={(e) => setQuantityAvailable(e.target.value)}
-                      placeholder="e.g. 1, 10"
-                      min="1"
-                      className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl font-semibold"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-800 mb-1">Pricing Type</label>
-                    <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl text-xs min-h-[42px]">
+                    <label className="block text-[11px] font-bold text-slate-800 mb-1">Pricing Type</label>
+                    <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl text-[11px]">
                       <button
                         type="button"
                         onClick={() => setPriceType('negotiable')}
-                        className={`py-1.5 rounded-lg font-bold ${priceType === 'negotiable' ? 'bg-white text-emerald-800 shadow-2xs' : 'text-slate-600'}`}
+                        className={`min-h-[34px] rounded-lg font-bold cursor-pointer ${priceType === 'negotiable' ? 'bg-white text-emerald-800 shadow-2xs' : 'text-slate-600'}`}
                       >
                         Negotiable
                       </button>
                       <button
                         type="button"
                         onClick={() => setPriceType('fixed')}
-                        className={`py-1.5 rounded-lg font-bold ${priceType === 'fixed' ? 'bg-white text-emerald-800 shadow-2xs' : 'text-slate-600'}`}
+                        className={`min-h-[34px] rounded-lg font-bold cursor-pointer ${priceType === 'fixed' ? 'bg-white text-emerald-800 shadow-2xs' : 'text-slate-600'}`}
                       >
-                        Fixed
+                        Fixed Price
                       </button>
                     </div>
                   </div>
-                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-800 mb-1">
-                      District in Uganda <span className="text-rose-500">*</span>
-                    </label>
-                    <select
-                      value={district}
-                      onChange={(e) => setDistrict(e.target.value)}
-                      className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl font-medium"
-                    >
-                      {ALL_DISTRICTS.map((d) => (
-                        <option key={d} value={d}>{d}</option>
-                      ))}
-                    </select>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-800 mb-1">
+                        District <span className="text-rose-600">*</span>
+                      </label>
+                      <select
+                        value={district}
+                        onChange={(e) => {
+                          setDistrict(e.target.value);
+                          clearFieldError('district');
+                        }}
+                        aria-invalid={Boolean(validationErrors.district)}
+                        className={`w-full min-h-[40px] px-2.5 py-1.5 text-xs bg-slate-50 border rounded-xl font-medium ${
+                          validationErrors.district ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
+                        }`}
+                      >
+                        {ALL_DISTRICTS.map((d) => (
+                          <option key={d} value={d}>{d}</option>
+                        ))}
+                      </select>
+                      {validationErrors.district && (
+                        <p className="mt-1 text-[10.5px] font-semibold text-rose-700 flex items-center gap-1">
+                          <AlertCircle className="w-3 h-3 shrink-0" />
+                          <span>{validationErrors.district}</span>
+                        </p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-800 mb-1">Area / Town</label>
+                      <input
+                        type="text"
+                        value={town}
+                        onChange={(e) => setTown(e.target.value)}
+                        placeholder="e.g. Ntinda"
+                        className="w-full min-h-[40px] px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-xl"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-800 mb-1">
+                        Phone <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        type="tel"
+                        value={sellerPhone}
+                        onChange={(e) => {
+                          setSellerPhone(e.target.value);
+                          clearFieldError('sellerPhone');
+                          if (!paymentPhone) setPaymentPhone(e.target.value);
+                        }}
+                        aria-invalid={Boolean(validationErrors.sellerPhone)}
+                        placeholder="0772 123 456"
+                        className={`w-full min-h-[40px] px-2.5 py-1.5 text-xs bg-slate-50 border rounded-xl ${
+                          validationErrors.sellerPhone ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
+                        }`}
+                      />
+                      {validationErrors.sellerPhone && (
+                        <p className="mt-1 text-[10.5px] font-semibold text-rose-700 flex items-center gap-1">
+                          <AlertCircle className="w-3 h-3 shrink-0" />
+                          <span>{validationErrors.sellerPhone}</span>
+                        </p>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-800 mb-1">WhatsApp (Opt.)</label>
+                      <input
+                        type="tel"
+                        value={sellerWhatsapp}
+                        onChange={(e) => setSellerWhatsapp(e.target.value)}
+                        placeholder="0772 123 456"
+                        className="w-full min-h-[40px] px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-xl"
+                      />
+                    </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-bold text-slate-800 mb-1">Area / Town</label>
-                    <input
-                      type="text"
-                      value={town}
-                      onChange={(e) => setTown(e.target.value)}
-                      placeholder="e.g. Ntinda, Bugolobi"
-                      className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-800 mb-1">
-                      Phone Number <span className="text-rose-500">*</span>
+                    <label className="block text-[11px] font-bold text-slate-800 mb-1">
+                      Description &amp; Specs <span className="text-rose-600">*</span>
                     </label>
-                    <input
-                      type="tel"
-                      value={sellerPhone}
+                    <textarea
+                      value={description}
                       onChange={(e) => {
-                        setSellerPhone(e.target.value);
-                        if (!paymentPhone) setPaymentPhone(e.target.value);
+                        setDescription(e.target.value);
+                        clearFieldError('description');
                       }}
-                      placeholder="e.g. 0772 123 456"
-                      className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl"
+                      aria-invalid={Boolean(validationErrors.description)}
+                      rows={3}
+                      placeholder="Describe condition, features, warranty..."
+                      className={`w-full px-3 py-2 text-xs bg-slate-50 border rounded-xl resize-none ${
+                        validationErrors.description ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
+                      }`}
                     />
+                    {validationErrors.description && (
+                      <p className="mt-1 text-[10.5px] font-semibold text-rose-700 flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3 shrink-0" />
+                        <span>{validationErrors.description}</span>
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* PAGE 3: ITEM PHOTO */}
+              {formPage === 3 && (
+                <div className="space-y-2.5">
+                  <label className="block text-xs font-bold text-slate-800">
+                    Item Photos <span className="text-rose-600">*</span>{' '}
+                    <span className="text-slate-500 font-normal">({uploadedImages.length}/4 attached)</span>
+                  </label>
+                  <div
+                    onDragOver={handleDragOver}
+                    onDragLeave={handleDragLeave}
+                    onDrop={handleDrop}
+                    className={`p-3 border-2 border-dashed rounded-xl text-center space-y-2 transition-colors ${
+                      validationErrors.images
+                        ? 'border-rose-500 bg-rose-50/50'
+                        : isDraggingImage
+                          ? 'border-emerald-500 bg-emerald-50'
+                          : 'border-slate-300 hover:border-emerald-400 bg-slate-50/70'
+                    }`}
+                  >
+                    <label className="inline-flex items-center justify-center gap-2 min-h-[40px] py-2 px-4 border border-emerald-500 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer shadow-xs">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{isProcessingImage ? 'Processing Photo...' : 'Select Photos from Device'}</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        multiple
+                        disabled={uploadedImages.length >= 4 || isProcessingImage}
+                        onChange={handleFileUpload}
+                        className="hidden"
+                      />
+                    </label>
+                    <p className="text-[10.5px] text-slate-500">
+                      Auto-standardized to {STANDARD_IMAGE_WIDTH}×{STANDARD_IMAGE_HEIGHT} JPEG.
+                    </p>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-bold text-slate-800 mb-1">WhatsApp (Optional)</label>
+                  {validationErrors.images && (
+                    <p className="text-[11px] font-semibold text-rose-700 flex items-center gap-1">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{validationErrors.images}</span>
+                    </p>
+                  )}
+
+                  {uploadedImages.length > 0 && (
+                    <div className="grid grid-cols-4 gap-1.5 pt-1">
+                      {uploadedImages.map((img, idx) => (
+                        <div key={idx} className="relative aspect-[4/3] rounded-lg overflow-hidden border border-slate-300 bg-slate-100">
+                          <img src={img} alt={`Item preview ${idx + 1}`} className="w-full h-full object-contain" />
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveImage(idx)}
+                            className="absolute top-1 right-1 p-0.5 bg-rose-600 text-white rounded hover:bg-rose-700 cursor-pointer"
+                            aria-label="Remove photo"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* PAGE 4: PACKAGE */}
+              {formPage === 4 && (
+                <div className="space-y-2.5">
+                  {isCoveredByActiveSubscription && activeSub ? (
+                    <div className="p-3.5 bg-emerald-50 border border-emerald-300 rounded-xl text-center space-y-1.5">
+                      <div className="w-9 h-9 rounded-full bg-emerald-700 text-white flex items-center justify-center mx-auto shadow-xs">
+                        <ShieldCheck className="w-5 h-5" />
+                      </div>
+                      <h4 className="text-xs sm:text-sm font-black text-emerald-950 uppercase tracking-wide">
+                        Covered by {activeSub.packageName} (UGX 0)
+                      </h4>
+                      <p className="text-[11px] text-emerald-900 leading-snug">
+                        {replacingListing
+                          ? `Replacing "${replacingListing.title}" uses your existing slot at UGX 0.`
+                          : editingListing
+                            ? 'Saving updates to this listing is free while your package is active.'
+                            : `${userSubscription?.availableSlots} of ${userSubscription?.maxSlots} slots available (${userSubscription?.remainingDays} days left).`}
+                      </p>
+                    </div>
+                  ) : isFreePosting ? (
+                    <div className="p-3.5 bg-emerald-50 border border-emerald-300 rounded-xl text-center space-y-1.5">
+                      <div className="w-9 h-9 rounded-full bg-emerald-600 text-white flex items-center justify-center mx-auto shadow-xs">
+                        <Sparkles className="w-5 h-5" />
+                      </div>
+                      <h4 className="text-xs sm:text-sm font-black text-emerald-950 uppercase tracking-wide">
+                        Free Ad Promotion Active
+                      </h4>
+                      <p className="text-[11px] text-emerald-900 leading-snug">
+                        Your advertisement will be published free of charge for {VISIBILITY_DAYS} days.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <span className="block text-[11px] font-extrabold text-slate-900">
+                        Select Visibility Package <span className="text-rose-600">*</span>
+                      </span>
+                      <div className="space-y-2">
+                        {publishablePackageList.map((pkg) => {
+                          const isSelected = selectedPackageId === pkg.id;
+                          const IconComp = pkg.icon;
+                          return (
+                            <button
+                              key={pkg.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedPackageId(pkg.id);
+                                clearFieldError('packageId');
+                              }}
+                              className={`w-full p-2.5 rounded-xl border text-left cursor-pointer transition-all flex items-center justify-between gap-2.5 ${
+                                isSelected
+                                  ? 'border-emerald-700 bg-emerald-50/80 ring-2 ring-emerald-600'
+                                  : 'border-slate-300 bg-white hover:border-slate-400'
+                              }`}
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <IconComp className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                                  <span className="font-bold text-xs text-slate-900">{pkg.name}</span>
+                                  <span className={`text-[9px] px-1.5 py-0.5 rounded uppercase font-bold ${pkg.badgeColor}`}>
+                                    {pkg.badge}
+                                  </span>
+                                </div>
+                                <p className="text-[10.5px] text-slate-600 mt-0.5 line-clamp-1">{pkg.highlight}</p>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <div className="text-xs font-black text-emerald-800 tabular-nums">
+                                  UGX {pkg.feeUgx.toLocaleString()}
+                                </div>
+                                <div className="text-[10px] text-slate-500 font-semibold">{pkg.durationDays} days</div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {validationErrors.packageId && (
+                        <p className="text-[11px] font-semibold text-rose-700 flex items-center gap-1">
+                          <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>{validationErrors.packageId}</span>
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* PAGE 5: PAYMENT (MTN & AIRTEL NETWORK SELECTION) */}
+              {formPage === 5 && !isFreePosting && !isTotalZeroCost && (
+                <div className="space-y-2.5">
+                  <div className="px-3 py-2 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-slate-700">Total Publishing Fee</span>
+                    <span className="text-sm font-black text-emerald-700 tabular-nums">
+                      UGX {PUBLISHING_FEE_UGX.toLocaleString()}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-[11px] font-bold text-slate-800">
+                      Select Mobile Money Network <span className="text-rose-600">*</span>
+                    </label>
+                    <div
+                      className={`grid grid-cols-2 gap-2.5 p-1 rounded-xl ${
+                        validationErrors.paymentProvider ? 'ring-2 ring-rose-500 bg-rose-50/40' : ''
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        aria-label="MTN MoMo"
+                        aria-pressed={paymentProvider === 'mtn_momo'}
+                        onClick={() => {
+                          setPaymentProvider('mtn_momo');
+                          clearFieldError('paymentProvider');
+                        }}
+                        className={`relative min-h-[54px] py-1.5 px-2 rounded-xl bg-[#004f71] text-[#ffcb05] flex flex-col items-center justify-center cursor-pointer transition-all overflow-hidden ${
+                          paymentProvider === 'mtn_momo'
+                            ? 'ring-2 ring-yellow-400 ring-offset-1 shadow-md'
+                            : 'opacity-85 hover:opacity-100 border border-[#003b55]'
+                        }`}
+                      >
+                        {paymentProvider === 'mtn_momo' && (
+                          <span className="absolute top-1 right-1 w-3.5 h-3.5 rounded-full bg-[#ffcb05] text-[#003852] flex items-center justify-center shadow-xs">
+                            <Check className="w-2 h-2 stroke-[3]" />
+                          </span>
+                        )}
+                        <span className="text-xs font-black leading-none tracking-tight text-[#ffcb05]">MoMo</span>
+                        <span className="text-[9px] font-bold leading-tight mt-0.5 text-[#ffcb05]">from MTN</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        aria-label="Airtel Money"
+                        aria-pressed={paymentProvider === 'airtel_money'}
+                        onClick={() => {
+                          setPaymentProvider('airtel_money');
+                          clearFieldError('paymentProvider');
+                        }}
+                        className={`relative min-h-[54px] py-1.5 px-2 rounded-xl bg-[#da1715] text-white flex flex-col items-center justify-center cursor-pointer transition-all overflow-hidden ${
+                          paymentProvider === 'airtel_money'
+                            ? 'ring-2 ring-red-500 ring-offset-1 shadow-md'
+                            : 'opacity-85 hover:opacity-100 border border-[#b31210]'
+                        }`}
+                      >
+                        {paymentProvider === 'airtel_money' && (
+                          <span className="absolute top-1 right-1 w-3.5 h-3.5 rounded-full bg-white text-[#da1715] flex items-center justify-center shadow-xs">
+                            <Check className="w-2 h-2 stroke-[3]" />
+                          </span>
+                        )}
+                        <span className="text-xs font-bold leading-none tracking-tight text-white lowercase">airtel</span>
+                        <span className="text-[9px] font-normal leading-tight mt-0.5 text-white/95 lowercase">money</span>
+                      </button>
+                    </div>
+                    {validationErrors.paymentProvider && (
+                      <p className="text-[10.5px] font-semibold text-rose-700 flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3 shrink-0" />
+                        <span>{validationErrors.paymentProvider}</span>
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-bold text-slate-800">
+                      {paymentProvider === 'airtel_money' ? 'Airtel Money' : 'MTN Mobile Money'} Phone Number{' '}
+                      <span className="text-rose-600">*</span>
+                    </label>
                     <input
                       type="tel"
-                      value={sellerWhatsapp}
-                      onChange={(e) => setSellerWhatsapp(e.target.value)}
-                      placeholder="e.g. 0772 123 456"
-                      className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-800 mb-1">
-                    Description &amp; Specifications <span className="text-rose-500">*</span>
-                  </label>
-                  <textarea
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    rows={4}
-                    placeholder="Describe condition, features, warranty..."
-                    className="w-full px-3 py-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl resize-none"
-                  />
-                </div>
-              </div>
-            )}
-
-            {/* PAGE 3: ITEM PHOTO */}
-            {formPage === 3 && (
-              <div className="space-y-3 py-1">
-                <label className="block text-xs font-bold text-slate-800">
-                  Item Photos <span className="text-slate-500 font-normal">({uploadedImages.length}/4 attached)</span>
-                </label>
-                <div
-                  onDragOver={handleDragOver}
-                  onDragLeave={handleDragLeave}
-                  onDrop={handleDrop}
-                  className="p-4 border-2 border-dashed rounded-xl border-slate-300 hover:border-emerald-400 bg-slate-50/70 text-center space-y-3"
-                >
-                  <label className="inline-flex items-center justify-center gap-2 py-3 px-5 border border-emerald-500 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer shadow-xs">
-                    <Upload className="w-4 h-4" />
-                    <span>Select Photos from Device</span>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp,image/gif"
-                      multiple
-                      disabled={uploadedImages.length >= 4 || isProcessingImage}
-                      onChange={handleFileUpload}
-                      className="hidden"
-                    />
-                  </label>
-                  <p className="text-[11px] text-slate-500">
-                    Photos are automatically standardized to {STANDARD_IMAGE_WIDTH}×{STANDARD_IMAGE_HEIGHT} JPEG.
-                  </p>
-                </div>
-
-                {uploadedImages.length > 0 && (
-                  <div className="grid grid-cols-4 gap-2 pt-2">
-                    {uploadedImages.map((img, idx) => (
-                      <div key={idx} className="relative aspect-[4/3] rounded-lg overflow-hidden border border-slate-300 bg-slate-100">
-                        <img src={img} alt="" className="w-full h-full object-contain" />
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveImage(idx)}
-                          className="absolute top-1 right-1 p-1 bg-rose-600 text-white rounded-md hover:bg-rose-700"
-                        >
-                          <X className="w-3 h-3" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* PAGE 4: PACKAGE */}
-            {formPage === 4 && (
-              <div className="space-y-3.5 py-1">
-                {isCoveredByActiveSubscription && activeSub ? (
-                  <div className="p-5 bg-emerald-50 border border-emerald-300 rounded-2xl text-center space-y-2">
-                    <div className="w-12 h-12 rounded-full bg-emerald-700 text-white flex items-center justify-center mx-auto shadow-md">
-                      <ShieldCheck className="w-6 h-6" />
-                    </div>
-                    <h4 className="text-sm sm:text-base font-black text-emerald-950 uppercase tracking-wider">
-                      Covered by {activeSub.packageName} (UGX 0)
-                    </h4>
-                    <p className="text-xs text-emerald-900 max-w-sm mx-auto">
-                      {replacingListing
-                        ? `Replacing "${replacingListing.title}" uses your existing slot at zero additional cost.`
-                        : editingListing
-                          ? 'Saving updates to this listing is completely free while your package is active.'
-                          : `You have ${userSubscription?.availableSlots} of ${userSubscription?.maxSlots} slots available (${userSubscription?.remainingDays} days left).`}
-                    </p>
-                  </div>
-                ) : isFreePosting ? (
-                  <div className="p-5 bg-emerald-50 border border-emerald-300 rounded-2xl text-center space-y-2">
-                    <div className="w-12 h-12 rounded-full bg-emerald-600 text-white flex items-center justify-center mx-auto shadow-md">
-                      <Sparkles className="w-6 h-6" />
-                    </div>
-                    <h4 className="text-sm sm:text-base font-black text-emerald-950 uppercase tracking-wider">
-                      Promotion Ongoing Free Post
-                    </h4>
-                    <p className="text-xs text-emerald-900 max-w-sm mx-auto">
-                      Free ad posting promotion is currently active! Your advertisement will be published completely free of charge for {VISIBILITY_DAYS} days.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-extrabold text-slate-900">Select Visibility Package</span>
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      {publishablePackageList.map((pkg) => {
-                        const isSelected = selectedPackageId === pkg.id;
-                        const IconComp = pkg.icon;
-                        return (
-                          <button
-                            key={pkg.id}
-                            type="button"
-                            onClick={() => setSelectedPackageId(pkg.id)}
-                            className={`p-3 rounded-xl border text-left cursor-pointer transition-all flex flex-col justify-between ${
-                              isSelected ? 'border-emerald-700 bg-emerald-50/80 ring-2 ring-emerald-600' : 'border-slate-300 bg-white hover:border-slate-400'
-                            }`}
-                          >
-                            <div>
-                              <div className="flex items-center justify-between mb-1">
-                                <span className={`text-[9px] px-1.5 py-0.5 rounded uppercase font-bold ${pkg.badgeColor}`}>{pkg.badge}</span>
-                                {isSelected && <CheckCircle2 className="w-4 h-4 text-emerald-700" />}
-                              </div>
-                              <div className="font-bold text-xs text-slate-900 flex items-center gap-1">
-                                <IconComp className="w-3.5 h-3.5 text-emerald-700" />
-                                <span>{pkg.name}</span>
-                              </div>
-                              <p className="text-[10.5px] text-slate-600 mt-1">{pkg.highlight}</p>
-                            </div>
-                            <div className="mt-3 pt-2 border-t border-slate-200 flex justify-between items-center text-xs font-black text-emerald-800">
-                              <span>UGX {pkg.feeUgx.toLocaleString()}</span>
-                              <span className="text-[10px] text-slate-500 font-semibold">{pkg.durationDays}d</span>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* PAGE 5: PAYMENT (MTN & AIRTEL NETWORK SELECTION) */}
-            {formPage === 5 && !isFreePosting && !isTotalZeroCost && (
-              <div className="space-y-4 py-1">
-                <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-800">Total Publishing Fee</span>
-                  <span className="text-sm font-black text-emerald-700 tabular-nums">UGX {PUBLISHING_FEE_UGX.toLocaleString()}</span>
-                </div>
-
-                <div className="space-y-2">
-                  <label className="block text-xs font-bold text-slate-800">
-                    Select Mobile Money Network <span className="text-rose-500">*</span>
-                  </label>
-                  <div className="grid grid-cols-2 gap-3">
-                    <button
-                      type="button"
-                      aria-label="MTN MoMo"
-                      aria-pressed={paymentProvider === 'mtn_momo'}
-                      onClick={() => setPaymentProvider('mtn_momo')}
-                      className={`relative min-h-[64px] py-1.5 px-2 rounded-xl bg-[#004f71] text-[#ffcb05] flex flex-col items-center justify-center cursor-pointer transition-all overflow-hidden ${
-                        paymentProvider === 'mtn_momo'
-                          ? 'ring-2 ring-yellow-400 ring-offset-1 shadow-md scale-[1.01]'
-                          : 'opacity-85 hover:opacity-100 border border-[#003b55]'
+                      value={paymentPhone}
+                      onChange={(e) => {
+                        setPaymentPhone(e.target.value);
+                        clearFieldError('paymentPhone');
+                      }}
+                      aria-invalid={Boolean(validationErrors.paymentPhone)}
+                      placeholder={paymentProvider === 'airtel_money' ? 'e.g. 0701 234 567' : 'e.g. 0772 123 456'}
+                      className={`w-full min-h-[40px] px-3 py-1.5 text-xs bg-slate-50 border rounded-xl font-semibold text-slate-900 ${
+                        validationErrors.paymentPhone ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
                       }`}
-                    >
-                      {paymentProvider === 'mtn_momo' && (
-                        <span className="absolute top-1 right-1 w-3.5 h-3.5 rounded-full bg-[#ffcb05] text-[#003852] flex items-center justify-center shadow-xs">
-                          <Check className="w-2 h-2 stroke-[3]" />
-                        </span>
-                      )}
-                      <div className="w-6 h-6 rounded bg-[#0b2d48] shadow-xs border border-white/10 flex flex-col justify-between overflow-hidden mb-1">
-                        <div className="flex-1 flex items-center justify-center p-0.5">
-                          <svg viewBox="0 0 36 32" className="w-3.5 h-3.5" fill="none" aria-hidden="true">
-                            <path
-                              d="M5 18.5L14.5 5.5C18.5 11.5 22.8 18 25.2 26.5C18.5 21.8 11.8 19.8 5 18.5Z"
-                              fill="#ffcb05"
-                            />
-                            <path
-                              d="M19.5 3.2C23.6 5.2 27.6 10.2 28.4 16.8C26.2 13.8 23.2 10.6 19.5 3.2Z"
-                              fill="#ffcb05"
-                            />
-                            <circle cx="15.2" cy="15.6" r="3" fill="#0b2d48" />
-                          </svg>
-                        </div>
-                        <div className="h-0.5 w-full bg-[#ffcb05]" />
-                      </div>
-                      <span className="text-xs sm:text-[13px] font-black leading-none tracking-tight text-[#ffcb05]">
-                        MoMo
-                      </span>
-                      <span className="text-[8px] sm:text-[9px] font-bold leading-tight mt-0.5 text-[#ffcb05]">
-                        from MTN
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      aria-label="Airtel Money"
-                      aria-pressed={paymentProvider === 'airtel_money'}
-                      onClick={() => setPaymentProvider('airtel_money')}
-                      className={`relative min-h-[64px] py-1.5 px-2 rounded-xl bg-[#da1715] text-white flex flex-col items-center justify-center cursor-pointer transition-all overflow-hidden ${
-                        paymentProvider === 'airtel_money'
-                          ? 'ring-2 ring-red-500 ring-offset-1 shadow-md scale-[1.01]'
-                          : 'opacity-85 hover:opacity-100 border border-[#b31210]'
-                      }`}
-                    >
-                      {paymentProvider === 'airtel_money' && (
-                        <span className="absolute top-1 right-1 w-3.5 h-3.5 rounded-full bg-white text-[#da1715] flex items-center justify-center shadow-xs">
-                          <Check className="w-2 h-2 stroke-[3]" />
-                        </span>
-                      )}
-                      <svg viewBox="0 0 64 54" className="w-6 h-5 mb-0.5" fill="none" aria-hidden="true">
-                        <path
-                          d="M42.8 6.5C30.4 4.2 16.2 12.1 14.2 24.4C13.3 29.8 16.2 33.4 20.6 31.8C24.2 30.5 27.9 27.6 31.8 24.2C36.8 19.8 40.9 19.9 42.1 22.8C43.5 26.2 39.2 33.6 31.5 39.5C27.2 42.8 24.5 41.9 25.8 38.3C27.1 34.7 31.5 32.1 35.1 33.4C37.2 34.1 36.2 36.5 33.8 36.8C31.5 37.1 30.6 35.4 31.5 34.2C27.8 34.1 23.6 37.6 22.8 41.9C21.8 47.4 27.3 49.4 35.3 44.3C46.5 37.1 53.9 24.6 51.6 14.3C50.4 9.1 47.2 7.3 42.8 6.5Z"
-                          fill="#ffffff"
-                        />
-                      </svg>
-                      <span className="text-xs sm:text-[13px] font-bold leading-none tracking-tight text-white lowercase">
-                        airtel
-                      </span>
-                      <span className="text-[8px] sm:text-[9px] font-normal leading-tight mt-0.5 text-white/95 lowercase">
-                        money
-                      </span>
-                    </button>
+                    />
+                    {validationErrors.paymentPhone ? (
+                      <p className="text-[10.5px] font-semibold text-rose-700 flex items-center gap-1">
+                        <AlertCircle className="w-3 h-3 shrink-0" />
+                        <span>{validationErrors.paymentPhone}</span>
+                      </p>
+                    ) : (
+                      <p className="text-[10.5px] text-slate-500">
+                        You will receive a PIN prompt on this phone to authorize payment.
+                      </p>
+                    )}
                   </div>
                 </div>
+              )}
+            </div>
 
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-slate-800">
-                    {paymentProvider === 'mtn_momo' ? 'MTN Mobile Money' : 'Airtel Money'} Phone Number <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="tel"
-                    value={paymentPhone}
-                    onChange={(e) => setPaymentPhone(e.target.value)}
-                    placeholder={paymentProvider === 'mtn_momo' ? 'e.g. 0772 123 456' : 'e.g. 0701 234 567'}
-                    required
-                    className="w-full min-h-[44px] px-3.5 py-2.5 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl font-semibold text-slate-900"
-                  />
-                  <p className="text-[11px] text-slate-500">
-                    You will receive a prompt on this phone to authorize payment.
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {/* Bottom Navigation Buttons */}
-            <div className="pt-3 border-t border-slate-200 flex items-center justify-between gap-2.5">
+            {/* Sticky Compact Navigation Buttons */}
+            <div className="shrink-0 px-3.5 py-2.5 border-t border-slate-200 bg-white flex items-center justify-between gap-2">
               {formPage > 1 ? (
                 <button
                   type="button"
                   onClick={handlePrevPage}
-                  className="min-h-[42px] px-4 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+                  className="min-h-[40px] px-3.5 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
                 >
                   Back
                 </button>
@@ -1625,7 +1832,7 @@ export const PostAdWizardModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleClose}
-                  className="min-h-[42px] px-4 py-2 text-xs font-semibold text-slate-500 hover:text-slate-800 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
+                  className="min-h-[40px] px-3.5 py-2 text-xs font-semibold text-slate-600 hover:text-slate-900 rounded-xl hover:bg-slate-100 transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -1635,7 +1842,7 @@ export const PostAdWizardModal: React.FC = () => {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="min-h-[42px] px-5 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-xs sm:text-sm rounded-xl shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
+                  className="min-h-[40px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
                 >
                   {isSubmitting ? (
                     <>
@@ -1644,16 +1851,16 @@ export const PostAdWizardModal: React.FC = () => {
                     </>
                   ) : (
                     <>
-                      <ShieldCheck className="w-4 h-4" />
-                      <span>
+                      <ShieldCheck className="w-4 h-4 shrink-0" />
+                      <span className="truncate">
                         {editingListing
                           ? 'Save Changes (UGX 0)'
                           : replacingListing
                             ? 'Replace Product (UGX 0)'
                             : isCoveredByActiveSubscription
-                              ? `Publish via ${activeSub?.packageName} (UGX 0)`
+                              ? `Publish Free (UGX 0)`
                               : isFreePosting || isTotalZeroCost
-                                ? 'Publish Ad for Free'
+                                ? 'Publish Ad Free'
                                 : `Pay UGX ${PUBLISHING_FEE_UGX.toLocaleString()} & Publish`}
                       </span>
                     </>
@@ -1663,10 +1870,10 @@ export const PostAdWizardModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleNextPage}
-                  className="min-h-[42px] px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm rounded-xl shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
+                  className="min-h-[40px] px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all cursor-pointer flex items-center gap-1.5"
                 >
                   <span>Next</span>
-                  <ArrowRight className="w-4 h-4" />
+                  <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>
@@ -1675,12 +1882,16 @@ export const PostAdWizardModal: React.FC = () => {
 
         {/* STEP: JJUMA PAY SECURE IN-APP CHECKOUT */}
         {step === 'jjuma_checkout' && (createdListing || draftAd) && (
-          <div className="flex flex-col bg-white overflow-hidden max-h-[84vh]">
+          <div className="flex flex-col flex-1 min-h-0 bg-white overflow-hidden">
             {/* Top Bar */}
-            <div className="bg-slate-900 border-b border-slate-800 px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0">
+            <div className="bg-slate-900 border-b border-slate-800 px-3.5 py-2 flex items-center justify-between gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => setStep('form')}
+                onClick={() => {
+                  setValidationErrors({});
+                  setValidationBanner('');
+                  setStep('form');
+                }}
                 className="flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-slate-300 hover:text-white bg-slate-800 hover:bg-slate-700 rounded-lg cursor-pointer transition-colors"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
@@ -1691,7 +1902,7 @@ export const PostAdWizardModal: React.FC = () => {
                 type="button"
                 onClick={handleVerifyJjuma}
                 disabled={isVerifyingJjuma}
-                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg cursor-pointer flex items-center gap-1.5 shadow-xs transition-all disabled:opacity-60"
+                className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg cursor-pointer flex items-center gap-1.5 shadow-xs transition-all disabled:opacity-60"
               >
                 {isVerifyingJjuma ? (
                   <>
@@ -1701,41 +1912,51 @@ export const PostAdWizardModal: React.FC = () => {
                 ) : (
                   <>
                     <ShieldCheck className="w-3.5 h-3.5" />
-                    <span>Verify Payment Status</span>
+                    <span>Verify Payment</span>
                   </>
                 )}
               </button>
             </div>
 
             {/* Summary Banner */}
-            <div className="bg-emerald-950 text-emerald-100 px-4 py-2.5 border-b border-emerald-900/60 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
-              <span className="font-semibold break-words">
-                Ad: <strong className="text-white">{(createdListing || draftAd)?.title}</strong> • {currentPkg.name}
+            <div className="bg-emerald-950 text-emerald-100 px-3.5 py-2 border-b border-emerald-900/60 flex items-center justify-between gap-2 text-xs shrink-0">
+              <span className="font-semibold truncate">
+                <strong className="text-white">{(createdListing || draftAd)?.title}</strong> · {currentPkg.name}
               </span>
-              <span className="font-black text-emerald-300 tabular-nums">
+              <span className="font-black text-emerald-300 tabular-nums shrink-0">
                 UGX {(jjumaSession?.amountUgx || PUBLISHING_FEE_UGX).toLocaleString()}
               </span>
             </div>
 
             {/* Checkout Body */}
-            <div className="flex-1 min-h-0 p-4 space-y-3.5 overflow-y-auto text-xs text-slate-800">
+            <div ref={checkoutScrollRef} className="flex-1 min-h-0 p-3.5 space-y-2.5 overflow-y-auto text-xs text-slate-800">
+              {validationBanner && (
+                <div
+                  role="alert"
+                  className="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-950 text-[11px] flex items-start gap-2"
+                >
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span className="font-semibold">{validationBanner}</span>
+                </div>
+              )}
+
               {/* Fee Quote Breakdown */}
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
+              <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl space-y-1">
                 <div className="flex justify-between items-center">
-                  <span className="text-slate-600">{currentPkg.name} ({VISIBILITY_DAYS} Days)</span>
+                  <span className="text-slate-600">{currentPkg.name} ({VISIBILITY_DAYS}d)</span>
                   <span className="font-bold text-slate-900 tabular-nums">
                     UGX {(jjumaQuote?.amount || jjumaSession?.amountUgx || PUBLISHING_FEE_UGX).toLocaleString()}
                   </span>
                 </div>
                 {jjumaQuote && jjumaQuote.processingFee > 0 && (
                   <div className="flex justify-between items-center">
-                    <span className="text-slate-600">Gateway Processing Fee</span>
+                    <span className="text-slate-600">Processing Fee</span>
                     <span className="font-semibold text-slate-700 tabular-nums">
                       UGX {jjumaQuote.processingFee.toLocaleString()}
                     </span>
                   </div>
                 )}
-                <div className="flex justify-between items-center pt-1.5 border-t border-slate-200">
+                <div className="flex justify-between items-center pt-1 border-t border-slate-200">
                   <span className="font-bold text-slate-900">Total to Pay</span>
                   <span className="text-sm font-black text-emerald-700 tabular-nums">
                     UGX {(jjumaQuote?.totalToPay || jjumaSession?.amountUgx || PUBLISHING_FEE_UGX).toLocaleString()}
@@ -1744,68 +1965,75 @@ export const PostAdWizardModal: React.FC = () => {
               </div>
 
               {/* Autofilled Payer Details */}
-              <div className="p-3 bg-white border border-slate-200 rounded-xl space-y-2.5">
+              <div className="p-2.5 bg-white border border-slate-200 rounded-xl space-y-2">
                 <div className="text-[11px] font-bold text-slate-800 flex items-center gap-1.5">
                   <Smartphone className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>Payer Checkout Details (Auto-filled)</span>
+                  <span>Payer Details</span>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">Full Name</label>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">Full Name</label>
                   <input
                     type="text"
                     value={payerName}
                     onChange={(e) => setPayerName(e.target.value)}
                     placeholder="Your full name"
-                    className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                    className="w-full min-h-[38px] px-3 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500"
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Mobile Money Phone</label>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      MoMo / Airtel Phone <span className="text-rose-600">*</span>
+                    </label>
                     <input
                       type="tel"
                       value={paymentPhone}
-                      onChange={(e) => setPaymentPhone(e.target.value)}
-                      placeholder="e.g. 0772 123 456"
-                      className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      onChange={(e) => {
+                        setPaymentPhone(e.target.value);
+                        clearFieldError('checkoutPhone');
+                      }}
+                      placeholder="0772 123 456"
+                      className={`w-full min-h-[38px] px-2.5 py-1.5 text-xs bg-slate-50 border rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 ${
+                        validationErrors.checkoutPhone ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
+                      }`}
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-600 mb-1">Email (Receipt)</label>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Email (Receipt)</label>
                     <input
                       type="email"
                       value={payerEmail}
                       onChange={(e) => setPayerEmail(e.target.value)}
                       placeholder="you@example.com"
-                      className="w-full min-h-[42px] px-3 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                      className="w-full min-h-[38px] px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500"
                     />
                   </div>
                 </div>
               </div>
 
               {/* Active API Mobile Money PIN Prompt Status */}
-              {payFlowInfo ? (
-                <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-xl space-y-1.5">
+              {payFlowInfo && (
+                <div className="p-2.5 bg-amber-50 border border-amber-300 rounded-xl space-y-1">
                   <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping shrink-0" />
-                    <span className="text-xs font-bold text-amber-950">Waiting for Mobile Money PIN Confirmation</span>
+                    <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
+                    <span className="text-[11px] font-bold text-amber-950">Waiting for PIN Confirmation</span>
                   </div>
-                  <p className="text-[11px] text-amber-900 leading-relaxed">
-                    {payFlowInfo.message || `Check ${paymentPhone} and enter your Mobile Money PIN. This screen auto-detects confirmation.`}
+                  <p className="text-[11px] text-amber-900 leading-snug">
+                    {payFlowInfo.message || `Check ${paymentPhone} and enter your Mobile Money PIN.`}
                   </p>
                 </div>
-              ) : null}
+              )}
             </div>
 
             {/* Sticky Always-Visible Payment Footer */}
-            <div className="shrink-0 border-t border-slate-200 bg-white px-4 py-3 space-y-2 shadow-[0_-4px_12px_rgba(15,23,42,0.06)]">
+            <div className="shrink-0 border-t border-slate-200 bg-white px-3.5 py-2.5 space-y-1.5">
               <button
                 type="button"
                 onClick={handleTriggerJjumaPay}
                 disabled={isInitiatingPay}
-                className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
+                className="w-full min-h-[42px] py-2 px-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-sm transition-all cursor-pointer"
               >
                 {isInitiatingPay ? (
                   <>
@@ -1817,21 +2045,21 @@ export const PostAdWizardModal: React.FC = () => {
                     <CreditCard className="w-4 h-4" />
                     <span>
                       {payFlowInfo
-                        ? `Resend Payment Prompt (UGX ${(jjumaQuote?.totalToPay || jjumaSession?.amountUgx || PUBLISHING_FEE_UGX).toLocaleString()})`
+                        ? `Resend Prompt (UGX ${(jjumaQuote?.totalToPay || jjumaSession?.amountUgx || PUBLISHING_FEE_UGX).toLocaleString()})`
                         : `Pay UGX ${(jjumaQuote?.totalToPay || jjumaSession?.amountUgx || PUBLISHING_FEE_UGX).toLocaleString()} Now`}
                     </span>
                   </>
                 )}
               </button>
 
-              <div className="flex items-center justify-center text-xs">
+              <div className="flex items-center justify-center text-[11px]">
                 <button
                   type="button"
                   onClick={handleVerifyJjuma}
                   disabled={isVerifyingJjuma}
                   className="text-slate-700 hover:text-emerald-700 font-bold cursor-pointer flex items-center gap-1.5 py-1"
                 >
-                  <RotateCw className={`w-3.5 h-3.5 ${isVerifyingJjuma ? 'animate-spin' : ''}`} />
+                  <RotateCw className={`w-3 h-3 ${isVerifyingJjuma ? 'animate-spin' : ''}`} />
                   <span>I Have Completed Payment — Verify Now</span>
                 </button>
               </div>
@@ -1841,23 +2069,23 @@ export const PostAdWizardModal: React.FC = () => {
 
         {/* STEP 2: PUBLISHED CONFIRMATION RECEIPT */}
         {step === 'success' && createdListing && (
-          <div className="p-6 text-center space-y-5">
-            <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto shadow-sm">
-              <CheckCircle2 className="w-10 h-10" />
+          <div className="overflow-y-auto p-4 text-center space-y-3.5">
+            <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto shadow-xs">
+              <CheckCircle2 className="w-7 h-7" />
             </div>
 
             <div>
-              <h3 className="text-xl font-extrabold text-slate-900">
+              <h3 className="text-base font-extrabold text-slate-900">
                 Your Ad is Published and Live!
               </h3>
-              <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
+              <p className="text-[11px] text-slate-500 mt-0.5">
                 Your advertisement is now visible to buyers across Uganda.
               </p>
             </div>
 
             {/* Receipt Summary Card */}
-            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 text-xs space-y-2 text-left max-w-md mx-auto">
-              <div className="flex justify-between items-start gap-3 pb-2 border-b border-slate-200">
+            <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 text-[11px] space-y-1.5 text-left">
+              <div className="flex justify-between items-start gap-2 pb-1.5 border-b border-slate-200">
                 <span className="font-semibold text-slate-500 shrink-0">Ad Title:</span>
                 <span className="font-bold text-slate-900 break-words text-right">{createdListing.title}</span>
               </div>
@@ -1883,36 +2111,38 @@ export const PostAdWizardModal: React.FC = () => {
                   })}
                 </span>
               </div>
-              <div className="flex justify-between items-center pt-2 border-t border-slate-200 text-[11px] text-slate-500">
-                <span>Re-subscription after {VISIBILITY_DAYS} days:</span>
+              <div className="flex justify-between items-center pt-1.5 border-t border-slate-200 text-[10.5px] text-slate-500">
+                <span>Renewal after {VISIBILITY_DAYS}d:</span>
                 <span className="font-semibold text-emerald-800">
                   {settings?.freeRenewalEnabled
-                    ? `Free Promo Active (up to ${settings?.freeRenewalLimitPerUser ?? 1} ad(s))`
+                    ? `Free Promo (up to ${settings?.freeRenewalLimitPerUser ?? 1})`
                     : `UGX ${RENEWAL_FEE_UGX.toLocaleString()}`}
                 </span>
               </div>
             </div>
 
             {/* Action Buttons */}
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+            <div className="grid grid-cols-2 gap-2 pt-1">
               <button
+                type="button"
                 onClick={() => {
                   setSelectedListingId(createdListing.id);
                   handleClose();
                 }}
-                className="w-full sm:w-auto px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-sm transition-all cursor-pointer"
+                className="min-h-[40px] px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-xs transition-all cursor-pointer"
               >
                 View Live Ad
               </button>
 
               <button
+                type="button"
                 onClick={() => {
                   handleClose();
                   setCurrentView('my_dashboard');
                 }}
-                className="w-full sm:w-auto px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                className="min-h-[40px] px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl transition-all cursor-pointer"
               >
-                <span>Go to My Dashboard</span>
+                My Dashboard
               </button>
             </div>
           </div>
