@@ -296,6 +296,7 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
             {listing.sellerWhatsapp && (
               <button
                 onClick={handleWhatsApp}
+                aria-label="Contact seller on WhatsApp"
                 title={canContactSellers ? 'Direct WhatsApp' : 'Contacting sellers is restricted'}
                 className={`w-7 h-7 rounded-md border transition-colors shrink-0 cursor-pointer flex items-center justify-center ${
                   canContactSellers
@@ -308,6 +309,7 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
             )}
             <button
               onClick={handleCall}
+              aria-label="Call seller"
               title={
                 !canContactSellers
                   ? 'Calling sellers is restricted'

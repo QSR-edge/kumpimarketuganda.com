@@ -199,6 +199,7 @@ export const Header: React.FC = () => {
             {/* Quick Favorites icon (visible on md+ screens) */}
             <button
               onClick={() => handleNav('buyer_dashboard')}
+              aria-label="Saved Favorites"
               title="Saved Favorites"
               className="hidden md:flex relative h-9 w-9 items-center justify-center text-white/90 hover:text-white hover:bg-white/15 rounded-lg transition-colors cursor-pointer shrink-0"
             >

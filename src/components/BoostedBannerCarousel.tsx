@@ -302,7 +302,10 @@ export const BoostedBannerCarousel: React.FC<BoostedBannerCarouselProps> = ({
             <img
               src={primaryImage}
               alt={listing.title}
+              width={320}
+              height={240}
               loading="eager"
+              decoding="async"
               className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
               onError={(e) => {
                 (e.target as HTMLImageElement).src = '/assets/images/hero_marketplace_uganda_1792597314940.jpg';
