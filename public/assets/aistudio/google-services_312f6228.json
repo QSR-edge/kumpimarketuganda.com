@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "216493231386",
+    "project_id": "kumpimarketuganda",
+    "storage_bucket": "kumpimarketuganda.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:216493231386:android:201fe2f9f91826b41630a3",
+        "android_client_info": {
+          "package_name": "Com.kumpimarketuganda"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "216493231386-fau4leuf73f6ac47jed6aq6qa7s329af.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAtGbdCCFeqg-IcLxCfW99Xj3SEjT4qoxM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "216493231386-fau4leuf73f6ac47jed6aq6qa7s329af.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

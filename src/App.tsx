@@ -647,7 +647,7 @@ const ApkGoogleAuthBridge: React.FC = () => {
   const launchAppCallback = (queryStr: string) => {
     clearStoredApkBridgeContext();
     const customSchemeUrl = `kumpimarket://auth-callback?${queryStr}`;
-    const intentUrl = `intent://auth-callback?${queryStr}#Intent;scheme=kumpimarket;package=com.kumpimarketuganda.app;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end`;
+    const intentUrl = `intent://auth-callback?${queryStr}#Intent;scheme=kumpimarket;package=com.kumpimarketuganda;action=android.intent.action.VIEW;category=android.intent.category.BROWSABLE;end`;
     setCallbackUrls({ intentUrl, customSchemeUrl });
 
     const primaryUrl = isAndroidChromeLike() ? intentUrl : customSchemeUrl;
@@ -925,6 +925,18 @@ const ApkGoogleAuthBridge: React.FC = () => {
         err?.code === 'auth/popup-blocked' ||
         err?.code === 'auth/operation-not-supported-in-this-environment'
       ) {
+        const isEmbedded = (() => {
+          try {
+            return typeof window !== 'undefined' && window.self !== window.top;
+          } catch {
+            return true;
+          }
+        })();
+        if (isEmbedded) {
+          setErrorMsg('Popup was blocked inside the embedded preview. Allow popups or open this link in Chrome.');
+          setLoading(false);
+          return;
+        }
         try {
           sessionStorage.setItem('kmu_apk_redirect_started', '1');
           sessionStorage.setItem('kmu_apk_auth_mode', mode);

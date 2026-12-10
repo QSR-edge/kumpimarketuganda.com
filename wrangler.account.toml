@@ -14,5 +14,5 @@ bucket_name = "usersprivatefileskumpimarketuganda"
 
 [vars]
 ADMIN_EMAIL = "saviorquest3@gmail.com"
-FIREBASE_PROJECT_ID = "deductive-falcon-m3kqt"
+FIREBASE_PROJECT_ID = "kumpimarketuganda"
 CLOUDFLARE_USERS_D1_DATABASE_ID = "666a90ef-117d-4458-a66e-f6f9ed49b2e7"

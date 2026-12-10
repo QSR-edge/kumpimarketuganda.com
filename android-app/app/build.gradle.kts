@@ -9,7 +9,7 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.kumpimarketuganda.app"
+        applicationId = "com.kumpimarketuganda"
         minSdk = 23
         targetSdk = 34
         versionCode = 13
@@ -64,6 +64,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
 
     implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
+    implementation("com.google.firebase:firebase-analytics")
     implementation("com.google.firebase:firebase-auth")
 
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")

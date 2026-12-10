@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="google_app_id" translatable="false">1:467310946718:android:f6a5153dafb3801172ce8f</string>
-    <string name="google_api_key" translatable="false">AIzaSyBJa7XKRfE7MwleW2KTFCdzSbWuQn11rFc</string>
-    <string name="google_crash_reporting_api_key" translatable="false">AIzaSyBJa7XKRfE7MwleW2KTFCdzSbWuQn11rFc</string>
-    <string name="gcm_defaultSenderId" translatable="false">467310946718</string>
-    <string name="default_web_client_id" translatable="false">467310946718-npua2hpumf1fklg84c7r6716l891ibl2.apps.googleusercontent.com</string>
-    <string name="project_id" translatable="false">deductive-falcon-m3kqt</string>
+    <string name="google_app_id" translatable="false">1:216493231386:android:9a8c93ed14bc0f8c1630a3</string>
+    <string name="google_api_key" translatable="false">AIzaSyAtGbdCCFeqg-IcLxCfW99Xj3SEjT4qoxM</string>
+    <string name="google_crash_reporting_api_key" translatable="false">AIzaSyAtGbdCCFeqg-IcLxCfW99Xj3SEjT4qoxM</string>
+    <string name="gcm_defaultSenderId" translatable="false">216493231386</string>
+    <string name="default_web_client_id" translatable="false">216493231386-fau4leuf73f6ac47jed6aq6qa7s329af.apps.googleusercontent.com</string>
+    <string name="project_id" translatable="false">kumpimarketuganda</string>
 </resources>

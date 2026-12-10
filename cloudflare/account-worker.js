@@ -8,7 +8,7 @@ function isAllowedGmailEmail(email) {
   if (!clean || clean.length > 254) return false;
   return GMAIL_ONLY_RE.test(clean);
 }
-var DEFAULT_FIREBASE_PROJECT_ID = "deductive-falcon-m3kqt";
+var DEFAULT_FIREBASE_PROJECT_ID = "kumpimarketuganda";
 var USERS_D1_DATABASE_ID = "666a90ef-117d-4458-a66e-f6f9ed49b2e7";
 var GOOGLE_JWK_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 var FIREBASE_ACCOUNTS_LOOKUP_URL = "https://identitytoolkit.googleapis.com/v1/accounts:lookup";
@@ -307,7 +307,8 @@ async function verifyFirebaseRequestToken(request, env) {
       iat: Math.floor(payloadJson.iat),
       name: typeof payloadJson.name === "string" ? payloadJson.name.trim() : void 0,
       picture: typeof payloadJson.picture === "string" ? payloadJson.picture.trim() : void 0,
-      rawToken: token
+      rawToken: token,
+      projectId
     };
   } catch {
     return null;
@@ -1450,7 +1451,8 @@ async function resolveValidatedAvatarInput(rawAvatar, auth, existingUser, env, o
     if (r2Key.startsWith("kyc/")) {
       return { ok: false, status: 400, error: "National ID KYC documents cannot be used as profile avatars." };
     }
-    if (!r2Key.startsWith(`avatars/${auth.uid}/`)) {
+    const r2OwnerUid = r2Key.split("/")[1] || "";
+    if (!isOwnerOfRecord(auth, existingUser, r2OwnerUid)) {
       return { ok: false, status: 403, error: "Access denied: avatar file belongs to another account." };
     }
     const exists = await verifyR2ObjectExists(bucket, r2Key);
@@ -1562,7 +1564,7 @@ async function handlePrivateUploads(request, url, env) {
       return jsonResponse(request, { success: false, error: "Invalid private user file key." }, 400, "GET, OPTIONS", void 0, env);
     }
     const ownerUid = key.split("/")[1] || "";
-    if (!callerIsAdmin && auth.uid !== ownerUid) {
+    if (!callerIsAdmin && !isOwnerOfRecord(auth, caller.callerUser, ownerUid)) {
       return jsonResponse(
         request,
         { success: false, error: "Access denied. Only the account owner or administrator can view this private file." },
@@ -2372,7 +2374,8 @@ async function handlePrivateAccountApi(request, url, env) {
             env
           );
         }
-        if (!callerIsAdmin && !extractedKey.startsWith(`kyc/${auth.uid}/`)) {
+        const kycOwnerUid = extractedKey.split("/")[1] || "";
+        if (!callerIsAdmin && !isOwnerOfRecord(auth, existing, kycOwnerUid)) {
           return jsonResponse(
             request,
             {

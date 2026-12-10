@@ -4100,14 +4100,38 @@ export const api = {
     target: 'account' | 'public'
   ): Promise<{ filename: string; sizeBytes: number; code: string }> => {
     const safeTarget = target === 'public' ? 'public' : 'account';
-    const res = await fetchApi<{
+    const token = await getFirebaseIdToken(false);
+    if (!token) {
+      throw new Error('Sign in as administrator to download the updated worker bundles.');
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
+    let response: Response;
+    try {
+      response = await fetch(`${API_BASE}/admin/worker-code?target=${safeTarget}`, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+    const contentType = response.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      throw new Error('Open the Admin Panel on your app backend server URL to download the latest worker bundles.');
+    }
+    const res = (await response.json().catch(() => null)) as {
       success?: boolean;
       filename?: string;
       sizeBytes?: number;
       code?: string;
-    }>(`/admin/worker-code?target=${safeTarget}`);
-    if (!res?.code) {
-      throw new Error('Could not load worker bundle code.');
+      error?: string;
+    } | null;
+    if (!response.ok || !res?.code) {
+      throw new Error(res?.error || 'Could not load worker bundle code.');
     }
     return {
       filename: res.filename || (safeTarget === 'public' ? 'worker.js' : 'account-worker.js'),

@@ -78,6 +78,7 @@ interface VerifiedFirebaseToken {
   name?: string;
   picture?: string;
   rawToken: string;
+  projectId?: string;
 }
 
 interface SqlMutation {
@@ -96,7 +97,7 @@ function isAllowedGmailEmail(email: unknown): boolean {
   return GMAIL_ONLY_RE.test(clean);
 }
 
-const DEFAULT_FIREBASE_PROJECT_ID = 'deductive-falcon-m3kqt';
+const DEFAULT_FIREBASE_PROJECT_ID = 'kumpimarketuganda';
 const USERS_D1_DATABASE_ID = '666a90ef-117d-4458-a66e-f6f9ed49b2e7';
 const GOOGLE_JWK_URL =
   'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
@@ -492,6 +493,7 @@ async function verifyFirebaseRequestToken(
       name: typeof payloadJson.name === 'string' ? payloadJson.name.trim() : undefined,
       picture: typeof payloadJson.picture === 'string' ? payloadJson.picture.trim() : undefined,
       rawToken: token,
+      projectId,
     };
   } catch {
     return null;
@@ -1879,7 +1881,8 @@ async function resolveValidatedAvatarInput(
     if (r2Key.startsWith('kyc/')) {
       return { ok: false, status: 400, error: 'National ID KYC documents cannot be used as profile avatars.' };
     }
-    if (!r2Key.startsWith(`avatars/${auth.uid}/`)) {
+    const r2OwnerUid = r2Key.split('/')[1] || '';
+    if (!isOwnerOfRecord(auth, existingUser, r2OwnerUid)) {
       return { ok: false, status: 403, error: 'Access denied: avatar file belongs to another account.' };
     }
     const exists = await verifyR2ObjectExists(bucket, r2Key);
@@ -2021,7 +2024,7 @@ async function handlePrivateUploads(
     }
 
     const ownerUid = key.split('/')[1] || '';
-    if (!callerIsAdmin && auth.uid !== ownerUid) {
+    if (!callerIsAdmin && !isOwnerOfRecord(auth, caller.callerUser, ownerUid)) {
       return jsonResponse(
         request,
         { success: false, error: 'Access denied. Only the account owner or administrator can view this private file.' },
@@ -2922,7 +2925,8 @@ async function handlePrivateAccountApi(
             env
           );
         }
-        if (!callerIsAdmin && !extractedKey.startsWith(`kyc/${auth.uid}/`)) {
+        const kycOwnerUid = extractedKey.split('/')[1] || '';
+        if (!callerIsAdmin && !isOwnerOfRecord(auth, existing, kycOwnerUid)) {
           return jsonResponse(
             request,
             {

@@ -8,7 +8,7 @@ import android.content.pm.Signature;
 import android.net.Uri;
 import android.util.Base64;
 import android.util.Log;
-import com.kumpimarketuganda.app.R;
+import com.kumpimarketuganda.R;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.BufferedReader;
@@ -42,12 +42,12 @@ public class FirebaseRestClient {
         return clean.matches("^[^\\s@]+@gmail\\.com$");
     }
 
-    private static final String DEFAULT_ANDROID_API_KEY = "AIzaSyBJa7XKRfE7MwleW2KTFCdzSbWuQn11rFc";
-    private static final String FALLBACK_WEB_API_KEY = "AIzaSyDSro2DcKDIKdWP0pjQySJtSqsn8nT9z0I";
+    private static final String DEFAULT_ANDROID_API_KEY = "AIzaSyAtGbdCCFeqg-IcLxCfW99Xj3SEjT4qoxM";
+    private static final String FALLBACK_WEB_API_KEY = "AIzaSyDfD8WleHLoTm4tmxGlLxhvBW4jRghCeIU";
     private static volatile String API_KEY = DEFAULT_ANDROID_API_KEY;
-    private static volatile String MOBILE_SDK_APP_ID = "1:467310946718:android:f6a5153dafb3801172ce8f";
-    private static volatile String ANDROID_PACKAGE_NAME = "com.kumpimarketuganda.app";
-    private static volatile String ANDROID_CERT_SHA1 = "D342B0157AAC6F8555C687D39831C602CC3CD91D";
+    private static volatile String MOBILE_SDK_APP_ID = "1:216493231386:android:9a8c93ed14bc0f8c1630a3";
+    private static volatile String ANDROID_PACKAGE_NAME = "com.kumpimarketuganda";
+    private static volatile String ANDROID_CERT_SHA1 = "65276B0BE6B8D63E88FF27E8ED8EB550A2A26896";
     private static volatile Context appContext = null;
 
     private static final String PREFS_NAME = "kumpi_firebase_auth";

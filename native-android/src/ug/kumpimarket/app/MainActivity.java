@@ -2,7 +2,7 @@ package ug.kumpimarket.app;
 
 import android.Manifest;
 import android.app.Activity;
-import com.kumpimarketuganda.app.R;
+import com.kumpimarketuganda.R;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.Intent;

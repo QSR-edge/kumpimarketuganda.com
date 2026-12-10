@@ -1,12 +1,12 @@
 {
-  "projectId": "deductive-falcon-m3kqt",
-  "appId": "1:467310946718:web:83e4f01e27a975f972ce8f",
-  "apiKey": "AIzaSyDSro2DcKDIKdWP0pjQySJtSqsn8nT9z0I",
-  "authDomain": "deductive-falcon-m3kqt.firebaseapp.com", 
-  "firestoreDatabaseId": "ai-studio-finditmarketugan-69b2daea-a9a7-4ceb-a3c4-e112e4add806",
-  "storageBucket": "deductive-falcon-m3kqt.firebasestorage.app",
-  "messagingSenderId": "467310946718",
-  "measurementId": "",
-  "oAuthClientId": "467310946718-npua2hpumf1fklg84c7r6716l891ibl2.apps.googleusercontent.com",
+  "projectId": "kumpimarketuganda",
+  "appId": "1:216493231386:web:029762adad9f6a4e1630a3",
+  "apiKey": "AIzaSyDfD8WleHLoTm4tmxGlLxhvBW4jRghCeIU",
+  "authDomain": "kumpimarketuganda.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "kumpimarketuganda.firebasestorage.app",
+  "messagingSenderId": "216493231386",
+  "measurementId": "G-Q7BY5L3Y5M",
+  "oAuthClientId": "216493231386-fau4leuf73f6ac47jed6aq6qa7s329af.apps.googleusercontent.com",
   "recaptchaSiteKey": ""
 }

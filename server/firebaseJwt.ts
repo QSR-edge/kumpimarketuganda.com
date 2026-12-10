@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 
-export const FIREBASE_PROJECT_ID = 'deductive-falcon-m3kqt';
+export const FIREBASE_PROJECT_ID = 'kumpimarketuganda';
 export const ADMIN_EMAIL = 'saviorquest3@gmail.com';
 export const GMAIL_ONLY_RE = /^[^\s@]+@gmail\.com$/i;
 export const GMAIL_ONLY_ERROR = 'Only @gmail.com email addresses are allowed.';

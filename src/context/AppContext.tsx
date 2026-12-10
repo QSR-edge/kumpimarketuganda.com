@@ -11,6 +11,7 @@ import {
   getRedirectResult,
   firebaseSignOut,
   sendPasswordResetEmail,
+  sendEmailVerification,
   updateProfile,
   onFirebaseAuthChanged,
   ensureAuthPersistence,
@@ -1104,6 +1105,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         triggerDataRefresh();
         return { success: true, needsOnboarding: false };
       }
+      if (err?.code === 'DUPLICATE_EMAIL' && auth.currentUser && !auth.currentUser.emailVerified) {
+        await sendEmailVerification(auth.currentUser).catch(() => {});
+        const verifyMsg =
+          'An existing Kumpi Market account uses this Gmail. Click "Continue with Google" for instant access, or open the verification link we just sent to your Gmail and sign in.';
+        addToast(verifyMsg, 'info');
+        return {
+          success: false,
+          alreadyExists: true,
+          error: verifyMsg
+        };
+      }
       const msg = err?.message || 'Could not complete registration. Please check all required fields.';
       addToast(msg, 'error');
       return {
@@ -1316,6 +1328,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         err?.code === 'auth/popup-blocked' ||
         err?.code === 'auth/operation-not-supported-in-this-environment'
       ) {
+        const isEmbedded = (() => {
+          try {
+            return typeof window !== 'undefined' && window.self !== window.top;
+          } catch {
+            return true;
+          }
+        })();
+        if (isEmbedded) {
+          const msg =
+            'Google sign-in popup was blocked inside the embedded frame. Please allow popups for this site or open the preview URL in a new browser tab.';
+          addToast(msg, 'error');
+          return { success: false, error: msg };
+        }
         try {
           localStorage.removeItem(EXPLICIT_LOGOUT_KEY);
           sessionStorage.setItem(

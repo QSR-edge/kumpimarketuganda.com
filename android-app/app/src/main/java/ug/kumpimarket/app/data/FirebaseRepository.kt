@@ -19,11 +19,11 @@ import java.net.URLEncoder
 import java.util.UUID
 
 object FirebaseRepository {
-    private const val PROJECT_ID = "deductive-falcon-m3kqt"
-    private const val APP_ID = "1:467310946718:android:f6a5153dafb3801172ce8f"
-    private const val API_KEY = "AIzaSyBJa7XKRfE7MwleW2KTFCdzSbWuQn11rFc"
-    private const val STORAGE_BUCKET = "deductive-falcon-m3kqt.firebasestorage.app"
-    private const val SENDER_ID = "467310946718"
+    private const val PROJECT_ID = "kumpimarketuganda"
+    private const val APP_ID = "1:216493231386:android:9a8c93ed14bc0f8c1630a3"
+    private const val API_KEY = "AIzaSyAtGbdCCFeqg-IcLxCfW99Xj3SEjT4qoxM"
+    private const val STORAGE_BUCKET = "kumpimarketuganda.firebasestorage.app"
+    private const val SENDER_ID = "216493231386"
     private const val D1_API_BASE = "https://www.kumpimarketuganda.com/api/d1"
     private const val ACCOUNT_WORKER_BASE = "https://kumpimarketaccountworker.saviorquest3.workers.dev/api/d1"
 

@@ -464,7 +464,7 @@ var DEFAULT_ACCOUNT_WORKER_URL = "https://kumpimarketaccountworker.saviorquest3.
 var JJUMA_API_BASE = "https://api.jjuma.com";
 var DEFAULT_D1_DATABASE_ID = "fac8c3eb-b26e-448b-a288-850ba3df904b";
 var ADMIN_EMAIL = "saviorquest3@gmail.com";
-var FIREBASE_PROJECT_ID = "deductive-falcon-m3kqt";
+var FIREBASE_PROJECT_ID = "kumpimarketuganda";
 var GOOGLE_JWK_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 async function fetchCallerFromAccountWorker(request, env) {
   const authHeader = request.headers.get("authorization") || request.headers.get("Authorization") || "";
@@ -6536,7 +6536,8 @@ async function handleUploads(request, url, env) {
           return jsonResponse({ error: "Authentication required to view private files." }, 401);
         }
         const ownerUid = key.split("/")[1] || "";
-        if (auth.uid !== ownerUid && !isAdminToken(auth, env)) {
+        const callerUser = auth.uid === ownerUid || isAdminToken(auth, env) ? null : await fetchCallerFromAccountWorker(request, env);
+        if (auth.uid !== ownerUid && !isAdminToken(auth, env) && !isOwnerOfRecord(auth, callerUser, ownerUid)) {
           return jsonResponse({ error: "Access denied to another user file." }, 403);
         }
       }
