@@ -219,7 +219,68 @@ export const D1_SCHEMA_STATEMENTS: string[] = [
     synced_at TEXT NOT NULL,
     PRIMARY KEY (collection_name, doc_id)
   )`,
-
+  `CREATE TABLE IF NOT EXISTS ambassador_referrals (
+    id TEXT PRIMARY KEY,
+    referrer_id TEXT NOT NULL,
+    referred_user_id TEXT NOT NULL UNIQUE,
+    referred_user_name TEXT DEFAULT '',
+    referred_user_email TEXT DEFAULT '',
+    referred_user_phone TEXT DEFAULT '',
+    joined_at TEXT NOT NULL,
+    raw_json TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS ambassador_commissions (
+    id TEXT PRIMARY KEY,
+    referrer_id TEXT NOT NULL,
+    referred_user_id TEXT NOT NULL,
+    referred_user_name TEXT DEFAULT '',
+    payment_id TEXT NOT NULL UNIQUE,
+    package_id TEXT DEFAULT '',
+    package_name TEXT DEFAULT '',
+    package_fee_ugx REAL NOT NULL DEFAULT 0,
+    commission_percent REAL NOT NULL DEFAULT 5,
+    commission_ugx REAL NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'approved',
+    created_at TEXT NOT NULL,
+    raw_json TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS ambassador_withdrawals (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    user_name TEXT DEFAULT '',
+    user_phone TEXT NOT NULL,
+    network TEXT NOT NULL DEFAULT 'mtn_momo',
+    amount_ugx REAL NOT NULL DEFAULT 0,
+    fee_ugx REAL NOT NULL DEFAULT 0,
+    net_amount_ugx REAL NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pending',
+    transaction_ref TEXT DEFAULT '',
+    jjuma_reference TEXT DEFAULT '',
+    admin_note TEXT DEFAULT '',
+    requested_at TEXT NOT NULL,
+    processed_at TEXT DEFAULT '',
+    raw_json TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS ambassador_audit_logs (
+    id TEXT PRIMARY KEY,
+    actor_id TEXT NOT NULL,
+    actor_name TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target_type TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    details TEXT DEFAULT '',
+    timestamp TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS webhook_events (
+    event_id TEXT PRIMARY KEY,
+    event_name TEXT DEFAULT '',
+    received_at TEXT DEFAULT ''
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_amb_referrals_referrer ON ambassador_referrals(referrer_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_amb_referrals_referred ON ambassador_referrals(referred_user_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_amb_commissions_referrer ON ambassador_commissions(referrer_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_amb_commissions_payment ON ambassador_commissions(payment_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_amb_withdrawals_user ON ambassador_withdrawals(user_id)`,
 ];
 
 const LEGACY_PRIVATE_TABLES_IN_PUBLIC_D1 = [
@@ -256,6 +317,7 @@ const USER_COLUMN_MIGRATIONS: string[] = [
   `ALTER TABLE users ADD COLUMN deletion_requested_at TEXT DEFAULT ''`,
   `ALTER TABLE users ADD COLUMN deletion_reason TEXT DEFAULT ''`,
   `ALTER TABLE users ADD COLUMN permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true,"canContactSellers":true}'`,
+  `ALTER TABLE users ADD COLUMN referred_by TEXT DEFAULT ''`,
 ];
 
 const USERS_ONLY_SCHEMA_STATEMENTS: string[] = [
@@ -289,6 +351,7 @@ const USERS_ONLY_SCHEMA_STATEMENTS: string[] = [
     deletion_requested_at TEXT DEFAULT '',
     deletion_reason TEXT DEFAULT '',
     permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true,"canContactSellers":true}',
+    referred_by TEXT DEFAULT '',
     raw_json TEXT NOT NULL,
     updated_at TEXT DEFAULT ''
   )`,
@@ -722,9 +785,9 @@ function buildUserMutation(user: User | Record<string, any>): { sql: string; par
               id, email, name, role, phone, whatsapp, region, district, location_details, business_name, is_verified,
               joined_date, avatar_url, avatar_r2_key, account_type, owner_full_name, national_id_number, national_id_url, national_id_r2_key,
               onboarding_completed, documents_submitted_at, allow_document_update, account_status, suspension_reason, verification_status,
-              verification_note, deletion_requested_at, deletion_reason, permissions_json, raw_json, updated_at
+              verification_note, deletion_requested_at, deletion_reason, permissions_json, referred_by, raw_json, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
               email = excluded.email,
               name = excluded.name,
@@ -754,6 +817,7 @@ function buildUserMutation(user: User | Record<string, any>): { sql: string; par
               deletion_requested_at = excluded.deletion_requested_at,
               deletion_reason = excluded.deletion_reason,
               permissions_json = excluded.permissions_json,
+              referred_by = CASE WHEN users.referred_by IS NOT NULL AND users.referred_by != '' THEN users.referred_by ELSE excluded.referred_by END,
               raw_json = excluded.raw_json,
               updated_at = excluded.updated_at`,
       params: [
@@ -786,6 +850,7 @@ function buildUserMutation(user: User | Record<string, any>): { sql: string; par
         String(safe.deletionRequestedAt || ''),
         String(safe.deletionReason || ''),
         permsJson,
+        String((safe as any).referredBy || ''),
         raw,
         ts,
       ],

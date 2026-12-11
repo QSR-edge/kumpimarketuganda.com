@@ -219,6 +219,20 @@ const AppContent: React.FC = () => {
     };
   }, []);
 
+  // Capture ambassador referral link parameter (?ref=USER_ID or ?ambassador=USER_ID)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const search = window.location.search;
+      if (!search) return;
+      const params = new URLSearchParams(search);
+      const refCode = params.get('ref') || params.get('ambassador');
+      if (refCode) {
+        localStorage.setItem('kmu_referral_code', refCode.trim());
+      }
+    } catch {}
+  }, []);
+
   // Silently preload secondary chunks in idle background
   useEffect(() => {
     const prefetchIdle = () => {

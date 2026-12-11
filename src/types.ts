@@ -44,6 +44,11 @@ export interface User {
   deletionReason?: string;
   permissions?: UserPermissions;
   password?: string;
+  referredBy?: string;
+  ambassadorSuspended?: boolean;
+  ambassadorBalance?: number;
+  ambassadorPendingBalance?: number;
+  ambassadorTotalEarned?: number;
 }
 
 export interface CategoryFieldConfig {
@@ -357,6 +362,104 @@ export interface AuditLog {
   timestamp: string;
 }
 
+export interface AmbassadorReferral {
+  id: string;
+  referrerId: string;
+  referredUserId: string;
+  referredUserName: string;
+  referredUserEmail?: string;
+  referredUserPhone?: string;
+  joinedAt: string;
+  successfulPurchasesCount?: number;
+  totalSpentUgx?: number;
+  totalCommissionGeneratedUgx?: number;
+}
+
+export interface AmbassadorCommission {
+  id: string;
+  referrerId: string;
+  referredUserId: string;
+  referredUserName: string;
+  paymentId?: string;
+  packageId?: string;
+  packageName: string;
+  packageFeeUgx: number;
+  commissionPercent: number;
+  commissionUgx: number;
+  status: 'pending' | 'approved' | 'paid' | 'cancelled';
+  createdAt: string;
+}
+
+export interface AmbassadorWithdrawal {
+  id: string;
+  userId: string;
+  userName: string;
+  userPhone: string;
+  network?: 'mtn_momo' | 'airtel_money';
+  amountUgx: number;
+  feeUgx?: number;
+  netAmountUgx?: number;
+  status: 'pending' | 'approved' | 'processing' | 'paid' | 'rejected' | 'failed' | 'cancelled';
+  payoutStatus?: string;
+  jjumaFailureReason?: string;
+  jjumaFeeUgx?: number;
+  jjumaTestMode?: boolean;
+  transactionRef?: string;
+  jjumaReference?: string;
+  adminNote?: string;
+  requestedAt: string;
+  processedAt?: string;
+}
+
+export interface AmbassadorStats {
+  totalReferrals: number;
+  successfulPurchasesCount?: number;
+  availableBalanceUgx: number;
+  pendingBalanceUgx: number;
+  totalEarnedUgx: number;
+  totalWithdrawnUgx: number;
+  commissionRatePercent: number;
+  minWithdrawalUgx: number;
+  withdrawalFeeUgx: number;
+  programEnabled: boolean;
+  requireManualApproval?: boolean;
+  jjumaWithdrawalConfigured?: boolean;
+}
+
+export interface AmbassadorAuditLog {
+  id: string;
+  actorId: string;
+  actorName: string;
+  action: string;
+  targetType: string;
+  targetId: string;
+  details: string;
+  timestamp: string;
+}
+
+export interface AdminAmbassadorOverview {
+  totalAmbassadors: number;
+  totalReferrals: number;
+  totalCommissionsPaidUgx: number;
+  totalSuccessfulPurchases?: number;
+  pendingWithdrawalsCount: number;
+  pendingWithdrawalsTotalUgx: number;
+  ambassadors: Array<{
+    user: User;
+    referralCount: number;
+    successfulPurchasesCount?: number;
+    totalEarnedUgx: number;
+    currentBalanceUgx: number;
+    pendingBalanceUgx?: number;
+    withdrawalsCount: number;
+    status: string;
+  }>;
+  referrals: AmbassadorReferral[];
+  commissions: AmbassadorCommission[];
+  withdrawals: AmbassadorWithdrawal[];
+  auditLogs?: AmbassadorAuditLog[];
+}
+
 export interface PlatformSettings {
   siteName: string;
   tagline: string;
@@ -379,6 +482,12 @@ export interface PlatformSettings {
   boostBannerDurationDays?: number;
   boostBannerRotationSeconds?: number;
   packages: Record<string, PromotionPackage>;
+  ambassadorCommissionPercent?: number;
+  ambassadorMinWithdrawalUgx?: number;
+  ambassadorWithdrawalFeeUgx?: number;
+  ambassadorQualifyingPackages?: string[];
+  ambassadorRequireManualApproval?: boolean;
+  ambassadorProgramEnabled?: boolean;
 }
 
 export interface FreeRenewalClaim {

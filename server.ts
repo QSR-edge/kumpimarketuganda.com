@@ -1662,7 +1662,7 @@ async function startServer() {
     if (status === 'active' && feePaidUgx > 0) {
       const refPrefix = body.paymentProvider === 'airtel_money' ? 'AIRTEL-UG' : 'MOMO-UG';
       const reference = `${refPrefix}-${Math.floor(1000000 + Math.random() * 9000000)}`;
-      db.createPayment({
+      const payRec = db.createPayment({
         reference,
         listingId: newAd.id,
         listingTitle: newAd.title,
@@ -1678,6 +1678,16 @@ async function startServer() {
         idempotencyKey: body.idempotencyKey || `idem_${Date.now()}_${newAd.id}`,
         notes: `Paid publication fee of UGX ${feePaidUgx.toLocaleString()} for active visibility`
       });
+      if (!isSubLinked) {
+        db.recordAmbassadorCommission({
+          buyerId: newAd.sellerId,
+          buyerName: newAd.sellerName,
+          paymentId: payRec.id,
+          packageId: String(newAd.packageId || 'standard'),
+          packageName: payRec.packageName,
+          amountUgx: feePaidUgx,
+        });
+      }
     }
 
     db.addAuditLog({
@@ -2268,6 +2278,14 @@ async function startServer() {
           });
           await syncPaymentToD1(pay).catch(() => false);
         }
+        db.recordAmbassadorCommission({
+          buyerId: listing.sellerId,
+          buyerName: listing.sellerName || actor.name,
+          paymentId: verifiedTxnId,
+          packageId: 'boosted',
+          packageName: `Banner Boost (${durationDays} Days)`,
+          amountUgx: verifiedFeeUgx,
+        });
       }
 
       db.addAuditLog({
@@ -2342,8 +2360,10 @@ async function startServer() {
   // --- Jjuma Pay Hardened API Gateway Configuration & Dynamic Pricing (Env-Only Secrets) ---
   const JJUMA_CONFIG = {
     apiBase: (process.env.JJUMA_API_BASE || 'https://api.jjuma.com').trim(),
+    payoutsApiBase: (process.env.JJUMA_PAYOUTS_API_BASE || process.env.JJUMA_API_BASE || 'https://api.jjuma.com').trim().replace(/\/+$/, ''),
     publicKey: (process.env.JJUMA_PUBLIC_KEY || '').trim(),
     secretKey: (process.env.JJUMA_SECRET_KEY || '').trim(),
+    payoutSecretKey: (process.env.JJUMA_PAYOUT_SECRET_KEY || process.env.JJUMA_SECRET_KEY || '').trim(),
     secretSigningKey: (process.env.JJUMA_WEBHOOK_SECRET || '').trim()
   };
 
@@ -2356,6 +2376,175 @@ async function startServer() {
       ? s.renewalFeeUgx
       : 2000;
     return { postingFeeUgx, renewalFeeUgx };
+  }
+
+  function toExpressJjumaNetwork(network: unknown): 'MTN' | 'AIRTEL' {
+    return String(network || '').toLowerCase() === 'airtel_money' ? 'AIRTEL' : 'MTN';
+  }
+
+  function sanitizeExpressIdempotencyKey(raw: unknown, fallbackId: string): string {
+    const cleaned = String(raw || '').replace(/[^A-Za-z0-9._:-]/g, '_').slice(0, 100);
+    if (cleaned.length >= 8) return cleaned;
+    const fb = `kmu_wdr_${String(fallbackId || Date.now()).replace(/[^A-Za-z0-9._:-]/g, '_')}`.slice(0, 100);
+    return fb.length >= 8 ? fb : `kmu_wdr_${Date.now()}`;
+  }
+
+  function normalizeExpressUgPhone(raw: unknown): string {
+    const clean = String(raw || '').replace(/[\s\-()]/g, '').trim();
+    if (!clean) return '';
+    if (clean.startsWith('0') && clean.length === 10) return `+256${clean.slice(1)}`;
+    if (clean.startsWith('256') && clean.length >= 12) return `+${clean}`;
+    return clean;
+  }
+
+  function mapExpressJjumaPayoutStatus(
+    rawStatus: unknown,
+    providerConfirmed?: unknown,
+    payoutStatus?: unknown
+  ): 'pending' | 'approved' | 'processing' | 'paid' | 'rejected' | 'failed' | 'cancelled' {
+    const st = String(rawStatus || '').trim().toLowerCase();
+    const ps = String(payoutStatus || '').trim().toLowerCase();
+    if ((st === 'paid' || st === 'completed' || st === 'successful' || st === 'success') && providerConfirmed === true) {
+      return 'paid';
+    }
+    if (st === 'paid' || st === 'completed') {
+      return providerConfirmed === false ? 'processing' : 'paid';
+    }
+    if (st === 'failed') return 'failed';
+    if (st === 'rejected') return 'rejected';
+    if (st === 'cancelled' || st === 'canceled') return 'cancelled';
+    if (st === 'processing' || ps === 'processing' || ps === 'outcome_unknown') return 'processing';
+    if (st === 'approved') return 'approved';
+    return 'pending';
+  }
+
+  async function fetchExpressJjumaMobileNetworks() {
+    if (!JJUMA_CONFIG.payoutSecretKey) return { ok: false, error: 'JjumaPay payout secret key not configured' };
+    try {
+      const r = await fetch(`${JJUMA_CONFIG.payoutsApiBase}/api/v1/payouts/mobile-networks?country=UG`, {
+        headers: { Authorization: `Bearer ${JJUMA_CONFIG.payoutSecretKey}`, Accept: 'application/json' },
+      });
+      const j: any = await r.json().catch(() => ({}));
+      if (!r.ok) return { ok: false, error: String(j?.message || j?.error || `HTTP ${r.status}`) };
+      const items = Array.isArray(j?.data) ? j.data : Array.isArray(j?.networks) ? j.networks : [];
+      const networks = items.map((n: any) => String(typeof n === 'string' ? n : n?.code || n?.network || '').toUpperCase()).filter(Boolean);
+      return { ok: true, networks };
+    } catch (err: any) {
+      return { ok: false, error: err?.message || 'Network error' };
+    }
+  }
+
+  async function fetchExpressJjumaPayoutQuote(params: { amount: number; network: 'MTN' | 'AIRTEL'; phone: string; name?: string }) {
+    if (!JJUMA_CONFIG.payoutSecretKey) return { ok: false, statusCode: 503, error: 'JjumaPay payout secret key not configured' };
+    try {
+      const r = await fetch(`${JJUMA_CONFIG.payoutsApiBase}/api/v1/payouts/quote`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${JJUMA_CONFIG.payoutSecretKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          amount: Math.floor(params.amount),
+          currency: 'UGX',
+          narration: 'Kumpi Market Ambassador Commission Payout',
+          recipient: {
+            type: 'mobile_money',
+            country: 'UG',
+            network: params.network,
+            phone: params.phone,
+            name: params.name || 'Kumpi Ambassador',
+          },
+        }),
+      });
+      const j: any = await r.json().catch(() => ({}));
+      if (!r.ok) return { ok: false, statusCode: r.status, error: String(j?.message || j?.error || `Quote failed (${r.status})`) };
+      return { ok: true, statusCode: r.status, data: j?.data || j };
+    } catch (err: any) {
+      return { ok: false, statusCode: 502, error: err?.message || 'Unable to reach JjumaPay quote endpoint' };
+    }
+  }
+
+  async function createExpressJjumaPayout(params: {
+    idempotencyKey: string;
+    amount: number;
+    merchantReference: string;
+    narration?: string;
+    metadata?: Record<string, any>;
+    network: 'MTN' | 'AIRTEL';
+    phone: string;
+    name: string;
+  }) {
+    if (!JJUMA_CONFIG.payoutSecretKey) {
+      return { ok: false, statusCode: 503, error: 'JJUMA_SECRET_KEY / JJUMA_PAYOUT_SECRET_KEY is not configured on the server.' };
+    }
+    try {
+      const r = await fetch(`${JJUMA_CONFIG.payoutsApiBase}/api/v1/payouts`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${JJUMA_CONFIG.payoutSecretKey}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'Idempotency-Key': params.idempotencyKey,
+        },
+        body: JSON.stringify({
+          amount: Math.floor(params.amount),
+          currency: 'UGX',
+          merchant_reference: params.merchantReference,
+          narration: params.narration || 'Kumpi Market Ambassador Commission Payout',
+          metadata: params.metadata || {},
+          recipient: {
+            type: 'mobile_money',
+            country: 'UG',
+            network: params.network,
+            phone: params.phone,
+            name: params.name || 'Kumpi Ambassador',
+          },
+        }),
+      });
+      const j: any = await r.json().catch(() => ({}));
+      const d = j?.data || j;
+      const isTestMode = Boolean(j?.test_mode === true || d?.test_mode === true || String(d?.status || j?.status || '').toLowerCase() === 'validated');
+      const isUnknown = Boolean(
+        j?.request_unconfirmed === true ||
+        d?.request_unconfirmed === true ||
+        String(d?.payout_status || '').toLowerCase() === 'outcome_unknown'
+      );
+      if (!r.ok) {
+        return {
+          ok: false,
+          statusCode: r.status,
+          outcomeUnknown: isUnknown,
+          code: String(j?.code || ''),
+          error: String(j?.message || j?.error || `JjumaPay payout failed (${r.status})`),
+          data: d,
+          raw: j,
+        };
+      }
+      return { ok: true, statusCode: r.status, outcomeUnknown: isUnknown, testMode: isTestMode, data: d, raw: j };
+    } catch (err: any) {
+      return {
+        ok: false,
+        statusCode: 504,
+        outcomeUnknown: true,
+        error: err?.message || 'Network timeout while contacting JjumaPay payouts API',
+      };
+    }
+  }
+
+  async function lookupExpressJjumaPayout(lookupId: string, kind: 'payout' | 'withdrawal' = 'payout') {
+    if (!JJUMA_CONFIG.payoutSecretKey || !lookupId) return { ok: false, statusCode: 400, error: 'Missing secret key or lookup reference' };
+    const path = kind === 'withdrawal' ? 'withdrawals' : 'payouts';
+    try {
+      const r = await fetch(`${JJUMA_CONFIG.payoutsApiBase}/api/v1/${path}/${encodeURIComponent(lookupId)}`, {
+        headers: { Authorization: `Bearer ${JJUMA_CONFIG.payoutSecretKey}`, Accept: 'application/json' },
+      });
+      const j: any = await r.json().catch(() => ({}));
+      if (!r.ok) return { ok: false, statusCode: r.status, error: String(j?.message || j?.error || `Lookup failed (${r.status})`) };
+      return { ok: true, statusCode: r.status, data: j?.data || j };
+    } catch (err: any) {
+      return { ok: false, statusCode: 502, error: err?.message || 'Lookup network error' };
+    }
   }
 
   async function verifyJjumaUpstreamExpress(
@@ -2553,6 +2742,17 @@ async function startServer() {
         db.confirmPayment(txn.id, effectiveActor);
       }
 
+      if (Number(createdAd.feePaidUgx || 0) > 0) {
+        db.recordAmbassadorCommission({
+          buyerId: createdAd.sellerId,
+          buyerName: createdAd.sellerName,
+          paymentId: String(txn?.id || txn?.reference || createdAd.id),
+          packageId: String(createdAd.packageId || 'standard'),
+          packageName: txn?.packageName,
+          amountUgx: Number(createdAd.feePaidUgx),
+        });
+      }
+
       // Remove from memory
       pendingPaymentDrafts.delete(identifier);
       if (txn) {
@@ -2579,6 +2779,16 @@ async function startServer() {
       });
       if (txn) {
         db.confirmPayment(txn.id, effectiveActor);
+      }
+      if (fee > 0) {
+        db.recordAmbassadorCommission({
+          buyerId: existingListing.sellerId,
+          buyerName: existingListing.sellerName,
+          paymentId: String(txn?.id || txn?.reference || `${existingListing.id}_${now.getTime()}`),
+          packageId: String(txn?.packageId || existingListing.packageId || 'standard'),
+          packageName: txn?.packageName,
+          amountUgx: fee,
+        });
       }
       if (updated) {
         pushListingToFirestore(updated).catch(() => {});
@@ -3180,6 +3390,17 @@ async function startServer() {
         txn.status = 'successful';
         txn.completedAt = txn.completedAt || new Date().toISOString();
         db.persist();
+        if (activated.ok && !activated.alreadyActivated && Number(txn.amountUgx || 0) > 0) {
+          db.recordAmbassadorCommission({
+            buyerUser: actor,
+            buyerId: txn.sellerId || actor.id,
+            buyerName: txn.sellerName || actor.name,
+            paymentId: checkUpstreamId || txn.id,
+            packageId: txn.packageId || 'agent',
+            packageName: txn.packageName,
+            amountUgx: Number(txn.amountUgx),
+          });
+        }
         const subscriptionSummary = db.computeUserSubscriptionSummary(txn.sellerId || actor.id);
         res.json({
           success: activated.ok,
@@ -3373,7 +3594,7 @@ async function startServer() {
     });
   });
 
-  app.post('/api/webhooks/jjuma', (req: Request, res: Response) => {
+  app.post('/api/webhooks/jjuma', async (req: Request, res: Response) => {
     if (!JJUMA_CONFIG.secretSigningKey) {
       res.status(503).json({ error: 'JJUMA_WEBHOOK_SECRET is not configured on the server.' });
       return;
@@ -3384,12 +3605,22 @@ async function startServer() {
       return;
     }
 
+    const timestampHeader = String(req.headers['x-jjuma-timestamp'] || '').trim();
+    if (timestampHeader) {
+      const tsMs = Date.parse(timestampHeader);
+      if (Number.isNaN(tsMs) || Math.abs(Date.now() - tsMs) > 5 * 60 * 1000) {
+        res.status(401).json({ error: 'Stale or invalid webhook timestamp' });
+        return;
+      }
+    }
+
     const rawBuf: Buffer = Buffer.isBuffer((req as any).rawBody)
       ? (req as any).rawBody
       : Buffer.from(JSON.stringify(req.body || {}), 'utf8');
+    const signedPayload = timestampHeader ? `${timestampHeader}.${rawBuf.toString('utf8')}` : rawBuf;
     const computedHex = crypto
       .createHmac('sha256', JJUMA_CONFIG.secretSigningKey)
-      .update(rawBuf)
+      .update(signedPayload)
       .digest('hex');
     const suppliedHex = sigRaw.replace(/^sha256=/i, '').trim().toLowerCase();
     const expectedBuf = Buffer.from(computedHex, 'hex');
@@ -3403,7 +3634,75 @@ async function startServer() {
     }
 
     const event = req.body;
+    const eventName = String(req.headers['x-jjuma-event'] || event?.event || '').trim().toLowerCase();
+    const eventId = String(event?.event_id || req.headers['x-jjuma-delivery-id'] || '').trim();
     const eventData = event?.data || event;
+
+    if (eventName === 'webhook.test') {
+      res.status(200).json({ status: 'ok', received: true, test: true, signatureVerified: true });
+      return;
+    }
+
+    if (eventId && db.hasProcessedWebhookEvent(eventId)) {
+      res.status(200).json({ status: 'ok', duplicate: true, eventId });
+      return;
+    }
+
+    const dataType = String(eventData?.type || '').toLowerCase();
+    const isWithdrawalEvent =
+      eventName.startsWith('withdrawal.') ||
+      eventName.startsWith('payout.') ||
+      dataType === 'third_party_payout' ||
+      dataType === 'withdrawal';
+
+    if (isWithdrawalEvent) {
+      const jjumaId = String(eventData?.id || '').trim();
+      const merchantRef = String(eventData?.merchant_reference || eventData?.reference || '').trim();
+      const idemKey = String(eventData?.idempotency_key || '').trim();
+      const matched =
+        db.findAmbassadorWithdrawalByReference(jjumaId) ||
+        db.findAmbassadorWithdrawalByReference(merchantRef) ||
+        db.findAmbassadorWithdrawalByReference(idemKey);
+
+      if (matched) {
+        let authData = eventData;
+        const verifyTarget = jjumaId || merchantRef || idemKey || matched.jjumaReference || matched.transactionRef || matched.id;
+        if (JJUMA_CONFIG.payoutSecretKey && verifyTarget) {
+          const verified = await lookupExpressJjumaPayout(verifyTarget, dataType === 'withdrawal' ? 'withdrawal' : 'payout');
+          if (verified.ok && verified.data) {
+            authData = verified.data;
+          }
+        }
+        const nextStatus = mapExpressJjumaPayoutStatus(
+          authData?.status || eventData?.status,
+          authData?.provider_confirmed ?? eventData?.provider_confirmed,
+          authData?.payout_status || eventData?.payout_status
+        );
+        db.reconcileAmbassadorWithdrawalFromJjuma({
+          withdrawalId: matched.id,
+          nextStatus,
+          payoutStatus: String(authData?.payout_status || eventData?.payout_status || ''),
+          jjumaReference: String(authData?.id || jjumaId || matched.jjumaReference || ''),
+          jjumaFailureReason: authData?.failure_reason
+            ? sanitizeServerText(authData.failure_reason, 280)
+            : eventData?.failure_reason
+              ? sanitizeServerText(eventData.failure_reason, 280)
+              : undefined,
+          jjumaFeeUgx: typeof authData?.total_fee === 'number' ? authData.total_fee : matched.jjumaFeeUgx,
+          adminNote: sanitizeServerText(
+            authData?.failure_reason || eventData?.failure_reason || matched.adminNote || `Webhook ${eventName || 'update'}: ${nextStatus}`,
+            280
+          ),
+          actorId: 'webhook_jjuma',
+          actorName: `JjumaPay Webhook (${eventName || 'payout'})`,
+        });
+      }
+
+      if (eventId) db.recordProcessedWebhookEvent(eventId);
+      res.status(200).json({ status: 'ok', received: true, signatureVerified: true, event: eventName });
+      return;
+    }
+
     const status = (eventData?.status || event?.status || '').toLowerCase();
     const txnId = eventData?.transaction_id || eventData?.id;
     const ref = eventData?.reference || event?.reference;
@@ -3419,7 +3718,7 @@ async function startServer() {
         if (String(match.listingId || '').startsWith('sub_intent_')) {
           const modeMatch = String(match.notes || '').match(/SubMode:(purchase|renewal|upgrade)/i);
           const subMode = (modeMatch ? modeMatch[1].toLowerCase() : 'purchase') as 'purchase' | 'renewal' | 'upgrade';
-          db.activateOrUpdateSubscription({
+          const actSub = db.activateOrUpdateSubscription({
             userId: match.sellerId,
             userName: match.sellerName,
             userPhone: match.accountOrPhone,
@@ -3429,6 +3728,16 @@ async function startServer() {
             transactionId: String(txnId || match.id),
             amountUgx: Number(match.amountUgx || 0),
           });
+          if (actSub.ok && !actSub.alreadyActivated && Number(match.amountUgx || 0) > 0) {
+            db.recordAmbassadorCommission({
+              buyerId: match.sellerId,
+              buyerName: match.sellerName,
+              paymentId: String(txnId || match.id),
+              packageId: match.packageId || 'agent',
+              packageName: match.packageName,
+              amountUgx: Number(match.amountUgx),
+            });
+          }
           match.status = 'successful';
           match.completedAt = match.completedAt || new Date().toISOString();
           db.persist();
@@ -3443,7 +3752,7 @@ async function startServer() {
         if (pendingLock && pendingLock.subscriptionId.startsWith('pending_intent_')) {
           const lockUser = db.getUser(pendingLock.userId);
           const payAmt = Number(eventData?.source_amount ?? eventData?.amount ?? 0);
-          db.activateOrUpdateSubscription({
+          const actPendingSub = db.activateOrUpdateSubscription({
             userId: pendingLock.userId,
             userEmail: lockUser?.email,
             userName: lockUser?.businessName || lockUser?.name || 'Subscriber',
@@ -3454,6 +3763,16 @@ async function startServer() {
             transactionId: String(txnId || ''),
             amountUgx: Number.isFinite(payAmt) && payAmt > 0 ? payAmt : 0,
           });
+          if (actPendingSub.ok && !actPendingSub.alreadyActivated && Number.isFinite(payAmt) && payAmt > 0) {
+            db.recordAmbassadorCommission({
+              buyerUser: lockUser,
+              buyerId: pendingLock.userId,
+              buyerName: lockUser?.name || 'Subscriber',
+              paymentId: String(txnId || ref || pendingLock.subscriptionId),
+              packageId: pendingLock.packageId || 'agent',
+              amountUgx: payAmt,
+            });
+          }
         } else if (txnId && getD1Config().configured) {
           const payAmt = Number(eventData?.source_amount ?? eventData?.amount ?? 0);
           void syncPaymentToD1({
@@ -3470,6 +3789,7 @@ async function startServer() {
       }
     }
 
+    if (eventId) db.recordProcessedWebhookEvent(eventId);
     res.status(200).json({ status: 'ok', received: true, signatureVerified: true });
   });
 
@@ -4746,6 +5066,73 @@ async function startServer() {
       return;
     }
 
+    if (action === 'ambassador-dashboard') {
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required' });
+        return;
+      }
+      const reqUid = String(req.query.userId || '').trim();
+      const targetUserId = callerIsAdmin && reqUid ? reqUid : actor.id;
+      if (actor.id === targetUserId && actor.referredBy) {
+        db.ensureAmbassadorReferral(actor);
+      }
+      const data = db.getAmbassadorDashboard(targetUserId);
+      res.json({
+        success: true,
+        configured: cfg.configured,
+        ...data,
+      });
+      return;
+    }
+
+    if (action === 'ambassador-payout-quote') {
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required' });
+        return;
+      }
+      const netParam = toExpressJjumaNetwork(req.query.network);
+      const amtParam = Math.floor(Number(req.query.amountUgx || 0));
+      const phoneParam = normalizeExpressUgPhone(req.query.phone || actor.phone || '');
+      const networksRes = await fetchExpressJjumaMobileNetworks();
+      let quoteRes: any = null;
+      if (amtParam > 0 && phoneParam.replace(/\D/g, '').length >= 9) {
+        quoteRes = await fetchExpressJjumaPayoutQuote({
+          amount: amtParam,
+          network: netParam,
+          phone: phoneParam,
+          name: actor.name || auth.name || 'Kumpi Ambassador',
+        });
+      }
+      res.json({
+        success: true,
+        configured: Boolean(JJUMA_CONFIG.payoutSecretKey),
+        supportedNetworks: networksRes.ok ? networksRes.networks : ['MTN', 'AIRTEL'],
+        networksCheckedLive: Boolean(networksRes.ok),
+        quote: quoteRes?.ok ? quoteRes.data : null,
+        quoteError: quoteRes && !quoteRes.ok ? quoteRes.error : undefined,
+      });
+      return;
+    }
+
+    if (action === 'admin-ambassador-overview') {
+      if (!auth) {
+        res.status(401).json({ success: false, error: 'Authentication required' });
+        return;
+      }
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Administrator permission required' });
+        return;
+      }
+      const overview = db.getAdminAmbassadorOverview();
+      res.json({
+        success: true,
+        configured: cfg.configured,
+        jjumaWithdrawalConfigured: Boolean(JJUMA_CONFIG.payoutSecretKey),
+        overview,
+      });
+      return;
+    }
+
     if (action === 'wanted') {
       await sendFastPublicJson(req, res, 'd1:wanted', () => ({
         success: true,
@@ -5289,6 +5676,21 @@ async function startServer() {
 
       const now = new Date().toISOString();
       const adminFlag = Boolean(auth.emailVerified && email === ADMIN_EMAIL);
+      const rawReferredBy = sanitizeServerText(body.referredBy || '', 128);
+      let validatedReferredBy = existing?.referredBy ? String(existing.referredBy).trim() : '';
+      if (!validatedReferredBy && rawReferredBy && rawReferredBy !== auth.uid && rawReferredBy !== existing?.id) {
+        const refUser: any = db.getUser(rawReferredBy) || (cfg.configured ? await getUserFromD1({ id: rawReferredBy }).catch(() => null) : null);
+        const refEmail = String(refUser?.email || '').trim().toLowerCase();
+        const refPhoneDigits = String(refUser?.phone || '').replace(/\D/g, '');
+        const userPhoneDigits = phone.replace(/\D/g, '');
+        const isSelfReferral =
+          (refEmail && refEmail === email) ||
+          (refPhoneDigits.length >= 9 && userPhoneDigits.length >= 9 && refPhoneDigits.slice(-9) === userPhoneDigits.slice(-9));
+        if (!isSelfReferral && refUser?.accountStatus !== 'banned') {
+          validatedReferredBy = rawReferredBy;
+        }
+      }
+
       const newProfile: User = {
         id: existing?.id || auth.uid,
         email,
@@ -5325,9 +5727,14 @@ async function startServer() {
         appealReviewedAt: existing?.appealReviewedAt || '',
         verificationStatus: adminFlag ? 'approved' : (existing?.verificationStatus || 'unsubmitted'),
         permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true, canContactSellers: true },
+        ...(validatedReferredBy ? { referredBy: validatedReferredBy } : {}),
+        ambassadorSuspended: Boolean(existing?.ambassadorSuspended),
       };
 
       db.upsertUserRecord(newProfile);
+      if (validatedReferredBy) {
+        db.ensureAmbassadorReferral(newProfile);
+      }
       await syncUserToD1(newProfile).catch(() => false);
       res.status(201).json({ success: true, configured: cfg.configured, user: sanitizeUserForResponse(newProfile) });
       return;
@@ -5661,6 +6068,9 @@ async function startServer() {
           canContactSellers: body.permissions.canContactSellers !== false,
         };
       }
+      if (typeof body.ambassadorSuspended === 'boolean' && (updated.email || '').toLowerCase() !== ADMIN_EMAIL) {
+        updated.ambassadorSuspended = body.ambassadorSuspended;
+      }
 
       const isUserHidden = updated.accountStatus === 'suspended' || updated.accountStatus === 'banned';
       db.upsertUserRecord(updated);
@@ -5763,6 +6173,17 @@ async function startServer() {
         sellerName: String(p.sellerName || actor.name || 'Seller'),
       });
       await syncPaymentToD1(record).catch(() => false);
+      if (!existingPay && Number(record.amountUgx || 0) > 0 && record.status === 'successful') {
+        db.recordAmbassadorCommission({
+          buyerUser: actor.id === sellerId ? actor : undefined,
+          buyerId: sellerId,
+          buyerName: record.sellerName,
+          paymentId: record.id,
+          packageId: String(record.packageId || 'standard'),
+          packageName: record.packageName,
+          amountUgx: Number(record.amountUgx),
+        });
+      }
       res.json({ success: true, configured: cfg.configured, payment: record });
       return;
     }
@@ -6041,6 +6462,17 @@ async function startServer() {
           });
           await syncPaymentToD1(pay).catch(() => false);
         }
+        if (!usedActiveSubscriptionSlot) {
+          db.recordAmbassadorCommission({
+            buyerUser: actor.id === sellerId ? actor : undefined,
+            buyerId: sellerId,
+            buyerName: listing.sellerName || actor.name,
+            paymentId: String(listing.jjumaTransactionId || listing.jjumaReference || payId),
+            packageId: String(listing.packageId || 'standard'),
+            packageName: chosenPkg?.name || listing.packageId || 'Standard Ad',
+            amountUgx: Number(listing.feePaidUgx),
+          });
+        }
       }
       const ok = await syncListingToD1(listing);
       const subscriptionSummary = listing.coveredBySubscription ? db.computeUserSubscriptionSummary(sellerId) : undefined;
@@ -6253,6 +6685,12 @@ async function startServer() {
               nextPatch.jjumaTransactionId = payCheck.transactionId;
               nextPatch.jjumaReference = payCheck.reference;
               nextPatch.status = activatingDraft && liveSettings?.autoApprovePaidListings === false ? 'pending_moderation' : 'active';
+              (nextPatch as any).__ambassadorPayInfo = {
+                paymentId: String(payCheck.transactionId || payCheck.reference || `${existing.id}_${Date.now()}`),
+                packageId: activatingDraft || changingPackage ? targetPkgId : 'renew',
+                packageName: activatingDraft || changingPackage ? (chosenPkg?.name || targetPkgId) : 'Listing Renewal (30 Days)',
+                amountUgx: Number(payCheck.amountUgx || requiredFee),
+              };
             }
           }
         } else {
@@ -6285,11 +6723,24 @@ async function startServer() {
         }
         nextPatch.images = up.urls;
       }
+      const updAmbPayInfo = (nextPatch as any).__ambassadorPayInfo;
+      delete (nextPatch as any).__ambassadorPayInfo;
       const updated = (cfg.configured ? await updateListingFieldsInD1(id, nextPatch) : null) || db.updateListing(id, nextPatch);
       if (updated) {
         db.upsertListingFromSync(updated);
         if (didSubEdit || didSubAct) {
           db.recordSubscriptionActivity(ownerSellerId, didSubAct ? 'reposts' : 'edits', updated.subscriptionId);
+        }
+        if (updAmbPayInfo && updAmbPayInfo.amountUgx > 0) {
+          db.recordAmbassadorCommission({
+            buyerUser: actor.id === ownerSellerId ? actor : undefined,
+            buyerId: ownerSellerId,
+            buyerName: updated.sellerName || actor.name,
+            paymentId: updAmbPayInfo.paymentId,
+            packageId: updAmbPayInfo.packageId,
+            packageName: updAmbPayInfo.packageName,
+            amountUgx: updAmbPayInfo.amountUgx,
+          });
         }
       }
       res.json({ success: Boolean(updated), configured: cfg.configured, listing: updated });
@@ -6357,6 +6808,17 @@ async function startServer() {
       if (!result.ok) {
         res.status(409).json({ success: false, error: result.conflictError });
         return;
+      }
+      if (result.ok && !result.alreadyActivated && verifiedAmount > 0) {
+        db.recordAmbassadorCommission({
+          buyerUser: actor.id === targetUserId ? actor : undefined,
+          buyerId: targetUserId,
+          buyerName: String(body.userName || actor.name || 'Subscriber'),
+          paymentId: verifiedTxnId || verifiedRef,
+          packageId: pkg.id,
+          packageName: pkg.name,
+          amountUgx: verifiedAmount,
+        });
       }
       const summary = db.computeUserSubscriptionSummary(targetUserId);
       res.json({ success: true, configured: cfg.configured, subscription: result.subscription, summary });
@@ -6641,6 +7103,14 @@ async function startServer() {
             });
             await syncPaymentToD1(pay).catch(() => false);
           }
+          db.recordAmbassadorCommission({
+            buyerId: existing.sellerId,
+            buyerName: existing.sellerName || actor.name,
+            paymentId: verifiedTxnId,
+            packageId: 'boosted',
+            packageName: `Banner Boost (${durationDays} Days)`,
+            amountUgx: verifiedFeeUgx,
+          });
         }
       }
       res.json({ success: Boolean(updated), configured: cfg.configured, listing: updated });
@@ -6757,6 +7227,13 @@ async function startServer() {
             'nationalIdR2Key',
             'allowDocumentUpdate',
             'accountType',
+            'referredBy',
+            'referred_by',
+            'ambassadorSuspended',
+            'ambassador_suspended',
+            'ambassadorBalance',
+            'ambassadorPendingBalance',
+            'ambassadorTotalEarned',
           ];
           const attemptedForbidden = forbiddenSelfKeys.find(
             (k) => data[k] !== undefined && JSON.stringify(data[k]) !== JSON.stringify((existing as any)?.[k])
@@ -6801,6 +7278,8 @@ async function startServer() {
               isVerified: existing ? Boolean(existing.isVerified) : false,
               accountStatus: existing?.accountStatus || 'active',
               permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true, canContactSellers: true },
+              referredBy: existing?.referredBy,
+              ambassadorSuspended: existing?.ambassadorSuspended,
             };
         db.upsertUserRecord(safeUser);
         ok = await syncUserToD1(safeUser);
@@ -6898,6 +7377,17 @@ async function startServer() {
             return;
           }
           ok = await syncPaymentToD1({ ...data, sellerId: actor.id, amountUgx: payCheck.amountUgx, status: 'successful', reference: payCheck.reference });
+          if (payCheck.amountUgx > 0) {
+            db.recordAmbassadorCommission({
+              buyerUser: actor,
+              buyerId: actor.id,
+              buyerName: actor.name,
+              paymentId: payCheck.transactionId || String(data.id || payCheck.reference),
+              packageId: String(data.packageId || 'standard'),
+              packageName: data.packageName,
+              amountUgx: payCheck.amountUgx,
+            });
+          }
         } else {
           ok = await syncPaymentToD1(data);
         }
@@ -7282,6 +7772,342 @@ async function startServer() {
       }
       const result = await cleanupPrivateAdminTablesInPublicD1();
       res.status(result.success || !result.configured ? 200 : 502).json(result);
+      return;
+    }
+
+    if (action === 'ambassador-sync-referral') {
+      const userId = actor.id;
+      let refRec = null;
+      if (actor.referredBy) {
+        refRec = db.ensureAmbassadorReferral(actor);
+      }
+      res.json({
+        success: true,
+        configured: cfg.configured,
+        referred: Boolean(refRec || db.getAdminAmbassadorOverview().referrals.some((r) => r.referredUserId === userId)),
+      });
+      return;
+    }
+
+    if (action === 'ambassador-payout-quote') {
+      const amountUgx = Math.floor(Number(body.amountUgx || 0));
+      const network = toExpressJjumaNetwork(body.network);
+      const userPhone = normalizeExpressUgPhone(body.userPhone || body.phone || actor.phone || '');
+      const networksRes = await fetchExpressJjumaMobileNetworks();
+      let quoteRes: any = null;
+      if (amountUgx > 0 && userPhone.replace(/\D/g, '').length >= 9) {
+        quoteRes = await fetchExpressJjumaPayoutQuote({
+          amount: amountUgx,
+          network,
+          phone: userPhone,
+          name: actor.name || auth.name || 'Kumpi Ambassador',
+        });
+      }
+      res.json({
+        success: true,
+        configured: Boolean(JJUMA_CONFIG.payoutSecretKey),
+        supportedNetworks: networksRes.ok ? networksRes.networks : ['MTN', 'AIRTEL'],
+        networksCheckedLive: Boolean(networksRes.ok),
+        quote: quoteRes?.ok ? quoteRes.data : null,
+        quoteError: quoteRes && !quoteRes.ok ? quoteRes.error : undefined,
+      });
+      return;
+    }
+
+    if (action === 'ambassador-withdraw') {
+      if (!checkServerRateLimit(`amb_with:${actor.id}`, 5, 5 * 60 * 1000)) {
+        res.status(429).json({ success: false, error: 'Too many withdrawal attempts. Please wait a few minutes.' });
+        return;
+      }
+      if (actor.accountStatus === 'suspended' || actor.accountStatus === 'banned') {
+        res.status(403).json({ success: false, error: 'Suspended or banned accounts cannot request withdrawals.' });
+        return;
+      }
+      const userPhone = normalizeExpressUgPhone(body.userPhone || body.phone || actor.phone || actor.whatsapp || '');
+      if (!userPhone || userPhone.replace(/\D/g, '').length < 9) {
+        res.status(400).json({ success: false, error: 'Valid Ugandan Mobile Money phone number is required.' });
+        return;
+      }
+
+      const amountUgx = Math.floor(Number(body.amountUgx || 0));
+      const network = body.network === 'airtel_money' ? 'airtel_money' : 'mtn_momo';
+      const fallbackMerchantRef = `amb_with_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const idempotencyKey = sanitizeExpressIdempotencyKey(body.idempotencyKey, fallbackMerchantRef);
+
+      const settings = db.getSettings();
+      const feeUgx = Math.max(0, Number(settings.ambassadorWithdrawalFeeUgx ?? 500));
+      const netAmountUgx = Math.max(0, amountUgx - feeUgx);
+      const requireManualApproval = settings.ambassadorRequireManualApproval !== false;
+      const payoutSecretKey = JJUMA_CONFIG.payoutSecretKey;
+
+      let nextStatus: 'pending' | 'approved' | 'processing' | 'paid' = 'pending';
+      let payoutStatus = '';
+      let jjumaReference = '';
+      let jjumaFeeUgx: number | undefined;
+      let jjumaTestMode = false;
+      let adminNote = '';
+
+      if (!payoutSecretKey) {
+        adminNote = requireManualApproval
+          ? 'Awaiting administrator approval. Configure JJUMA_SECRET_KEY / JJUMA_PAYOUT_SECRET_KEY to enable JjumaPay Third-Party Payouts.'
+          : 'Queued as pending payout. Configure JJUMA_SECRET_KEY / JJUMA_PAYOUT_SECRET_KEY to enable JjumaPay Third-Party Payouts.';
+      } else if (requireManualApproval) {
+        adminNote = 'Awaiting administrator approval before JjumaPay payout disbursement.';
+      } else {
+        const preCheck = db.getAmbassadorDashboard(actor.id);
+        if (settings.ambassadorProgramEnabled === false) {
+          res.status(403).json({ success: false, error: 'The Ambassador Program is currently disabled by administrator.' });
+          return;
+        }
+        if (preCheck.ambassadorSuspended) {
+          res.status(403).json({ success: false, error: 'Your ambassador account has been suspended by an administrator.' });
+          return;
+        }
+        const minW = Math.max(500, Number(settings.ambassadorMinWithdrawalUgx ?? 10000));
+        if (
+          amountUgx >= minW &&
+          amountUgx > feeUgx &&
+          amountUgx <= preCheck.stats.availableBalanceUgx &&
+          !preCheck.withdrawals.some((w) => ['pending', 'approved', 'processing'].includes(w.status))
+        ) {
+          const payoutResult = await createExpressJjumaPayout({
+            idempotencyKey,
+            amount: netAmountUgx,
+            merchantReference: fallbackMerchantRef,
+            narration: 'Kumpi Market Ambassador Commission Payout',
+            metadata: {
+              user_id: actor.id,
+              gross_amount_ugx: amountUgx,
+              platform_fee_ugx: feeUgx,
+            },
+            network: toExpressJjumaNetwork(network),
+            phone: userPhone,
+            name: actor.name || auth.name || 'Kumpi Ambassador',
+          });
+
+          if (payoutResult.outcomeUnknown) {
+            nextStatus = 'processing';
+            payoutStatus = 'outcome_unknown';
+            jjumaReference = String(payoutResult.data?.id || payoutResult.data?.reference || '');
+            adminNote =
+              'JjumaPay payout outcome unconfirmed due to network/gateway timeout. Funds remain safely reserved — check status using the same reference before retrying.';
+          } else if (!payoutResult.ok) {
+            res.status(payoutResult.statusCode >= 400 && payoutResult.statusCode < 500 ? payoutResult.statusCode : 502).json({
+              success: false,
+              error: payoutResult.error || 'JjumaPay declined the payout request. Your wallet balance was not changed.',
+              code: payoutResult.code,
+            });
+            return;
+          } else if (payoutResult.testMode) {
+            nextStatus = 'pending';
+            payoutStatus = 'validated_test_mode';
+            jjumaTestMode = true;
+            const qFee = Number(payoutResult.raw?.quote?.total_fee ?? payoutResult.data?.total_fee);
+            if (Number.isFinite(qFee)) jjumaFeeUgx = qFee;
+            adminNote = 'Validated with JjumaPay test key (test_mode=true). No live Mobile Money transfer was executed.';
+          } else {
+            const d = payoutResult.data || {};
+            const mapped = mapExpressJjumaPayoutStatus(d.status, d.provider_confirmed, d.payout_status);
+            jjumaReference = String(d.id || d.reference || d.merchant_reference || '');
+            payoutStatus = String(d.payout_status || '');
+            if (typeof d.total_fee === 'number') jjumaFeeUgx = d.total_fee;
+            if (['failed', 'rejected', 'cancelled'].includes(mapped)) {
+              res.status(400).json({
+                success: false,
+                error: String(d.failure_reason || d.message || 'JjumaPay rejected this payout. Wallet balance unchanged.'),
+              });
+              return;
+            }
+            nextStatus = mapped as 'pending' | 'approved' | 'processing' | 'paid';
+            if (nextStatus !== 'paid') {
+              adminNote = sanitizeServerText(
+                d.message || payoutResult.raw?.message || `Submitted to JjumaPay (${d.status || 'processing'}). Final confirmation follows by webhook.`,
+                280
+              );
+            }
+          }
+        }
+      }
+
+      const result = db.requestAmbassadorWithdrawal({
+        userId: actor.id,
+        userName: actor.name || auth.name || 'Ambassador',
+        userPhone,
+        network,
+        amountUgx,
+        idempotencyKey,
+        status: nextStatus,
+        payoutStatus,
+        jjumaReference,
+        jjumaFeeUgx,
+        jjumaTestMode,
+        adminNote,
+      });
+      if (!result.ok) {
+        res.status(result.statusCode || 400).json({ success: false, error: result.error });
+        return;
+      }
+      res.status(201).json({
+        success: true,
+        configured: cfg.configured,
+        withdrawal: result.withdrawal,
+        ...(result.dashboard || {}),
+      });
+      return;
+    }
+
+    if (action === 'admin-ambassador-manage') {
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: 'Administrator permission required.' });
+        return;
+      }
+      const operation = String(body.operation || body.actionType || '').trim().toLowerCase();
+
+      if (operation === 'disburse_jjuma') {
+        const withdrawalId = String(body.withdrawalId || '').trim();
+        if (!withdrawalId) {
+          res.status(400).json({ success: false, error: 'withdrawalId is required.' });
+          return;
+        }
+        const w = db.getAmbassadorWithdrawalById(withdrawalId);
+        if (!w) {
+          res.status(404).json({ success: false, error: 'Withdrawal request not found.' });
+          return;
+        }
+        if (!['pending', 'approved'].includes(w.status)) {
+          res.status(409).json({ success: false, error: `Cannot initiate JjumaPay payout for withdrawal in "${w.status}" status.` });
+          return;
+        }
+        if (!JJUMA_CONFIG.payoutSecretKey) {
+          res.status(503).json({ success: false, error: 'JJUMA_SECRET_KEY / JJUMA_PAYOUT_SECRET_KEY is not configured on the server.' });
+          return;
+        }
+        const idempotencyKey = sanitizeExpressIdempotencyKey(w.transactionRef, w.id);
+        const netAmt = Math.max(0, Number(w.netAmountUgx ?? (w.amountUgx - (w.feeUgx ?? 0))));
+        const payoutResult = await createExpressJjumaPayout({
+          idempotencyKey,
+          amount: netAmt,
+          merchantReference: w.id,
+          narration: sanitizeServerText(body.adminNote || 'Kumpi Market Ambassador Commission Payout', 140),
+          metadata: { withdrawal_id: w.id, user_id: w.userId, approved_by: actor.id },
+          network: toExpressJjumaNetwork(w.network),
+          phone: normalizeExpressUgPhone(w.userPhone),
+          name: w.userName || 'Kumpi Ambassador',
+        });
+
+        if (payoutResult.outcomeUnknown) {
+          const rec = db.reconcileAmbassadorWithdrawalFromJjuma({
+            withdrawalId: w.id,
+            nextStatus: 'processing',
+            payoutStatus: 'outcome_unknown',
+            jjumaReference: String(payoutResult.data?.id || payoutResult.data?.reference || w.jjumaReference || ''),
+            adminNote: 'JjumaPay payout outcome unconfirmed after dispatch. Click "Check Jjuma Status" to verify before taking further action.',
+            actorId: actor.id,
+            actorName: actor.name || auth.email || 'Admin',
+          });
+          res.json({ success: rec.ok, withdrawal: rec.withdrawal, outcomeUnknown: true, configured: cfg.configured });
+          return;
+        }
+        if (!payoutResult.ok) {
+          res.status(payoutResult.statusCode >= 400 && payoutResult.statusCode < 500 ? payoutResult.statusCode : 502).json({
+            success: false,
+            error: payoutResult.error || 'JjumaPay declined the payout disbursement.',
+            code: payoutResult.code,
+          });
+          return;
+        }
+        if (payoutResult.testMode) {
+          const qFee = Number(payoutResult.raw?.quote?.total_fee ?? payoutResult.data?.total_fee);
+          const rec = db.reconcileAmbassadorWithdrawalFromJjuma({
+            withdrawalId: w.id,
+            nextStatus: 'approved',
+            payoutStatus: 'validated_test_mode',
+            jjumaFeeUgx: Number.isFinite(qFee) ? qFee : w.jjumaFeeUgx,
+            adminNote: 'Validated with JjumaPay test key (test_mode=true). No live Mobile Money transfer was executed.',
+            actorId: actor.id,
+            actorName: actor.name || auth.email || 'Admin',
+          });
+          res.json({ success: rec.ok, withdrawal: rec.withdrawal, testMode: true, configured: cfg.configured });
+          return;
+        }
+        const d = payoutResult.data || {};
+        const nextSt = mapExpressJjumaPayoutStatus(d.status, d.provider_confirmed, d.payout_status);
+        const rec = db.reconcileAmbassadorWithdrawalFromJjuma({
+          withdrawalId: w.id,
+          nextStatus: nextSt,
+          payoutStatus: String(d.payout_status || ''),
+          jjumaReference: String(d.id || d.reference || w.jjumaReference || ''),
+          jjumaFailureReason: d.failure_reason ? sanitizeServerText(d.failure_reason, 280) : undefined,
+          jjumaFeeUgx: typeof d.total_fee === 'number' ? d.total_fee : w.jjumaFeeUgx,
+          adminNote: sanitizeServerText(body.adminNote || d.message || payoutResult.raw?.message || w.adminNote || '', 280),
+          actorId: actor.id,
+          actorName: actor.name || auth.email || 'Admin',
+        });
+        res.json({ success: rec.ok, withdrawal: rec.withdrawal, configured: cfg.configured });
+        return;
+      }
+
+      if (operation === 'sync_withdrawal_status') {
+        const withdrawalId = String(body.withdrawalId || '').trim();
+        if (!withdrawalId) {
+          res.status(400).json({ success: false, error: 'withdrawalId is required.' });
+          return;
+        }
+        const w = db.getAmbassadorWithdrawalById(withdrawalId);
+        if (!w) {
+          res.status(404).json({ success: false, error: 'Withdrawal request not found.' });
+          return;
+        }
+        if (!JJUMA_CONFIG.payoutSecretKey) {
+          res.status(503).json({ success: false, error: 'JJUMA_SECRET_KEY / JJUMA_PAYOUT_SECRET_KEY is not configured.' });
+          return;
+        }
+        const lookupId = String(w.jjumaReference || w.transactionRef || w.id).trim();
+        let lookup = await lookupExpressJjumaPayout(lookupId, 'payout');
+        if (!lookup.ok && lookupId !== w.id) {
+          lookup = await lookupExpressJjumaPayout(w.id, 'payout');
+        }
+        if (!lookup.ok) {
+          res.status(502).json({ success: false, error: lookup.error || 'Could not retrieve payout status from JjumaPay.' });
+          return;
+        }
+        const d = lookup.data || {};
+        const nextSt = mapExpressJjumaPayoutStatus(d.status, d.provider_confirmed, d.payout_status);
+        const rec = db.reconcileAmbassadorWithdrawalFromJjuma({
+          withdrawalId: w.id,
+          nextStatus: nextSt,
+          payoutStatus: String(d.payout_status || ''),
+          jjumaReference: String(d.id || d.reference || w.jjumaReference || ''),
+          jjumaFailureReason: d.failure_reason ? sanitizeServerText(d.failure_reason, 280) : undefined,
+          jjumaFeeUgx: typeof d.total_fee === 'number' ? d.total_fee : w.jjumaFeeUgx,
+          adminNote: sanitizeServerText(d.failure_reason || d.message || w.adminNote || '', 280),
+          actorId: actor.id,
+          actorName: actor.name || auth.email || 'Admin',
+        });
+        res.json({ success: rec.ok, withdrawal: rec.withdrawal, ignored: rec.ignored, configured: cfg.configured });
+        return;
+      }
+
+      const result = db.adminManageAmbassador({
+        operation,
+        actorId: actor.id,
+        actorName: actor.name || auth.email || 'Admin',
+        userId: body.userId ? String(body.userId) : undefined,
+        commissionId: body.commissionId ? String(body.commissionId) : undefined,
+        withdrawalId: body.withdrawalId ? String(body.withdrawalId) : undefined,
+        reason: body.reason ? sanitizeServerText(body.reason, 300) : undefined,
+        adminNote: body.adminNote ? sanitizeServerText(body.adminNote, 300) : undefined,
+        jjumaReference: body.jjumaReference || body.transactionRef ? sanitizeServerText(body.jjumaReference || body.transactionRef, 120) : undefined,
+      });
+      if (!result.ok) {
+        res.status(result.statusCode || 400).json({ success: false, error: result.error });
+        return;
+      }
+      if (result.userId && typeof result.ambassadorSuspended === 'boolean') {
+        const u = db.getUser(String(result.userId));
+        if (u) await syncUserToD1(u).catch(() => false);
+      }
+      res.json({ ...result, configured: cfg.configured });
       return;
     }
 

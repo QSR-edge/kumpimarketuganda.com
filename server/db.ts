@@ -21,6 +21,12 @@ import type {
   AdminSubscriptionOverview,
   EligibleSubscriptionTier,
   PromotionPackage,
+  AmbassadorReferral,
+  AmbassadorCommission,
+  AmbassadorWithdrawal,
+  AmbassadorAuditLog,
+  AmbassadorStats,
+  AdminAmbassadorOverview,
 } from '../src/types.ts';
 import {
   DEFAULT_LISTING_PACKAGES,
@@ -89,6 +95,11 @@ export interface DatabaseSchema {
   packageSubscriptions?: PackageSubscription[];
   subscriptionPaymentLocks?: Record<string, { subscriptionId: string; userId: string; packageId: string; createdAt: string }>;
   subscriptionAuditLogs?: SubscriptionAuditLog[];
+  ambassadorReferrals?: AmbassadorReferral[];
+  ambassadorCommissions?: AmbassadorCommission[];
+  ambassadorWithdrawals?: AmbassadorWithdrawal[];
+  ambassadorAuditLogs?: AmbassadorAuditLog[];
+  processedWebhookEventIds?: string[];
 }
 
 const defaultSettings: PlatformSettings = {
@@ -111,7 +122,24 @@ const defaultSettings: PlatformSettings = {
   freeBoostEnabled: false,
   boostBannerDurationDays: 14,
   boostBannerRotationSeconds: 5,
-  packages: DEFAULT_LISTING_PACKAGES
+  packages: DEFAULT_LISTING_PACKAGES,
+  ambassadorCommissionPercent: 5,
+  ambassadorMinWithdrawalUgx: 10000,
+  ambassadorWithdrawalFeeUgx: 500,
+  ambassadorQualifyingPackages: [
+    'standard',
+    'featured',
+    'boosted',
+    'urgent',
+    'agent',
+    'bronze',
+    'business_pro',
+    'business_golden',
+    'diamond',
+    'renew',
+  ],
+  ambassadorRequireManualApproval: true,
+  ambassadorProgramEnabled: true,
 };
 
 const defaultUsers: User[] = [
@@ -390,21 +418,24 @@ const defaultAuditLogs: AuditLog[] = [
   }
 ];
 
-class Database {
+export class Database {
   private data: DatabaseSchema;
+  private dbFile: string;
 
-  constructor() {
+  constructor(customDbFile?: string) {
+    this.dbFile = customDbFile ? path.resolve(customDbFile) : DB_FILE;
     this.data = this.loadData();
     this.purgeExpiredListings();
   }
 
   private loadData(): DatabaseSchema {
     try {
-      if (!fs.existsSync(DATA_DIR)) {
-        fs.mkdirSync(DATA_DIR, { recursive: true });
+      const targetDir = path.dirname(this.dbFile);
+      if (!fs.existsSync(targetDir)) {
+        fs.mkdirSync(targetDir, { recursive: true });
       }
-      if (fs.existsSync(DB_FILE)) {
-        const raw: DatabaseSchema = JSON.parse(fs.readFileSync(DB_FILE, 'utf-8'));
+      if (fs.existsSync(this.dbFile)) {
+        const raw: DatabaseSchema = JSON.parse(fs.readFileSync(this.dbFile, 'utf-8'));
         // Ensure new demo listings (e.g. Lira, Kampala) are synced into disk DB
         const existingIds = new Set((raw.listings || []).map((l: any) => l.id));
         let modified = false;
@@ -437,6 +468,26 @@ class Database {
         }
         if (!Array.isArray((raw as any).subscriptionAuditLogs)) {
           (raw as any).subscriptionAuditLogs = [];
+          modified = true;
+        }
+        if (!Array.isArray((raw as any).ambassadorReferrals)) {
+          (raw as any).ambassadorReferrals = [];
+          modified = true;
+        }
+        if (!Array.isArray((raw as any).ambassadorCommissions)) {
+          (raw as any).ambassadorCommissions = [];
+          modified = true;
+        }
+        if (!Array.isArray((raw as any).ambassadorWithdrawals)) {
+          (raw as any).ambassadorWithdrawals = [];
+          modified = true;
+        }
+        if (!Array.isArray((raw as any).ambassadorAuditLogs)) {
+          (raw as any).ambassadorAuditLogs = [];
+          modified = true;
+        }
+        if (!Array.isArray((raw as any).processedWebhookEventIds)) {
+          (raw as any).processedWebhookEventIds = [];
           modified = true;
         }
 
@@ -486,6 +537,11 @@ class Database {
       packageSubscriptions: [],
       subscriptionPaymentLocks: {},
       subscriptionAuditLogs: [],
+      ambassadorReferrals: [],
+      ambassadorCommissions: [],
+      ambassadorWithdrawals: [],
+      ambassadorAuditLogs: [],
+      processedWebhookEventIds: [],
     };
     this.saveData(initialData);
     return initialData;
@@ -501,10 +557,11 @@ class Database {
   private saveData(data: DatabaseSchema) {
     this.dataVersion += 1;
     try {
-      if (!fs.existsSync(DATA_DIR)) {
-        fs.mkdirSync(DATA_DIR, { recursive: true });
+      const targetDir = path.dirname(this.dbFile);
+      if (!fs.existsSync(targetDir)) {
+        fs.mkdirSync(targetDir, { recursive: true });
       }
-      fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf-8');
+      fs.writeFileSync(this.dbFile, JSON.stringify(data, null, 2), 'utf-8');
     } catch (e) {
       console.error('Failed to persist database file', e);
     }
@@ -516,10 +573,11 @@ class Database {
     this.persistTimeout = setTimeout(() => {
       this.persistTimeout = null;
       try {
-        if (!fs.existsSync(DATA_DIR)) {
-          fs.mkdirSync(DATA_DIR, { recursive: true });
+        const targetDir = path.dirname(this.dbFile);
+        if (!fs.existsSync(targetDir)) {
+          fs.mkdirSync(targetDir, { recursive: true });
         }
-        fs.promises.writeFile(DB_FILE, JSON.stringify(this.data, null, 2), 'utf-8').catch((err) => {
+        fs.promises.writeFile(this.dbFile, JSON.stringify(this.data, null, 2), 'utf-8').catch((err) => {
           console.error('Async persist error:', err);
         });
       } catch (e) {
@@ -614,11 +672,25 @@ class Database {
       u => u.id === user.id || (cleanEmail && (u.email || '').trim().toLowerCase() === cleanEmail)
     );
     if (index === -1) {
-      this.data.users.unshift(user);
+      const cleanedNew = { ...user };
+      if (cleanedNew.referredBy === cleanedNew.id) {
+        delete cleanedNew.referredBy;
+      }
+      this.data.users.unshift(cleanedNew);
       this.persist();
-      return user;
+      return cleanedNew;
     }
-    const merged: User = { ...this.data.users[index], ...user };
+    const prev = this.data.users[index];
+    const preservedReferredBy =
+      prev.referredBy && String(prev.referredBy).trim()
+        ? String(prev.referredBy).trim()
+        : (user.referredBy && String(user.referredBy).trim() !== prev.id ? String(user.referredBy).trim() : undefined);
+    const merged: User = {
+      ...prev,
+      ...user,
+      ...(preservedReferredBy ? { referredBy: preservedReferredBy } : {}),
+    };
+    if (!preservedReferredBy) delete merged.referredBy;
     this.data.users[index] = merged;
     this.persist();
     return merged;
@@ -919,10 +991,11 @@ class Database {
     }
     if (changed) {
       try {
-        if (!fs.existsSync(DATA_DIR)) {
-          fs.mkdirSync(DATA_DIR, { recursive: true });
+        const targetDir = path.dirname(this.dbFile);
+        if (!fs.existsSync(targetDir)) {
+          fs.mkdirSync(targetDir, { recursive: true });
         }
-        fs.promises.writeFile(DB_FILE, JSON.stringify(this.data, null, 2), 'utf-8').catch(() => {});
+        fs.promises.writeFile(this.dbFile, JSON.stringify(this.data, null, 2), 'utf-8').catch(() => {});
       } catch {}
     }
     return updatedAds;
@@ -2407,6 +2480,675 @@ class Database {
       byPackage,
       subscriptions: allSubs,
       auditLogs: this.getSubscriptionAuditLogs().slice(0, 120),
+    };
+  }
+
+  // --- Ambassador Program (Single-Level Direct Referral & Commission Engine) ---
+
+  private canonicalAmbassadorPkg(rawPkgId: unknown): string {
+    const clean = String(rawPkgId || '').trim().toLowerCase();
+    if (!clean) return 'standard';
+    if (clean === 'bronze' || clean === 'agent_starter') return 'agent';
+    if (clean === 'business' || clean === 'business_pro_pack') return 'business_pro';
+    if (clean === 'golden' || clean === 'business_gold') return 'business_golden';
+    return clean;
+  }
+
+  isAmbassadorPackageEligible(pkgId: string): boolean {
+    const configured = Array.isArray(this.data.settings.ambassadorQualifyingPackages)
+      ? this.data.settings.ambassadorQualifyingPackages
+      : defaultSettings.ambassadorQualifyingPackages!;
+    const canonicalTarget = this.canonicalAmbassadorPkg(pkgId);
+    const rawLower = String(pkgId || '').trim().toLowerCase();
+    const normalizedSet = new Set(configured.map((p) => this.canonicalAmbassadorPkg(p)));
+    const rawSet = new Set(configured.map((p) => String(p || '').trim().toLowerCase()));
+    if (normalizedSet.has(canonicalTarget) || rawSet.has(rawLower)) return true;
+    if (canonicalTarget === 'agent' && (rawSet.has('bronze') || rawSet.has('agent'))) return true;
+    return false;
+  }
+
+  addAmbassadorAuditLog(entry: Omit<AmbassadorAuditLog, 'id' | 'timestamp'>): AmbassadorAuditLog {
+    if (!Array.isArray(this.data.ambassadorAuditLogs)) this.data.ambassadorAuditLogs = [];
+    const rec: AmbassadorAuditLog = {
+      ...entry,
+      id: `amb_log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: new Date().toISOString(),
+    };
+    this.data.ambassadorAuditLogs.unshift(rec);
+    if (this.data.ambassadorAuditLogs.length > 1000) {
+      this.data.ambassadorAuditLogs = this.data.ambassadorAuditLogs.slice(0, 1000);
+    }
+    this.persist();
+    return rec;
+  }
+
+  isAmbassadorSuspended(userId: string): boolean {
+    if (!userId) return false;
+    const u = this.getUser(userId);
+    if (u) {
+      if (u.accountStatus === 'suspended' || u.accountStatus === 'banned') return true;
+      if (u.ambassadorSuspended === true) return true;
+    }
+    const logs = Array.isArray(this.data.ambassadorAuditLogs) ? this.data.ambassadorAuditLogs : [];
+    const latest = logs.find(
+      (l) => l.targetType === 'ambassador' && l.targetId === userId && (l.action === 'AMBASSADOR_SUSPENDED' || l.action === 'AMBASSADOR_UNSUSPENDED')
+    );
+    return latest?.action === 'AMBASSADOR_SUSPENDED';
+  }
+
+  ensureAmbassadorReferral(userObj: Partial<User> | null | undefined): AmbassadorReferral | null {
+    if (!userObj?.id || !userObj?.referredBy) return null;
+    if (!Array.isArray(this.data.ambassadorReferrals)) this.data.ambassadorReferrals = [];
+    const referredUserId = String(userObj.id).trim();
+    const referrerId = String(userObj.referredBy).trim();
+    if (!referredUserId || !referrerId || referredUserId === referrerId) return null;
+
+    const existing = this.data.ambassadorReferrals.find((r) => r.referredUserId === referredUserId);
+    if (existing) return existing;
+
+    const referrer = this.getUser(referrerId);
+    if (referrer) {
+      if (referrer.accountStatus === 'banned') return null;
+      const refEmail = (referrer.email || '').trim().toLowerCase();
+      const uEmail = (userObj.email || '').trim().toLowerCase();
+      const refPhoneDigits = (referrer.phone || '').replace(/\D/g, '');
+      const uPhoneDigits = (userObj.phone || '').replace(/\D/g, '');
+      if (
+        (refEmail && uEmail && refEmail === uEmail) ||
+        (refPhoneDigits.length >= 9 && uPhoneDigits.length >= 9 && refPhoneDigits.slice(-9) === uPhoneDigits.slice(-9))
+      ) {
+        return null;
+      }
+    }
+
+    const rec: AmbassadorReferral = {
+      id: `ref_${referredUserId}`,
+      referrerId,
+      referredUserId,
+      referredUserName: String(userObj.name || 'User').slice(0, 120),
+      referredUserEmail: String(userObj.email || '').trim().toLowerCase(),
+      referredUserPhone: String(userObj.phone || '').slice(0, 40),
+      joinedAt: userObj.joinedDate ? `${userObj.joinedDate}T00:00:00.000Z` : new Date().toISOString(),
+    };
+    this.data.ambassadorReferrals.unshift(rec);
+    this.addAmbassadorAuditLog({
+      actorId: referredUserId,
+      actorName: rec.referredUserName,
+      action: 'REFERRAL_RECORDED',
+      targetType: 'referral',
+      targetId: rec.id,
+      details: `Recorded permanent direct referral: ${rec.referredUserName} (${referredUserId}) referred by ${referrerId}.`,
+    });
+    this.persist();
+    return rec;
+  }
+
+  recordAmbassadorCommission(params: {
+    buyerUser?: User | null;
+    buyerId: string;
+    buyerName?: string;
+    paymentId: string;
+    packageId: string;
+    packageName?: string;
+    amountUgx: number;
+  }): { recorded: boolean; commission?: AmbassadorCommission; skipped?: string } {
+    const buyerId = String(params.buyerId || '').trim();
+    const paymentId = String(params.paymentId || '').trim();
+    const amountUgx = Number(params.amountUgx || 0);
+    if (!buyerId || !paymentId || !Number.isFinite(amountUgx) || amountUgx <= 0) {
+      return { recorded: false, skipped: 'invalid_payment_or_zero_amount' };
+    }
+    if (this.data.settings.ambassadorProgramEnabled === false) {
+      return { recorded: false, skipped: 'program_disabled' };
+    }
+    if (!this.isAmbassadorPackageEligible(params.packageId)) {
+      return { recorded: false, skipped: 'package_not_qualifying' };
+    }
+
+    if (!Array.isArray(this.data.ambassadorCommissions)) this.data.ambassadorCommissions = [];
+    if (!Array.isArray(this.data.ambassadorReferrals)) this.data.ambassadorReferrals = [];
+
+    if (this.data.ambassadorCommissions.some((c) => c.paymentId === paymentId)) {
+      return { recorded: false, skipped: 'duplicate_payment_commission' };
+    }
+
+    // Strictly SINGLE-LEVEL direct referrer resolution
+    const buyerUser = params.buyerUser || this.getUser(buyerId);
+    const existingRef = this.data.ambassadorReferrals.find((r) => r.referredUserId === buyerId);
+    const referrerId = String(buyerUser?.referredBy || existingRef?.referrerId || '').trim();
+    if (!referrerId || referrerId === buyerId) {
+      return { recorded: false, skipped: 'no_direct_referrer' };
+    }
+    if (this.isAmbassadorSuspended(referrerId)) {
+      return { recorded: false, skipped: 'referrer_suspended' };
+    }
+
+    if (!existingRef) {
+      this.ensureAmbassadorReferral({
+        ...(buyerUser || {}),
+        id: buyerId,
+        name: params.buyerName || buyerUser?.name || 'Seller',
+        referredBy: referrerId,
+      });
+    }
+
+    const ratePercent = Math.max(0, Math.min(100, Number(this.data.settings.ambassadorCommissionPercent ?? 5)));
+    const commissionUgx = Math.round((amountUgx * ratePercent) / 100);
+    if (commissionUgx <= 0) {
+      return { recorded: false, skipped: 'zero_commission' };
+    }
+
+    const pkgMap = normalizePackagesMap(this.data.settings.packages, this.data.settings);
+    const canonicalPkg = this.canonicalAmbassadorPkg(params.packageId);
+    const pkgLabel =
+      String(params.packageName || '').trim() ||
+      String(pkgMap[canonicalPkg]?.name || params.packageId || 'Package');
+
+    const comm: AmbassadorCommission = {
+      id: `comm_${paymentId}`,
+      referrerId,
+      referredUserId: buyerId,
+      referredUserName: String(params.buyerName || buyerUser?.name || 'Seller').slice(0, 120),
+      paymentId,
+      packageId: String(params.packageId || canonicalPkg),
+      packageName: pkgLabel,
+      packageFeeUgx: amountUgx,
+      commissionPercent: ratePercent,
+      commissionUgx,
+      status: 'approved',
+      createdAt: new Date().toISOString(),
+    };
+    this.data.ambassadorCommissions.unshift(comm);
+    this.addAmbassadorAuditLog({
+      actorId: 'system',
+      actorName: 'Commission Engine',
+      action: 'COMMISSION_RECORDED',
+      targetType: 'commission',
+      targetId: comm.id,
+      details: `Credited UGX ${commissionUgx.toLocaleString()} (${ratePercent}% of UGX ${amountUgx.toLocaleString()}) to ${referrerId} from direct referral ${comm.referredUserName} (${buyerId}) on ${pkgLabel}.`,
+    });
+    this.persist();
+    return { recorded: true, commission: comm };
+  }
+
+  getAmbassadorDashboard(userId: string): {
+    stats: AmbassadorStats;
+    referrals: AmbassadorReferral[];
+    commissions: AmbassadorCommission[];
+    withdrawals: AmbassadorWithdrawal[];
+    ambassadorSuspended: boolean;
+  } {
+    const rawRefs = (this.data.ambassadorReferrals || []).filter((r) => r.referrerId === userId);
+    const commissions = (this.data.ambassadorCommissions || [])
+      .filter((c) => c.referrerId === userId)
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    const withdrawals = (this.data.ambassadorWithdrawals || [])
+      .filter((w) => w.userId === userId)
+      .sort((a, b) => new Date(b.requestedAt).getTime() - new Date(a.requestedAt).getTime());
+
+    const referrals: AmbassadorReferral[] = rawRefs
+      .map((ref) => {
+        const childComms = commissions.filter(
+          (c) => c.referredUserId === ref.referredUserId && c.status !== 'cancelled'
+        );
+        return {
+          ...ref,
+          successfulPurchasesCount: childComms.length,
+          totalSpentUgx: childComms.reduce((s, c) => s + Number(c.packageFeeUgx || 0), 0),
+          totalCommissionGeneratedUgx: childComms.reduce((s, c) => s + Number(c.commissionUgx || 0), 0),
+        };
+      })
+      .sort((a, b) => new Date(b.joinedAt).getTime() - new Date(a.joinedAt).getTime());
+
+    const nonCancelledComms = commissions.filter((c) => c.status !== 'cancelled');
+    const approvedOrPaidComms = commissions
+      .filter((c) => c.status === 'approved' || c.status === 'paid')
+      .reduce((s, c) => s + Number(c.commissionUgx || 0), 0);
+    const pendingCommsUgx = commissions
+      .filter((c) => c.status === 'pending')
+      .reduce((s, c) => s + Number(c.commissionUgx || 0), 0);
+    const totalEarnedUgx = nonCancelledComms.reduce((s, c) => s + Number(c.commissionUgx || 0), 0);
+
+    const committedWithdrawalsUgx = withdrawals
+      .filter((w) => ['pending', 'approved', 'processing', 'paid'].includes(w.status))
+      .reduce((s, w) => s + Number(w.amountUgx || 0), 0);
+    const pendingWithdrawalsUgx = withdrawals
+      .filter((w) => ['pending', 'approved', 'processing'].includes(w.status))
+      .reduce((s, w) => s + Number(w.amountUgx || 0), 0);
+    const totalWithdrawnUgx = withdrawals
+      .filter((w) => w.status === 'paid')
+      .reduce((s, w) => s + Number(w.amountUgx || 0), 0);
+
+    const stats: AmbassadorStats = {
+      totalReferrals: referrals.length,
+      successfulPurchasesCount: nonCancelledComms.length,
+      availableBalanceUgx: Math.max(0, approvedOrPaidComms - committedWithdrawalsUgx),
+      pendingBalanceUgx: pendingCommsUgx + pendingWithdrawalsUgx,
+      totalEarnedUgx,
+      totalWithdrawnUgx,
+      commissionRatePercent: Math.max(0, Math.min(100, Number(this.data.settings.ambassadorCommissionPercent ?? 5))),
+      minWithdrawalUgx: Math.max(500, Number(this.data.settings.ambassadorMinWithdrawalUgx ?? 10000)),
+      withdrawalFeeUgx: Math.max(0, Number(this.data.settings.ambassadorWithdrawalFeeUgx ?? 500)),
+      programEnabled: this.data.settings.ambassadorProgramEnabled !== false,
+      requireManualApproval: this.data.settings.ambassadorRequireManualApproval !== false,
+      jjumaWithdrawalConfigured: Boolean(
+        String(process.env.JJUMA_PAYOUT_SECRET_KEY || process.env.JJUMA_SECRET_KEY || '').trim()
+      ),
+    };
+
+    return {
+      stats,
+      referrals,
+      commissions,
+      withdrawals,
+      ambassadorSuspended: this.isAmbassadorSuspended(userId),
+    };
+  }
+
+  hasProcessedWebhookEvent(eventId: string): boolean {
+    const clean = String(eventId || '').trim();
+    if (!clean) return false;
+    return Array.isArray(this.data.processedWebhookEventIds) && this.data.processedWebhookEventIds.includes(clean);
+  }
+
+  recordProcessedWebhookEvent(eventId: string): void {
+    const clean = String(eventId || '').trim();
+    if (!clean) return;
+    if (!Array.isArray(this.data.processedWebhookEventIds)) this.data.processedWebhookEventIds = [];
+    if (!this.data.processedWebhookEventIds.includes(clean)) {
+      this.data.processedWebhookEventIds.unshift(clean);
+      if (this.data.processedWebhookEventIds.length > 2000) {
+        this.data.processedWebhookEventIds = this.data.processedWebhookEventIds.slice(0, 2000);
+      }
+      this.persist();
+    }
+  }
+
+  getAmbassadorWithdrawalById(withdrawalId: string): AmbassadorWithdrawal | undefined {
+    const clean = String(withdrawalId || '').trim();
+    if (!clean) return undefined;
+    return (this.data.ambassadorWithdrawals || []).find((w) => w.id === clean);
+  }
+
+  findAmbassadorWithdrawalByReference(lookup: string): AmbassadorWithdrawal | undefined {
+    const clean = String(lookup || '').trim();
+    if (!clean) return undefined;
+    return (this.data.ambassadorWithdrawals || []).find(
+      (w) => w.id === clean || w.jjumaReference === clean || w.transactionRef === clean
+    );
+  }
+
+  requestAmbassadorWithdrawal(params: {
+    userId: string;
+    userName: string;
+    userPhone: string;
+    network: 'mtn_momo' | 'airtel_money';
+    amountUgx: number;
+    idempotencyKey?: string;
+    status?: AmbassadorWithdrawal['status'];
+    payoutStatus?: string;
+    jjumaReference?: string;
+    jjumaFeeUgx?: number;
+    jjumaTestMode?: boolean;
+    adminNote?: string;
+  }): {
+    ok: boolean;
+    error?: string;
+    statusCode?: number;
+    withdrawal?: AmbassadorWithdrawal;
+    dashboard?: ReturnType<Database['getAmbassadorDashboard']>;
+  } {
+    if (!Array.isArray(this.data.ambassadorWithdrawals)) this.data.ambassadorWithdrawals = [];
+    if (this.data.settings.ambassadorProgramEnabled === false) {
+      return { ok: false, statusCode: 403, error: 'The Ambassador Program is currently disabled by administrator.' };
+    }
+    if (this.isAmbassadorSuspended(params.userId)) {
+      return { ok: false, statusCode: 403, error: 'Your ambassador account has been suspended by an administrator.' };
+    }
+
+    const minWithdrawal = Math.max(500, Number(this.data.settings.ambassadorMinWithdrawalUgx ?? 10000));
+    const feeUgx = Math.max(0, Number(this.data.settings.ambassadorWithdrawalFeeUgx ?? 500));
+    const amountUgx = Math.floor(Number(params.amountUgx || 0));
+
+    if (!Number.isFinite(amountUgx) || amountUgx < minWithdrawal) {
+      return { ok: false, statusCode: 400, error: `Minimum withdrawal amount is UGX ${minWithdrawal.toLocaleString()}.` };
+    }
+    if (amountUgx <= feeUgx) {
+      return { ok: false, statusCode: 400, error: `Withdrawal amount must exceed the UGX ${feeUgx.toLocaleString()} transaction fee.` };
+    }
+    if (
+      this.data.ambassadorWithdrawals.some(
+        (w) => w.userId === params.userId && ['pending', 'approved', 'processing'].includes(w.status)
+      )
+    ) {
+      return {
+        ok: false,
+        statusCode: 409,
+        error: 'You already have a pending withdrawal request. Please wait for it to finish processing.',
+      };
+    }
+    const idem = String(params.idempotencyKey || '').trim();
+    if (idem && this.data.ambassadorWithdrawals.some((w) => w.transactionRef === idem)) {
+      return { ok: false, statusCode: 409, error: 'Duplicate withdrawal request detected.' };
+    }
+
+    const dash = this.getAmbassadorDashboard(params.userId);
+    if (amountUgx > dash.stats.availableBalanceUgx) {
+      return {
+        ok: false,
+        statusCode: 400,
+        error: `Insufficient available balance. Available: UGX ${dash.stats.availableBalanceUgx.toLocaleString()}.`,
+      };
+    }
+
+    const now = new Date().toISOString();
+    const netAmountUgx = Math.max(0, amountUgx - feeUgx);
+    const status = params.status || 'pending';
+    const rec: AmbassadorWithdrawal = {
+      id: `amb_with_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      userId: params.userId,
+      userName: String(params.userName || 'Ambassador').slice(0, 120),
+      userPhone: params.userPhone,
+      network: params.network,
+      amountUgx,
+      feeUgx,
+      netAmountUgx,
+      status,
+      payoutStatus: params.payoutStatus || '',
+      jjumaFeeUgx: params.jjumaFeeUgx,
+      jjumaTestMode: params.jjumaTestMode,
+      transactionRef: idem || `WDR-${Date.now().toString().slice(-8)}`,
+      jjumaReference: params.jjumaReference || '',
+      adminNote: params.adminNote || '',
+      requestedAt: now,
+      processedAt: status === 'paid' ? now : '',
+    };
+    this.data.ambassadorWithdrawals.unshift(rec);
+    this.addAmbassadorAuditLog({
+      actorId: params.userId,
+      actorName: rec.userName,
+      action: 'WITHDRAWAL_REQUESTED',
+      targetType: 'withdrawal',
+      targetId: rec.id,
+      details: `Requested UGX ${amountUgx.toLocaleString()} (fee UGX ${feeUgx.toLocaleString()}, net UGX ${netAmountUgx.toLocaleString()}) to ${params.network} ${params.userPhone}. Status: ${rec.status}.${rec.jjumaReference ? ` Jjuma ID: ${rec.jjumaReference}.` : ''}`,
+    });
+    this.persist();
+    return {
+      ok: true,
+      withdrawal: rec,
+      dashboard: this.getAmbassadorDashboard(params.userId),
+    };
+  }
+
+  reconcileAmbassadorWithdrawalFromJjuma(params: {
+    withdrawalId: string;
+    nextStatus: AmbassadorWithdrawal['status'];
+    payoutStatus?: string;
+    jjumaReference?: string;
+    jjumaFailureReason?: string;
+    jjumaFeeUgx?: number;
+    adminNote?: string;
+    actorId?: string;
+    actorName?: string;
+  }): { ok: boolean; ignored?: boolean; error?: string; statusCode?: number; withdrawal?: AmbassadorWithdrawal } {
+    if (!Array.isArray(this.data.ambassadorWithdrawals)) this.data.ambassadorWithdrawals = [];
+    const idx = this.data.ambassadorWithdrawals.findIndex((w) => w.id === params.withdrawalId);
+    if (idx === -1) return { ok: false, statusCode: 404, error: 'Withdrawal request not found.' };
+    const w = this.data.ambassadorWithdrawals[idx];
+
+    const terminalRestored = new Set<AmbassadorWithdrawal['status']>(['rejected', 'failed', 'cancelled']);
+    // Monotonic terminal state guards (per JjumaPay safety guarantees):
+    // 1. A paid withdrawal can never be downgraded or reversed to failed/rejected.
+    // 2. A definitively failed/rejected/cancelled withdrawal can never be marked paid afterwards.
+    if (w.status === 'paid') {
+      return { ok: true, ignored: true, withdrawal: w };
+    }
+    if (terminalRestored.has(w.status)) {
+      return { ok: true, ignored: true, withdrawal: w };
+    }
+
+    const now = new Date().toISOString();
+    const isTerminalNow = params.nextStatus === 'paid' || terminalRestored.has(params.nextStatus);
+    const updated: AmbassadorWithdrawal = {
+      ...w,
+      status: params.nextStatus,
+      payoutStatus: params.payoutStatus !== undefined ? params.payoutStatus : w.payoutStatus,
+      jjumaReference: params.jjumaReference || w.jjumaReference || '',
+      jjumaFailureReason: params.jjumaFailureReason !== undefined ? params.jjumaFailureReason : w.jjumaFailureReason,
+      jjumaFeeUgx: params.jjumaFeeUgx !== undefined ? params.jjumaFeeUgx : w.jjumaFeeUgx,
+      adminNote: params.adminNote !== undefined ? params.adminNote : w.adminNote,
+      processedAt: isTerminalNow ? (w.processedAt || now) : (w.processedAt || ''),
+    };
+    this.data.ambassadorWithdrawals[idx] = updated;
+
+    const actionLabel =
+      params.nextStatus === 'paid'
+        ? 'WITHDRAWAL_PAID'
+        : terminalRestored.has(params.nextStatus)
+          ? 'WITHDRAWAL_FAILED_FUNDS_RESTORED'
+          : params.nextStatus === 'processing'
+            ? 'WITHDRAWAL_PROCESSING'
+            : 'WITHDRAWAL_APPROVED';
+    const noteSuffix = terminalRestored.has(params.nextStatus)
+      ? ' Reserved funds automatically restored to ambassador available wallet.'
+      : '';
+    this.addAmbassadorAuditLog({
+      actorId: params.actorId || 'system_jjuma',
+      actorName: params.actorName || 'JjumaPay Payout Sync',
+      action: actionLabel,
+      targetType: 'withdrawal',
+      targetId: w.id,
+      details: `${actionLabel} (${w.status} -> ${params.nextStatus}) for ${w.userName}: UGX ${Number(w.amountUgx || 0).toLocaleString()} (${w.userPhone}).${updated.jjumaReference ? ` Jjuma Ref: ${updated.jjumaReference}.` : ''}${params.jjumaFailureReason ? ` Reason: ${params.jjumaFailureReason}.` : ''}${noteSuffix}`,
+    });
+    this.persist();
+    return { ok: true, withdrawal: updated };
+  }
+
+  adminManageAmbassador(params: {
+    operation: string;
+    actorId: string;
+    actorName: string;
+    userId?: string;
+    commissionId?: string;
+    withdrawalId?: string;
+    reason?: string;
+    adminNote?: string;
+    jjumaReference?: string;
+  }): { ok: boolean; error?: string; statusCode?: number; [key: string]: any } {
+    const operation = String(params.operation || '').trim().toLowerCase();
+    if (!Array.isArray(this.data.ambassadorCommissions)) this.data.ambassadorCommissions = [];
+    if (!Array.isArray(this.data.ambassadorWithdrawals)) this.data.ambassadorWithdrawals = [];
+
+    if (operation === 'suspend_ambassador' || operation === 'unsuspend_ambassador') {
+      const userId = String(params.userId || '').trim();
+      if (!userId) return { ok: false, statusCode: 400, error: 'userId is required.' };
+      const suspended = operation === 'suspend_ambassador';
+      const target = this.getUser(userId);
+      if (target && target.email?.toLowerCase() === 'saviorquest3@gmail.com' && suspended) {
+        return { ok: false, statusCode: 403, error: 'Protected administrator cannot be suspended.' };
+      }
+      if (target) {
+        this.updateUser(userId, { ambassadorSuspended: suspended });
+      }
+      const reason = String(params.reason || params.adminNote || '').trim().slice(0, 300);
+      this.addAmbassadorAuditLog({
+        actorId: params.actorId,
+        actorName: params.actorName,
+        action: suspended ? 'AMBASSADOR_SUSPENDED' : 'AMBASSADOR_UNSUSPENDED',
+        targetType: 'ambassador',
+        targetId: userId,
+        details: reason || (suspended ? `Suspended ambassador ${userId}` : `Re-activated ambassador ${userId}`),
+      });
+      this.persist();
+      return { ok: true, userId, ambassadorSuspended: suspended };
+    }
+
+    if (operation === 'cancel_commission') {
+      const commissionId = String(params.commissionId || '').trim();
+      if (!commissionId) return { ok: false, statusCode: 400, error: 'commissionId is required.' };
+      const idx = this.data.ambassadorCommissions.findIndex((c) => c.id === commissionId);
+      if (idx === -1) return { ok: false, statusCode: 404, error: 'Commission record not found.' };
+      const comm = this.data.ambassadorCommissions[idx];
+      const updated: AmbassadorCommission = { ...comm, status: 'cancelled' };
+      this.data.ambassadorCommissions[idx] = updated;
+      const reason = String(params.reason || params.adminNote || 'Cancelled by administrator').trim().slice(0, 300);
+      this.addAmbassadorAuditLog({
+        actorId: params.actorId,
+        actorName: params.actorName,
+        action: 'COMMISSION_CANCELLED',
+        targetType: 'commission',
+        targetId: commissionId,
+        details: `Cancelled UGX ${Number(comm.commissionUgx || 0).toLocaleString()} commission for ${comm.referrerId}: ${reason}`,
+      });
+      this.persist();
+      return { ok: true, commission: updated };
+    }
+
+    if (['approve_withdrawal', 'reject_withdrawal', 'mark_paid'].includes(operation)) {
+      const withdrawalId = String(params.withdrawalId || '').trim();
+      if (!withdrawalId) return { ok: false, statusCode: 400, error: 'withdrawalId is required.' };
+      const idx = this.data.ambassadorWithdrawals.findIndex((w) => w.id === withdrawalId);
+      if (idx === -1) return { ok: false, statusCode: 404, error: 'Withdrawal request not found.' };
+      const w = this.data.ambassadorWithdrawals[idx];
+      if (['rejected', 'failed', 'cancelled', 'paid'].includes(w.status)) {
+        return { ok: false, statusCode: 409, error: `Withdrawal is already ${w.status} and cannot be modified.` };
+      }
+
+      const nextStatus: AmbassadorWithdrawal['status'] =
+        operation === 'reject_withdrawal' ? 'rejected' : operation === 'mark_paid' ? 'paid' : 'approved';
+      const now = new Date().toISOString();
+      const adminNote = String(params.adminNote || params.reason || w.adminNote || '').trim().slice(0, 300);
+      const jjumaReference = String(params.jjumaReference || w.jjumaReference || '').trim().slice(0, 120);
+      const updated: AmbassadorWithdrawal = {
+        ...w,
+        status: nextStatus,
+        adminNote,
+        jjumaReference,
+        processedAt: nextStatus === 'paid' || nextStatus === 'rejected' ? now : (w.processedAt || ''),
+      };
+      this.data.ambassadorWithdrawals[idx] = updated;
+
+      const actionLabel =
+        nextStatus === 'rejected'
+          ? 'WITHDRAWAL_REJECTED'
+          : nextStatus === 'paid'
+            ? 'WITHDRAWAL_PAID'
+            : 'WITHDRAWAL_APPROVED';
+      const noteSuffix = nextStatus === 'rejected'
+        ? ' Funds automatically restored to ambassador available balance.'
+        : '';
+      this.addAmbassadorAuditLog({
+        actorId: params.actorId,
+        actorName: params.actorName,
+        action: actionLabel,
+        targetType: 'withdrawal',
+        targetId: withdrawalId,
+        details: `${actionLabel} for ${w.userName || w.userId}: UGX ${Number(w.amountUgx || 0).toLocaleString()} (${w.userPhone}).${jjumaReference ? ` Ref: ${jjumaReference}.` : ''}${adminNote ? ` Note: ${adminNote}` : ''}${noteSuffix}`,
+      });
+      this.persist();
+      return { ok: true, withdrawal: updated };
+    }
+
+    return { ok: false, statusCode: 400, error: 'Unsupported ambassador management operation.' };
+  }
+
+  getAdminAmbassadorOverview(): AdminAmbassadorOverview {
+    for (const u of this.data.users) {
+      if (u?.id && u?.referredBy) {
+        this.ensureAmbassadorReferral(u);
+      }
+    }
+
+    const rawRefs = Array.isArray(this.data.ambassadorReferrals) ? this.data.ambassadorReferrals : [];
+    const commissions = [...(this.data.ambassadorCommissions || [])].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+    const withdrawals = [...(this.data.ambassadorWithdrawals || [])].sort(
+      (a, b) => new Date(b.requestedAt).getTime() - new Date(a.requestedAt).getTime()
+    );
+    const auditLogs = [...(this.data.ambassadorAuditLogs || [])].slice(0, 250);
+
+    const referrals: AmbassadorReferral[] = rawRefs
+      .map((ref) => {
+        const childComms = commissions.filter(
+          (c) => c.referredUserId === ref.referredUserId && c.status !== 'cancelled'
+        );
+        return {
+          ...ref,
+          successfulPurchasesCount: childComms.length,
+          totalSpentUgx: childComms.reduce((s, c) => s + Number(c.packageFeeUgx || 0), 0),
+          totalCommissionGeneratedUgx: childComms.reduce((s, c) => s + Number(c.commissionUgx || 0), 0),
+        };
+      })
+      .sort((a, b) => new Date(b.joinedAt).getTime() - new Date(a.joinedAt).getTime());
+
+    const ambassadorIds = new Set<string>();
+    for (const r of referrals) if (r.referrerId) ambassadorIds.add(r.referrerId);
+    for (const c of commissions) if (c.referrerId) ambassadorIds.add(c.referrerId);
+    for (const w of withdrawals) if (w.userId) ambassadorIds.add(w.userId);
+    for (const u of this.data.users) if (u.id) ambassadorIds.add(u.id);
+
+    const ambassadors = Array.from(ambassadorIds)
+      .map((uid) => {
+        const u: User = this.getUser(uid) || {
+          id: uid,
+          name: 'Member',
+          email: '',
+          phone: '',
+          role: 'seller',
+          district: '',
+          isVerified: false,
+          joinedDate: '',
+        };
+        const myRefs = referrals.filter((r) => r.referrerId === uid);
+        const myComms = commissions.filter((c) => c.referrerId === uid);
+        const myWithdrawals = withdrawals.filter((w) => w.userId === uid);
+        const approvedComms = myComms
+          .filter((c) => c.status === 'approved' || c.status === 'paid')
+          .reduce((s, c) => s + Number(c.commissionUgx || 0), 0);
+        const pendingComms = myComms
+          .filter((c) => c.status === 'pending')
+          .reduce((s, c) => s + Number(c.commissionUgx || 0), 0);
+        const nonCancelled = myComms.filter((c) => c.status !== 'cancelled');
+        const totalEarnedUgx = nonCancelled.reduce((s, c) => s + Number(c.commissionUgx || 0), 0);
+        const committedW = myWithdrawals
+          .filter((w) => ['pending', 'approved', 'processing', 'paid'].includes(w.status))
+          .reduce((s, w) => s + Number(w.amountUgx || 0), 0);
+        const pendingW = myWithdrawals
+          .filter((w) => ['pending', 'approved', 'processing'].includes(w.status))
+          .reduce((s, w) => s + Number(w.amountUgx || 0), 0);
+        const suspended = this.isAmbassadorSuspended(uid);
+
+        return {
+          user: { ...u, ambassadorSuspended: suspended },
+          referralCount: myRefs.length,
+          successfulPurchasesCount: nonCancelled.length,
+          totalEarnedUgx,
+          currentBalanceUgx: Math.max(0, approvedComms - committedW),
+          pendingBalanceUgx: pendingComms + pendingW,
+          withdrawalsCount: myWithdrawals.length,
+          status: suspended ? 'suspended' : 'active',
+        };
+      })
+      .sort((a, b) => b.referralCount - a.referralCount || b.totalEarnedUgx - a.totalEarnedUgx);
+
+    const pendingWithdrawals = withdrawals.filter((w) => ['pending', 'approved', 'processing'].includes(w.status));
+    const totalCommissionsPaidUgx = commissions
+      .filter((c) => c.status !== 'cancelled')
+      .reduce((s, c) => s + Number(c.commissionUgx || 0), 0);
+
+    return {
+      totalAmbassadors: ambassadors.filter((a) => a.referralCount > 0 || a.totalEarnedUgx > 0).length,
+      totalReferrals: referrals.length,
+      totalCommissionsPaidUgx,
+      totalSuccessfulPurchases: commissions.filter((c) => c.status !== 'cancelled').length,
+      pendingWithdrawalsCount: pendingWithdrawals.length,
+      pendingWithdrawalsTotalUgx: pendingWithdrawals.reduce((s, w) => s + Number(w.amountUgx || 0), 0),
+      ambassadors,
+      referrals,
+      commissions,
+      withdrawals,
+      auditLogs,
     };
   }
 

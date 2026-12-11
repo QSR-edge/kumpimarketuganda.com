@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext';
 import { Advertisement, PaymentTransaction, Conversation } from '../types';
 import { api, getAlternateImageUrl, normalizeImageUrl, setActiveCheckoutContext } from '../lib/api';
 import { ProtectedKycImage } from './ProtectedKycImage';
+import { AmbassadorDashboard } from './AmbassadorDashboard';
 import { UGANDA_REGIONS, ALL_DISTRICTS } from '../data/districts';
 import { inferRegionFromDistrict } from '../lib/packages';
 import {
@@ -44,10 +45,13 @@ import {
   FileText,
   Mail,
   Flame,
+  Award,
   ChevronLeft,
   ChevronRight,
   Edit3,
-  RefreshCw
+  RefreshCw,
+  Menu,
+  Crown
 } from 'lucide-react';
 import { BoostListingModal } from './BoostListingModal';
 import { RestrictionAppealBanner } from './RestrictionAppealBanner';
@@ -87,7 +91,7 @@ export const MyDashboard: React.FC = () => {
   const [listings, setListings] = useState<Advertisement[]>([]);
   const [payments, setPayments] = useState<PaymentTransaction[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
-  const activeTab = dashboardTab;
+  const activeTab = dashboardTab || 'overview';
   const setActiveTab = setDashboardTab;
   const [listingsPage, setListingsPage] = useState(1);
   const [receiptsPage, setReceiptsPage] = useState(1);
@@ -98,7 +102,17 @@ export const MyDashboard: React.FC = () => {
   const [isSendingReply, setIsSendingReply] = useState(false);
   const [selectedReceipt, setSelectedReceipt] = useState<PaymentTransaction | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [isNavDrawerOpen, setIsNavDrawerOpen] = useState(false);
   const chatScrollRef = React.useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isNavDrawerOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsNavDrawerOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isNavDrawerOpen]);
 
   // Pending Payment Verification Modal & PIN Auto-detection State
   const [verifyingPendingAd, setVerifyingPendingAd] = useState<Advertisement | null>(null);
@@ -1104,8 +1118,7 @@ export const MyDashboard: React.FC = () => {
 
   return (
     <div className="w-full min-w-0 px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-6">
-      {/* Live Restriction & Appeal Banner */}
-      <RestrictionAppealBanner />
+
 
       {/* Onboarding Banner if user skipped modal */}
       {needsOnboarding && (
@@ -1257,107 +1270,267 @@ export const MyDashboard: React.FC = () => {
       {/* 2b. My Subscription Card */}
       <MySubscriptionPanel compact onManageProductsClick={() => setActiveTab('listings')} />
 
-      {/* 3. Main Dashboard Layout: Left-Hand Sidebar Navigation + Right-Hand Active Page Content */}
-      <div className="flex flex-col lg:flex-row gap-6 items-start w-full min-w-0">
-        {/* Left-Hand Sidebar Navigation Panel */}
-        <aside className="w-full lg:w-64 xl:w-72 shrink-0">
-          <div className="bg-white rounded-2xl border border-slate-200 p-3 shadow-xs space-y-1.5 lg:sticky lg:top-4">
-            <div className="px-3 py-1.5 text-[10px] font-black uppercase tracking-wider text-slate-400">
-              Account Navigation
-            </div>
+      {/* 3. Main Dashboard Layout: Left-Hand Slider Drawer Navigation + Full-Width Active Page Content */}
+      <div className="w-full min-w-0 space-y-4">
+        {/* Compact Drawer Trigger & Active View Bar */}
+        <div className="bg-white rounded-xl border border-slate-200 px-3 py-2 flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => setIsNavDrawerOpen(true)}
+            aria-label="Open dashboard navigation menu"
+            aria-expanded={isNavDrawerOpen}
+            className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Menu className="w-4 h-4 shrink-0" />
+            <span>Menu</span>
+            <span className="text-slate-400" aria-hidden="true">·</span>
+            <span className="text-emerald-400 font-bold">
+              {activeTab === 'listings'
+                ? 'My Advertisements'
+                : activeTab === 'inquiries'
+                  ? 'Messages'
+                  : activeTab === 'receipts'
+                    ? 'Payment Receipts'
+                    : activeTab === 'analytics'
+                      ? 'Analytics & Leads'
+                      : activeTab === 'profile'
+                        ? 'Profile & Verification'
+                        : 'Ambassador Program'}
+            </span>
+          </button>
 
-            <button
-              type="button"
-              onClick={() => setActiveTab('listings')}
-              className={`w-full text-left justify-start px-3.5 py-2.5 min-h-[42px] text-xs font-bold rounded-xl transition-all flex items-center gap-2.5 cursor-pointer ${
-                activeTab === 'listings' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              <ShoppingBag className="w-4 h-4 shrink-0" />
-              <span className="flex-1 truncate">My Advertisements</span>
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${
-                activeTab === 'listings' ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'
-              }`}>
-                {listings.length}
-              </span>
-            </button>
+          <button
+            type="button"
+            onClick={loadDashboardData}
+            title="Refresh Dashboard"
+            className="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <RotateCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-emerald-600' : ''}`} />
+            <span className="hidden sm:inline">Refresh</span>
+          </button>
+        </div>
 
-            {currentUser && (
+        {/* Left-Hand Slider Drawer */}
+        <div
+          className={`fixed inset-0 z-[75] transition-opacity duration-200 ${
+            isNavDrawerOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+          }`}
+          aria-hidden={!isNavDrawerOpen}
+        >
+          <div
+            className="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px]"
+            onClick={() => setIsNavDrawerOpen(false)}
+          />
+          <aside
+            className={`fixed inset-y-0 left-0 z-[76] w-72 max-w-[85vw] bg-white border-r border-slate-200 shadow-2xl flex flex-col transform transition-transform duration-200 ease-out ${
+              isNavDrawerOpen ? 'translate-x-0' : '-translate-x-full'
+            }`}
+          >
+            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-extrabold text-slate-900 truncate">Account Navigation</div>
+                <div className="text-[11px] text-slate-500 truncate">
+                  {currentUser.businessName || currentUser.name}
+                </div>
+              </div>
               <button
                 type="button"
-                onClick={() => setActiveTab('inquiries')}
-                className={`w-full text-left justify-start px-3.5 py-2.5 min-h-[42px] text-xs font-bold rounded-xl transition-all flex items-center gap-2.5 cursor-pointer ${
-                  activeTab === 'inquiries' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-700 hover:bg-slate-100'
+                onClick={() => setIsNavDrawerOpen(false)}
+                aria-label="Close navigation drawer"
+                className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <nav className="flex-1 overflow-y-auto p-3 space-y-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('overview' as any);
+                  setIsNavDrawerOpen(false);
+                }}
+                className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
+                  activeTab === 'overview'
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-700 hover:bg-slate-100'
                 }`}
               >
-                <MessageCircle className="w-4 h-4 shrink-0" />
-                <span className="flex-1 truncate">Messages</span>
-                {conversations.length > 0 && (
-                  <span className="px-1.5 py-0.2 bg-emerald-600 text-white rounded-full text-[10px]">
-                    {conversations.length}
+                <TrendingUp className="w-4 h-4 shrink-0" />
+                <span className="flex-1 truncate">Overview &amp; Stats</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('subscription' as any);
+                  setIsNavDrawerOpen(false);
+                }}
+                className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
+                  activeTab === 'subscription'
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <Crown className={`w-4 h-4 shrink-0 ${activeTab === 'subscription' ? 'text-amber-400' : 'text-amber-600'}`} />
+                <span className="flex-1 truncate">My Subscription &amp; Slots</span>
+                {userSubscription && (
+                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">
+                    {userSubscription.availableSlots} left
                   </span>
                 )}
               </button>
-            )}
 
-            {currentUser && (
+              <div className="pt-2 pb-1 border-t border-slate-100 px-3 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                Management
+              </div>
+
               <button
                 type="button"
-                onClick={() => setActiveTab('receipts')}
-                className={`w-full text-left justify-start px-3.5 py-2.5 min-h-[42px] text-xs font-bold rounded-xl transition-all flex items-center gap-2.5 cursor-pointer ${
-                  activeTab === 'receipts' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-700 hover:bg-slate-100'
+                onClick={() => {
+                  setActiveTab('listings');
+                  setIsNavDrawerOpen(false);
+                }}
+                className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
+                  activeTab === 'listings'
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-700 hover:bg-slate-100'
                 }`}
               >
-                <Receipt className="w-4 h-4 shrink-0" />
-                <span className="flex-1 truncate">Payment Receipts</span>
-                <span className={`px-1.5 py-0.2 rounded-full text-[10px] ${
-                  activeTab === 'receipts' ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'
-                }`}>
-                  {payments.length}
+                <ShoppingBag className="w-4 h-4 shrink-0" />
+                <span className="flex-1 truncate">My Advertisements</span>
+                <span
+                  className={`text-[11px] font-bold tabular-nums ${
+                    activeTab === 'listings' ? 'text-emerald-400' : 'text-slate-500'
+                  }`}
+                >
+                  {listings.length}
                 </span>
               </button>
-            )}
 
+              {currentUser && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('inquiries');
+                    setIsNavDrawerOpen(false);
+                  }}
+                  className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
+                    activeTab === 'inquiries'
+                      ? 'bg-slate-900 text-white'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <MessageCircle className="w-4 h-4 shrink-0" />
+                  <span className="flex-1 truncate">Messages</span>
+                  {conversations.length > 0 && (
+                    <span
+                      className={`text-[11px] font-bold tabular-nums ${
+                        activeTab === 'inquiries' ? 'text-emerald-400' : 'text-emerald-700'
+                      }`}
+                    >
+                      {conversations.length}
+                    </span>
+                  )}
+                </button>
+              )}
 
+              {currentUser && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('receipts');
+                    setIsNavDrawerOpen(false);
+                  }}
+                  className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
+                    activeTab === 'receipts'
+                      ? 'bg-slate-900 text-white'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <Receipt className="w-4 h-4 shrink-0" />
+                  <span className="flex-1 truncate">Payment Receipts</span>
+                  <span
+                    className={`text-[11px] font-bold tabular-nums ${
+                      activeTab === 'receipts' ? 'text-emerald-400' : 'text-slate-500'
+                    }`}
+                  >
+                    {payments.length}
+                  </span>
+                </button>
+              )}
 
-            <button
-              type="button"
-              onClick={() => setActiveTab('analytics')}
-              className={`w-full text-left justify-start px-3.5 py-2.5 min-h-[42px] text-xs font-bold rounded-xl transition-all flex items-center gap-2.5 cursor-pointer ${
-                activeTab === 'analytics' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              <TrendingUp className="w-4 h-4 shrink-0" />
-              <span className="flex-1 truncate">Analytics &amp; Leads</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('profile')}
-              className={`w-full text-left justify-start px-3.5 py-2.5 min-h-[42px] text-xs font-bold rounded-xl transition-all flex items-center gap-2.5 cursor-pointer ${
-                activeTab === 'profile' ? 'bg-slate-900 text-white shadow-xs' : 'text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              <IdCard className="w-4 h-4 shrink-0" />
-              <span className="flex-1 truncate">Profile &amp; Verification</span>
-            </button>
-
-            <div className="pt-2 border-t border-slate-100">
               <button
                 type="button"
-                onClick={loadDashboardData}
+                onClick={() => {
+                  setActiveTab('analytics');
+                  setIsNavDrawerOpen(false);
+                }}
+                className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
+                  activeTab === 'analytics'
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <TrendingUp className="w-4 h-4 shrink-0" />
+                <span className="flex-1 truncate">Analytics &amp; Leads</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('profile');
+                  setIsNavDrawerOpen(false);
+                }}
+                className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
+                  activeTab === 'profile'
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <IdCard className="w-4 h-4 shrink-0" />
+                <span className="flex-1 truncate">Profile &amp; Verification</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('ambassador');
+                  setIsNavDrawerOpen(false);
+                }}
+                className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
+                  activeTab === 'ambassador'
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <Award className={`w-4 h-4 shrink-0 ${activeTab === 'ambassador' ? 'text-emerald-400' : 'text-emerald-600'}`} />
+                <span className="flex-1 truncate">Ambassador Program</span>
+              </button>
+            </nav>
+
+            <div className="p-3 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => {
+                  loadDashboardData();
+                  setIsNavDrawerOpen(false);
+                }}
                 title="Refresh Dashboard"
-                className="w-full text-left justify-start px-3.5 py-2 text-xs font-semibold rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors flex items-center gap-2 cursor-pointer"
+                className="w-full px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition-colors flex items-center justify-center gap-2 cursor-pointer"
               >
                 <RotateCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-emerald-600' : ''}`} />
                 <span>Refresh Data</span>
               </button>
             </div>
-          </div>
-        </aside>
+          </aside>
+        </div>
 
-        {/* Right-Hand Active Page Content */}
-        <section className="flex-1 min-w-0 w-full space-y-5">
+        {/* Active Page Content */}
+        <section className="w-full min-w-0 space-y-5">
+
+      {/* Tab Content: Ambassador Program */}
+      {activeTab === 'ambassador' && <AmbassadorDashboard />}
 
       {/* 4. Tab Content: My Advertisements */}
       {activeTab === 'listings' && (

@@ -16,7 +16,12 @@ import {
   AdminPasscodeStatus,
   PackageSubscription,
   UserSubscriptionSummary,
-  AdminSubscriptionOverview
+  AdminSubscriptionOverview,
+  AmbassadorReferral,
+  AmbassadorCommission,
+  AmbassadorWithdrawal,
+  AmbassadorStats,
+  AdminAmbassadorOverview
 } from '../types';
 import { INITIAL_LISTINGS, INITIAL_SETTINGS, INITIAL_CATEGORIES, INITIAL_WANTED_REQUESTS } from '../data/initialData';
 import { getFirebaseIdToken } from './firebase';
@@ -975,6 +980,9 @@ export const api = {
     if (!token) {
       throw new Error('Please verify your Google or Email login first before submitting registration details.');
     }
+    const storedRefRaw = typeof window !== 'undefined' ? localStorage.getItem('kmu_referral_code') : null;
+    const storedRef = storedRefRaw ? sanitizePlainText(storedRefRaw, 128).trim() : '';
+
     const cleanPayload = {
       ...payload,
       businessName: payload.businessName ? sanitizePlainText(payload.businessName, 150) : undefined,
@@ -987,14 +995,38 @@ export const api = {
       locationDetails: payload.locationDetails ? sanitizePlainText(payload.locationDetails, 200) : undefined,
       avatarUrl: payload.avatarUrl && isSafeMediaUrl(payload.avatarUrl) ? payload.avatarUrl.trim() : undefined,
       email: payload.email ? sanitizePlainText(payload.email, 150).toLowerCase() : undefined,
+      referredBy: storedRef || undefined,
     };
-    const res = await fetchAccountWorkerJson<{ success: boolean; user: User }>('?action=register-profile', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: JSON.stringify(cleanPayload)
-    });
+
+    let res: { success: boolean; user: User };
+    try {
+      res = await fetchAccountWorkerJson<{ success: boolean; user: User }>('?action=register-profile', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify(cleanPayload)
+      });
+    } catch (err: any) {
+      if (err?.code === 'ALREADY_ONBOARDED' && typeof window !== 'undefined') {
+        try {
+          localStorage.removeItem('kmu_referral_code');
+        } catch {}
+      }
+      throw err;
+    }
     if (!res?.user) {
       throw new Error('Failed to save registration profile.');
+    }
+    if (typeof window !== 'undefined' && storedRef) {
+      try {
+        localStorage.removeItem('kmu_referral_code');
+      } catch {}
+      if (res.user.referredBy || storedRef !== res.user.id) {
+        fetchD1Json('?action=ambassador-sync-referral', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ referredBy: res.user.referredBy || storedRef })
+        }).catch(() => {});
+      }
     }
     try {
       localStorage.setItem('findit_auth_user', JSON.stringify(res.user));
@@ -4224,6 +4256,7 @@ export const api = {
         summary: d1Res.summary
       };
     }
+
     clearActiveCheckoutContext();
     return res;
   },
@@ -4391,6 +4424,181 @@ export const api = {
       throw new Error(d1Res?.error || 'Could not update subscription.');
     }
     return { success: true, subscription: d1Res.subscription };
+  },
+
+  // --- Ambassador Program APIs (Strictly server-side persistence & calculation) ---
+
+  syncAmbassadorReferral: async (): Promise<{ success: boolean; referred?: boolean }> => {
+    const res = await fetchD1Json<{ success?: boolean; referred?: boolean }>('?action=ambassador-sync-referral', {
+      method: 'POST',
+      body: JSON.stringify({})
+    });
+    return { success: Boolean(res?.success), referred: Boolean(res?.referred) };
+  },
+
+  getAmbassadorDashboard: async (user?: User | null): Promise<{
+    stats: AmbassadorStats;
+    referrals: AmbassadorReferral[];
+    commissions: AmbassadorCommission[];
+    withdrawals: AmbassadorWithdrawal[];
+    ambassadorSuspended: boolean;
+  }> => {
+    const uid = user?.id ? `&userId=${encodeURIComponent(user.id)}` : '';
+    const res = await fetchD1Json<{
+      success?: boolean;
+      stats?: AmbassadorStats;
+      referrals?: AmbassadorReferral[];
+      commissions?: AmbassadorCommission[];
+      withdrawals?: AmbassadorWithdrawal[];
+      ambassadorSuspended?: boolean;
+      error?: string;
+    }>(`?action=ambassador-dashboard${uid}`);
+    if (!res?.stats) {
+      throw new Error(res?.error || 'Could not load ambassador dashboard.');
+    }
+    return {
+      stats: res.stats,
+      referrals: Array.isArray(res.referrals) ? res.referrals : [],
+      commissions: Array.isArray(res.commissions) ? res.commissions : [],
+      withdrawals: Array.isArray(res.withdrawals) ? res.withdrawals : [],
+      ambassadorSuspended: Boolean(res.ambassadorSuspended),
+    };
+  },
+
+  getAmbassadorPayoutQuote: async (payload: {
+    amountUgx: number;
+    network: 'mtn_momo' | 'airtel_money';
+    userPhone: string;
+  }): Promise<{
+    success: boolean;
+    configured: boolean;
+    supportedNetworks: string[];
+    networksCheckedLive: boolean;
+    quote: Record<string, any> | null;
+    quoteError?: string;
+  }> => {
+    const res = await fetchD1Json<{
+      success?: boolean;
+      configured?: boolean;
+      supportedNetworks?: string[];
+      networksCheckedLive?: boolean;
+      quote?: Record<string, any> | null;
+      quoteError?: string;
+    }>('?action=ambassador-payout-quote', {
+      method: 'POST',
+      body: JSON.stringify({
+        amountUgx: payload.amountUgx,
+        network: payload.network,
+        userPhone: sanitizePhoneInput(payload.userPhone, 40),
+      }),
+    });
+    return {
+      success: Boolean(res?.success),
+      configured: Boolean(res?.configured),
+      supportedNetworks: Array.isArray(res?.supportedNetworks) ? res.supportedNetworks : ['MTN', 'AIRTEL'],
+      networksCheckedLive: Boolean(res?.networksCheckedLive),
+      quote: res?.quote || null,
+      quoteError: res?.quoteError,
+    };
+  },
+
+  requestAmbassadorWithdrawal: async (
+    payload: {
+      amountUgx: number;
+      userPhone: string;
+      network: 'mtn_momo' | 'airtel_money';
+      idempotencyKey?: string;
+    },
+    _user?: User | null
+  ): Promise<{
+    success: boolean;
+    withdrawal: AmbassadorWithdrawal;
+    stats: AmbassadorStats;
+    referrals: AmbassadorReferral[];
+    commissions: AmbassadorCommission[];
+    withdrawals: AmbassadorWithdrawal[];
+    ambassadorSuspended: boolean;
+  }> => {
+    const res = await fetchD1Json<{
+      success?: boolean;
+      withdrawal?: AmbassadorWithdrawal;
+      stats?: AmbassadorStats;
+      referrals?: AmbassadorReferral[];
+      commissions?: AmbassadorCommission[];
+      withdrawals?: AmbassadorWithdrawal[];
+      ambassadorSuspended?: boolean;
+      error?: string;
+    }>('?action=ambassador-withdraw', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...payload,
+        userPhone: sanitizePhoneInput(payload.userPhone, 40),
+      }),
+    });
+    if (!res?.success || !res?.withdrawal || !res?.stats) {
+      throw new Error(res?.error || 'Withdrawal request could not be completed.');
+    }
+    return {
+      success: true,
+      withdrawal: res.withdrawal,
+      stats: res.stats,
+      referrals: Array.isArray(res.referrals) ? res.referrals : [],
+      commissions: Array.isArray(res.commissions) ? res.commissions : [],
+      withdrawals: Array.isArray(res.withdrawals) ? res.withdrawals : [],
+      ambassadorSuspended: Boolean(res.ambassadorSuspended),
+    };
+  },
+
+  getAdminAmbassadorOverview: async (_user?: User | null): Promise<{
+    overview: AdminAmbassadorOverview;
+    jjumaWithdrawalConfigured: boolean;
+  }> => {
+    const res = await fetchD1Json<{
+      success?: boolean;
+      overview?: AdminAmbassadorOverview;
+      jjumaWithdrawalConfigured?: boolean;
+      error?: string;
+    }>('?action=admin-ambassador-overview');
+    if (!res?.overview) {
+      throw new Error(res?.error || 'Could not load ambassador administration overview.');
+    }
+    return {
+      overview: res.overview,
+      jjumaWithdrawalConfigured: Boolean(res.jjumaWithdrawalConfigured),
+    };
+  },
+
+  adminManageAmbassador: async (
+    payload: {
+      operation:
+        | 'suspend_ambassador'
+        | 'unsuspend_ambassador'
+        | 'cancel_commission'
+        | 'approve_withdrawal'
+        | 'reject_withdrawal'
+        | 'mark_paid'
+        | 'disburse_jjuma'
+        | 'sync_withdrawal_status';
+      userId?: string;
+      commissionId?: string;
+      withdrawalId?: string;
+      reason?: string;
+      adminNote?: string;
+      jjumaReference?: string;
+    },
+    _user?: User | null
+  ): Promise<{ success: boolean; [k: string]: any }> => {
+    const res = await fetchD1Json<{ success?: boolean; error?: string; [k: string]: any }>(
+      '?action=admin-ambassador-manage',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    );
+    if (!res?.success) {
+      throw new Error(res?.error || 'Failed to update ambassador record.');
+    }
+    return { ...res, success: true };
   },
 
 };

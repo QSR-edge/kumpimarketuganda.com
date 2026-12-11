@@ -1,0 +1,975 @@
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useApp } from '../context/AppContext';
+import {
+  Share2,
+  Award,
+  Copy,
+  Check,
+  DollarSign,
+  Users,
+  Clock,
+  ShieldAlert,
+  AlertCircle,
+  Smartphone,
+  TrendingUp,
+  Wallet,
+  RotateCw,
+  MessageCircle,
+  Send,
+  ShoppingBag,
+  Info,
+  CheckCircle2,
+  XCircle,
+} from 'lucide-react';
+import {
+  AmbassadorReferral,
+  AmbassadorCommission,
+  AmbassadorWithdrawal,
+  AmbassadorStats,
+} from '../types';
+import { api } from '../lib/api';
+
+function getStatusTextClass(status: string): string {
+  switch (status) {
+    case 'approved':
+    case 'paid':
+      return 'text-emerald-700';
+    case 'processing':
+      return 'text-slate-700';
+    case 'rejected':
+    case 'failed':
+    case 'cancelled':
+      return 'text-rose-700';
+    default:
+      return 'text-amber-700';
+  }
+}
+
+export const AmbassadorDashboard: React.FC = () => {
+  const { currentUser, settings, addToast } = useApp();
+
+  const [stats, setStats] = useState<AmbassadorStats | null>(null);
+  const [referrals, setReferrals] = useState<AmbassadorReferral[]>([]);
+  const [commissions, setCommissions] = useState<AmbassadorCommission[]>([]);
+  const [withdrawals, setWithdrawals] = useState<AmbassadorWithdrawal[]>([]);
+  const [ambassadorSuspended, setAmbassadorSuspended] = useState<boolean>(false);
+
+  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string>('');
+
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [isWithdrawModalOpen, setIsWithdrawModalOpen] = useState(false);
+  const [withdrawAmount, setWithdrawAmount] = useState('');
+  const [withdrawPhone, setWithdrawPhone] = useState(currentUser?.phone || currentUser?.whatsapp || '');
+  const [withdrawNetwork, setWithdrawNetwork] = useState<'mtn_momo' | 'airtel_money'>('mtn_momo');
+  const [isSubmittingWithdrawal, setIsSubmittingWithdrawal] = useState(false);
+  const [withdrawError, setWithdrawError] = useState('');
+  const idempotencyKeyRef = useRef<string>('');
+
+  const commissionPercent = stats?.commissionRatePercent ?? settings?.ambassadorCommissionPercent ?? 5;
+  const minWithdrawalUgx = stats?.minWithdrawalUgx ?? settings?.ambassadorMinWithdrawalUgx ?? 10000;
+  const withdrawalFeeUgx = stats?.withdrawalFeeUgx ?? settings?.ambassadorWithdrawalFeeUgx ?? 500;
+  const programEnabled = stats ? stats.programEnabled : settings?.ambassadorProgramEnabled !== false;
+  const requireManualApproval = stats?.requireManualApproval ?? (settings?.ambassadorRequireManualApproval !== false);
+  const jjumaWithdrawalConfigured = Boolean(stats?.jjumaWithdrawalConfigured);
+
+  const availableBalance = stats?.availableBalanceUgx ?? 0;
+  const pendingBalance = stats?.pendingBalanceUgx ?? 0;
+  const totalEarned = stats?.totalEarnedUgx ?? 0;
+  const totalWithdrawn = stats?.totalWithdrawnUgx ?? 0;
+  const totalReferrals = stats?.totalReferrals ?? referrals.length;
+  const successfulPurchasesCount = stats?.successfulPurchasesCount ?? 0;
+
+  const hasActiveWithdrawal = withdrawals.some(
+    (w) => w.status === 'pending' || w.status === 'approved' || w.status === 'processing'
+  );
+
+  const mtnEnabled = settings?.mtnMomoEnabled !== false;
+  const airtelEnabled = settings?.airtelMoneyEnabled !== false;
+
+  const referralLink =
+    typeof window !== 'undefined' && currentUser?.id
+      ? `${window.location.origin}/?ref=${encodeURIComponent(currentUser.id)}`
+      : '';
+
+  const loadAmbassadorData = useCallback(async () => {
+    if (!currentUser?.id) {
+      setIsLoading(false);
+      return;
+    }
+    setIsLoading(true);
+    setLoadError('');
+    try {
+      const data = await api.getAmbassadorDashboard(currentUser);
+      setStats(data.stats);
+      setReferrals(data.referrals);
+      setCommissions(data.commissions);
+      setWithdrawals(data.withdrawals);
+      setAmbassadorSuspended(Boolean(data.ambassadorSuspended));
+    } catch (err: any) {
+      setLoadError(err?.message || 'Unable to load your ambassador dashboard right now.');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    loadAmbassadorData();
+    if (currentUser?.phone || currentUser?.whatsapp) {
+      setWithdrawPhone(currentUser.phone || currentUser.whatsapp || '');
+    }
+  }, [loadAmbassadorData, currentUser?.phone, currentUser?.whatsapp]);
+
+  useEffect(() => {
+    if (!mtnEnabled && airtelEnabled) {
+      setWithdrawNetwork('airtel_money');
+    } else if (mtnEnabled) {
+      setWithdrawNetwork('mtn_momo');
+    }
+  }, [mtnEnabled, airtelEnabled]);
+
+  const handleCopyLink = () => {
+    if (!referralLink) return;
+    navigator.clipboard.writeText(referralLink);
+    setCopiedLink(true);
+    addToast('Referral link copied to clipboard!', 'success');
+    setTimeout(() => setCopiedLink(false), 3000);
+  };
+
+  const shareTitle = 'Join Kumpi Market Uganda';
+  const shareText =
+    'Join Kumpi Market Uganda — buy and sell verified products across all districts of Uganda. Register using my ambassador referral link:';
+
+  const handleShareLink = async () => {
+    if (!referralLink) {
+      addToast('Sign in to generate your referral link', 'info');
+      return;
+    }
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: shareTitle,
+          text: `${shareText}\n${referralLink}`,
+          url: referralLink,
+        });
+        addToast('Referral link shared successfully!', 'success');
+        return;
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+
+    handleCopyLink();
+  };
+
+  const handleShareWhatsApp = () => {
+    if (!referralLink) return;
+    const msg = encodeURIComponent(
+      `Hello! Join Kumpi Market Uganda to buy and sell verified products securely across all districts. Register using my ambassador referral link:\n${referralLink}`
+    );
+    window.open(`https://api.whatsapp.com/send?text=${msg}`, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleShareFacebook = () => {
+    if (!referralLink) return;
+    const url = encodeURIComponent(referralLink);
+    window.open(`https://www.facebook.com/sharer/sharer.php?u=${url}`, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleShareTwitter = () => {
+    if (!referralLink) return;
+    const text = encodeURIComponent(
+      'Buy and sell securely across Uganda on Kumpi Market! Register with my ambassador link:'
+    );
+    const url = encodeURIComponent(referralLink);
+    window.open(`https://twitter.com/intent/tweet?text=${text}&url=${url}`, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleShareTelegram = () => {
+    if (!referralLink) return;
+    const text = encodeURIComponent(shareText);
+    const url = encodeURIComponent(referralLink);
+    window.open(`https://t.me/share/url?url=${url}&text=${text}`, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleShareSms = () => {
+    if (!referralLink) return;
+    const body = encodeURIComponent(`${shareText} ${referralLink}`);
+    window.location.href = `sms:?body=${body}`;
+  };
+
+  const handleOpenWithdrawModal = () => {
+    if (!programEnabled) {
+      addToast('The Ambassador Program is currently paused by administrator.', 'error');
+      return;
+    }
+    if (ambassadorSuspended) {
+      addToast('Your ambassador account is suspended. Contact support for help.', 'error');
+      return;
+    }
+    if (hasActiveWithdrawal) {
+      addToast('You already have a withdrawal request being processed.', 'info');
+      return;
+    }
+    if (availableBalance < minWithdrawalUgx) {
+      addToast(`Minimum withdrawal is UGX ${minWithdrawalUgx.toLocaleString()}.`, 'error');
+      return;
+    }
+
+    const safeUid = String(currentUser?.id || 'usr').replace(/[^A-Za-z0-9._:-]/g, '_').slice(0, 24);
+    idempotencyKeyRef.current = `kmu_wdr_${safeUid}_${Date.now()}_${Math.random()
+      .toString(36)
+      .slice(2, 7)}`.slice(0, 96);
+    setWithdrawAmount(String(availableBalance));
+    setWithdrawPhone(currentUser?.phone || currentUser?.whatsapp || '');
+    setWithdrawNetwork(mtnEnabled ? 'mtn_momo' : 'airtel_money');
+    setWithdrawError('');
+    setIsWithdrawModalOpen(true);
+  };
+
+  const parsedWithdrawAmount = Math.floor(Number(withdrawAmount) || 0);
+  const estimatedNetUgx = Math.max(0, parsedWithdrawAmount - withdrawalFeeUgx);
+
+  const handleRequestWithdrawal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUser?.id || isSubmittingWithdrawal) return;
+
+    const amt = Math.floor(Number(withdrawAmount));
+    const cleanPhone = withdrawPhone.trim();
+
+    if (!Number.isFinite(amt) || amt <= 0) {
+      setWithdrawError('Enter a valid withdrawal amount.');
+      return;
+    }
+    if (amt < minWithdrawalUgx) {
+      setWithdrawError(`Minimum withdrawal amount is UGX ${minWithdrawalUgx.toLocaleString()}.`);
+      return;
+    }
+    if (amt <= withdrawalFeeUgx) {
+      setWithdrawError(
+        `Withdrawal amount must exceed the UGX ${withdrawalFeeUgx.toLocaleString()} transaction fee.`
+      );
+      return;
+    }
+    if (amt > availableBalance) {
+      setWithdrawError('Amount exceeds your available ambassador wallet balance.');
+      return;
+    }
+    if (!cleanPhone || cleanPhone.replace(/\D/g, '').length < 9) {
+      setWithdrawError('Enter a valid Uganda Mobile Money phone number for payout.');
+      return;
+    }
+
+    setIsSubmittingWithdrawal(true);
+    setWithdrawError('');
+
+    try {
+      const res = await api.requestAmbassadorWithdrawal(
+        {
+          amountUgx: amt,
+          userPhone: cleanPhone,
+          network: withdrawNetwork,
+          idempotencyKey: idempotencyKeyRef.current,
+        },
+        currentUser
+      );
+
+      setStats(res.stats);
+      setReferrals(res.referrals);
+      setCommissions(res.commissions);
+      setWithdrawals(res.withdrawals);
+      setAmbassadorSuspended(Boolean(res.ambassadorSuspended));
+      setIsWithdrawModalOpen(false);
+      addToast(
+        res.withdrawal.status === 'paid'
+          ? 'Withdrawal processed and disbursed!'
+          : res.withdrawal.status === 'processing'
+            ? 'Withdrawal sent to Mobile Money provider and is currently processing.'
+            : 'Withdrawal request submitted! Your funds are safely reserved while awaiting processing.',
+        'success'
+      );
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to submit withdrawal request.';
+      setWithdrawError(msg);
+      if (err?.status !== 409) {
+        const safeUid = String(currentUser?.id || 'usr').replace(/[^A-Za-z0-9._:-]/g, '_').slice(0, 24);
+        idempotencyKeyRef.current = `kmu_wdr_${safeUid}_${Date.now()}_${Math.random()
+          .toString(36)
+          .slice(2, 7)}`.slice(0, 96);
+      }
+    } finally {
+      setIsSubmittingWithdrawal(false);
+    }
+  };
+
+  if (!currentUser?.id) {
+    return (
+      <div className="bg-white rounded-xl border border-slate-200 p-6 text-center space-y-2">
+        <Award className="w-8 h-8 text-emerald-600 mx-auto" />
+        <h2 className="text-sm font-bold text-slate-900">Sign in to access your Ambassador Dashboard</h2>
+        <p className="text-xs text-slate-500 max-w-md mx-auto">
+          Every registered member gets a unique referral link and earns direct commissions whenever referred sellers purchase qualifying listing packages.
+        </p>
+      </div>
+    );
+  }
+
+  const canWithdraw =
+    programEnabled && !ambassadorSuspended && availableBalance >= minWithdrawalUgx && !hasActiveWithdrawal;
+
+  return (
+    <div className="space-y-3 text-slate-900">
+      {/* Status / Warning Alerts */}
+      {!programEnabled && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-amber-900">
+          <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+          <div className="min-w-0">
+            <span className="font-bold">Ambassador Program Paused: </span>
+            <span className="text-amber-800">
+              New commissions and withdrawals are temporarily paused. Your existing balance remains recorded.
+            </span>
+          </div>
+        </div>
+      )}
+
+      {ambassadorSuspended && (
+        <div className="bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-rose-900">
+          <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+          <div className="min-w-0">
+            <span className="font-bold">Account Suspended: </span>
+            <span className="text-rose-800">
+              Commission earning and withdrawals are disabled by an administrator.
+            </span>
+          </div>
+        </div>
+      )}
+
+      {loadError && (
+        <div className="bg-rose-50 border border-rose-200 rounded-xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-rose-900">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+            <span className="truncate">{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={loadAmbassadorData}
+            className="px-2.5 py-1 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold rounded-lg cursor-pointer flex items-center gap-1 shrink-0 whitespace-nowrap"
+          >
+            <RotateCw className="w-3 h-3" />
+            <span>Retry</span>
+          </button>
+        </div>
+      )}
+
+      {/* Compact Header & Wallet Bar */}
+      <div className="bg-white rounded-xl border border-slate-200 p-3.5 sm:p-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <Award className="w-4 h-4 text-emerald-600 shrink-0" />
+              <h1 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
+                Ambassador Program
+              </h1>
+              <span className="text-[11px] font-semibold text-emerald-700 shrink-0">
+                {commissionPercent}% direct commission
+              </span>
+            </div>
+            <p className="text-[11.5px] text-slate-500">
+              Earn <strong className="text-slate-700">{commissionPercent}%</strong> on every confirmed qualifying package purchased by sellers you directly refer.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100">
+            <div className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg flex items-center gap-2">
+              <span className="text-[11px] text-slate-500 font-medium">Wallet</span>
+              <span className="text-xs sm:text-sm font-extrabold text-emerald-700 tabular-nums whitespace-nowrap">
+                UGX {availableBalance.toLocaleString()}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleOpenWithdrawModal}
+              disabled={!canWithdraw}
+              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-500 text-white font-semibold text-xs rounded-lg transition-colors cursor-pointer disabled:cursor-not-allowed flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              title={
+                hasActiveWithdrawal
+                  ? 'Withdrawal currently in progress'
+                  : availableBalance < minWithdrawalUgx
+                    ? `Minimum withdrawal is UGX ${minWithdrawalUgx.toLocaleString()}`
+                    : 'Withdraw available commissions'
+              }
+            >
+              <Wallet className="w-3.5 h-3.5 shrink-0" />
+              <span>
+                {hasActiveWithdrawal ? 'Payout Pending' : 'Withdraw'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={loadAmbassadorData}
+              disabled={isLoading}
+              aria-label="Refresh ambassador data"
+              title="Refresh"
+              className="p-1.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 hover:text-slate-900 rounded-lg transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+            >
+              <RotateCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-emerald-600' : ''}`} />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Compact Non-Overlapping KPI Grid (2 cols mobile, 3 cols tablet/desktop) */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+        <div className="bg-white px-3 py-2.5 rounded-xl border border-slate-200 min-w-0">
+          <div className="flex items-center justify-between gap-1.5 min-w-0">
+            <span className="text-[11px] font-medium text-slate-500 truncate">Total Referrals</span>
+            <Users className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          </div>
+          <div className="text-sm sm:text-base font-extrabold text-slate-900 tabular-nums truncate mt-0.5">
+            {totalReferrals}
+          </div>
+          <div className="text-[10px] text-slate-400 truncate">Direct accounts</div>
+        </div>
+
+        <div className="bg-white px-3 py-2.5 rounded-xl border border-slate-200 min-w-0">
+          <div className="flex items-center justify-between gap-1.5 min-w-0">
+            <span className="text-[11px] font-medium text-slate-500 truncate">Purchases</span>
+            <ShoppingBag className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          </div>
+          <div className="text-sm sm:text-base font-extrabold text-slate-900 tabular-nums truncate mt-0.5">
+            {successfulPurchasesCount}
+          </div>
+          <div className="text-[10px] text-slate-400 truncate">Confirmed orders</div>
+        </div>
+
+        <div className="bg-white px-3 py-2.5 rounded-xl border border-emerald-200 min-w-0">
+          <div className="flex items-center justify-between gap-1.5 min-w-0">
+            <span className="text-[11px] font-semibold text-emerald-700 truncate">Available Balance</span>
+            <Wallet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+          </div>
+          <div className="text-sm sm:text-base font-extrabold text-emerald-700 tabular-nums truncate mt-0.5">
+            UGX {availableBalance.toLocaleString()}
+          </div>
+          <div className="text-[10px] text-slate-500 truncate">
+            Min UGX {minWithdrawalUgx.toLocaleString()}
+          </div>
+        </div>
+
+        <div className="bg-white px-3 py-2.5 rounded-xl border border-slate-200 min-w-0">
+          <div className="flex items-center justify-between gap-1.5 min-w-0">
+            <span className="text-[11px] font-medium text-slate-500 truncate">Pending</span>
+            <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+          </div>
+          <div className="text-sm sm:text-base font-extrabold text-amber-700 tabular-nums truncate mt-0.5">
+            UGX {pendingBalance.toLocaleString()}
+          </div>
+          <div className="text-[10px] text-slate-400 truncate">Awaiting payout</div>
+        </div>
+
+        <div className="bg-white px-3 py-2.5 rounded-xl border border-slate-200 min-w-0">
+          <div className="flex items-center justify-between gap-1.5 min-w-0">
+            <span className="text-[11px] font-medium text-slate-500 truncate">Total Earned</span>
+            <TrendingUp className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+          </div>
+          <div className="text-sm sm:text-base font-extrabold text-slate-900 tabular-nums truncate mt-0.5">
+            UGX {totalEarned.toLocaleString()}
+          </div>
+          <div className="text-[10px] text-slate-400 truncate">Lifetime commissions</div>
+        </div>
+
+        <div className="bg-white px-3 py-2.5 rounded-xl border border-slate-200 min-w-0">
+          <div className="flex items-center justify-between gap-1.5 min-w-0">
+            <span className="text-[11px] font-medium text-slate-500 truncate">Withdrawn</span>
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+          </div>
+          <div className="text-sm sm:text-base font-extrabold text-slate-900 tabular-nums truncate mt-0.5">
+            UGX {totalWithdrawn.toLocaleString()}
+          </div>
+          <div className="text-[10px] text-slate-400 truncate">Paid to MoMo</div>
+        </div>
+      </div>
+
+      {/* Compact Referral Link & Share Card */}
+      <div className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Share2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            <h2 className="text-xs font-bold text-slate-900 truncate">Your Referral Link</h2>
+          </div>
+          <span className="text-[11px] text-slate-500">
+            Single-level direct referrals only
+          </span>
+        </div>
+
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-1.5">
+          <input
+            type="text"
+            readOnly
+            value={referralLink}
+            aria-label="Your unique referral link"
+            className="flex-1 min-w-0 px-2.5 py-1.5 text-[11px] bg-slate-50 border border-slate-200 rounded-lg font-mono text-slate-700 select-all"
+          />
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleShareLink}
+              disabled={!referralLink}
+              className="flex-1 sm:flex-initial px-3 py-1.5 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+              title="Share referral link via device apps"
+            >
+              <Share2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Share</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleCopyLink}
+              disabled={!referralLink}
+              className="flex-1 sm:flex-initial px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
+              title="Copy link to clipboard"
+            >
+              {copiedLink ? <Check className="w-3.5 h-3.5 shrink-0" /> : <Copy className="w-3.5 h-3.5 shrink-0" />}
+              <span>{copiedLink ? 'Copied' : 'Copy'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Unified Quick Share Row + Inline Program Rules */}
+        <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] text-slate-500 mr-0.5">Quick share:</span>
+            <button
+              type="button"
+              onClick={handleShareWhatsApp}
+              disabled={!referralLink}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-emerald-50 hover:border-emerald-300 hover:text-emerald-800 disabled:opacity-40 text-slate-700 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <MessageCircle className="w-3 h-3 text-emerald-600 shrink-0" />
+              <span>WhatsApp</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleShareFacebook}
+              disabled={!referralLink}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 text-slate-700 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Share2 className="w-3 h-3 text-slate-500 shrink-0" />
+              <span>Facebook</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleShareTwitter}
+              disabled={!referralLink}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 text-slate-700 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Send className="w-3 h-3 text-slate-500 shrink-0" />
+              <span>X</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleShareTelegram}
+              disabled={!referralLink}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 text-slate-700 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Send className="w-3 h-3 text-slate-500 shrink-0" />
+              <span>Telegram</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleShareSms}
+              disabled={!referralLink}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 text-slate-700 text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <Smartphone className="w-3 h-3 text-slate-500 shrink-0" />
+              <span>SMS</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="pt-2 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+          <div className="min-w-0">
+            <span className="text-slate-500 block">Commission Rate</span>
+            <strong className="text-slate-900">{commissionPercent}% per order</strong>
+          </div>
+          <div className="min-w-0">
+            <span className="text-slate-500 block">Min Withdrawal</span>
+            <strong className="text-slate-900 tabular-nums">UGX {minWithdrawalUgx.toLocaleString()}</strong>
+          </div>
+          <div className="min-w-0">
+            <span className="text-slate-500 block">Withdrawal Fee</span>
+            <strong className="text-slate-900 tabular-nums">UGX {withdrawalFeeUgx.toLocaleString()}</strong>
+          </div>
+          <div className="min-w-0">
+            <span className="text-slate-500 block">Payout Mode</span>
+            <strong className="text-slate-900">
+              {requireManualApproval || !jjumaWithdrawalConfigured ? 'Admin Review' : 'Auto JjumaPay'}
+            </strong>
+          </div>
+        </div>
+      </div>
+
+      {/* Referrals & Commissions Lists */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        {/* Referred Users List */}
+        <div className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5 min-w-0">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+            <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5 min-w-0 truncate">
+              <Users className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span className="truncate">Referred Users ({referrals.length})</span>
+            </h3>
+            <span className="text-[11px] text-slate-500 shrink-0">
+              {successfulPurchasesCount} order{successfulPurchasesCount === 1 ? '' : 's'}
+            </span>
+          </div>
+
+          {isLoading && referrals.length === 0 ? (
+            <div className="py-6 text-center text-xs text-slate-400">Loading your referrals...</div>
+          ) : referrals.length === 0 ? (
+            <div className="py-6 text-center text-xs text-slate-400 space-y-1.5">
+              <Users className="w-6 h-6 text-slate-300 mx-auto" />
+              <p>No referrals yet. Share your link to start earning.</p>
+            </div>
+          ) : (
+            <div className="space-y-1.5 max-h-[280px] overflow-y-auto pr-0.5">
+              {referrals.map((r) => (
+                <div
+                  key={r.id}
+                  className="px-2.5 py-2 bg-slate-50 border border-slate-200/80 rounded-lg flex items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="font-semibold text-slate-900 truncate">{r.referredUserName}</div>
+                    <div className="text-[10.5px] text-slate-500 truncate">
+                      {r.referredUserPhone || r.referredUserEmail || 'Registered Seller'} ·{' '}
+                      {new Date(r.joinedAt).toLocaleDateString()}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0 space-y-0.5">
+                    <div className="font-bold text-emerald-700 tabular-nums">
+                      +UGX {(r.totalCommissionGeneratedUgx ?? 0).toLocaleString()}
+                    </div>
+                    <div className="text-[10px] text-slate-500 tabular-nums">
+                      {r.successfulPurchasesCount ?? 0} paid · UGX {(r.totalSpentUgx ?? 0).toLocaleString()}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Commission History */}
+        <div className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5 min-w-0">
+          <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+            <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5 min-w-0 truncate">
+              <DollarSign className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span className="truncate">Commission History ({commissions.length})</span>
+            </h3>
+            <span className="text-[11px] text-slate-500 shrink-0">Server-verified</span>
+          </div>
+
+          {isLoading && commissions.length === 0 ? (
+            <div className="py-6 text-center text-xs text-slate-400">Loading commission records...</div>
+          ) : commissions.length === 0 ? (
+            <div className="py-6 text-center text-xs text-slate-400 space-y-1.5">
+              <DollarSign className="w-6 h-6 text-slate-300 mx-auto" />
+              <p>Commissions from confirmed referral purchases appear here.</p>
+            </div>
+          ) : (
+            <div className="space-y-1.5 max-h-[280px] overflow-y-auto pr-0.5">
+              {commissions.map((c) => (
+                <div
+                  key={c.id}
+                  className="px-2.5 py-2 bg-slate-50 border border-slate-200/80 rounded-lg flex items-center justify-between gap-2 text-xs"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="font-semibold text-slate-900 truncate">
+                      {c.referredUserName} · {c.packageName}
+                    </div>
+                    <div className="text-[10.5px] text-slate-500 truncate">
+                      UGX {Number(c.packageFeeUgx || 0).toLocaleString()} ({c.commissionPercent}%) ·{' '}
+                      {new Date(c.createdAt).toLocaleDateString()}
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0 space-y-0.5">
+                    <div
+                      className={`font-bold tabular-nums ${
+                        c.status === 'cancelled' ? 'text-slate-400 line-through' : 'text-emerald-700'
+                      }`}
+                    >
+                      +UGX {Number(c.commissionUgx || 0).toLocaleString()}
+                    </div>
+                    <div className={`text-[10px] font-bold capitalize ${getStatusTextClass(c.status)}`}>
+                      {c.status}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Withdrawal History */}
+      <div className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5">
+        <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
+          <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5 min-w-0 truncate">
+            <Wallet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            <span className="truncate">Withdrawal History ({withdrawals.length})</span>
+          </h3>
+          <button
+            type="button"
+            onClick={loadAmbassadorData}
+            disabled={isLoading}
+            className="p-1 text-slate-400 hover:text-slate-700 rounded hover:bg-slate-100 cursor-pointer shrink-0"
+            title="Refresh"
+          >
+            <RotateCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
+
+        {!jjumaWithdrawalConfigured && (
+          <div className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg flex items-start gap-2 text-[11px] text-slate-600">
+            <Info className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
+            <span>
+              Withdrawal requests reserve your wallet balance on the server and are reviewed by an admin for MTN MoMo or Airtel Money payout via JjumaPay.
+            </span>
+          </div>
+        )}
+
+        {withdrawals.length === 0 ? (
+          <div className="py-5 text-center text-xs text-slate-400">
+            No withdrawal requests submitted yet.
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            {withdrawals.map((w) => (
+              <div
+                key={w.id}
+                className="px-3 py-2.5 bg-slate-50 border border-slate-200/80 rounded-lg space-y-1 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                    <span className="font-bold text-slate-900 tabular-nums">
+                      UGX {Number(w.amountUgx || 0).toLocaleString()}
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      {w.network === 'airtel_money' ? 'Airtel Money' : 'MTN MoMo'} · {w.userPhone}
+                    </span>
+                  </div>
+                  <span className={`text-[11px] font-bold capitalize shrink-0 ${getStatusTextClass(w.status)}`}>
+                    {w.status}
+                  </span>
+                </div>
+
+                <div className="text-[10.5px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                  {typeof w.feeUgx === 'number' && (
+                    <span className="tabular-nums">
+                      Fee UGX {w.feeUgx.toLocaleString()} · Net{' '}
+                      <strong className="text-emerald-700">
+                        UGX {(w.netAmountUgx ?? Math.max(0, w.amountUgx - w.feeUgx)).toLocaleString()}
+                      </strong>
+                    </span>
+                  )}
+                  <span>
+                    Ref: <code className="font-mono">{w.transactionRef || w.id}</code>
+                  </span>
+                  {w.jjumaReference && <span>Jjuma: {w.jjumaReference}</span>}
+                  <span>{new Date(w.requestedAt).toLocaleString()}</span>
+                </div>
+
+                {w.jjumaTestMode && (
+                  <div className="text-[10.5px] font-semibold text-amber-700">
+                    Test mode validation (no live transfer sent)
+                  </div>
+                )}
+
+                {(w.jjumaFailureReason || w.adminNote) && (
+                  <div className="text-[11px] text-slate-600 bg-white px-2.5 py-1.5 rounded border border-slate-200 flex items-start gap-1.5">
+                    {w.status === 'rejected' || w.status === 'failed' || w.status === 'cancelled' ? (
+                      <XCircle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
+                    ) : (
+                      <Info className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                    )}
+                    <span className="min-w-0 break-words">{w.jjumaFailureReason || w.adminNote}</span>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Compact Withdrawal Modal */}
+      {isWithdrawModalOpen && (
+        <div className="fixed inset-0 z-[80] bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-3 overflow-y-auto">
+          <form
+            onSubmit={handleRequestWithdrawal}
+            className="bg-white rounded-xl max-w-md w-full p-4 shadow-xl border border-slate-200 space-y-3 my-auto max-h-[85dvh] overflow-y-auto text-slate-800"
+          >
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <div className="flex items-center gap-2 text-emerald-700 min-w-0">
+                <Wallet className="w-4 h-4 shrink-0" />
+                <h3 className="text-sm font-bold text-slate-900 truncate">Withdraw Earnings</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsWithdrawModalOpen(false)}
+                disabled={isSubmittingWithdrawal}
+                className="px-2 py-0.5 text-slate-400 hover:text-slate-700 rounded hover:bg-slate-100 cursor-pointer text-base leading-none"
+              >
+                &times;
+              </button>
+            </div>
+
+            <div className="space-y-2.5 text-xs">
+              <div className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg flex items-center justify-between gap-2">
+                <div>
+                  <div className="text-[11px] text-slate-500">Available Balance</div>
+                  <div className="text-base font-extrabold text-emerald-700 tabular-nums">
+                    UGX {availableBalance.toLocaleString()}
+                  </div>
+                </div>
+                <div className="text-right text-[10.5px] text-slate-500">
+                  <div>Min: UGX {minWithdrawalUgx.toLocaleString()}</div>
+                  <div>Fee: UGX {withdrawalFeeUgx.toLocaleString()}</div>
+                </div>
+              </div>
+
+              {withdrawError && (
+                <div className="p-2 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span>{withdrawError}</span>
+                </div>
+              )}
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Mobile Money Network *</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {mtnEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => setWithdrawNetwork('mtn_momo')}
+                      className={`px-2.5 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                        withdrawNetwork === 'mtn_momo'
+                          ? 'border-emerald-600 bg-emerald-50 text-emerald-950'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <div className="font-bold text-xs">MTN MoMo</div>
+                      <div className="text-[10px] text-slate-500">077 / 078 / 076</div>
+                    </button>
+                  )}
+                  {airtelEnabled && (
+                    <button
+                      type="button"
+                      onClick={() => setWithdrawNetwork('airtel_money')}
+                      className={`px-2.5 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                        withdrawNetwork === 'airtel_money'
+                          ? 'border-emerald-600 bg-emerald-50 text-emerald-950'
+                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <div className="font-bold text-xs">Airtel Money</div>
+                      <div className="text-[10px] text-slate-500">070 / 075 / 074</div>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="font-semibold text-slate-700">Amount (UGX) *</label>
+                  <button
+                    type="button"
+                    onClick={() => setWithdrawAmount(String(availableBalance))}
+                    className="text-[11px] font-semibold text-emerald-700 hover:underline cursor-pointer"
+                  >
+                    Use Max
+                  </button>
+                </div>
+                <input
+                  type="number"
+                  min={minWithdrawalUgx}
+                  max={availableBalance}
+                  value={withdrawAmount}
+                  onChange={(e) => setWithdrawAmount(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-bold text-xs tabular-nums"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">Mobile Money Phone *</label>
+                <div className="relative">
+                  <Smartphone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="tel"
+                    value={withdrawPhone}
+                    onChange={(e) => setWithdrawPhone(e.target.value)}
+                    placeholder="e.g. 0772 123 456"
+                    className="w-full pl-8 pr-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-semibold text-xs"
+                    required
+                  />
+                </div>
+                <p className="text-[10.5px] text-slate-500 mt-1">
+                  Processed via JjumaPay{' '}
+                  {requireManualApproval || !jjumaWithdrawalConfigured
+                    ? 'upon admin approval.'
+                    : 'automatically.'}
+                </p>
+              </div>
+
+              <div className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg space-y-1 text-[11px]">
+                <div className="flex items-center justify-between text-slate-600">
+                  <span>Requested Amount</span>
+                  <span className="font-semibold text-slate-900 tabular-nums">
+                    UGX {parsedWithdrawAmount.toLocaleString()}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-slate-600">
+                  <span>Fee</span>
+                  <span className="font-semibold text-rose-600 tabular-nums">
+                    - UGX {withdrawalFeeUgx.toLocaleString()}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between pt-1 border-t border-slate-200 text-slate-900">
+                  <span className="font-bold">Net Payout</span>
+                  <span className="font-extrabold text-emerald-700 text-xs tabular-nums">
+                    UGX {estimatedNetUgx.toLocaleString()}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setIsWithdrawModalOpen(false)}
+                disabled={isSubmittingWithdrawal}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmittingWithdrawal}
+                className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer flex items-center gap-1.5"
+              >
+                {isSubmittingWithdrawal ? (
+                  <>
+                    <RotateCw className="w-3.5 h-3.5 animate-spin" />
+                    <span>Submitting...</span>
+                  </>
+                ) : (
+                  <span>Submit Request</span>
+                )}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -21,7 +21,13 @@ export const INITIAL_SETTINGS: PlatformSettings = {
   freeBoostEnabled: false,
   boostBannerDurationDays: 14,
   boostBannerRotationSeconds: 5,
-  packages: DEFAULT_LISTING_PACKAGES
+  packages: DEFAULT_LISTING_PACKAGES,
+  ambassadorCommissionPercent: 5,
+  ambassadorMinWithdrawalUgx: 10000,
+  ambassadorWithdrawalFeeUgx: 500,
+  ambassadorQualifyingPackages: ['standard', 'featured', 'boosted', 'urgent', 'bronze', 'business_pro', 'business_golden', 'diamond', 'renew'],
+  ambassadorRequireManualApproval: true,
+  ambassadorProgramEnabled: true
 };
 
 export const INITIAL_CATEGORIES: Category[] = [

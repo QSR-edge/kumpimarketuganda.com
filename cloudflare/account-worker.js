@@ -72,6 +72,13 @@ var FORBIDDEN_SELF_UPDATE_KEYS = /* @__PURE__ */ new Set([
   "appeal_decision_note",
   "appealReviewedAt",
   "appeal_reviewed_at",
+  "referredBy",
+  "referred_by",
+  "ambassadorSuspended",
+  "ambassador_suspended",
+  "ambassadorBalance",
+  "ambassadorPendingBalance",
+  "ambassadorTotalEarned",
   "password"
 ]);
 var jwkCache = null;
@@ -403,6 +410,7 @@ var USERS_SCHEMA_STATEMENTS = [
     deletion_requested_at TEXT DEFAULT '',
     deletion_reason TEXT DEFAULT '',
     permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true,"canContactSellers":true}',
+    referred_by TEXT DEFAULT '',
     tokens_valid_after_sec INTEGER DEFAULT 0,
     raw_json TEXT NOT NULL,
     updated_at TEXT DEFAULT ''
@@ -480,6 +488,7 @@ var USER_COLUMN_MIGRATIONS = [
   `ALTER TABLE users ADD COLUMN deletion_requested_at TEXT DEFAULT ''`,
   `ALTER TABLE users ADD COLUMN deletion_reason TEXT DEFAULT ''`,
   `ALTER TABLE users ADD COLUMN permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true,"canContactSellers":true}'`,
+  `ALTER TABLE users ADD COLUMN referred_by TEXT DEFAULT ''`,
   `ALTER TABLE users ADD COLUMN tokens_valid_after_sec INTEGER DEFAULT 0`
 ];
 async function ensureUsersSchema(db, force = false) {
@@ -576,9 +585,9 @@ function buildUserMutation(user) {
               joined_date, avatar_url, avatar_r2_key, national_id_number, national_id_url, national_id_r2_key,
               onboarding_completed, documents_submitted_at, allow_document_update, account_status, suspension_reason,
               verification_status, verification_note, deletion_requested_at, deletion_reason, permissions_json,
-              tokens_valid_after_sec, raw_json, updated_at
+              referred_by, tokens_valid_after_sec, raw_json, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
               email = excluded.email,
               name = excluded.name,
@@ -608,6 +617,7 @@ function buildUserMutation(user) {
               deletion_requested_at = excluded.deletion_requested_at,
               deletion_reason = excluded.deletion_reason,
               permissions_json = excluded.permissions_json,
+              referred_by = CASE WHEN COALESCE(users.referred_by, '') <> '' THEN users.referred_by ELSE excluded.referred_by END,
               tokens_valid_after_sec = excluded.tokens_valid_after_sec,
               raw_json = excluded.raw_json,
               updated_at = excluded.updated_at`,
@@ -641,6 +651,7 @@ function buildUserMutation(user) {
         String(persistable.deletionRequestedAt || ""),
         String(persistable.deletionReason || ""),
         permsJson,
+        String(persistable.referredBy || ""),
         Number(persistable.tokensValidAfterSec || 0),
         raw,
         ts
@@ -2230,10 +2241,27 @@ async function handlePrivateAccountApi(request, url, env) {
         return jsonResponse(request, { success: false, error: avatarRes.error }, avatarRes.status, "POST, OPTIONS", void 0, env);
       }
       const now = nowIso();
+      const targetNewId = existing?.id || auth.uid;
+      let resolvedReferredBy = typeof existing?.referredBy === "string" && existing.referredBy.trim() ? existing.referredBy.trim() : "";
+      if (!resolvedReferredBy && typeof body.referredBy === "string") {
+        const candidateRef = sanitizePlainTextInput(body.referredBy, 128).trim();
+        if (candidateRef && /^[A-Za-z0-9_-]{3,128}$/.test(candidateRef) && candidateRef !== targetNewId && candidateRef !== auth.uid) {
+          const refRow = await usersDb.prepare(`SELECT id, email, phone, account_status, raw_json FROM users WHERE id = ? LIMIT 1`).bind(candidateRef).first().catch(() => null);
+          if (refRow?.id) {
+            const refEmail = String(refRow.email || "").trim().toLowerCase();
+            const refPhoneDigits = String(refRow.phone || "").replace(/\D/g, "");
+            const newPhoneDigits = phone.replace(/\D/g, "");
+            const sameIdentity = refEmail && refEmail === email || refPhoneDigits.length >= 9 && newPhoneDigits.length >= 9 && refPhoneDigits.slice(-9) === newPhoneDigits.slice(-9);
+            if (!sameIdentity && refRow.account_status !== "banned") {
+              resolvedReferredBy = refRow.id;
+            }
+          }
+        }
+      }
       const verifiedAdminFlag = isVerifiedAdminAuth(auth, env);
       const preservedStatus = existing?.accountStatus === "suspended" || existing?.accountStatus === "banned" ? existing.accountStatus : "active";
       const newProfile = {
-        id: existing?.id || auth.uid,
+        id: targetNewId,
         email,
         name: fullName,
         ownerFullName: String(body.ownerFullName || fullName).trim().slice(0, 120),
@@ -2265,6 +2293,7 @@ async function handlePrivateAccountApi(request, url, env) {
         appealReviewedAt: existing?.appealReviewedAt || "",
         verificationStatus: verifiedAdminFlag ? "approved" : existing?.verificationStatus || "unsubmitted",
         permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true, canContactSellers: true },
+        referredBy: resolvedReferredBy || void 0,
         tokensValidAfterSec: Number(existing?.tokensValidAfterSec || 0)
       };
       const ok = await runUserBatchMutations(usersDb, buildUserMutation(newProfile));
@@ -2826,6 +2855,9 @@ async function handlePrivateAccountApi(request, url, env) {
       }
       if (typeof body.appealDecisionNote === "string") {
         updated.appealDecisionNote = sanitizePlainTextInput(body.appealDecisionNote, 500);
+      }
+      if (typeof body.ambassadorSuspended === "boolean" && !targetIsProtectedAdmin) {
+        updated.ambassadorSuspended = body.ambassadorSuspended;
       }
       if (typeof body.role === "string") {
         if (targetIsProtectedAdmin && body.role !== "admin") {

@@ -11,12 +11,12 @@
     "airtelMoneyEnabled": true,
     "cardPaymentsEnabled": true,
     "sandboxMode": true,
-    "freePostingEnabled": true,
-    "freeRenewalEnabled": true,
+    "freePostingEnabled": false,
+    "freeRenewalEnabled": false,
     "freeRenewalLimitPerUser": 1,
     "freeRenewalPromoId": "promo_1",
     "heroNotice": "Notice: Ads stay visible for 30 days. Buyers contact sellers directly with zero middleman fees.",
-    "freeBoostEnabled": true,
+    "freeBoostEnabled": false,
     "boostBannerDurationDays": 14,
     "boostBannerRotationSeconds": 5,
     "packages": {
@@ -87,7 +87,8 @@
         "is_active": true,
         "is_renewal": false,
         "boost_price_ugx": 5000,
-        "featured_price_ugx": 10000
+        "featured_price_ugx": 10000,
+        "tierId": "bronze"
       },
       "business_pro": {
         "id": "business_pro",
@@ -96,7 +97,7 @@
         "feeUgx": 35000,
         "renewalFeeUgx": 12000,
         "durationDays": 45,
-        "listingQuantity": 5,
+        "listingQuantity": 15,
         "allowedAccountTypes": "business",
         "isActive": true,
         "badge": "Business Pro",
@@ -121,12 +122,13 @@
         "fee_ugx": 35000,
         "renewal_fee_ugx": 12000,
         "duration_days": 45,
-        "listing_quantity": 5,
+        "listing_quantity": 15,
         "allowed_account_types": "business",
         "is_active": true,
         "is_renewal": false,
         "boost_price_ugx": 5000,
-        "featured_price_ugx": 10000
+        "featured_price_ugx": 10000,
+        "tierId": "business_pro"
       },
       "business_golden": {
         "id": "business_golden",
@@ -165,7 +167,8 @@
         "is_active": true,
         "is_renewal": false,
         "boost_price_ugx": 5000,
-        "featured_price_ugx": 10000
+        "featured_price_ugx": 10000,
+        "tierId": "business_golden"
       },
       "diamond": {
         "id": "diamond",
@@ -204,29 +207,27 @@
         "is_active": true,
         "is_renewal": false,
         "boost_price_ugx": 5000,
-        "featured_price_ugx": 10000
-      },
-      "featured": {
-        "id": "featured",
-        "name": "Featured",
-        "tagline": "Priority homepage showcase and top of category search",
-        "feeUgx": 15000,
-        "renewalFeeUgx": 5000,
-        "durationDays": 30,
-        "listingQuantity": 1,
-        "allowedAccountTypes": "all",
-        "isActive": true,
-        "badge": "Featured",
-        "boostPriceUgx": 5000,
-        "featuredPriceUgx": 10000,
-        "features": [
-          "1 featured product listing",
-          "Homepage priority showcase",
-          "Top of category search results",
-          "Featured highlight badge for 30 days"
-        ]
+        "featured_price_ugx": 10000,
+        "tierId": "diamond"
       }
     },
+    "ambassadorCommissionPercent": 5,
+    "ambassadorMinWithdrawalUgx": 10000,
+    "ambassadorWithdrawalFeeUgx": 500,
+    "ambassadorQualifyingPackages": [
+      "standard",
+      "featured",
+      "boosted",
+      "urgent",
+      "agent",
+      "bronze",
+      "business_pro",
+      "business_golden",
+      "diamond",
+      "renew"
+    ],
+    "ambassadorRequireManualApproval": true,
+    "ambassadorProgramEnabled": true,
     "updatedAt": "2026-12-08T14:17:36.516Z",
     "site_name": "Kumpi Market Uganda",
     "default_currency": "UGX",
@@ -240,20 +241,55 @@
     "businessGoldenFeeUgx": 65000,
     "diamondListingFeeUgx": 100000,
     "standard_duration_days": 30,
-    "free_posting_enabled": true,
-    "free_renewal_enabled": true,
+    "free_posting_enabled": false,
+    "free_renewal_enabled": false,
     "hero_notice": "Notice: Ads stay visible for 30 days. Buyers contact sellers directly with zero middleman fees.",
-    "packages_json": "{\"standard\":{\"id\":\"standard\",\"name\":\"Standard Ad\",\"tagline\":\"Single-product visibility in search & district listings\",\"feeUgx\":2000,\"renewalFeeUgx\":2000,\"durationDays\":30,\"listingQuantity\":1,\"allowedAccountTypes\":\"all\",\"isActive\":true,\"badge\":\"Standard\",\"boostPriceUgx\":5000,\"featuredPriceUgx\":10000,\"features\":[\"1 active product listing\",\"30 days public visibility\",\"Direct phone & WhatsApp buyer contact\",\"Search & district placement across Uganda\"],\"fee_ugx\":2000,\"renewal_fee_ugx\":2000,\"duration_days\":30,\"listing_quantity\":1,\"allowed_account_types\":\"all\",\"is_active\":true,\"isRenewal\":false,\"is_renewal\":false,\"boost_price_ugx\":5000,\"featured_price_ugx\":10000},\"featured\":{\"id\":\"featured\",\"name\":\"Featured\",\"tagline\":\"Priority homepage showcase and top of category search\",\"feeUgx\":15000,\"renewalFeeUgx\":5000,\"durationDays\":30,\"listingQuantity\":1,\"allowedAccountTypes\":\"all\",\"isActive\":true,\"badge\":\"Featured\",\"boostPriceUgx\":5000,\"featuredPriceUgx\":10000,\"features\":[\"1 featured product listing\",\"Homepage priority showcase\",\"Top of category search results\",\"Featured highlight badge for 30 days\"]},\"agent\":{\"id\":\"agent\",\"name\":\"Bronze\",\"tagline\":\"Built for independent agents & brokers selling high-value items\",\"feeUgx\":20000,\"renewalFeeUgx\":7000,\"durationDays\":30,\"listingQuantity\":1,\"allowedAccountTypes\":\"all\",\"isActive\":true,\"badge\":\"Bronze\",\"boostPriceUgx\":5000,\"featuredPriceUgx\":10000,\"features\":[\"1 agent-priority product listing\",\"Highlighted Agent contact card\",\"30 days priority lead matching\",\"Zero sales commission\"],\"fee_ugx\":20000,\"renewal_fee_ugx\":7000,\"duration_days\":30,\"listing_quantity\":1,\"allowed_account_types\":\"all\",\"is_active\":true,\"isRenewal\":false,\"is_renewal\":false,\"boost_price_ugx\":5000,\"featured_price_ugx\":10000},\"business_pro\":{\"id\":\"business_pro\",\"name\":\"Business Pro Pack\",\"tagline\":\"Multi-item or single-product promotion for verified Uganda shops\",\"feeUgx\":35000,\"renewalFeeUgx\":12000,\"durationDays\":45,\"listingQuantity\":5,\"allowedAccountTypes\":\"business\",\"isActive\":true,\"badge\":\"Business Pro\",\"boostPriceUgx\":5000,\"featuredPriceUgx\":10000,\"features\":[\"Up to 5 product listings (or single-product boost)\",\"45 days extended marketplace duration\",\"Business storefront highlight\",\"Priority buyer inquiry routing\"],\"fee_ugx\":35000,\"renewal_fee_ugx\":12000,\"duration_days\":45,\"listing_quantity\":5,\"allowed_account_types\":\"business\",\"is_active\":true,\"isRenewal\":false,\"is_renewal\":false,\"boost_price_ugx\":5000,\"featured_price_ugx\":10000},\"business_golden\":{\"id\":\"business_golden\",\"name\":\"Business Golden\",\"tagline\":\"Premium high-volume business tier with homepage & district priority\",\"feeUgx\":65000,\"renewalFeeUgx\":25000,\"durationDays\":60,\"listingQuantity\":15,\"allowedAccountTypes\":\"business\",\"isActive\":true,\"badge\":\"Business Golden\",\"boostPriceUgx\":5000,\"featuredPriceUgx\":10000,\"features\":[\"Up to 15 product listings (single-product eligible)\",\"60 days extended visibility\",\"Golden business placement across categories\",\"Priority WhatsApp & call lead alerts\"],\"fee_ugx\":65000,\"renewal_fee_ugx\":25000,\"duration_days\":60,\"listing_quantity\":15,\"allowed_account_types\":\"business\",\"is_active\":true,\"isRenewal\":false,\"is_renewal\":false,\"boost_price_ugx\":5000,\"featured_price_ugx\":10000},\"diamond\":{\"id\":\"diamond\",\"name\":\"Diamond\",\"tagline\":\"Maximum nationwide spotlight for flagship listings & enterprise brands\",\"feeUgx\":100000,\"renewalFeeUgx\":40000,\"durationDays\":90,\"listingQuantity\":30,\"allowedAccountTypes\":\"business\",\"isActive\":true,\"badge\":\"Diamond\",\"boostPriceUgx\":5000,\"featuredPriceUgx\":10000,\"features\":[\"Up to 30 listings or flagship single-product Diamond spotlight\",\"90 days nationwide top-banner priority\",\"Top placement in search & categories\",\"Dedicated VIP marketplace visibility\"],\"fee_ugx\":100000,\"renewal_fee_ugx\":40000,\"duration_days\":90,\"listing_quantity\":30,\"allowed_account_types\":\"business\",\"is_active\":true,\"isRenewal\":false,\"is_renewal\":false,\"boost_price_ugx\":5000,\"featured_price_ugx\":10000}}",
+    "packages_json": "{\"standard\":{\"id\":\"standard\",\"name\":\"Standard Ad\",\"tagline\":\"Single-product visibility in search & district listings\",\"feeUgx\":2000,\"renewalFeeUgx\":2000,\"durationDays\":30,\"listingQuantity\":1,\"allowedAccountTypes\":\"all\",\"isActive\":true,\"badge\":\"Standard\",\"boostPriceUgx\":5000,\"featuredPriceUgx\":10000,\"features\":[\"1 active product listing\",\"30 days public visibility\",\"Direct phone & WhatsApp buyer contact\",\"Search & district placement across Uganda\"],\"fee_ugx\":2000,\"renewal_fee_ugx\":2000,\"duration_days\":30,\"listing_quantity\":1,\"allowed_account_types\":\"all\",\"is_active\":true,\"isRenewal\":false,\"is_renewal\":false,\"boost_price_ugx\":5000,\"featured_price_ugx\":10000},\"featured\":{\"id\":\"featured\",\"name\":\"Featured\",\"tagline\":\"Priority homepage showcase and top of category search\",\"feeUgx\":15000,\"renewalFeeUgx\":5000,\"durationDays\":30,\"listingQuantity\":1,\"allowedAccountTypes\":\"all\",\"isActive\":true,\"badge\":\"Featured\",\"boostPriceUgx\":5000,\"featuredPriceUgx\":10000,\"features\":[\"1 featured product listing\",\"Homepage priority showcase\",\"Top of category search results\",\"Featured highlight badge for 30 days\"]},\"agent\":{\"id\":\"agent\",\"name\":\"Bronze\",\"tagline\":\"Built for independent agents & brokers selling high-value items\",\"feeUgx\":20000,\"renewalFeeUgx\":7000,\"durationDays\":30,\"listingQuantity\":1,\"allowedAccountTypes\":\"all\",\"isActive\":true,\"badge\":\"Bronze\",\"boostPriceUgx\":5000,\"featuredPriceUgx\":10000,\"privileges\":{\"freeReposting\":true,\"freeEditingAndReplacement\":true,\"priorityPlacement\":true,\"featuredBadge\":false,\"storefrontHighlight\":false,\"urgentLeadAlerts\":false,\"maxImagesPerListing\":4},\"features\":[\"1 agent-priority product listing\",\"Highlighted Agent contact card\",\"30 days priority lead matching\",\"Zero sales commission\"],\"fee_ugx\":20000,\"renewal_fee_ugx\":7000,\"duration_days\":30,\"listing_quantity\":1,\"allowed_account_types\":\"all\",\"is_active\":true,\"isRenewal\":false,\"is_renewal\":false,\"boost_price_ugx\":5000,\"featured_price_ugx\":10000,\"tierId\":\"bronze\"},\"business_pro\":{\"id\":\"business_pro\",\"name\":\"Business Pro Pack\",\"tagline\":\"Multi-item or single-product promotion for verified Uganda shops\",\"feeUgx\":35000,\"renewalFeeUgx\":12000,\"durationDays\":45,\"listingQuantity\":15,\"allowedAccountTypes\":\"business\",\"isActive\":true,\"badge\":\"Business Pro\",\"boostPriceUgx\":5000,\"featuredPriceUgx\":10000,\"privileges\":{\"freeReposting\":true,\"freeEditingAndReplacement\":true,\"priorityPlacement\":true,\"featuredBadge\":true,\"storefrontHighlight\":true,\"urgentLeadAlerts\":false,\"maxImagesPerListing\":4},\"features\":[\"Up to 5 product listings (or single-product boost)\",\"45 days extended marketplace duration\",\"Business storefront highlight\",\"Priority buyer inquiry routing\"],\"fee_ugx\":35000,\"renewal_fee_ugx\":12000,\"duration_days\":45,\"listing_quantity\":15,\"allowed_account_types\":\"business\",\"is_active\":true,\"isRenewal\":false,\"is_renewal\":false,\"boost_price_ugx\":5000,\"featured_price_ugx\":10000,\"tierId\":\"business_pro\"},\"business_golden\":{\"id\":\"business_golden\",\"name\":\"Business Golden\",\"tagline\":\"Premium high-volume business tier with homepage & district priority\",\"feeUgx\":65000,\"renewalFeeUgx\":25000,\"durationDays\":60,\"listingQuantity\":15,\"allowedAccountTypes\":\"business\",\"isActive\":true,\"badge\":\"Business Golden\",\"boostPriceUgx\":5000,\"featuredPriceUgx\":10000,\"privileges\":{\"freeReposting\":true,\"freeEditingAndReplacement\":true,\"priorityPlacement\":true,\"featuredBadge\":true,\"storefrontHighlight\":true,\"urgentLeadAlerts\":true,\"maxImagesPerListing\":4},\"features\":[\"Up to 15 product listings (single-product eligible)\",\"60 days extended visibility\",\"Golden business placement across categories\",\"Priority WhatsApp & call lead alerts\"],\"fee_ugx\":65000,\"renewal_fee_ugx\":25000,\"duration_days\":60,\"listing_quantity\":15,\"allowed_account_types\":\"business\",\"is_active\":true,\"isRenewal\":false,\"is_renewal\":false,\"boost_price_ugx\":5000,\"featured_price_ugx\":10000,\"tierId\":\"business_golden\"},\"diamond\":{\"id\":\"diamond\",\"name\":\"Diamond\",\"tagline\":\"Maximum nationwide spotlight for flagship listings & enterprise brands\",\"feeUgx\":100000,\"renewalFeeUgx\":40000,\"durationDays\":90,\"listingQuantity\":30,\"allowedAccountTypes\":\"business\",\"isActive\":true,\"badge\":\"Diamond\",\"boostPriceUgx\":5000,\"featuredPriceUgx\":10000,\"privileges\":{\"freeReposting\":true,\"freeEditingAndReplacement\":true,\"priorityPlacement\":true,\"featuredBadge\":true,\"storefrontHighlight\":true,\"urgentLeadAlerts\":true,\"maxImagesPerListing\":4},\"features\":[\"Up to 30 listings or flagship single-product Diamond spotlight\",\"90 days nationwide top-banner priority\",\"Top placement in search & categories\",\"Dedicated VIP marketplace visibility\"],\"fee_ugx\":100000,\"renewal_fee_ugx\":40000,\"duration_days\":90,\"listing_quantity\":30,\"allowed_account_types\":\"business\",\"is_active\":true,\"isRenewal\":false,\"is_renewal\":false,\"boost_price_ugx\":5000,\"featured_price_ugx\":10000,\"tierId\":\"diamond\"}}",
     "free_renewal_limit_per_user": 1,
     "free_renewal_promo_id": "promo_1",
     "freeRenewalCampaignClaims": 0,
-    "free_boost_enabled": true,
+    "free_boost_enabled": false,
     "boostPriceUgx": 5000,
     "boost_price_ugx": 5000,
     "boost_banner_duration_days": 14,
     "boost_banner_rotation_seconds": 5
   },
   "users": [
+    {
+      "id": "usr_c",
+      "email": "c@example.com",
+      "name": "Charlie",
+      "role": "seller",
+      "phone": "+256752000003",
+      "district": "Wakiso",
+      "isVerified": true,
+      "joinedDate": "2026-12-11T09:09:49.927Z",
+      "accountStatus": "active",
+      "referredBy": "usr_b"
+    },
+    {
+      "id": "usr_b",
+      "email": "b@example.com",
+      "name": "Bob",
+      "role": "seller",
+      "phone": "+256772000002",
+      "district": "Kampala",
+      "isVerified": true,
+      "joinedDate": "2026-12-11T09:09:49.926Z",
+      "accountStatus": "active",
+      "referredBy": "usr_a"
+    },
+    {
+      "id": "usr_a",
+      "email": "a@example.com",
+      "name": "Alice",
+      "role": "seller",
+      "phone": "+256772000001",
+      "district": "Kampala",
+      "isVerified": true,
+      "joinedDate": "2026-12-11T09:09:49.926Z",
+      "accountStatus": "active"
+    },
     {
       "id": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
       "name": "Savior Quest",
@@ -326,7 +362,7 @@
       "slug": "electronics-computers",
       "icon": "Laptop",
       "description": "Laptops, desktops, audio gear, TVs, and computer parts",
-      "listingFeeUgx": 2000,
+      "listingFeeUgx": 5000,
       "subcategories": [
         "Laptops",
         "Desktop PCs",
@@ -346,43 +382,6 @@
           "name": "model",
           "label": "Model",
           "type": "text"
-        },
-        {
-          "name": "ram",
-          "label": "RAM / Memory",
-          "type": "select",
-          "options": [
-            "4GB",
-            "8GB",
-            "16GB",
-            "32GB",
-            "64GB+"
-          ]
-        },
-        {
-          "name": "storage",
-          "label": "Storage Capacity",
-          "type": "select",
-          "options": [
-            "128GB SSD",
-            "256GB SSD",
-            "512GB SSD",
-            "1TB SSD",
-            "1TB HDD",
-            "2TB+"
-          ]
-        },
-        {
-          "name": "warranty",
-          "label": "Warranty Remaining",
-          "type": "select",
-          "options": [
-            "None",
-            "1 Month",
-            "3 Months",
-            "6 Months",
-            "1 Year+"
-          ]
         }
       ]
     },
@@ -643,74 +642,29 @@
       "slug": "furniture-home-appliances",
       "icon": "Armchair",
       "description": "Sofas, orthopaedic beds, refrigerators, cookers, and solar systems",
-      "listingFeeUgx": 2000,
+      "listingFeeUgx": 5000,
       "subcategories": [
         "Living Room Sets",
         "Beds & Mattresses",
-        "Kitchen Appliances",
-        "Solar Power Systems",
-        "Refrigerators & Freezers"
+        "Kitchen & Cookers",
+        "Fridges & Freezers"
       ],
-      "fields": [
-        {
-          "name": "material",
-          "label": "Material",
-          "type": "text"
-        },
-        {
-          "name": "powerSource",
-          "label": "Power Source",
-          "type": "select",
-          "options": [
-            "Electric 240V",
-            "Solar DC",
-            "Gas",
-            "Dual Fuel",
-            "Not Applicable"
-          ]
-        }
-      ]
+      "fields": []
     },
     {
       "id": "cat_agriculture",
       "name": "Agriculture and farm produce",
-      "slug": "agriculture-farm-produce",
+      "slug": "agriculture-produce",
       "icon": "Wheat",
-      "description": "Fresh grains, organic coffee beans, matooke, honey, and farm inputs",
-      "listingFeeUgx": 2000,
+      "description": "Grain cereals, wholesale coffee, matooke, sunflower, and dairy",
+      "listingFeeUgx": 5000,
       "subcategories": [
-        "Coffee & Cocoa",
         "Maize & Cereals",
         "Beans & Pulses",
-        "Bananas & Tubers",
-        "Animal Feeds & Fertilizers",
-        "Seedlings & Seeds"
+        "Coffee & Cocoa",
+        "Animal Feeds"
       ],
-      "fields": [
-        {
-          "name": "produceType",
-          "label": "Crop / Produce Name",
-          "type": "text",
-          "required": true
-        },
-        {
-          "name": "quantityAvailable",
-          "label": "Quantity Available",
-          "type": "text",
-          "required": true
-        },
-        {
-          "name": "minimumOrder",
-          "label": "Minimum Order",
-          "type": "text"
-        },
-        {
-          "name": "pickupDistrict",
-          "label": "Farm Location / Collection Point",
-          "type": "text",
-          "required": true
-        }
-      ]
+      "fields": []
     },
     {
       "id": "cat_livestock",
@@ -887,9 +841,163 @@
       ],
       "icon": "Tag",
       "slug": "phone-accessories-"
+    },
+    {
+      "id": "cat_construction",
+      "name": "Building and construction materials",
+      "slug": "building-construction",
+      "icon": "Hammer",
+      "description": "Cement, iron sheets, timber, steel bars, sand, and aggregates",
+      "listingFeeUgx": 5000,
+      "subcategories": [
+        "Cement & Aggregates",
+        "Iron Sheets & Roofing",
+        "Steel & Rebars",
+        "Treated Timber"
+      ],
+      "fields": []
+    },
+    {
+      "id": "cat_jobs",
+      "name": "Jobs and commercial services",
+      "slug": "jobs-services",
+      "icon": "Briefcase",
+      "description": "Employment openings, transport, logistics, and professional trades",
+      "listingFeeUgx": 5000,
+      "subcategories": [
+        "Job Vacancies",
+        "Transport & Trucking",
+        "Carpentry & Electrical",
+        "Plumbing & Construction"
+      ],
+      "fields": []
+    },
+    {
+      "id": "cat_fashion",
+      "name": "Fashion and personal beauty",
+      "slug": "fashion-beauty",
+      "icon": "Tag",
+      "description": "Shoes, clothing, kitenge fabrics, perfumes, and cosmetics",
+      "listingFeeUgx": 5000,
+      "subcategories": [
+        "Men Shoes & Clothing",
+        "Women Fashion",
+        "Kitenge & Traditional",
+        "Bags & Accessories"
+      ],
+      "fields": []
+    },
+    {
+      "id": "cat_1796913131019",
+      "name": "women clothes",
+      "slug": "women-clothes-",
+      "icon": "Tag",
+      "description": "Classified goods and services",
+      "listingFeeUgx": 5000,
+      "subcategories": [
+        "General",
+        "Commercial",
+        "Accessories"
+      ],
+      "fields": []
     }
   ],
   "listings": [
+    {
+      "categoryId": "cat_fashion",
+      "categoryName": "Fashion and personal beauty",
+      "subcategory": "General",
+      "title": "Women dress",
+      "description": "Multiple colours and sizes avilable",
+      "price": 60000,
+      "quantityAvailable": 30,
+      "priceType": "negotiable",
+      "condition": "used_good",
+      "district": "Gulu City",
+      "town": "Cynibel suppermaket Gulu",
+      "images": [
+        "https://www.kumpimarketuganda.com/api/uploads?key=listings%2F2026-12%2FPQCWyDJQjVf8L2N3CDLdg0QJrJ72_ad_8d374cf953b3562cfa9c.jpg",
+        "https://www.kumpimarketuganda.com/api/uploads?key=listings%2F2026-12%2FPQCWyDJQjVf8L2N3CDLdg0QJrJ72_ad_76a792520aa7dba59387.jpg",
+        "https://www.kumpimarketuganda.com/api/uploads?key=listings%2F2026-12%2FPQCWyDJQjVf8L2N3CDLdg0QJrJ72_ad_4da672aa826feab02321.jpg",
+        "https://www.kumpimarketuganda.com/api/uploads?key=listings%2F2026-12%2FPQCWyDJQjVf8L2N3CDLdg0QJrJ72_ad_4e5e95a95324795d3397.jpg"
+      ],
+      "attributes": {},
+      "sellerId": "PQCWyDJQjVf8L2N3CDLdg0QJrJ72",
+      "sellerName": "Scovia Agenorwot otema",
+      "sellerPhone": "+256 748711225",
+      "sellerWhatsapp": "256748711225",
+      "sellerVerified": false,
+      "packageId": "diamond",
+      "subscriptionId": "sub_1796912949626_7mlyt",
+      "subscriptionPackageId": "diamond",
+      "coveredBySubscription": true,
+      "status": "active",
+      "feePaidUgx": 0,
+      "isPromoted": true,
+      "isFeatured": true,
+      "isBoosted": false,
+      "isBannerActive": false,
+      "bannerClickCount": 0,
+      "bannerViewCount": 0,
+      "isFreeListing": false,
+      "paymentProvider": "package_subscription",
+      "id": "ad_1796914198159_nny5b",
+      "createdAt": "2026-12-10T14:49:58.140Z",
+      "expiresAt": "2027-03-10T14:29:09.560Z",
+      "viewsCount": 1,
+      "impressionsCount": 5,
+      "phoneClicksCount": 0,
+      "whatsappClicksCount": 1,
+      "inquiriesCount": 0,
+      "favoritesCount": 0,
+      "sharesCount": 0
+    },
+    {
+      "categoryId": "cat_fashion",
+      "categoryName": "Fashion and personal beauty",
+      "subcategory": "General",
+      "title": "Earrings",
+      "description": "African earrings avilable",
+      "price": 10000,
+      "quantityAvailable": 150,
+      "priceType": "fixed",
+      "condition": "used_good",
+      "district": "Gulu City",
+      "town": "Cynibel suppermaket Gulu",
+      "images": [
+        "https://www.kumpimarketuganda.com/api/uploads?key=listings%2F2026-12%2FPQCWyDJQjVf8L2N3CDLdg0QJrJ72_ad_d083c13ec066772a9b7a.jpg"
+      ],
+      "attributes": {},
+      "sellerId": "PQCWyDJQjVf8L2N3CDLdg0QJrJ72",
+      "sellerName": "Scovia Agenorwot otema",
+      "sellerPhone": "+256 748711225",
+      "sellerWhatsapp": "256748711225",
+      "sellerVerified": false,
+      "packageId": "diamond",
+      "subscriptionId": "sub_1796912949626_7mlyt",
+      "subscriptionPackageId": "diamond",
+      "coveredBySubscription": true,
+      "status": "active",
+      "feePaidUgx": 0,
+      "isPromoted": true,
+      "isFeatured": true,
+      "isBoosted": false,
+      "isBannerActive": false,
+      "bannerClickCount": 0,
+      "bannerViewCount": 0,
+      "isFreeListing": false,
+      "paymentProvider": "package_subscription",
+      "id": "ad_1796915333993_f6a37",
+      "createdAt": "2026-12-10T15:08:53.982Z",
+      "expiresAt": "2027-03-10T14:29:09.560Z",
+      "viewsCount": 1,
+      "impressionsCount": 5,
+      "phoneClicksCount": 0,
+      "whatsappClicksCount": 2,
+      "inquiriesCount": 0,
+      "favoritesCount": 0,
+      "sharesCount": 0
+    },
     {
       "id": "ad-1796139535404-596609",
       "sellerId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
@@ -913,7 +1021,7 @@
       "status": "active",
       "packageId": "standard",
       "feePaidUgx": 0,
-      "viewsCount": 10,
+      "viewsCount": 11,
       "impressionsCount": 0,
       "phoneClicksCount": 4,
       "whatsappClicksCount": 0,
@@ -933,7 +1041,7 @@
       "boostDurationDays": 14,
       "boostExpiresAt": "2026-12-30T19:12:39.954Z",
       "isBannerActive": true,
-      "bannerViewCount": 79,
+      "bannerViewCount": 134,
       "bannerClickCount": 0
     },
     {
@@ -979,7 +1087,7 @@
       "boostDurationDays": 14,
       "boostExpiresAt": "2027-03-10T19:12:32.718Z",
       "isBannerActive": true,
-      "bannerViewCount": 108,
+      "bannerViewCount": 173,
       "bannerClickCount": 5
     }
   ],
@@ -1257,6 +1365,38 @@
     }
   ],
   "wantedRequests": [
+    {
+      "id": "wnt_1796974540211_6ujhp",
+      "buyerId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
+      "buyerName": "Quest Savior",
+      "buyerPhone": "0764364548",
+      "buyerWhatsapp": "0764364548",
+      "title": "Samsung",
+      "description": "Samsara galaxy s 20",
+      "categoryId": "cat_phones",
+      "categoryName": "Phones and accessories",
+      "district": "Kampala",
+      "budgetUgx": 250000,
+      "status": "active",
+      "createdAt": "2026-12-11T07:35:40.222Z",
+      "responsesCount": 0
+    },
+    {
+      "id": "wnt_1796974542096_6xpeg",
+      "buyerId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
+      "buyerName": "Quest Savior",
+      "buyerPhone": "0764364548",
+      "buyerWhatsapp": "0764364548",
+      "title": "Samsung",
+      "description": "Samsara galaxy s 20",
+      "categoryId": "cat_phones",
+      "categoryName": "Phones and accessories",
+      "district": "Kampala",
+      "budgetUgx": 250000,
+      "status": "active",
+      "createdAt": "2026-12-11T07:35:42.097Z",
+      "responsesCount": 0
+    },
     {
       "id": "wnt_1793892933382_ws8of",
       "budgetUgx": 10000,
@@ -1832,5 +1972,177 @@
       "id": "sublog_1796810708542_2y9g",
       "timestamp": "2026-12-09T10:05:08.542Z"
     }
+  ],
+  "ambassadorReferrals": [
+    {
+      "id": "ref_usr_c",
+      "referrerId": "usr_b",
+      "referredUserId": "usr_c",
+      "referredUserName": "Charlie",
+      "referredUserEmail": "c@example.com",
+      "referredUserPhone": "+256752000003",
+      "joinedAt": "2026-12-11T09:09:49.927ZT00:00:00.000Z"
+    },
+    {
+      "id": "ref_usr_b",
+      "referrerId": "usr_a",
+      "referredUserId": "usr_b",
+      "referredUserName": "Bob",
+      "referredUserEmail": "b@example.com",
+      "referredUserPhone": "+256772000002",
+      "joinedAt": "2026-12-11T09:09:49.926ZT00:00:00.000Z"
+    }
+  ],
+  "ambassadorCommissions": [
+    {
+      "id": "comm_pay_c_1",
+      "referrerId": "usr_b",
+      "referredUserId": "usr_c",
+      "referredUserName": "Charlie",
+      "paymentId": "pay_c_1",
+      "packageId": "agent",
+      "packageName": "Agent Package",
+      "packageFeeUgx": 100000,
+      "commissionPercent": 5,
+      "commissionUgx": 5000,
+      "status": "approved",
+      "createdAt": "2026-12-11T09:09:49.949Z"
+    },
+    {
+      "id": "comm_pay_b_1",
+      "referrerId": "usr_a",
+      "referredUserId": "usr_b",
+      "referredUserName": "Bob",
+      "paymentId": "pay_b_1",
+      "packageId": "business_golden",
+      "packageName": "Business Golden",
+      "packageFeeUgx": 200000,
+      "commissionPercent": 5,
+      "commissionUgx": 10000,
+      "status": "approved",
+      "createdAt": "2026-12-11T09:09:49.928Z"
+    }
+  ],
+  "ambassadorWithdrawals": [
+    {
+      "id": "amb_with_1796980189950_4y147",
+      "userId": "usr_a",
+      "userName": "Alice",
+      "userPhone": "+256772000001",
+      "network": "mtn_momo",
+      "amountUgx": 10000,
+      "feeUgx": 500,
+      "netAmountUgx": 9500,
+      "status": "paid",
+      "payoutStatus": "paid",
+      "transactionRef": "kmu_wdr_test_003",
+      "jjumaReference": "po_test_456",
+      "adminNote": "",
+      "requestedAt": "2026-12-11T09:09:49.950Z",
+      "processedAt": "2026-12-11T09:09:49.950Z"
+    },
+    {
+      "id": "amb_with_1796980189950_bet14",
+      "userId": "usr_a",
+      "userName": "Alice",
+      "userPhone": "+256772000001",
+      "network": "mtn_momo",
+      "amountUgx": 10000,
+      "feeUgx": 500,
+      "netAmountUgx": 9500,
+      "status": "failed",
+      "payoutStatus": "failed",
+      "transactionRef": "kmu_wdr_test_001",
+      "jjumaReference": "po_test_123",
+      "adminNote": "",
+      "requestedAt": "2026-12-11T09:09:49.950Z",
+      "processedAt": "2026-12-11T09:09:49.950Z",
+      "jjumaFailureReason": "Insufficient float on provider"
+    }
+  ],
+  "ambassadorAuditLogs": [
+    {
+      "actorId": "system_jjuma",
+      "actorName": "JjumaPay Payout Sync",
+      "action": "WITHDRAWAL_PAID",
+      "targetType": "withdrawal",
+      "targetId": "amb_with_1796980189950_4y147",
+      "details": "WITHDRAWAL_PAID (processing -> paid) for Alice: UGX 10,000 (+256772000001). Jjuma Ref: po_test_456.",
+      "id": "amb_log_1796980189951_6e5l",
+      "timestamp": "2026-12-11T09:09:49.951Z"
+    },
+    {
+      "actorId": "usr_a",
+      "actorName": "Alice",
+      "action": "WITHDRAWAL_REQUESTED",
+      "targetType": "withdrawal",
+      "targetId": "amb_with_1796980189950_4y147",
+      "details": "Requested UGX 10,000 (fee UGX 500, net UGX 9,500) to mtn_momo +256772000001. Status: processing. Jjuma ID: po_test_456.",
+      "id": "amb_log_1796980189950_ubek",
+      "timestamp": "2026-12-11T09:09:49.950Z"
+    },
+    {
+      "actorId": "system_jjuma",
+      "actorName": "JjumaPay Payout Sync",
+      "action": "WITHDRAWAL_FAILED_FUNDS_RESTORED",
+      "targetType": "withdrawal",
+      "targetId": "amb_with_1796980189950_bet14",
+      "details": "WITHDRAWAL_FAILED_FUNDS_RESTORED (processing -> failed) for Alice: UGX 10,000 (+256772000001). Jjuma Ref: po_test_123. Reason: Insufficient float on provider. Reserved funds automatically restored to ambassador available wallet.",
+      "id": "amb_log_1796980189950_3r0d",
+      "timestamp": "2026-12-11T09:09:49.950Z"
+    },
+    {
+      "actorId": "usr_a",
+      "actorName": "Alice",
+      "action": "WITHDRAWAL_REQUESTED",
+      "targetType": "withdrawal",
+      "targetId": "amb_with_1796980189950_bet14",
+      "details": "Requested UGX 10,000 (fee UGX 500, net UGX 9,500) to mtn_momo +256772000001. Status: processing. Jjuma ID: po_test_123.",
+      "id": "amb_log_1796980189950_xnxo",
+      "timestamp": "2026-12-11T09:09:49.950Z"
+    },
+    {
+      "actorId": "system",
+      "actorName": "Commission Engine",
+      "action": "COMMISSION_RECORDED",
+      "targetType": "commission",
+      "targetId": "comm_pay_c_1",
+      "details": "Credited UGX 5,000 (5% of UGX 100,000) to usr_b from direct referral Charlie (usr_c) on Agent Package.",
+      "id": "amb_log_1796980189949_03tx",
+      "timestamp": "2026-12-11T09:09:49.949Z"
+    },
+    {
+      "actorId": "usr_c",
+      "actorName": "Charlie",
+      "action": "REFERRAL_RECORDED",
+      "targetType": "referral",
+      "targetId": "ref_usr_c",
+      "details": "Recorded permanent direct referral: Charlie (usr_c) referred by usr_b.",
+      "id": "amb_log_1796980189949_h8yh",
+      "timestamp": "2026-12-11T09:09:49.949Z"
+    },
+    {
+      "actorId": "system",
+      "actorName": "Commission Engine",
+      "action": "COMMISSION_RECORDED",
+      "targetType": "commission",
+      "targetId": "comm_pay_b_1",
+      "details": "Credited UGX 10,000 (5% of UGX 200,000) to usr_a from direct referral Bob (usr_b) on Business Golden.",
+      "id": "amb_log_1796980189948_e147",
+      "timestamp": "2026-12-11T09:09:49.948Z"
+    },
+    {
+      "actorId": "usr_b",
+      "actorName": "Bob",
+      "action": "REFERRAL_RECORDED",
+      "targetType": "referral",
+      "targetId": "ref_usr_b",
+      "details": "Recorded permanent direct referral: Bob (usr_b) referred by usr_a.",
+      "id": "amb_log_1796980189927_i80z",
+      "timestamp": "2026-12-11T09:09:49.927Z"
+    }
+  ],
+  "processedWebhookEventIds": [
+    "evt_jjuma_001"
   ]
 }

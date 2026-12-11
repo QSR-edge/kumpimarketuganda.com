@@ -44,8 +44,11 @@ export interface Env {
   CLOUDFLARE_D1_DATABASE_ID?: string;
   CLOUDFLARE_USERS_D1_DATABASE_ID?: string;
   JJUMA_SECRET_KEY?: string;
+  JJUMA_PAYOUT_SECRET_KEY?: string;
+  JJUMA_PAYOUTS_API_BASE?: string;
   JJUMA_PUBLIC_KEY?: string;
   JJUMA_WEBHOOK_SECRET?: string;
+  JJUMA_WITHDRAWAL_ENDPOINT?: string;
   ADMIN_PANEL_PASSCODE?: string;
   ADMIN_PANEL_TOKEN_SECRET?: string;
   [key: string]: unknown;
@@ -1041,6 +1044,63 @@ const D1_SCHEMA_STATEMENTS: string[] = [
     timestamp TEXT NOT NULL,
     raw_json TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS ambassador_referrals (
+    id TEXT PRIMARY KEY,
+    referrer_id TEXT NOT NULL,
+    referred_user_id TEXT NOT NULL UNIQUE,
+    referred_user_name TEXT DEFAULT '',
+    referred_user_email TEXT DEFAULT '',
+    referred_user_phone TEXT DEFAULT '',
+    joined_at TEXT NOT NULL,
+    raw_json TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS ambassador_commissions (
+    id TEXT PRIMARY KEY,
+    referrer_id TEXT NOT NULL,
+    referred_user_id TEXT NOT NULL,
+    referred_user_name TEXT DEFAULT '',
+    payment_id TEXT NOT NULL UNIQUE,
+    package_id TEXT DEFAULT '',
+    package_name TEXT DEFAULT '',
+    package_fee_ugx REAL NOT NULL DEFAULT 0,
+    commission_percent REAL NOT NULL DEFAULT 5,
+    commission_ugx REAL NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'approved',
+    created_at TEXT NOT NULL,
+    raw_json TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS ambassador_withdrawals (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    user_name TEXT DEFAULT '',
+    user_phone TEXT NOT NULL,
+    network TEXT NOT NULL DEFAULT 'mtn_momo',
+    amount_ugx REAL NOT NULL DEFAULT 0,
+    fee_ugx REAL NOT NULL DEFAULT 0,
+    net_amount_ugx REAL NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pending',
+    transaction_ref TEXT DEFAULT '',
+    jjuma_reference TEXT DEFAULT '',
+    admin_note TEXT DEFAULT '',
+    requested_at TEXT NOT NULL,
+    processed_at TEXT DEFAULT '',
+    raw_json TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS ambassador_audit_logs (
+    id TEXT PRIMARY KEY,
+    actor_id TEXT NOT NULL,
+    actor_name TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target_type TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    details TEXT DEFAULT '',
+    timestamp TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS webhook_events (
+    event_id TEXT PRIMARY KEY,
+    event_name TEXT DEFAULT '',
+    received_at TEXT DEFAULT ''
+  )`,
   `CREATE INDEX IF NOT EXISTS idx_listings_status_district ON listings(status, district)`,
   `CREATE INDEX IF NOT EXISTS idx_listings_category ON listings(category_id)`,
   `CREATE INDEX IF NOT EXISTS idx_wanted_status ON wanted_requests(status)`,
@@ -1049,6 +1109,11 @@ const D1_SCHEMA_STATEMENTS: string[] = [
   `CREATE INDEX IF NOT EXISTS idx_pkg_subs_user ON package_subscriptions(user_id, status, expires_at)`,
   `CREATE INDEX IF NOT EXISTS idx_pkg_subs_exp ON package_subscriptions(status, expires_at)`,
   `CREATE INDEX IF NOT EXISTS idx_pkg_sub_audit_ts ON subscription_audit_logs(timestamp)`,
+  `CREATE INDEX IF NOT EXISTS idx_amb_referrals_referrer ON ambassador_referrals(referrer_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_amb_referrals_referred ON ambassador_referrals(referred_user_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_amb_commissions_referrer ON ambassador_commissions(referrer_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_amb_commissions_payment ON ambassador_commissions(payment_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_amb_withdrawals_user ON ambassador_withdrawals(user_id)`,
 ];
 
 const USER_COLUMN_MIGRATIONS: string[] = [
@@ -1070,6 +1135,7 @@ const USER_COLUMN_MIGRATIONS: string[] = [
   `ALTER TABLE users ADD COLUMN deletion_requested_at TEXT DEFAULT ''`,
   `ALTER TABLE users ADD COLUMN deletion_reason TEXT DEFAULT ''`,
   `ALTER TABLE users ADD COLUMN permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true}'`,
+  `ALTER TABLE users ADD COLUMN referred_by TEXT DEFAULT ''`,
 ];
 
 const USERS_ONLY_SCHEMA_STATEMENTS: string[] = [
@@ -1103,6 +1169,7 @@ const USERS_ONLY_SCHEMA_STATEMENTS: string[] = [
     deletion_requested_at TEXT DEFAULT '',
     deletion_reason TEXT DEFAULT '',
     permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true,"canContactSellers":true}',
+    referred_by TEXT DEFAULT '',
     raw_json TEXT NOT NULL,
     updated_at TEXT DEFAULT ''
   )`,
@@ -2008,6 +2075,769 @@ async function activateOrUpdateSubscriptionInWorker(
   return { ok, subscription: targetSub };
 }
 
+const DEFAULT_AMBASSADOR_QUALIFYING_PACKAGES = [
+  'standard',
+  'featured',
+  'boosted',
+  'urgent',
+  'agent',
+  'bronze',
+  'business_pro',
+  'business_golden',
+  'diamond',
+  'renew',
+];
+
+function canonicalAmbassadorPackageKey(rawPkgId: unknown): string {
+  const clean = String(rawPkgId || '').trim().toLowerCase();
+  if (!clean) return 'standard';
+  if (clean === 'bronze' || clean === 'agent_starter') return 'agent';
+  if (clean === 'business' || clean === 'business_pro_pack') return 'business_pro';
+  if (clean === 'golden' || clean === 'business_gold') return 'business_golden';
+  return clean;
+}
+
+function isAmbassadorPackageEligible(liveSettings: Record<string, any> | null, pkgId: unknown): boolean {
+  const configured = Array.isArray(liveSettings?.ambassadorQualifyingPackages)
+    ? liveSettings.ambassadorQualifyingPackages
+    : DEFAULT_AMBASSADOR_QUALIFYING_PACKAGES;
+  const canonicalTarget = canonicalAmbassadorPackageKey(pkgId);
+  const rawLower = String(pkgId || '').trim().toLowerCase();
+  const normalizedSet = new Set(configured.map((p) => canonicalAmbassadorPackageKey(p)));
+  const rawSet = new Set(configured.map((p) => String(p || '').trim().toLowerCase()));
+  if (normalizedSet.has(canonicalTarget) || rawSet.has(rawLower)) return true;
+  if (canonicalTarget === 'agent' && (rawSet.has('bronze') || rawSet.has('agent'))) return true;
+  return false;
+}
+
+function buildAmbassadorReferralMutation(refRec: Record<string, any>): SqlMutation[] {
+  const raw = JSON.stringify(refRec);
+  return [
+    {
+      sql: `INSERT OR IGNORE INTO ambassador_referrals (
+              id, referrer_id, referred_user_id, referred_user_name, referred_user_email, referred_user_phone, joined_at, raw_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      params: [
+        String(refRec.id),
+        String(refRec.referrerId || ''),
+        String(refRec.referredUserId || ''),
+        String(refRec.referredUserName || ''),
+        String(refRec.referredUserEmail || ''),
+        String(refRec.referredUserPhone || ''),
+        String(refRec.joinedAt || nowIso()),
+        raw,
+      ],
+    },
+  ];
+}
+
+function buildAmbassadorCommissionMutation(comm: Record<string, any>): SqlMutation[] {
+  const raw = JSON.stringify(comm);
+  return [
+    {
+      sql: `INSERT INTO ambassador_commissions (
+              id, referrer_id, referred_user_id, referred_user_name, payment_id, package_id, package_name,
+              package_fee_ugx, commission_percent, commission_ugx, status, created_at, raw_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              status = excluded.status,
+              raw_json = excluded.raw_json`,
+      params: [
+        String(comm.id),
+        String(comm.referrerId || ''),
+        String(comm.referredUserId || ''),
+        String(comm.referredUserName || ''),
+        String(comm.paymentId || ''),
+        String(comm.packageId || ''),
+        String(comm.packageName || ''),
+        Number(comm.packageFeeUgx || 0),
+        Number(comm.commissionPercent || 0),
+        Number(comm.commissionUgx || 0),
+        String(comm.status || 'approved'),
+        String(comm.createdAt || nowIso()),
+        raw,
+      ],
+    },
+  ];
+}
+
+function buildAmbassadorWithdrawalMutation(w: Record<string, any>): SqlMutation[] {
+  const raw = JSON.stringify(w);
+  return [
+    {
+      sql: `INSERT INTO ambassador_withdrawals (
+              id, user_id, user_name, user_phone, network, amount_ugx, fee_ugx, net_amount_ugx,
+              status, transaction_ref, jjuma_reference, admin_note, requested_at, processed_at, raw_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              status = excluded.status,
+              transaction_ref = excluded.transaction_ref,
+              jjuma_reference = excluded.jjuma_reference,
+              admin_note = excluded.admin_note,
+              processed_at = excluded.processed_at,
+              raw_json = excluded.raw_json`,
+      params: [
+        String(w.id),
+        String(w.userId || ''),
+        String(w.userName || ''),
+        String(w.userPhone || ''),
+        String(w.network || 'mtn_momo'),
+        Number(w.amountUgx || 0),
+        Number(w.feeUgx || 0),
+        Number(w.netAmountUgx || 0),
+        String(w.status || 'pending'),
+        String(w.transactionRef || ''),
+        String(w.jjumaReference || ''),
+        String(w.adminNote || ''),
+        String(w.requestedAt || nowIso()),
+        String(w.processedAt || ''),
+        raw,
+      ],
+    },
+  ];
+}
+
+function buildAmbassadorAuditLogMutation(log: Record<string, any>): SqlMutation[] {
+  return [
+    {
+      sql: `INSERT OR IGNORE INTO ambassador_audit_logs (
+              id, actor_id, actor_name, action, target_type, target_id, details, timestamp
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      params: [
+        String(log.id),
+        String(log.actorId || ''),
+        String(log.actorName || ''),
+        String(log.action || ''),
+        String(log.targetType || 'ambassador'),
+        String(log.targetId || ''),
+        String(log.details || ''),
+        String(log.timestamp || nowIso()),
+      ],
+    },
+  ];
+}
+
+async function isAmbassadorSuspendedInWorker(
+  db: WorkerD1Database,
+  usersDb: WorkerD1Database | undefined,
+  userId: string
+): Promise<boolean> {
+  if (!userId) return false;
+  if (usersDb) {
+    try {
+      const row = await usersDb
+        .prepare(`SELECT account_status, raw_json FROM users WHERE id = ? LIMIT 1`)
+        .bind(userId)
+        .first<{ account_status?: string; raw_json?: string }>();
+      if (row) {
+        if (row.account_status === 'suspended' || row.account_status === 'banned') return true;
+        if (row.raw_json) {
+          const parsed = JSON.parse(row.raw_json);
+          if (parsed?.ambassadorSuspended === true) return true;
+        }
+      }
+    } catch {}
+  }
+  try {
+    const logRow = await db
+      .prepare(
+        `SELECT action FROM ambassador_audit_logs
+         WHERE target_type = 'ambassador' AND target_id = ?
+           AND action IN ('AMBASSADOR_SUSPENDED', 'AMBASSADOR_UNSUSPENDED')
+         ORDER BY timestamp DESC LIMIT 1`
+      )
+      .bind(userId)
+      .first<{ action?: string }>();
+    if (logRow?.action === 'AMBASSADOR_SUSPENDED') return true;
+  } catch {}
+  return false;
+}
+
+async function ensureAmbassadorReferralInWorker(
+  db: WorkerD1Database,
+  usersDb: WorkerD1Database | undefined,
+  userObj: Record<string, any> | null | undefined
+): Promise<void> {
+  if (!userObj?.id || !userObj?.referredBy) return;
+  const referredUserId = String(userObj.id).trim();
+  const referrerId = String(userObj.referredBy).trim();
+  if (!referredUserId || !referrerId || referredUserId === referrerId) return;
+
+  await ensureD1Schema(db);
+  const existing = await db
+    .prepare(`SELECT id FROM ambassador_referrals WHERE referred_user_id = ? LIMIT 1`)
+    .bind(referredUserId)
+    .first<{ id: string }>()
+    .catch(() => null);
+  if (existing?.id) return;
+
+  if (usersDb) {
+    const refUser = await usersDb
+      .prepare(`SELECT id, email, phone, account_status FROM users WHERE id = ? LIMIT 1`)
+      .bind(referrerId)
+      .first<{ id: string; email?: string; phone?: string; account_status?: string }>()
+      .catch(() => null);
+    if (!refUser?.id || refUser.account_status === 'banned') return;
+    const refEmail = String(refUser.email || '').trim().toLowerCase();
+    const userEmail = String(userObj.email || '').trim().toLowerCase();
+    const refPhoneDigits = String(refUser.phone || '').replace(/\D/g, '');
+    const userPhoneDigits = String(userObj.phone || '').replace(/\D/g, '');
+    if (
+      (refEmail && userEmail && refEmail === userEmail) ||
+      (refPhoneDigits.length >= 9 && userPhoneDigits.length >= 9 && refPhoneDigits.slice(-9) === userPhoneDigits.slice(-9))
+    ) {
+      return;
+    }
+  }
+
+  const now = nowIso();
+  const refRec = {
+    id: `ref_${referredUserId}`,
+    referrerId,
+    referredUserId,
+    referredUserName: sanitizeWorkerText(userObj.name || 'User', 120),
+    referredUserEmail: String(userObj.email || '').trim().toLowerCase(),
+    referredUserPhone: sanitizeWorkerText(userObj.phone || '', 40),
+    joinedAt: String(userObj.joinedDate ? `${userObj.joinedDate}T00:00:00.000Z` : now),
+  };
+  await runBatchMutations(db, [
+    ...buildAmbassadorReferralMutation(refRec),
+    ...buildAmbassadorAuditLogMutation({
+      id: `amb_log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      actorId: referredUserId,
+      actorName: refRec.referredUserName || 'User',
+      action: 'REFERRAL_RECORDED',
+      targetType: 'referral',
+      targetId: refRec.id,
+      details: `Recorded permanent direct referral: ${refRec.referredUserName} (${referredUserId}) referred by ${referrerId}.`,
+      timestamp: now,
+    }),
+  ]);
+}
+
+async function recordAmbassadorCommissionInWorker(
+  db: WorkerD1Database,
+  usersDb: WorkerD1Database | undefined,
+  params: {
+    buyerUser?: Record<string, any> | null;
+    buyerId: string;
+    buyerName?: string;
+    paymentId: string;
+    packageId: string;
+    packageName?: string;
+    amountUgx: number;
+  }
+): Promise<{ recorded: boolean; commission?: Record<string, any>; skipped?: string }> {
+  const buyerId = String(params.buyerId || '').trim();
+  const paymentId = String(params.paymentId || '').trim();
+  const amountUgx = Number(params.amountUgx || 0);
+  if (!buyerId || !paymentId || !Number.isFinite(amountUgx) || amountUgx <= 0) {
+    return { recorded: false, skipped: 'invalid_payment_or_zero_amount' };
+  }
+
+  await ensureD1Schema(db);
+  const { liveSettings, pkgMap } = await getWorkerSettingsAndPackages(db);
+  if (liveSettings?.ambassadorProgramEnabled === false) {
+    return { recorded: false, skipped: 'program_disabled' };
+  }
+  if (!isAmbassadorPackageEligible(liveSettings, params.packageId)) {
+    return { recorded: false, skipped: 'package_not_qualifying' };
+  }
+
+  const existingComm = await db
+    .prepare(`SELECT id FROM ambassador_commissions WHERE payment_id = ? LIMIT 1`)
+    .bind(paymentId)
+    .first<{ id: string }>()
+    .catch(() => null);
+  if (existingComm?.id) {
+    return { recorded: false, skipped: 'duplicate_payment_commission' };
+  }
+
+  // Strictly SINGLE-LEVEL lookup: only resolve the buyer's direct referrer.
+  let referrerId =
+    params.buyerUser?.id === buyerId && typeof params.buyerUser?.referredBy === 'string'
+      ? params.buyerUser.referredBy.trim()
+      : '';
+  if (!referrerId) {
+    const refRow = await db
+      .prepare(`SELECT referrer_id FROM ambassador_referrals WHERE referred_user_id = ? LIMIT 1`)
+      .bind(buyerId)
+      .first<{ referrer_id: string }>()
+      .catch(() => null);
+    if (refRow?.referrer_id) referrerId = String(refRow.referrer_id).trim();
+  }
+  if (!referrerId && usersDb) {
+    const uRow = await usersDb
+      .prepare(`SELECT referred_by, raw_json FROM users WHERE id = ? LIMIT 1`)
+      .bind(buyerId)
+      .first<{ referred_by?: string; raw_json?: string }>()
+      .catch(() => null);
+    if (uRow?.referred_by) referrerId = String(uRow.referred_by).trim();
+    else if (uRow?.raw_json) {
+      try {
+        const parsed = JSON.parse(uRow.raw_json);
+        if (parsed?.referredBy) referrerId = String(parsed.referredBy).trim();
+      } catch {}
+    }
+  }
+
+  if (!referrerId || referrerId === buyerId) {
+    return { recorded: false, skipped: 'no_direct_referrer' };
+  }
+
+  const suspended = await isAmbassadorSuspendedInWorker(db, usersDb, referrerId);
+  if (suspended) {
+    return { recorded: false, skipped: 'referrer_suspended' };
+  }
+
+  // Ensure the direct referral row exists in public D1
+  await ensureAmbassadorReferralInWorker(db, usersDb, {
+    ...(params.buyerUser || {}),
+    id: buyerId,
+    name: params.buyerName || params.buyerUser?.name || 'Seller',
+    referredBy: referrerId,
+  });
+
+  const ratePercent = Math.max(0, Math.min(100, Number(liveSettings?.ambassadorCommissionPercent ?? 5)));
+  const commissionUgx = Math.round((amountUgx * ratePercent) / 100);
+  if (commissionUgx <= 0) {
+    return { recorded: false, skipped: 'zero_commission' };
+  }
+
+  const canonicalPkg = canonicalAmbassadorPackageKey(params.packageId);
+  const pkgLabel =
+    String(params.packageName || '').trim() ||
+    String(pkgMap[canonicalPkg]?.name || params.packageId || 'Package');
+  const now = nowIso();
+  const comm = {
+    id: `comm_${paymentId}`,
+    referrerId,
+    referredUserId: buyerId,
+    referredUserName: sanitizeWorkerText(params.buyerName || params.buyerUser?.name || 'Seller', 120),
+    paymentId,
+    packageId: String(params.packageId || canonicalPkg),
+    packageName: pkgLabel,
+    packageFeeUgx: amountUgx,
+    commissionPercent: ratePercent,
+    commissionUgx,
+    status: 'approved',
+    createdAt: now,
+  };
+
+  const ok = await runBatchMutations(db, [
+    ...buildAmbassadorCommissionMutation(comm),
+    ...buildAmbassadorAuditLogMutation({
+      id: `amb_log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      actorId: 'system',
+      actorName: 'Commission Engine',
+      action: 'COMMISSION_RECORDED',
+      targetType: 'commission',
+      targetId: comm.id,
+      details: `Credited UGX ${commissionUgx.toLocaleString()} (${ratePercent}% of UGX ${amountUgx.toLocaleString()}) to ${referrerId} from direct referral ${comm.referredUserName} (${buyerId}) on ${pkgLabel}.`,
+      timestamp: now,
+    }),
+  ]);
+
+  return { recorded: ok, commission: comm };
+}
+
+async function computeAmbassadorDashboardInWorker(
+  db: WorkerD1Database,
+  usersDb: WorkerD1Database | undefined,
+  env: Env,
+  userId: string
+): Promise<{
+  stats: Record<string, any>;
+  referrals: Record<string, any>[];
+  commissions: Record<string, any>[];
+  withdrawals: Record<string, any>[];
+  ambassadorSuspended: boolean;
+}> {
+  await ensureD1Schema(db);
+  const [{ liveSettings }, refRes, commRes, withRes, suspended] = await Promise.all([
+    getWorkerSettingsAndPackages(db),
+    db
+      .prepare(`SELECT raw_json FROM ambassador_referrals WHERE referrer_id = ? ORDER BY joined_at DESC`)
+      .bind(userId)
+      .all<{ raw_json: string }>()
+      .catch(() => ({ results: [] as { raw_json: string }[] })),
+    db
+      .prepare(`SELECT raw_json FROM ambassador_commissions WHERE referrer_id = ? ORDER BY created_at DESC`)
+      .bind(userId)
+      .all<{ raw_json: string }>()
+      .catch(() => ({ results: [] as { raw_json: string }[] })),
+    db
+      .prepare(`SELECT raw_json FROM ambassador_withdrawals WHERE user_id = ? ORDER BY requested_at DESC`)
+      .bind(userId)
+      .all<{ raw_json: string }>()
+      .catch(() => ({ results: [] as { raw_json: string }[] })),
+    isAmbassadorSuspendedInWorker(db, usersDb, userId),
+  ]);
+
+  const rawReferrals = (refRes.results || [])
+    .map((r) => {
+      try {
+        return JSON.parse(r.raw_json);
+      } catch {
+        return null;
+      }
+    })
+    .filter(Boolean) as Record<string, any>[];
+  const commissions = (commRes.results || [])
+    .map((r) => {
+      try {
+        return JSON.parse(r.raw_json);
+      } catch {
+        return null;
+      }
+    })
+    .filter(Boolean) as Record<string, any>[];
+  const withdrawals = (withRes.results || [])
+    .map((r) => {
+      try {
+        return JSON.parse(r.raw_json);
+      } catch {
+        return null;
+      }
+    })
+    .filter(Boolean) as Record<string, any>[];
+
+  const referrals = rawReferrals.map((ref) => {
+    const childComms = commissions.filter(
+      (c) => String(c.referredUserId) === String(ref.referredUserId) && c.status !== 'cancelled'
+    );
+    return {
+      ...ref,
+      successfulPurchasesCount: childComms.length,
+      totalSpentUgx: childComms.reduce((s, c) => s + Number(c.packageFeeUgx || 0), 0),
+      totalCommissionGeneratedUgx: childComms.reduce((s, c) => s + Number(c.commissionUgx || 0), 0),
+    };
+  });
+
+  const nonCancelledComms = commissions.filter((c) => c.status !== 'cancelled');
+  const approvedOrPaidComms = commissions
+    .filter((c) => c.status === 'approved' || c.status === 'paid')
+    .reduce((s, c) => s + Number(c.commissionUgx || 0), 0);
+  const pendingCommsUgx = commissions
+    .filter((c) => c.status === 'pending')
+    .reduce((s, c) => s + Number(c.commissionUgx || 0), 0);
+  const totalEarnedUgx = nonCancelledComms.reduce((s, c) => s + Number(c.commissionUgx || 0), 0);
+
+  // Failed/rejected/cancelled withdrawals are NOT subtracted, so failed payouts restore available balance safely
+  const committedWithdrawalsUgx = withdrawals
+    .filter((w) => ['pending', 'approved', 'processing', 'paid'].includes(String(w.status)))
+    .reduce((s, w) => s + Number(w.amountUgx || 0), 0);
+  const pendingWithdrawalsUgx = withdrawals
+    .filter((w) => ['pending', 'approved', 'processing'].includes(String(w.status)))
+    .reduce((s, w) => s + Number(w.amountUgx || 0), 0);
+  const totalWithdrawnUgx = withdrawals
+    .filter((w) => w.status === 'paid')
+    .reduce((s, w) => s + Number(w.amountUgx || 0), 0);
+
+  const availableBalanceUgx = Math.max(0, approvedOrPaidComms - committedWithdrawalsUgx);
+  const pendingBalanceUgx = pendingCommsUgx + pendingWithdrawalsUgx;
+
+  const stats = {
+    totalReferrals: referrals.length,
+    successfulPurchasesCount: nonCancelledComms.length,
+    availableBalanceUgx,
+    pendingBalanceUgx,
+    totalEarnedUgx,
+    totalWithdrawnUgx,
+    commissionRatePercent: Math.max(0, Math.min(100, Number(liveSettings?.ambassadorCommissionPercent ?? 5))),
+    minWithdrawalUgx: Math.max(500, Number(liveSettings?.ambassadorMinWithdrawalUgx ?? 10000)),
+    withdrawalFeeUgx: Math.max(0, Number(liveSettings?.ambassadorWithdrawalFeeUgx ?? 500)),
+    programEnabled: liveSettings?.ambassadorProgramEnabled !== false,
+    requireManualApproval: liveSettings?.ambassadorRequireManualApproval !== false,
+    jjumaWithdrawalConfigured: Boolean(getJjumaPayoutSecretKey(env)),
+  };
+
+  return { stats, referrals, commissions, withdrawals, ambassadorSuspended: suspended };
+}
+
+type WorkerAmbWithdrawalStatus = 'pending' | 'approved' | 'processing' | 'paid' | 'rejected' | 'failed' | 'cancelled';
+
+function getJjumaPayoutSecretKey(env: Env): string {
+  return String(env.JJUMA_PAYOUT_SECRET_KEY || env.JJUMA_SECRET_KEY || '').trim();
+}
+
+function getJjumaPayoutApiBase(env: Env): string {
+  return String(env.JJUMA_PAYOUTS_API_BASE || JJUMA_API_BASE).trim().replace(/\/+$/, '');
+}
+
+function toJjumaPayoutNetwork(network: unknown): 'MTN' | 'AIRTEL' {
+  return String(network || '').toLowerCase() === 'airtel_money' ? 'AIRTEL' : 'MTN';
+}
+
+function sanitizeJjumaIdempotencyKey(raw: unknown, fallbackId: string): string {
+  const cleaned = String(raw || '').replace(/[^A-Za-z0-9._:-]/g, '_').slice(0, 100);
+  if (cleaned.length >= 8) return cleaned;
+  const fb = `kmu_wdr_${String(fallbackId || Date.now()).replace(/[^A-Za-z0-9._:-]/g, '_')}`.slice(0, 100);
+  return fb.length >= 8 ? fb : `kmu_wdr_${Date.now()}`;
+}
+
+function mapJjumaStatusToAmbassadorWithdrawal(
+  rawStatus: unknown,
+  providerConfirmed?: unknown,
+  payoutStatus?: unknown
+): WorkerAmbWithdrawalStatus {
+  const st = String(rawStatus || '').trim().toLowerCase();
+  const ps = String(payoutStatus || '').trim().toLowerCase();
+  if ((st === 'paid' || st === 'completed' || st === 'successful' || st === 'success') && providerConfirmed === true) {
+    return 'paid';
+  }
+  if (st === 'paid' || st === 'completed') {
+    return providerConfirmed === false ? 'processing' : 'paid';
+  }
+  if (st === 'failed') return 'failed';
+  if (st === 'rejected') return 'rejected';
+  if (st === 'cancelled' || st === 'canceled') return 'cancelled';
+  if (st === 'processing' || ps === 'processing' || ps === 'outcome_unknown') return 'processing';
+  if (st === 'approved') return 'approved';
+  return 'pending';
+}
+
+async function fetchJjumaMobileNetworksInWorker(env: Env): Promise<{ ok: boolean; networks?: string[]; raw?: any; error?: string }> {
+  const secretKey = getJjumaPayoutSecretKey(env);
+  if (!secretKey) return { ok: false, error: 'JjumaPay payout secret key not configured' };
+  const apiBase = getJjumaPayoutApiBase(env);
+  try {
+    const res = await fetch(`${apiBase}/api/v1/payouts/mobile-networks?country=UG`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+        Accept: 'application/json',
+      },
+    });
+    const json: any = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, error: sanitizeMessage(json?.message || json?.error, `HTTP ${res.status}`), raw: json };
+    }
+    const items = Array.isArray(json?.data) ? json.data : Array.isArray(json?.networks) ? json.networks : [];
+    const networks = items.map((n: any) => String(typeof n === 'string' ? n : n?.code || n?.network || '').toUpperCase()).filter(Boolean);
+    return { ok: true, networks, raw: json };
+  } catch (err: any) {
+    return { ok: false, error: sanitizeMessage(err?.message, 'Network error checking JjumaPay networks') };
+  }
+}
+
+async function fetchJjumaPayoutQuoteInWorker(
+  env: Env,
+  params: { amount: number; network: 'MTN' | 'AIRTEL'; phone: string; name?: string; narration?: string }
+): Promise<{ ok: boolean; statusCode: number; data?: any; error?: string; code?: string }> {
+  const secretKey = getJjumaPayoutSecretKey(env);
+  if (!secretKey) return { ok: false, statusCode: 503, error: 'JjumaPay payout secret key not configured' };
+  const apiBase = getJjumaPayoutApiBase(env);
+  try {
+    const res = await fetch(`${apiBase}/api/v1/payouts/quote`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        amount: Math.floor(params.amount),
+        currency: 'UGX',
+        narration: params.narration || 'Kumpi Market Ambassador Commission Payout',
+        recipient: {
+          type: 'mobile_money',
+          country: 'UG',
+          network: params.network,
+          phone: params.phone,
+          name: params.name || 'Kumpi Ambassador',
+        },
+      }),
+    });
+    const json: any = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return {
+        ok: false,
+        statusCode: res.status,
+        code: String(json?.code || json?.error || ''),
+        error: sanitizeMessage(json?.message || json?.error, `Quote failed (${res.status})`),
+        data: json,
+      };
+    }
+    return { ok: true, statusCode: res.status, data: json?.data || json };
+  } catch (err: any) {
+    return { ok: false, statusCode: 502, error: sanitizeMessage(err?.message, 'Unable to reach JjumaPay quote endpoint') };
+  }
+}
+
+async function createJjumaThirdPartyPayoutInWorker(
+  env: Env,
+  params: {
+    idempotencyKey: string;
+    amount: number;
+    merchantReference: string;
+    narration?: string;
+    metadata?: Record<string, any>;
+    network: 'MTN' | 'AIRTEL';
+    phone: string;
+    name: string;
+  }
+): Promise<{
+  ok: boolean;
+  statusCode: number;
+  outcomeUnknown?: boolean;
+  testMode?: boolean;
+  data?: any;
+  raw?: any;
+  error?: string;
+  code?: string;
+}> {
+  const secretKey = getJjumaPayoutSecretKey(env);
+  if (!secretKey) return { ok: false, statusCode: 503, error: 'JjumaPay payout secret key not configured' };
+  const apiBase = getJjumaPayoutApiBase(env);
+  try {
+    const res = await fetch(`${apiBase}/api/v1/payouts`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        'Idempotency-Key': params.idempotencyKey,
+      },
+      body: JSON.stringify({
+        amount: Math.floor(params.amount),
+        currency: 'UGX',
+        merchant_reference: params.merchantReference,
+        narration: params.narration || 'Kumpi Market Ambassador Commission Payout',
+        metadata: params.metadata || {},
+        recipient: {
+          type: 'mobile_money',
+          country: 'UG',
+          network: params.network,
+          phone: params.phone,
+          name: params.name || 'Kumpi Ambassador',
+        },
+      }),
+    });
+    const json: any = await res.json().catch(() => ({}));
+    const d = json?.data || json;
+    const isTestMode = Boolean(json?.test_mode === true || d?.test_mode === true || String(d?.status || json?.status || '').toLowerCase() === 'validated');
+    const isUnknown = Boolean(
+      json?.request_unconfirmed === true ||
+      d?.request_unconfirmed === true ||
+      String(d?.payout_status || '').toLowerCase() === 'outcome_unknown'
+    );
+    if (!res.ok) {
+      return {
+        ok: false,
+        statusCode: res.status,
+        outcomeUnknown: isUnknown,
+        code: String(json?.code || ''),
+        error: sanitizeMessage(json?.message || json?.error, `JjumaPay payout failed (${res.status})`),
+        data: d,
+        raw: json,
+      };
+    }
+    return {
+      ok: true,
+      statusCode: res.status,
+      outcomeUnknown: isUnknown,
+      testMode: isTestMode,
+      data: d,
+      raw: json,
+    };
+  } catch (err: any) {
+    // Network error / timeout after POST — outcome is unknown; never generate a new Idempotency-Key!
+    return {
+      ok: false,
+      statusCode: 504,
+      outcomeUnknown: true,
+      error: sanitizeMessage(err?.message, 'Network timeout while contacting JjumaPay payouts API'),
+    };
+  }
+}
+
+async function lookupJjumaPayoutInWorker(
+  env: Env,
+  lookupId: string,
+  kind: 'payout' | 'withdrawal' = 'payout'
+): Promise<{ ok: boolean; statusCode: number; data?: any; error?: string }> {
+  const secretKey = getJjumaPayoutSecretKey(env);
+  if (!secretKey || !lookupId) return { ok: false, statusCode: 400, error: 'Missing secret key or lookup reference' };
+  const apiBase = getJjumaPayoutApiBase(env);
+  const path = kind === 'withdrawal' ? 'withdrawals' : 'payouts';
+  try {
+    const res = await fetch(`${apiBase}/api/v1/${path}/${encodeURIComponent(lookupId)}`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+        Accept: 'application/json',
+      },
+    });
+    const json: any = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, statusCode: res.status, error: sanitizeMessage(json?.message || json?.error, `Lookup failed (${res.status})`) };
+    }
+    return { ok: true, statusCode: res.status, data: json?.data || json };
+  } catch (err: any) {
+    return { ok: false, statusCode: 502, error: sanitizeMessage(err?.message, 'Lookup network error') };
+  }
+}
+
+async function reconcileAmbassadorWithdrawalInWorker(
+  db: WorkerD1Database,
+  w: Record<string, any>,
+  params: {
+    nextStatus: WorkerAmbWithdrawalStatus;
+    payoutStatus?: string;
+    jjumaReference?: string;
+    jjumaFailureReason?: string;
+    jjumaFeeUgx?: number;
+    adminNote?: string;
+    actorId?: string;
+    actorName?: string;
+  }
+): Promise<{ ok: boolean; ignored?: boolean; withdrawal: Record<string, any> }> {
+  const terminalRestored = new Set(['rejected', 'failed', 'cancelled']);
+  if (w.status === 'paid' || terminalRestored.has(String(w.status))) {
+    return { ok: true, ignored: true, withdrawal: w };
+  }
+  const now = nowIso();
+  const isTerminalNow = params.nextStatus === 'paid' || terminalRestored.has(params.nextStatus);
+  const updated: Record<string, any> = {
+    ...w,
+    status: params.nextStatus,
+    payoutStatus: params.payoutStatus !== undefined ? params.payoutStatus : w.payoutStatus,
+    jjumaReference: params.jjumaReference || w.jjumaReference || '',
+    jjumaFailureReason: params.jjumaFailureReason !== undefined ? params.jjumaFailureReason : w.jjumaFailureReason,
+    jjumaFeeUgx: params.jjumaFeeUgx !== undefined ? params.jjumaFeeUgx : w.jjumaFeeUgx,
+    adminNote: params.adminNote !== undefined ? params.adminNote : w.adminNote,
+    processedAt: isTerminalNow ? (w.processedAt || now) : (w.processedAt || ''),
+  };
+
+  const actionLabel =
+    params.nextStatus === 'paid'
+      ? 'WITHDRAWAL_PAID'
+      : terminalRestored.has(params.nextStatus)
+        ? 'WITHDRAWAL_FAILED_FUNDS_RESTORED'
+        : params.nextStatus === 'processing'
+          ? 'WITHDRAWAL_PROCESSING'
+          : 'WITHDRAWAL_APPROVED';
+  const noteSuffix = terminalRestored.has(params.nextStatus)
+    ? ' Reserved funds automatically restored to ambassador available wallet.'
+    : '';
+
+  const ok = await runBatchMutations(db, [
+    ...buildAmbassadorWithdrawalMutation(updated),
+    ...buildAmbassadorAuditLogMutation({
+      id: `amb_log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      actorId: params.actorId || 'system_jjuma',
+      actorName: params.actorName || 'JjumaPay Payout Sync',
+      action: actionLabel,
+      targetType: 'withdrawal',
+      targetId: String(w.id),
+      details: `${actionLabel} (${w.status} -> ${params.nextStatus}) for ${w.userName || w.userId}: UGX ${Number(w.amountUgx || 0).toLocaleString()} (${w.userPhone}).${updated.jjumaReference ? ` Jjuma Ref: ${updated.jjumaReference}.` : ''}${params.jjumaFailureReason ? ` Reason: ${params.jjumaFailureReason}.` : ''}${noteSuffix}`,
+      timestamp: now,
+    }),
+  ]);
+  return { ok, withdrawal: updated };
+}
+
 function decodeBase64Bytes(b64: string): Uint8Array {
   const binary = atob(b64);
   const bytes = new Uint8Array(binary.length);
@@ -2727,10 +3557,10 @@ function buildUserMutation(user: Record<string, any>): SqlMutation[] {
               phone, whatsapp, region, district, location_details, business_name, is_verified,
               joined_date, avatar_url, avatar_r2_key, national_id_number, national_id_url, national_id_r2_key,
               onboarding_completed, documents_submitted_at, allow_document_update, account_status, suspension_reason,
-              verification_status, verification_note, deletion_requested_at, deletion_reason, permissions_json,
+              verification_status, verification_note, deletion_requested_at, deletion_reason, permissions_json, referred_by,
               raw_json, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
               email = excluded.email,
               name = excluded.name,
@@ -2760,6 +3590,7 @@ function buildUserMutation(user: Record<string, any>): SqlMutation[] {
               deletion_requested_at = excluded.deletion_requested_at,
               deletion_reason = excluded.deletion_reason,
               permissions_json = excluded.permissions_json,
+              referred_by = CASE WHEN users.referred_by != '' THEN users.referred_by ELSE excluded.referred_by END,
               raw_json = excluded.raw_json,
               updated_at = excluded.updated_at`,
       params: [
@@ -2792,6 +3623,7 @@ function buildUserMutation(user: Record<string, any>): SqlMutation[] {
         String(safe.deletionRequestedAt || ''),
         String(safe.deletionReason || ''),
         permsJson,
+        String(safe.referredBy || ''),
         raw,
         ts,
       ],
@@ -4541,6 +5373,206 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       });
     }
 
+    if (action === 'ambassador-dashboard') {
+      if (!db) return jsonResponse({ success: false, configured: false, error: 'D1 not configured' }, 503);
+      if (!auth) return jsonResponse({ success: false, error: 'Authentication required' }, 401);
+      await ensureD1Schema(db);
+      const targetUserId = callerIsAdmin && url.searchParams.get('userId')
+        ? String(url.searchParams.get('userId')).trim()
+        : (callerUser?.id || auth.uid);
+      if (callerUser?.id === targetUserId && callerUser?.referredBy) {
+        await ensureAmbassadorReferralInWorker(db, usersDb, callerUser);
+      }
+      const data = await computeAmbassadorDashboardInWorker(db, usersDb, env, targetUserId);
+      return jsonResponse({
+        success: true,
+        configured: true,
+        ...data,
+      });
+    }
+
+    if (action === 'ambassador-payout-quote') {
+      if (!auth) return jsonResponse({ success: false, error: 'Authentication required' }, 401);
+      const netParam = toJjumaPayoutNetwork(url.searchParams.get('network'));
+      const amtParam = Math.floor(Number(url.searchParams.get('amountUgx') || 0));
+      const phoneParam = normalizeUgandaPhone(String(url.searchParams.get('phone') || callerUser?.phone || ''));
+      const networksRes = await fetchJjumaMobileNetworksInWorker(env);
+      let quoteRes: any = null;
+      if (amtParam > 0 && phoneParam.replace(/\D/g, '').length >= 9) {
+        quoteRes = await fetchJjumaPayoutQuoteInWorker(env, {
+          amount: amtParam,
+          network: netParam,
+          phone: phoneParam,
+          name: String(callerUser?.name || auth.name || 'Kumpi Ambassador'),
+        });
+      }
+      return jsonResponse({
+        success: true,
+        configured: Boolean(getJjumaPayoutSecretKey(env)),
+        supportedNetworks: networksRes.ok ? networksRes.networks : ['MTN', 'AIRTEL'],
+        networksCheckedLive: Boolean(networksRes.ok),
+        quote: quoteRes?.ok ? quoteRes.data : null,
+        quoteError: quoteRes && !quoteRes.ok ? quoteRes.error : undefined,
+      });
+    }
+
+    if (action === 'admin-ambassador-overview') {
+      if (!db) return jsonResponse({ success: false, configured: false, error: 'D1 not configured' }, 503);
+      if (!auth) return jsonResponse({ success: false, error: 'Authentication required' }, 401);
+      if (!callerIsAdmin) return jsonResponse({ success: false, error: 'Administrator permission required' }, 403);
+      await ensureD1Schema(db);
+
+      let usersList: Record<string, any>[] = [];
+      if (usersDb) {
+        const uRes = await usersDb.prepare(`SELECT raw_json FROM users`).all<{ raw_json: string }>().catch(() => ({ results: [] as { raw_json: string }[] }));
+        for (const r of uRes.results || []) {
+          try {
+            const u = JSON.parse(r.raw_json);
+            if (u?.id) usersList.push(sanitizeUserRecord(u));
+          } catch {}
+        }
+      } else {
+        const authHeader = request.headers.get('authorization') || request.headers.get('Authorization') || '';
+        const base = String(env.ACCOUNT_WORKER_URL || DEFAULT_ACCOUNT_WORKER_URL).trim().replace(/\/+$/, '');
+        if (authHeader && base) {
+          const uResp = await fetch(`${base}/api/d1?action=users`, {
+            headers: { Authorization: authHeader, Accept: 'application/json' },
+          }).catch(() => null);
+          if (uResp?.ok) {
+            const uJson = (await uResp.json().catch(() => null)) as { users?: Record<string, any>[] } | null;
+            if (Array.isArray(uJson?.users)) usersList = uJson.users;
+          }
+        }
+      }
+
+      // Backfill any missing referral records from users with referredBy
+      for (const u of usersList) {
+        if (u?.id && u?.referredBy) {
+          await ensureAmbassadorReferralInWorker(db, usersDb, u);
+        }
+      }
+
+      const [refRes, commRes, withRes, logRes] = await Promise.all([
+        db.prepare(`SELECT raw_json FROM ambassador_referrals ORDER BY joined_at DESC`).all<{ raw_json: string }>().catch(() => ({ results: [] })),
+        db.prepare(`SELECT raw_json FROM ambassador_commissions ORDER BY created_at DESC`).all<{ raw_json: string }>().catch(() => ({ results: [] })),
+        db.prepare(`SELECT raw_json FROM ambassador_withdrawals ORDER BY requested_at DESC`).all<{ raw_json: string }>().catch(() => ({ results: [] })),
+        db.prepare(`SELECT id, actor_id, actor_name, action, target_type, target_id, details, timestamp FROM ambassador_audit_logs ORDER BY timestamp DESC LIMIT 250`).all<Record<string, any>>().catch(() => ({ results: [] })),
+      ]);
+
+      const rawReferrals = (refRes.results || []).map((r: any) => { try { return JSON.parse(r.raw_json); } catch { return null; } }).filter(Boolean);
+      const commissions = (commRes.results || []).map((r: any) => { try { return JSON.parse(r.raw_json); } catch { return null; } }).filter(Boolean);
+      const withdrawals = (withRes.results || []).map((r: any) => { try { return JSON.parse(r.raw_json); } catch { return null; } }).filter(Boolean);
+      const auditLogs = (logRes.results || []).map((r: any) => ({
+        id: String(r.id),
+        actorId: String(r.actor_id || ''),
+        actorName: String(r.actor_name || ''),
+        action: String(r.action || ''),
+        targetType: String(r.target_type || ''),
+        targetId: String(r.target_id || ''),
+        details: String(r.details || ''),
+        timestamp: String(r.timestamp || ''),
+      }));
+
+      const suspendedStatusMap = new Map<string, boolean>();
+      for (let i = auditLogs.length - 1; i >= 0; i--) {
+        const l = auditLogs[i];
+        if (l.targetType === 'ambassador' && l.action === 'AMBASSADOR_SUSPENDED') suspendedStatusMap.set(l.targetId, true);
+        if (l.targetType === 'ambassador' && l.action === 'AMBASSADOR_UNSUSPENDED') suspendedStatusMap.set(l.targetId, false);
+      }
+
+      const referrals = rawReferrals.map((ref: any) => {
+        const childComms = commissions.filter(
+          (c: any) => String(c.referredUserId) === String(ref.referredUserId) && c.status !== 'cancelled'
+        );
+        return {
+          ...ref,
+          successfulPurchasesCount: childComms.length,
+          totalSpentUgx: childComms.reduce((s: number, c: any) => s + Number(c.packageFeeUgx || 0), 0),
+          totalCommissionGeneratedUgx: childComms.reduce((s: number, c: any) => s + Number(c.commissionUgx || 0), 0),
+        };
+      });
+
+      const userById = new Map<string, Record<string, any>>();
+      for (const u of usersList) {
+        if (u?.id) userById.set(String(u.id), u);
+      }
+      const ambassadorIds = new Set<string>();
+      for (const r of referrals) if (r.referrerId) ambassadorIds.add(String(r.referrerId));
+      for (const c of commissions) if (c.referrerId) ambassadorIds.add(String(c.referrerId));
+      for (const w of withdrawals) if (w.userId) ambassadorIds.add(String(w.userId));
+      for (const u of usersList) if (u.id) ambassadorIds.add(String(u.id));
+
+      const ambassadors = Array.from(ambassadorIds).map((uid) => {
+        const u = userById.get(uid) || {
+          id: uid,
+          name: referrals.find((r: any) => r.referrerId === uid)?.referrerName || 'Member',
+          email: '',
+          phone: '',
+          role: 'seller',
+          district: '',
+          isVerified: false,
+          joinedDate: '',
+        };
+        const myRefs = referrals.filter((r: any) => String(r.referrerId) === uid);
+        const myComms = commissions.filter((c: any) => String(c.referrerId) === uid);
+        const myWithdrawals = withdrawals.filter((w: any) => String(w.userId) === uid);
+        const approvedComms = myComms
+          .filter((c: any) => c.status === 'approved' || c.status === 'paid')
+          .reduce((s: number, c: any) => s + Number(c.commissionUgx || 0), 0);
+        const pendingComms = myComms
+          .filter((c: any) => c.status === 'pending')
+          .reduce((s: number, c: any) => s + Number(c.commissionUgx || 0), 0);
+        const nonCancelled = myComms.filter((c: any) => c.status !== 'cancelled');
+        const totalEarnedUgx = nonCancelled.reduce((s: number, c: any) => s + Number(c.commissionUgx || 0), 0);
+        const committedW = myWithdrawals
+          .filter((w: any) => ['pending', 'approved', 'processing', 'paid'].includes(String(w.status)))
+          .reduce((s: number, w: any) => s + Number(w.amountUgx || 0), 0);
+        const pendingW = myWithdrawals
+          .filter((w: any) => ['pending', 'approved', 'processing'].includes(String(w.status)))
+          .reduce((s: number, w: any) => s + Number(w.amountUgx || 0), 0);
+        const isSuspended =
+          Boolean(u.ambassadorSuspended) ||
+          suspendedStatusMap.get(uid) === true ||
+          u.accountStatus === 'suspended' ||
+          u.accountStatus === 'banned';
+
+        return {
+          user: { ...u, ambassadorSuspended: isSuspended },
+          referralCount: myRefs.length,
+          successfulPurchasesCount: nonCancelled.length,
+          totalEarnedUgx,
+          currentBalanceUgx: Math.max(0, approvedComms - committedW),
+          pendingBalanceUgx: pendingComms + pendingW,
+          withdrawalsCount: myWithdrawals.length,
+          status: isSuspended ? 'suspended' : 'active',
+        };
+      }).sort((a, b) => b.referralCount - a.referralCount || b.totalEarnedUgx - a.totalEarnedUgx);
+
+      const pendingWithdrawals = withdrawals.filter((w: any) => ['pending', 'approved', 'processing'].includes(String(w.status)));
+      const totalCommissionsPaidUgx = commissions
+        .filter((c: any) => c.status !== 'cancelled')
+        .reduce((s: number, c: any) => s + Number(c.commissionUgx || 0), 0);
+
+      return jsonResponse({
+        success: true,
+        configured: true,
+        jjumaWithdrawalConfigured: Boolean(getJjumaPayoutSecretKey(env)),
+        overview: {
+          totalAmbassadors: ambassadors.filter((a) => a.referralCount > 0 || a.totalEarnedUgx > 0).length,
+          totalReferrals: referrals.length,
+          totalCommissionsPaidUgx,
+          totalSuccessfulPurchases: commissions.filter((c: any) => c.status !== 'cancelled').length,
+          pendingWithdrawalsCount: pendingWithdrawals.length,
+          pendingWithdrawalsTotalUgx: pendingWithdrawals.reduce((s: number, w: any) => s + Number(w.amountUgx || 0), 0),
+          ambassadors,
+          referrals,
+          commissions,
+          withdrawals,
+          auditLogs,
+        },
+      });
+    }
+
     let tables: Record<string, number> | null = null;
     if (db) {
       await ensureD1Schema(db);
@@ -4763,7 +5795,16 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
 
     if (postAction === 'register-profile') {
       if (!usersDb || !usersDbDedicated) {
-        return proxyToAccountWorker(request, env, 'register-profile', body);
+        const proxied = await proxyToAccountWorker(request, env, 'register-profile', body);
+        if (proxied.ok) {
+          try {
+            const pJson = (await proxied.clone().json().catch(() => null)) as { user?: Record<string, any> } | null;
+            if (pJson?.user?.id && pJson.user.referredBy) {
+              await ensureAmbassadorReferralInWorker(db, usersDb, pJson.user);
+            }
+          } catch {}
+        }
+        return proxied;
       }
       const rl = await enforceWorkerRateLimit(db, `reg:${auth.uid}:${clientIp}`, 15, 600);
       if (!rl.allowed) {
@@ -4837,9 +5878,39 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       }
 
       const now = nowIso();
+      const targetNewId = existing?.id || auth.uid;
+      let resolvedReferredBy =
+        typeof existing?.referredBy === 'string' && existing.referredBy.trim() ? existing.referredBy.trim() : '';
+      if (!resolvedReferredBy && typeof body.referredBy === 'string') {
+        const candidateRef = sanitizeWorkerText(body.referredBy, 128).trim();
+        if (
+          candidateRef &&
+          /^[A-Za-z0-9_-]{3,128}$/.test(candidateRef) &&
+          candidateRef !== targetNewId &&
+          candidateRef !== auth.uid
+        ) {
+          const refRow = await usersDb
+            .prepare(`SELECT id, email, phone, account_status FROM users WHERE id = ? LIMIT 1`)
+            .bind(candidateRef)
+            .first<{ id: string; email?: string; phone?: string; account_status?: string }>()
+            .catch(() => null);
+          if (refRow?.id && refRow.account_status !== 'banned') {
+            const refEmail = String(refRow.email || '').trim().toLowerCase();
+            const refPhoneDigits = String(refRow.phone || '').replace(/\D/g, '');
+            const newPhoneDigits = phone.replace(/\D/g, '');
+            const sameIdentity =
+              (refEmail && refEmail === email) ||
+              (refPhoneDigits.length >= 9 && newPhoneDigits.length >= 9 && refPhoneDigits.slice(-9) === newPhoneDigits.slice(-9));
+            if (!sameIdentity) {
+              resolvedReferredBy = refRow.id;
+            }
+          }
+        }
+      }
+
       const adminFlag = Boolean(auth.emailVerified && isAdminEmail(email, env));
       const newProfile: Record<string, any> = {
-        id: existing?.id || auth.uid,
+        id: targetNewId,
         email,
         name: fullName,
         ownerFullName: ownerFullName || fullName,
@@ -4874,11 +5945,15 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         appealReviewedAt: existing?.appealReviewedAt || '',
         verificationStatus: adminFlag ? 'approved' : (existing?.verificationStatus || 'unsubmitted'),
         permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true, canContactSellers: true },
+        referredBy: resolvedReferredBy || undefined,
       };
 
       const ok = await runUserBatchMutations(usersDb, usersDbDedicated, buildUserMutation(newProfile));
       if (!ok) {
         return jsonResponse({ success: false, error: 'Failed to save account in Users database.' }, 502);
+      }
+      if (resolvedReferredBy) {
+        await ensureAmbassadorReferralInWorker(db, usersDb, newProfile);
       }
       return jsonResponse({ success: true, configured: true, user: sanitizeUserRecord(newProfile) }, 201);
     }
@@ -5213,6 +6288,9 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       if (typeof body.appealDecisionNote === 'string') {
         updated.appealDecisionNote = sanitizeWorkerText(body.appealDecisionNote, 500);
       }
+      if (typeof body.ambassadorSuspended === 'boolean' && !isAdminEmail(updated.email, env)) {
+        updated.ambassadorSuspended = body.ambassadorSuspended;
+      }
       if (typeof body.role === 'string' && ['buyer', 'seller', 'admin'].includes(body.role)) {
         if (body.role === 'admin' && !isAdminEmail(updated.email, env)) {
           return jsonResponse({ success: false, error: 'Administrator role can only be assigned to allowlisted administrator emails.' }, 403);
@@ -5366,6 +6444,17 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         createdAt: String(p.createdAt || nowIso()),
       };
       const ok = await runBatchMutations(db, buildPaymentMutation(record));
+      if (ok && record.status === 'successful' && Number(record.amountUgx || 0) > 0) {
+        await recordAmbassadorCommissionInWorker(db, usersDb, {
+          buyerUser: sellerId === callerUser?.id ? callerUser : null,
+          buyerId: sellerId,
+          buyerName: record.sellerName,
+          paymentId: String(record.id),
+          packageId: String(record.packageId || 'standard'),
+          packageName: String(record.packageName || record.packageId || 'Standard Ad'),
+          amountUgx: Number(record.amountUgx),
+        });
+      }
       return jsonResponse({ success: ok, configured: true, payment: record }, ok ? 200 : 502);
     }
 
@@ -5719,6 +6808,17 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       if (ok && (usedActiveSubscriptionSlot || activatedSubRecord)) {
         await recordSubscriptionActivityInWorker(db, sellerId, 'uploads', activatedSubRecord?.id || listing.subscriptionId);
       }
+      if (ok && verifiedPaymentRecord && Number(verifiedPaymentRecord.amountUgx || 0) > 0) {
+        await recordAmbassadorCommissionInWorker(db, usersDb, {
+          buyerUser: sellerId === callerUser?.id ? callerUser : null,
+          buyerId: sellerId,
+          buyerName: verifiedPaymentRecord.sellerName || listing.sellerName,
+          paymentId: String(verifiedPaymentRecord.id),
+          packageId: String(verifiedPaymentRecord.packageId || listing.packageId || 'standard'),
+          packageName: String(verifiedPaymentRecord.packageName || chosenPkg?.name || 'Package'),
+          amountUgx: Number(verifiedPaymentRecord.amountUgx),
+        });
+      }
       const subscriptionSummary = ok && listing.coveredBySubscription ? await computeUserSubscriptionSummary(db, sellerId) : undefined;
       return jsonResponse({ success: ok, configured: true, listing, subscriptionSummary }, ok ? 200 : 503);
     }
@@ -5990,27 +7090,27 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
               }
 
               const payId = `pay_${payCheck.transactionId}_${payCheck.amountUgx}`;
-              extraMutations.push(
-                ...buildPaymentMutation({
-                  id: payId,
-                  reference: payCheck.reference || payCheck.transactionId,
-                  listingId: existing.id,
-                  listingTitle: nextPatch.title || existing.title,
-                  sellerId: ownerSellerId,
-                  sellerName: existing.sellerName || callerUser?.name || 'Seller',
-                  amountUgx: payCheck.amountUgx,
-                  currency: 'UGX',
-                  provider: nextPatch.paymentProvider || 'jjuma_pay',
-                  accountOrPhone: nextPatch.paymentPhone || existing.sellerPhone || '',
-                  status: 'successful',
-                  packageId: activatingDraft ? targetPkgId : 'renew',
-                  packageName: activatingDraft ? (chosenPkg?.name || targetPkgId) : 'Ad Renewal (30 Days)',
-                  idempotencyKey: payId,
-                  createdAt: nowIso(),
-                  completedAt: nowIso(),
-                  receiptNumber: `REC-${Date.now().toString().slice(-6)}`,
-                })
-              );
+              const updPayRecord = {
+                id: payId,
+                reference: payCheck.reference || payCheck.transactionId,
+                listingId: existing.id,
+                listingTitle: nextPatch.title || existing.title,
+                sellerId: ownerSellerId,
+                sellerName: existing.sellerName || callerUser?.name || 'Seller',
+                amountUgx: payCheck.amountUgx,
+                currency: 'UGX',
+                provider: nextPatch.paymentProvider || 'jjuma_pay',
+                accountOrPhone: nextPatch.paymentPhone || existing.sellerPhone || '',
+                status: 'successful',
+                packageId: activatingDraft ? targetPkgId : 'renew',
+                packageName: activatingDraft ? (chosenPkg?.name || targetPkgId) : 'Ad Renewal (30 Days)',
+                idempotencyKey: payId,
+                createdAt: nowIso(),
+                completedAt: nowIso(),
+                receiptNumber: `REC-${Date.now().toString().slice(-6)}`,
+              };
+              extraMutations.push(...buildPaymentMutation(updPayRecord));
+              nextPatch.__ambassadorPayRecord = updPayRecord;
             }
           }
         } else {
@@ -6049,6 +7149,8 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         if (Array.isArray(nextPatch.images)) {
           nextPatch.images = canonicalizeWorkerListingImages(nextPatch.images, env, origin);
         }
+        const updPayRec = nextPatch.__ambassadorPayRecord;
+        delete nextPatch.__ambassadorPayRecord;
         const merged: Record<string, any> = { ...existing, ...nextPatch, id: existing.id };
         const ok = await runBatchMutations(db, [...buildListingMutation(merged), ...extraMutations]);
         if (ok && (didSubscriptionEdit || didSubscriptionActivation)) {
@@ -6058,6 +7160,17 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
             didSubscriptionActivation && !activatingDraft ? 'reposts' : 'edits',
             merged.subscriptionId
           );
+        }
+        if (ok && updPayRec && Number(updPayRec.amountUgx || 0) > 0) {
+          await recordAmbassadorCommissionInWorker(db, usersDb, {
+            buyerUser: ownerSellerId === callerUser?.id ? callerUser : null,
+            buyerId: ownerSellerId,
+            buyerName: updPayRec.sellerName,
+            paymentId: String(updPayRec.id),
+            packageId: String(updPayRec.packageId || 'standard'),
+            packageName: String(updPayRec.packageName || 'Package'),
+            amountUgx: Number(updPayRec.amountUgx),
+          });
         }
         return jsonResponse({ success: ok, configured: true, listing: merged }, ok ? 200 : 503);
       }
@@ -6117,6 +7230,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
 
       let verifiedFeeUgx = 0;
       const extraMutations: SqlMutation[] = [];
+      let boostPayRecord: Record<string, any> | null = null;
 
       if (!callerIsAdmin && !isFreeBoost && boostPriceUgx > 0) {
         const payCheck = await verifyJjumaPaymentServerSide(db, env, {
@@ -6141,27 +7255,26 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         }
         verifiedFeeUgx = payCheck.amountUgx;
         const payId = `pay_boost_${payCheck.transactionId}`;
-        extraMutations.push(
-          ...buildPaymentMutation({
-            id: payId,
-            reference: payCheck.reference || payCheck.transactionId,
-            listingId: existing.id,
-            listingTitle: existing.title,
-            sellerId: String(existing.sellerId || callerUser?.id || auth.uid),
-            sellerName: existing.sellerName || callerUser?.name || 'Seller',
-            amountUgx: verifiedFeeUgx,
-            currency: 'UGX',
-            provider: 'jjuma_pay',
-            accountOrPhone: existing.paymentPhone || existing.sellerPhone || '',
-            status: 'successful',
-            packageId: existing.packageId || 'standard',
-            packageName: `Banner Boost (${durationDays} Days)`,
-            idempotencyKey: payId,
-            createdAt: nowIso(),
-            completedAt: nowIso(),
-            receiptNumber: `REC-${Date.now().toString().slice(-6)}`,
-          })
-        );
+        boostPayRecord = {
+          id: payId,
+          reference: payCheck.reference || payCheck.transactionId,
+          listingId: existing.id,
+          listingTitle: existing.title,
+          sellerId: String(existing.sellerId || callerUser?.id || auth.uid),
+          sellerName: existing.sellerName || callerUser?.name || 'Seller',
+          amountUgx: verifiedFeeUgx,
+          currency: 'UGX',
+          provider: 'jjuma_pay',
+          accountOrPhone: existing.paymentPhone || existing.sellerPhone || '',
+          status: 'successful',
+          packageId: existing.packageId || 'standard',
+          packageName: `Banner Boost (${durationDays} Days)`,
+          idempotencyKey: payId,
+          createdAt: nowIso(),
+          completedAt: nowIso(),
+          receiptNumber: `REC-${Date.now().toString().slice(-6)}`,
+        };
+        extraMutations.push(...buildPaymentMutation(boostPayRecord));
       } else if (callerIsAdmin) {
         verifiedFeeUgx = Number(body.feePaidUgx) || 0;
       }
@@ -6183,6 +7296,18 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       };
 
       const ok = await runBatchMutations(db, [...buildListingMutation(merged), ...extraMutations]);
+      if (ok && boostPayRecord && verifiedFeeUgx > 0) {
+        const boostOwnerId = String(boostPayRecord.sellerId);
+        await recordAmbassadorCommissionInWorker(db, usersDb, {
+          buyerUser: boostOwnerId === callerUser?.id ? callerUser : null,
+          buyerId: boostOwnerId,
+          buyerName: boostPayRecord.sellerName,
+          paymentId: String(boostPayRecord.id),
+          packageId: 'boosted',
+          packageName: String(boostPayRecord.packageName || 'Banner Boost'),
+          amountUgx: verifiedFeeUgx,
+        });
+      }
       return jsonResponse({ success: ok, configured: true, listing: merged }, ok ? 200 : 503);
     }
 
@@ -6342,6 +7467,15 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
             receiptNumber: `SUB-${Date.now().toString().slice(-6)}`,
           })
         );
+        await recordAmbassadorCommissionInWorker(db, usersDb, {
+          buyerUser: targetUserId === callerUser?.id ? callerUser : null,
+          buyerId: targetUserId,
+          buyerName: String(body.customerName || callerUser?.name || auth.name || 'Subscriber'),
+          paymentId: payId,
+          packageId: resolved.key,
+          packageName: resolved.pkg.name,
+          amountUgx: verifiedAmount,
+        });
       }
 
       const summary = await computeUserSubscriptionSummary(db, targetUserId);
@@ -6904,6 +8038,13 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
             'nationalIdR2Key',
             'allowDocumentUpdate',
             'accountType',
+            'referredBy',
+            'referred_by',
+            'ambassadorSuspended',
+            'ambassador_suspended',
+            'ambassadorBalance',
+            'ambassadorPendingBalance',
+            'ambassadorTotalEarned',
           ];
           const attemptedForbidden = forbiddenSelfKeys.find(
             (k) => data[k] !== undefined && JSON.stringify(data[k]) !== JSON.stringify(existing?.[k])
@@ -6949,6 +8090,8 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
               permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true, canContactSellers: true },
               nationalIdUrl: existing?.nationalIdUrl || '',
               documentsSubmittedAt: existing?.documentsSubmittedAt || '',
+              referredBy: existing?.referredBy,
+              ambassadorSuspended: existing?.ambassadorSuspended,
             };
         ok = await runUserBatchMutations(usersDb, usersDbDedicated, buildUserMutation(merged));
       } else if (type === 'wanted_request' && data.id) {
@@ -7105,8 +8248,30 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
             reference: payCheck.reference,
           };
           ok = await runBatchMutations(db, buildPaymentMutation(p));
+          if (ok && Number(p.amountUgx || 0) > 0) {
+            await recordAmbassadorCommissionInWorker(db, usersDb, {
+              buyerUser: callerUser,
+              buyerId: String(p.sellerId),
+              buyerName: String(p.sellerName || callerUser?.name || 'Seller'),
+              paymentId: String(p.id),
+              packageId: String(p.packageId || 'standard'),
+              packageName: String(p.packageName || 'Package'),
+              amountUgx: Number(p.amountUgx),
+            });
+          }
         } else {
           ok = await runBatchMutations(db, buildPaymentMutation(data));
+          if (ok && data.status === 'successful' && Number(data.amountUgx || 0) > 0 && data.sellerId) {
+            await recordAmbassadorCommissionInWorker(db, usersDb, {
+              buyerUser: String(data.sellerId) === callerUser?.id ? callerUser : null,
+              buyerId: String(data.sellerId),
+              buyerName: String(data.sellerName || 'Seller'),
+              paymentId: String(data.id),
+              packageId: String(data.packageId || 'standard'),
+              packageName: String(data.packageName || 'Package'),
+              amountUgx: Number(data.amountUgx),
+            });
+          }
         }
       }
       return jsonResponse({ success: true, synced: ok, configured: true });
@@ -7480,6 +8645,466 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         migratedPrivacyRequests,
         droppedTables,
       });
+    }
+
+    if (postAction === 'ambassador-sync-referral') {
+      await ensureD1Schema(db);
+      const userId = callerUser?.id || auth.uid;
+      if (callerUser?.referredBy) {
+        await ensureAmbassadorReferralInWorker(db, usersDb, callerUser);
+      }
+      const row = await db
+        .prepare(`SELECT raw_json FROM ambassador_referrals WHERE referred_user_id = ? LIMIT 1`)
+        .bind(userId)
+        .first<{ raw_json: string }>()
+        .catch(() => null);
+      return jsonResponse({
+        success: true,
+        referred: Boolean(row?.raw_json),
+      });
+    }
+
+    if (postAction === 'ambassador-payout-quote') {
+      const amountUgx = Math.floor(Number(body.amountUgx || 0));
+      const network = toJjumaPayoutNetwork(body.network);
+      const userPhone = normalizeUgandaPhone(String(body.userPhone || body.phone || callerUser?.phone || ''));
+      const networksRes = await fetchJjumaMobileNetworksInWorker(env);
+      let quoteRes: any = null;
+      if (amountUgx > 0 && userPhone.replace(/\D/g, '').length >= 9) {
+        quoteRes = await fetchJjumaPayoutQuoteInWorker(env, {
+          amount: amountUgx,
+          network,
+          phone: userPhone,
+          name: String(callerUser?.name || auth.name || 'Kumpi Ambassador'),
+        });
+      }
+      return jsonResponse({
+        success: true,
+        configured: Boolean(getJjumaPayoutSecretKey(env)),
+        supportedNetworks: networksRes.ok ? networksRes.networks : ['MTN', 'AIRTEL'],
+        networksCheckedLive: Boolean(networksRes.ok),
+        quote: quoteRes?.ok ? quoteRes.data : null,
+        quoteError: quoteRes && !quoteRes.ok ? quoteRes.error : undefined,
+      });
+    }
+
+    if (postAction === 'ambassador-withdraw') {
+      await ensureD1Schema(db);
+      const userId = callerUser?.id || auth.uid;
+      const rl = await enforceWorkerRateLimit(db, `amb_with:${userId}`, 5, 300);
+      if (!rl.allowed) {
+        return jsonResponse({ success: false, error: 'Too many withdrawal attempts. Please wait a few minutes.' }, 429);
+      }
+
+      const { liveSettings } = await getWorkerSettingsAndPackages(db);
+      if (liveSettings?.ambassadorProgramEnabled === false) {
+        return jsonResponse({ success: false, error: 'The Ambassador Program is currently disabled by administrator.' }, 403);
+      }
+      if (callerUser?.accountStatus === 'suspended' || callerUser?.accountStatus === 'banned') {
+        return jsonResponse({ success: false, error: 'Suspended or banned accounts cannot request withdrawals.' }, 403);
+      }
+      const suspended = await isAmbassadorSuspendedInWorker(db, usersDb, userId);
+      if (suspended) {
+        return jsonResponse({ success: false, error: 'Your ambassador account has been suspended by an administrator.' }, 403);
+      }
+
+      const amountUgx = Math.floor(Number(body.amountUgx || 0));
+      const network = body.network === 'airtel_money' ? 'airtel_money' : 'mtn_momo';
+      const userPhone = normalizeUgandaPhone(String(body.userPhone || body.phone || callerUser?.phone || callerUser?.whatsapp || ''));
+      if (!userPhone || userPhone.replace(/\D/g, '').length < 9) {
+        return jsonResponse({ success: false, error: 'Valid Ugandan Mobile Money phone number is required.' }, 400);
+      }
+
+      const minWithdrawal = Math.max(500, Number(liveSettings?.ambassadorMinWithdrawalUgx ?? 10000));
+      const withdrawalFeeUgx = Math.max(0, Number(liveSettings?.ambassadorWithdrawalFeeUgx ?? 500));
+      if (!Number.isFinite(amountUgx) || amountUgx < minWithdrawal) {
+        return jsonResponse({
+          success: false,
+          error: `Minimum withdrawal amount is UGX ${minWithdrawal.toLocaleString()}.`,
+        }, 400);
+      }
+      if (amountUgx <= withdrawalFeeUgx) {
+        return jsonResponse({
+          success: false,
+          error: `Withdrawal amount must exceed the UGX ${withdrawalFeeUgx.toLocaleString()} transaction fee.`,
+        }, 400);
+      }
+
+      const existingPending = await db
+        .prepare(`SELECT id FROM ambassador_withdrawals WHERE user_id = ? AND status IN ('pending', 'approved', 'processing') LIMIT 1`)
+        .bind(userId)
+        .first<{ id: string }>()
+        .catch(() => null);
+      if (existingPending?.id) {
+        return jsonResponse({
+          success: false,
+          error: 'You already have a withdrawal request being processed. Please wait for it to finish.',
+        }, 409);
+      }
+
+      const withdrawalId = `amb_with_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const idempotencyKey = sanitizeJjumaIdempotencyKey(body.idempotencyKey, withdrawalId);
+      const dupRef = await db
+        .prepare(`SELECT id FROM ambassador_withdrawals WHERE transaction_ref = ? LIMIT 1`)
+        .bind(idempotencyKey)
+        .first<{ id: string }>()
+        .catch(() => null);
+      if (dupRef?.id) {
+        return jsonResponse({
+          success: false,
+          error: 'Duplicate withdrawal request detected.',
+        }, 409);
+      }
+
+      const dash = await computeAmbassadorDashboardInWorker(db, usersDb, env, userId);
+      if (amountUgx > dash.stats.availableBalanceUgx) {
+        return jsonResponse({
+          success: false,
+          error: `Insufficient available balance. Available: UGX ${dash.stats.availableBalanceUgx.toLocaleString()}.`,
+        }, 400);
+      }
+
+      const now = nowIso();
+      const netAmountUgx = Math.max(0, amountUgx - withdrawalFeeUgx);
+      const userName = sanitizeWorkerText(callerUser?.name || auth.name || 'Ambassador', 120);
+      const withdrawalRec: Record<string, any> = {
+        id: withdrawalId,
+        userId,
+        userName,
+        userPhone,
+        network,
+        amountUgx,
+        feeUgx: withdrawalFeeUgx,
+        netAmountUgx,
+        status: 'pending' as WorkerAmbWithdrawalStatus,
+        payoutStatus: '',
+        jjumaFailureReason: '',
+        jjumaFeeUgx: undefined as number | undefined,
+        jjumaTestMode: false,
+        transactionRef: idempotencyKey,
+        jjumaReference: '',
+        adminNote: '',
+        requestedAt: now,
+        processedAt: '',
+      };
+
+      const requireManualApproval = liveSettings?.ambassadorRequireManualApproval !== false;
+      const secretKey = getJjumaPayoutSecretKey(env);
+
+      if (!secretKey) {
+        withdrawalRec.adminNote = requireManualApproval
+          ? 'Awaiting administrator approval. Configure JJUMA_SECRET_KEY / JJUMA_PAYOUT_SECRET_KEY to enable JjumaPay Third-Party Payouts.'
+          : 'Queued as pending payout. Configure JJUMA_SECRET_KEY / JJUMA_PAYOUT_SECRET_KEY to enable JjumaPay Third-Party Payouts.';
+      } else if (requireManualApproval) {
+        withdrawalRec.adminNote = 'Awaiting administrator approval before JjumaPay payout disbursement.';
+      } else {
+        const payoutResult = await createJjumaThirdPartyPayoutInWorker(env, {
+          idempotencyKey,
+          amount: netAmountUgx,
+          merchantReference: withdrawalId,
+          narration: 'Kumpi Market Ambassador Commission Payout',
+          metadata: {
+            withdrawal_id: withdrawalId,
+            user_id: userId,
+            gross_amount_ugx: amountUgx,
+            platform_fee_ugx: withdrawalFeeUgx,
+          },
+          network: toJjumaPayoutNetwork(network),
+          phone: userPhone,
+          name: userName,
+        });
+
+        if (payoutResult.outcomeUnknown) {
+          withdrawalRec.status = 'processing';
+          withdrawalRec.payoutStatus = 'outcome_unknown';
+          withdrawalRec.jjumaReference = String(payoutResult.data?.id || payoutResult.data?.reference || '');
+          withdrawalRec.adminNote =
+            'JjumaPay payout outcome unconfirmed due to network/gateway timeout. Funds remain safely reserved — check status using the same reference before retrying.';
+        } else if (!payoutResult.ok) {
+          return jsonResponse(
+            {
+              success: false,
+              error: payoutResult.error || 'JjumaPay declined the payout request. Your wallet balance was not changed.',
+              code: payoutResult.code,
+            },
+            payoutResult.statusCode >= 400 && payoutResult.statusCode < 500 ? payoutResult.statusCode : 502
+          );
+        } else if (payoutResult.testMode) {
+          withdrawalRec.status = 'pending';
+          withdrawalRec.payoutStatus = 'validated_test_mode';
+          withdrawalRec.jjumaTestMode = true;
+          const qFee = Number(payoutResult.raw?.quote?.total_fee ?? payoutResult.data?.total_fee);
+          if (Number.isFinite(qFee)) withdrawalRec.jjumaFeeUgx = qFee;
+          withdrawalRec.adminNote =
+            'Validated with JjumaPay test key (test_mode=true). No live Mobile Money transfer was executed.';
+        } else {
+          const d = payoutResult.data || {};
+          const mapped = mapJjumaStatusToAmbassadorWithdrawal(d.status, d.provider_confirmed, d.payout_status);
+          withdrawalRec.jjumaReference = String(d.id || d.reference || d.merchant_reference || '');
+          withdrawalRec.payoutStatus = String(d.payout_status || '');
+          if (typeof d.total_fee === 'number') withdrawalRec.jjumaFeeUgx = d.total_fee;
+          if (['failed', 'rejected', 'cancelled'].includes(mapped)) {
+            return jsonResponse(
+              {
+                success: false,
+                error: sanitizeMessage(d.failure_reason || d.message, 'JjumaPay rejected this payout. Wallet balance unchanged.'),
+              },
+              400
+            );
+          }
+          withdrawalRec.status = mapped;
+          if (mapped === 'paid') {
+            withdrawalRec.processedAt = nowIso();
+          } else {
+            withdrawalRec.adminNote = sanitizeWorkerText(
+              d.message || payoutResult.raw?.message || `Submitted to JjumaPay (${d.status || 'processing'}). Final confirmation follows by webhook.`,
+              280
+            );
+          }
+        }
+      }
+
+      const ok = await runBatchMutations(db, [
+        ...buildAmbassadorWithdrawalMutation(withdrawalRec),
+        ...buildAmbassadorAuditLogMutation({
+          id: `amb_log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          actorId: userId,
+          actorName: withdrawalRec.userName,
+          action: 'WITHDRAWAL_REQUESTED',
+          targetType: 'withdrawal',
+          targetId: withdrawalId,
+          details: `Requested UGX ${amountUgx.toLocaleString()} (fee UGX ${withdrawalFeeUgx.toLocaleString()}, net UGX ${netAmountUgx.toLocaleString()}) to ${network} ${userPhone}. Status: ${withdrawalRec.status}.${withdrawalRec.jjumaReference ? ` Jjuma ID: ${withdrawalRec.jjumaReference}.` : ''}`,
+          timestamp: now,
+        }),
+      ]);
+
+      const updatedDash = await computeAmbassadorDashboardInWorker(db, usersDb, env, userId);
+      return jsonResponse({
+        success: ok,
+        withdrawal: withdrawalRec,
+        ...updatedDash,
+      }, ok ? 201 : 502);
+    }
+
+    if (postAction === 'admin-ambassador-manage') {
+      if (!callerIsAdmin) {
+        return jsonResponse({ success: false, error: 'Administrator permission required.' }, 403);
+      }
+      await ensureD1Schema(db);
+      const operation = String(body.operation || body.actionType || '').trim().toLowerCase();
+      const actorId = callerUser?.id || auth.uid;
+      const actorName = callerUser?.name || auth.email || 'Admin';
+      const now = nowIso();
+
+      if (operation === 'suspend_ambassador' || operation === 'unsuspend_ambassador') {
+        const userId = String(body.userId || '').trim();
+        if (!userId) return jsonResponse({ success: false, error: 'userId is required.' }, 400);
+        const suspended = operation === 'suspend_ambassador';
+        const reason = sanitizeWorkerText(body.reason || body.adminNote || '', 300);
+
+        if (usersDb && usersDbDedicated) {
+          const uRow = await usersDb.prepare(`SELECT raw_json FROM users WHERE id = ? LIMIT 1`).bind(userId).first<{ raw_json: string }>().catch(() => null);
+          if (uRow?.raw_json) {
+            const target = sanitizeUserRecord(JSON.parse(uRow.raw_json));
+            if (isAdminEmail(target.email, env) && suspended) {
+              return jsonResponse({ success: false, error: 'Protected administrator cannot be suspended.' }, 403);
+            }
+            target.ambassadorSuspended = suspended;
+            await runUserBatchMutations(usersDb, true, buildUserMutation(target));
+          }
+        } else {
+          await proxyToAccountWorker(request, env, 'admin-update-user', {
+            userId,
+            ambassadorSuspended: suspended,
+            auditAction: suspended ? 'AMBASSADOR_SUSPENDED' : 'AMBASSADOR_UNSUSPENDED',
+            auditDetails: reason || (suspended ? 'Suspended ambassador privileges' : 'Restored ambassador privileges'),
+          });
+        }
+
+        const ok = await runBatchMutations(
+          db,
+          buildAmbassadorAuditLogMutation({
+            id: `amb_log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            actorId,
+            actorName,
+            action: suspended ? 'AMBASSADOR_SUSPENDED' : 'AMBASSADOR_UNSUSPENDED',
+            targetType: 'ambassador',
+            targetId: userId,
+            details: reason || (suspended ? `Suspended ambassador ${userId}` : `Re-activated ambassador ${userId}`),
+            timestamp: now,
+          })
+        );
+        return jsonResponse({ success: ok, userId, ambassadorSuspended: suspended });
+      }
+
+      if (operation === 'cancel_commission') {
+        const commissionId = String(body.commissionId || '').trim();
+        if (!commissionId) return jsonResponse({ success: false, error: 'commissionId is required.' }, 400);
+        const row = await db.prepare(`SELECT raw_json FROM ambassador_commissions WHERE id = ? LIMIT 1`).bind(commissionId).first<{ raw_json: string }>();
+        if (!row?.raw_json) return jsonResponse({ success: false, error: 'Commission record not found.' }, 404);
+        const comm = JSON.parse(row.raw_json);
+        const updated = { ...comm, status: 'cancelled' };
+        const reason = sanitizeWorkerText(body.reason || body.adminNote || 'Cancelled by administrator', 300);
+        const ok = await runBatchMutations(db, [
+          ...buildAmbassadorCommissionMutation(updated),
+          ...buildAmbassadorAuditLogMutation({
+            id: `amb_log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            actorId,
+            actorName,
+            action: 'COMMISSION_CANCELLED',
+            targetType: 'commission',
+            targetId: commissionId,
+            details: `Cancelled UGX ${Number(comm.commissionUgx || 0).toLocaleString()} commission for ${comm.referrerId}: ${reason}`,
+            timestamp: now,
+          }),
+        ]);
+        return jsonResponse({ success: ok, commission: updated });
+      }
+
+      if (operation === 'disburse_jjuma') {
+        const withdrawalId = String(body.withdrawalId || '').trim();
+        if (!withdrawalId) return jsonResponse({ success: false, error: 'withdrawalId is required.' }, 400);
+        const row = await db.prepare(`SELECT raw_json FROM ambassador_withdrawals WHERE id = ? LIMIT 1`).bind(withdrawalId).first<{ raw_json: string }>();
+        if (!row?.raw_json) return jsonResponse({ success: false, error: 'Withdrawal request not found.' }, 404);
+        const w = JSON.parse(row.raw_json);
+        if (!['pending', 'approved'].includes(String(w.status))) {
+          return jsonResponse({ success: false, error: `Cannot initiate JjumaPay payout for withdrawal in "${w.status}" status.` }, 409);
+        }
+        if (!getJjumaPayoutSecretKey(env)) {
+          return jsonResponse({ success: false, error: 'JJUMA_SECRET_KEY / JJUMA_PAYOUT_SECRET_KEY is not configured in Cloudflare Worker secrets.' }, 503);
+        }
+
+        const idempotencyKey = sanitizeJjumaIdempotencyKey(w.transactionRef, w.id);
+        const netAmt = Math.max(0, Number(w.netAmountUgx ?? (Number(w.amountUgx || 0) - Number(w.feeUgx || 0))));
+        const payoutResult = await createJjumaThirdPartyPayoutInWorker(env, {
+          idempotencyKey,
+          amount: netAmt,
+          merchantReference: String(w.id),
+          narration: sanitizeWorkerText(body.adminNote || 'Kumpi Market Ambassador Commission Payout', 140),
+          metadata: {
+            withdrawal_id: w.id,
+            user_id: w.userId,
+            approved_by: actorId,
+          },
+          network: toJjumaPayoutNetwork(w.network),
+          phone: normalizeUgandaPhone(String(w.userPhone || '')),
+          name: String(w.userName || 'Kumpi Ambassador'),
+        });
+
+        if (payoutResult.outcomeUnknown) {
+          const rec = await reconcileAmbassadorWithdrawalInWorker(db, { ...w, transactionRef: idempotencyKey }, {
+            nextStatus: 'processing',
+            payoutStatus: 'outcome_unknown',
+            jjumaReference: String(payoutResult.data?.id || payoutResult.data?.reference || w.jjumaReference || ''),
+            adminNote: 'JjumaPay payout outcome unconfirmed after dispatch. Click "Check Jjuma Status" to verify before taking further action.',
+            actorId,
+            actorName,
+          });
+          return jsonResponse({ success: rec.ok, withdrawal: rec.withdrawal, outcomeUnknown: true });
+        }
+
+        if (!payoutResult.ok) {
+          return jsonResponse(
+            {
+              success: false,
+              error: payoutResult.error || 'JjumaPay declined the payout disbursement.',
+              code: payoutResult.code,
+            },
+            payoutResult.statusCode >= 400 && payoutResult.statusCode < 500 ? payoutResult.statusCode : 502
+          );
+        }
+
+        if (payoutResult.testMode) {
+          const qFee = Number(payoutResult.raw?.quote?.total_fee ?? payoutResult.data?.total_fee);
+          const rec = await reconcileAmbassadorWithdrawalInWorker(db, { ...w, transactionRef: idempotencyKey, jjumaTestMode: true }, {
+            nextStatus: 'approved',
+            payoutStatus: 'validated_test_mode',
+            jjumaFeeUgx: Number.isFinite(qFee) ? qFee : w.jjumaFeeUgx,
+            adminNote: 'Validated with JjumaPay test key (test_mode=true). No live Mobile Money transfer was executed.',
+            actorId,
+            actorName,
+          });
+          return jsonResponse({ success: rec.ok, withdrawal: rec.withdrawal, testMode: true });
+        }
+
+        const d = payoutResult.data || {};
+        const nextSt = mapJjumaStatusToAmbassadorWithdrawal(d.status, d.provider_confirmed, d.payout_status);
+        const rec = await reconcileAmbassadorWithdrawalInWorker(db, { ...w, transactionRef: idempotencyKey }, {
+          nextStatus: nextSt,
+          payoutStatus: String(d.payout_status || ''),
+          jjumaReference: String(d.id || d.reference || w.jjumaReference || ''),
+          jjumaFailureReason: d.failure_reason ? sanitizeWorkerText(d.failure_reason, 280) : undefined,
+          jjumaFeeUgx: typeof d.total_fee === 'number' ? d.total_fee : w.jjumaFeeUgx,
+          adminNote: sanitizeWorkerText(body.adminNote || d.message || payoutResult.raw?.message || w.adminNote || '', 280),
+          actorId,
+          actorName,
+        });
+        return jsonResponse({ success: rec.ok, withdrawal: rec.withdrawal });
+      }
+
+      if (operation === 'sync_withdrawal_status') {
+        const withdrawalId = String(body.withdrawalId || '').trim();
+        if (!withdrawalId) return jsonResponse({ success: false, error: 'withdrawalId is required.' }, 400);
+        const row = await db.prepare(`SELECT raw_json FROM ambassador_withdrawals WHERE id = ? LIMIT 1`).bind(withdrawalId).first<{ raw_json: string }>();
+        if (!row?.raw_json) return jsonResponse({ success: false, error: 'Withdrawal request not found.' }, 404);
+        const w = JSON.parse(row.raw_json);
+        if (!getJjumaPayoutSecretKey(env)) {
+          return jsonResponse({ success: false, error: 'JJUMA_SECRET_KEY / JJUMA_PAYOUT_SECRET_KEY is not configured.' }, 503);
+        }
+        const lookupId = String(w.jjumaReference || w.transactionRef || w.id).trim();
+        let lookup = await lookupJjumaPayoutInWorker(env, lookupId, 'payout');
+        if (!lookup.ok && lookupId !== w.id) {
+          lookup = await lookupJjumaPayoutInWorker(env, String(w.id), 'payout');
+        }
+        if (!lookup.ok) {
+          return jsonResponse({ success: false, error: lookup.error || 'Could not retrieve payout status from JjumaPay.' }, 502);
+        }
+        const d = lookup.data || {};
+        const nextSt = mapJjumaStatusToAmbassadorWithdrawal(d.status, d.provider_confirmed, d.payout_status);
+        const rec = await reconcileAmbassadorWithdrawalInWorker(db, w, {
+          nextStatus: nextSt,
+          payoutStatus: String(d.payout_status || ''),
+          jjumaReference: String(d.id || d.reference || w.jjumaReference || ''),
+          jjumaFailureReason: d.failure_reason ? sanitizeWorkerText(d.failure_reason, 280) : undefined,
+          jjumaFeeUgx: typeof d.total_fee === 'number' ? d.total_fee : w.jjumaFeeUgx,
+          adminNote: sanitizeWorkerText(d.failure_reason || d.message || w.adminNote || '', 280),
+          actorId,
+          actorName,
+        });
+        return jsonResponse({ success: rec.ok, withdrawal: rec.withdrawal, ignored: rec.ignored });
+      }
+
+      if (['approve_withdrawal', 'reject_withdrawal', 'mark_paid'].includes(operation)) {
+        const withdrawalId = String(body.withdrawalId || '').trim();
+        if (!withdrawalId) return jsonResponse({ success: false, error: 'withdrawalId is required.' }, 400);
+        const row = await db.prepare(`SELECT raw_json FROM ambassador_withdrawals WHERE id = ? LIMIT 1`).bind(withdrawalId).first<{ raw_json: string }>();
+        if (!row?.raw_json) return jsonResponse({ success: false, error: 'Withdrawal request not found.' }, 404);
+        const w = JSON.parse(row.raw_json);
+
+        if (['rejected', 'failed', 'cancelled', 'paid'].includes(String(w.status))) {
+          return jsonResponse({ success: false, error: `Withdrawal is already ${w.status} and cannot be modified.` }, 409);
+        }
+
+        const nextStatus: WorkerAmbWithdrawalStatus =
+          operation === 'reject_withdrawal'
+            ? 'rejected'
+            : operation === 'mark_paid'
+              ? 'paid'
+              : 'approved';
+        const adminNote = sanitizeWorkerText(body.adminNote || body.reason || w.adminNote || '', 300);
+        const jjumaReference = sanitizeWorkerText(body.jjumaReference || body.transactionRef || w.jjumaReference || '', 120);
+
+        const rec = await reconcileAmbassadorWithdrawalInWorker(db, w, {
+          nextStatus,
+          jjumaReference,
+          adminNote,
+          actorId,
+          actorName,
+        });
+        return jsonResponse({ success: rec.ok, withdrawal: rec.withdrawal });
+      }
+
+      return jsonResponse({ success: false, error: 'Unsupported ambassador management operation.' }, 400);
     }
 
     // Full snapshot sync (Admin-only)
@@ -8559,25 +10184,126 @@ async function handleJjumaWebhook(request: Request, env: Env): Promise<Response>
       return jsonResponse({ status: 'error', error: 'Missing webhook signature' }, 401);
     }
 
-    const computed = await hmacSha256Hex(webhookSecret, rawBody);
+    const timestampHeader = String(request.headers.get('x-jjuma-timestamp') || '').trim();
+    if (timestampHeader) {
+      const tsMs = Date.parse(timestampHeader);
+      if (Number.isNaN(tsMs) || Math.abs(Date.now() - tsMs) > 5 * 60 * 1000) {
+        return jsonResponse({ status: 'error', error: 'Stale or invalid webhook timestamp' }, 401);
+      }
+    }
+
+    // JjumaPay docs sign `${X-Jjuma-Timestamp}.${rawBody}`; keep rawBody fallback if timestamp header absent
+    const signedPayload = timestampHeader ? `${timestampHeader}.${rawBody}` : rawBody;
+    const computed = await hmacSha256Hex(webhookSecret, signedPayload);
     if (!timingSafeEqualHex(computed, signature)) {
       return jsonResponse({ status: 'error', error: 'Invalid webhook signature' }, 401);
     }
 
     const event = rawBody ? JSON.parse(rawBody) : {};
+    const eventName = String(request.headers.get('x-jjuma-event') || event?.event || '').trim().toLowerCase();
+    const eventId = String(event?.event_id || request.headers.get('x-jjuma-delivery-id') || '').trim();
     const eventData = event?.data || event;
+
+    if (eventName === 'webhook.test') {
+      return jsonResponse({ status: 'ok', received: true, test: true, signatureVerified: true });
+    }
+
+    const db = resolveD1Binding(env);
+    if (db) {
+      await ensureD1Schema(db);
+      if (eventId) {
+        const seen = await db
+          .prepare(`SELECT event_id FROM webhook_events WHERE event_id = ? LIMIT 1`)
+          .bind(eventId)
+          .first<{ event_id: string }>()
+          .catch(() => null);
+        if (seen?.event_id) {
+          return jsonResponse({ status: 'ok', duplicate: true, eventId });
+        }
+      }
+    }
+
+    const dataType = String(eventData?.type || '').toLowerCase();
+    const isWithdrawalEvent =
+      eventName.startsWith('withdrawal.') ||
+      eventName.startsWith('payout.') ||
+      dataType === 'third_party_payout' ||
+      dataType === 'withdrawal';
+
+    if (isWithdrawalEvent && db) {
+      const jjumaId = String(eventData?.id || '').trim();
+      const merchantRef = String(eventData?.merchant_reference || eventData?.reference || '').trim();
+      const idemKey = String(eventData?.idempotency_key || '').trim();
+      const lookupIds = [jjumaId, merchantRef, idemKey].filter(Boolean);
+
+      let matchedRow: { raw_json: string } | null = null;
+      for (const lid of lookupIds) {
+        matchedRow = await db
+          .prepare(`SELECT raw_json FROM ambassador_withdrawals WHERE id = ? OR jjuma_reference = ? OR transaction_ref = ? LIMIT 1`)
+          .bind(lid, lid, lid)
+          .first<{ raw_json: string }>()
+          .catch(() => null);
+        if (matchedRow?.raw_json) break;
+      }
+
+      if (matchedRow?.raw_json) {
+        const w = JSON.parse(matchedRow.raw_json);
+        let authData = eventData;
+        const verifyTarget = jjumaId || merchantRef || idemKey || w.jjumaReference || w.transactionRef || w.id;
+        if (getJjumaPayoutSecretKey(env) && verifyTarget) {
+          const verified = await lookupJjumaPayoutInWorker(
+            env,
+            verifyTarget,
+            dataType === 'withdrawal' ? 'withdrawal' : 'payout'
+          );
+          if (verified.ok && verified.data) {
+            authData = verified.data;
+          }
+        }
+        const nextStatus = mapJjumaStatusToAmbassadorWithdrawal(
+          authData?.status || eventData?.status,
+          authData?.provider_confirmed ?? eventData?.provider_confirmed,
+          authData?.payout_status || eventData?.payout_status
+        );
+        await reconcileAmbassadorWithdrawalInWorker(db, w, {
+          nextStatus,
+          payoutStatus: String(authData?.payout_status || eventData?.payout_status || ''),
+          jjumaReference: String(authData?.id || jjumaId || w.jjumaReference || ''),
+          jjumaFailureReason: authData?.failure_reason
+            ? sanitizeWorkerText(authData.failure_reason, 280)
+            : eventData?.failure_reason
+              ? sanitizeWorkerText(eventData.failure_reason, 280)
+              : undefined,
+          jjumaFeeUgx: typeof authData?.total_fee === 'number' ? authData.total_fee : w.jjumaFeeUgx,
+          adminNote: sanitizeWorkerText(
+            authData?.failure_reason || eventData?.failure_reason || w.adminNote || `Webhook ${eventName || 'update'}: ${nextStatus}`,
+            280
+          ),
+          actorId: 'webhook_jjuma',
+          actorName: `JjumaPay Webhook (${eventName || 'payout'})`,
+        });
+      }
+
+      if (eventId) {
+        await db
+          .prepare(`INSERT OR IGNORE INTO webhook_events (event_id, event_name, received_at) VALUES (?, ?, ?)`)
+          .bind(eventId, eventName || 'withdrawal', nowIso())
+          .run()
+          .catch(() => {});
+      }
+      return jsonResponse({ status: 'ok', received: true, signatureVerified: true, event: eventName });
+    }
+
     const status = String(eventData?.status || event?.status || '').toLowerCase();
     const transactionId = String(eventData?.transaction_id || eventData?.id || '').trim();
     const reference = String(eventData?.transaction_reference || eventData?.reference || event?.reference || '').trim();
     const amountUgx = Number(eventData?.source_amount ?? eventData?.amount ?? 0);
 
-    const db = resolveD1Binding(env);
     if (
       db &&
       ['success', 'successful', 'completed', 'paid'].includes(status) &&
       (transactionId || reference)
     ) {
-      await ensureD1Schema(db);
       const existing = await db
         .prepare(`SELECT raw_json FROM payments WHERE id = ? OR reference = ? LIMIT 1`)
         .bind(transactionId || reference, reference || transactionId)
@@ -8643,6 +10369,14 @@ async function handleJjumaWebhook(request: Request, env: Env): Promise<Response>
           }
         } catch {}
       }
+    }
+
+    if (db && eventId) {
+      await db
+        .prepare(`INSERT OR IGNORE INTO webhook_events (event_id, event_name, received_at) VALUES (?, ?, ?)`)
+        .bind(eventId, eventName || 'payment', nowIso())
+        .run()
+        .catch(() => {});
     }
 
     return jsonResponse({
