@@ -4058,28 +4058,17 @@ export const api = {
   },
 
   // Admin
-  getAdminStats: async (user: User): Promise<AdminStats> => {
-    if (!isStaticHosting() && isServerBackendAvailable) {
-      try {
-        return await fetchApi<AdminStats>('/admin/stats', {}, user);
-      } catch {}
+  getAdminStats: async (_user: User): Promise<AdminStats> => {
+    const res = await fetchD1Json<{ success?: boolean; stats?: AdminStats; error?: string }>(
+      '?action=admin-stats',
+      { cache: 'no-store' },
+      10000,
+      false
+    );
+    if (!res?.success || !res.stats) {
+      throw new Error(res?.error || 'Could not load admin overview statistics.');
     }
-    try {
-      const res = await fetchD1Json<{ success?: boolean; stats?: AdminStats }>('?action=admin-stats');
-      if (res?.stats) return res.stats;
-    } catch {}
-    return {
-      totalUsers: 0,
-      activeListingsCount: 0,
-      paidListingsCount: 0,
-      totalRevenueUgx: 0,
-      pendingReviewCount: 0,
-      reportedListingsCount: 0,
-      totalWantedCount: 0,
-      categoryDistribution: [],
-      revenueByPackage: [],
-      recentZeroResultSearches: []
-    };
+    return res.stats;
   },
 
   getAuditLogs: async (user: User): Promise<AuditLog[]> => {
