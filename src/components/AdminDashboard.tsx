@@ -90,6 +90,13 @@ export const AdminDashboard: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [isNavDrawerOpen, setIsNavDrawerOpen] = useState(false);
+  const closeAdminDrawer = () => {
+    setIsNavDrawerOpen(false);
+    if (!(window as any).__kumpiBackIsDismissing) {
+      (window as any).__kumpiSkipNextPop = true;
+      window.history.back();
+    }
+  };
 
   useEffect(() => {
     if (isNavDrawerOpen) {
@@ -101,7 +108,7 @@ export const AdminDashboard: React.FC = () => {
   useEffect(() => {
     if (!isNavDrawerOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsNavDrawerOpen(false);
+      if (e.key === 'Escape') closeAdminDrawer();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -698,7 +705,7 @@ export const AdminDashboard: React.FC = () => {
       >
         <div
           className="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px]"
-          onClick={() => setIsNavDrawerOpen(false)}
+          onClick={() => closeAdminDrawer()}
         />
         <aside
           className={`fixed inset-y-0 left-0 z-[76] w-72 max-w-[85vw] bg-white border-r border-slate-200 shadow-2xl flex flex-col transform transition-transform duration-200 ease-out ${
@@ -717,7 +724,7 @@ export const AdminDashboard: React.FC = () => {
             </div>
             <button
               type="button"
-              onClick={() => setIsNavDrawerOpen(false)}
+              onClick={() => closeAdminDrawer()}
               aria-label="Close admin navigation drawer"
               className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer shrink-0"
             >
@@ -735,7 +742,7 @@ export const AdminDashboard: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setActiveTab(tab.id);
-                    setIsNavDrawerOpen(false);
+                    closeAdminDrawer();
                   }}
                   className={`w-full text-left px-3 py-2 min-h-[38px] rounded-lg text-xs font-semibold flex items-center gap-2.5 transition-colors cursor-pointer ${
                     isActive
@@ -764,7 +771,7 @@ export const AdminDashboard: React.FC = () => {
               type="button"
               onClick={() => {
                 loadAdminData();
-                setIsNavDrawerOpen(false);
+                closeAdminDrawer();
               }}
               disabled={isLoading}
               className="px-2.5 py-2 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold rounded-lg flex items-center justify-center gap-1.5 cursor-pointer"
@@ -775,7 +782,7 @@ export const AdminDashboard: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                setIsNavDrawerOpen(false);
+                closeAdminDrawer();
                 handleLockPanel();
               }}
               className="px-2.5 py-2 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-semibold rounded-lg flex items-center justify-center gap-1.5 cursor-pointer"
