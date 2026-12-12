@@ -1077,7 +1077,7 @@ export const MyDashboard: React.FC = () => {
             <Lock className="w-7 h-7" />
           </div>
           <div className="space-y-1.5">
-            <h1 className="text-lg sm:text-xl font-black text-slate-900">Sign In to Access Your Private Dashboard</h1>
+            <h1 className="text-xl font-black text-slate-900">Sign In to Access Your Private Dashboard</h1>
             <p className="text-xs text-slate-600 leading-relaxed max-w-md mx-auto">
               Every Kumpi Market Uganda account is private and protected. Sign in with your registered Google account or Email &amp; Password to restore your listings, payment receipts, messages, and verification status across any device.
             </p>
@@ -1210,7 +1210,7 @@ export const MyDashboard: React.FC = () => {
       <div className="grid w-full min-w-0 grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
         <div className="min-w-0 min-h-[92px] bg-white p-3 rounded-xl border border-slate-300">
           <span className="text-[10px] sm:text-[10.5px] leading-tight font-bold text-slate-500 uppercase tracking-wider block break-words">Active Ads</span>
-          <div className="flex items-baseline gap-1.5 mt-1">
+          <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 mt-1">
             <span className="text-lg sm:text-xl font-black text-slate-900 tabular-nums">{activeCount}</span>
             <span className="text-[10.5px] text-emerald-700 font-semibold">30-day live</span>
           </div>
@@ -1222,7 +1222,7 @@ export const MyDashboard: React.FC = () => {
             ? 'bg-amber-50 border-amber-400'
             : 'bg-white border-slate-300'
         }`}>
-          <span className={`text-[10.5px] font-bold uppercase tracking-wider block ${
+          <span className={`text-[10px] sm:text-[10.5px] leading-tight font-bold uppercase tracking-wider block break-words ${
             pendingPaymentCount > 0 ? 'text-amber-900 font-extrabold' : 'text-slate-500'
           }`}>
             Pending Payment
@@ -1251,12 +1251,12 @@ export const MyDashboard: React.FC = () => {
           </div>
         </div>
 
-        <div className="bg-white p-3 rounded-xl border border-slate-300">
+        <div className="min-w-0 min-h-[92px] bg-white p-3 rounded-xl border border-slate-300">
           <span className="text-[10px] sm:text-[10.5px] leading-tight font-bold text-slate-500 uppercase tracking-wider block break-words">Total Views</span>
           <span className="text-lg sm:text-xl font-black text-slate-900 tabular-nums mt-1 block">{totalViews}</span>
         </div>
 
-        <div className="bg-white p-3 rounded-xl border border-slate-300">
+        <div className="min-w-0 min-h-[92px] bg-white p-3 rounded-xl border border-slate-300">
           <span className="text-[10px] sm:text-[10.5px] leading-tight font-bold text-slate-500 uppercase tracking-wider block break-words">Phone Clicks</span>
           <span className="text-lg sm:text-xl font-black text-emerald-700 tabular-nums mt-1 block">{totalPhoneClicks}</span>
         </div>
