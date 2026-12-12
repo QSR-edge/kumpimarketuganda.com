@@ -292,58 +292,7 @@ export const Footer: React.FC = () => {
             <p>MTN (*165#) · Airtel (*185#) · Connecting verified sellers nationwide.</p>
           </div>
         </div>
-      ) : (
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-3 pb-20 md:py-3.5 flex flex-wrap items-center justify-between gap-3 text-[11px] text-slate-300">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span className="font-bold text-white">© {new Date().getFullYear()} Kumpi Market Uganda</span>
-            <a
-              href={OFFICIAL_CONTACT_TEL}
-              className="text-emerald-300 hover:text-emerald-200 font-semibold inline-flex items-center gap-1"
-              title="Call +256 794364548"
-            >
-              <Phone className="w-3 h-3 shrink-0" />
-              <span>{OFFICIAL_CONTACT_PHONE}</span>
-            </a>
-            <button
-              type="button"
-              onClick={openSupportContact}
-              className="text-emerald-300 hover:text-emerald-200 font-semibold cursor-pointer inline-flex items-center gap-1"
-            >
-              <Mail className="w-3 h-3 shrink-0" />
-              <span>support@kumpimarketuganda.com</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => openPrivacySafety('privacy')}
-              className="text-slate-300 hover:text-white cursor-pointer"
-            >
-              Privacy &amp; Terms
-            </button>
-          </div>
-          <div className="flex items-center gap-2">
-            <a
-              href={SOCIAL_FACEBOOK_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Kumpi Market Uganda on Facebook"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#1877F2] hover:bg-[#166fe5] text-white font-bold transition-colors"
-            >
-              <FacebookBrandIcon className="w-3 h-3 shrink-0" />
-              <span>Facebook</span>
-            </a>
-            <a
-              href={SOCIAL_X_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Kumpi Market Uganda on X"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold transition-colors"
-            >
-              <TwitterXBrandIcon className="w-3 h-3 shrink-0" />
-              <span>@KMUgandacom</span>
-            </a>
-          </div>
-        </div>
-      )}
+      ) : null}
     </footer>
   );
 };
