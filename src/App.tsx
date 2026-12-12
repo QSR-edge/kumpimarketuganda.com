@@ -152,13 +152,21 @@ const AppContent: React.FC = () => {
 
   useEffect(() => {
     const handleAppBack = (event: PopStateEvent) => {
+      const backWindow = window as any;
+      if (backWindow.__kumpiSkipNextPop) {
+        backWindow.__kumpiSkipNextPop = false;
+        event.stopImmediatePropagation();
+        return;
+      }
       // Close the topmost open menu/drawer before changing the current page.
       const closeControl = document.querySelector<HTMLElement>(
         '[data-kumpi-back-layer] [data-kumpi-back-close]'
       );
       if (closeControl) {
         event.stopImmediatePropagation();
+        (window as any).__kumpiBackIsDismissing = true;
         closeControl.click();
+        (window as any).__kumpiBackIsDismissing = false;
         return;
       }
       if (currentView === 'my_dashboard' || currentView === 'seller_dashboard') return;
