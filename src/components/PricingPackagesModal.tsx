@@ -120,7 +120,7 @@ export const PricingPackagesModal: React.FC = () => {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white rounded-2xl max-w-2xl w-full p-3.5 sm:p-4 shadow-2xl border border-slate-300 overflow-hidden relative my-auto max-h-[76dvh] flex flex-col"
+        className="bg-white rounded-2xl max-w-4xl w-full p-3 sm:p-4 shadow-2xl border border-slate-300 overflow-hidden relative my-auto max-h-[76dvh] flex flex-col"
       >
         {/* Header Bar */}
         <div className="shrink-0 flex items-start justify-between gap-2.5 pb-2.5 border-b border-slate-200">
@@ -161,7 +161,7 @@ export const PricingPackagesModal: React.FC = () => {
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2 sm:gap-3 min-w-0">
             {packageList.map((pkg) => {
               const visual = getPackageVisuals(pkg);
               const IconComp = visual.icon;
@@ -173,26 +173,26 @@ export const PricingPackagesModal: React.FC = () => {
               return (
                 <div
                   key={pkg.id}
-                  className={`rounded-xl p-3 border transition-colors flex flex-col justify-between ${visual.accentColor}`}
+                  className={`w-full min-w-0 rounded-lg sm:rounded-xl p-2.5 sm:p-3 border transition-colors flex flex-col justify-between gap-2 ${visual.accentColor}`}
                 >
                   <div>
-                    <div className="flex items-center justify-between gap-2 mb-2">
+                    <div className="flex items-center justify-between gap-1.5 mb-1.5 min-w-0">
                       <div className="w-8 h-8 rounded-lg bg-slate-50 border border-slate-300 flex items-center justify-center text-slate-900 shrink-0">
                         <IconComp className="w-4 h-4" />
                       </div>
-                      <span className={`text-[10px] px-2 py-0.5 rounded uppercase tracking-wide ${visual.badgeColor}`}>
+                      <span className={`max-w-[70%] min-w-0 text-[9px] sm:text-[10px] px-1.5 sm:px-2 py-0.5 rounded uppercase tracking-wide text-center whitespace-normal break-words leading-tight ${visual.badgeColor}`}>
                         {pkg.badge || pkg.name}
                       </span>
                     </div>
 
-                    <h3 className="font-extrabold text-sm text-slate-900">{pkg.name}</h3>
-                    <p className="text-xs text-slate-600 font-medium line-clamp-2 leading-snug mt-0.5">
+                    <h3 className="font-extrabold text-xs sm:text-sm text-slate-900 leading-tight break-words">{pkg.name}</h3>
+                    <p className="text-[11px] sm:text-xs text-slate-600 font-medium line-clamp-2 leading-snug mt-0.5 break-words">
                       {pkg.tagline}
                     </p>
 
-                    <div className="my-2.5 py-2 border-y border-slate-200">
+                    <div className="my-2 py-1.5 border-y border-slate-200 min-w-0">
                       <div className="flex items-baseline gap-1.5">
-                        <span className="text-base font-black text-slate-900 tabular-nums">
+                        <span className="text-sm sm:text-base font-black text-slate-900 tabular-nums break-words">
                           {isFreePosting ? (
                             <span className="flex items-center gap-1.5 flex-wrap">
                               <span className="text-emerald-700">FREE (UGX 0)</span>
@@ -216,18 +216,18 @@ export const PricingPackagesModal: React.FC = () => {
                           {qty > 1 ? `Up to ${qty} listings` : '1 product listing'}
                         </span>
                       </div>
-                      <div className="mt-1.5 text-[10.5px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1">
+                      <div className="mt-1.5 text-[9px] sm:text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 sm:px-2 py-1 leading-snug break-words">
                         Boost: {resolvedBoostFee === 0 ? 'FREE' : `+UGX ${resolvedBoostFee.toLocaleString()}`}
                         {isBusinessOrAdmin && ` · Featured +UGX ${Number(pkg.featuredPriceUgx ?? 10000).toLocaleString()}`}
                         {typeof pkg.renewalFeeUgx === 'number' && ` · Renew UGX ${pkg.renewalFeeUgx.toLocaleString()}`}
                       </div>
                     </div>
 
-                    <ul className="space-y-1 text-[11px] text-slate-700 font-medium mb-3">
+                    <ul className="space-y-1 text-[10px] sm:text-[11px] text-slate-700 font-medium mb-2 sm:mb-3 min-w-0">
                       {(pkg.features || []).map((feat, fIdx) => (
-                        <li key={fIdx} className="flex items-start gap-1.5">
+                        <li key={fIdx} className="flex items-start gap-1.5 min-w-0">
                           <Check className="w-3.5 h-3.5 text-emerald-700 shrink-0 mt-0.5" />
-                          <span className="leading-snug">{feat}</span>
+                          <span className="leading-snug min-w-0 break-words">{feat}</span>
                         </li>
                       ))}
                     </ul>
@@ -257,9 +257,9 @@ export const PricingPackagesModal: React.FC = () => {
                               openPostAdWithPackage(pkg.id);
                             }
                           }}
-                          className={`w-full min-h-[38px] py-2 px-3 rounded-lg text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer ${visual.btnColor}`}
+                          className={`w-full min-w-0 min-h-[36px] py-1.5 px-2 rounded-lg text-[10px] sm:text-xs font-bold leading-tight transition-colors flex items-center justify-center gap-1 cursor-pointer ${visual.btnColor}`}
                         >
-                          <span>
+                          <span className="min-w-0 break-words text-center">
                             {hasFreeSlotOnThisTier
                               ? `Upload Free (${userSubscription?.availableSlots} slot left)`
                               : isSubTier
