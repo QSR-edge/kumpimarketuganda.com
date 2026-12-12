@@ -7758,7 +7758,7 @@ async function handleD1(request, url, env) {
     if (postAction === "ambassador-withdraw") {
       // Enforce the Wallet PIN on the server. A client-side PIN screen is not a security boundary.
       const walletPin = String(body.walletPin || "").trim();
-      if (!/^\\d{4,6}$/.test(walletPin)) {
+      if (!/^\d{4,6}$/.test(walletPin)) {
         return jsonResponse({ success: false, code: "WALLET_PIN_REQUIRED", error: "Enter your Wallet PIN to confirm this withdrawal." }, 400);
       }
       const pinVerificationResponse = await proxyToAccountWorker(
