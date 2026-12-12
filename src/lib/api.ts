@@ -4740,12 +4740,35 @@ export const api = {
     };
   },
 
+  setWalletPin: async (payload: { currentPin?: string; newPin: string; confirmPin?: string }): Promise<{ success: boolean; hasWalletPin: boolean; user?: User }> => {
+    const res = await fetchD1Json<{ success?: boolean; hasWalletPin?: boolean; user?: User; error?: string }>('?action=set-wallet-pin', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (!res?.success) {
+      throw new Error(res?.error || 'Failed to set Wallet PIN.');
+    }
+    return { success: true, hasWalletPin: Boolean(res.hasWalletPin), user: res.user };
+  },
+
+  verifyWalletPin: async (payload: { walletPin: string }): Promise<{ success: boolean; verified: boolean }> => {
+    const res = await fetchD1Json<{ success?: boolean; verified?: boolean; error?: string }>('?action=verify-wallet-pin', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    if (!res?.success || !res?.verified) {
+      throw new Error(res?.error || 'Incorrect Wallet PIN.');
+    }
+    return { success: true, verified: true };
+  },
+
   requestAmbassadorWithdrawal: async (
     payload: {
       amountUgx: number;
       userPhone: string;
       network: 'mtn_momo' | 'airtel_money';
       idempotencyKey?: string;
+      walletPin?: string;
     },
     _user?: User | null
   ): Promise<{

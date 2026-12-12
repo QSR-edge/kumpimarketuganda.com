@@ -24,10 +24,15 @@ import {
   Check,
 } from 'lucide-react';
 import publicWorkerCode from '../../cloudflare/worker.js?raw';
+import { ADMIN_EMAIL } from '../../server/firebaseJwt';
 import { AdminAmbassadorOverview, AmbassadorWithdrawal } from '../types';
 import { api } from '../lib/api';
 import { INITIAL_SETTINGS } from '../data/initialData';
 import { normalizePackagesMap } from '../lib/packages';
+import {
+  DEFAULT_KUMPI_MARKUP_PERCENT,
+  resolveWithdrawalSettingsConfig,
+} from '../lib/withdrawalTariff';
 
 type AdminSubTab = 'overview' | 'ambassadors' | 'referrals' | 'commissions' | 'withdrawals' | 'audit';
 
@@ -75,7 +80,7 @@ export const AdminAmbassadorTab: React.FC = () => {
     'all' | 'pending' | 'approved' | 'processing' | 'paid' | 'rejected' | 'failed' | 'cancelled'
   >('all');
 
-  // Settings form state
+  const resolvedTariff = useMemo(() => resolveWithdrawalSettingsConfig(settings), [settings]);
   const [programEnabled, setProgramEnabled] = useState<boolean>(settings?.ambassadorProgramEnabled !== false);
   const [commissionPercent, setCommissionPercent] = useState<number>(settings?.ambassadorCommissionPercent ?? 5);
   const [minWithdrawal, setMinWithdrawal] = useState<number>(settings?.ambassadorMinWithdrawalUgx ?? 10000);
@@ -83,6 +88,7 @@ export const AdminAmbassadorTab: React.FC = () => {
   const [requireManualApproval, setRequireManualApproval] = useState<boolean>(
     settings?.ambassadorRequireManualApproval !== false
   );
+  const [withdrawalMarkupPercent, setWithdrawalMarkupPercent] = useState<number>(resolvedTariff.markupPercent);
   const [qualifyingPackages, setQualifyingPackages] = useState<string[]>(
     Array.isArray(settings?.ambassadorQualifyingPackages) && settings.ambassadorQualifyingPackages.length > 0
       ? settings.ambassadorQualifyingPackages
@@ -174,6 +180,8 @@ export const AdminAmbassadorTab: React.FC = () => {
     setMinWithdrawal(settings.ambassadorMinWithdrawalUgx ?? 10000);
     setWithdrawalFee(settings.ambassadorWithdrawalFeeUgx ?? 500);
     setRequireManualApproval(settings.ambassadorRequireManualApproval !== false);
+    const resTariff = resolveWithdrawalSettingsConfig(settings);
+    setWithdrawalMarkupPercent(resTariff.markupPercent);
     if (Array.isArray(settings.ambassadorQualifyingPackages)) {
       setQualifyingPackages(settings.ambassadorQualifyingPackages);
     }
@@ -201,6 +209,8 @@ export const AdminAmbassadorTab: React.FC = () => {
         ambassadorCommissionPercent: Math.max(0, Math.min(50, Number(commissionPercent) || 0)),
         ambassadorMinWithdrawalUgx: Math.max(500, Number(minWithdrawal) || 10000),
         ambassadorWithdrawalFeeUgx: Math.max(0, Number(withdrawalFee) || 0),
+        withdrawalMarkupPercent: Math.max(0, Math.min(100, Number(withdrawalMarkupPercent) || 20)),
+        withdrawalTariffBands: resolvedTariff.tariffBands,
         ambassadorRequireManualApproval: Boolean(requireManualApproval),
         ambassadorQualifyingPackages: qualifyingPackages,
         packages: settings?.packages || INITIAL_SETTINGS.packages,
@@ -777,17 +787,18 @@ export const AdminAmbassadorTab: React.FC = () => {
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Withdrawal Fee (UGX)</label>
+                <label className="block font-semibold text-slate-700 mb-1">Kumpi Markup (%)</label>
                 <input
                   type="number"
                   min={0}
-                  step={100}
-                  value={withdrawalFee}
-                  onChange={(e) => setWithdrawalFee(Number(e.target.value))}
+                  max={100}
+                  step={1}
+                  value={withdrawalMarkupPercent}
+                  onChange={(e) => setWithdrawalMarkupPercent(Number(e.target.value))}
                   className="w-full px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-lg font-bold tabular-nums"
                   required
                 />
-                <p className="text-[10.5px] text-slate-500 mt-0.5">Deducted from payout.</p>
+                <p className="text-[10.5px] text-slate-500 mt-0.5">Markup on Jjuma base fee (Default: 20%).</p>
               </div>
 
               <div className="flex flex-col justify-center">

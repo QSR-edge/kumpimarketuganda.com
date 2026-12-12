@@ -19,6 +19,7 @@ import {
   verifyAdminPasscodeHash,
   verifyAdminUnlockToken,
   verifyFirebaseIdTokenDetailed,
+  verifyWalletPinHash,
   type VerifiedFirebaseToken,
 } from './server/firebaseJwt.ts';
 import {
@@ -76,6 +77,7 @@ import {
 } from './server/d1Storage.ts';
 import { getDefaultPrivilegesForTier, isEligibleSubscriptionPackage, normalizePackagesMap, resolveSubscriptionTierId } from './src/lib/packages.ts';
 import { User, Advertisement, PlatformSettings } from './src/types.ts';
+import { calculateWithdrawalBreakdown } from './src/lib/withdrawalTariff.ts';
 import jjumaHandler from './server/jjumaHandler.ts';
 
 const ACCOUNT_WORKER_BASE = (
@@ -7886,8 +7888,27 @@ async function startServer() {
       const idempotencyKey = sanitizeExpressIdempotencyKey(body.idempotencyKey, fallbackMerchantRef);
 
       const settings = db.getSettings();
-      const feeUgx = Math.max(0, Number(settings.ambassadorWithdrawalFeeUgx ?? 500));
-      const netAmountUgx = Math.max(0, amountUgx - feeUgx);
+      const actorPinHash = (actor as any).walletPinHash;
+      if (actorPinHash) {
+        const pin = String(body.walletPin || '').trim();
+        if (!pin || !verifyWalletPinHash(pin, actorPinHash)) {
+          res.status(403).json({ success: false, error: 'Incorrect or missing Wallet PIN.' });
+          return;
+        }
+      }
+
+      const breakdown = calculateWithdrawalBreakdown(
+        amountUgx,
+        settings.withdrawalTariffBands,
+        settings.withdrawalMarkupPercent
+      );
+      if (!breakdown.valid) {
+        res.status(400).json({ success: false, error: breakdown.reason || 'Invalid withdrawal amount or tariff band.' });
+        return;
+      }
+
+      const feeUgx = breakdown.totalFeeUgx;
+      const netAmountUgx = breakdown.netAmountUgx;
       const requireManualApproval = settings.ambassadorRequireManualApproval !== false;
       const payoutSecretKey = JJUMA_CONFIG.payoutSecretKey;
 
@@ -7916,9 +7937,9 @@ async function startServer() {
         }
         const minW = Math.max(500, Number(settings.ambassadorMinWithdrawalUgx ?? 10000));
         if (
-          amountUgx >= minW &&
-          amountUgx > feeUgx &&
-          amountUgx <= preCheck.stats.availableBalanceUgx &&
+          breakdown.amountUgx >= minW &&
+          breakdown.netAmountUgx > 0 &&
+          breakdown.amountUgx <= preCheck.stats.availableBalanceUgx &&
           !preCheck.withdrawals.some((w) => ['pending', 'approved', 'processing'].includes(w.status))
         ) {
           const payoutResult = await createExpressJjumaPayout({
@@ -7987,6 +8008,7 @@ async function startServer() {
         network,
         amountUgx,
         idempotencyKey,
+        walletPin: body.walletPin ? String(body.walletPin) : undefined,
         status: nextStatus,
         payoutStatus,
         jjumaReference,

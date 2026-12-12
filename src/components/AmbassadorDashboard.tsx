@@ -28,6 +28,7 @@ import {
   AmbassadorStats,
 } from '../types';
 import { api } from '../lib/api';
+import { calculateWithdrawalBreakdown } from '../lib/withdrawalTariff';
 
 function getStatusTextClass(status: string): string {
   switch (status) {
@@ -62,6 +63,7 @@ export const AmbassadorDashboard: React.FC = () => {
   const [withdrawAmount, setWithdrawAmount] = useState('');
   const [withdrawPhone, setWithdrawPhone] = useState(currentUser?.phone || currentUser?.whatsapp || '');
   const [withdrawNetwork, setWithdrawNetwork] = useState<'mtn_momo' | 'airtel_money'>('mtn_momo');
+  const [withdrawPin, setWithdrawPin] = useState('');
   const [isSubmittingWithdrawal, setIsSubmittingWithdrawal] = useState(false);
   const [withdrawError, setWithdrawError] = useState('');
   const idempotencyKeyRef = useRef<string>('');
@@ -228,8 +230,13 @@ export const AmbassadorDashboard: React.FC = () => {
     setIsWithdrawModalOpen(true);
   };
 
-  const parsedWithdrawAmount = Math.floor(Number(withdrawAmount) || 0);
-  const estimatedNetUgx = Math.max(0, parsedWithdrawAmount - withdrawalFeeUgx);
+  const withdrawalBreakdown = React.useMemo(() => {
+    return calculateWithdrawalBreakdown(
+      withdrawAmount,
+      stats?.withdrawalTariffBands || settings?.withdrawalTariffBands,
+      stats?.withdrawalMarkupPercent ?? settings?.withdrawalMarkupPercent
+    );
+  }, [withdrawAmount, stats, settings]);
 
   const handleRequestWithdrawal = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -238,17 +245,8 @@ export const AmbassadorDashboard: React.FC = () => {
     const amt = Math.floor(Number(withdrawAmount));
     const cleanPhone = withdrawPhone.trim();
 
-    if (!Number.isFinite(amt) || amt <= 0) {
-      setWithdrawError('Enter a valid withdrawal amount.');
-      return;
-    }
-    if (amt < minWithdrawalUgx) {
-      setWithdrawError(`Minimum withdrawal amount is UGX ${minWithdrawalUgx.toLocaleString()}.`);
-      return;
-    }
-    if (amt <= withdrawalFeeUgx) {
-      setWithdrawError(        `Withdrawal amount must exceed the UGX ${withdrawalFeeUgx.toLocaleString()} transaction fee.`
-      );
+    if (!withdrawalBreakdown.valid) {
+      setWithdrawError(withdrawalBreakdown.reason || 'Invalid withdrawal breakdown.');
       return;
     }
     if (amt > availableBalance) {
@@ -257,6 +255,10 @@ export const AmbassadorDashboard: React.FC = () => {
     }
     if (!cleanPhone || cleanPhone.replace(/\D/g, '').length < 9) {
       setWithdrawError('Enter a valid Uganda Mobile Money phone number for payout.');
+      return;
+    }
+    if (currentUser?.hasWalletPin && (!withdrawPin || !/^\d{4,6}$/.test(withdrawPin))) {
+      setWithdrawError('Enter your 4–6 digit Wallet PIN to confirm this withdrawal.');
       return;
     }
 
@@ -270,6 +272,7 @@ export const AmbassadorDashboard: React.FC = () => {
           userPhone: cleanPhone,
           network: withdrawNetwork,
           idempotencyKey: idempotencyKeyRef.current,
+          walletPin: withdrawPin.trim() || undefined,
         },
         currentUser
       );
@@ -933,25 +936,57 @@ export const AmbassadorDashboard: React.FC = () => {
                 </p>
               </div>
 
-              <div className="px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg space-y-1 text-[11px]">
+              <div className="px-3 py-2.5 bg-slate-50 border border-slate-200 rounded-lg space-y-1 text-[11px]">
                 <div className="flex items-center justify-between text-slate-600">
-                  <span>Requested Amount</span>
+                  <span>Withdrawal Amount</span>
                   <span className="font-semibold text-slate-900 tabular-nums">
-                    UGX {parsedWithdrawAmount.toLocaleString()}
+                    UGX {withdrawalBreakdown.amountUgx.toLocaleString()}
                   </span>
                 </div>
                 <div className="flex items-center justify-between text-slate-600">
-                  <span>Fee</span>
+                  <span>Jjuma Global Base Fee</span>
+                  <span className="font-semibold text-slate-700 tabular-nums">
+                    UGX {withdrawalBreakdown.baseFeeUgx.toLocaleString()}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-slate-600">
+                  <span>Kumpi 20% Markup ({withdrawalBreakdown.markupPercent}%)</span>
+                  <span className="font-semibold text-slate-700 tabular-nums">
+                    UGX {withdrawalBreakdown.kumpiMarkupUgx.toLocaleString()}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-slate-600">
+                  <span>Total Fee</span>
                   <span className="font-semibold text-rose-600 tabular-nums">
-                    - UGX {withdrawalFeeUgx.toLocaleString()}
+                    - UGX {withdrawalBreakdown.totalFeeUgx.toLocaleString()}
                   </span>
                 </div>
+                {withdrawalBreakdown.bandLabel && (
+                  <div className="text-[10px] text-slate-400 pt-0.5">
+                    Tariff Band: {withdrawalBreakdown.bandLabel}
+                  </div>
+                )}
                 <div className="flex items-center justify-between pt-1 border-t border-slate-200 text-slate-900">
-                  <span className="font-bold">Net Payout</span>
+                  <span className="font-bold">Exact Amount Received</span>
                   <span className="font-extrabold text-emerald-700 text-xs tabular-nums">
-                    UGX {estimatedNetUgx.toLocaleString()}
+                    UGX {withdrawalBreakdown.netAmountUgx.toLocaleString()}
                   </span>
                 </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-slate-700 mb-1">
+                  Wallet PIN {currentUser?.hasWalletPin ? '*' : '(Optional)'}
+                </label>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={withdrawPin}
+                  onChange={(e) => setWithdrawPin(e.target.value)}
+                  placeholder={currentUser?.hasWalletPin ? 'Enter 4–6 digit Wallet PIN' : 'No PIN set yet'}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-lg font-semibold text-xs tracking-widest"
+                />
               </div>
             </div>
 

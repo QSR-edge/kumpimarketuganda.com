@@ -1,3 +1,6 @@
+import type { WithdrawalTariffBand } from './lib/withdrawalTariff';
+
+export type { WithdrawalTariffBand };
 export type UserRole = 'guest' | 'buyer' | 'seller' | 'admin';
 
 export interface UserPermissions {
@@ -49,6 +52,8 @@ export interface User {
   ambassadorBalance?: number;
   ambassadorPendingBalance?: number;
   ambassadorTotalEarned?: number;
+  hasWalletPin?: boolean;
+  walletPinUpdatedAt?: string;
 }
 
 export interface CategoryFieldConfig {
@@ -397,8 +402,12 @@ export interface AmbassadorWithdrawal {
   userPhone: string;
   network?: 'mtn_momo' | 'airtel_money';
   amountUgx: number;
+  baseFeeUgx?: number;
+  markupPercent?: number;
+  kumpiMarkupUgx?: number;
   feeUgx?: number;
   netAmountUgx?: number;
+  tariffBandLabel?: string;
   status: 'pending' | 'approved' | 'processing' | 'paid' | 'rejected' | 'failed' | 'cancelled';
   payoutStatus?: string;
   jjumaFailureReason?: string;
@@ -421,6 +430,11 @@ export interface AmbassadorStats {
   commissionRatePercent: number;
   minWithdrawalUgx: number;
   withdrawalFeeUgx: number;
+  withdrawalMarkupPercent?: number;
+  withdrawalTariffBands?: WithdrawalTariffBand[];
+  minTariffUgx?: number;
+  maxTariffUgx?: number;
+  hasWalletPin?: boolean;
   programEnabled: boolean;
   requireManualApproval?: boolean;
   jjumaWithdrawalConfigured?: boolean;
@@ -485,6 +499,8 @@ export interface PlatformSettings {
   ambassadorCommissionPercent?: number;
   ambassadorMinWithdrawalUgx?: number;
   ambassadorWithdrawalFeeUgx?: number;
+  withdrawalMarkupPercent?: number;
+  withdrawalTariffBands?: WithdrawalTariffBand[];
   ambassadorQualifyingPackages?: string[];
   ambassadorRequireManualApproval?: boolean;
   ambassadorProgramEnabled?: boolean;

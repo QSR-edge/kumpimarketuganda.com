@@ -522,7 +522,20 @@ export async function ensureUsersD1Schema(force = false): Promise<{ ok: boolean;
 }
 
 function sanitizeUserRecord(u: User | Record<string, any>): Record<string, any> {
-  const { password: _pw, ...safe } = u as any;
+  const {
+    password: _pw,
+    tokensValidAfterSec: _tva,
+    avatarR2Key: _ak,
+    nationalIdR2Key: _nk,
+    walletPinHash: wph,
+    walletPin: _wp,
+    pinHash: _ph,
+    walletPinSalt: _wps,
+    walletPinFailedAttempts: _wpfa,
+    walletPinLockedUntil: _wplu,
+    ...safe
+  } = (u || {}) as any;
+  safe.hasWalletPin = Boolean((typeof wph === 'string' && wph.length > 0) || (u as any)?.hasWalletPin === true);
   return safe;
 }
 
@@ -771,7 +784,7 @@ function buildSettingsMutation(s: PlatformSettings | Record<string, any>, docId 
 }
 
 function buildUserMutation(user: User | Record<string, any>): { sql: string; params: unknown[] }[] {
-  const safe = sanitizeUserRecord(user);
+  const { password: _pw, walletPin: _wp, hasWalletPin: _hwp, ...safe } = (user || {}) as any;
   const raw = JSON.stringify(safe);
   const ts = nowIso();
   const permsJson = JSON.stringify(

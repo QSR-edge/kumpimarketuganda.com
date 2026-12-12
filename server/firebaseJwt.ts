@@ -272,6 +272,14 @@ export function verifyAdminPasscodeHash(passcode: string, storedHash: string): b
   }
 }
 
+export function hashWalletPin(pin: string): string {
+  return hashAdminPasscode(pin).passcodeHash;
+}
+
+export function verifyWalletPinHash(pin: string, storedHash: string): boolean {
+  return verifyAdminPasscodeHash(pin, storedHash);
+}
+
 export function constantTimeCompareStrings(a: string, b: string): boolean {
   if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
   const ha = crypto.createHash('sha256').update(a, 'utf8').digest();

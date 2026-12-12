@@ -1,5 +1,9 @@
 import { Category, PlatformSettings, Advertisement, WantedRequest } from '../types';
 import { DEFAULT_LISTING_PACKAGES } from '../lib/packages';
+import {
+  DEFAULT_KUMPI_MARKUP_PERCENT,
+  cloneDefaultWithdrawalTariff,
+} from '../lib/withdrawalTariff';
 
 export const INITIAL_SETTINGS: PlatformSettings = {
   siteName: 'Kumpi Market Uganda',
@@ -24,7 +28,9 @@ export const INITIAL_SETTINGS: PlatformSettings = {
   packages: DEFAULT_LISTING_PACKAGES,
   ambassadorCommissionPercent: 5,
   ambassadorMinWithdrawalUgx: 10000,
-  ambassadorWithdrawalFeeUgx: 500,
+  ambassadorWithdrawalFeeUgx: 1200,
+  withdrawalMarkupPercent: DEFAULT_KUMPI_MARKUP_PERCENT,
+  withdrawalTariffBands: cloneDefaultWithdrawalTariff(),
   ambassadorQualifyingPackages: ['standard', 'featured', 'boosted', 'urgent', 'bronze', 'business_pro', 'business_golden', 'diamond', 'renew'],
   ambassadorRequireManualApproval: true,
   ambassadorProgramEnabled: true

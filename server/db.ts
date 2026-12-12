@@ -37,6 +37,8 @@ import {
   normalizePackagesMap,
   resolveSubscriptionTierId,
 } from '../src/lib/packages.ts';
+import { calculateWithdrawalBreakdown } from '../src/lib/withdrawalTariff.ts';
+import { verifyWalletPinHash } from './firebaseJwt.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'database.json');
@@ -2825,6 +2827,7 @@ export class Database {
     network: 'mtn_momo' | 'airtel_money';
     amountUgx: number;
     idempotencyKey?: string;
+    walletPin?: string;
     status?: AmbassadorWithdrawal['status'];
     payoutStatus?: string;
     jjumaReference?: string;
@@ -2846,16 +2849,31 @@ export class Database {
       return { ok: false, statusCode: 403, error: 'Your ambassador account has been suspended by an administrator.' };
     }
 
-    const minWithdrawal = Math.max(500, Number(this.data.settings.ambassadorMinWithdrawalUgx ?? 10000));
-    const feeUgx = Math.max(0, Number(this.data.settings.ambassadorWithdrawalFeeUgx ?? 500));
-    const amountUgx = Math.floor(Number(params.amountUgx || 0));
+    const user = this.getUser(params.userId);
+    if (user && (user as any).walletPinHash) {
+      const pin = String(params.walletPin || '').trim();
+      if (!pin || !verifyWalletPinHash(pin, (user as any).walletPinHash)) {
+        return { ok: false, statusCode: 403, error: 'Incorrect or missing Wallet PIN.' };
+      }
+    }
 
-    if (!Number.isFinite(amountUgx) || amountUgx < minWithdrawal) {
-      return { ok: false, statusCode: 400, error: `Minimum withdrawal amount is UGX ${minWithdrawal.toLocaleString()}.` };
+    const breakdown = calculateWithdrawalBreakdown(
+      params.amountUgx,
+      this.data.settings.withdrawalTariffBands,
+      this.data.settings.withdrawalMarkupPercent
+    );
+    if (!breakdown.valid) {
+      return { ok: false, statusCode: 400, error: breakdown.reason || 'Invalid withdrawal amount or tariff band.' };
     }
-    if (amountUgx <= feeUgx) {
-      return { ok: false, statusCode: 400, error: `Withdrawal amount must exceed the UGX ${feeUgx.toLocaleString()} transaction fee.` };
-    }
+
+    const amountUgx = breakdown.amountUgx;
+    const baseFeeUgx = breakdown.baseFeeUgx;
+    const markupPercent = breakdown.markupPercent;
+    const kumpiMarkupUgx = breakdown.kumpiMarkupUgx;
+    const feeUgx = breakdown.totalFeeUgx;
+    const netAmountUgx = breakdown.netAmountUgx;
+    const tariffBandLabel = breakdown.bandLabel;
+
     if (
       this.data.ambassadorWithdrawals.some(
         (w) => w.userId === params.userId && ['pending', 'approved', 'processing'].includes(w.status)
@@ -2882,7 +2900,6 @@ export class Database {
     }
 
     const now = new Date().toISOString();
-    const netAmountUgx = Math.max(0, amountUgx - feeUgx);
     const status = params.status || 'pending';
     const rec: AmbassadorWithdrawal = {
       id: `amb_with_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
@@ -2891,8 +2908,12 @@ export class Database {
       userPhone: params.userPhone,
       network: params.network,
       amountUgx,
+      baseFeeUgx,
+      markupPercent,
+      kumpiMarkupUgx,
       feeUgx,
       netAmountUgx,
+      tariffBandLabel,
       status,
       payoutStatus: params.payoutStatus || '',
       jjumaFeeUgx: params.jjumaFeeUgx,
@@ -2910,7 +2931,7 @@ export class Database {
       action: 'WITHDRAWAL_REQUESTED',
       targetType: 'withdrawal',
       targetId: rec.id,
-      details: `Requested UGX ${amountUgx.toLocaleString()} (fee UGX ${feeUgx.toLocaleString()}, net UGX ${netAmountUgx.toLocaleString()}) to ${params.network} ${params.userPhone}. Status: ${rec.status}.${rec.jjumaReference ? ` Jjuma ID: ${rec.jjumaReference}.` : ''}`,
+      details: `Requested UGX ${amountUgx.toLocaleString()} (base fee UGX ${baseFeeUgx.toLocaleString()}, Kumpi markup UGX ${kumpiMarkupUgx.toLocaleString()}, total fee UGX ${feeUgx.toLocaleString()}, net UGX ${netAmountUgx.toLocaleString()}) to ${params.network} ${params.userPhone}. Status: ${rec.status}.${rec.jjumaReference ? ` Jjuma ID: ${rec.jjumaReference}.` : ''}`,
     });
     this.persist();
     return {
