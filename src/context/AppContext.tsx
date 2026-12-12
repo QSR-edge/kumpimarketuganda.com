@@ -1860,7 +1860,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // interval on metered/2G links and never poll while hidden or offline.
     const connection = (navigator as any).connection;
     const effectiveType = String(connection?.effectiveType || '').toLowerCase();
-    const pollMs = connection?.saveData || effectiveType.includes('2g') ? 15000 : 8000;
+    // D1 is refreshed on focus, reconnect and payment/admin events. Keep only
+    // a low-frequency safety reconciliation instead of polling every 8 seconds.
+    const pollMs = connection?.saveData || effectiveType.includes('2g') ? 60000 : 30000;
     const pollInterval = window.setInterval(syncSubscription, pollMs);
 
     return () => {
