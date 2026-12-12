@@ -4174,8 +4174,29 @@ export const api = {
 
   // --- Premium Subscription Package Management ---
   fetchUserSubscription: async (user?: User | null): Promise<UserSubscriptionSummary | null> => {
+    const cacheKey = user?.id ? `kmu_subscription_status_${encodeURIComponent(user.id)}` : '';
+    const readCached = (): UserSubscriptionSummary | null => {
+      if (!cacheKey || typeof window === 'undefined') return null;
+      try {
+        const raw = window.localStorage.getItem(cacheKey);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        return parsed && typeof parsed === 'object' ? parsed as UserSubscriptionSummary : null;
+      } catch {
+        return null;
+      }
+    };
+    const saveCached = (summary: UserSubscriptionSummary | null) => {
+      if (!cacheKey || typeof window === 'undefined') return;
+      try {
+        if (summary) window.localStorage.setItem(cacheKey, JSON.stringify(summary));
+        else window.localStorage.removeItem(cacheKey);
+      } catch {}
+    };
+
     const token = await getFirebaseIdToken();
-    if (!token) return null;
+    if (!token) return readCached();
+
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
         const res = await fetchApi<{ success?: boolean; summary?: UserSubscriptionSummary }>(
@@ -4183,15 +4204,26 @@ export const api = {
           {},
           user || undefined
         );
-        if (res?.summary) return res.summary;
+        if (res?.success) {
+          const summary = res.summary || null;
+          saveCached(summary);
+          return summary;
+        }
       } catch {}
     }
+
     try {
       const res = await fetchD1Json<{ success?: boolean; summary?: UserSubscriptionSummary }>('?action=user-subscription');
-      return res?.summary || null;
-    } catch {
-      return null;
-    }
+      if (res?.success) {
+        const summary = res.summary || null;
+        saveCached(summary);
+        return summary;
+      }
+    } catch {}
+
+    // A timeout or temporary mobile-network failure must not overwrite a
+    // previously confirmed subscription with a false "no active package" state.
+    return readCached();
   },
 
   activateSubscription: async (
