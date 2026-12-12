@@ -1147,42 +1147,6 @@ export const MyDashboard: React.FC = () => {
 
       {/* 1. Header Banner */}
       <div className="bg-white rounded-xl border border-slate-300 p-3.5 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3.5">
-        <div className="flex items-center gap-3 min-w-0">
-          <ProtectedKycImage
-            src={currentUser.avatarUrl}
-            alt={currentUser.name}
-            className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl object-cover border border-slate-300 shrink-0 bg-slate-100"
-            fallback={
-              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-emerald-700 text-white font-black text-lg sm:text-xl flex items-center justify-center shrink-0">
-                {currentUser.name ? currentUser.name.charAt(0).toUpperCase() : 'M'}
-              </div>
-            }
-          />
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-base sm:text-xl font-extrabold text-slate-900 tracking-tight truncate">
-                {currentUser.accountType === 'business' && currentUser.businessName
-                  ? currentUser.businessName
-                  : currentUser.name}
-              </h1>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                {currentUser.accountType === 'business' ? 'Business Account' : 'Regular Account'}
-              </span>
-              {currentUser.isVerified && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-black bg-blue-50 text-blue-900 border border-blue-200">
-                  <img src="/assets/aistudio/image_4af1c5f2.png" alt="Verified" className="w-3.5 h-3.5 object-contain" />
-                  <span>Verified Badge</span>
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-slate-500 mt-0.5 truncate">
-              <strong className="text-slate-800">{currentUser.email}</strong>
-              {currentUser.phone && ` · ${currentUser.phone}`}
-              {currentUser.district && ` · ${currentUser.district}`}
-            </p>
-          </div>
-        </div>
-
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             onClick={() => {
@@ -2470,6 +2434,43 @@ export const MyDashboard: React.FC = () => {
               )}
             </div>
 
+            <div className="bg-white rounded-xl border border-slate-300 p-4 sm:p-5">
+              <div className="flex items-center gap-3 min-w-0">
+                        <ProtectedKycImage
+                          src={currentUser.avatarUrl}
+                          alt={currentUser.name}
+                          className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl object-cover border border-slate-300 shrink-0 bg-slate-100"
+                          fallback={
+                            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-emerald-700 text-white font-black text-lg sm:text-xl flex items-center justify-center shrink-0">
+                              {currentUser.name ? currentUser.name.charAt(0).toUpperCase() : 'M'}
+                            </div>
+                          }
+                        />
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h1 className="text-base sm:text-xl font-extrabold text-slate-900 tracking-tight truncate">
+                              {currentUser.accountType === 'business' && currentUser.businessName
+                                ? currentUser.businessName
+                                : currentUser.name}
+                            </h1>
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                              {currentUser.accountType === 'business' ? 'Business Account' : 'Regular Account'}
+                            </span>
+                            {currentUser.isVerified && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-black bg-blue-50 text-blue-900 border border-blue-200">
+                                <img src="/assets/aistudio/image_4af1c5f2.png" alt="Verified" className="w-3.5 h-3.5 object-contain" />
+                                <span>Verified Badge</span>
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-500 mt-0.5 truncate">
+                            <strong className="text-slate-800">{currentUser.email}</strong>
+                            {currentUser.phone && ` · ${currentUser.phone}`}
+                            {currentUser.district && ` · ${currentUser.district}`}
+                          </p>
+                        </div>
+                      </div>
+            </div>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               {/* Changeable Account Details */}
               <form onSubmit={handleSaveProfileChanges} className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
