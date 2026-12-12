@@ -552,9 +552,21 @@ async function fetchD1Json<T = any>(pathAndQuery: string, options: RequestInit =
       });
     };
 
-    let res = await executeD1Fetch(false);
-    if (res.status === 401 && !hadExplicitAuth) {
-      res = await executeD1Fetch(true);
+    const isSafeRead = (options.method || 'GET').toUpperCase() === 'GET';
+    let res: Response;
+    try {
+      res = await executeD1Fetch(false);
+      if (res.status === 401 && !hadExplicitAuth) res = await executeD1Fetch(true);
+      if (isSafeRead && [408, 425, 429, 502, 503, 504].includes(res.status)) {
+        await new Promise(resolve => setTimeout(resolve, 700));
+        res = await executeD1Fetch(false);
+        if (res.status === 401 && !hadExplicitAuth) res = await executeD1Fetch(true);
+      }
+    } catch (error) {
+      if (!isSafeRead || options.signal?.aborted) throw error;
+      await new Promise(resolve => setTimeout(resolve, 700));
+      res = await executeD1Fetch(false);
+      if (res.status === 401 && !hadExplicitAuth) res = await executeD1Fetch(true);
     }
 
     const ct = res.headers.get('content-type') || '';
@@ -4233,11 +4245,19 @@ export const api = {
     // could wait twice (up to 36 seconds) on weak mobile networks; both routes
     // resolve to the same D1 subscription action in this Cloudflare deployment.
     const cached = readCached();
-    const result = await fetchD1Json<{ success?: boolean; summary?: UserSubscriptionSummary }>(
-      '?action=user-subscription',
-      { cache: 'no-store' },
-      8000
-    );
+    let result: { success?: boolean; summary?: UserSubscriptionSummary };
+    try {
+      result = await fetchD1Json<{ success?: boolean; summary?: UserSubscriptionSummary }>(
+        '?action=user-subscription',
+        { cache: 'no-store' },
+        18000
+      );
+    } catch (error) {
+      // A slow or briefly interrupted mobile connection must not erase a
+      // previously confirmed package or turn it into "No active package".
+      if (cached) return cached;
+      throw error;
+    }
     if (result?.success !== true) {
       if (cached) return cached;
       throw new Error('Could not verify subscription status.');
