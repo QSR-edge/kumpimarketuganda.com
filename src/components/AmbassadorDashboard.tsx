@@ -1022,25 +1022,25 @@ export const AmbassadorDashboard: React.FC = () => {
               </div>
 
               <div className="rounded-xl border border-slate-200 bg-[#f7f9fc] px-3.5 py-3 space-y-2 text-[11px]">
-                <div className="flex items-center justify-between text-slate-600">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 text-slate-600">
                   <span>Withdrawal Amount</span>
                   <span className="font-semibold text-slate-900 tabular-nums">
                     UGX {withdrawalBreakdown.amountUgx.toLocaleString()}
                   </span>
                 </div>
-                <div className="flex items-center justify-between text-slate-600">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 text-slate-600">
                   <span>Jjuma Global Base Fee</span>
                   <span className="font-semibold text-slate-700 tabular-nums">
                     UGX {withdrawalBreakdown.baseFeeUgx.toLocaleString()}
                   </span>
                 </div>
-                <div className="flex items-center justify-between text-slate-600">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 text-slate-600">
                   <span>Kumpi 20% Markup ({withdrawalBreakdown.markupPercent}%)</span>
                   <span className="font-semibold text-slate-700 tabular-nums">
                     UGX {withdrawalBreakdown.kumpiMarkupUgx.toLocaleString()}
                   </span>
                 </div>
-                <div className="flex items-center justify-between text-slate-600">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 text-slate-600">
                   <span>Total Fee</span>
                   <span className="font-semibold text-rose-600 tabular-nums">
                     - UGX {withdrawalBreakdown.totalFeeUgx.toLocaleString()}
@@ -1051,7 +1051,7 @@ export const AmbassadorDashboard: React.FC = () => {
                     Tariff Band: {withdrawalBreakdown.bandLabel}
                   </div>
                 )}
-                <div className="flex items-center justify-between pt-1 border-t border-slate-200 text-slate-900">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-t border-slate-200 pt-2 text-slate-900">
                   <span className="font-bold">Exact Amount Received</span>
                   <span className="font-extrabold text-emerald-700 text-xs tabular-nums">
                     UGX {withdrawalBreakdown.netAmountUgx.toLocaleString()}
