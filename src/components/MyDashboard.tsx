@@ -1077,7 +1077,7 @@ export const MyDashboard: React.FC = () => {
             <Lock className="w-7 h-7" />
           </div>
           <div className="space-y-1.5">
-            <h1 className="text-xl font-black text-slate-900">Sign In to Access Your Private Dashboard</h1>
+            <h1 className="text-lg sm:text-xl font-black text-slate-900">Sign In to Access Your Private Dashboard</h1>
             <p className="text-xs text-slate-600 leading-relaxed max-w-md mx-auto">
               Every Kumpi Market Uganda account is private and protected. Sign in with your registered Google account or Email &amp; Password to restore your listings, payment receipts, messages, and verification status across any device.
             </p>
@@ -1207,17 +1207,17 @@ export const MyDashboard: React.FC = () => {
       </div>
 
       {/* 2. KPI Performance Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
-        <div className="bg-white p-3 rounded-xl border border-slate-300">
-          <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">Active Ads</span>
+      <div className="grid w-full min-w-0 grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
+        <div className="min-w-0 min-h-[92px] bg-white p-3 rounded-xl border border-slate-300">
+          <span className="text-[10px] sm:text-[10.5px] leading-tight font-bold text-slate-500 uppercase tracking-wider block break-words">Active Ads</span>
           <div className="flex items-baseline gap-1.5 mt-1">
-            <span className="text-xl font-black text-slate-900 tabular-nums">{activeCount}</span>
+            <span className="text-lg sm:text-xl font-black text-slate-900 tabular-nums">{activeCount}</span>
             <span className="text-[10.5px] text-emerald-700 font-semibold">30-day live</span>
           </div>
         </div>
 
         {/* Pending Payment Status Indicator */}
-        <div className={`p-3 rounded-xl border ${
+        <div className={`min-w-0 min-h-[92px] p-3 rounded-xl border ${
           pendingPaymentCount > 0
             ? 'bg-amber-50 border-amber-400'
             : 'bg-white border-slate-300'
@@ -1228,7 +1228,7 @@ export const MyDashboard: React.FC = () => {
             Pending Payment
           </span>
           <div className="flex items-baseline gap-1.5 mt-1">
-            <span className={`text-xl font-black tabular-nums ${
+            <span className={`text-lg sm:text-xl font-black tabular-nums ${
               pendingPaymentCount > 0 ? 'text-amber-800' : 'text-slate-900'
             }`}>
               {pendingPaymentCount}
@@ -1241,10 +1241,10 @@ export const MyDashboard: React.FC = () => {
           </div>
         </div>
 
-        <div className="bg-white p-3 rounded-xl border border-slate-300">
-          <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">Expired Ads</span>
+        <div className="min-w-0 min-h-[92px] bg-white p-3 rounded-xl border border-slate-300">
+          <span className="text-[10px] sm:text-[10.5px] leading-tight font-bold text-slate-500 uppercase tracking-wider block break-words">Expired Ads</span>
           <div className="flex items-baseline gap-1.5 mt-1">
-            <span className="text-xl font-black text-rose-600 tabular-nums">{expiredCount}</span>
+            <span className="text-lg sm:text-xl font-black text-rose-600 tabular-nums">{expiredCount}</span>
             {expiredCount > 0 && (
               <span className="text-[10px] text-rose-600 font-semibold">Renew UGX 2k</span>
             )}
@@ -1252,18 +1252,18 @@ export const MyDashboard: React.FC = () => {
         </div>
 
         <div className="bg-white p-3 rounded-xl border border-slate-300">
-          <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">Total Views</span>
-          <span className="text-xl font-black text-slate-900 tabular-nums mt-1 block">{totalViews}</span>
+          <span className="text-[10px] sm:text-[10.5px] leading-tight font-bold text-slate-500 uppercase tracking-wider block break-words">Total Views</span>
+          <span className="text-lg sm:text-xl font-black text-slate-900 tabular-nums mt-1 block">{totalViews}</span>
         </div>
 
         <div className="bg-white p-3 rounded-xl border border-slate-300">
-          <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">Phone Clicks</span>
-          <span className="text-xl font-black text-emerald-700 tabular-nums mt-1 block">{totalPhoneClicks}</span>
+          <span className="text-[10px] sm:text-[10.5px] leading-tight font-bold text-slate-500 uppercase tracking-wider block break-words">Phone Clicks</span>
+          <span className="text-lg sm:text-xl font-black text-emerald-700 tabular-nums mt-1 block">{totalPhoneClicks}</span>
         </div>
 
-        <div className="bg-white p-3 rounded-xl border border-slate-300 col-span-2 sm:col-span-1">
-          <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">WhatsApp Clicks</span>
-          <span className="text-xl font-black text-emerald-700 tabular-nums mt-1 block">{totalWhatsAppClicks}</span>
+        <div className="min-w-0 min-h-[92px] bg-white p-3 rounded-xl border border-slate-300">
+          <span className="text-[10px] sm:text-[10.5px] leading-tight font-bold text-slate-500 uppercase tracking-wider block break-words">WhatsApp Clicks</span>
+          <span className="text-lg sm:text-xl font-black text-emerald-700 tabular-nums mt-1 block">{totalWhatsAppClicks}</span>
         </div>
       </div>
 
