@@ -5028,6 +5028,9 @@ async function handleD1(request, url, env) {
     const postAction = String(queryAction || body.action || "sync").toLowerCase();
     const origin = url.origin;
     const clientIp = getWorkerClientIp(request);
+    if (postAction === "set-wallet-pin") {
+      return proxyToAccountWorker(request, env, "set-wallet-pin", body);
+    }
     if (postAction === "export-sql") {
       if (!auth || !callerIsAdmin) return jsonResponse({ success: false, error: "Admin permission required" }, 403);
       const sql = exportSnapshotAsSqliteDump(body.snapshot || body || {}, dbId);
