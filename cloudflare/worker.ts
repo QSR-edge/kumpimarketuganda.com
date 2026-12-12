@@ -10556,15 +10556,16 @@ async function handleJjumaWebhook(request: Request, env: Env): Promise<Response>
     }
 
     const timestampHeader = String(request.headers.get('x-jjuma-timestamp') || '').trim();
-    if (timestampHeader) {
-      const tsMs = Date.parse(timestampHeader);
-      if (Number.isNaN(tsMs) || Math.abs(Date.now() - tsMs) > 5 * 60 * 1000) {
-        return jsonResponse({ status: 'error', error: 'Stale or invalid webhook timestamp' }, 401);
-      }
+    if (!timestampHeader) {
+      return jsonResponse({ status: 'error', error: 'Missing webhook timestamp' }, 401);
+    }
+    const tsMs = Date.parse(timestampHeader);
+    if (Number.isNaN(tsMs) || Math.abs(Date.now() - tsMs) > 5 * 60 * 1000) {
+      return jsonResponse({ status: 'error', error: 'Stale or invalid webhook timestamp' }, 401);
     }
 
-    // JjumaPay docs sign `${X-Jjuma-Timestamp}.${rawBody}`; keep rawBody fallback if timestamp header absent
-    const signedPayload = timestampHeader ? `${timestampHeader}.${rawBody}` : rawBody;
+    // JJuma signs the exact timestamp + raw body; never accept an unsigned-format fallback.
+    const signedPayload = `${timestampHeader}.${rawBody}`;
     const computed = await hmacSha256Hex(webhookSecret, signedPayload);
     if (!timingSafeEqualHex(computed, signature)) {
       return jsonResponse({ status: 'error', error: 'Invalid webhook signature' }, 401);
@@ -10572,16 +10573,24 @@ async function handleJjumaWebhook(request: Request, env: Env): Promise<Response>
 
     const event = rawBody ? JSON.parse(rawBody) : {};
     const eventName = String(request.headers.get('x-jjuma-event') || event?.event || '').trim().toLowerCase();
-    const eventId = String(event?.event_id || request.headers.get('x-jjuma-delivery-id') || '').trim();
+    const eventId = String(event?.event_id || event?.delivery_id || request.headers.get('x-jjuma-delivery-id') || '').trim();
     const eventData = event?.data || event;
 
     if (eventName === 'webhook.test') {
       return jsonResponse({ status: 'ok', received: true, test: true, signatureVerified: true });
     }
+    if (!eventId || eventId.length > 200) {
+      return jsonResponse({ status: 'error', error: 'Missing or invalid webhook event/delivery ID' }, 400);
+    }
 
     const db = resolveD1Binding(env);
+    if (!db) {
+      return jsonResponse({ status: 'error', error: 'Payment database is unavailable; webhook was not processed.' }, 503);
+    }
+    if (!(await ensureD1Schema(db))) {
+      return jsonResponse({ status: 'error', error: 'Payment database schema is unavailable; webhook was not processed.' }, 503);
+    }
     if (db) {
-      await ensureD1Schema(db);
       if (eventId) {
         const seen = await db
           .prepare(`SELECT event_id FROM webhook_events WHERE event_id = ? LIMIT 1`)
