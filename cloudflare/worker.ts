@@ -5264,40 +5264,57 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         const candidateUserIds = Array.from(new Set([targetUserId, auth.uid, callerUser?.id]
           .map((value) => String(value || '').trim())
           .filter(Boolean)));
-        let summary: Record<string, any> | null = null;
+        let resolvedUserId = targetUserId;
+        const nowMs = Date.now();
 
-        // Admin grants can be recorded against the marketplace account ID while
-        // Firebase authentication identifies the same person by UID. Resolve
-        // both IDs first so a temporary account-profile lookup failure cannot
-        // make an existing package appear missing.
-        for (const candidateId of candidateUserIds) {
-          const candidateSummary = await computeUserSubscriptionSummary(db, candidateId);
-          if (!summary || candidateSummary.isActive) summary = candidateSummary;
-          if (candidateSummary.isActive) break;
-        }
+        // Resolve the active subscription owner with one indexed D1 read before
+        // building the full summary. This avoids repeating expiry enforcement,
+        // package/settings reads and listing scans for every possible account ID.
+        const placeholders = candidateUserIds.map(() => '?').join(', ');
+        const matchingRows = await db.prepare(
+          `SELECT user_id, raw_json FROM package_subscriptions
+           WHERE user_id IN (${placeholders})
+           ORDER BY updated_at DESC, purchase_date DESC`
+        ).bind(...candidateUserIds).all<{ user_id: string; raw_json: string }>();
 
-        // Last-resort recovery for verified accounts: an admin grant may have
-        // stored the account email even when the account ID could not be
-        // resolved on this request. Never use an unverified email for this.
-        if (!summary?.isActive && auth.emailVerified && auth.email) {
-          const emailRows = await db.prepare(
-            `SELECT DISTINCT user_id FROM package_subscriptions
-             WHERE LOWER(json_extract(raw_json, '$.userEmail')) = LOWER(?)
-             ORDER BY user_id LIMIT 5`
-          ).bind(auth.email).all<{ user_id: string }>();
-
-          for (const row of emailRows.results || []) {
-            const candidateId = String(row.user_id || '').trim();
-            if (!candidateId || candidateUserIds.includes(candidateId)) continue;
-            const candidateSummary = await computeUserSubscriptionSummary(db, candidateId);
-            if (candidateSummary.isActive) {
-              summary = candidateSummary;
-              break;
+        const activeOwners = new Set<string>();
+        for (const row of matchingRows.results || []) {
+          try {
+            const sub = JSON.parse(row.raw_json || '{}');
+            const expiry = new Date(sub.expiresAt || '').getTime();
+            if (sub.status === 'active' && Number.isFinite(expiry) && expiry > nowMs && row.user_id) {
+              activeOwners.add(String(row.user_id));
             }
-          }
+          } catch {}
         }
 
-        return jsonResponse({ success: true, configured: true, summary: summary || await computeUserSubscriptionSummary(db, targetUserId) });
+        const preferredActiveOwner = candidateUserIds.find((id) => activeOwners.has(id));
+        if (preferredActiveOwner) {
+          resolvedUserId = preferredActiveOwner;
+        } else if (auth.emailVerified && auth.email) {
+          // Only verified email can be used to recover an admin grant saved
+          // against a different marketplace account ID.
+          const emailRows = await db.prepare(
+            `SELECT user_id, raw_json FROM package_subscriptions
+             WHERE LOWER(json_extract(raw_json, '$.userEmail')) = LOWER(?)
+             ORDER BY updated_at DESC, purchase_date DESC LIMIT 20`
+          ).bind(auth.email).all<{ user_id: string; raw_json: string }>();
+
+          const activeEmailRow = (emailRows.results || []).find((row) => {
+            if (!row.user_id || candidateUserIds.includes(String(row.user_id))) return false;
+            try {
+              const sub = JSON.parse(row.raw_json || '{}');
+              const expiry = new Date(sub.expiresAt || '').getTime();
+              return sub.status === 'active' && Number.isFinite(expiry) && expiry > nowMs;
+            } catch {
+              return false;
+            }
+          });
+          if (activeEmailRow?.user_id) resolvedUserId = String(activeEmailRow.user_id);
+        }
+
+        const summary = await computeUserSubscriptionSummary(db, resolvedUserId);
+        return jsonResponse({ success: true, configured: true, summary });
       } catch (error) {
         console.error('[user-subscription] Failed to read subscription summary:', error);
         return jsonResponse({
