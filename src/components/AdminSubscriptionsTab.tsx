@@ -95,6 +95,9 @@ export const AdminSubscriptionsTab: React.FC<AdminSubscriptionsTabProps> = ({
   const [grantDays, setGrantDays] = useState<string>('30');
   const [grantLimit, setGrantLimit] = useState<string>('');
   const [grantNote, setGrantNote] = useState<string>('');
+  const [grantEmailQuery, setGrantEmailQuery] = useState<string>('');
+  const [grantSelectedUser, setGrantSelectedUser] = useState<User | null>(null);
+  const [searchingGrantUser, setSearchingGrantUser] = useState<boolean>(false);
   const [submittingGrant, setSubmittingGrant] = useState<boolean>(false);
 
   // Manage existing subscriber modal state
@@ -207,10 +210,35 @@ export const AdminSubscriptionsTab: React.FC<AdminSubscriptionsTabProps> = ({
     }
   };
 
+  const handleFindGrantUser = async () => {
+    const email = grantEmailQuery.trim().toLowerCase();
+    if (!email) {
+      addToast('Enter the registered user email address.', 'error');
+      return;
+    }
+    setSearchingGrantUser(true);
+    setGrantSelectedUser(null);
+    setGrantUserId('');
+    try {
+      const found = await api.findAdminUserByEmail(email);
+      if (!found) {
+        addToast('No registered Kumpi account was found for that email.', 'error');
+        return;
+      }
+      setGrantSelectedUser(found);
+      setGrantUserId(found.id);
+      addToast('Registered account found and selected.', 'success');
+    } catch (err: any) {
+      addToast(err?.message || 'Could not search the registered user directory.', 'error');
+    } finally {
+      setSearchingGrantUser(false);
+    }
+  };
+
   const handleGrantPackage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!grantUserId.trim()) {
-      addToast('Select a user first.', 'error');
+    if (!grantSelectedUser?.id || grantSelectedUser.id !== grantUserId) {
+      addToast('Search and select a registered user first.', 'error');
       return;
     }
     setSubmittingGrant(true);
@@ -218,7 +246,10 @@ export const AdminSubscriptionsTab: React.FC<AdminSubscriptionsTabProps> = ({
       await api.adminManageSubscription(
         {
           actionType: 'grant',
-          userId: grantUserId.trim(),
+          userId: grantSelectedUser.id,
+          userEmail: grantSelectedUser.email || grantEmailQuery.trim().toLowerCase(),
+          userName: grantSelectedUser.businessName || grantSelectedUser.name || '',
+          userPhone: grantSelectedUser.phone || '',
           packageId: grantPackageId,
           extendDays: grantDays ? Math.max(1, Number(grantDays) || 30) : undefined,
           listingLimit: grantLimit ? Math.max(1, Number(grantLimit) || 1) : undefined,
@@ -229,6 +260,8 @@ export const AdminSubscriptionsTab: React.FC<AdminSubscriptionsTabProps> = ({
       addToast('Subscription granted and activated immediately!', 'success');
       setShowGrantModal(false);
       setGrantUserId('');
+      setGrantEmailQuery('');
+      setGrantSelectedUser(null);
       setGrantNote('');
       setGrantLimit('');
       await loadOverview();
@@ -889,7 +922,12 @@ export const AdminSubscriptionsTab: React.FC<AdminSubscriptionsTabProps> = ({
               </h3>
               <button
                 type="button"
-                onClick={() => setShowGrantModal(false)}
+                onClick={() => {
+                  setShowGrantModal(false);
+                  setGrantEmailQuery('');
+                  setGrantSelectedUser(null);
+                  setGrantUserId('');
+                }}
                 className="p-1 text-slate-400 hover:text-slate-700 cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -898,20 +936,46 @@ export const AdminSubscriptionsTab: React.FC<AdminSubscriptionsTabProps> = ({
 
             <div className="space-y-3 text-xs">
               <div>
-                <label className="block font-bold text-slate-700 mb-1">Select Registered User</label>
-                <select
-                  value={grantUserId}
-                  onChange={(e) => setGrantUserId(e.target.value)}
-                  required
-                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-medium"
-                >
-                  <option value="">-- Choose user --</option>
-                  {users.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.businessName || u.name} ({u.accountType === 'business' ? 'Business' : 'Regular'} · {u.email})
-                    </option>
-                  ))}
-                </select>
+                <label className="block font-bold text-slate-700 mb-1">Find Registered User by Email</label>
+                <div className="flex gap-2">
+                  <input
+                    type="email"
+                    value={grantEmailQuery}
+                    onChange={(e) => {
+                      setGrantEmailQuery(e.target.value);
+                      setGrantSelectedUser(null);
+                      setGrantUserId('');
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleFindGrantUser();
+                      }
+                    }}
+                    placeholder="Enter the user's full registered email"
+                    autoComplete="off"
+                    className="min-w-0 flex-1 px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-medium"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => { void handleFindGrantUser(); }}
+                    disabled={searchingGrantUser || !grantEmailQuery.trim()}
+                    className="shrink-0 px-3 py-2 rounded-xl bg-slate-900 text-white font-bold disabled:opacity-50"
+                  >
+                    {searchingGrantUser ? 'Searching…' : 'Search'}
+                  </button>
+                </div>
+                {grantSelectedUser && (
+                  <div className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2">
+                    <p className="font-bold text-emerald-900">
+                      {grantSelectedUser.businessName || grantSelectedUser.name || 'Registered user'}
+                    </p>
+                    <p className="text-[11px] text-emerald-800">{grantSelectedUser.email}</p>
+                    <p className="text-[10px] text-emerald-700">
+                      {grantSelectedUser.accountType === 'business' ? 'Business account' : 'Regular account'} · Account verified in the private user database
+                    </p>
+                  </div>
+                )}
               </div>
 
               <div>

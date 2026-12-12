@@ -1762,12 +1762,22 @@ async function computeUserSubscriptionSummary(
   userId: string
 ): Promise<Record<string, any>> {
   await enforceSubscriptionExpiryInWorker(db, userId);
-  const { pkgMap } = await getWorkerSettingsAndPackages(db);
 
-  const subRes = await db
-    .prepare(`SELECT raw_json FROM package_subscriptions WHERE user_id = ? ORDER BY updated_at DESC, purchase_date DESC`)
-    .bind(userId)
-    .all<{ raw_json: string }>();
+  // Expiry reconciliation must finish first; the independent reads can then
+  // run concurrently to reduce D1 round trips on slow mobile connections.
+  const [settingsResult, subRes, adsRes] = await Promise.all([
+    getWorkerSettingsAndPackages(db),
+    db
+      .prepare(`SELECT raw_json FROM package_subscriptions WHERE user_id = ? ORDER BY updated_at DESC, purchase_date DESC`)
+      .bind(userId)
+      .all<{ raw_json: string }>(),
+    db
+      .prepare(`SELECT raw_json FROM listings WHERE seller_id = ?`)
+      .bind(userId)
+      .all<{ raw_json: string }>()
+      .catch(() => ({ results: [] as { raw_json: string }[] }))
+  ]);
+  const { pkgMap } = settingsResult;
 
   const historySubs: Record<string, any>[] = [];
   for (const r of subRes.results || []) {
@@ -1781,12 +1791,6 @@ async function computeUserSubscriptionSummary(
   const activeSub =
     historySubs.find((s) => s.status === 'active' && new Date(s.expiresAt).getTime() > nowMs) || null;
   const currentSub = activeSub || historySubs[0] || null;
-
-  const adsRes = await db
-    .prepare(`SELECT raw_json FROM listings WHERE seller_id = ?`)
-    .bind(userId)
-    .all<{ raw_json: string }>()
-    .catch(() => ({ results: [] as { raw_json: string }[] }));
 
   const activeListingIds: string[] = [];
   for (const r of adsRes.results || []) {
@@ -5044,83 +5048,88 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       if (!callerIsAdmin) return jsonResponse({ success: false, error: 'Admin permission required' }, 403);
       await ensureD1Schema(db);
 
-      const [usersCountRes, listingsRes, paymentsRes, reportsRes, wantedRes] = await Promise.all([
-        usersDb
-          ? usersDb
-              .prepare(`SELECT COUNT(*) AS cnt FROM users`)
-              .first<{ cnt: number }>()
-              .then((r) => Number(r?.cnt || 0))
-              .catch(() => 0)
-          : (async () => {
-              const authHeader = request.headers.get('authorization') || request.headers.get('Authorization') || '';
-              if (!authHeader) return 0;
-              const base = String(env.ACCOUNT_WORKER_URL || DEFAULT_ACCOUNT_WORKER_URL).trim().replace(/\/+$/, '');
-              const r = await fetch(`${base}/api/d1?action=users`, {
-                headers: { Authorization: authHeader, Accept: 'application/json' },
-              }).catch(() => null);
-              if (!r || !r.ok) return 0;
-              const j = (await r.json().catch(() => null)) as { users?: unknown[] } | null;
-              return Array.isArray(j?.users) ? j.users.length : 0;
-            })(),
-        db.prepare(`SELECT raw_json FROM listings`).all<{ raw_json: string }>(),
-        db.prepare(`SELECT raw_json FROM payments`).all<{ raw_json: string }>(),
-        db.prepare(`SELECT raw_json FROM reports`).all<{ raw_json: string }>(),
-        db.prepare(`SELECT raw_json FROM wanted_requests`).all<{ raw_json: string }>(),
+      // Aggregate in D1 instead of downloading and parsing every raw record.
+      // The grouped results are small and the independent queries run together.
+      const usersCountPromise = usersDb
+        ? usersDb
+            .prepare(`SELECT COUNT(*) AS cnt FROM users`)
+            .first<{ cnt: number }>()
+            .then((r) => Number(r?.cnt || 0))
+            .catch(() => 0)
+        : (async () => {
+            const authHeader = request.headers.get('authorization') || request.headers.get('Authorization') || '';
+            if (!authHeader) return 0;
+            const base = String(env.ACCOUNT_WORKER_URL || DEFAULT_ACCOUNT_WORKER_URL).trim().replace(/\/+$/, '');
+            const r = await fetch(`${base}/api/d1?action=users`, {
+              headers: { Authorization: authHeader, Accept: 'application/json' }
+            }).catch(() => null);
+            if (!r || !r.ok) return 0;
+            const j = (await r.json().catch(() => null)) as { users?: unknown[] } | null;
+            return Array.isArray(j?.users) ? j.users.length : 0;
+          })();
+
+      const [
+        usersCount,
+        listingStats,
+        categoryRows,
+        paymentStats,
+        packageRows,
+        reportsCount,
+        wantedCount
+      ] = await Promise.all([
+        usersCountPromise,
+        db.prepare(`
+          SELECT
+            COUNT(*) AS totalListings,
+            COALESCE(SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END), 0) AS activeListingsCount,
+            COALESCE(SUM(CASE WHEN fee_paid_ugx > 0 THEN 1 ELSE 0 END), 0) AS paidListingsCount,
+            COALESCE(SUM(CASE WHEN status = 'pending_moderation' THEN 1 ELSE 0 END), 0) AS pendingReviewCount
+          FROM listings
+        `).first<Record<string, number>>(),
+        db.prepare(`
+          SELECT COALESCE(NULLIF(category_name, ''), 'General') AS categoryName, COUNT(*) AS count
+          FROM listings
+          GROUP BY COALESCE(NULLIF(category_name, ''), 'General')
+        `).all<{ categoryName: string; count: number }>(),
+        db.prepare(`
+          SELECT COALESCE(SUM(CASE WHEN status = 'successful' THEN amount_ugx ELSE 0 END), 0) AS totalRevenueUgx
+          FROM payments
+        `).first<{ totalRevenueUgx: number }>(),
+        db.prepare(`
+          SELECT
+            COALESCE(NULLIF(package_name, ''), NULLIF(package_id, ''), 'Standard Ad') AS packageName,
+            COALESCE(SUM(amount_ugx), 0) AS amountUgx,
+            COUNT(*) AS count
+          FROM payments
+          WHERE status = 'successful'
+          GROUP BY COALESCE(NULLIF(package_name, ''), NULLIF(package_id, ''), 'Standard Ad')
+        `).all<{ packageName: string; amountUgx: number; count: number }>(),
+        db.prepare(`SELECT COUNT(*) AS cnt FROM reports WHERE status = 'pending'`).first<{ cnt: number }>(),
+        db.prepare(`SELECT COUNT(*) AS cnt FROM wanted_requests`).first<{ cnt: number }>()
       ]);
-
-      const usersCount = usersCountRes;
-      const listings = (listingsRes.results || []).map((r) => {
-        try { return JSON.parse(r.raw_json); } catch { return null; }
-      }).filter(Boolean);
-      const payments = (paymentsRes.results || []).map((r) => {
-        try { return JSON.parse(r.raw_json); } catch { return null; }
-      }).filter(Boolean);
-      const reports = (reportsRes.results || []).map((r) => {
-        try { return JSON.parse(r.raw_json); } catch { return null; }
-      }).filter(Boolean);
-
-      const activeListingsCount = listings.filter((l: any) => l.status === 'active').length;
-      const paidListingsCount = listings.filter((l: any) => Number(l.feePaidUgx || 0) > 0).length;
-      const pendingReviewCount = listings.filter((l: any) => l.status === 'pending_moderation').length;
-      const reportedListingsCount = reports.filter((r: any) => r.status === 'pending').length;
-
-      const totalRevenueUgx = payments.reduce((acc: number, p: any) => {
-        if (p.status === 'successful') return acc + Number(p.amountUgx || 0);
-        return acc;
-      }, 0);
-
-      const catMap = new Map<string, number>();
-      for (const l of listings) {
-        const cn = String(l.categoryName || 'General');
-        catMap.set(cn, (catMap.get(cn) || 0) + 1);
-      }
-      const categoryDistribution = Array.from(catMap.entries()).map(([categoryName, count]) => ({ categoryName, count }));
-
-      const pkgMap = new Map<string, { packageName: string; amountUgx: number; count: number }>();
-      for (const p of payments) {
-        if (p.status !== 'successful') continue;
-        const pn = String(p.packageName || p.packageId || 'Standard Ad');
-        const cur = pkgMap.get(pn) || { packageName: pn, amountUgx: 0, count: 0 };
-        cur.amountUgx += Number(p.amountUgx || 0);
-        cur.count += 1;
-        pkgMap.set(pn, cur);
-      }
 
       return jsonResponse({
         success: true,
         configured: true,
         stats: {
           totalUsers: usersCount,
-          activeListingsCount,
-          paidListingsCount,
-          totalRevenueUgx,
-          pendingReviewCount,
-          reportedListingsCount,
-          totalWantedCount: (wantedRes.results || []).length,
-          categoryDistribution,
-          revenueByPackage: Array.from(pkgMap.values()),
-          recentZeroResultSearches: [],
-        },
+          activeListingsCount: Number(listingStats?.activeListingsCount || 0),
+          paidListingsCount: Number(listingStats?.paidListingsCount || 0),
+          totalRevenueUgx: Number(paymentStats?.totalRevenueUgx || 0),
+          pendingReviewCount: Number(listingStats?.pendingReviewCount || 0),
+          reportedListingsCount: Number(reportsCount?.cnt || 0),
+          totalWantedCount: Number(wantedCount?.cnt || 0),
+          categoryDistribution: (categoryRows.results || []).map((row) => ({
+            categoryName: String(row.categoryName || 'General'),
+            count: Number(row.count || 0)
+          })),
+          revenueByPackage: (packageRows.results || []).map((row) => ({
+            packageName: String(row.packageName || 'Standard Ad'),
+            amountUgx: Number(row.amountUgx || 0),
+            count: Number(row.count || 0)
+          })),
+          recentZeroResultSearches: []
+        }
       });
     }
 

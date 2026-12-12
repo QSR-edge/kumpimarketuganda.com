@@ -471,63 +471,73 @@ async function syncRecordToBackend(
 }
 
 async function fetchAccountWorkerJson<T = any>(pathAndQuery: string, options: RequestInit = {}): Promise<T> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 18000);
-  try {
-    const providedHeaders = new Headers(options.headers || {});
-    const hadExplicitAuth = providedHeaders.has('Authorization');
+  const providedHeaders = new Headers(options.headers || {});
+  const hadExplicitAuth = providedHeaders.has('Authorization');
+  const isSafeRead = (options.method || 'GET').toUpperCase() === 'GET';
 
-    const executeRequest = async (forceRefreshToken: boolean) => {
-      const headers = new Headers(options.headers || {});
-      headers.set('Content-Type', 'application/json');
-      headers.set('Accept', 'application/json');
-      if (!hadExplicitAuth || forceRefreshToken) {
-        const token = await getFirebaseIdToken(forceRefreshToken);
-        if (token) {
-          headers.set('Authorization', `Bearer ${token}`);
-        }
-      }
-      return fetch(`${ACCOUNT_WORKER_BASE}/api/d1${pathAndQuery}`, {
+  const executeRequest = async (forceRefreshToken: boolean) => {
+    const headers = new Headers(options.headers || {});
+    headers.set('Content-Type', 'application/json');
+    headers.set('Accept', 'application/json');
+    if (!hadExplicitAuth || forceRefreshToken) {
+      const token = await getFirebaseIdToken(forceRefreshToken);
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 18000);
+    try {
+      return await fetch(`${ACCOUNT_WORKER_BASE}/api/d1${pathAndQuery}`, {
         ...options,
         headers,
         cache: 'no-store',
         signal: options.signal || controller.signal
       });
-    };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 
-    let res = await executeRequest(false);
-    if (res.status === 401 && !hadExplicitAuth) {
-      res = await executeRequest(true);
+  let res: Response;
+  try {
+    res = await executeRequest(false);
+    if (res.status === 401 && !hadExplicitAuth) res = await executeRequest(true);
+    if (isSafeRead && [408, 425, 429, 502, 503, 504].includes(res.status)) {
+      await new Promise(resolve => setTimeout(resolve, 500));
+      res = await executeRequest(false);
+      if (res.status === 401 && !hadExplicitAuth) res = await executeRequest(true);
     }
-
-    const ct = res.headers.get('content-type') || '';
-    const json = ct.includes('application/json') ? await res.json().catch(() => null) : null;
-    if (!res.ok || !json) {
-      if (res.status === 403 && !pathAndQuery.includes('action=user') && typeof window !== 'undefined') {
-        try {
-          window.dispatchEvent(new CustomEvent('findit:enforcement-sync-needed'));
-        } catch {}
-      }
-      const err = new Error(json?.error || `Account service HTTP ${res.status}`) as Error & {
-        code?: string;
-        status?: number;
-        user?: User;
-      };
-      err.status = res.status;
-      if (json?.code) err.code = json.code;
-      if (json?.user) err.user = json.user;
-      throw err;
-    }
-    if (json && json.configured === false) {
-      throw new Error('Private user account database is not configured.');
-    }
-    return json as T;
-  } finally {
-    clearTimeout(timer);
+  } catch (error) {
+    if (!isSafeRead || options.signal?.aborted) throw error;
+    await new Promise(resolve => setTimeout(resolve, 500));
+    res = await executeRequest(false);
+    if (res.status === 401 && !hadExplicitAuth) res = await executeRequest(true);
   }
+
+  const ct = res.headers.get('content-type') || '';
+  const json = ct.includes('application/json') ? await res.json().catch(() => null) : null;
+  if (!res.ok || !json) {
+    if (res.status === 403 && !pathAndQuery.includes('action=user') && typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(new CustomEvent('findit:enforcement-sync-needed'));
+      } catch {}
+    }
+    const err = new Error(json?.error || `Account service HTTP ${res.status}`) as Error & {
+      code?: string;
+      status?: number;
+      user?: User;
+    };
+    err.status = res.status;
+    if (json?.code) err.code = json.code;
+    if (json?.user) err.user = json.user;
+    throw err;
+  }
+  if (json && json.configured === false) {
+    throw new Error('Private user account database is not configured.');
+  }
+  return json as T;
 }
 
-async function fetchD1Json<T = any>(pathAndQuery: string, options: RequestInit = {}, timeoutMs = 18000): Promise<T> {
+async function fetchD1Json<T = any>(pathAndQuery: string, options: RequestInit = {}, timeoutMs = 18000, retrySafeRead = true): Promise<T> {
   const providedHeaders = new Headers(options.headers || {});
   const hadExplicitAuth = providedHeaders.has('Authorization');
 
@@ -561,13 +571,13 @@ async function fetchD1Json<T = any>(pathAndQuery: string, options: RequestInit =
   try {
     res = await executeD1Fetch(false);
     if (res.status === 401 && !hadExplicitAuth) res = await executeD1Fetch(true);
-    if (isSafeRead && [408, 425, 429, 502, 503, 504].includes(res.status)) {
+    if (retrySafeRead && isSafeRead && [408, 425, 429, 502, 503, 504].includes(res.status)) {
       await new Promise(resolve => setTimeout(resolve, 700));
       res = await executeD1Fetch(false);
       if (res.status === 401 && !hadExplicitAuth) res = await executeD1Fetch(true);
     }
   } catch (error) {
-    if (!isSafeRead || options.signal?.aborted) throw error;
+    if (!isSafeRead || !retrySafeRead || options.signal?.aborted) throw error;
     await new Promise(resolve => setTimeout(resolve, 700));
     res = await executeD1Fetch(false);
     if (res.status === 401 && !hadExplicitAuth) res = await executeD1Fetch(true);
@@ -1398,6 +1408,31 @@ export const api = {
       if (Array.isArray(res?.users)) return res.users;
     } catch {}
     return [];
+  },
+
+  // Resolve a single registered account directly from the private account database.
+  // This avoids relying on the first page of the admin users list in the grant modal.
+  findAdminUserByEmail: async (email: string): Promise<User | null> => {
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    const atIndex = normalizedEmail.indexOf('@');
+    if (
+      atIndex <= 0 ||
+      atIndex !== normalizedEmail.lastIndexOf('@') ||
+      !normalizedEmail.slice(atIndex + 1).includes('.') ||
+      normalizedEmail.includes(' ') ||
+      normalizedEmail.includes(String.fromCharCode(9))
+    ) {
+      throw new Error('Enter a valid registered email address.');
+    }
+    try {
+      const res = await fetchAccountWorkerJson<{ success?: boolean; user?: User | null }>(
+        `?action=user&email=${encodeURIComponent(normalizedEmail)}`
+      );
+      return res?.success && res.user?.id ? res.user : null;
+    } catch (err: any) {
+      if (Number(err?.status) === 404) return null;
+      throw err;
+    }
   },
 
   updateUser: async (id: string, data: Partial<User>, user: User): Promise<User> => {
@@ -4033,28 +4068,17 @@ export const api = {
   },
 
   // Admin
-  getAdminStats: async (user: User): Promise<AdminStats> => {
-    if (!isStaticHosting() && isServerBackendAvailable) {
-      try {
-        return await fetchApi<AdminStats>('/admin/stats', {}, user);
-      } catch {}
+  getAdminStats: async (_user: User): Promise<AdminStats> => {
+    const res = await fetchD1Json<{ success?: boolean; stats?: AdminStats; error?: string }>(
+      '?action=admin-stats',
+      { cache: 'no-store' },
+      18000,
+      true
+    );
+    if (!res?.success || !res.stats) {
+      throw new Error(res?.error || 'Could not load admin overview statistics.');
     }
-    try {
-      const res = await fetchD1Json<{ success?: boolean; stats?: AdminStats }>('?action=admin-stats');
-      if (res?.stats) return res.stats;
-    } catch {}
-    return {
-      totalUsers: 0,
-      activeListingsCount: 0,
-      paidListingsCount: 0,
-      totalRevenueUgx: 0,
-      pendingReviewCount: 0,
-      reportedListingsCount: 0,
-      totalWantedCount: 0,
-      categoryDistribution: [],
-      revenueByPackage: [],
-      recentZeroResultSearches: []
-    };
+    return res.stats;
   },
 
   getAuditLogs: async (user: User): Promise<AuditLog[]> => {
@@ -4251,7 +4275,8 @@ export const api = {
       result = await fetchD1Json<{ success?: boolean; summary?: UserSubscriptionSummary }>(
         '?action=user-subscription',
         { cache: 'no-store' },
-        18000
+        18000,
+        true
       );
     } catch (error) {
       // A slow or briefly interrupted mobile connection must not erase a
@@ -4488,6 +4513,9 @@ export const api = {
       listingLimit?: number;
       status?: 'active' | 'expired' | 'cancelled';
       note?: string;
+      userEmail?: string;
+      userName?: string;
+      userPhone?: string;
     },
     user?: User | null
   ): Promise<{ success: boolean; subscription: PackageSubscription }> => {
