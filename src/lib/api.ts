@@ -278,24 +278,26 @@ export const isStaticHosting = (): boolean => {
 
 let isServerBackendAvailable = !isStaticHosting();
 
-export async function fetchApi<T>(path: string, options: RequestInit = {}, user?: User | null, timeoutMs = 6500): Promise<T> {
+export async function fetchApi<T>(path: string, options: RequestInit = {}, user?: User | null, timeoutMs = 18000): Promise<T> {
   if (!isServerBackendAvailable || isStaticHosting()) {
     throw new Error(`Cloudflare D1 mode: ${path} handled via Cloudflare D1 & R2`);
   }
 
+  const isSafeRead = (options.method || 'GET').toUpperCase() === 'GET';
   const executeFetch = async (forceRefreshToken: boolean) => {
     const headers = new Headers(options.headers || {});
     headers.set('Content-Type', 'application/json');
+    headers.set('Accept', 'application/json');
     const idToken = await getFirebaseIdToken(forceRefreshToken);
-    if (idToken) {
-      headers.set('Authorization', `Bearer ${idToken}`);
-    }
+    if (idToken) headers.set('Authorization', `Bearer ${idToken}`);
+
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       return await fetch(`${API_BASE}${path}`, {
         ...options,
         headers,
+        cache: 'no-store',
         signal: options.signal || controller.signal
       });
     } finally {
@@ -306,17 +308,33 @@ export async function fetchApi<T>(path: string, options: RequestInit = {}, user?
   let response: Response;
   try {
     response = await executeFetch(false);
-    if (response.status === 401) {
-      response = await executeFetch(true);
+    if (response.status === 401) response = await executeFetch(true);
+
+    // Mobile connections can briefly drop or stall. Retry only idempotent GET
+    // requests; never replay a payment, upload, or other write operation.
+    if (isSafeRead && [408, 425, 429, 502, 503, 504].includes(response.status)) {
+      await new Promise(resolve => setTimeout(resolve, 700));
+      response = await executeFetch(false);
+      if (response.status === 401) response = await executeFetch(true);
     }
   } catch {
-    throw new Error(`API endpoint ${path} unreachable (offline or timeout)`);
+    if (!isSafeRead || options.signal?.aborted) {
+      throw new Error(`API endpoint ${path} unreachable (offline or timeout)`);
+    }
+    try {
+      await new Promise(resolve => setTimeout(resolve, 700));
+      response = await executeFetch(false);
+      if (response.status === 401) response = await executeFetch(true);
+    } catch {
+      throw new Error(`API endpoint ${path} unreachable (offline or timeout)`);
+    }
   }
 
   const contentType = response.headers.get('content-type') || '';
   if (contentType.includes('text/html') || response.status === 405 || (response.status === 404 && !contentType.includes('application/json'))) {
-    isServerBackendAvailable = false;
-    throw new Error(`API endpoint ${path} returned ${response.status === 405 ? '405 Method Not Allowed' : 'HTML/404'} (static server mode)`);
+    // Do not permanently disable the API after one bad edge/network response.
+    // A transient response on mobile data must not break every later fetch.
+    throw new Error(`API endpoint ${path} returned ${response.status === 405 ? '405 Method Not Allowed' : 'HTML/404'}`);
   }
 
   if (!response.ok) {
@@ -335,7 +353,6 @@ export async function fetchApi<T>(path: string, options: RequestInit = {}, user?
       } catch {}
     }
     if (response.status === 404 && errorMsg.toLowerCase().includes('api endpoint not found')) {
-      isServerBackendAvailable = false;
       errorCode = errorCode || 'ENDPOINT_NOT_FOUND';
     }
     const err = new Error(errorMsg) as Error & { code?: string; status?: number };
@@ -344,13 +361,12 @@ export async function fetchApi<T>(path: string, options: RequestInit = {}, user?
     throw err;
   }
 
-  const text = await response.text();
-  if (!text || text.trim().startsWith('<')) {
-    isServerBackendAvailable = false;
+  const responseText = await response.text();
+  if (!responseText || responseText.trim().startsWith('<')) {
     throw new Error(`API endpoint ${path} returned invalid non-JSON content`);
   }
 
-  return JSON.parse(text) as T;
+  return JSON.parse(responseText) as T;
 }
 
 let cachedSettings: PlatformSettings | null = null;
@@ -456,7 +472,7 @@ async function syncRecordToBackend(
 
 async function fetchAccountWorkerJson<T = any>(pathAndQuery: string, options: RequestInit = {}): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 11000);
+  const timer = setTimeout(() => controller.abort(), 18000);
   try {
     const providedHeaders = new Headers(options.headers || {});
     const hadExplicitAuth = providedHeaders.has('Authorization');
@@ -511,7 +527,7 @@ async function fetchAccountWorkerJson<T = any>(pathAndQuery: string, options: Re
   }
 }
 
-async function fetchD1Json<T = any>(pathAndQuery: string, options: RequestInit = {}, timeoutMs = 9000): Promise<T> {
+async function fetchD1Json<T = any>(pathAndQuery: string, options: RequestInit = {}, timeoutMs = 18000): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
