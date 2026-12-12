@@ -260,6 +260,23 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    public void onBackPressed() {
+        // AlertDialogs and other native dialogs consume Back themselves and dismiss first.
+        // Once no dialog is open, walk back through dashboard sections and main tabs.
+        if (activeTab == 4 && dashboardSubTab != 0) {
+            dashboardSubTab = 0;
+            renderCurrentTab();
+            return;
+        }
+        if (activeTab != 0) {
+            switchTab(0);
+            return;
+        }
+        // Keep the marketplace open at Home instead of accidentally closing the app.
+        Toast.makeText(this, "You are already on the home screen.", Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
     protected void onPause() {
         isActivityResumed = false;
         stopBannerTimer();
