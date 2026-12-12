@@ -44,7 +44,6 @@ interface ErrorBoundaryProps {
 
 interface ErrorBoundaryState {
   hasError: boolean;
-  errorMessage?: string;
 }
 
 class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
@@ -53,67 +52,41 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
     this.state = { hasError: false };
   }
 
-  static getDerivedStateFromError(_error: Error): ErrorBoundaryState {
+  static getDerivedStateFromError(): ErrorBoundaryState {
     return { hasError: true };
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    // Keep a short, non-secret diagnostic so the next report identifies the
-    // actual crash instead of showing only a generic reload screen.
-    const message = String(error?.message || error?.name || 'Unknown application error')
-      .replace(/https?:\/\/\S+/g, '[resource]')
-      .slice(0, 220);
-    this.setState({ errorMessage: message });
-    console.error('ErrorBoundary caught:', error, errorInfo);
+    // Keep diagnostics in the developer console, never expose technical details to customers.
+    console.error('Kumpi Market recovered from a screen error:', error, errorInfo);
   }
 
-  handleReload = async () => {
-    try {
-      this.setState({ hasError: false });
-      if (typeof window !== 'undefined') {
-        if ('caches' in window) {
-          try {
-            const keys = await window.caches.keys();
-            await Promise.all(keys.map(k => window.caches.delete(k)));
-          } catch {}
-        }
-        if ('serviceWorker' in navigator) {
-          try {
-            const regs = await navigator.serviceWorker.getRegistrations();
-            await Promise.all(regs.map(r => r.unregister()));
-          } catch {}
-        }
-        window.location.reload();
-      }
-    } catch {
-      window.location.reload();
-    }
+  handleRetry = () => {
+    // A normal reload preserves Firebase sign-in and saved account data.
+    // Do not clear Cache Storage, unregister the PWA service worker, or touch user data.
+    if (typeof window !== 'undefined') window.location.reload();
   };
 
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-6 text-center">
-          <div className="max-w-md w-full bg-white rounded-2xl shadow-xl border border-slate-200 p-6 flex flex-col items-center">
+        <div className="min-h-[55vh] w-full bg-slate-50 flex flex-col items-center justify-center p-5 text-center" role="status" aria-live="polite">
+          <div className="max-w-sm w-full bg-white rounded-2xl border border-slate-200 p-5 flex flex-col items-center shadow-sm">
             <img
-              src="/assets/aistudio/Gradient_Circular_Commerce_Emblem_8bbda444.png"
+              src="/pwa-192x192.png"
               alt="Kumpi Market Uganda"
-              className="w-16 h-16 rounded-full object-contain mb-4 shadow-xs"
+              className="w-14 h-14 rounded-full object-contain mb-3"
             />
-            <h2 className="text-base font-black text-slate-900 mb-1">Kumpi Market Uganda</h2>
-            <p className="text-xs text-slate-600 mb-3">
-              The marketplace encountered an error. Reload to try again.
+            <h2 className="text-base font-extrabold text-slate-900 mb-2">Let’s get you back to Kumpi</h2>
+            <p className="text-sm leading-relaxed text-slate-600 mb-4">
+              This page could not finish loading. Your account and saved information have not been deleted. Please try again.
             </p>
-            {this.state.errorMessage && (
-              <p className="w-full text-left text-[10px] leading-relaxed text-slate-500 bg-slate-50 border border-slate-200 rounded-lg p-2 mb-3 break-words">
-                Error details: {this.state.errorMessage}
-              </p>
-            )}
             <button
-              onClick={this.handleReload}
-              className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition-all cursor-pointer"
+              type="button"
+              onClick={this.handleRetry}
+              className="w-full py-3 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm"
             >
-              Reload Application
+              Try Again
             </button>
           </div>
         </div>
@@ -555,15 +528,17 @@ const AppContent: React.FC = () => {
 
       {/* Main Page Content by Active View */}
       <main className="flex-1 pb-24 md:pb-0 w-full max-w-full min-w-0 kmu-main-scroll">
-        <React.Suspense fallback={null}>
-          {currentView === 'home' && <HomeView />}
-          {currentView === 'recent_ads' && <RecentAdsView />}
-          {currentView === 'search' && <SearchResultsView />}
-          {currentView === 'wanted' && <WantedRequestsView />}
-          {(currentView === 'my_dashboard' || currentView === 'seller_dashboard') && <MyDashboard />}
-          {currentView === 'buyer_dashboard' && <BuyerDashboard />}
-          {currentView === 'admin_dashboard' && <AdminDashboard />}
-        </React.Suspense>
+        <ErrorBoundary>
+          <React.Suspense fallback={<div className="min-h-[35vh] flex items-center justify-center text-sm text-slate-500">Loading Kumpi Market…</div>}>
+            {currentView === 'home' && <HomeView />}
+            {currentView === 'recent_ads' && <RecentAdsView />}
+            {currentView === 'search' && <SearchResultsView />}
+            {currentView === 'wanted' && <WantedRequestsView />}
+            {(currentView === 'my_dashboard' || currentView === 'seller_dashboard') && <MyDashboard />}
+            {currentView === 'buyer_dashboard' && <BuyerDashboard />}
+            {currentView === 'admin_dashboard' && <AdminDashboard />}
+          </React.Suspense>
+        </ErrorBoundary>
       </main>
 
       {/* Mobile Bottom Navigation Bar */}
