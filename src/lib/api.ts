@@ -4275,8 +4275,8 @@ export const api = {
       result = await fetchD1Json<{ success?: boolean; summary?: UserSubscriptionSummary }>(
         '?action=user-subscription',
         { cache: 'no-store' },
-        8000,
-        false
+        18000,
+        true
       );
     } catch (error) {
       // A slow or briefly interrupted mobile connection must not erase a
