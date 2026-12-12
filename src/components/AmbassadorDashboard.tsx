@@ -997,11 +997,11 @@ export const AmbassadorDashboard: React.FC = () => {
                   </button>
                 </div>
                 <input
-                  type="number"
-                  min={minWithdrawalUgx}
-                  max={availableBalance}
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
                   value={withdrawAmount}
-                  onChange={(e) => setWithdrawAmount(e.target.value)}
+                  onChange={(e) => setWithdrawAmount(e.target.value.replace(/\D/g, ''))}
                   className="w-full min-w-0 rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-2 text-[11px] font-bold tabular-nums outline-none transition focus:border-[#087f70] focus:ring-2 focus:ring-[#087f70]/15"
                   required
                 />
