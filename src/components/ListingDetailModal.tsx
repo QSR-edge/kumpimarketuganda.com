@@ -475,6 +475,7 @@ export const ListingDetailModal: React.FC = () => {
                       <img
                         src={resolvedMainUrl}
                         alt={listing.title}
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-contain"
                         onError={() => {
@@ -512,6 +513,10 @@ export const ListingDetailModal: React.FC = () => {
                         <img
                           src={normalizeImageUrl(img)}
                           alt=""
+                          width={56}
+                          height={42}
+                          loading="lazy"
+                          decoding="async"
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-contain"
                           onError={(e) => {
