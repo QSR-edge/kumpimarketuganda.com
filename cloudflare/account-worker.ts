@@ -269,7 +269,7 @@ function isAllowedBrowserOrigin(origin: string, env?: AccountWorkerEnv): boolean
       host === 'kumpimarketuganda.com' ||
       host === 'www.kumpimarketuganda.com' ||
       host.endsWith('.kumpimarketuganda.com') ||
-      host === 'kumpimarketuganda-com.pages.dev' ||
+      (host === 'kumpimarketuganda-com.pages.dev' || host.endsWith('.kumpimarketuganda-com.pages.dev')) ||
       host === 'kumpimarketaccountworker.saviorquest3.workers.dev'
     );
   } catch {
