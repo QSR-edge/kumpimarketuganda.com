@@ -360,6 +360,7 @@ let cachedCategoriesAt = 0;
 let cachedBoostedBanner: Advertisement[] | null = null;
 let cachedBoostedBannerAt = 0;
 const cachedListingsByQuery = new Map<string, { data: Advertisement[]; timestamp: number }>();
+const inFlightListingRequests = new Map<string, Promise<Advertisement[]>>();
 const cachedWantedByQuery = new Map<string, { data: WantedRequest[]; timestamp: number }>();
 let lastFirestoreListingsFetchMs = 0;
 
@@ -1536,11 +1537,20 @@ export const api = {
 
     let apiItems: Advertisement[] = [];
     let apiSuccess = false;
+    let listingRequest = inFlightListingRequests.get(cacheKey);
+    if (!listingRequest) {
+      listingRequest = fetchApi<Advertisement[]>(`/listings${qs}`, {}, user);
+      inFlightListingRequests.set(cacheKey, listingRequest);
+    }
     try {
-      apiItems = await fetchApi<Advertisement[]>(`/listings${qs}`, {}, user);
+      apiItems = await listingRequest;
       apiSuccess = true;
     } catch (err: any) {
       // Offline or static fallback
+    } finally {
+      if (inFlightListingRequests.get(cacheKey) === listingRequest) {
+        inFlightListingRequests.delete(cacheKey);
+      }
     }
 
     const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
