@@ -565,8 +565,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // are not flooded by duplicate subscription checks.
     if (subscriptionRefreshInFlightRef.current) return subscriptionRefreshInFlightRef.current;
 
+    // Hydrate the last confirmed package immediately from this user's local cache.
+    // The authenticated server refresh continues in the background and replaces it
+    // with the authoritative D1 result; this avoids a blank/slow subscription panel
+    // on MTN and other high-latency mobile connections.
+    let hasCachedSubscription = false;
+    try {
+      if (typeof window !== 'undefined') {
+        const cacheKey = `kmu_subscription_status_${encodeURIComponent(active.id)}`;
+        const rawCached = window.localStorage.getItem(cacheKey);
+        if (rawCached) {
+          const cached = JSON.parse(rawCached) as UserSubscriptionSummary;
+          if (cached && typeof cached === 'object') {
+            userSubscriptionRef.current = cached;
+            setUserSubscription(cached);
+            hasCachedSubscription = true;
+          }
+        }
+      }
+    } catch {}
+
     const request = (async (): Promise<UserSubscriptionSummary | null> => {
-      setSubscriptionLoading(!userSubscriptionRef.current);
+      setSubscriptionLoading(!userSubscriptionRef.current && !hasCachedSubscription);
       setSubscriptionLoadError(false);
       try {
         const summary = await api.fetchUserSubscription(active);
