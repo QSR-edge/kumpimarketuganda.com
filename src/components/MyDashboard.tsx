@@ -63,6 +63,7 @@ import { MySubscriptionPanel } from './MySubscriptionPanel';
 export const MyDashboard: React.FC = () => {
   const {
     currentUser,
+    setCurrentView,
     needsOnboarding,
     updateOwnProfile,
     submitSellerVerification,
@@ -222,7 +223,10 @@ export const MyDashboard: React.FC = () => {
   useEffect(() => {
     const handlePhoneBack = () => {
       const stack = dashboardBackStack.current;
-      if (stack.length <= 1) return; // Overview is the only exit point.
+      if (stack.length <= 1) {
+        setCurrentView('home');
+        return;
+      }
       stack.pop();
       const previous = stack[stack.length - 1];
       skipBackStackRecord.current = true;
