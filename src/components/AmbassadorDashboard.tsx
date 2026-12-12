@@ -64,6 +64,10 @@ export const AmbassadorDashboard: React.FC = () => {
   const [withdrawPhone, setWithdrawPhone] = useState(currentUser?.phone || currentUser?.whatsapp || '');
   const [withdrawNetwork, setWithdrawNetwork] = useState<'mtn_momo' | 'airtel_money'>('mtn_momo');
   const [withdrawPin, setWithdrawPin] = useState('');
+  const [setupWalletPin, setSetupWalletPin] = useState('');
+  const [confirmWalletPin, setConfirmWalletPin] = useState('');
+  const [isSavingWalletPin, setIsSavingWalletPin] = useState(false);
+  const [walletPinSetupError, setWalletPinSetupError] = useState('');
   const [isSubmittingWithdrawal, setIsSubmittingWithdrawal] = useState(false);
   const [withdrawError, setWithdrawError] = useState('');
   const idempotencyKeyRef = useRef<string>('');
@@ -201,6 +205,36 @@ export const AmbassadorDashboard: React.FC = () => {
     window.location.href = `sms:?body=${body}`;
   };
 
+  const handleSetupWalletPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSavingWalletPin) return;
+    const pin = setupWalletPin.trim();
+    const confirmation = confirmWalletPin.trim();
+    if (!/^\d{4,6}$/.test(pin)) {
+      setWalletPinSetupError('Your Wallet PIN must contain 4–6 digits.');
+      return;
+    }
+    if (pin !== confirmation) {
+      setWalletPinSetupError('The Wallet PIN entries do not match.');
+      return;
+    }
+    setIsSavingWalletPin(true);
+    setWalletPinSetupError('');
+    try {
+      const result = await api.setWalletPin({ newPin: pin, confirmPin: confirmation });
+      if (!result.hasWalletPin) throw new Error('Wallet PIN setup could not be confirmed. Please try again.');
+      setStats((previous) => previous ? { ...previous, hasWalletPin: true } : previous);
+      setSetupWalletPin('');
+      setConfirmWalletPin('');
+      addToast('Wallet PIN created. You can now access the Ambassador Program.', 'success');
+      await loadAmbassadorData();
+    } catch (err: any) {
+      setWalletPinSetupError(err?.message || 'Could not create your Wallet PIN. Please try again.');
+    } finally {
+      setIsSavingWalletPin(false);
+    }
+  };
+
   const handleOpenWithdrawModal = () => {
     if (!programEnabled) {
       addToast('The Ambassador Program is currently paused by administrator.', 'error');
@@ -312,6 +346,47 @@ export const AmbassadorDashboard: React.FC = () => {
         <h2 className="text-sm font-bold text-slate-900">Sign in to access your Ambassador Dashboard</h2>
         <p className="text-xs text-slate-500 max-w-md mx-auto">
           Every registered member gets a unique referral link and earns direct commissions whenever referred sellers purchase qualifying listing packages.
+        </p>
+      </div>
+    );
+  }
+
+  if (!isLoading && stats && !stats.hasWalletPin) {
+    return (
+      <div className="max-w-lg mx-auto bg-white rounded-2xl border border-slate-200 p-5 sm:p-7 shadow-sm space-y-4">
+        <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-emerald-50 text-emerald-700">
+          <Wallet className="h-7 w-7" />
+        </div>
+        <div className="text-center space-y-1">
+          <h2 className="text-lg font-extrabold text-slate-900">Secure Your Ambassador Wallet</h2>
+          <p className="text-sm text-slate-600">
+            Create your Wallet PIN before entering the Ambassador Program. You will use this PIN to authorise withdrawals.
+          </p>
+        </div>
+        <form onSubmit={handleSetupWalletPin} className="space-y-3">
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold text-slate-700">Create Wallet PIN (4–6 digits)</span>
+            <input type="password" inputMode="numeric" autoComplete="new-password" pattern="[0-9]{4,6}" maxLength={6}
+              value={setupWalletPin} onChange={(e) => setSetupWalletPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="Enter 4–6 digits"
+              className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-center text-lg tracking-[0.4em] outline-none focus:border-emerald-600" required />
+          </label>
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold text-slate-700">Confirm Wallet PIN</span>
+            <input type="password" inputMode="numeric" autoComplete="new-password" pattern="[0-9]{4,6}" maxLength={6}
+              value={confirmWalletPin} onChange={(e) => setConfirmWalletPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="Re-enter your PIN"
+              className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-center text-lg tracking-[0.4em] outline-none focus:border-emerald-600" required />
+          </label>
+          {walletPinSetupError && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">{walletPinSetupError}</p>}
+          <button type="submit"
+            disabled={isSavingWalletPin || !/^\d{4,6}$/.test(setupWalletPin) || setupWalletPin !== confirmWalletPin}
+            className="w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">
+            {isSavingWalletPin ? 'Securing Wallet…' : 'Create Wallet PIN & Continue'}
+          </button>
+        </form>
+        <p className="text-center text-[11px] text-slate-500">
+          Your PIN is stored securely as a hash and is never displayed to Kumpi administrators.
         </p>
       </div>
     );
