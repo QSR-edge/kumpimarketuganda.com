@@ -250,13 +250,22 @@ if (typeof window !== 'undefined') {
   } catch {}
 }
 
-export const API_BASE =
-  typeof window !== 'undefined' &&
-  (window.location.protocol === 'file:' ||
-    window.location.protocol === 'capacitor:' ||
-    window.location.protocol === 'ionic:')
-    ? 'https://kumpimarketuganda.com/api'
-    : '/api';
+const KUMPI_CANONICAL_API_BASE = 'https://www.kumpimarketuganda.com/api';
+
+export const API_BASE = (() => {
+  if (typeof window === 'undefined') return '/api';
+  const protocol = window.location.protocol;
+  const host = window.location.hostname.toLowerCase();
+  if (protocol === 'file:' || protocol === 'capacitor:' || protocol === 'ionic:') {
+    return KUMPI_CANONICAL_API_BASE;
+  }
+  // Keep both production hostnames on the same Pages Functions/API deployment.
+  // Local development and preview hosts continue using their own origin.
+  if (host === 'kumpimarketuganda.com' || host === 'www.kumpimarketuganda.com') {
+    return KUMPI_CANONICAL_API_BASE;
+  }
+  return '/api';
+})();
 
 export const isStaticHosting = (): boolean => {
   if (typeof window === 'undefined') return false;
