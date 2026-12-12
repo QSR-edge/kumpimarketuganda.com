@@ -2228,7 +2228,7 @@ export const MyDashboard: React.FC = () => {
 
       {/* 5. Tab Content: Fast In-App Messages */}
       {activeTab === 'inquiries' && currentUser && (
-        <div className="fixed inset-0 z-[90] !w-screen !h-[100dvh] !min-h-0 !max-h-none !rounded-none !border-0 bg-white overflow-hidden shadow-xs grid grid-cols-1 md:static md:!w-full md:!h-[calc(100dvh-210px)] md:!min-h-[440px] md:!max-h-[780px] md:!rounded-2xl md:!border md:grid-cols-[minmax(250px,340px)_minmax(0,1fr)]">
+        <div className={`fixed inset-0 z-[90] !w-screen !h-[100dvh] !min-h-0 !max-h-none !rounded-none !border-0 bg-white overflow-hidden shadow-xs grid grid-cols-1 md:static md:!w-full md:!rounded-2xl md:!border md:grid-cols-[minmax(250px,340px)_minmax(0,1fr)] ${selectedConversation ? "md:!h-[calc(100dvh-210px)] md:!min-h-[440px] md:!max-h-[780px]" : "md:!h-[calc(100dvh-300px)] md:!min-h-[320px] md:!max-h-[560px]"}`}>
           {/* Conversation list: sidebar on desktop, first screen on mobile */}
           <aside className={`min-h-0 min-w-0 flex flex-col border-r border-slate-200 bg-white ${selectedConversation ? 'hidden md:flex' : 'flex'}`}>
             <div className="bg-emerald-800 text-white px-4 py-3 sm:py-4 flex items-center justify-between gap-2">
@@ -2389,14 +2389,14 @@ export const MyDashboard: React.FC = () => {
                 )}
               </>
             ) : (
-              <div className="hidden md:flex flex-1 min-h-0 w-full h-full items-center justify-center p-8 text-center">
-                <div className="w-full max-w-sm flex flex-col items-center justify-center gap-3">
-                  <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center">
-                    <MessageCircle className="w-8 h-8" />
+              <div className="hidden md:flex flex-1 min-h-0 w-full h-full items-center justify-center p-4 text-center">
+                <div className="w-full max-w-xs flex flex-col items-center justify-center gap-2">
+                  <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                    <MessageCircle className="w-6 h-6" />
                   </div>
                   <div className="space-y-1">
-                    <h3 className="text-sm font-bold text-slate-700">Your messages</h3>
-                    <p className="text-xs leading-5 text-slate-400">Select an account from the list to open the conversation and start chatting.</p>
+                    <h3 className="text-xs font-bold text-slate-700">Your messages</h3>
+                    <p className="text-[11px] leading-4 text-slate-400">Select an account from the list to open the conversation and start chatting.</p>
                   </div>
                 </div>
               </div>
