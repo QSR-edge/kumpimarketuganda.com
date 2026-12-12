@@ -151,7 +151,16 @@ const AppContent: React.FC = () => {
   }, [currentView]);
 
   useEffect(() => {
-    const handleAppBack = () => {
+    const handleAppBack = (event: PopStateEvent) => {
+      // Close the topmost open menu/drawer before changing the current page.
+      const closeControl = document.querySelector<HTMLElement>(
+        '[data-kumpi-back-layer] [data-kumpi-back-close]'
+      );
+      if (closeControl) {
+        event.stopImmediatePropagation();
+        closeControl.click();
+        return;
+      }
       if (currentView === 'my_dashboard' || currentView === 'seller_dashboard') return;
       const stack = appViewBackStack.current;
       if (stack.length <= 1) return; // Home is the only exit boundary.
@@ -161,8 +170,8 @@ const AppContent: React.FC = () => {
       setCurrentView(previousView);
       window.history.pushState({ kumpiAppView: previousView }, '', window.location.href);
     };
-    window.addEventListener('popstate', handleAppBack);
-    return () => window.removeEventListener('popstate', handleAppBack);
+    window.addEventListener('popstate', handleAppBack, true);
+    return () => window.removeEventListener('popstate', handleAppBack, true);
   }, [currentView, setCurrentView]);
 
   const isAccountLocked = Boolean(
