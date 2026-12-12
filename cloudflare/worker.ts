@@ -5261,8 +5261,43 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       const reqUserId = String(url.searchParams.get('userId') || '').trim();
       const targetUserId = callerIsAdmin && reqUserId ? reqUserId : (callerUser?.id || auth.uid);
       try {
-        const summary = await computeUserSubscriptionSummary(db, targetUserId);
-        return jsonResponse({ success: true, configured: true, summary });
+        const candidateUserIds = Array.from(new Set([targetUserId, auth.uid, callerUser?.id]
+          .map((value) => String(value || '').trim())
+          .filter(Boolean)));
+        let summary: Record<string, any> | null = null;
+
+        // Admin grants can be recorded against the marketplace account ID while
+        // Firebase authentication identifies the same person by UID. Resolve
+        // both IDs first so a temporary account-profile lookup failure cannot
+        // make an existing package appear missing.
+        for (const candidateId of candidateUserIds) {
+          const candidateSummary = await computeUserSubscriptionSummary(db, candidateId);
+          if (!summary || candidateSummary.isActive) summary = candidateSummary;
+          if (candidateSummary.isActive) break;
+        }
+
+        // Last-resort recovery for verified accounts: an admin grant may have
+        // stored the account email even when the account ID could not be
+        // resolved on this request. Never use an unverified email for this.
+        if (!summary?.isActive && auth.emailVerified && auth.email) {
+          const emailRows = await db.prepare(
+            `SELECT DISTINCT user_id FROM package_subscriptions
+             WHERE LOWER(json_extract(raw_json, '$.userEmail')) = LOWER(?)
+             ORDER BY user_id LIMIT 5`
+          ).bind(auth.email).all<{ user_id: string }>();
+
+          for (const row of emailRows.results || []) {
+            const candidateId = String(row.user_id || '').trim();
+            if (!candidateId || candidateUserIds.includes(candidateId)) continue;
+            const candidateSummary = await computeUserSubscriptionSummary(db, candidateId);
+            if (candidateSummary.isActive) {
+              summary = candidateSummary;
+              break;
+            }
+          }
+        }
+
+        return jsonResponse({ success: true, configured: true, summary: summary || await computeUserSubscriptionSummary(db, targetUserId) });
       } catch (error) {
         console.error('[user-subscription] Failed to read subscription summary:', error);
         return jsonResponse({
