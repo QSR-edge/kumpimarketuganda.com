@@ -44,6 +44,7 @@ interface ErrorBoundaryProps {
 
 interface ErrorBoundaryState {
   hasError: boolean;
+  errorMessage?: string;
 }
 
 class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
@@ -57,6 +58,12 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+    // Keep a short, non-secret diagnostic so the next report identifies the
+    // actual crash instead of showing only a generic reload screen.
+    const message = String(error?.message || error?.name || 'Unknown application error')
+      .replace(/https?:\/\/\S+/g, '[resource]')
+      .slice(0, 220);
+    this.setState({ errorMessage: message });
     console.error('ErrorBoundary caught:', error, errorInfo);
   }
 
@@ -94,9 +101,14 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
               className="w-16 h-16 rounded-full object-contain mb-4 shadow-xs"
             />
             <h2 className="text-base font-black text-slate-900 mb-1">Kumpi Market Uganda</h2>
-            <p className="text-xs text-slate-600 mb-4">
-              Tap reload to refresh the marketplace.
+            <p className="text-xs text-slate-600 mb-3">
+              The marketplace encountered an error. Reload to try again.
             </p>
+            {this.state.errorMessage && (
+              <p className="w-full text-left text-[10px] leading-relaxed text-slate-500 bg-slate-50 border border-slate-200 rounded-lg p-2 mb-3 break-words">
+                Error details: {this.state.errorMessage}
+              </p>
+            )}
             <button
               onClick={this.handleReload}
               className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition-all cursor-pointer"
