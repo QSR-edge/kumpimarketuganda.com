@@ -5059,7 +5059,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         : (async () => {
             const authHeader = request.headers.get('authorization') || request.headers.get('Authorization') || '';
             if (!authHeader) return 0;
-            const base = String(env.ACCOUNT_WORKER_URL || DEFAULT_ACCOUNT_WORKER_URL).trim().replace(/\\/+$/, '');
+            const base = String(env.ACCOUNT_WORKER_URL || DEFAULT_ACCOUNT_WORKER_URL).trim().replace(/\/+$/, '');
             const r = await fetch(`${base}/api/d1?action=users`, {
               headers: { Authorization: authHeader, Accept: 'application/json' }
             }).catch(() => null);
