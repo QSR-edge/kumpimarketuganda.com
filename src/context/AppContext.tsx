@@ -125,6 +125,7 @@ interface AppContextType {
   // Premium Subscription Package System
   userSubscription: UserSubscriptionSummary | null;
   subscriptionLoading: boolean;
+  subscriptionLoadError: boolean;
   refreshUserSubscription: () => Promise<UserSubscriptionSummary | null>;
   subscriptionGateOpen: boolean;
   setSubscriptionGateOpen: (open: boolean) => void;
@@ -542,6 +543,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const userSubscriptionRef = useRef<UserSubscriptionSummary | null>(null);
   userSubscriptionRef.current = userSubscription;
   const [subscriptionLoading, setSubscriptionLoading] = useState<boolean>(false);
+  const [subscriptionLoadError, setSubscriptionLoadError] = useState<boolean>(false);
   const [subscriptionGateOpen, setSubscriptionGateOpen] = useState<boolean>(false);
   const [subscriptionGateReason, setSubscriptionGateReason] = useState<
     'unauthenticated' | 'no_subscription' | 'expired' | 'limit_reached' | 'select_plan'
@@ -558,9 +560,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return null;
     }
     setSubscriptionLoading(true);
+    setSubscriptionLoadError(false);
     try {
       const summary = await api.fetchUserSubscription(active);
       setUserSubscription(summary);
+      setSubscriptionLoadError(false);
       if (
         summary?.isActive &&
         summary.isExpiringSoon &&
@@ -575,6 +579,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       return summary;
     } catch {
+      setSubscriptionLoadError(true);
       return userSubscriptionRef.current;
     } finally {
       setSubscriptionLoading(false);
@@ -1864,6 +1869,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         openPostAdWithPackage,
         userSubscription,
         subscriptionLoading,
+        subscriptionLoadError,
         refreshUserSubscription,
         subscriptionGateOpen,
         setSubscriptionGateOpen,
