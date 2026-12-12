@@ -2321,7 +2321,7 @@ export const MyDashboard: React.FC = () => {
           </aside>
 
           {/* Chat panel: beside the list on desktop, full-screen on mobile */}
-          <section className={`min-h-0 min-w-0 flex-col bg-[#f7faf8] ${selectedConversation ? 'flex' : 'hidden md:flex'}`}>
+          <section className={`min-h-0 min-w-0 h-full w-full flex-col bg-[#f7faf8] ${selectedConversation ? 'flex' : 'hidden md:flex'}`}>
             {selectedConversation ? (
               <>
                 <header className="shrink-0 px-3 sm:px-5 py-3 border-b border-slate-200 bg-white flex items-center gap-3">
@@ -2389,8 +2389,16 @@ export const MyDashboard: React.FC = () => {
                 )}
               </>
             ) : (
-              <div className="flex-1 items-center justify-center text-xs text-slate-400 hidden md:flex">
-                Select a conversation from the left to read and reply.
+              <div className="hidden md:flex flex-1 min-h-0 w-full h-full items-center justify-center p-8 text-center">
+                <div className="w-full max-w-sm flex flex-col items-center justify-center gap-3">
+                  <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center">
+                    <MessageCircle className="w-8 h-8" />
+                  </div>
+                  <div className="space-y-1">
+                    <h3 className="text-sm font-bold text-slate-700">Your messages</h3>
+                    <p className="text-xs leading-5 text-slate-400">Select an account from the list to open the conversation and start chatting.</p>
+                  </div>
+                </div>
               </div>
             )}
           </section>
