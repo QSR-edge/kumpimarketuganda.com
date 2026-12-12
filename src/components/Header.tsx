@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { ProtectedKycImage } from './ProtectedKycImage';
 import { usePWAInstall } from '../hooks/usePWAInstall';
@@ -56,6 +56,21 @@ export const Header: React.FC = () => {
 
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+  // Back closes an open header menu before the app navigates to another page.
+  useEffect(() => {
+    if (!isUserMenuOpen && !isMobileMenuOpen) return;
+
+    window.history.pushState({ kumpiHeaderMenu: true }, '', window.location.href);
+    const closeHeaderMenuFirst = (event: PopStateEvent) => {
+      event.stopImmediatePropagation();
+      setIsUserMenuOpen(false);
+      setIsMobileMenuOpen(false);
+    };
+
+    window.addEventListener('popstate', closeHeaderMenuFirst, true);
+    return () => window.removeEventListener('popstate', closeHeaderMenuFirst, true);
+  }, [isUserMenuOpen, isMobileMenuOpen]);
 
   const ADMIN_EMAIL = 'saviorquest3@gmail.com';
   const isAdminUser = Boolean(currentUser && currentUser.email?.toLowerCase().trim() === ADMIN_EMAIL);
