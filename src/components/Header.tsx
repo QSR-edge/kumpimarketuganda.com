@@ -57,19 +57,11 @@ export const Header: React.FC = () => {
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  // Back closes an open header menu before the app navigates to another page.
+  // Give the app-wide Back handler a history step to dismiss open header menus.
   useEffect(() => {
-    if (!isUserMenuOpen && !isMobileMenuOpen) return;
-
-    window.history.pushState({ kumpiHeaderMenu: true }, '', window.location.href);
-    const closeHeaderMenuFirst = (event: PopStateEvent) => {
-      event.stopImmediatePropagation();
-      setIsUserMenuOpen(false);
-      setIsMobileMenuOpen(false);
-    };
-
-    window.addEventListener('popstate', closeHeaderMenuFirst, true);
-    return () => window.removeEventListener('popstate', closeHeaderMenuFirst, true);
+    if (isUserMenuOpen || isMobileMenuOpen) {
+      window.history.pushState({ kumpiHeaderMenu: true }, '', window.location.href);
+    }
   }, [isUserMenuOpen, isMobileMenuOpen]);
 
   const ADMIN_EMAIL = 'saviorquest3@gmail.com';
@@ -228,7 +220,7 @@ export const Header: React.FC = () => {
 
             {/* Authenticated User Menu or Guest Auth Buttons */}
             {currentUser ? (
-              <div className="relative shrink-0">
+              <div className="relative shrink-0" data-kumpi-back-layer={isUserMenuOpen ? 'profile-menu' : undefined}>
                 <button
                   onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
                   className="h-9 w-9 flex items-center justify-center text-white/95 hover:text-white hover:bg-white/15 active:bg-white/25 rounded-lg transition-colors shrink-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-white/40"
@@ -243,6 +235,7 @@ export const Header: React.FC = () => {
                 {isUserMenuOpen && (
                   <div
                     className="fixed inset-0 z-40 bg-transparent"
+                    data-kumpi-back-close
                     onClick={() => setIsUserMenuOpen(false)}
                   />
                 )}
@@ -435,6 +428,7 @@ export const Header: React.FC = () => {
             {/* Responsive Menu Toggle for Phone & Tablet Screen */}
             <button
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+              data-kumpi-back-close={isMobileMenuOpen ? true : undefined}
               className="lg:hidden h-9 w-9 flex items-center justify-center text-white focus:outline-none rounded-lg shrink-0 cursor-pointer"
               style={{
                 color: '#ffffff',
@@ -451,7 +445,7 @@ export const Header: React.FC = () => {
 
       {/* Responsive Drawer for Tablet & Mobile screens */}
       {isMobileMenuOpen && (
-        <div className="lg:hidden border-t border-slate-200 bg-white px-4 pt-3.5 pb-5 space-y-2 text-slate-900 shadow-lg">
+        <div data-kumpi-back-layer="mobile-menu" className="lg:hidden border-t border-slate-200 bg-white px-4 pt-3.5 pb-5 space-y-2 text-slate-900 shadow-lg">
           {/* Mobile Auth Banner */}
           {currentUser ? (
             <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between gap-2">
