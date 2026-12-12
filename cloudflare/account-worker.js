@@ -140,14 +140,14 @@ function isAllowedBrowserOrigin(origin, env) {
   try {
     const u = new URL(origin);
     const host = u.hostname.toLowerCase();
-    if (u.protocol === "capacitor:" || u.protocol === "ionic:") return true;
+    if ((u.protocol === "capacitor:" || u.protocol === "ionic:") && host === "localhost") return true;
     if (u.protocol === "http:" && (host === "localhost" || host === "127.0.0.1")) return true;
     if (u.protocol !== "https:") return false;
     if (env?.ALLOWED_ORIGINS) {
       const extra = String(env.ALLOWED_ORIGINS).split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
       if (extra.includes(origin.toLowerCase()) || extra.includes(host)) return true;
     }
-    return host === "kumpimarketuganda.com" || host === "www.kumpimarketuganda.com" || host.endsWith(".kumpimarketuganda.com") || host === "kumpimarketaccountworker.saviorquest3.workers.dev" || host.endsWith(".pages.dev") || host.endsWith(".run.app");
+    return host === "kumpimarketuganda.com" || host === "www.kumpimarketuganda.com" || host.endsWith(".kumpimarketuganda.com") || host === "kumpimarketaccountworker.saviorquest3.workers.dev" || host === "kumpimarketuganda-com.pages.dev" || host.endsWith(".kumpimarketuganda-com.pages.dev");
   } catch {
     return false;
   }

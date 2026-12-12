@@ -1098,7 +1098,7 @@ function isAllowedWorkerOrigin(origin, env) {
   try {
     const u = new URL(origin);
     const host = u.hostname.toLowerCase();
-    if (u.protocol === "capacitor:" || u.protocol === "ionic:") return true;
+    if ((u.protocol === "capacitor:" || u.protocol === "ionic:") && host === "localhost") return true;
     if ((u.protocol === "http:" || u.protocol === "https:") && (host === "localhost" || host === "127.0.0.1")) {
       return true;
     }
@@ -1107,7 +1107,7 @@ function isAllowedWorkerOrigin(origin, env) {
       const extra = String(env.ALLOWED_ORIGINS).split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
       if (extra.includes(origin.toLowerCase()) || extra.includes(host)) return true;
     }
-    return host === "kumpimarketuganda.com" || host === "www.kumpimarketuganda.com" || host.endsWith(".kumpimarketuganda.com") || host === "kumpimarketaccountworker.saviorquest3.workers.dev" || host.endsWith(".pages.dev") || host.endsWith(".run.app");
+    return host === "kumpimarketuganda.com" || host === "www.kumpimarketuganda.com" || host.endsWith(".kumpimarketuganda.com") || host === "kumpimarketaccountworker.saviorquest3.workers.dev" || host === "kumpimarketuganda-com.pages.dev" || host.endsWith(".kumpimarketuganda-com.pages.dev");
   } catch {
     return false;
   }
@@ -7756,6 +7756,22 @@ async function handleD1(request, url, env) {
       });
     }
     if (postAction === "ambassador-withdraw") {
+      // Enforce the Wallet PIN on the server. A client-side PIN screen is not a security boundary.
+      const walletPin = String(body.walletPin || "").trim();
+      if (!/^\d{4,6}$/.test(walletPin)) {
+        return jsonResponse({ success: false, code: "WALLET_PIN_REQUIRED", error: "Enter your Wallet PIN to confirm this withdrawal." }, 400);
+      }
+      const pinVerificationResponse = await proxyToAccountWorker(
+        request,
+        env,
+        "verify-wallet-pin",
+        { walletPin }
+      );
+      const pinVerification = await pinVerificationResponse.clone().json().catch(() => null);
+      if (!pinVerification?.success || !pinVerification?.verified) {
+        return pinVerificationResponse;
+      }
+
       await ensureD1Schema(db);
       const userId = callerUser?.id || auth.uid;
       const rl = await enforceWorkerRateLimit(db, `amb_with:${userId}`, 5, 300);
