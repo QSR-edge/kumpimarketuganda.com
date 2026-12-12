@@ -22,6 +22,7 @@ import {
 interface MySubscriptionPanelProps {
   onManageProductsClick?: () => void;
   compact?: boolean;
+  historyOnly?: boolean;
 }
 
 const formatShortDate = (iso?: string | null): string => {
@@ -37,7 +38,8 @@ const formatShortDate = (iso?: string | null): string => {
 
 export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
   onManageProductsClick,
-  compact = false
+  compact = false,
+  historyOnly = false
 }) => {
   const {
     currentUser,
@@ -90,6 +92,34 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
   const usedSlots = Math.max(0, Number(userSubscription?.usedSlots ?? 0));
   const availableSlots = Math.max(0, Number(userSubscription?.availableSlots ?? Math.max(0, maxSlots - usedSlots)));
   const history = Array.isArray(userSubscription?.history) ? userSubscription.history : [];
+
+  if (historyOnly) {
+    const paymentEvents = history.flatMap((cycle) => {
+      if (Array.isArray(cycle.history) && cycle.history.length > 0) {
+        return cycle.history.map((h) => ({ id: h.id, date: h.purchasedAt, typeLabel: h.type.replace(/_/g, ' '), packageName: h.packageName, reference: h.paymentReference || cycle.paymentReference, validUntil: h.newExpiresAt, status: cycle.status, amountUgx: h.amountUgx }));
+      }
+      return [{ id: cycle.id, date: cycle.purchaseDate, typeLabel: 'purchase', packageName: cycle.packageName, reference: cycle.paymentReference, validUntil: cycle.expiresAt, status: cycle.status, amountUgx: cycle.amountUgx }];
+    }).sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
+
+    return (
+      <div className="w-full min-w-0 bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="p-4 sm:p-5 border-b border-slate-200 bg-slate-50">
+          <div className="flex items-center gap-2 text-emerald-700"><History className="w-5 h-5" /><span className="text-sm font-extrabold">Payment &amp; Renewal History</span></div>
+          <p className="mt-1 text-xs text-slate-500">A record of your subscription purchases and renewals.</p>
+        </div>
+        {paymentEvents.length === 0 ? (
+          <p className="p-6 text-xs text-slate-500 text-center">No payment records recorded yet.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold border-b border-slate-200"><tr><th className="p-3">Date</th><th className="p-3">Type</th><th className="p-3">Package</th><th className="p-3">Reference</th><th className="p-3">Valid Until</th><th className="p-3">Status</th><th className="p-3 text-right">Amount (UGX)</th></tr></thead>
+              <tbody className="divide-y divide-slate-100">{paymentEvents.map((ev) => <tr key={ev.id} className="hover:bg-slate-50/70"><td className="p-3 text-slate-600 whitespace-nowrap">{formatShortDate(ev.date)}</td><td className="p-3 uppercase text-[10px] font-bold text-emerald-700 whitespace-nowrap">{ev.typeLabel}</td><td className="p-3 font-bold text-slate-900 whitespace-nowrap">{ev.packageName}</td><td className="p-3 font-mono text-[11px] text-slate-600">{ev.reference}</td><td className="p-3 text-slate-600 whitespace-nowrap">{formatShortDate(ev.validUntil)}</td><td className="p-3 whitespace-nowrap"><span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase ${ev.status === 'active' ? 'bg-emerald-100 text-emerald-800' : ev.status === 'expired' ? 'bg-rose-100 text-rose-800' : 'bg-slate-100 text-slate-700'}`}>{ev.status}</span></td><td className="p-3 text-right font-extrabold text-slate-900 tabular-nums whitespace-nowrap">{Number(ev.amountUgx || 0) > 0 ? `UGX ${Number(ev.amountUgx).toLocaleString()}` : 'Admin / Free'}</td></tr>)}</tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   const activeTierId = sub ? resolveSubscriptionTierId(sub.packageId) : null;
   const activeTierIdx = activeTierId
@@ -463,114 +493,7 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
             </div>
           )}
 
-          {/* Payment & Renewal History Toggle & Table */}
-          {(() => {
-            const paymentEvents = history.flatMap((cycle) => {
-              if (Array.isArray(cycle.history) && cycle.history.length > 0) {
-                return cycle.history.map((h) => ({
-                  id: h.id,
-                  date: h.purchasedAt,
-                  typeLabel: h.type.replace(/_/g, ' '),
-                  packageName: h.packageName,
-                  reference: h.paymentReference || cycle.paymentReference,
-                  validUntil: h.newExpiresAt,
-                  status: cycle.status,
-                  amountUgx: h.amountUgx
-                }));
-              }
-              return [
-                {
-                  id: cycle.id,
-                  date: cycle.purchaseDate,
-                  typeLabel: 'purchase',
-                  packageName: cycle.packageName,
-                  reference: cycle.paymentReference,
-                  validUntil: cycle.expiresAt,
-                  status: cycle.status,
-                  amountUgx: cycle.amountUgx
-                }
-              ];
-            }).sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
 
-            return (
-              <div className="pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setShowHistory((prev) => !prev)}
-                  className="w-full flex items-center justify-between text-xs font-extrabold text-slate-800 hover:text-emerald-700 py-1 cursor-pointer"
-                >
-                  <span className="flex items-center gap-1.5">
-                    <History className="w-4 h-4 text-emerald-600" />
-                    <span>Payment &amp; Renewal History ({paymentEvents.length})</span>
-                  </span>
-                  {showHistory ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                </button>
-
-                {showHistory && (
-                  <div className="mt-2.5 overflow-x-auto border border-slate-200 rounded-xl">
-                    {paymentEvents.length === 0 ? (
-                      <p className="p-4 text-xs text-slate-500 text-center">
-                        No payment records recorded yet.
-                      </p>
-                    ) : (
-                      <table className="w-full text-left text-xs">
-                        <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] font-bold border-b border-slate-200">
-                          <tr>
-                            <th className="p-2.5">Date</th>
-                            <th className="p-2.5">Type</th>
-                            <th className="p-2.5">Package</th>
-                            <th className="p-2.5">Reference</th>
-                            <th className="p-2.5">Valid Until</th>
-                            <th className="p-2.5">Status</th>
-                            <th className="p-2.5 text-right">Amount (UGX)</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {paymentEvents.map((ev) => (
-                            <tr key={ev.id} className="hover:bg-slate-50/70">
-                              <td className="p-2.5 text-slate-600 whitespace-nowrap">
-                                {formatShortDate(ev.date)}
-                              </td>
-                              <td className="p-2.5 uppercase text-[10.5px] font-bold text-emerald-700 whitespace-nowrap">
-                                {ev.typeLabel}
-                              </td>
-                              <td className="p-2.5 font-bold text-slate-900 whitespace-nowrap">
-                                {ev.packageName}
-                              </td>
-                              <td className="p-2.5 font-mono text-[11px] text-slate-600">
-                                {ev.reference}
-                              </td>
-                              <td className="p-2.5 text-slate-600 whitespace-nowrap">
-                                {formatShortDate(ev.validUntil)}
-                              </td>
-                              <td className="p-2.5 whitespace-nowrap">
-                                <span
-                                  className={`px-1.5 sm:px-2 py-0.5 rounded text-[9px] sm:text-[10px] font-bold uppercase ${
-                                    ev.status === 'active'
-                                      ? 'bg-emerald-100 text-emerald-800'
-                                      : ev.status === 'expired'
-                                        ? 'bg-rose-100 text-rose-800'
-                                        : 'bg-slate-100 text-slate-700'
-                                  }`}
-                                >
-                                  {ev.status}
-                                </span>
-                              </td>
-                              <td className="p-2.5 text-right font-extrabold text-slate-900 tabular-nums whitespace-nowrap">
-                                {Number(ev.amountUgx || 0) > 0
-                                  ? `UGX ${Number(ev.amountUgx).toLocaleString()}`
-                                  : 'Admin / Free'}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })()}
         </div>
       ) : (
         /* Empty state with quick summary of all 4 packages */
