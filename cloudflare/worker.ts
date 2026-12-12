@@ -1766,8 +1766,7 @@ async function computeUserSubscriptionSummary(
   const subRes = await db
     .prepare(`SELECT raw_json FROM package_subscriptions WHERE user_id = ? ORDER BY updated_at DESC, purchase_date DESC`)
     .bind(userId)
-    .all<{ raw_json: string }>()
-    .catch(() => ({ results: [] as { raw_json: string }[] }));
+    .all<{ raw_json: string }>();
 
   const historySubs: Record<string, any>[] = [];
   for (const r of subRes.results || []) {
@@ -5253,8 +5252,18 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       if (!auth) return jsonResponse({ success: false, error: 'Authentication required' }, 401);
       const reqUserId = String(url.searchParams.get('userId') || '').trim();
       const targetUserId = callerIsAdmin && reqUserId ? reqUserId : (callerUser?.id || auth.uid);
-      const summary = await computeUserSubscriptionSummary(db, targetUserId);
-      return jsonResponse({ success: true, configured: true, summary });
+      try {
+        const summary = await computeUserSubscriptionSummary(db, targetUserId);
+        return jsonResponse({ success: true, configured: true, summary });
+      } catch (error) {
+        console.error('[user-subscription] Failed to read subscription summary:', error);
+        return jsonResponse({
+          success: false,
+          configured: true,
+          error: 'Unable to verify your subscription right now. Please try again.',
+          code: 'SUBSCRIPTION_LOOKUP_FAILED',
+        }, 503);
+      }
     }
 
     if (action === 'admin-subscriptions') {
