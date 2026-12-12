@@ -51,7 +51,8 @@ import {
   Edit3,
   RefreshCw,
   Menu,
-  Crown
+  Crown,
+  History
 } from 'lucide-react';
 import { BoostListingModal } from './BoostListingModal';
 import { RestrictionAppealBanner } from './RestrictionAppealBanner';
@@ -1162,6 +1163,8 @@ export const MyDashboard: React.FC = () => {
                 ? 'Overview & Stats'
                 : activeTab === 'subscription'
                   ? 'My Subscription & Slots'
+                  : activeTab === 'subscriptionHistory'
+                    ? 'Payment & Renewal History'
                   : activeTab === 'listings'
                     ? 'My Advertisements'
                 : activeTab === 'inquiries'
@@ -1255,8 +1258,13 @@ export const MyDashboard: React.FC = () => {
 
       {activeTab === 'subscription' && (
         <div className="w-full min-w-0">
-      {/* 2b. My Subscription Card */}
-      <MySubscriptionPanel compact onManageProductsClick={() => setActiveTab('listings')} />
+          <MySubscriptionPanel compact onManageProductsClick={() => setActiveTab('listings')} />
+        </div>
+      )}
+
+      {activeTab === 'subscriptionHistory' && (
+        <div className="w-full min-w-0">
+          <MySubscriptionPanel compact historyOnly />
         </div>
       )}
 
@@ -1331,6 +1339,20 @@ export const MyDashboard: React.FC = () => {
                     {userSubscription.availableSlots} left
                   </span>
                 )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('subscriptionHistory' as any);
+                  setIsNavDrawerOpen(false);
+                }}
+                className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
+                  activeTab === 'subscriptionHistory' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <History className={`w-4 h-4 shrink-0 ${activeTab === 'subscriptionHistory' ? 'text-emerald-400' : 'text-emerald-600'}`} />
+                <span className="flex-1 truncate">Payment &amp; Renewal History</span>
               </button>
 
               <div className="pt-2 pb-1 border-t border-slate-100 px-3 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
