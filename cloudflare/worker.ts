@@ -1311,7 +1311,7 @@ function isAllowedWorkerOrigin(origin: string, env?: Env): boolean {
   try {
     const u = new URL(origin);
     const host = u.hostname.toLowerCase();
-    if (u.protocol === 'capacitor:' || u.protocol === 'ionic:') return true;
+    if ((u.protocol === 'capacitor:' || u.protocol === 'ionic:') && host === 'localhost') return true;
     if ((u.protocol === 'http:' || u.protocol === 'https:') && (host === 'localhost' || host === '127.0.0.1')) {
       return true;
     }
@@ -1327,9 +1327,8 @@ function isAllowedWorkerOrigin(origin: string, env?: Env): boolean {
       host === 'kumpimarketuganda.com' ||
       host === 'www.kumpimarketuganda.com' ||
       host.endsWith('.kumpimarketuganda.com') ||
-      host === 'kumpimarketaccountworker.saviorquest3.workers.dev' ||
-      host.endsWith('.pages.dev') ||
-      host.endsWith('.run.app')
+      host === 'kumpimarketuganda-com.pages.dev' ||
+      host === 'kumpimarketaccountworker.saviorquest3.workers.dev'
     );
   } catch {
     return false;
@@ -9039,6 +9038,24 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
     }
 
     if (postAction === 'ambassador-withdraw') {
+      // Enforce the Wallet PIN on the server. A client-side PIN screen is not a security boundary.
+      const walletPin = String(body.walletPin || '').trim();
+      if (!/^\d{4,6}$/.test(walletPin)) {
+        return jsonResponse({ success: false, code: 'WALLET_PIN_REQUIRED', error: 'Enter your Wallet PIN to confirm this withdrawal.' }, 400);
+      }
+      const pinVerificationResponse = await proxyToAccountWorker(
+        request,
+        env,
+        'verify-wallet-pin',
+        { walletPin }
+      );
+      const pinVerification = await pinVerificationResponse.clone().json().catch(() => null) as
+        | { success?: boolean; verified?: boolean }
+        | null;
+      if (!pinVerification?.success || !pinVerification?.verified) {
+        return pinVerificationResponse;
+      }
+
       await ensureD1Schema(db);
       const userId = callerUser?.id || auth.uid;
       const rl = await enforceWorkerRateLimit(db, `amb_with:${userId}`, 5, 300);
