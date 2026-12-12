@@ -66,6 +66,7 @@ export const AmbassadorDashboard: React.FC = () => {
   const [withdrawPhone, setWithdrawPhone] = useState(currentUser?.phone || currentUser?.whatsapp || '');
   const [withdrawNetwork, setWithdrawNetwork] = useState<'mtn_momo' | 'airtel_money'>('mtn_momo');
   const [withdrawPin, setWithdrawPin] = useState('');
+  const [withdrawStep, setWithdrawStep] = useState<'details' | 'pin'>('details');
   const [setupWalletPin, setSetupWalletPin] = useState('');
   const [confirmWalletPin, setConfirmWalletPin] = useState('');
   const [isSavingWalletPin, setIsSavingWalletPin] = useState(false);
@@ -263,6 +264,8 @@ export const AmbassadorDashboard: React.FC = () => {
     setWithdrawPhone(currentUser?.phone || currentUser?.whatsapp || '');
     setWithdrawNetwork(mtnEnabled ? 'mtn_momo' : 'airtel_money');
     setWithdrawError('');
+    setWithdrawPin('');
+    setWithdrawStep('details');
     setIsWithdrawModalOpen(true);
   };
 
@@ -902,7 +905,7 @@ export const AmbassadorDashboard: React.FC = () => {
         <div className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-slate-950/60 p-2 backdrop-blur-sm sm:p-3">
           <form
             onSubmit={handleRequestWithdrawal}
-            className="relative my-auto flex max-h-[calc(100dvh-1rem)] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-emerald-100 bg-white p-0 text-slate-800 shadow-2xl sm:max-h-[calc(100dvh-1.5rem)]"
+            className="relative my-auto flex max-h-[calc(100dvh-1.5rem)] w-full max-w-sm flex-col overflow-hidden rounded-xl border border-emerald-100 bg-white p-0 text-slate-800 shadow-2xl sm:max-h-[calc(100dvh-2rem)]"
           >
             <div className="flex shrink-0 items-center justify-between gap-2 rounded-t-2xl bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-800 px-3 py-3 sm:px-4">
               <div className="flex min-w-0 items-center gap-2.5 text-white">
@@ -933,7 +936,9 @@ export const AmbassadorDashboard: React.FC = () => {
               </button>
             </div>
 
-            <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-3 py-3 text-[11px] sm:px-4">
+<div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-3 py-2.5 text-[10.5px] sm:px-3.5">
+              {withdrawStep === 'details' ? (
+                <>
               <div className="rounded-xl border border-[#c8e3dc] bg-[#eef7f5] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <div className="text-[11px] text-slate-500">Available Balance</div>
@@ -1069,13 +1074,26 @@ export const AmbassadorDashboard: React.FC = () => {
                 </div>
               </div>
 
-              <div>
-                <label htmlFor="ambassador-withdraw-wallet-pin" className="mb-1 block font-semibold text-slate-800">
-                  Wallet PIN <span className="text-rose-600">*</span>
-                </label>
-                <p className="mb-2 text-[11px] leading-relaxed text-slate-500">
-                  Required to authorize this withdrawal. Never share your PIN with anyone.
-                </p>
+
+                </>
+              ) : (
+                <>
+
+              <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-center">
+                <div className="mx-auto mb-2 grid h-10 w-10 place-items-center rounded-full bg-white text-emerald-700 shadow-sm">
+                  <ShieldAlert className="h-5 w-5" />
+                </div>
+                <h4 className="text-sm font-extrabold text-slate-900">Confirm Withdrawal</h4>
+                <p className="mt-1 text-[10.5px] text-slate-600">Your withdrawal request is ready. Enter your Wallet PIN to authorize it.</p>
+                <p className="mt-2 text-xs font-bold text-emerald-800">UGX {withdrawalBreakdown.amountUgx.toLocaleString()}</p>
+                <p className="text-[10px] text-slate-500">You will receive UGX {withdrawalBreakdown.netAmountUgx.toLocaleString()}</p>
+              </div>
+              {withdrawError && (
+                <div className="rounded-lg border border-rose-200 bg-rose-50 p-2 text-rose-800" role="alert">{withdrawError}</div>
+              )}
+              <div className="space-y-1.5 pt-1">
+                <label htmlFor="ambassador-withdraw-wallet-pin" className="block font-semibold text-slate-800">Wallet PIN <span className="text-rose-600">*</span></label>
+                <p className="text-[10px] text-slate-500">Enter your 4–6 digit PIN. Never share it with anyone.</p>
                 <input
                   id="ambassador-withdraw-wallet-pin"
                   type="password"
@@ -1086,15 +1104,20 @@ export const AmbassadorDashboard: React.FC = () => {
                   maxLength={6}
                   value={withdrawPin}
                   onChange={(e) => setWithdrawPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  placeholder="Enter your 4–6 digit Wallet PIN"
+                  placeholder="Enter Wallet PIN"
                   aria-required="true"
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-semibold tracking-[0.35em] outline-none transition focus:border-[#087f70] focus:ring-2 focus:ring-[#087f70]/15"
+                  className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-3 text-center text-sm font-bold tracking-[0.5em] outline-none focus:border-[#087f70] focus:ring-2 focus:ring-[#087f70]/15"
                   required
                 />
               </div>
+                </>
+              )}
             </div>
 
             <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-200 bg-white px-3 py-2.5 sm:flex-row sm:justify-end sm:px-4">
+              {withdrawStep === 'pin' && (
+                <button type="button" onClick={() => { setWithdrawStep('details'); setWithdrawPin(''); setWithdrawError(''); }} disabled={isSubmittingWithdrawal} className="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:w-auto">Back</button>
+              )}
               <button
                 type="button"
                 onClick={() => setIsWithdrawModalOpen(false)}
@@ -1105,7 +1128,7 @@ export const AmbassadorDashboard: React.FC = () => {
               </button>
               <button
                 type="submit"
-                disabled={isSubmittingWithdrawal || !/^\d{4,6}$/.test(withdrawPin)}
+                disabled={isSubmittingWithdrawal || (withdrawStep === 'pin' && !/^\d{4,6}$/.test(withdrawPin))}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 py-2.5 text-xs font-bold text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
               >
                 {isSubmittingWithdrawal ? (
@@ -1114,7 +1137,7 @@ export const AmbassadorDashboard: React.FC = () => {
                     <span>Submitting...</span>
                   </>
                 ) : (
-                  <span>Submit Request</span>
+                  <span>{withdrawStep === 'details' ? 'Continue to PIN' : 'Confirm Withdrawal'}</span>
                 )}
               </button>
             </div>
