@@ -1337,15 +1337,7 @@ export const MyDashboard: React.FC = () => {
             </span>
           </button>
 
-          <button
-            type="button"
-            onClick={loadDashboardData}
-            title="Refresh Dashboard"
-            className="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <RotateCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-emerald-600' : ''}`} />
-            <span className="hidden sm:inline">Refresh</span>
-          </button>
+
         </div>
 
 
@@ -1643,20 +1635,7 @@ export const MyDashboard: React.FC = () => {
               </button>
             </nav>
 
-            <div className="p-3 border-t border-slate-200">
-              <button
-                type="button"
-                onClick={() => {
-                  loadDashboardData();
-                  closeDashboardDrawer();
-                }}
-                title="Refresh Dashboard"
-                className="w-full px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition-colors flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <RotateCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-emerald-600' : ''}`} />
-                <span>Refresh Data</span>
-              </button>
-            </div>
+
           </aside>
         </div>
 
