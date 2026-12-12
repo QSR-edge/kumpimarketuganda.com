@@ -11098,10 +11098,15 @@ export default {
                 const priceDisplay = row.price ? Number(row.price).toLocaleString() : 'Negotiable';
                 const title = `${row.title} - UGX ${priceDisplay} | Kumpi Market Uganda`;
                 const description = `Buy ${row.title} for UGX ${priceDisplay} in ${row.district || 'Uganda'}. Connect directly with verified sellers on Kumpi Market Uganda.`;
-                let imgs: string[] = [];
-                try {
-                  imgs = typeof row.images === 'string' ? JSON.parse(row.images) : (Array.isArray(row.images) ? row.images : []);
-                } catch {}
+                // D1 stores listing photos in images_json; raw_json preserves the full payload.
+                const parseImageList = (value: unknown): any[] => {
+                  if (Array.isArray(value)) return value;
+                  if (typeof value === 'string') {
+                    try { const parsed = JSON.parse(value); return Array.isArray(parsed) ? parsed : []; } catch { return []; }
+                  }
+                  return [];
+                };
+                const imgs = parseImageList(parsedAd?.images || parsedAd?.imageUrls || row.images_json || row.images);
                 const rawImg = typeof imgs[0] === 'string' ? imgs[0].trim() : '';
                 const image = rawImg && !rawImg.startsWith('data:') && isSafeWorkerMediaUrl(rawImg)
                   ? rawImg
