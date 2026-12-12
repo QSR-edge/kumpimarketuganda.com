@@ -4682,8 +4682,36 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         }
       }
 
+      // Push common filters into indexed D1 columns so public feeds do not
+      // deserialize every listing before filtering in JavaScript.
+      const where: string[] = [];
+      const bindings: unknown[] = [];
+      if (!sellerFilter && !callerIsAdmin) {
+        where.push(`status = 'active'`);
+      } else if (statusFilter && statusFilter !== 'all') {
+        where.push(`LOWER(status) = ?`);
+        bindings.push(statusFilter);
+      }
+      if (sellerFilter) {
+        where.push(`seller_id = ?`);
+        bindings.push(sellerFilter);
+      }
+      if (categoryFilter && catFilterLower !== 'all') {
+        where.push(`(category_id = ? OR LOWER(category_name) = ?)`);
+        bindings.push(categoryFilter, catFilterLower);
+      }
+      if (districtFilter && distFilterLower !== 'all' && !distFilterLower.includes('all')) {
+        where.push(`(LOWER(district) LIKE ? OR LOWER(?) LIKE '%' || LOWER(district) || '%' OR LOWER(town) LIKE ?)`);
+        bindings.push(`%${distFilterLower}%`, distFilterLower, `%${distFilterLower}%`);
+      }
+      if (conditionFilter && condFilterLower !== 'all') {
+        where.push(`LOWER(condition) = ?`);
+        bindings.push(condFilterLower);
+      }
+      const listingsSql = `SELECT raw_json FROM listings${where.length ? ` WHERE ${where.join(' AND ')}` : ''} ORDER BY is_promoted DESC, created_at DESC`;
       const qRes = await db
-        .prepare(`SELECT raw_json FROM listings ORDER BY is_promoted DESC, created_at DESC`)
+        .prepare(listingsSql)
+        .bind(...bindings)
         .all<{ raw_json: string }>();
       if (!qRes.success) {
         return jsonResponse({ success: false, configured: true, error: 'Cloudflare D1 query failed' }, 502);
