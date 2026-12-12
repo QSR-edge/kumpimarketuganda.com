@@ -101,7 +101,64 @@ export const MyDashboard: React.FC = () => {
   const SELLER_PAGE_SIZE = 8;
   const [listingFilter, setListingFilter] = useState<'all' | 'active' | 'pending' | 'expired'>('all');
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
+  const [conversationSeenAt, setConversationSeenAt] = useState<Record<string, string>>({});
   const [conversationSearch, setConversationSearch] = useState('');
+
+  const seenStorageKey = currentUser?.id ? `kumpi_conversation_seen_${currentUser.id}` : '';
+
+  useEffect(() => {
+    if (!seenStorageKey) {
+      setConversationSeenAt({});
+      return;
+    }
+    try {
+      const saved = localStorage.getItem(seenStorageKey);
+      setConversationSeenAt(saved ? JSON.parse(saved) : {});
+    } catch {
+      setConversationSeenAt({});
+    }
+  }, [seenStorageKey]);
+
+  const markConversationSeen = (conversation: Conversation) => {
+    if (!seenStorageKey || !currentUser) return;
+    const latestIncoming = (conversation.messages || [])
+      .filter((message) => message.senderId !== currentUser.id)
+      .reduce((latest, message) => {
+        const timestamp = Date.parse(message.timestamp) || 0;
+        return timestamp > latest ? timestamp : latest;
+      }, 0);
+    const seenAt = new Date(Math.max(Date.now(), latestIncoming)).toISOString();
+    setConversationSeenAt((previous) => {
+      const next = { ...previous, [conversation.id]: seenAt };
+      try { localStorage.setItem(seenStorageKey, JSON.stringify(next)); } catch {}
+      return next;
+    });
+  };
+
+  // Establish a baseline for existing conversations so old messages are not
+  // incorrectly displayed as new the first time the inbox is opened.
+  useEffect(() => {
+    if (!currentUser || !seenStorageKey || conversations.length === 0) return;
+    setConversationSeenAt((previous) => {
+      const next = { ...previous };
+      let changed = false;
+      for (const conversation of conversations) {
+        if (next[conversation.id]) continue;
+        const latestIncoming = (conversation.messages || [])
+          .filter((message) => message.senderId !== currentUser.id)
+          .reduce((latest, message) => {
+            const timestamp = Date.parse(message.timestamp) || 0;
+            return timestamp > latest ? timestamp : latest;
+          }, 0);
+        next[conversation.id] = new Date(latestIncoming || Date.now()).toISOString();
+        changed = true;
+      }
+      if (changed) {
+        try { localStorage.setItem(seenStorageKey, JSON.stringify(next)); } catch {}
+      }
+      return changed ? next : previous;
+    });
+  }, [currentUser?.id, seenStorageKey, conversations]);
   const [draggedConversationId, setDraggedConversationId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -1431,7 +1488,7 @@ export const MyDashboard: React.FC = () => {
                         activeTab === 'inquiries' ? 'text-emerald-400' : 'text-emerald-700'
                       }`}
                     >
-                      {conversations.length}
+                      {conversations.reduce((total, conv) => total + (conv.messages || []).filter((message) => message.senderId !== currentUser?.id && (Date.parse(message.timestamp) || 0) > (Date.parse(conversationSeenAt[conv.id] || '') || 0)).length, 0)}
                     </span>
                   )}
                 </button>
@@ -2208,13 +2265,15 @@ export const MyDashboard: React.FC = () => {
                     const isBuyer = conv.buyerId === currentUser.id;
                     const otherName = isBuyer ? (conv.sellerName || 'Seller') : (conv.buyerName || 'Buyer');
                     const lastMsg = conv.messages[conv.messages.length - 1];
-                    // The API has no read receipts yet; show received-message count.
-                    const incomingMessageCount = (conv.messages || []).filter((message) => message.senderId !== currentUser.id).length;
+                    const lastSeenAt = Date.parse(conversationSeenAt[conv.id] || '') || 0;
+                    const incomingMessageCount = (conv.messages || []).filter((message) =>
+                      message.senderId !== currentUser.id && (Date.parse(message.timestamp) || 0) > lastSeenAt
+                    ).length;
                     return (
                       <button
                         key={conv.id}
                         data-conversation-id={conv.id}
-                        onClick={() => setSelectedConversation(conv)}
+                        onClick={() => { markConversationSeen(conv); setSelectedConversation(conv); }}
                         onDragOver={(e) => { if (draggedConversationId) e.preventDefault(); }}
                         onDrop={(e) => {
                           e.preventDefault();
@@ -2240,7 +2299,7 @@ export const MyDashboard: React.FC = () => {
                             <div className="flex items-center justify-between gap-2 min-w-0">
                               <div className="flex items-center gap-2 min-w-0">
                                 <p draggable onDragStart={(e) => { e.stopPropagation(); setDraggedConversationId(conv.id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', conv.id); }} onDragEnd={() => setDraggedConversationId(null)} onClick={(e) => e.stopPropagation()} className="font-bold text-xs text-slate-900 truncate cursor-grab active:cursor-grabbing select-none touch-none min-w-0" title="Drag this account name to reorder conversations">{otherName}</p>
-                                {incomingMessageCount > 0 && <span aria-label={`${incomingMessageCount} messages received`} className="ml-auto min-w-[19px] h-[19px] px-1 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold flex items-center justify-center shrink-0 tabular-nums">{incomingMessageCount > 99 ? '99+' : incomingMessageCount}</span>}
+                                {incomingMessageCount > 0 && <span aria-label={`${incomingMessageCount} new messages`} className="ml-auto min-w-[19px] h-[19px] px-1 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold flex items-center justify-center shrink-0 tabular-nums">{incomingMessageCount > 99 ? '99+' : incomingMessageCount}</span>}
                               </div>
                               <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">{isBuyer ? 'Seller' : 'Buyer'}</span>
                             </div>
@@ -2497,6 +2556,7 @@ export const MyDashboard: React.FC = () => {
                         key={conv.id}
                         type="button"
                         onClick={() => {
+                          markConversationSeen(conv);
                           setSelectedConversation(conv);
                           setActiveTab('inquiries');
                         }}
