@@ -1421,12 +1421,14 @@ export const MyDashboard: React.FC = () => {
       <div className="w-full min-w-0 space-y-4">
         {/* Left-Hand Slider Drawer */}
         <div
+          data-kumpi-back-layer={isNavDrawerOpen ? 'dashboard-drawer' : undefined}
           className={`fixed inset-0 z-[75] transition-opacity duration-200 ${
             isNavDrawerOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
           }`}
           aria-hidden={!isNavDrawerOpen}
         >
           <div
+            data-kumpi-back-close
             className="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px]"
             onClick={() => closeDashboardDrawer()}
           />
