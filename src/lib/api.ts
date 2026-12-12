@@ -4321,6 +4321,21 @@ export const api = {
     }
 
     clearActiveCheckoutContext();
+    const ownerId = user?.id || payload.userId;
+    if (ownerId && typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(
+          `kmu_subscription_status_${encodeURIComponent(ownerId)}`,
+          JSON.stringify(res.summary)
+        );
+        window.dispatchEvent(new CustomEvent('findit:subscription-sync-needed'));
+        if ('BroadcastChannel' in window) {
+          const channel = new BroadcastChannel('kumpi-subscription-sync');
+          channel.postMessage({ type: 'refresh', userId: ownerId });
+          channel.close();
+        }
+      } catch {}
+    }
     return res;
   },
 
