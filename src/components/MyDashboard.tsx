@@ -196,6 +196,47 @@ export const MyDashboard: React.FC = () => {
   const [selectedReceipt, setSelectedReceipt] = useState<PaymentTransaction | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isNavDrawerOpen, setIsNavDrawerOpen] = useState(false);
+
+  // Keep the phone's system/browser Back gesture inside dashboard navigation.
+  // The first dashboard page (Overview) remains the app's exit boundary.
+  const dashboardBackStack = React.useRef<Array<{ tab: string; conversationId: string | null }>>([
+    { tab: 'overview', conversationId: null }
+  ]);
+  const skipBackStackRecord = React.useRef(false);
+  const currentBackKey = `${activeTab}:${selectedConversation?.id || ''}`;
+
+  useEffect(() => {
+    const stack = dashboardBackStack.current;
+    const last = stack[stack.length - 1];
+    const lastKey = `${last?.tab || 'overview'}:${last?.conversationId || ''}`;
+    if (skipBackStackRecord.current) {
+      skipBackStackRecord.current = false;
+      return;
+    }
+    if (currentBackKey !== lastKey) {
+      stack.push({ tab: activeTab, conversationId: selectedConversation?.id || null });
+      window.history.pushState({ kumpiDashboard: true }, '', window.location.href);
+    }
+  }, [currentBackKey, activeTab, selectedConversation?.id]);
+
+  useEffect(() => {
+    const handlePhoneBack = () => {
+      const stack = dashboardBackStack.current;
+      if (stack.length <= 1) return; // Overview is the only exit point.
+      stack.pop();
+      const previous = stack[stack.length - 1];
+      skipBackStackRecord.current = true;
+      setActiveTab((previous?.tab || 'overview') as any);
+      setSelectedConversation(
+        previous?.conversationId
+          ? conversations.find((item) => item.id === previous.conversationId) || null
+          : null
+      );
+      window.history.pushState({ kumpiDashboard: true }, '', window.location.href);
+    };
+    window.addEventListener('popstate', handlePhoneBack);
+    return () => window.removeEventListener('popstate', handlePhoneBack);
+  }, [conversations, setActiveTab]);
   const chatScrollRef = React.useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
