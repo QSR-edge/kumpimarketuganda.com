@@ -256,16 +256,31 @@ export const API_BASE = (() => {
   if (typeof window === 'undefined') return '/api';
   const protocol = window.location.protocol;
   const host = window.location.hostname.toLowerCase();
-  if (protocol === 'file:' || protocol === 'capacitor:' || protocol === 'ionic:') {
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  if (
+    protocol === 'file:' ||
+    protocol === 'capacitor:' ||
+    protocol === 'ionic:' ||
+    ua.includes('KumpiMarketApp')
+  ) {
     return KUMPI_CANONICAL_API_BASE;
   }
-  // Keep both production hostnames on the same Pages Functions/API deployment.
-  // Local development and preview hosts continue using their own origin.
+  // Use same-origin /api on both kumpimarketuganda.com and www.kumpimarketuganda.com
+  // to avoid cross-origin CORS preflights and extra TLS handshakes on mobile data.
   if (host === 'kumpimarketuganda.com' || host === 'www.kumpimarketuganda.com') {
-    return KUMPI_CANONICAL_API_BASE;
+    return '/api';
   }
   return '/api';
 })();
+
+function getAlternateApiBase(): string | null {
+  if (typeof window === 'undefined') return null;
+  const host = window.location.hostname.toLowerCase();
+  if (API_BASE !== '/api') return null;
+  if (host === 'kumpimarketuganda.com') return 'https://www.kumpimarketuganda.com/api';
+  if (host === 'www.kumpimarketuganda.com') return 'https://kumpimarketuganda.com/api';
+  return null;
+}
 
 export const isStaticHosting = (): boolean => {
   if (typeof window === 'undefined') return false;
@@ -470,7 +485,11 @@ async function syncRecordToBackend(
   }
 }
 
-async function fetchAccountWorkerJson<T = any>(pathAndQuery: string, options: RequestInit = {}): Promise<T> {
+async function fetchAccountWorkerJson<T = any>(
+  pathAndQuery: string,
+  options: RequestInit = {},
+  timeoutMs = 12000
+): Promise<T> {
   const providedHeaders = new Headers(options.headers || {});
   const hadExplicitAuth = providedHeaders.has('Authorization');
   const isSafeRead = (options.method || 'GET').toUpperCase() === 'GET';
@@ -484,7 +503,7 @@ async function fetchAccountWorkerJson<T = any>(pathAndQuery: string, options: Re
       if (token) headers.set('Authorization', `Bearer ${token}`);
     }
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 18000);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       return await fetch(`${ACCOUNT_WORKER_BASE}/api/d1${pathAndQuery}`, {
         ...options,
@@ -537,17 +556,33 @@ async function fetchAccountWorkerJson<T = any>(pathAndQuery: string, options: Re
   return json as T;
 }
 
-async function fetchD1Json<T = any>(pathAndQuery: string, options: RequestInit = {}, timeoutMs = 18000, retrySafeRead = true): Promise<T> {
+async function fetchD1Json<T = any>(
+  pathAndQuery: string,
+  options: RequestInit = {},
+  timeoutMs = 15000,
+  retrySafeRead = true,
+  requireAuth = false
+): Promise<T> {
   const providedHeaders = new Headers(options.headers || {});
   const hadExplicitAuth = providedHeaders.has('Authorization');
 
-  const executeD1Fetch = async (forceRefreshToken: boolean) => {
+  const executeD1Fetch = async (forceRefreshToken: boolean, baseUrl = API_BASE) => {
     const headers = new Headers(options.headers || {});
     headers.set('Content-Type', 'application/json');
     headers.set('Accept', 'application/json');
     if (!hadExplicitAuth || forceRefreshToken) {
       const token = await getFirebaseIdToken(forceRefreshToken);
-      if (token) headers.set('Authorization', `Bearer ${token}`);
+      if (token) {
+        headers.set('Authorization', `Bearer ${token}`);
+      } else if (requireAuth) {
+        const authErr = new Error('Authentication token unavailable on current network.') as Error & {
+          code?: string;
+          status?: number;
+        };
+        authErr.status = 401;
+        authErr.code = 'AUTH_TOKEN_UNAVAILABLE';
+        throw authErr;
+      }
     }
 
     // Give each retry its own timeout controller; a timed-out first attempt
@@ -555,7 +590,7 @@ async function fetchD1Json<T = any>(pathAndQuery: string, options: RequestInit =
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      return await fetch(`${API_BASE}/d1${pathAndQuery}`, {
+      return await fetch(`${baseUrl}/d1${pathAndQuery}`, {
         ...options,
         headers,
         cache: 'no-store',
@@ -567,20 +602,36 @@ async function fetchD1Json<T = any>(pathAndQuery: string, options: RequestInit =
   };
 
   const isSafeRead = (options.method || 'GET').toUpperCase() === 'GET';
-  let res: Response;
-  try {
-    res = await executeD1Fetch(false);
-    if (res.status === 401 && !hadExplicitAuth) res = await executeD1Fetch(true);
-    if (retrySafeRead && isSafeRead && [408, 425, 429, 502, 503, 504].includes(res.status)) {
-      await new Promise(resolve => setTimeout(resolve, 700));
-      res = await executeD1Fetch(false);
-      if (res.status === 401 && !hadExplicitAuth) res = await executeD1Fetch(true);
+  const retryDelays = [500, 1100];
+  let res: Response | null = null;
+  let lastError: unknown = null;
+  const maxAttempts = retrySafeRead && isSafeRead ? 3 : 1;
+  const altBase = isSafeRead ? getAlternateApiBase() : null;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const useAlt = attempt === maxAttempts - 1 && altBase && lastError !== null;
+    const base = useAlt ? altBase : API_BASE;
+    try {
+      res = await executeD1Fetch(false, base);
+      if (res.status === 401 && !hadExplicitAuth) {
+        res = await executeD1Fetch(true, base);
+      }
+      if (retrySafeRead && isSafeRead && [408, 425, 429, 502, 503, 504].includes(res.status) && attempt < maxAttempts - 1) {
+        await new Promise(resolve => setTimeout(resolve, retryDelays[attempt] ?? 800));
+        continue;
+      }
+      break;
+    } catch (error: any) {
+      lastError = error;
+      if (!isSafeRead || !retrySafeRead || options.signal?.aborted || attempt >= maxAttempts - 1) {
+        throw error;
+      }
+      await new Promise(resolve => setTimeout(resolve, retryDelays[attempt] ?? 800));
     }
-  } catch (error) {
-    if (!isSafeRead || !retrySafeRead || options.signal?.aborted) throw error;
-    await new Promise(resolve => setTimeout(resolve, 700));
-    res = await executeD1Fetch(false);
-    if (res.status === 401 && !hadExplicitAuth) res = await executeD1Fetch(true);
+  }
+
+  if (!res) {
+    throw lastError instanceof Error ? lastError : new Error('Database request failed.');
   }
 
   const ct = res.headers.get('content-type') || '';
@@ -991,25 +1042,44 @@ export const api = {
     if (!token) {
       token = await getFirebaseIdToken(true);
     }
-    if (!token) return null;
+    if (!token) {
+      throw new Error('Authentication token unavailable on current network.');
+    }
+
+    let accountWorkerError: any = null;
     try {
-      const res = await fetchAccountWorkerJson<{ success?: boolean; user?: User | null }>('?action=user');
+      const res = await fetchAccountWorkerJson<{ success?: boolean; user?: User | null }>(
+        '?action=user',
+        { headers: { Authorization: `Bearer ${token}` } },
+        9000
+      );
       if (res?.success && res.user && res.user.id) {
         return res.user;
       }
-    } catch {
-      try {
-        const refreshed = await getFirebaseIdToken(true);
-        if (!refreshed) return null;
-        const retryRes = await fetchAccountWorkerJson<{ success?: boolean; user?: User | null }>('?action=user', {
-          headers: { Authorization: `Bearer ${refreshed}` }
-        });
-        if (retryRes?.success && retryRes.user && retryRes.user.id) {
-          return retryRes.user;
-        }
-      } catch {}
+      return null;
+    } catch (err: any) {
+      if (err?.status === 404) return null;
+      accountWorkerError = err;
     }
-    return null;
+
+    // Fallback through primary custom domain API (/api/d1?action=user), which proxies
+    // over Cloudflare's internal network when *.workers.dev stalls on mobile data.
+    try {
+      const fallbackRes = await fetchD1Json<{ success?: boolean; user?: User | null }>(
+        '?action=user',
+        { cache: 'no-store' },
+        12000,
+        true,
+        true
+      );
+      if (fallbackRes?.success && fallbackRes.user && fallbackRes.user.id) {
+        return fallbackRes.user;
+      }
+      return null;
+    } catch (fallbackErr: any) {
+      if (fallbackErr?.status === 404) return null;
+      throw fallbackErr || accountWorkerError || new Error('Unable to reach account service.');
+    }
   },
 
   registerCompleteProfile: async (payload: {
@@ -4246,49 +4316,69 @@ export const api = {
 
   // --- Premium Subscription Package Management ---
   fetchUserSubscription: async (user?: User | null): Promise<UserSubscriptionSummary | null> => {
-    const cacheKey = user?.id ? `kmu_subscription_status_${encodeURIComponent(user.id)}` : '';
-    const readCached = (): UserSubscriptionSummary | null => {
-      if (!cacheKey || typeof window === 'undefined') return null;
-      try {
-        const raw = window.localStorage.getItem(cacheKey);
-        if (!raw) return null;
-        const parsed = JSON.parse(raw);
-        return parsed && typeof parsed === 'object' ? parsed as UserSubscriptionSummary : null;
-      } catch {
-        return null;
+    const uid = user?.id ? String(user.id).trim() : '';
+    const emailLower = user?.email ? String(user.email).trim().toLowerCase() : '';
+    const cacheKey = uid ? `kmu_subscription_status_${encodeURIComponent(uid)}` : '';
+    const emailCacheKey = emailLower ? `kmu_subscription_email_${encodeURIComponent(emailLower)}` : '';
+
+    const readConfirmedCached = (): UserSubscriptionSummary | null => {
+      if (typeof window === 'undefined') return null;
+      for (const key of [cacheKey, emailCacheKey]) {
+        if (!key) continue;
+        try {
+          const raw = window.localStorage.getItem(key);
+          if (!raw) continue;
+          const parsed = JSON.parse(raw) as UserSubscriptionSummary | null;
+          // Never treat a stale negative cache (hasSubscription: false) as
+          // proof during a network failure — only preserve a confirmed package.
+          if (parsed && typeof parsed === 'object' && parsed.hasSubscription === true && parsed.subscription) {
+            return parsed;
+          }
+        } catch {}
       }
-    };
-    const saveCached = (summary: UserSubscriptionSummary | null) => {
-      if (!cacheKey || typeof window === 'undefined') return;
-      try {
-        if (summary) window.localStorage.setItem(cacheKey, JSON.stringify(summary));
-        else window.localStorage.removeItem(cacheKey);
-      } catch {}
+      return null;
     };
 
-    // One authenticated request only. The previous server-route-then-D1 fallback
-    // could wait twice (up to 36 seconds) on weak mobile networks; both routes
-    // resolve to the same D1 subscription action in this Cloudflare deployment.
-    const cached = readCached();
+    const saveCached = (summary: UserSubscriptionSummary | null) => {
+      if (typeof window === 'undefined') return;
+      for (const key of [cacheKey, emailCacheKey]) {
+        if (!key) continue;
+        try {
+          if (summary && summary.hasSubscription) {
+            window.localStorage.setItem(key, JSON.stringify(summary));
+          } else {
+            window.localStorage.removeItem(key);
+          }
+        } catch {}
+      }
+    };
+
+    const confirmedCached = readConfirmedCached();
     let result: { success?: boolean; summary?: UserSubscriptionSummary };
     try {
       result = await fetchD1Json<{ success?: boolean; summary?: UserSubscriptionSummary }>(
         '?action=user-subscription',
         { cache: 'no-store' },
-        18000,
+        15000,
+        true,
         true
       );
-    } catch (error) {
-      // A slow or briefly interrupted mobile connection must not erase a
-      // previously confirmed package or turn it into "No active package".
-      if (cached) return cached;
+    } catch (error: any) {
+      // Attach any confirmed active/expired subscription so callers can keep
+      // displaying it while signaling a sync error rather than showing "No active package".
+      if (confirmedCached && error && typeof error === 'object') {
+        (error as any).fallbackSummary = confirmedCached;
+      }
       throw error;
     }
-    if (result?.success !== true) {
-      if (cached) return cached;
-      throw new Error('Could not verify subscription status.');
+    if (result?.success !== true || !result.summary) {
+      const err = new Error('Could not verify subscription status.') as Error & {
+        fallbackSummary?: UserSubscriptionSummary;
+      };
+      if (confirmedCached) err.fallbackSummary = confirmedCached;
+      throw err;
     }
-    const summary = result.summary || null;
+    const summary = result.summary;
     saveCached(summary);
     return summary;
   },
@@ -4357,12 +4447,21 @@ export const api = {
 
     clearActiveCheckoutContext();
     const ownerId = user?.id || payload.userId;
-    if (ownerId && typeof window !== 'undefined') {
+    const ownerEmail = (user?.email || payload.userEmail || '').trim().toLowerCase();
+    if (typeof window !== 'undefined' && (ownerId || ownerEmail)) {
       try {
-        window.localStorage.setItem(
-          `kmu_subscription_status_${encodeURIComponent(ownerId)}`,
-          JSON.stringify(res.summary)
-        );
+        if (ownerId) {
+          window.localStorage.setItem(
+            `kmu_subscription_status_${encodeURIComponent(ownerId)}`,
+            JSON.stringify(res.summary)
+          );
+        }
+        if (ownerEmail) {
+          window.localStorage.setItem(
+            `kmu_subscription_email_${encodeURIComponent(ownerEmail)}`,
+            JSON.stringify(res.summary)
+          );
+        }
         window.dispatchEvent(new CustomEvent('findit:subscription-sync-needed'));
         if ('BroadcastChannel' in window) {
           const channel = new BroadcastChannel('kumpi-subscription-sync');
@@ -4520,6 +4619,7 @@ export const api = {
     user?: User | null
   ): Promise<{ success: boolean; subscription: PackageSubscription }> => {
     invalidateListingsCache();
+    let result: { success: boolean; subscription: PackageSubscription } | null = null;
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
         const res = await fetchApi<{ success: boolean; subscription: PackageSubscription }>(
@@ -4527,19 +4627,32 @@ export const api = {
           { method: 'POST', body: JSON.stringify(payload) },
           user || undefined
         );
-        if (res?.subscription) return res;
+        if (res?.subscription) result = res;
       } catch (err: any) {
         if (isClientRejectableError(err)) throw err;
       }
     }
-    const d1Res = await fetchD1Json<{ success?: boolean; subscription?: PackageSubscription; error?: string }>(
-      '?action=admin-manage-subscription',
-      { method: 'POST', body: JSON.stringify(payload) }
-    );
-    if (!d1Res?.subscription) {
-      throw new Error(d1Res?.error || 'Could not update subscription.');
+    if (!result) {
+      const d1Res = await fetchD1Json<{ success?: boolean; subscription?: PackageSubscription; error?: string }>(
+        '?action=admin-manage-subscription',
+        { method: 'POST', body: JSON.stringify(payload) }
+      );
+      if (!d1Res?.subscription) {
+        throw new Error(d1Res?.error || 'Could not update subscription.');
+      }
+      result = { success: true, subscription: d1Res.subscription };
     }
-    return { success: true, subscription: d1Res.subscription };
+    if (typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(new CustomEvent('findit:subscription-sync-needed'));
+        if ('BroadcastChannel' in window) {
+          const channel = new BroadcastChannel('kumpi-subscription-sync');
+          channel.postMessage({ type: 'refresh', userId: result.subscription.userId });
+          channel.close();
+        }
+      } catch {}
+    }
+    return result;
   },
 
   // --- Ambassador Program APIs (Strictly server-side persistence & calculation) ---

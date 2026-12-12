@@ -5047,7 +5047,12 @@ async function startServer() {
         res.status(403).json({ success: false, error: 'Access denied to another user subscription.' });
         return;
       }
-      const summary = db.computeUserSubscriptionSummary(callerIsAdmin && reqUid ? reqUid : actor.id);
+      let summary = db.computeUserSubscriptionSummary(callerIsAdmin && reqUid ? reqUid : actor.id);
+      if (!callerIsAdmin && !summary.hasSubscription && auth.uid && auth.uid !== actor.id) {
+        const uidSummary = db.computeUserSubscriptionSummary(auth.uid);
+        if (uidSummary.hasSubscription) summary = uidSummary;
+      }
+      res.setHeader('Cache-Control', 'private, no-store, no-cache, max-age=0, must-revalidate');
       res.json({ success: true, configured: cfg.configured, summary });
       return;
     }

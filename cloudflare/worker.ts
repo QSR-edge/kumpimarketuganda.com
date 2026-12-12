@@ -615,7 +615,8 @@ const GOOGLE_JWK_URL =
 
 async function fetchCallerFromAccountWorker(
   request: Request,
-  env: Env
+  env: Env,
+  timeoutMs = 2500
 ): Promise<Record<string, any> | null> {
   const authHeader = request.headers.get('authorization') || request.headers.get('Authorization') || '';
   if (!authHeader.toLowerCase().startsWith('bearer ')) return null;
@@ -623,7 +624,7 @@ async function fetchCallerFromAccountWorker(
   if (!base) return null;
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3500);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     const res = await fetch(`${base}/api/d1?action=user`, {
       method: 'GET',
       headers: {
@@ -753,38 +754,69 @@ function decodeBase64UrlBytes(segment: string): Uint8Array {
   return out;
 }
 
+class WorkerJwkFetchError extends Error {
+  constructor(message = 'Unable to load Firebase JWKs') {
+    super(message);
+    this.name = 'WorkerJwkFetchError';
+  }
+}
+
 async function loadWorkerFirebaseJwks(force = false): Promise<Record<string, JsonWebKey>> {
   const now = Date.now();
   if (!force && workerJwkCache && now < workerJwkCache.expiresAt) {
     return workerJwkCache.keys;
   }
-  const res = await fetch(GOOGLE_JWK_URL, { headers: { Accept: 'application/json' } });
-  if (!res.ok) {
-    if (workerJwkCache?.keys) return workerJwkCache.keys;
-    throw new Error('Unable to load Firebase JWKs');
+
+  let lastErr: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    try {
+      const res = await fetch(GOOGLE_JWK_URL, {
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      }).finally(() => clearTimeout(timer));
+      if (!res.ok) {
+        lastErr = new WorkerJwkFetchError(`JWK HTTP ${res.status}`);
+        continue;
+      }
+      const cc = res.headers.get('cache-control') || '';
+      const m = cc.match(/max-age=(\d+)/i);
+      const ttl = m ? Math.max(60, Math.min(21600, Number(m[1]))) * 1000 : 3600 * 1000;
+      const body = (await res.json()) as { keys?: Array<JsonWebKey & { kid?: string }> };
+      const keys: Record<string, JsonWebKey> = {};
+      for (const k of body.keys || []) {
+        if (k?.kid) keys[k.kid] = k;
+      }
+      if (Object.keys(keys).length > 0) {
+        workerJwkCache = { keys, expiresAt: now + ttl };
+        return keys;
+      }
+      lastErr = new WorkerJwkFetchError('Empty Firebase JWK set');
+    } catch (err) {
+      clearTimeout(timer);
+      lastErr = err;
+    }
   }
-  const cc = res.headers.get('cache-control') || '';
-  const m = cc.match(/max-age=(\d+)/i);
-  const ttl = m ? Math.max(60, Math.min(21600, Number(m[1]))) * 1000 : 3600 * 1000;
-  const body = (await res.json()) as { keys?: Array<JsonWebKey & { kid?: string }> };
-  const keys: Record<string, JsonWebKey> = {};
-  for (const k of body.keys || []) {
-    if (k?.kid) keys[k.kid] = k;
+
+  if (!force && workerJwkCache?.keys && Object.keys(workerJwkCache.keys).length > 0) {
+    return workerJwkCache.keys;
   }
-  workerJwkCache = { keys, expiresAt: now + ttl };
-  return keys;
+  throw lastErr instanceof WorkerJwkFetchError ? lastErr : new WorkerJwkFetchError();
 }
 
-const MAX_BEARER_TOKEN_CHARS = 8192;
+const MAX_BEARER_TOKEN_CHARS = 16384;
 
-async function verifyFirebaseRequestToken(request: Request): Promise<VerifiedFirebaseToken | null> {
+async function verifyFirebaseRequestTokenDetailed(
+  request: Request
+): Promise<{ auth: VerifiedFirebaseToken | null; jwkUnavailable: boolean }> {
   const authHeader = request.headers.get('authorization') || request.headers.get('Authorization') || '';
-  if (authHeader.length > MAX_BEARER_TOKEN_CHARS + 16) return null;
+  if (authHeader.length > MAX_BEARER_TOKEN_CHARS + 16) return { auth: null, jwkUnavailable: false };
   const match = authHeader.match(/^Bearer\s+([^\s]+)$/i);
   const token = match ? match[1].trim() : '';
-  if (!token || token.length > MAX_BEARER_TOKEN_CHARS) return null;
+  if (!token || token.length > MAX_BEARER_TOKEN_CHARS) return { auth: null, jwkUnavailable: false };
   const parts = token.split('.');
-  if (parts.length !== 3) return null;
+  if (parts.length !== 3) return { auth: null, jwkUnavailable: false };
 
   try {
     const headerJson = JSON.parse(new TextDecoder().decode(decodeBase64UrlBytes(parts[0]))) as {
@@ -792,33 +824,52 @@ async function verifyFirebaseRequestToken(request: Request): Promise<VerifiedFir
       kid?: string;
       typ?: string;
     };
-    if (headerJson.alg !== 'RS256' || !headerJson.kid) return null;
-    if (headerJson.typ && headerJson.typ !== 'JWT') return null;
+    if (headerJson.alg !== 'RS256' || !headerJson.kid) return { auth: null, jwkUnavailable: false };
+    if (headerJson.typ && headerJson.typ !== 'JWT') return { auth: null, jwkUnavailable: false };
 
     const payloadJson = JSON.parse(new TextDecoder().decode(decodeBase64UrlBytes(parts[1]))) as Record<string, any>;
     const nowSec = Math.floor(Date.now() / 1000);
     const expectedIss = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
-    if (payloadJson.aud !== FIREBASE_PROJECT_ID || payloadJson.iss !== expectedIss) return null;
-    if (typeof payloadJson.sub !== 'string' || !/^[A-Za-z0-9_.:-]{4,128}$/.test(payloadJson.sub)) return null;
-    if (payloadJson.user_id !== undefined && payloadJson.user_id !== payloadJson.sub) return null;
-    if (typeof payloadJson.exp !== 'number' || !Number.isFinite(payloadJson.exp) || payloadJson.exp <= nowSec) return null;
-    if (typeof payloadJson.iat !== 'number' || !Number.isFinite(payloadJson.iat) || payloadJson.iat > nowSec + 300) return null;
+    if (payloadJson.aud !== FIREBASE_PROJECT_ID || payloadJson.iss !== expectedIss) {
+      return { auth: null, jwkUnavailable: false };
+    }
+    if (typeof payloadJson.sub !== 'string' || !/^[A-Za-z0-9_.:-]{4,128}$/.test(payloadJson.sub)) {
+      return { auth: null, jwkUnavailable: false };
+    }
+    if (payloadJson.user_id !== undefined && payloadJson.user_id !== payloadJson.sub) {
+      return { auth: null, jwkUnavailable: false };
+    }
+    if (typeof payloadJson.exp !== 'number' || !Number.isFinite(payloadJson.exp) || payloadJson.exp <= nowSec) {
+      return { auth: null, jwkUnavailable: false };
+    }
+    if (typeof payloadJson.iat !== 'number' || !Number.isFinite(payloadJson.iat) || payloadJson.iat > nowSec + 300) {
+      return { auth: null, jwkUnavailable: false };
+    }
     if (
       typeof payloadJson.auth_time !== 'number' ||
       !Number.isFinite(payloadJson.auth_time) ||
       payloadJson.auth_time <= 0 ||
-      payloadJson.auth_time > nowSec + 60
+      payloadJson.auth_time > nowSec + 300
     ) {
-      return null;
+      return { auth: null, jwkUnavailable: false };
     }
 
-    let keys = await loadWorkerFirebaseJwks(false);
+    let keys: Record<string, JsonWebKey>;
+    try {
+      keys = await loadWorkerFirebaseJwks(false);
+    } catch {
+      return { auth: null, jwkUnavailable: true };
+    }
     let jwk = keys[headerJson.kid];
     if (!jwk) {
-      keys = await loadWorkerFirebaseJwks(true);
-      jwk = keys[headerJson.kid];
+      try {
+        keys = await loadWorkerFirebaseJwks(true);
+        jwk = keys[headerJson.kid];
+      } catch {
+        return { auth: null, jwkUnavailable: true };
+      }
     }
-    if (!jwk) return null;
+    if (!jwk) return { auth: null, jwkUnavailable: false };
 
     const cryptoKey = await crypto.subtle.importKey(
       'jwk',
@@ -834,18 +885,26 @@ async function verifyFirebaseRequestToken(request: Request): Promise<VerifiedFir
     const dataBuf = new Uint8Array(dataBytes.byteLength);
     dataBuf.set(dataBytes);
     const valid = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', cryptoKey, sigBuf.buffer, dataBuf.buffer);
-    if (!valid) return null;
+    if (!valid) return { auth: null, jwkUnavailable: false };
 
     return {
-      uid: payloadJson.sub,
-      email: typeof payloadJson.email === 'string' ? payloadJson.email.trim().toLowerCase() : '',
-      emailVerified: Boolean(payloadJson.email_verified),
-      name: typeof payloadJson.name === 'string' ? payloadJson.name.trim() : undefined,
-      picture: typeof payloadJson.picture === 'string' ? payloadJson.picture.trim() : undefined,
+      auth: {
+        uid: payloadJson.sub,
+        email: typeof payloadJson.email === 'string' ? payloadJson.email.trim().toLowerCase() : '',
+        emailVerified: Boolean(payloadJson.email_verified),
+        name: typeof payloadJson.name === 'string' ? payloadJson.name.trim() : undefined,
+        picture: typeof payloadJson.picture === 'string' ? payloadJson.picture.trim() : undefined,
+      },
+      jwkUnavailable: false,
     };
   } catch {
-    return null;
+    return { auth: null, jwkUnavailable: false };
   }
+}
+
+async function verifyFirebaseRequestToken(request: Request): Promise<VerifiedFirebaseToken | null> {
+  const res = await verifyFirebaseRequestTokenDetailed(request);
+  return res.auth;
 }
 
 const GMAIL_ONLY_RE = /^[^\s@]+@gmail\.com$/i;
@@ -1759,44 +1818,86 @@ async function enforceSubscriptionExpiryInWorker(
 
 async function computeUserSubscriptionSummary(
   db: WorkerD1Database,
-  userId: string
+  userIdOrIds: string | string[]
 ): Promise<Record<string, any>> {
-  await enforceSubscriptionExpiryInWorker(db, userId);
+  const userIds = Array.from(
+    new Set(
+      (Array.isArray(userIdOrIds) ? userIdOrIds : [userIdOrIds])
+        .map((v) => String(v || '').trim())
+        .filter(Boolean)
+    )
+  );
+  if (userIds.length === 0) {
+    return {
+      hasSubscription: false,
+      subscription: null,
+      history: [],
+      isActive: false,
+      isExpired: false,
+      isExpiringSoon: false,
+      remainingDays: 0,
+      maxSlots: 0,
+      usedSlots: 0,
+      availableSlots: 0,
+      activeListingIds: [],
+      privileges: {},
+    };
+  }
 
-  // Expiry reconciliation must finish first; the independent reads can then
-  // run concurrently to reduce D1 round trips on slow mobile connections.
+  const placeholders = userIds.map(() => '?').join(', ');
+
+  // Read settings, subscriptions, and listings concurrently in one parallel pass.
+  // Only run expiry mutation if an active row in the fetched set is actually past expiresAt.
   const [settingsResult, subRes, adsRes] = await Promise.all([
     getWorkerSettingsAndPackages(db),
     db
-      .prepare(`SELECT raw_json FROM package_subscriptions WHERE user_id = ? ORDER BY updated_at DESC, purchase_date DESC`)
-      .bind(userId)
+      .prepare(`SELECT raw_json FROM package_subscriptions WHERE user_id IN (${placeholders}) ORDER BY updated_at DESC, purchase_date DESC`)
+      .bind(...userIds)
       .all<{ raw_json: string }>(),
     db
-      .prepare(`SELECT raw_json FROM listings WHERE seller_id = ?`)
-      .bind(userId)
+      .prepare(`SELECT raw_json FROM listings WHERE seller_id IN (${placeholders})`)
+      .bind(...userIds)
       .all<{ raw_json: string }>()
       .catch(() => ({ results: [] as { raw_json: string }[] }))
   ]);
   const { pkgMap } = settingsResult;
 
+  const nowMs = Date.now();
   const historySubs: Record<string, any>[] = [];
+  const seenSubIds = new Set<string>();
+  const expiredOwnerIdsToEnforce = new Set<string>();
+
   for (const r of subRes.results || []) {
     try {
       const s = JSON.parse(r.raw_json);
-      if (s?.id) historySubs.push(s);
+      if (!s?.id || seenSubIds.has(String(s.id))) continue;
+      seenSubIds.add(String(s.id));
+      const expMs = s.expiresAt ? new Date(s.expiresAt).getTime() : NaN;
+      if (s.status === 'active' && Number.isFinite(expMs) && expMs <= nowMs) {
+        s.status = 'expired';
+        if (s.userId) expiredOwnerIdsToEnforce.add(String(s.userId));
+      }
+      historySubs.push(s);
     } catch {}
   }
 
-  const nowMs = Date.now();
+  if (expiredOwnerIdsToEnforce.size > 0) {
+    await Promise.all(
+      Array.from(expiredOwnerIdsToEnforce).map((ownerId) => enforceSubscriptionExpiryInWorker(db, ownerId))
+    ).catch(() => {});
+  }
+
   const activeSub =
     historySubs.find((s) => s.status === 'active' && new Date(s.expiresAt).getTime() > nowMs) || null;
   const currentSub = activeSub || historySubs[0] || null;
 
   const activeListingIds: string[] = [];
+  const seenListingIds = new Set<string>();
   for (const r of adsRes.results || []) {
     try {
       const ad = JSON.parse(r.raw_json);
-      if (isWorkerListingActiveSlot(ad, nowMs)) {
+      if (ad?.id && !seenListingIds.has(String(ad.id)) && isWorkerListingActiveSlot(ad, nowMs)) {
+        seenListingIds.add(String(ad.id));
         activeListingIds.push(String(ad.id));
       }
     } catch {}
@@ -4603,10 +4704,13 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
   const usersDbId = String(env.CLOUDFLARE_USERS_D1_DATABASE_ID || '');
   const configured = Boolean(db);
 
-  const auth = await verifyFirebaseRequestToken(request);
+  const authResult = await verifyFirebaseRequestTokenDetailed(request);
+  const auth = authResult.auth;
+  const authJwkUnavailable = authResult.jwkUnavailable;
   if (auth && !isAllowedGmailEmail(auth.email)) {
     return jsonResponse({ success: false, code: 'GMAIL_ONLY_REQUIRED', error: GMAIL_ONLY_ERROR }, 403);
   }
+  const isFastUserSubGet = request.method === 'GET' && action === 'user-subscription';
   let callerUser: Record<string, any> | null = null;
   if (db) {
     await ensureD1Schema(db);
@@ -4617,7 +4721,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       callerUser = await findUserForAuth(usersDb, auth, undefined, undefined, false);
     }
   }
-  if (auth && !callerUser) {
+  if (auth && !callerUser && !isFastUserSubGet) {
     callerUser = await fetchCallerFromAccountWorker(request, env);
   }
   const callerIsAdmin = isCallerAdmin(auth, callerUser, env);
@@ -5309,63 +5413,47 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
 
     if (action === 'user-subscription') {
       if (!db) return jsonResponse({ success: false, configured: false, error: 'D1 not configured' }, 503);
+      if (authJwkUnavailable) {
+        return jsonResponse({
+          success: false,
+          configured: true,
+          error: 'Authentication verification service is temporarily unavailable. Please retry.',
+          code: 'TOKEN_VERIFICATION_UNAVAILABLE',
+        }, 503);
+      }
       if (!auth) return jsonResponse({ success: false, error: 'Authentication required' }, 401);
       const reqUserId = String(url.searchParams.get('userId') || '').trim();
-      const targetUserId = callerIsAdmin && reqUserId ? reqUserId : (callerUser?.id || auth.uid);
       try {
-        const candidateUserIds = Array.from(new Set([targetUserId, auth.uid, callerUser?.id]
-          .map((value) => String(value || '').trim())
-          .filter(Boolean)));
-        let resolvedUserId = targetUserId;
-        const nowMs = Date.now();
+        // Resolve the authenticated marketplace user ID and email-linked grants
+        // concurrently so a slow/unreachable workers.dev round-trip cannot block
+        // or cause a false "No active package" on mobile data.
+        const [remoteCallerUser, emailSubRows] = await Promise.all([
+          !callerUser ? fetchCallerFromAccountWorker(request, env, 2200) : Promise.resolve(callerUser),
+          auth.emailVerified && auth.email
+            ? db.prepare(
+                `SELECT user_id FROM package_subscriptions
+                 WHERE LOWER(json_extract(raw_json, '$.userEmail')) = LOWER(?)
+                 ORDER BY updated_at DESC, purchase_date DESC LIMIT 20`
+              ).bind(auth.email).all<{ user_id: string }>().catch(() => ({ results: [] as { user_id: string }[] }))
+            : Promise.resolve({ results: [] as { user_id: string }[] }),
+        ]);
 
-        // Resolve the active subscription owner with one indexed D1 read before
-        // building the full summary. This avoids repeating expiry enforcement,
-        // package/settings reads and listing scans for every possible account ID.
-        const placeholders = candidateUserIds.map(() => '?').join(', ');
-        const matchingRows = await db.prepare(
-          `SELECT user_id, raw_json FROM package_subscriptions
-           WHERE user_id IN (${placeholders})
-           ORDER BY updated_at DESC, purchase_date DESC`
-        ).bind(...candidateUserIds).all<{ user_id: string; raw_json: string }>();
+        const effectiveCaller = callerUser || remoteCallerUser;
+        const effectiveIsAdmin = isCallerAdmin(auth, effectiveCaller, env);
 
-        const activeOwners = new Set<string>();
-        for (const row of matchingRows.results || []) {
-          try {
-            const sub = JSON.parse(row.raw_json || '{}');
-            const expiry = new Date(sub.expiresAt || '').getTime();
-            if (sub.status === 'active' && Number.isFinite(expiry) && expiry > nowMs && row.user_id) {
-              activeOwners.add(String(row.user_id));
-            }
-          } catch {}
+        let targetIds: string[];
+        if (effectiveIsAdmin && reqUserId) {
+          targetIds = [reqUserId];
+        } else {
+          const emailMatchedIds = (emailSubRows.results || [])
+            .map((r) => String(r?.user_id || '').trim())
+            .filter(Boolean);
+          targetIds = Array.from(
+            new Set([effectiveCaller?.id, auth.uid, ...emailMatchedIds].map((v) => String(v || '').trim()).filter(Boolean))
+          );
         }
 
-        const preferredActiveOwner = candidateUserIds.find((id) => activeOwners.has(id));
-        if (preferredActiveOwner) {
-          resolvedUserId = preferredActiveOwner;
-        } else if (auth.emailVerified && auth.email) {
-          // Only verified email can be used to recover an admin grant saved
-          // against a different marketplace account ID.
-          const emailRows = await db.prepare(
-            `SELECT user_id, raw_json FROM package_subscriptions
-             WHERE LOWER(json_extract(raw_json, '$.userEmail')) = LOWER(?)
-             ORDER BY updated_at DESC, purchase_date DESC LIMIT 20`
-          ).bind(auth.email).all<{ user_id: string; raw_json: string }>();
-
-          const activeEmailRow = (emailRows.results || []).find((row) => {
-            if (!row.user_id || candidateUserIds.includes(String(row.user_id))) return false;
-            try {
-              const sub = JSON.parse(row.raw_json || '{}');
-              const expiry = new Date(sub.expiresAt || '').getTime();
-              return sub.status === 'active' && Number.isFinite(expiry) && expiry > nowMs;
-            } catch {
-              return false;
-            }
-          });
-          if (activeEmailRow?.user_id) resolvedUserId = String(activeEmailRow.user_id);
-        }
-
-        const summary = await computeUserSubscriptionSummary(db, resolvedUserId);
+        const summary = await computeUserSubscriptionSummary(db, targetIds);
         return jsonResponse({ success: true, configured: true, summary });
       } catch (error) {
         console.error('[user-subscription] Failed to read subscription summary:', error);
@@ -7829,14 +7917,45 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         }
         const resolved = resolveWorkerPkgForTier(pkgMap, body.packageId);
         if (!resolved) return jsonResponse({ success: false, error: 'Package must be Bronze, Business Pro Pack, Business Golden, or Diamond.' }, 400);
+
+        let resolvedEmail = String(body.userEmail || '').trim().toLowerCase();
+        let resolvedName = String(body.userName || '').trim();
+        let resolvedPhone = String(body.userPhone || '').trim();
+        if (!resolvedEmail) {
+          if (usersDb) {
+            const targetUser = await findUserForAuth(usersDb, null, userId, undefined, true).catch(() => null);
+            if (targetUser) {
+              resolvedEmail = String(targetUser.email || '').trim().toLowerCase();
+              resolvedName = resolvedName || String(targetUser.businessName || targetUser.name || '').trim();
+              resolvedPhone = resolvedPhone || String(targetUser.phone || '').trim();
+            }
+          } else {
+            const acctBase = String(env.ACCOUNT_WORKER_URL || DEFAULT_ACCOUNT_WORKER_URL).trim().replace(/\/+$/, '');
+            const authHeader = request.headers.get('authorization') || request.headers.get('Authorization') || '';
+            if (acctBase && authHeader) {
+              try {
+                const uRes = await fetch(`${acctBase}/api/d1?action=user&id=${encodeURIComponent(userId)}`, {
+                  headers: { Authorization: authHeader, Accept: 'application/json' },
+                });
+                const uJson = (await uRes.json().catch(() => null)) as { user?: Record<string, any> } | null;
+                if (uJson?.user) {
+                  resolvedEmail = String(uJson.user.email || '').trim().toLowerCase();
+                  resolvedName = resolvedName || String(uJson.user.businessName || uJson.user.name || '').trim();
+                  resolvedPhone = resolvedPhone || String(uJson.user.phone || '').trim();
+                }
+              } catch {}
+            }
+          }
+        }
+
         const amountUgx = Math.max(0, Number(body.amountUgx ?? resolved.pkg.feeUgx ?? 0));
-        const customDays = Number(body.durationDays || 0);
+        const customDays = Number(body.extendDays ?? body.durationDays ?? body.days ?? 0);
         const customLimit = Number(body.listingLimit || 0);
         const grantRes = await activateOrUpdateSubscriptionInWorker(db, {
           userId,
-          userEmail: String(body.userEmail || ''),
-          userName: String(body.userName || ''),
-          userPhone: String(body.userPhone || ''),
+          userEmail: resolvedEmail,
+          userName: resolvedName,
+          userPhone: resolvedPhone,
           packageId: resolved.key,
           mode: 'admin_grant',
           paymentReference: String(body.paymentReference || `ADMIN-${Date.now().toString().slice(-6)}`),
@@ -7851,10 +7970,18 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
           return jsonResponse({ success: false, error: grantRes.conflictError || 'Failed to grant subscription.' }, 500);
         }
         if (customDays > 0 || customLimit > 0) {
+          const patchedExpiresAt = customDays > 0 ? new Date(nowMs + customDays * 86400000).toISOString() : grantRes.subscription.expiresAt;
+          const patchedLimit = customLimit > 0 ? customLimit : grantRes.subscription.listingLimit;
+          const patchedHistory = Array.isArray(grantRes.subscription.history)
+            ? grantRes.subscription.history.map((h: any, idx: number) =>
+                idx === 0 ? { ...h, newExpiresAt: patchedExpiresAt, listingLimit: patchedLimit } : h
+              )
+            : grantRes.subscription.history;
           const patched = {
             ...grantRes.subscription,
-            ...(customDays > 0 ? { expiresAt: new Date(nowMs + customDays * 86400000).toISOString() } : {}),
-            ...(customLimit > 0 ? { listingLimit: customLimit } : {}),
+            expiresAt: patchedExpiresAt,
+            listingLimit: patchedLimit,
+            history: patchedHistory,
             updatedAt: nowIso(),
           };
           await runBatchMutations(db, buildPackageSubscriptionMutation(patched));
@@ -7875,7 +8002,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       let updatedSub = { ...sub, updatedAt: now };
 
       if (operation === 'extend') {
-        const addDays = Math.max(1, Number(body.days || 30));
+        const addDays = Math.max(1, Number(body.extendDays ?? body.days ?? body.durationDays ?? 30));
         const baseMs = Math.max(nowMs, sub.expiresAt ? new Date(sub.expiresAt).getTime() : nowMs);
         const nextExpiresAt = new Date(baseMs + addDays * 86400000).toISOString();
         updatedSub.expiresAt = nextExpiresAt;
@@ -7893,7 +8020,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
             previousExpiresAt: sub.expiresAt,
             newExpiresAt: nextExpiresAt,
             listingLimit: updatedSub.listingLimit,
-            notes: sanitizeWorkerText(body.notes, 240),
+            notes: sanitizeWorkerText(body.notes ?? body.note, 240),
           },
           ...(Array.isArray(sub.history) ? sub.history : []),
         ];
@@ -7927,7 +8054,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         ];
         auditAction = 'ADMIN_CHANGED_PACKAGE';
         auditDetails = `Changed subscriber package from ${sub.packageName} to ${resolved.pkg.name} (${newLimit} slots).`;
-      } else if (operation === 'set_limit') {
+      } else if (operation === 'set_limit' || operation === 'update_limit') {
         const newLimit = Math.max(1, Number(body.listingLimit || 1));
         updatedSub.listingLimit = newLimit;
         auditAction = 'ADMIN_UPDATED_LIMIT';
@@ -10792,12 +10919,16 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
   return null;
 }
 
+let lastWorkerMaintenanceMs = 0;
+
 export default {
   async fetch(request: Request, env: Env, ctx?: { waitUntil(p: Promise<any>): void }): Promise<Response> {
     try {
       const db = resolveD1Binding(env);
       const bucket = resolveR2Binding(env);
-      if (db) {
+      const nowMs = Date.now();
+      if (db && nowMs - lastWorkerMaintenanceMs >= 120_000) {
+        lastWorkerMaintenanceMs = nowMs;
         const p = Promise.all([
           purgeExpiredListingsInWorker(db, bucket, env),
           enforceSubscriptionExpiryInWorker(db),

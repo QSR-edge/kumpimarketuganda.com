@@ -1509,9 +1509,9 @@ export const MyDashboard: React.FC = () => {
               >
                 <Crown className={`w-4 h-4 shrink-0 ${activeTab === 'subscription' ? 'text-amber-400' : 'text-amber-600'}`} />
                 <span className="flex-1 truncate">My Subscription &amp; Slots</span>
-                {userSubscription && (
+                {userSubscription?.hasSubscription && (
                   <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">
-                    {userSubscription.availableSlots} left
+                    {userSubscription.isActive ? `${userSubscription.availableSlots} left` : 'Expired'}
                   </span>
                 )}
               </button>

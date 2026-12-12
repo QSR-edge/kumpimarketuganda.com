@@ -545,6 +545,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   userSubscriptionRef.current = userSubscription;
   const [subscriptionLoading, setSubscriptionLoading] = useState<boolean>(false);
   const [subscriptionLoadError, setSubscriptionLoadError] = useState<boolean>(false);
+  const subscriptionLoadErrorRef = useRef<boolean>(false);
+  subscriptionLoadErrorRef.current = subscriptionLoadError;
   const [subscriptionGateOpen, setSubscriptionGateOpen] = useState<boolean>(false);
   const [subscriptionGateReason, setSubscriptionGateReason] = useState<
     'unauthenticated' | 'no_subscription' | 'expired' | 'limit_reached' | 'select_plan'
@@ -554,10 +556,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [editingListing, setEditingListing] = useState<Advertisement | null>(null);
   const expiryWarnedRef = useRef<string | null>(null);
 
+  const readConfirmedCachedSubscription = (uid?: string | null, email?: string | null): UserSubscriptionSummary | null => {
+    if (typeof window === 'undefined') return null;
+    const keys: string[] = [];
+    if (uid) keys.push(`kmu_subscription_status_${encodeURIComponent(uid)}`);
+    if (email) keys.push(`kmu_subscription_email_${encodeURIComponent(email.trim().toLowerCase())}`);
+    for (const key of keys) {
+      try {
+        const raw = window.localStorage.getItem(key);
+        if (!raw) continue;
+        const parsed = JSON.parse(raw) as UserSubscriptionSummary | null;
+        if (parsed && typeof parsed === 'object' && parsed.hasSubscription === true && parsed.subscription) {
+          return parsed;
+        }
+      } catch {}
+    }
+    return null;
+  };
+
   const refreshUserSubscription = (): Promise<UserSubscriptionSummary | null> => {
     const active = currentUserRef.current;
     if (!active?.id) {
+      userSubscriptionRef.current = null;
       setUserSubscription(null);
+      subscriptionLoadErrorRef.current = false;
       setSubscriptionLoadError(false);
       return Promise.resolve(null);
     }
@@ -565,33 +587,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // are not flooded by duplicate subscription checks.
     if (subscriptionRefreshInFlightRef.current) return subscriptionRefreshInFlightRef.current;
 
-    // Hydrate the last confirmed package immediately from this user's local cache.
-    // The authenticated server refresh continues in the background and replaces it
-    // with the authoritative D1 result; this avoids a blank/slow subscription panel
-    // on MTN and other high-latency mobile connections.
-    let hasCachedSubscription = false;
-    try {
-      if (typeof window !== 'undefined') {
-        const cacheKey = `kmu_subscription_status_${encodeURIComponent(active.id)}`;
-        const rawCached = window.localStorage.getItem(cacheKey);
-        if (rawCached) {
-          const cached = JSON.parse(rawCached) as UserSubscriptionSummary;
-          if (cached && typeof cached === 'object') {
-            userSubscriptionRef.current = cached;
-            setUserSubscription(cached);
-            hasCachedSubscription = true;
-          }
-        }
-      }
-    } catch {}
+    // Hydrate the last confirmed package immediately from this user's local cache
+    // so Wi-Fi/MTN transitions never blank out a confirmed active package.
+    const confirmedCached = readConfirmedCachedSubscription(active.id, active.email);
+    if (confirmedCached && !userSubscriptionRef.current?.hasSubscription) {
+      userSubscriptionRef.current = confirmedCached;
+      setUserSubscription(confirmedCached);
+    }
 
     const request = (async (): Promise<UserSubscriptionSummary | null> => {
-      setSubscriptionLoading(!userSubscriptionRef.current && !hasCachedSubscription);
-      setSubscriptionLoadError(false);
+      const hasKnownSub = Boolean(userSubscriptionRef.current?.hasSubscription || confirmedCached?.hasSubscription);
+      setSubscriptionLoading(!hasKnownSub);
       try {
         const summary = await api.fetchUserSubscription(active);
         if (currentUserRef.current?.id === active.id) {
+          userSubscriptionRef.current = summary;
           setUserSubscription(summary);
+          subscriptionLoadErrorRef.current = false;
           setSubscriptionLoadError(false);
         }
         if (
@@ -607,9 +619,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
         return summary;
-      } catch {
+      } catch (err: any) {
+        const fallback =
+          (userSubscriptionRef.current?.hasSubscription ? userSubscriptionRef.current : null) ||
+          (err?.fallbackSummary?.hasSubscription ? (err.fallbackSummary as UserSubscriptionSummary) : null) ||
+          confirmedCached;
+        if (fallback && currentUserRef.current?.id === active.id) {
+          userSubscriptionRef.current = fallback;
+          setUserSubscription(fallback);
+        }
+        subscriptionLoadErrorRef.current = true;
         setSubscriptionLoadError(true);
-        return userSubscriptionRef.current;
+        return fallback || null;
       } finally {
         setSubscriptionLoading(false);
       }
@@ -725,7 +746,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
-    // No eligible active subscription yet -> show Subscription Gate modal (allows picking one of the 4 plans or continuing to single paid ad)
+    if (!summary && subscriptionLoadErrorRef.current) {
+      addToast(
+        'Could not verify your subscription status on this connection. Please check mobile data or Wi-Fi and try again.',
+        'error'
+      );
+      return;
+    }
+
+    // Only show "no_subscription" after server explicitly confirmed no package exists
     setPreselectedGatePackageId(options?.preselectPackageId || null);
     setSubscriptionGateReason('no_subscription');
     setIsPricingOpen(false);
@@ -1033,7 +1062,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setIsFirebaseAuthReady(true);
       await fbUser.getIdToken(true).catch(() => null);
 
-      let profile = await api.getMyProfile().catch(() => null);
+      let profile: User | null = null;
+      let profileFetchFailed = false;
+      try {
+        profile = await api.getMyProfile();
+      } catch {
+        profileFetchFailed = true;
+      }
       if (!profile && isAdminEmail) {
         profile = buildAdminBootstrap(fbUser, userLocation);
         await saveUserToD1(profile).catch(() => {});
@@ -1050,6 +1085,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           void refreshUsers();
         }
         return { success: true, needsOnboarding: false };
+      }
+
+      if (profileFetchFailed) {
+        const persisted = readPersistentSession();
+        const persistedMatches =
+          persisted &&
+          (persisted.id === fbUser.uid || (emailLower && persisted.email?.toLowerCase().trim() === emailLower));
+        if (persistedMatches && persisted) {
+          setCurrentUser(persisted);
+          writePersistentSession(persisted, fbUser.uid);
+          setIsAuthModalOpen(false);
+          triggerDataRefresh();
+          return { success: true, needsOnboarding: false };
+        }
+        const netMsg = 'Network error while verifying your account profile. Please retry on a stable connection.';
+        addToast(netMsg, 'error');
+        return { success: false, error: netMsg };
       }
 
       // Firebase credentials verified, but required registration profile details are incomplete
@@ -1307,7 +1359,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setIsFirebaseAuthReady(true);
     await fbUser.getIdToken(true).catch(() => null);
 
-    let profile = await api.getMyProfile().catch(() => null);
+    let profile: User | null = null;
+    let profileFetchFailed = false;
+    try {
+      profile = await api.getMyProfile();
+    } catch {
+      profileFetchFailed = true;
+    }
     if (!profile && isAdminEmail) {
       profile = buildAdminBootstrap(fbUser, activeLoc);
       await saveUserToD1(profile).catch(() => {});
@@ -1324,6 +1382,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         void refreshUsers();
       }
       return { success: true, needsOnboarding: false };
+    }
+
+    if (profileFetchFailed) {
+      const persisted = readPersistentSession();
+      const persistedMatches =
+        persisted &&
+        (persisted.id === fbUser.uid || (emailLower && persisted.email?.toLowerCase().trim() === emailLower));
+      if (persistedMatches && persisted) {
+        setCurrentUser(persisted);
+        writePersistentSession(persisted, fbUser.uid);
+        setIsAuthModalOpen(false);
+        triggerDataRefresh();
+        return { success: true, needsOnboarding: false };
+      }
+      const netMsg = 'Could not load your account profile on this connection. Please check mobile data/Wi-Fi and tap Continue with Google again.';
+      addToast(netMsg, 'error');
+      return { success: false, error: netMsg };
     }
 
     // First-time Google account -> complete quick profile registration (name, email, phone, region/district, account type)
@@ -1705,7 +1780,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setIsFirebaseAuthReady(true);
         if (isVerifyingAuthRef.current) return;
         if (!fbUser) {
-          const settledUser = await waitForFirebaseAuthReady(1500);
+          const settledUser = await waitForFirebaseAuthReady(2500);
           if (!settledUser && !isVerifyingAuthRef.current) {
             setFirebaseUid(null);
             if (currentUserRef.current) {
@@ -1733,7 +1808,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const activeLoc = userLocationRef.current || 'Kampala Capital City';
 
         // Always sync latest permanent profile from D1 when Firebase auth initializes
-        let resolved = await api.getMyProfile().catch(() => null);
+        let resolved: User | null = null;
+        let profileFetchFailed = false;
+        try {
+          resolved = await api.getMyProfile();
+        } catch {
+          profileFetchFailed = true;
+        }
         if (!resolved && isAdminEmail) {
           resolved = buildAdminBootstrap(fbUser, activeLoc);
           await saveUserToD1(resolved).catch(() => {});
@@ -1748,15 +1829,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return;
         }
 
-        // Check if local session exists matching the same UID while offline
-        const persisted = readPersistentSession();
-        if (persisted && persisted.id === fbUser.uid) {
+        // Preserve any locally persisted session for this UID or verified Gmail
+        // so a transient mobile data failure never resets a user's ID to fbUser.uid
+        // or triggers false onboarding.
+        const persisted = readPersistentSession() || currentUserRef.current;
+        const matchesPersisted =
+          persisted &&
+          (persisted.id === fbUser.uid || (emailLower && persisted.email?.toLowerCase().trim() === emailLower));
+        if (matchesPersisted && persisted) {
           setCurrentUser(persisted);
           writePersistentSession(persisted, fbUser.uid);
-          if ((!persisted.onboardingCompleted || !persisted.phone?.trim() || !persisted.district?.trim()) && persisted.role !== 'admin') {
+          if (!profileFetchFailed && (!persisted.onboardingCompleted || !persisted.phone?.trim() || !persisted.district?.trim()) && persisted.role !== 'admin') {
             setAuthModalMode('complete_onboarding');
             setIsAuthModalOpen(true);
           }
+          return;
+        }
+
+        // If the profile fetch failed due to network error and we have no local session yet,
+        // keep minimal state in memory without forcing onboarding until connectivity recovers.
+        if (profileFetchFailed) {
           return;
         }
 
@@ -1832,43 +1924,58 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [currentUser?.id, currentUser?.role, currentUser?.email]);
 
-  // Show the last known subscription immediately, then reconcile with D1.
-  // Refresh on account changes, payments/admin changes, reconnects and tab return.
+  // Show the last known confirmed subscription immediately, then reconcile with D1.
+  // Refresh on account changes, payments/admin changes, network/interface switches and tab return.
   useEffect(() => {
     const uid = currentUser?.id;
+    const userEmail = currentUser?.email;
     if (!uid) {
+      userSubscriptionRef.current = null;
       setUserSubscription(null);
+      subscriptionLoadErrorRef.current = false;
       setSubscriptionLoadError(false);
       return;
     }
 
-    try {
-      const cached = localStorage.getItem(`kmu_subscription_status_${encodeURIComponent(uid)}`);
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (parsed && typeof parsed === 'object') {
-          // Seed the synchronous ref as well as React state so the first failed
-          // network attempt cannot race the cache hydration and return "no plan".
-          userSubscriptionRef.current = parsed as UserSubscriptionSummary;
-          setUserSubscription(parsed as UserSubscriptionSummary);
-        }
-      }
-    } catch {}
+    const confirmedCached = readConfirmedCachedSubscription(uid, userEmail);
+    if (confirmedCached) {
+      // Seed the synchronous ref as well as React state so a network switch
+      // cannot lose the confirmed package or fall back to "No active package".
+      userSubscriptionRef.current = confirmedCached;
+      setUserSubscription(confirmedCached);
+    }
 
+    let networkSwitchTimer: number | undefined;
     const syncSubscription = () => {
       if (document.visibilityState === 'visible' && navigator.onLine !== false) {
         void refreshUserSubscription();
       }
     };
+    const handleNetworkChange = () => {
+      if (networkSwitchTimer) window.clearTimeout(networkSwitchTimer);
+      networkSwitchTimer = window.setTimeout(() => {
+        syncSubscription();
+      }, 400);
+    };
     const handleStorage = (event: StorageEvent) => {
-      if (event.key === `kmu_subscription_status_${encodeURIComponent(uid)}`) syncSubscription();
+      if (
+        event.key === `kmu_subscription_status_${encodeURIComponent(uid)}` ||
+        (userEmail && event.key === `kmu_subscription_email_${encodeURIComponent(userEmail.trim().toLowerCase())}`)
+      ) {
+        syncSubscription();
+      }
     };
 
     window.addEventListener('findit:subscription-sync-needed', syncSubscription);
     window.addEventListener('focus', syncSubscription);
-    window.addEventListener('online', syncSubscription);
+    window.addEventListener('online', handleNetworkChange);
     window.addEventListener('storage', handleStorage);
     document.addEventListener('visibilitychange', syncSubscription);
+
+    const connection = (navigator as any).connection;
+    try {
+      connection?.addEventListener?.('change', handleNetworkChange);
+    } catch {}
 
     let channel: BroadcastChannel | null = null;
     try {
@@ -1883,23 +1990,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     syncSubscription();
     // Lightweight cross-device fallback: D1 remains authoritative. Use a slower
     // interval on metered/2G links and never poll while hidden or offline.
-    const connection = (navigator as any).connection;
     const effectiveType = String(connection?.effectiveType || '').toLowerCase();
-    // D1 is refreshed on focus, reconnect and payment/admin events. Keep only
-    // a low-frequency safety reconciliation instead of polling every 8 seconds.
     const pollMs = connection?.saveData || effectiveType.includes('2g') ? 60000 : 30000;
     const pollInterval = window.setInterval(syncSubscription, pollMs);
 
     return () => {
+      if (networkSwitchTimer) window.clearTimeout(networkSwitchTimer);
       window.removeEventListener('findit:subscription-sync-needed', syncSubscription);
       window.removeEventListener('focus', syncSubscription);
-      window.removeEventListener('online', syncSubscription);
+      window.removeEventListener('online', handleNetworkChange);
       window.removeEventListener('storage', handleStorage);
       document.removeEventListener('visibilitychange', syncSubscription);
+      try {
+        connection?.removeEventListener?.('change', handleNetworkChange);
+      } catch {}
       window.clearInterval(pollInterval);
       channel?.close();
     };
-  }, [currentUser?.id, refreshDataCounter]);
+  }, [currentUser?.id, currentUser?.email, refreshDataCounter]);
 
   return (
     <AppContext.Provider

@@ -147,7 +147,7 @@ function buildPrivateCorsHeaders(request, methods = "GET, POST, DELETE, OPTIONS"
   const origin = (request.headers.get("origin") || "").trim();
   const headers = {
     "Access-Control-Allow-Methods": methods,
-    "Access-Control-Allow-Headers": "Content-Type, Accept, Authorization, Cache-Control, X-Admin-Passcode-Token",
+    "Access-Control-Allow-Headers": "Content-Type, Accept, Authorization, Cache-Control, X-Admin-Passcode-Token, X-Kumpi-Client",
     "Access-Control-Max-Age": "86400",
     Vary: "Origin",
     "Cache-Control": "private, no-store, no-cache, must-revalidate, max-age=0",
@@ -241,21 +241,39 @@ async function loadFirebaseJwks(force = false) {
   if (!force && jwkCache && now < jwkCache.expiresAt) {
     return jwkCache.keys;
   }
-  const res = await fetch(GOOGLE_JWK_URL, { headers: { Accept: "application/json" } });
-  if (!res.ok) {
-    if (jwkCache?.keys) return jwkCache.keys;
-    throw new Error("Unable to load Firebase JWKs");
+  let lastErr = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    try {
+      const res = await fetch(GOOGLE_JWK_URL, {
+        headers: { Accept: "application/json" },
+        signal: controller.signal
+      }).finally(() => clearTimeout(timer));
+      if (!res.ok) {
+        lastErr = new Error(`Unable to load Firebase JWKs (${res.status})`);
+        continue;
+      }
+      const cc = res.headers.get("cache-control") || "";
+      const m = cc.match(/max-age=(\d+)/i);
+      const ttl = m ? Math.max(60, Math.min(21600, Number(m[1]))) * 1e3 : 3600 * 1e3;
+      const body = await res.json();
+      const keys = {};
+      for (const k of body.keys || []) {
+        if (k?.kid) keys[k.kid] = k;
+      }
+      if (Object.keys(keys).length > 0) {
+        jwkCache = { keys, expiresAt: now + ttl };
+        return keys;
+      }
+      lastErr = new Error("Empty Firebase JWK response");
+    } catch (err) {
+      clearTimeout(timer);
+      lastErr = err;
+    }
   }
-  const cc = res.headers.get("cache-control") || "";
-  const m = cc.match(/max-age=(\d+)/i);
-  const ttl = m ? Math.max(60, Math.min(21600, Number(m[1]))) * 1e3 : 3600 * 1e3;
-  const body = await res.json();
-  const keys = {};
-  for (const k of body.keys || []) {
-    if (k?.kid) keys[k.kid] = k;
-  }
-  jwkCache = { keys, expiresAt: now + ttl };
-  return keys;
+  if (!force && jwkCache?.keys && Object.keys(jwkCache.keys).length > 0) return jwkCache.keys;
+  throw lastErr instanceof Error ? lastErr : new Error("Unable to load Firebase JWKs");
 }
 async function verifyFirebaseRequestToken(request, env) {
   const authHeader = request.headers.get("authorization") || request.headers.get("Authorization") || "";
@@ -278,10 +296,10 @@ async function verifyFirebaseRequestToken(request, env) {
     if (typeof payloadJson.exp !== "number" || !Number.isFinite(payloadJson.exp) || payloadJson.exp <= nowSec) {
       return null;
     }
-    if (typeof payloadJson.iat !== "number" || !Number.isFinite(payloadJson.iat) || payloadJson.iat <= 0 || payloadJson.iat > nowSec + 60 || payloadJson.iat >= payloadJson.exp) {
+    if (typeof payloadJson.iat !== "number" || !Number.isFinite(payloadJson.iat) || payloadJson.iat <= 0 || payloadJson.iat > nowSec + 300 || payloadJson.iat >= payloadJson.exp) {
       return null;
     }
-    if (typeof payloadJson.auth_time !== "number" || !Number.isFinite(payloadJson.auth_time) || payloadJson.auth_time <= 0 || payloadJson.auth_time > nowSec + 60) {
+    if (typeof payloadJson.auth_time !== "number" || !Number.isFinite(payloadJson.auth_time) || payloadJson.auth_time <= 0 || payloadJson.auth_time > nowSec + 300) {
       return null;
     }
     let keys = await loadFirebaseJwks(false);

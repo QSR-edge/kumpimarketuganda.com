@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { getEligibleSubscriptionPackages, resolveSubscriptionTierId } from '../lib/packages';
 import {
@@ -7,6 +7,7 @@ import {
   Clock,
   Layers,
   AlertTriangle,
+  WifiOff,
   RefreshCw,
   ArrowUpRight,
   PlusCircle,
@@ -55,6 +56,12 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
 
   const [showHistory, setShowHistory] = useState<boolean>(!compact);
 
+  useEffect(() => {
+    if (currentUser?.id && !historyOnly) {
+      void refreshUserSubscription();
+    }
+  }, [currentUser?.id, historyOnly]);
+
   if (!currentUser?.id) {
     return (
       <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -85,6 +92,10 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
   const eligiblePackages = getEligibleSubscriptionPackages(settings);
   const sub = userSubscription?.subscription || null;
   const hasSub = Boolean(userSubscription?.hasSubscription && sub);
+  const confirmedNoPlan = Boolean(
+    !hasSub && !subscriptionLoading && !subscriptionLoadError && userSubscription?.hasSubscription === false
+  );
+  const isUnverifiedConnection = !hasSub && !confirmedNoPlan;
   const isActive = Boolean(userSubscription?.isActive);
   const isExpired = Boolean(hasSub && userSubscription?.isExpired);
   const isExpiringSoon = Boolean(isActive && userSubscription?.isExpiringSoon);
@@ -196,15 +207,23 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
                 </span>
               )}
 
-              {!hasSub && !subscriptionLoading && !subscriptionLoadError && (
+              {confirmedNoPlan && (
                 <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-slate-200 text-slate-700">
                   NO ACTIVE PLAN
                 </span>
               )}
 
               {subscriptionLoadError && !hasSub && (
-                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800">
+                  <WifiOff className="w-3 h-3" />
                   PACKAGE STATUS UNAVAILABLE
+                </span>
+              )}
+
+              {subscriptionLoadError && hasSub && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-400/20 text-amber-200 border border-amber-300/30">
+                  <WifiOff className="w-3 h-3" />
+                  SYNC PAUSED · VERIFIED CACHE
                 </span>
               )}
 
@@ -226,7 +245,15 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
                 isActive ? 'text-white' : 'text-slate-900'
               }`}
             >
-              {hasSub ? sub?.packageName || 'Premium Package' : subscriptionLoading ? 'Checking your package status…' : subscriptionLoadError ? 'Unable to verify your package' : 'Unlock a Premium Account Package'}
+              {hasSub
+                ? sub?.packageName || 'Premium Package'
+                : subscriptionLoading
+                  ? 'Checking your package status…'
+                  : subscriptionLoadError
+                    ? 'Unable to verify your package'
+                    : confirmedNoPlan
+                      ? 'Unlock a Premium Account Package'
+                      : 'Checking your package status…'}
             </h2>
           </div>
         </div>
@@ -261,7 +288,7 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
             </button>
           )}
 
-          {(!hasSub || activeTierIdx < eligiblePackages.length - 1) && (
+          {(confirmedNoPlan || (hasSub && activeTierIdx < eligiblePackages.length - 1)) && (
             <button
               type="button"
               onClick={() =>
@@ -502,8 +529,44 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
 
 
         </div>
+      ) : isUnverifiedConnection ? (
+        <div className="p-4 sm:p-5 space-y-3">
+          {subscriptionLoading ? (
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-center gap-3 text-xs text-slate-700">
+              <RefreshCw className="w-4 h-4 text-emerald-600 animate-spin shrink-0" />
+              <div>
+                <p className="font-bold text-slate-900">Verifying your subscription with Kumpi Market…</p>
+                <p className="text-slate-500 mt-0.5">
+                  Checking your active package and listing slots. This stays lightweight on mobile data and 2G connections.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+              <div className="flex items-start gap-2.5 text-amber-950">
+                <WifiOff className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-extrabold">Could not verify your subscription on this connection</p>
+                  <p className="text-amber-900 mt-0.5">
+                    Your connection was interrupted or timed out before the server responded. Your account has not been marked as inactive — tap Retry Verification once your mobile data or Wi-Fi stabilizes.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  void refreshUserSubscription();
+                }}
+                className="shrink-0 px-3.5 py-2 bg-slate-900 hover:bg-black text-white rounded-lg font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${subscriptionLoading ? 'animate-spin' : ''}`} />
+                <span>Retry Verification</span>
+              </button>
+            </div>
+          )}
+        </div>
       ) : (
-        /* Empty state with quick summary of all 4 packages */
+        /* Server-confirmed empty state with quick summary of all 4 packages */
         <div className="p-4 sm:p-5 space-y-3">
           <p className="text-xs text-slate-600">
             Choose one of our 4 official subscription packages via JjumaPay to unlock multi-product slots, free editing, instant slot replacement when deleting/updating items, and free reposting:

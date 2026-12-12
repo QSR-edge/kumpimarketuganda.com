@@ -466,14 +466,14 @@ var DEFAULT_D1_DATABASE_ID = "fac8c3eb-b26e-448b-a288-850ba3df904b";
 var ADMIN_EMAIL = "saviorquest3@gmail.com";
 var FIREBASE_PROJECT_ID = "kumpimarketuganda";
 var GOOGLE_JWK_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
-async function fetchCallerFromAccountWorker(request, env) {
+async function fetchCallerFromAccountWorker(request, env, timeoutMs = 2500) {
   const authHeader = request.headers.get("authorization") || request.headers.get("Authorization") || "";
   if (!authHeader.toLowerCase().startsWith("bearer ")) return null;
   const base = String(env.ACCOUNT_WORKER_URL || DEFAULT_ACCOUNT_WORKER_URL).trim().replace(/\/+$/, "");
   if (!base) return null;
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3500);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     const res = await fetch(`${base}/api/d1?action=user`, {
       method: "GET",
       headers: {
@@ -579,58 +579,103 @@ function decodeBase64UrlBytes(segment) {
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
 }
+var WorkerJwkFetchError = class extends Error {
+  constructor(message = "Unable to load Firebase JWKs") {
+    super(message);
+    this.name = "WorkerJwkFetchError";
+  }
+};
 async function loadWorkerFirebaseJwks(force = false) {
   const now = Date.now();
   if (!force && workerJwkCache && now < workerJwkCache.expiresAt) {
     return workerJwkCache.keys;
   }
-  const res = await fetch(GOOGLE_JWK_URL, { headers: { Accept: "application/json" } });
-  if (!res.ok) {
-    if (workerJwkCache?.keys) return workerJwkCache.keys;
-    throw new Error("Unable to load Firebase JWKs");
+  let lastErr = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    try {
+      const res = await fetch(GOOGLE_JWK_URL, {
+        headers: { Accept: "application/json" },
+        signal: controller.signal
+      }).finally(() => clearTimeout(timer));
+      if (!res.ok) {
+        lastErr = new WorkerJwkFetchError(`JWK HTTP ${res.status}`);
+        continue;
+      }
+      const cc = res.headers.get("cache-control") || "";
+      const m = cc.match(/max-age=(\d+)/i);
+      const ttl = m ? Math.max(60, Math.min(21600, Number(m[1]))) * 1e3 : 3600 * 1e3;
+      const body = await res.json();
+      const keys = {};
+      for (const k of body.keys || []) {
+        if (k?.kid) keys[k.kid] = k;
+      }
+      if (Object.keys(keys).length > 0) {
+        workerJwkCache = { keys, expiresAt: now + ttl };
+        return keys;
+      }
+      lastErr = new WorkerJwkFetchError("Empty Firebase JWK set");
+    } catch (err) {
+      clearTimeout(timer);
+      lastErr = err;
+    }
   }
-  const cc = res.headers.get("cache-control") || "";
-  const m = cc.match(/max-age=(\d+)/i);
-  const ttl = m ? Math.max(60, Math.min(21600, Number(m[1]))) * 1e3 : 3600 * 1e3;
-  const body = await res.json();
-  const keys = {};
-  for (const k of body.keys || []) {
-    if (k?.kid) keys[k.kid] = k;
+  if (!force && workerJwkCache?.keys && Object.keys(workerJwkCache.keys).length > 0) {
+    return workerJwkCache.keys;
   }
-  workerJwkCache = { keys, expiresAt: now + ttl };
-  return keys;
+  throw lastErr instanceof WorkerJwkFetchError ? lastErr : new WorkerJwkFetchError();
 }
-var MAX_BEARER_TOKEN_CHARS = 8192;
-async function verifyFirebaseRequestToken(request) {
+var MAX_BEARER_TOKEN_CHARS = 16384;
+async function verifyFirebaseRequestTokenDetailed(request) {
   const authHeader = request.headers.get("authorization") || request.headers.get("Authorization") || "";
-  if (authHeader.length > MAX_BEARER_TOKEN_CHARS + 16) return null;
+  if (authHeader.length > MAX_BEARER_TOKEN_CHARS + 16) return { auth: null, jwkUnavailable: false };
   const match = authHeader.match(/^Bearer\s+([^\s]+)$/i);
   const token = match ? match[1].trim() : "";
-  if (!token || token.length > MAX_BEARER_TOKEN_CHARS) return null;
+  if (!token || token.length > MAX_BEARER_TOKEN_CHARS) return { auth: null, jwkUnavailable: false };
   const parts = token.split(".");
-  if (parts.length !== 3) return null;
+  if (parts.length !== 3) return { auth: null, jwkUnavailable: false };
   try {
     const headerJson = JSON.parse(new TextDecoder().decode(decodeBase64UrlBytes(parts[0])));
-    if (headerJson.alg !== "RS256" || !headerJson.kid) return null;
-    if (headerJson.typ && headerJson.typ !== "JWT") return null;
+    if (headerJson.alg !== "RS256" || !headerJson.kid) return { auth: null, jwkUnavailable: false };
+    if (headerJson.typ && headerJson.typ !== "JWT") return { auth: null, jwkUnavailable: false };
     const payloadJson = JSON.parse(new TextDecoder().decode(decodeBase64UrlBytes(parts[1])));
     const nowSec = Math.floor(Date.now() / 1e3);
     const expectedIss = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
-    if (payloadJson.aud !== FIREBASE_PROJECT_ID || payloadJson.iss !== expectedIss) return null;
-    if (typeof payloadJson.sub !== "string" || !/^[A-Za-z0-9_.:-]{4,128}$/.test(payloadJson.sub)) return null;
-    if (payloadJson.user_id !== void 0 && payloadJson.user_id !== payloadJson.sub) return null;
-    if (typeof payloadJson.exp !== "number" || !Number.isFinite(payloadJson.exp) || payloadJson.exp <= nowSec) return null;
-    if (typeof payloadJson.iat !== "number" || !Number.isFinite(payloadJson.iat) || payloadJson.iat > nowSec + 300) return null;
-    if (typeof payloadJson.auth_time !== "number" || !Number.isFinite(payloadJson.auth_time) || payloadJson.auth_time <= 0 || payloadJson.auth_time > nowSec + 60) {
-      return null;
+    if (payloadJson.aud !== FIREBASE_PROJECT_ID || payloadJson.iss !== expectedIss) {
+      return { auth: null, jwkUnavailable: false };
     }
-    let keys = await loadWorkerFirebaseJwks(false);
+    if (typeof payloadJson.sub !== "string" || !/^[A-Za-z0-9_.:-]{4,128}$/.test(payloadJson.sub)) {
+      return { auth: null, jwkUnavailable: false };
+    }
+    if (payloadJson.user_id !== void 0 && payloadJson.user_id !== payloadJson.sub) {
+      return { auth: null, jwkUnavailable: false };
+    }
+    if (typeof payloadJson.exp !== "number" || !Number.isFinite(payloadJson.exp) || payloadJson.exp <= nowSec) {
+      return { auth: null, jwkUnavailable: false };
+    }
+    if (typeof payloadJson.iat !== "number" || !Number.isFinite(payloadJson.iat) || payloadJson.iat > nowSec + 300) {
+      return { auth: null, jwkUnavailable: false };
+    }
+    if (typeof payloadJson.auth_time !== "number" || !Number.isFinite(payloadJson.auth_time) || payloadJson.auth_time <= 0 || payloadJson.auth_time > nowSec + 300) {
+      return { auth: null, jwkUnavailable: false };
+    }
+    let keys;
+    try {
+      keys = await loadWorkerFirebaseJwks(false);
+    } catch {
+      return { auth: null, jwkUnavailable: true };
+    }
     let jwk = keys[headerJson.kid];
     if (!jwk) {
-      keys = await loadWorkerFirebaseJwks(true);
-      jwk = keys[headerJson.kid];
+      try {
+        keys = await loadWorkerFirebaseJwks(true);
+        jwk = keys[headerJson.kid];
+      } catch {
+        return { auth: null, jwkUnavailable: true };
+      }
     }
-    if (!jwk) return null;
+    if (!jwk) return { auth: null, jwkUnavailable: false };
     const cryptoKey = await crypto.subtle.importKey(
       "jwk",
       jwk,
@@ -645,17 +690,24 @@ async function verifyFirebaseRequestToken(request) {
     const dataBuf = new Uint8Array(dataBytes.byteLength);
     dataBuf.set(dataBytes);
     const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", cryptoKey, sigBuf.buffer, dataBuf.buffer);
-    if (!valid) return null;
+    if (!valid) return { auth: null, jwkUnavailable: false };
     return {
-      uid: payloadJson.sub,
-      email: typeof payloadJson.email === "string" ? payloadJson.email.trim().toLowerCase() : "",
-      emailVerified: Boolean(payloadJson.email_verified),
-      name: typeof payloadJson.name === "string" ? payloadJson.name.trim() : void 0,
-      picture: typeof payloadJson.picture === "string" ? payloadJson.picture.trim() : void 0
+      auth: {
+        uid: payloadJson.sub,
+        email: typeof payloadJson.email === "string" ? payloadJson.email.trim().toLowerCase() : "",
+        emailVerified: Boolean(payloadJson.email_verified),
+        name: typeof payloadJson.name === "string" ? payloadJson.name.trim() : void 0,
+        picture: typeof payloadJson.picture === "string" ? payloadJson.picture.trim() : void 0
+      },
+      jwkUnavailable: false
     };
   } catch {
-    return null;
+    return { auth: null, jwkUnavailable: false };
   }
+}
+async function verifyFirebaseRequestToken(request) {
+  const res = await verifyFirebaseRequestTokenDetailed(request);
+  return res.auth;
 }
 var GMAIL_ONLY_RE = /^[^\s@]+@gmail\.com$/i;
 var GMAIL_ONLY_ERROR = "Only @gmail.com email addresses are allowed.";
@@ -908,6 +960,7 @@ var D1_SCHEMA_STATEMENTS = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_listings_status_district ON listings(status, district)`,
   `CREATE INDEX IF NOT EXISTS idx_listings_category ON listings(category_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_listings_seller ON listings(seller_id, status, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_wanted_status ON wanted_requests(status)`,
   `CREATE INDEX IF NOT EXISTS idx_payments_seller ON payments(seller_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at)`,
@@ -1449,27 +1502,68 @@ async function enforceSubscriptionExpiryInWorker(db, targetUserId) {
   }
   return expiredCount;
 }
-async function computeUserSubscriptionSummary(db, userId) {
-  await enforceSubscriptionExpiryInWorker(db, userId);
-  const { pkgMap } = await getWorkerSettingsAndPackages(db);
-  const subRes = await db.prepare(`SELECT raw_json FROM package_subscriptions WHERE user_id = ? ORDER BY updated_at DESC, purchase_date DESC`).bind(userId).all().catch(() => ({ results: [] }));
+async function computeUserSubscriptionSummary(db, userIdOrIds) {
+  const userIds = Array.from(
+    new Set(
+      (Array.isArray(userIdOrIds) ? userIdOrIds : [userIdOrIds]).map((v) => String(v || "").trim()).filter(Boolean)
+    )
+  );
+  if (userIds.length === 0) {
+    return {
+      hasSubscription: false,
+      subscription: null,
+      history: [],
+      isActive: false,
+      isExpired: false,
+      isExpiringSoon: false,
+      remainingDays: 0,
+      maxSlots: 0,
+      usedSlots: 0,
+      availableSlots: 0,
+      activeListingIds: [],
+      privileges: {}
+    };
+  }
+  const placeholders = userIds.map(() => "?").join(", ");
+  const [settingsResult, subRes, adsRes] = await Promise.all([
+    getWorkerSettingsAndPackages(db),
+    db.prepare(`SELECT raw_json FROM package_subscriptions WHERE user_id IN (${placeholders}) ORDER BY updated_at DESC, purchase_date DESC`).bind(...userIds).all(),
+    db.prepare(`SELECT raw_json FROM listings WHERE seller_id IN (${placeholders})`).bind(...userIds).all().catch(() => ({ results: [] }))
+  ]);
+  const { pkgMap } = settingsResult;
+  const nowMs = Date.now();
   const historySubs = [];
+  const seenSubIds = /* @__PURE__ */ new Set();
+  const expiredOwnerIdsToEnforce = /* @__PURE__ */ new Set();
   for (const r of subRes.results || []) {
     try {
       const s = JSON.parse(r.raw_json);
-      if (s?.id) historySubs.push(s);
+      if (!s?.id || seenSubIds.has(String(s.id))) continue;
+      seenSubIds.add(String(s.id));
+      const expMs2 = s.expiresAt ? new Date(s.expiresAt).getTime() : NaN;
+      if (s.status === "active" && Number.isFinite(expMs2) && expMs2 <= nowMs) {
+        s.status = "expired";
+        if (s.userId) expiredOwnerIdsToEnforce.add(String(s.userId));
+      }
+      historySubs.push(s);
     } catch {
     }
   }
-  const nowMs = Date.now();
+  if (expiredOwnerIdsToEnforce.size > 0) {
+    await Promise.all(
+      Array.from(expiredOwnerIdsToEnforce).map((ownerId) => enforceSubscriptionExpiryInWorker(db, ownerId))
+    ).catch(() => {
+    });
+  }
   const activeSub = historySubs.find((s) => s.status === "active" && new Date(s.expiresAt).getTime() > nowMs) || null;
   const currentSub = activeSub || historySubs[0] || null;
-  const adsRes = await db.prepare(`SELECT raw_json FROM listings WHERE seller_id = ?`).bind(userId).all().catch(() => ({ results: [] }));
   const activeListingIds = [];
+  const seenListingIds = /* @__PURE__ */ new Set();
   for (const r of adsRes.results || []) {
     try {
       const ad = JSON.parse(r.raw_json);
-      if (isWorkerListingActiveSlot(ad, nowMs)) {
+      if (ad?.id && !seenListingIds.has(String(ad.id)) && isWorkerListingActiveSlot(ad, nowMs)) {
+        seenListingIds.add(String(ad.id));
         activeListingIds.push(String(ad.id));
       }
     } catch {
@@ -2463,8 +2557,19 @@ async function uploadImagesToR2Binding(images, prefix, env, origin, ownerUid = "
       if (!scan.ok) {
         return { urls: [], provider: "inline_fallback", error: scan.reason };
       }
+      const declaredByFormat = {
+        "image/jpeg": "image/jpeg",
+        "image/jpg": "image/jpeg",
+        "image/png": "image/png"
+      };
+      if (declaredByFormat[declaredMime] !== scan.contentType) {
+        return { urls: [], provider: "inline_fallback", error: "Image security check failed: the declared file type does not match its actual contents. Please upload a genuine JPG or PNG photo." };
+      }
       parsedImages.push({ raw: img, bytes: scan.stripped, ext: scan.ext, contentType: scan.contentType });
     } else {
+      if (prefix === "ad" || prefix.startsWith("ad_")) {
+        return { urls: [], provider: "inline_fallback", error: "Blocked unverified image link. Please select the original JPG or PNG photo from your device so it can be security-checked." };
+      }
       parsedImages.push({ raw: img });
     }
   }
@@ -3700,6 +3805,14 @@ async function handleD1(request, url, env) {
       outHeaders.set("X-Kumpi-Edge-Cache", "MISS");
       return new Response(res.body, { status: res.status, headers: outHeaders });
     }
+    if (action === "user-subscription") {
+      const privateHeaders = new Headers(res.headers);
+      privateHeaders.set("Cache-Control", "private, no-store, no-cache, max-age=0, must-revalidate");
+      privateHeaders.set("Pragma", "no-cache");
+      privateHeaders.set("Expires", "0");
+      privateHeaders.set("Vary", "Authorization");
+      return new Response(res.body, { status: res.status, statusText: res.statusText, headers: privateHeaders });
+    }
     return res;
   };
   if (request.method === "OPTIONS") {
@@ -3710,10 +3823,13 @@ async function handleD1(request, url, env) {
   const dbId = String(env.CLOUDFLARE_D1_DATABASE_ID || DEFAULT_D1_DATABASE_ID);
   const usersDbId = String(env.CLOUDFLARE_USERS_D1_DATABASE_ID || "");
   const configured = Boolean(db);
-  const auth = await verifyFirebaseRequestToken(request);
+  const authResult = await verifyFirebaseRequestTokenDetailed(request);
+  const auth = authResult.auth;
+  const authJwkUnavailable = authResult.jwkUnavailable;
   if (auth && !isAllowedGmailEmail(auth.email)) {
     return jsonResponse({ success: false, code: "GMAIL_ONLY_REQUIRED", error: GMAIL_ONLY_ERROR }, 403);
   }
+  const isFastUserSubGet = request.method === "GET" && action === "user-subscription";
   let callerUser = null;
   if (db) {
     await ensureD1Schema(db);
@@ -3724,7 +3840,7 @@ async function handleD1(request, url, env) {
       callerUser = await findUserForAuth(usersDb, auth, void 0, void 0, false);
     }
   }
-  if (auth && !callerUser) {
+  if (auth && !callerUser && !isFastUserSubGet) {
     callerUser = await fetchCallerFromAccountWorker(request, env);
   }
   const callerIsAdmin = isCallerAdmin(auth, callerUser, env);
@@ -3790,16 +3906,41 @@ async function handleD1(request, url, env) {
           if (r?.id) suspendedIds.add(r.id);
         }
       }
-      const qRes = await db.prepare(`SELECT raw_json FROM listings ORDER BY is_promoted DESC, created_at DESC`).all();
+      const catFilterLower = categoryFilter.toLowerCase();
+      const distFilterLower = districtFilter.toLowerCase();
+      const condFilterLower = conditionFilter.toLowerCase();
+      const where = [];
+      const bindings = [];
+      if (!sellerFilter && !callerIsAdmin) {
+        where.push(`status = 'active'`);
+      } else if (statusFilter && statusFilter !== "all") {
+        where.push(`LOWER(status) = ?`);
+        bindings.push(statusFilter);
+      }
+      if (sellerFilter) {
+        where.push(`seller_id = ?`);
+        bindings.push(sellerFilter);
+      }
+      if (categoryFilter && catFilterLower !== "all") {
+        where.push(`(category_id = ? OR LOWER(category_name) = ?)`);
+        bindings.push(categoryFilter, catFilterLower);
+      }
+      if (districtFilter && distFilterLower !== "all" && !distFilterLower.includes("all")) {
+        where.push(`(LOWER(district) LIKE ? OR LOWER(?) LIKE '%' || LOWER(district) || '%' OR LOWER(town) LIKE ?)`);
+        bindings.push(`%${distFilterLower}%`, distFilterLower, `%${distFilterLower}%`);
+      }
+      if (conditionFilter && condFilterLower !== "all") {
+        where.push(`LOWER(condition) = ?`);
+        bindings.push(condFilterLower);
+      }
+      const listingsSql = `SELECT raw_json FROM listings${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY is_promoted DESC, created_at DESC`;
+      const qRes = await db.prepare(listingsSql).bind(...bindings).all();
       if (!qRes.success) {
         return jsonResponse({ success: false, configured: true, error: "Cloudflare D1 query failed" }, 502);
       }
       const threeDaysMs = 3 * 24 * 60 * 60 * 1e3;
       const now = Date.now();
       const searchTokens = searchFilter ? searchFilter.toLowerCase().split(/\s+/).filter(Boolean) : [];
-      const catFilterLower = categoryFilter.toLowerCase();
-      const distFilterLower = districtFilter.toLowerCase();
-      const condFilterLower = conditionFilter.toLowerCase();
       const listings = [];
       for (const row of qRes.results || []) {
         try {
@@ -4096,81 +4237,76 @@ async function handleD1(request, url, env) {
       if (!auth) return jsonResponse({ success: false, error: "Authentication required" }, 401);
       if (!callerIsAdmin) return jsonResponse({ success: false, error: "Admin permission required" }, 403);
       await ensureD1Schema(db);
-      const [usersCountRes, listingsRes, paymentsRes, reportsRes, wantedRes] = await Promise.all([
-        usersDb ? usersDb.prepare(`SELECT COUNT(*) AS cnt FROM users`).first().then((r) => Number(r?.cnt || 0)).catch(() => 0) : (async () => {
-          const authHeader = request.headers.get("authorization") || request.headers.get("Authorization") || "";
-          if (!authHeader) return 0;
-          const base = String(env.ACCOUNT_WORKER_URL || DEFAULT_ACCOUNT_WORKER_URL).trim().replace(/\/+$/, "");
-          const r = await fetch(`${base}/api/d1?action=users`, {
-            headers: { Authorization: authHeader, Accept: "application/json" }
-          }).catch(() => null);
-          if (!r || !r.ok) return 0;
-          const j = await r.json().catch(() => null);
-          return Array.isArray(j?.users) ? j.users.length : 0;
-        })(),
-        db.prepare(`SELECT raw_json FROM listings`).all(),
-        db.prepare(`SELECT raw_json FROM payments`).all(),
-        db.prepare(`SELECT raw_json FROM reports`).all(),
-        db.prepare(`SELECT raw_json FROM wanted_requests`).all()
+      const usersCountPromise = usersDb ? usersDb.prepare(`SELECT COUNT(*) AS cnt FROM users`).first().then((r) => Number(r?.cnt || 0)).catch(() => 0) : (async () => {
+        const authHeader = request.headers.get("authorization") || request.headers.get("Authorization") || "";
+        if (!authHeader) return 0;
+        const base = String(env.ACCOUNT_WORKER_URL || DEFAULT_ACCOUNT_WORKER_URL).trim().replace(/\/+$/, "");
+        const r = await fetch(`${base}/api/d1?action=users`, {
+          headers: { Authorization: authHeader, Accept: "application/json" }
+        }).catch(() => null);
+        if (!r || !r.ok) return 0;
+        const j = await r.json().catch(() => null);
+        return Array.isArray(j?.users) ? j.users.length : 0;
+      })();
+      const [
+        usersCount,
+        listingStats,
+        categoryRows,
+        paymentStats,
+        packageRows,
+        reportsCount,
+        wantedCount
+      ] = await Promise.all([
+        usersCountPromise,
+        db.prepare(`
+          SELECT
+            COUNT(*) AS totalListings,
+            COALESCE(SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END), 0) AS activeListingsCount,
+            COALESCE(SUM(CASE WHEN fee_paid_ugx > 0 THEN 1 ELSE 0 END), 0) AS paidListingsCount,
+            COALESCE(SUM(CASE WHEN status = 'pending_moderation' THEN 1 ELSE 0 END), 0) AS pendingReviewCount
+          FROM listings
+        `).first(),
+        db.prepare(`
+          SELECT COALESCE(NULLIF(category_name, ''), 'General') AS categoryName, COUNT(*) AS count
+          FROM listings
+          GROUP BY COALESCE(NULLIF(category_name, ''), 'General')
+        `).all(),
+        db.prepare(`
+          SELECT COALESCE(SUM(CASE WHEN status = 'successful' THEN amount_ugx ELSE 0 END), 0) AS totalRevenueUgx
+          FROM payments
+        `).first(),
+        db.prepare(`
+          SELECT
+            COALESCE(NULLIF(package_name, ''), NULLIF(package_id, ''), 'Standard Ad') AS packageName,
+            COALESCE(SUM(amount_ugx), 0) AS amountUgx,
+            COUNT(*) AS count
+          FROM payments
+          WHERE status = 'successful'
+          GROUP BY COALESCE(NULLIF(package_name, ''), NULLIF(package_id, ''), 'Standard Ad')
+        `).all(),
+        db.prepare(`SELECT COUNT(*) AS cnt FROM reports WHERE status = 'pending'`).first(),
+        db.prepare(`SELECT COUNT(*) AS cnt FROM wanted_requests`).first()
       ]);
-      const usersCount = usersCountRes;
-      const listings = (listingsRes.results || []).map((r) => {
-        try {
-          return JSON.parse(r.raw_json);
-        } catch {
-          return null;
-        }
-      }).filter(Boolean);
-      const payments = (paymentsRes.results || []).map((r) => {
-        try {
-          return JSON.parse(r.raw_json);
-        } catch {
-          return null;
-        }
-      }).filter(Boolean);
-      const reports = (reportsRes.results || []).map((r) => {
-        try {
-          return JSON.parse(r.raw_json);
-        } catch {
-          return null;
-        }
-      }).filter(Boolean);
-      const activeListingsCount = listings.filter((l) => l.status === "active").length;
-      const paidListingsCount = listings.filter((l) => Number(l.feePaidUgx || 0) > 0).length;
-      const pendingReviewCount = listings.filter((l) => l.status === "pending_moderation").length;
-      const reportedListingsCount = reports.filter((r) => r.status === "pending").length;
-      const totalRevenueUgx = payments.reduce((acc, p) => {
-        if (p.status === "successful") return acc + Number(p.amountUgx || 0);
-        return acc;
-      }, 0);
-      const catMap = /* @__PURE__ */ new Map();
-      for (const l of listings) {
-        const cn = String(l.categoryName || "General");
-        catMap.set(cn, (catMap.get(cn) || 0) + 1);
-      }
-      const categoryDistribution = Array.from(catMap.entries()).map(([categoryName, count]) => ({ categoryName, count }));
-      const pkgMap = /* @__PURE__ */ new Map();
-      for (const p of payments) {
-        if (p.status !== "successful") continue;
-        const pn = String(p.packageName || p.packageId || "Standard Ad");
-        const cur = pkgMap.get(pn) || { packageName: pn, amountUgx: 0, count: 0 };
-        cur.amountUgx += Number(p.amountUgx || 0);
-        cur.count += 1;
-        pkgMap.set(pn, cur);
-      }
       return jsonResponse({
         success: true,
         configured: true,
         stats: {
           totalUsers: usersCount,
-          activeListingsCount,
-          paidListingsCount,
-          totalRevenueUgx,
-          pendingReviewCount,
-          reportedListingsCount,
-          totalWantedCount: (wantedRes.results || []).length,
-          categoryDistribution,
-          revenueByPackage: Array.from(pkgMap.values()),
+          activeListingsCount: Number(listingStats?.activeListingsCount || 0),
+          paidListingsCount: Number(listingStats?.paidListingsCount || 0),
+          totalRevenueUgx: Number(paymentStats?.totalRevenueUgx || 0),
+          pendingReviewCount: Number(listingStats?.pendingReviewCount || 0),
+          reportedListingsCount: Number(reportsCount?.cnt || 0),
+          totalWantedCount: Number(wantedCount?.cnt || 0),
+          categoryDistribution: (categoryRows.results || []).map((row) => ({
+            categoryName: String(row.categoryName || "General"),
+            count: Number(row.count || 0)
+          })),
+          revenueByPackage: (packageRows.results || []).map((row) => ({
+            packageName: String(row.packageName || "Standard Ad"),
+            amountUgx: Number(row.amountUgx || 0),
+            count: Number(row.count || 0)
+          })),
           recentZeroResultSearches: []
         }
       });
@@ -4334,11 +4470,47 @@ async function handleD1(request, url, env) {
     }
     if (action === "user-subscription") {
       if (!db) return jsonResponse({ success: false, configured: false, error: "D1 not configured" }, 503);
+      if (authJwkUnavailable) {
+        return jsonResponse({
+          success: false,
+          configured: true,
+          error: "Authentication verification service is temporarily unavailable. Please retry.",
+          code: "TOKEN_VERIFICATION_UNAVAILABLE"
+        }, 503);
+      }
       if (!auth) return jsonResponse({ success: false, error: "Authentication required" }, 401);
       const reqUserId = String(url.searchParams.get("userId") || "").trim();
-      const targetUserId = callerIsAdmin && reqUserId ? reqUserId : callerUser?.id || auth.uid;
-      const summary = await computeUserSubscriptionSummary(db, targetUserId);
-      return jsonResponse({ success: true, configured: true, summary });
+      try {
+        const [remoteCallerUser, emailSubRows] = await Promise.all([
+          !callerUser ? fetchCallerFromAccountWorker(request, env, 2200) : Promise.resolve(callerUser),
+          auth.emailVerified && auth.email ? db.prepare(
+            `SELECT user_id FROM package_subscriptions
+                 WHERE LOWER(json_extract(raw_json, '$.userEmail')) = LOWER(?)
+                 ORDER BY updated_at DESC, purchase_date DESC LIMIT 20`
+          ).bind(auth.email).all().catch(() => ({ results: [] })) : Promise.resolve({ results: [] })
+        ]);
+        const effectiveCaller = callerUser || remoteCallerUser;
+        const effectiveIsAdmin = isCallerAdmin(auth, effectiveCaller, env);
+        let targetIds;
+        if (effectiveIsAdmin && reqUserId) {
+          targetIds = [reqUserId];
+        } else {
+          const emailMatchedIds = (emailSubRows.results || []).map((r) => String(r?.user_id || "").trim()).filter(Boolean);
+          targetIds = Array.from(
+            new Set([effectiveCaller?.id, auth.uid, ...emailMatchedIds].map((v) => String(v || "").trim()).filter(Boolean))
+          );
+        }
+        const summary = await computeUserSubscriptionSummary(db, targetIds);
+        return jsonResponse({ success: true, configured: true, summary });
+      } catch (error) {
+        console.error("[user-subscription] Failed to read subscription summary:", error);
+        return jsonResponse({
+          success: false,
+          configured: true,
+          error: "Unable to verify your subscription right now. Please try again.",
+          code: "SUBSCRIPTION_LOOKUP_FAILED"
+        }, 503);
+      }
     }
     if (action === "admin-subscriptions") {
       if (!db) return jsonResponse({ success: false, configured: false, error: "D1 not configured" }, 503);
@@ -6571,14 +6743,44 @@ async function handleD1(request, url, env) {
         }
         const resolved = resolveWorkerPkgForTier(pkgMap, body.packageId);
         if (!resolved) return jsonResponse({ success: false, error: "Package must be Bronze, Business Pro Pack, Business Golden, or Diamond." }, 400);
+        let resolvedEmail = String(body.userEmail || "").trim().toLowerCase();
+        let resolvedName = String(body.userName || "").trim();
+        let resolvedPhone = String(body.userPhone || "").trim();
+        if (!resolvedEmail) {
+          if (usersDb) {
+            const targetUser = await findUserForAuth(usersDb, null, userId, void 0, true).catch(() => null);
+            if (targetUser) {
+              resolvedEmail = String(targetUser.email || "").trim().toLowerCase();
+              resolvedName = resolvedName || String(targetUser.businessName || targetUser.name || "").trim();
+              resolvedPhone = resolvedPhone || String(targetUser.phone || "").trim();
+            }
+          } else {
+            const acctBase = String(env.ACCOUNT_WORKER_URL || DEFAULT_ACCOUNT_WORKER_URL).trim().replace(/\/+$/, "");
+            const authHeader = request.headers.get("authorization") || request.headers.get("Authorization") || "";
+            if (acctBase && authHeader) {
+              try {
+                const uRes = await fetch(`${acctBase}/api/d1?action=user&id=${encodeURIComponent(userId)}`, {
+                  headers: { Authorization: authHeader, Accept: "application/json" }
+                });
+                const uJson = await uRes.json().catch(() => null);
+                if (uJson?.user) {
+                  resolvedEmail = String(uJson.user.email || "").trim().toLowerCase();
+                  resolvedName = resolvedName || String(uJson.user.businessName || uJson.user.name || "").trim();
+                  resolvedPhone = resolvedPhone || String(uJson.user.phone || "").trim();
+                }
+              } catch {
+              }
+            }
+          }
+        }
         const amountUgx = Math.max(0, Number(body.amountUgx ?? resolved.pkg.feeUgx ?? 0));
-        const customDays = Number(body.durationDays || 0);
+        const customDays = Number(body.extendDays ?? body.durationDays ?? body.days ?? 0);
         const customLimit = Number(body.listingLimit || 0);
         const grantRes = await activateOrUpdateSubscriptionInWorker(db, {
           userId,
-          userEmail: String(body.userEmail || ""),
-          userName: String(body.userName || ""),
-          userPhone: String(body.userPhone || ""),
+          userEmail: resolvedEmail,
+          userName: resolvedName,
+          userPhone: resolvedPhone,
           packageId: resolved.key,
           mode: "admin_grant",
           paymentReference: String(body.paymentReference || `ADMIN-${Date.now().toString().slice(-6)}`),
@@ -6593,10 +6795,16 @@ async function handleD1(request, url, env) {
           return jsonResponse({ success: false, error: grantRes.conflictError || "Failed to grant subscription." }, 500);
         }
         if (customDays > 0 || customLimit > 0) {
+          const patchedExpiresAt = customDays > 0 ? new Date(nowMs + customDays * 864e5).toISOString() : grantRes.subscription.expiresAt;
+          const patchedLimit = customLimit > 0 ? customLimit : grantRes.subscription.listingLimit;
+          const patchedHistory = Array.isArray(grantRes.subscription.history) ? grantRes.subscription.history.map(
+            (h, idx) => idx === 0 ? { ...h, newExpiresAt: patchedExpiresAt, listingLimit: patchedLimit } : h
+          ) : grantRes.subscription.history;
           const patched = {
             ...grantRes.subscription,
-            ...customDays > 0 ? { expiresAt: new Date(nowMs + customDays * 864e5).toISOString() } : {},
-            ...customLimit > 0 ? { listingLimit: customLimit } : {},
+            expiresAt: patchedExpiresAt,
+            listingLimit: patchedLimit,
+            history: patchedHistory,
             updatedAt: nowIso()
           };
           await runBatchMutations(db, buildPackageSubscriptionMutation(patched));
@@ -6615,7 +6823,7 @@ async function handleD1(request, url, env) {
       let auditDetails = "";
       let updatedSub = { ...sub, updatedAt: now };
       if (operation === "extend") {
-        const addDays = Math.max(1, Number(body.days || 30));
+        const addDays = Math.max(1, Number(body.extendDays ?? body.days ?? body.durationDays ?? 30));
         const baseMs = Math.max(nowMs, sub.expiresAt ? new Date(sub.expiresAt).getTime() : nowMs);
         const nextExpiresAt = new Date(baseMs + addDays * 864e5).toISOString();
         updatedSub.expiresAt = nextExpiresAt;
@@ -6633,7 +6841,7 @@ async function handleD1(request, url, env) {
             previousExpiresAt: sub.expiresAt,
             newExpiresAt: nextExpiresAt,
             listingLimit: updatedSub.listingLimit,
-            notes: sanitizeWorkerText(body.notes, 240)
+            notes: sanitizeWorkerText(body.notes ?? body.note, 240)
           },
           ...Array.isArray(sub.history) ? sub.history : []
         ];
@@ -6667,7 +6875,7 @@ async function handleD1(request, url, env) {
         ];
         auditAction = "ADMIN_CHANGED_PACKAGE";
         auditDetails = `Changed subscriber package from ${sub.packageName} to ${resolved.pkg.name} (${newLimit} slots).`;
-      } else if (operation === "set_limit") {
+      } else if (operation === "set_limit" || operation === "update_limit") {
         const newLimit = Math.max(1, Number(body.listingLimit || 1));
         updatedSub.listingLimit = newLimit;
         auditAction = "ADMIN_UPDATED_LIMIT";
@@ -7953,6 +8161,9 @@ async function handleUploads(request, url, env) {
       return jsonResponse({ error: "images array is required" }, 400);
     }
     const cleanPrefix = typeof prefix === "string" ? prefix : "ad";
+    if ((cleanPrefix === "ad" || cleanPrefix.startsWith("ad_")) && images.length > 2) {
+      return jsonResponse({ success: false, error: "Security limit: a post can contain a maximum of 2 photos. Remove extra photos and try again." }, 400);
+    }
     const isIdentityUpload = cleanPrefix === "kyc" || cleanPrefix.startsWith("kyc_") || cleanPrefix === "avatar" || cleanPrefix.startsWith("avatar_");
     if (isIdentityUpload && !resolvePrivateR2Binding(env)) {
       return jsonResponse(
@@ -8118,14 +8329,13 @@ async function handleJjuma(request, url, env) {
   try {
     if (action === "create") {
       if (request.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405, "GET, POST, OPTIONS");
-      const token = request.headers.get("authorization") || "";
-      const verifiedAuth = await verifyFirebaseRequestToken(request);
-      const auth = verifiedAuth || {
-        uid: "usr_guest",
-        email: "guest@findit.ug",
-        name: "Kumpi Member",
-        emailVerified: true
-      };
+      const auth = await verifyFirebaseRequestToken(request);
+      if (!auth) {
+        return jsonResponse({ success: false, error: "Authentication required. Please sign in before starting checkout." }, 401);
+      }
+      if (!isAllowedGmailEmail(auth.email)) {
+        return jsonResponse({ success: false, code: "GMAIL_ONLY_REQUIRED", error: GMAIL_ONLY_ERROR }, 403);
+      }
       const rl = await enforceWorkerRateLimit(db, `pay:${auth.uid}`, 15, 600);
       if (!rl.allowed) {
         return jsonResponse({ success: false, error: "Too many payment attempts. Please wait before retrying." }, 429);
@@ -9155,12 +9365,15 @@ async function handleApiRequest(request, env) {
   }
   return null;
 }
+var lastWorkerMaintenanceMs = 0;
 var worker_default = {
   async fetch(request, env, ctx) {
     try {
       const db = resolveD1Binding(env);
       const bucket = resolveR2Binding(env);
-      if (db) {
+      const nowMs = Date.now();
+      if (db && nowMs - lastWorkerMaintenanceMs >= 12e4) {
+        lastWorkerMaintenanceMs = nowMs;
         const p = Promise.all([
           purgeExpiredListingsInWorker(db, bucket, env),
           enforceSubscriptionExpiryInWorker(db)
