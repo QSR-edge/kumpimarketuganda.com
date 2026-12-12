@@ -169,7 +169,7 @@ export const MyDashboard: React.FC = () => {
   const [draggedConversationId, setDraggedConversationId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (activeTab === 'inquiries' && selectedConversation) setIsNavDrawerOpen(false);
+    if (activeTab === 'inquiries' && selectedConversation) closeDashboardDrawer();
   }, [activeTab, selectedConversation?.id]);
 
   // Lock the page behind an open conversation on phones. Only the chat message
@@ -197,6 +197,13 @@ export const MyDashboard: React.FC = () => {
   const [selectedReceipt, setSelectedReceipt] = useState<PaymentTransaction | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isNavDrawerOpen, setIsNavDrawerOpen] = useState(false);
+  const closeDashboardDrawer = () => {
+    setIsNavDrawerOpen(false);
+    if (!(window as any).__kumpiBackIsDismissing) {
+      (window as any).__kumpiSkipNextPop = true;
+      window.history.back();
+    }
+  };
 
   useEffect(() => {
     if (isNavDrawerOpen) {
@@ -252,7 +259,7 @@ export const MyDashboard: React.FC = () => {
   useEffect(() => {
     if (!isNavDrawerOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsNavDrawerOpen(false);
+      if (e.key === 'Escape') closeDashboardDrawer();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -1421,7 +1428,7 @@ export const MyDashboard: React.FC = () => {
         >
           <div
             className="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px]"
-            onClick={() => setIsNavDrawerOpen(false)}
+            onClick={() => closeDashboardDrawer()}
           />
           <aside
             className={`fixed inset-y-0 left-0 z-[76] w-72 max-w-[85vw] bg-white border-r border-slate-200 shadow-2xl flex flex-col transform transition-transform duration-200 ease-out ${
@@ -1437,7 +1444,7 @@ export const MyDashboard: React.FC = () => {
               </div>
               <button
                 type="button"
-                onClick={() => setIsNavDrawerOpen(false)}
+                onClick={() => closeDashboardDrawer()}
                 aria-label="Close navigation drawer"
                 className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer shrink-0"
               >
@@ -1450,7 +1457,7 @@ export const MyDashboard: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setActiveTab('overview' as any);
-                  setIsNavDrawerOpen(false);
+                  closeDashboardDrawer();
                 }}
                 className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
                   activeTab === 'overview'
@@ -1466,7 +1473,7 @@ export const MyDashboard: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setActiveTab('subscription' as any);
-                  setIsNavDrawerOpen(false);
+                  closeDashboardDrawer();
                 }}
                 className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
                   activeTab === 'subscription'
@@ -1487,7 +1494,7 @@ export const MyDashboard: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setActiveTab('subscriptionHistory' as any);
-                  setIsNavDrawerOpen(false);
+                  closeDashboardDrawer();
                 }}
                 className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
                   activeTab === 'subscriptionHistory' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
@@ -1505,7 +1512,7 @@ export const MyDashboard: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setActiveTab('listings');
-                  setIsNavDrawerOpen(false);
+                  closeDashboardDrawer();
                 }}
                 className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
                   activeTab === 'listings'
@@ -1529,7 +1536,7 @@ export const MyDashboard: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setActiveTab('inquiries');
-                    setIsNavDrawerOpen(false);
+                    closeDashboardDrawer();
                   }}
                   className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
                     activeTab === 'inquiries'
@@ -1556,7 +1563,7 @@ export const MyDashboard: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setActiveTab('receipts');
-                    setIsNavDrawerOpen(false);
+                    closeDashboardDrawer();
                   }}
                   className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
                     activeTab === 'receipts'
@@ -1580,7 +1587,7 @@ export const MyDashboard: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setActiveTab('analytics');
-                  setIsNavDrawerOpen(false);
+                  closeDashboardDrawer();
                 }}
                 className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
                   activeTab === 'analytics'
@@ -1596,7 +1603,7 @@ export const MyDashboard: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setActiveTab('profile');
-                  setIsNavDrawerOpen(false);
+                  closeDashboardDrawer();
                 }}
                 className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
                   activeTab === 'profile'
@@ -1612,7 +1619,7 @@ export const MyDashboard: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setActiveTab('ambassador');
-                  setIsNavDrawerOpen(false);
+                  closeDashboardDrawer();
                 }}
                 className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
                   activeTab === 'ambassador'
@@ -1630,7 +1637,7 @@ export const MyDashboard: React.FC = () => {
                 type="button"
                 onClick={() => {
                   loadDashboardData();
-                  setIsNavDrawerOpen(false);
+                  closeDashboardDrawer();
                 }}
                 title="Refresh Dashboard"
                 className="w-full px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition-colors flex items-center justify-center gap-2 cursor-pointer"
@@ -2286,7 +2293,7 @@ export const MyDashboard: React.FC = () => {
               <div className="flex items-center gap-2 min-w-0">
                 <button
                   type="button"
-                  onClick={() => { setActiveTab('overview' as any); setIsNavDrawerOpen(false); }}
+                  onClick={() => { setActiveTab('overview' as any); closeDashboardDrawer(); }}
                   aria-label="Back to dashboard"
                   className="md:hidden w-9 h-9 shrink-0 rounded-full hover:bg-white/10 flex items-center justify-center text-white cursor-pointer"
                 >
