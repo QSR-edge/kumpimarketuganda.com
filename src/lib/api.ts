@@ -4213,50 +4213,23 @@ export const api = {
       } catch {}
     };
 
-    const token = await getFirebaseIdToken();
-    if (!token) {
-      const cached = readCached();
-      if (cached) return cached;
-      throw new Error('Subscription status is waiting for Firebase authentication.');
-    }
-
-    // Subscription status is important for account display and posting gates.
-    // Give slower mobile connections more time than ordinary marketplace calls.
-    if (!isStaticHosting() && isServerBackendAvailable) {
-      try {
-        const res = await fetchApi<{ success?: boolean; summary?: UserSubscriptionSummary }>(
-          '/subscriptions/me',
-          { cache: 'no-store' },
-          user || undefined,
-          18000
-        );
-        if (res?.success === true) {
-          const summary = res.summary || null;
-          saveCached(summary);
-          return summary;
-        }
-      } catch {}
-    }
-
-    try {
-      const res = await fetchD1Json<{ success?: boolean; summary?: UserSubscriptionSummary }>(
-        '?action=user-subscription',
-        { cache: 'no-store' },
-        18000
-      );
-      if (res?.success === true) {
-        const summary = res.summary || null;
-        saveCached(summary);
-        return summary;
-      }
-    } catch {}
-
-    // A failed request is not proof that the account has no subscription.
+    // One authenticated request only. The previous server-route-then-D1 fallback
+    // could wait twice (up to 36 seconds) on weak mobile networks; both routes
+    // resolve to the same D1 subscription action in this Cloudflare deployment.
     const cached = readCached();
-    if (cached) return cached;
-    throw new Error('Could not verify subscription status. Please check your connection and try again.');
+    const result = await fetchD1Json<{ success?: boolean; summary?: UserSubscriptionSummary }>(
+      '?action=user-subscription',
+      { cache: 'no-store' },
+      8000
+    );
+    if (result?.success !== true) {
+      if (cached) return cached;
+      throw new Error('Could not verify subscription status.');
+    }
+    const summary = result.summary || null;
+    saveCached(summary);
+    return summary;
   },
-
   activateSubscription: async (
     payload: {
       packageId: string;
