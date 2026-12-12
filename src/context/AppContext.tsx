@@ -541,6 +541,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Premium Subscription Package State
   const [userSubscription, setUserSubscription] = useState<UserSubscriptionSummary | null>(null);
   const userSubscriptionRef = useRef<UserSubscriptionSummary | null>(null);
+  const subscriptionRefreshInFlightRef = useRef<Promise<UserSubscriptionSummary | null> | null>(null);
   userSubscriptionRef.current = userSubscription;
   const [subscriptionLoading, setSubscriptionLoading] = useState<boolean>(false);
   const [subscriptionLoadError, setSubscriptionLoadError] = useState<boolean>(false);
@@ -553,38 +554,51 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [editingListing, setEditingListing] = useState<Advertisement | null>(null);
   const expiryWarnedRef = useRef<string | null>(null);
 
-  const refreshUserSubscription = async (): Promise<UserSubscriptionSummary | null> => {
+  const refreshUserSubscription = (): Promise<UserSubscriptionSummary | null> => {
     const active = currentUserRef.current;
     if (!active?.id) {
       setUserSubscription(null);
       setSubscriptionLoadError(false);
-      return null;
+      return Promise.resolve(null);
     }
-    setSubscriptionLoading(true);
-    setSubscriptionLoadError(false);
-    try {
-      const summary = await api.fetchUserSubscription(active);
-      setUserSubscription(summary);
-      setSubscriptionLoadError(false);
-      if (
-        summary?.isActive &&
-        summary.isExpiringSoon &&
-        summary.subscription?.id &&
-        expiryWarnedRef.current !== summary.subscription.id
-      ) {
-        expiryWarnedRef.current = summary.subscription.id;
-        addToast(
-          `Your ${summary.subscription.packageName} subscription expires in ${summary.remainingDays} day(s). Renew from My Subscription to keep posting.`,
-          'info'
-        );
-      }
-      return summary;
-    } catch {
-      setSubscriptionLoadError(true);
-      return userSubscriptionRef.current;
-    } finally {
+    // Share one in-flight request across screens/events so weak mobile networks
+    // are not flooded by duplicate subscription checks.
+    if (subscriptionRefreshInFlightRef.current) return subscriptionRefreshInFlightRef.current;
+
+    const request = (async (): Promise<UserSubscriptionSummary | null> => {
       setSubscriptionLoading(false);
-    }
+      setSubscriptionLoadError(false);
+      try {
+        const summary = await api.fetchUserSubscription(active);
+        if (currentUserRef.current?.id === active.id) {
+          setUserSubscription(summary);
+          setSubscriptionLoadError(false);
+        }
+        if (
+          summary?.isActive &&
+          summary.isExpiringSoon &&
+          summary.subscription?.id &&
+          expiryWarnedRef.current !== summary.subscription.id
+        ) {
+          expiryWarnedRef.current = summary.subscription.id;
+          addToast(
+            `Your ${summary.subscription.packageName} subscription expires in ${summary.remainingDays} day(s). Renew from My Subscription to keep posting.`,
+            'info'
+          );
+        }
+        return summary;
+      } catch {
+        setSubscriptionLoadError(true);
+        return userSubscriptionRef.current;
+      }
+    })();
+    subscriptionRefreshInFlightRef.current = request;
+    void request.finally(() => {
+      if (subscriptionRefreshInFlightRef.current === request) {
+        subscriptionRefreshInFlightRef.current = null;
+      }
+    });
+    return request;
   };
 
   const openSubscriptionCheckout = (
@@ -1796,13 +1810,66 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [currentUser?.id, currentUser?.role, currentUser?.email]);
 
-  // Keep user subscription summary synchronized with authentication & listing mutations
+  // Show the last known subscription immediately, then reconcile with D1.
+  // Refresh on account changes, payments/admin changes, reconnects and tab return.
   useEffect(() => {
-    if (!currentUser?.id) {
+    const uid = currentUser?.id;
+    if (!uid) {
       setUserSubscription(null);
+      setSubscriptionLoadError(false);
       return;
     }
-    void refreshUserSubscription();
+
+    try {
+      const cached = localStorage.getItem(`kmu_subscription_status_${encodeURIComponent(uid)}`);
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (parsed && typeof parsed === 'object') setUserSubscription(parsed as UserSubscriptionSummary);
+      }
+    } catch {}
+
+    const syncSubscription = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine !== false) {
+        void refreshUserSubscription();
+      }
+    };
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === `kmu_subscription_status_${encodeURIComponent(uid)}`) syncSubscription();
+    };
+
+    window.addEventListener('findit:subscription-sync-needed', syncSubscription);
+    window.addEventListener('focus', syncSubscription);
+    window.addEventListener('online', syncSubscription);
+    window.addEventListener('storage', handleStorage);
+    document.addEventListener('visibilitychange', syncSubscription);
+
+    let channel: BroadcastChannel | null = null;
+    try {
+      if ('BroadcastChannel' in window) {
+        channel = new BroadcastChannel('kumpi-subscription-sync');
+        channel.onmessage = (event) => {
+          if (event.data?.userId === uid || event.data?.type === 'refresh') syncSubscription();
+        };
+      }
+    } catch {}
+
+    syncSubscription();
+    // Lightweight cross-device fallback: D1 remains authoritative. Use a slower
+    // interval on metered/2G links and never poll while hidden or offline.
+    const connection = (navigator as any).connection;
+    const effectiveType = String(connection?.effectiveType || '').toLowerCase();
+    const pollMs = connection?.saveData || effectiveType.includes('2g') ? 15000 : 8000;
+    const pollInterval = window.setInterval(syncSubscription, pollMs);
+
+    return () => {
+      window.removeEventListener('findit:subscription-sync-needed', syncSubscription);
+      window.removeEventListener('focus', syncSubscription);
+      window.removeEventListener('online', syncSubscription);
+      window.removeEventListener('storage', handleStorage);
+      document.removeEventListener('visibilitychange', syncSubscription);
+      window.clearInterval(pollInterval);
+      channel?.close();
+    };
   }, [currentUser?.id, refreshDataCounter]);
 
   return (
