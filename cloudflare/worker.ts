@@ -3165,6 +3165,11 @@ async function uploadImagesToR2Binding(
       }
       parsedImages.push({ raw: img, bytes: scan.stripped, ext: scan.ext, contentType: scan.contentType });
     } else {
+      // Marketplace ad uploads must be freshly scanned image bytes, never caller-supplied URLs.
+      // Existing public image URLs are retained by the frontend and are not sent to this upload route.
+      if (prefix === 'ad' || prefix.startsWith('ad_')) {
+        return { urls: [], provider: 'inline_fallback', error: 'Blocked unverified image link. Please select the original JPG or PNG photo from your device so it can be security-checked.' };
+      }
       parsedImages.push({ raw: img });
     }
   }
