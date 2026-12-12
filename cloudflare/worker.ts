@@ -1762,12 +1762,22 @@ async function computeUserSubscriptionSummary(
   userId: string
 ): Promise<Record<string, any>> {
   await enforceSubscriptionExpiryInWorker(db, userId);
-  const { pkgMap } = await getWorkerSettingsAndPackages(db);
 
-  const subRes = await db
-    .prepare(`SELECT raw_json FROM package_subscriptions WHERE user_id = ? ORDER BY updated_at DESC, purchase_date DESC`)
-    .bind(userId)
-    .all<{ raw_json: string }>();
+  // Expiry reconciliation must finish first; the independent reads can then
+  // run concurrently to reduce D1 round trips on slow mobile connections.
+  const [settingsResult, subRes, adsRes] = await Promise.all([
+    getWorkerSettingsAndPackages(db),
+    db
+      .prepare(`SELECT raw_json FROM package_subscriptions WHERE user_id = ? ORDER BY updated_at DESC, purchase_date DESC`)
+      .bind(userId)
+      .all<{ raw_json: string }>(),
+    db
+      .prepare(`SELECT raw_json FROM listings WHERE seller_id = ?`)
+      .bind(userId)
+      .all<{ raw_json: string }>()
+      .catch(() => ({ results: [] as { raw_json: string }[] }))
+  ]);
+  const { pkgMap } = settingsResult;
 
   const historySubs: Record<string, any>[] = [];
   for (const r of subRes.results || []) {
@@ -1781,12 +1791,6 @@ async function computeUserSubscriptionSummary(
   const activeSub =
     historySubs.find((s) => s.status === 'active' && new Date(s.expiresAt).getTime() > nowMs) || null;
   const currentSub = activeSub || historySubs[0] || null;
-
-  const adsRes = await db
-    .prepare(`SELECT raw_json FROM listings WHERE seller_id = ?`)
-    .bind(userId)
-    .all<{ raw_json: string }>()
-    .catch(() => ({ results: [] as { raw_json: string }[] }));
 
   const activeListingIds: string[] = [];
   for (const r of adsRes.results || []) {
