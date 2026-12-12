@@ -1403,16 +1403,15 @@ export const api = {
   // Resolve a single registered account directly from the private account database.
   // This avoids relying on the first page of the admin users list in the grant modal.
   findAdminUserByEmail: async (email: string): Promise<User | null> => {
+    const normalizedEmail = String(email || '').trim().toLowerCase();
     const atIndex = normalizedEmail.indexOf('@');
     if (
       atIndex <= 0 ||
       atIndex !== normalizedEmail.lastIndexOf('@') ||
       !normalizedEmail.slice(atIndex + 1).includes('.') ||
       normalizedEmail.includes(' ') ||
-      normalizedEmail.includes('\\t')
+      normalizedEmail.includes(String.fromCharCode(9))
     ) {
-      throw new Error('Enter a valid registered email address.');
-    }
       throw new Error('Enter a valid registered email address.');
     }
     try {
