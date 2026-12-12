@@ -132,6 +132,39 @@ const AppContent: React.FC = () => {
     setIsAuthModalOpen
   } = useApp();
 
+  // App-wide phone/browser Back navigation for every top-level page.
+  // Dashboard sub-pages and conversations keep their more specific Back stack.
+  const appViewBackStack = useRef<Array<typeof currentView>>(['home']);
+  const skipAppBackRecord = useRef(false);
+
+  useEffect(() => {
+    if (currentView === 'my_dashboard' || currentView === 'seller_dashboard') return;
+    const stack = appViewBackStack.current;
+    if (skipAppBackRecord.current) {
+      skipAppBackRecord.current = false;
+      return;
+    }
+    if (stack[stack.length - 1] !== currentView) {
+      stack.push(currentView);
+      window.history.pushState({ kumpiAppView: currentView }, '', window.location.href);
+    }
+  }, [currentView]);
+
+  useEffect(() => {
+    const handleAppBack = () => {
+      if (currentView === 'my_dashboard' || currentView === 'seller_dashboard') return;
+      const stack = appViewBackStack.current;
+      if (stack.length <= 1) return; // Home is the only exit boundary.
+      stack.pop();
+      const previousView = stack[stack.length - 1] || 'home';
+      skipAppBackRecord.current = true;
+      setCurrentView(previousView);
+      window.history.pushState({ kumpiAppView: previousView }, '', window.location.href);
+    };
+    window.addEventListener('popstate', handleAppBack);
+    return () => window.removeEventListener('popstate', handleAppBack);
+  }, [currentView, setCurrentView]);
+
   const isAccountLocked = Boolean(
     currentUser &&
       currentUser.role !== 'admin' &&
