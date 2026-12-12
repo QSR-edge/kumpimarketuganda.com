@@ -1103,6 +1103,7 @@ const D1_SCHEMA_STATEMENTS: string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_listings_status_district ON listings(status, district)`,
   `CREATE INDEX IF NOT EXISTS idx_listings_category ON listings(category_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_listings_seller ON listings(seller_id, status, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_wanted_status ON wanted_requests(status)`,
   `CREATE INDEX IF NOT EXISTS idx_payments_seller ON payments(seller_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at)`,
