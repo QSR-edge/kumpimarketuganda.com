@@ -2231,10 +2231,20 @@ export const MyDashboard: React.FC = () => {
         <div className={`fixed inset-0 z-[90] !w-screen !h-[100dvh] !min-h-0 !max-h-none !rounded-none !border-0 bg-white overflow-hidden shadow-xs grid grid-cols-1 md:static md:!w-full md:!rounded-2xl md:!border md:grid-cols-[minmax(250px,340px)_minmax(0,1fr)] ${selectedConversation ? "md:!h-[calc(100dvh-210px)] md:!min-h-[440px] md:!max-h-[780px]" : "md:!h-[calc(100dvh-300px)] md:!min-h-[320px] md:!max-h-[560px]"}`}>
           {/* Conversation list: sidebar on desktop, first screen on mobile */}
           <aside className={`min-h-0 min-w-0 flex flex-col border-r border-slate-200 bg-white ${selectedConversation ? 'hidden md:flex' : 'flex'}`}>
-            <div className="bg-emerald-800 text-white px-4 py-3 sm:py-4 flex items-center justify-between gap-2">
-              <div className="min-w-0">
+            <div className="bg-emerald-800 text-white px-3 sm:px-4 py-3 sm:py-4 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => { setActiveTab('overview' as any); setIsNavDrawerOpen(false); }}
+                  aria-label="Back to dashboard"
+                  className="md:hidden w-9 h-9 shrink-0 rounded-full hover:bg-white/10 flex items-center justify-center text-white cursor-pointer"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+                <div className="min-w-0">
                 <h3 className="text-sm sm:text-base font-bold">Kumpi <span className="text-emerald-200">Market</span></h3>
                 <p className="text-[10px] sm:text-xs text-emerald-100 mt-0.5">Your marketplace conversations</p>
+                </div>
               </div>
               <button
                 type="button"
