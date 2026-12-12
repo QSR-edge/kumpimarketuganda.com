@@ -247,8 +247,7 @@ export const AmbassadorDashboard: React.FC = () => {
       return;
     }
     if (amt <= withdrawalFeeUgx) {
-      setWithdrawError(
-        `Withdrawal amount must exceed the UGX ${withdrawalFeeUgx.toLocaleString()} transaction fee.`
+      setWithdrawError(        `Withdrawal amount must exceed the UGX ${withdrawalFeeUgx.toLocaleString()} transaction fee.`
       );
       return;
     }
@@ -362,64 +361,79 @@ export const AmbassadorDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* Compact Header & Wallet Bar */}
-      <div className="bg-white rounded-xl border border-slate-200 p-3.5 sm:p-4">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="min-w-0 space-y-0.5">
-            <div className="flex items-center gap-2 min-w-0">
-              <Award className="w-4 h-4 text-emerald-600 shrink-0" />
-              <h1 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
-                Ambassador Program
-              </h1>
-              <span className="text-[11px] font-semibold text-emerald-700 shrink-0">
-                {commissionPercent}% direct commission
-              </span>
-            </div>
-            <p className="text-[11.5px] text-slate-500">
-              Earn <strong className="text-slate-700">{commissionPercent}%</strong> on every confirmed qualifying package purchased by sellers you directly refer.
-            </p>
+      {/* Ambassador heading */}
+      <div className="bg-white rounded-xl border border-slate-200 p-3.5 sm:p-4 flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <Award className="w-4 h-4 text-emerald-600 shrink-0" />
+            <h1 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
+              Ambassador Program
+            </h1>
+            <span className="text-[11px] font-semibold text-emerald-700 shrink-0">
+              {commissionPercent}% direct commission
+            </span>
           </div>
+          <p className="text-[11.5px] text-slate-500 mt-0.5">
+            Earn <strong className="text-slate-700">{commissionPercent}%</strong> on every confirmed qualifying package purchased by sellers you directly refer.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={loadAmbassadorData}
+          disabled={isLoading}
+          aria-label="Refresh ambassador data"
+          title="Refresh"
+          className="p-2 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 hover:text-slate-900 rounded-lg transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+        >
+          <RotateCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-emerald-600' : ''}`} />
+        </button>
+      </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100">
-            <div className="px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg flex items-center gap-2">
-              <span className="text-[11px] text-slate-500 font-medium">Wallet</span>
-              <span className="text-xs sm:text-sm font-extrabold text-emerald-700 tabular-nums whitespace-nowrap">
-                UGX {availableBalance.toLocaleString()}
-              </span>
+      {/* Wallet balance card */}
+      <section className="w-full box-border rounded-2xl bg-[#073f32] p-[22px] text-white shadow-[0_5px_18px_rgba(0,0,0,0.10)]">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <span className="text-[11px] font-semibold tracking-[1.3px] text-[#b7d8ca]">
+              MY WALLET BALANCE
+            </span>
+            <div className="mt-3 text-3xl font-bold tracking-tight tabular-nums">
+              <small className="mr-1 text-[15px] font-medium text-[#b7d8ca]">UGX</small>
+              {availableBalance.toLocaleString()}
             </div>
-
-            <button
-              type="button"
-              onClick={handleOpenWithdrawModal}
-              disabled={!canWithdraw}
-              className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-500 text-white font-semibold text-xs rounded-lg transition-colors cursor-pointer disabled:cursor-not-allowed flex items-center gap-1.5 whitespace-nowrap shrink-0"
-              title={
-                hasActiveWithdrawal
-                  ? 'Withdrawal currently in progress'
-                  : availableBalance < minWithdrawalUgx
-                    ? `Minimum withdrawal is UGX ${minWithdrawalUgx.toLocaleString()}`
-                    : 'Withdraw available commissions'
-              }
-            >
-              <Wallet className="w-3.5 h-3.5 shrink-0" />
-              <span>
-                {hasActiveWithdrawal ? 'Payout Pending' : 'Withdraw'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={loadAmbassadorData}
-              disabled={isLoading}
-              aria-label="Refresh ambassador data"
-              title="Refresh"
-              className="p-1.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 hover:text-slate-900 rounded-lg transition-colors cursor-pointer disabled:opacity-50 shrink-0"
-            >
-              <RotateCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-emerald-600' : ''}`} />
-            </button>
+          </div>
+          <div className="grid h-[45px] w-[45px] shrink-0 place-items-center rounded-xl bg-white/10">
+            <Wallet className="h-[22px] w-[22px] text-white" />
           </div>
         </div>
-      </div>
+
+        <div className="mt-[22px] flex flex-wrap items-center justify-between gap-3 border-t border-white/15 pt-4">
+          <span className="flex items-center text-xs text-[#d1e7dd]">
+            <span className="mr-1.5 inline-block h-[7px] w-[7px] rounded-full bg-green-400" />
+            {hasActiveWithdrawal ? 'Withdrawal processing' : 'Available balance'}
+          </span>
+          <button
+            type="button"
+            onClick={handleOpenWithdrawModal}
+            disabled={!canWithdraw}
+            title={
+              hasActiveWithdrawal
+                ? 'Withdrawal currently in progress'
+                : availableBalance < minWithdrawalUgx
+                  ? `Minimum withdrawal is UGX ${minWithdrawalUgx.toLocaleString()}`
+                  : 'Withdraw available commissions'
+            }
+            className="inline-flex items-center rounded-lg bg-white px-[17px] py-[11px] text-[13px] font-bold text-[#064e3b] transition-colors hover:bg-[#d1fae5] disabled:cursor-not-allowed disabled:bg-white/50 disabled:text-[#064e3b]/60"
+          >
+            {hasActiveWithdrawal ? 'Payout Pending' : 'Withdraw'}
+            <span className="ml-2" aria-hidden="true">→</span>
+          </button>
+        </div>
+        {availableBalance < minWithdrawalUgx && !hasActiveWithdrawal && (
+          <p className="mt-2 text-[11px] text-[#b7d8ca]">
+            Minimum withdrawal: UGX {minWithdrawalUgx.toLocaleString()}
+          </p>
+        )}
+      </section>
 
       {/* Compact Non-Overlapping KPI Grid (2 cols mobile, 3 cols tablet/desktop) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
@@ -497,8 +511,7 @@ export const AmbassadorDashboard: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <Share2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-            <h2 className="text-xs font-bold text-slate-900 truncate">Your Referral Link</h2>
-          </div>
+            <h2 className="text-xs font-bold text-slate-900 truncate">Your Referral Link</h2>          </div>
           <span className="text-[11px] text-slate-500">
             Single-level direct referrals only
           </span>
@@ -747,8 +760,7 @@ export const AmbassadorDashboard: React.FC = () => {
             {withdrawals.map((w) => (
               <div
                 key={w.id}
-                className="px-3 py-2.5 bg-slate-50 border border-slate-200/80 rounded-lg space-y-1 text-xs"
-              >
+                className="px-3 py-2.5 bg-slate-50 border border-slate-200/80 rounded-lg space-y-1 text-xs"              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0 flex-wrap">
                     <span className="font-bold text-slate-900 tabular-nums">
