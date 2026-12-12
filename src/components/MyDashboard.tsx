@@ -1145,31 +1145,6 @@ export const MyDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* 1. Header Banner */}
-      <div className="bg-white rounded-xl border border-slate-300 p-3.5 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3.5">
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            onClick={() => {
-              void openUploadFlow();
-            }}
-            className={`px-4 py-2 min-h-[40px] rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer ${
-              canPostAds
-                ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
-                : 'bg-slate-200 text-slate-600 border border-slate-300'
-            }`}
-          >
-            {canPostAds ? <PlusCircle className="w-4 h-4" /> : <Lock className="w-4 h-4 text-rose-500" />}
-            <span>
-              {!canPostAds
-                ? 'Posting Restricted'
-                : userSubscription?.isActive && userSubscription.availableSlots > 0
-                  ? `Upload Product (${userSubscription.availableSlots} Slots Left)`
-                  : `Post New Ad (UGX ${publishingFeeUgx.toLocaleString()})`}
-            </span>
-          </button>
-        </div>
-      </div>
-
         {/* Compact Drawer Trigger & Active View Bar */}
         <div className="bg-white rounded-xl border border-slate-200 px-3 py-2 flex items-center justify-between gap-3">
           <button
@@ -1183,17 +1158,21 @@ export const MyDashboard: React.FC = () => {
             <span>Menu</span>
             <span className="text-slate-400" aria-hidden="true">·</span>
             <span className="text-emerald-400 font-bold">
-              {activeTab === 'listings'
-                ? 'My Advertisements'
+              {activeTab === 'overview'
+                ? 'Overview & Stats'
+                : activeTab === 'subscription'
+                  ? 'My Subscription & Slots'
+                  : activeTab === 'listings'
+                    ? 'My Advertisements'
                 : activeTab === 'inquiries'
-                  ? 'Messages'
-                  : activeTab === 'receipts'
-                    ? 'Payment Receipts'
-                    : activeTab === 'analytics'
-                      ? 'Analytics & Leads'
-                      : activeTab === 'profile'
-                        ? 'Profile & Verification'
-                        : 'Ambassador Program'}
+                      ? 'Messages'
+                      : activeTab === 'receipts'
+                        ? 'Payment Receipts'
+                        : activeTab === 'analytics'
+                          ? 'Analytics & Leads'
+                          : activeTab === 'profile'
+                            ? 'Profile & Verification'
+                            : 'Ambassador Program'}
             </span>
           </button>
 
@@ -1209,6 +1188,8 @@ export const MyDashboard: React.FC = () => {
         </div>
 
 
+      {activeTab === 'overview' && (
+        <div className="w-full min-w-0 space-y-4">
       {/* 2. KPI Performance Strip */}
       <div className="grid w-full min-w-0 grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
         <div className="min-w-0 min-h-[92px] bg-white p-3 rounded-xl border border-slate-300">
@@ -1269,9 +1250,15 @@ export const MyDashboard: React.FC = () => {
           <span className="text-lg sm:text-xl font-black text-emerald-700 tabular-nums mt-1 block">{totalWhatsAppClicks}</span>
         </div>
       </div>
+        </div>
+      )}
 
+      {activeTab === 'subscription' && (
+        <div className="w-full min-w-0">
       {/* 2b. My Subscription Card */}
       <MySubscriptionPanel compact onManageProductsClick={() => setActiveTab('listings')} />
+        </div>
+      )}
 
       {/* 3. Main Dashboard Layout: Left-Hand Slider Drawer Navigation + Full-Width Active Page Content */}
       <div className="w-full min-w-0 space-y-4">
