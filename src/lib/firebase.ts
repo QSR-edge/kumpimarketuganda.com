@@ -29,21 +29,28 @@ try {
 const app = getApps().find((a) => a.name === '[DEFAULT]') || initializeApp(firebaseConfig);
 
 export const auth = getAuth(app);
-// Explicitly enforce local persistence so logged-in users remain signed in across reloads, tabs, and devices
-export async function ensureAuthPersistence(): Promise<void> {
-  if (typeof window === 'undefined') return;
-  try {
-    await Promise.race([
-      setPersistence(auth, browserLocalPersistence).catch(() =>
-        setPersistence(auth, indexedDBLocalPersistence)
-      ),
-      new Promise<void>((resolve) => setTimeout(resolve, 1200))
-    ]);
-  } catch {
-    // Silent failover if browser storage is restricted
+// Always use durable browser storage. Do not continue authentication setup until
+// Firebase confirms persistence; a timeout here could leave the SDK on session-only
+// persistence and sign users out when the browser/app is closed.
+let authPersistencePromise: Promise<void> | null = null;
+
+export function ensureAuthPersistence(): Promise<void> {
+  if (typeof window === 'undefined') return Promise.resolve();
+  if (!authPersistencePromise) {
+    authPersistencePromise = setPersistence(auth, browserLocalPersistence).catch(async () => {
+      await setPersistence(auth, indexedDBLocalPersistence);
+    }).catch((error) => {
+      authPersistencePromise = null;
+      throw error;
+    });
   }
+  return authPersistencePromise;
 }
-void ensureAuthPersistence();
+
+// Initialize durable persistence as soon as Firebase Auth is created.
+void ensureAuthPersistence().catch(() => {
+  // Firebase's configured browser default remains in effect if storage is unavailable.
+});
 
 // Google Auth Provider
 export const googleProvider = new GoogleAuthProvider();
