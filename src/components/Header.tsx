@@ -57,6 +57,21 @@ export const Header: React.FC = () => {
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
+  const closeUserMenu = () => {
+    setIsUserMenuOpen(false);
+    if (!(window as any).__kumpiBackIsDismissing) {
+      (window as any).__kumpiSkipNextPop = true;
+      window.history.back();
+    }
+  };
+  const closeMobileMenu = () => {
+    setIsMobileMenuOpen(false);
+    if (!(window as any).__kumpiBackIsDismissing) {
+      (window as any).__kumpiSkipNextPop = true;
+      window.history.back();
+    }
+  };
+
   // Give the app-wide Back handler a history step to dismiss open header menus.
   useEffect(() => {
     if (isUserMenuOpen || isMobileMenuOpen) {
@@ -79,7 +94,7 @@ export const Header: React.FC = () => {
       resetSearch();
     }
     setCurrentView(view);
-    setIsMobileMenuOpen(false);
+    closeMobileMenu();
   };
 
   const isProductsPage = currentView === 'search';
@@ -222,7 +237,7 @@ export const Header: React.FC = () => {
             {currentUser ? (
               <div className="relative shrink-0" data-kumpi-back-layer={isUserMenuOpen ? 'profile-menu' : undefined}>
                 <button
-                  onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
+                  onClick={() => isUserMenuOpen ? closeUserMenu() : setIsUserMenuOpen(true)}
                   className="h-9 w-9 flex items-center justify-center text-white/95 hover:text-white hover:bg-white/15 active:bg-white/25 rounded-lg transition-colors shrink-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-white/40"
                   aria-expanded={isUserMenuOpen}
                   aria-label="User profile menu"
@@ -274,7 +289,7 @@ export const Header: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => {
-                            setIsUserMenuOpen(false);
+                            closeUserMenu();
                             setAuthModalMode('complete_onboarding');
                             setIsAuthModalOpen(true);
                           }}
@@ -291,7 +306,7 @@ export const Header: React.FC = () => {
                       <button
                         onClick={() => {
                           openDashboardTab('listings');
-                          setIsUserMenuOpen(false);
+                          closeUserMenu();
                         }}
                         className={`w-full text-left px-4 py-2.5 text-xs font-bold flex items-center gap-2.5 transition-colors cursor-pointer ${
                           currentView === 'my_dashboard' || currentView === 'seller_dashboard'
@@ -309,7 +324,7 @@ export const Header: React.FC = () => {
                       <button
                         onClick={() => {
                           openDashboardTab('inquiries');
-                          setIsUserMenuOpen(false);
+                          closeUserMenu();
                         }}
                         className="w-full text-left px-4 py-2.5 text-xs font-bold text-slate-800 hover:bg-emerald-50/70 flex items-center gap-2.5 transition-colors cursor-pointer"
                       >
@@ -323,7 +338,7 @@ export const Header: React.FC = () => {
                       <button
                         onClick={() => {
                           handleNav('buyer_dashboard');
-                          setIsUserMenuOpen(false);
+                          closeUserMenu();
                         }}
                         className="w-full text-left px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 flex items-center gap-2.5 transition-colors cursor-pointer"
                       >
@@ -335,7 +350,7 @@ export const Header: React.FC = () => {
                         <button
                           onClick={() => {
                             handleNav('admin_dashboard');
-                            setIsUserMenuOpen(false);
+                            closeUserMenu();
                           }}
                           className={`w-full text-left px-4 py-2 text-xs font-semibold flex items-center gap-2.5 transition-colors cursor-pointer ${
                             currentView === 'admin_dashboard'
@@ -353,7 +368,7 @@ export const Header: React.FC = () => {
                     <div className="pt-1.5 border-t border-slate-100 px-2 space-y-1">
                       <button
                         onClick={() => {
-                          setIsUserMenuOpen(false);
+                          closeUserMenu();
                           openPrivacySafety('security');
                         }}
                         className="w-full text-left px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 rounded-lg flex items-center gap-2 transition-colors cursor-pointer"
@@ -363,7 +378,7 @@ export const Header: React.FC = () => {
                       </button>
                       <button
                         onClick={async () => {
-                          setIsUserMenuOpen(false);
+                          closeUserMenu();
                           await handleInstallApp();
                         }}
                         className="w-full text-left px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 rounded-lg flex items-center gap-2 transition-colors cursor-pointer"
@@ -378,7 +393,7 @@ export const Header: React.FC = () => {
                       <button
                         onClick={() => {
                           logout();
-                          setIsUserMenuOpen(false);
+                          closeUserMenu();
                         }}
                         className="w-full text-left px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded-lg flex items-center gap-2 transition-colors cursor-pointer"
                       >
@@ -427,7 +442,7 @@ export const Header: React.FC = () => {
 
             {/* Responsive Menu Toggle for Phone & Tablet Screen */}
             <button
-              onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+              onClick={() => isMobileMenuOpen ? closeMobileMenu() : setIsMobileMenuOpen(true)}
               data-kumpi-back-close={isMobileMenuOpen ? true : undefined}
               className="lg:hidden h-9 w-9 flex items-center justify-center text-white focus:outline-none rounded-lg shrink-0 cursor-pointer"
               style={{
@@ -468,7 +483,7 @@ export const Header: React.FC = () => {
               <button
                 onClick={() => {
                   logout();
-                  setIsMobileMenuOpen(false);
+                  closeMobileMenu();
                 }}
                 className="text-xs text-rose-600 font-semibold px-2.5 py-2 hover:bg-rose-50 rounded-lg shrink-0 cursor-pointer"
               >
@@ -480,7 +495,7 @@ export const Header: React.FC = () => {
               <button
                 onClick={() => {
                   openLoginModal();
-                  setIsMobileMenuOpen(false);
+                  closeMobileMenu();
                 }}
                 className="py-2 px-3 text-center text-xs font-bold text-slate-800 bg-white border border-slate-200 rounded-lg cursor-pointer"
               >
@@ -489,7 +504,7 @@ export const Header: React.FC = () => {
               <button
                 onClick={() => {
                   openRegisterModal();
-                  setIsMobileMenuOpen(false);
+                  closeMobileMenu();
                 }}
                 className="py-2 px-3 text-center text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
               >
@@ -529,7 +544,7 @@ export const Header: React.FC = () => {
             <button
               onClick={() => {
                 setIsHowItWorksOpen(true);
-                setIsMobileMenuOpen(false);
+                closeMobileMenu();
               }}
               className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:text-emerald-700 transition-colors cursor-pointer"
             >
@@ -538,7 +553,7 @@ export const Header: React.FC = () => {
             <button
               onClick={() => {
                 setIsPricingOpen(true);
-                setIsMobileMenuOpen(false);
+                closeMobileMenu();
               }}
               className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:text-emerald-700 transition-colors cursor-pointer"
             >
@@ -559,7 +574,7 @@ export const Header: React.FC = () => {
             <button
               onClick={() => {
                 openPrivacySafety('privacy');
-                setIsMobileMenuOpen(false);
+                closeMobileMenu();
               }}
               className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:text-emerald-700 transition-colors cursor-pointer flex items-center gap-2"
             >
@@ -580,7 +595,7 @@ export const Header: React.FC = () => {
             <div className="pt-2 border-t border-slate-100">
               <button
                 onClick={async () => {
-                  setIsMobileMenuOpen(false);
+                  closeMobileMenu();
                   await handleInstallApp();
                 }}
                 className="w-full py-2.5 px-4 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-lg flex items-center justify-center gap-2 transition-colors cursor-pointer"
