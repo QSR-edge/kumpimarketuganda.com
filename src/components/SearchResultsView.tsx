@@ -166,12 +166,12 @@ export const SearchResultsView: React.FC = () => {
 
   return (
     <div className="w-full bg-[#e9eef4] min-h-[calc(100vh-60px)] pb-10">
-      <div className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 py-4 sm:py-5 w-full min-w-0">
+      <div className="max-w-7xl mx-auto px-3 sm:px-5 lg:px-6 py-3 sm:py-4 w-full min-w-0">
         {/* Top Search & Filter Bar */}
-        <div className="bg-white rounded-xl border border-slate-300 p-3 sm:p-4 mb-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5 items-center w-full min-w-0">
+        <div className="bg-white rounded-xl border border-slate-300 p-2.5 sm:p-3 mb-4">
+          <div className="grid grid-cols-2 lg:grid-cols-12 gap-2 sm:gap-2.5 items-center w-full min-w-0">
             {/* Main search text + responsive Search button */}
-            <div className="col-span-1 sm:col-span-2 lg:col-span-5 flex flex-col xs:flex-row items-stretch xs:items-center gap-2 min-w-0">
+            <div className="col-span-2 lg:col-span-5 flex flex-row items-center gap-1.5 sm:gap-2 min-w-0">
               <div className="relative flex-1 min-w-0">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-orange-600 pointer-events-none" />
                 <input
@@ -186,7 +186,7 @@ export const SearchResultsView: React.FC = () => {
                     }
                   }}
                   placeholder="Search by keywords, brand, model..."
-                  className="w-full min-w-0 min-h-[42px] bg-white border border-orange-300 rounded-xl pl-10 pr-9 py-2.5 text-sm font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-orange-500 focus:bg-white"
+                  className="w-full min-w-0 min-h-[38px] sm:min-h-[40px] bg-white border border-orange-300 rounded-lg sm:rounded-xl pl-9 pr-8 py-2 text-xs sm:text-sm font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-orange-500 focus:bg-white"
                 />
                 {searchState.query && (
                   <button
@@ -205,7 +205,7 @@ export const SearchResultsView: React.FC = () => {
                   setCurrentPage(1);
                   void fetchResults();
                 }}
-                className="min-h-[42px] px-4 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors whitespace-nowrap shadow-2xs"
+                className="min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 py-2 rounded-lg sm:rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors whitespace-nowrap shadow-2xs"
                 style={{ backgroundColor: '#047857', color: '#ffffff' }}
               >
                 <Search className="w-4 h-4 shrink-0" />
@@ -214,12 +214,12 @@ export const SearchResultsView: React.FC = () => {
             </div>
 
           {/* Category Dropdown */}
-          <div className="col-span-1 sm:col-span-1 lg:col-span-3 min-w-0">
+          <div className="col-span-1 lg:col-span-3 min-w-0">
             <select
               value={searchState.category}
               onChange={(e) => setSearchState(prev => ({ ...prev, category: e.target.value }))}
               aria-label="Filter listings by category"
-              className="w-full min-w-0 min-h-[42px] bg-white border border-slate-300 rounded-xl px-3 py-2.5 text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:border-emerald-600 cursor-pointer"
+              className="w-full min-w-0 min-h-[38px] sm:min-h-[40px] bg-white border border-slate-300 rounded-lg sm:rounded-xl px-2 sm:px-3 py-2 text-[11px] sm:text-xs font-bold text-slate-900 focus:outline-none focus:border-emerald-600 cursor-pointer"
             >
               <option value="">All Categories</option>
               {categories
@@ -233,7 +233,7 @@ export const SearchResultsView: React.FC = () => {
           </div>
 
           {/* District Dropdown */}
-          <div className="col-span-1 sm:col-span-1 lg:col-span-2 min-w-0">
+          <div className="col-span-1 lg:col-span-2 min-w-0">
             <select
               value={searchState.district}
               onChange={(e) => setSearchState(prev => ({ ...prev, district: e.target.value }))}
@@ -254,10 +254,10 @@ export const SearchResultsView: React.FC = () => {
           </div>
 
           {/* Action buttons */}
-          <div className="col-span-1 sm:col-span-2 lg:col-span-2 flex items-center gap-2 min-w-0">
+          <div className="col-span-2 lg:col-span-2 flex items-center gap-2 min-w-0">
             <button
               onClick={() => setIsFilterDrawerOpen(!isFilterDrawerOpen)}
-              className={`flex-1 min-h-[42px] flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+              className={`flex-1 min-h-[38px] sm:min-h-[40px] flex items-center justify-center gap-1.5 py-2 px-2 sm:px-3 rounded-lg sm:rounded-xl border text-[11px] sm:text-xs font-bold transition-colors cursor-pointer ${
                 isFilterDrawerOpen || searchState.minPrice || searchState.maxPrice || searchState.verifiedOnly
                   ? 'border-emerald-700 bg-emerald-100 text-emerald-950 font-black'
                   : 'border-slate-300 text-slate-900 bg-white hover:bg-slate-50'
@@ -270,7 +270,7 @@ export const SearchResultsView: React.FC = () => {
             <button
               onClick={handleSaveSearch}
               title="Save this search alert"
-              className="min-h-[42px] min-w-[42px] flex items-center justify-center p-2.5 border border-slate-300 bg-white hover:border-emerald-600 hover:text-emerald-700 rounded-xl text-slate-700 transition-colors cursor-pointer"
+              className="min-h-[38px] min-w-[38px] flex items-center justify-center p-2 border border-slate-300 bg-white hover:border-emerald-600 hover:text-emerald-700 rounded-xl text-slate-700 transition-colors cursor-pointer"
             >
               <BookmarkPlus className="w-4 h-4" />
             </button>
