@@ -102,6 +102,7 @@ export const MyDashboard: React.FC = () => {
   const [listingFilter, setListingFilter] = useState<'all' | 'active' | 'pending' | 'expired'>('all');
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
   const [conversationSearch, setConversationSearch] = useState('');
+  const [draggedConversationId, setDraggedConversationId] = useState<string | null>(null);
 
   useEffect(() => {
     if (activeTab === 'inquiries' && selectedConversation) setIsNavDrawerOpen(false);
@@ -2144,7 +2145,7 @@ export const MyDashboard: React.FC = () => {
 
       {/* 5. Tab Content: Fast In-App Messages */}
       {activeTab === 'inquiries' && currentUser && (
-        <div className={`w-full h-[calc(100dvh-210px)] min-h-[440px] max-h-[780px] bg-white rounded-xl sm:rounded-2xl border border-slate-200 overflow-hidden shadow-xs grid grid-cols-1 md:grid-cols-[minmax(250px,340px)_minmax(0,1fr)] ${selectedConversation ? 'fixed inset-0 z-[90] !w-screen !h-[100dvh] !min-h-0 !max-h-none !rounded-none !border-0' : ''}`}>
+        <div className={`w-full h-[calc(100dvh-210px)] min-h-[440px] max-h-[780px] bg-white rounded-xl sm:rounded-2xl border border-slate-200 overflow-hidden shadow-xs grid grid-cols-1 md:grid-cols-[minmax(250px,340px)_minmax(0,1fr)] ${selectedConversation ? 'fixed inset-0 z-[90] !w-screen !h-[100dvh] !min-h-0 !max-h-none !rounded-none !border-0 md:static md:!w-full md:!h-[calc(100dvh-210px)] md:!min-h-[440px] md:!max-h-[780px] md:!rounded-2xl md:!border' : ''}`}>
           {/* Conversation list: sidebar on desktop, first screen on mobile */}
           <aside className={`min-h-0 min-w-0 flex flex-col border-r border-slate-200 bg-white ${selectedConversation ? 'hidden md:flex' : 'flex'}`}>
             <div className="bg-emerald-800 text-white px-4 py-3 sm:py-4 flex items-center justify-between gap-2">
@@ -2191,7 +2192,22 @@ export const MyDashboard: React.FC = () => {
                       <button
                         key={conv.id}
                         onClick={() => setSelectedConversation(conv)}
-                        className={`w-full min-w-0 text-left p-3 rounded-xl transition-colors cursor-pointer border ${selectedConversation?.id === conv.id ? 'bg-emerald-50 border-emerald-200' : 'border-transparent hover:bg-slate-50'}`}
+                        onDragOver={(e) => { if (draggedConversationId) e.preventDefault(); }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          if (!draggedConversationId || draggedConversationId === conv.id) return;
+                          setConversations((prev) => {
+                            const from = prev.findIndex((item) => item.id === draggedConversationId);
+                            const to = prev.findIndex((item) => item.id === conv.id);
+                            if (from < 0 || to < 0) return prev;
+                            const reordered = [...prev];
+                            const [moved] = reordered.splice(from, 1);
+                            reordered.splice(to, 0, moved);
+                            return reordered;
+                          });
+                          setDraggedConversationId(null);
+                        }}
+                        className={`w-full min-w-0 text-left p-3 rounded-xl transition-colors cursor-pointer border ${draggedConversationId === conv.id ? 'opacity-50' : ''} ${selectedConversation?.id === conv.id ? 'bg-emerald-50 border-emerald-200' : 'border-transparent hover:bg-slate-50'}`}
                       >
                         <div className="flex items-center gap-3 min-w-0">
                           <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-xs shrink-0">
@@ -2199,7 +2215,7 @@ export const MyDashboard: React.FC = () => {
                           </div>
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center justify-between gap-2 min-w-0">
-                              <p className="font-bold text-xs text-slate-900 truncate">{otherName}</p>
+                              <p draggable onDragStart={(e) => { e.stopPropagation(); setDraggedConversationId(conv.id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', conv.id); }} onDragEnd={() => setDraggedConversationId(null)} onClick={(e) => e.stopPropagation()} className="font-bold text-xs text-slate-900 truncate cursor-grab active:cursor-grabbing select-none" title="Drag this account name to reorder conversations">{otherName}</p>
                               <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">{isBuyer ? 'Seller' : 'Buyer'}</span>
                             </div>
                             <p className="text-[10px] text-emerald-700 font-semibold truncate">{conv.listingTitle}</p>
@@ -2222,7 +2238,7 @@ export const MyDashboard: React.FC = () => {
                     type="button"
                     onClick={() => setSelectedConversation(null)}
                     aria-label="Back to conversations"
-                    className="md:hidden w-9 h-9 shrink-0 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-700 text-2xl cursor-pointer"
+                    className="w-9 h-9 shrink-0 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-700 text-2xl cursor-pointer"
                   >
                     <ArrowLeft className="w-5 h-5" />
                   </button>
