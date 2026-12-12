@@ -36,9 +36,9 @@
         });
 
         // Clean unregistration & cache clearance logic:
-        // Any development/preview environment (.run.app, localhost, 127.0.0.1, aistudio, etc.),
-        // mobile phone browsers, and Android APK WebViews UNCONDITIONALLY unregister all Service Workers
-        // and wipe all CacheStorage to prevent whitescreen freezes, infinite reload loops, and stale module caches.
+        // Development/preview hosts and the native APK WebView must not reuse browser PWA caches.
+        // Normal mobile browsers on the production domain keep the PWA service worker so
+        // repeat visits and previously downloaded assets can load on slower mobile connections.
         var host = (window.location.hostname || '').toLowerCase();
         var isDevOrPreview = host.includes('.run.app') ||
                              host === 'localhost' ||
@@ -49,7 +49,7 @@
                              host.includes('pages.dev');
 
         if ('serviceWorker' in navigator) {
-          if (isDevOrPreview || isPhoneOrTablet || isApkWebView) {
+          if (isDevOrPreview || isApkWebView) {
             try {
               navigator.serviceWorker.getRegistrations().then(function(registrations) {
                 for (var i = 0; i < registrations.length; i++) {
