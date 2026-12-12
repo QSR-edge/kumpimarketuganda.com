@@ -944,19 +944,6 @@ export const AmbassadorDashboard: React.FC = () => {
 <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain px-2.5 py-2 text-[10px] sm:px-3">
               {withdrawStep === 'details' ? (
                 <>
-              <div className="rounded-xl border border-[#c8e3dc] bg-[#eef7f5] px-2.5 py-2 flex flex-wrap items-center justify-between gap-1.5">
-                <div>
-                  <div className="text-[11px] text-slate-500">Available Balance</div>
-                  <div className="text-[13px] font-extrabold text-emerald-700 tabular-nums">
-                    UGX {availableBalance.toLocaleString()}
-                  </div>
-                </div>
-                <div className="text-right text-[10.5px] text-slate-500">
-                  <div>Min: UGX {minWithdrawalUgx.toLocaleString()}</div>
-                  <div>Fee: UGX {withdrawalFeeUgx.toLocaleString()}</div>
-                </div>
-              </div>
-
               {withdrawError && (
                 <div className="p-2 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 flex items-start gap-2">
                   <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
@@ -1010,11 +997,11 @@ export const AmbassadorDashboard: React.FC = () => {
                   </button>
                 </div>
                 <input
-                  type="number"
-                  min={minWithdrawalUgx}
-                  max={availableBalance}
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
                   value={withdrawAmount}
-                  onChange={(e) => setWithdrawAmount(e.target.value)}
+                  onChange={(e) => setWithdrawAmount(e.target.value.replace(/\D/g, ''))}
                   className="w-full min-w-0 rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-2 text-[11px] font-bold tabular-nums outline-none transition focus:border-[#087f70] focus:ring-2 focus:ring-[#087f70]/15"
                   required
                 />
