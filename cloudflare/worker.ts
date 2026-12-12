@@ -4564,6 +4564,14 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       outHeaders.set('X-Kumpi-Edge-Cache', 'MISS');
       return new Response(res.body, { status: res.status, headers: outHeaders });
     }
+    if (action === 'user-subscription') {
+      const privateHeaders = new Headers(res.headers);
+      privateHeaders.set('Cache-Control', 'private, no-store, no-cache, max-age=0, must-revalidate');
+      privateHeaders.set('Pragma', 'no-cache');
+      privateHeaders.set('Expires', '0');
+      privateHeaders.set('Vary', 'Authorization');
+      return new Response(res.body, { status: res.status, statusText: res.statusText, headers: privateHeaders });
+    }
     return res;
   };
 
