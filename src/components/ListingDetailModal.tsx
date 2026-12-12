@@ -262,13 +262,12 @@ export const ListingDetailModal: React.FC = () => {
 
   const getShareDetails = () => {
     if (!listing) return { url: '', text: '', title: '' };
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.kumpimarketuganda.com';
-    const url = `${origin}/?ad=${listing.id}`;
+    // Always share the canonical production URL so social crawlers reach the
+    // Cloudflare Worker that generates this listing's server-side Open Graph tags.
+    const url = `https://www.kumpimarketuganda.com/?ad=${encodeURIComponent(listing.id)}`;
     const priceDisplay = listing.price ? Number(listing.price).toLocaleString() : 'Negotiable';
     const title = `${listing.title} - UGX ${priceDisplay}`;
-    const rawImages = Array.isArray(listing.images) ? listing.images : [];
-    const imageUrl = rawImages.length > 0 ? normalizeImageUrl(rawImages[0]) : '';
-    const text = `Check out this listing on Kumpi Market Uganda:\n*${listing.title}*\nPrice: UGX ${priceDisplay} (${listing.priceType || 'negotiable'})\nLocation: ${listing.district}${listing.town ? `, ${listing.town}` : ''}\n${imageUrl ? `📷 Image: ${imageUrl}\n` : ''}\n👉 View product image & website:\n${url}`;
+    const text = `Check out this listing on Kumpi Market Uganda:\n*${listing.title}*\nPrice: UGX ${priceDisplay} (${listing.priceType || 'negotiable'})\nLocation: ${listing.district}${listing.town ? `, ${listing.town}` : ''}\n\nView the full post and pictures:`;
     return { url, text, title };
   };
 
@@ -322,6 +321,14 @@ export const ListingDetailModal: React.FC = () => {
     const { url, title } = getShareDetails();
     const twUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(title)}&url=${encodeURIComponent(url)}`;
     window.open(twUrl, '_blank', 'noopener,noreferrer,width=620,height=520');
+  };
+
+  const handleShareTelegram = () => {
+    if (!listing) return;
+    api.trackContact(listing.id, 'share').catch(() => {});
+    const { url, title } = getShareDetails();
+    const telegramUrl = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(title)}`;
+    window.open(telegramUrl, '_blank', 'noopener,noreferrer');
   };
 
   const handleCopyLink = () => {
@@ -753,6 +760,16 @@ export const ListingDetailModal: React.FC = () => {
                           title="Post on X"
                         >
                           <TwitterXIcon className="w-3.5 h-3.5" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleShareTelegram}
+                          className="min-h-[36px] min-w-[36px] p-2 rounded-lg bg-[#229ED9] hover:bg-[#168ac3] text-white transition-colors cursor-pointer flex items-center justify-center"
+                          title="Share on Telegram"
+                          aria-label="Share on Telegram"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
                         </button>
 
                         <button
