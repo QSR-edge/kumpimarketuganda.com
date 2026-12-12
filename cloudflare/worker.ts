@@ -3155,6 +3155,14 @@ async function uploadImagesToR2Binding(
       if (!scan.ok) {
         return { urls: [], provider: 'inline_fallback', error: scan.reason };
       }
+      const declaredByFormat: Record<string, string> = {
+        'image/jpeg': 'image/jpeg',
+        'image/jpg': 'image/jpeg',
+        'image/png': 'image/png',
+      };
+      if (declaredByFormat[declaredMime] !== scan.contentType) {
+        return { urls: [], provider: 'inline_fallback', error: 'Image security check failed: the declared file type does not match its actual contents. Please upload a genuine JPG or PNG photo.' };
+      }
       parsedImages.push({ raw: img, bytes: scan.stripped, ext: scan.ext, contentType: scan.contentType });
     } else {
       parsedImages.push({ raw: img });
@@ -9352,6 +9360,11 @@ async function handleUploads(request: Request, url: URL, env: Env): Promise<Resp
       return jsonResponse({ error: 'images array is required' }, 400);
     }
     const cleanPrefix = typeof prefix === 'string' ? prefix : 'ad';
+    // Enforce the marketplace listing limit on the server as well as the UI.
+    // Other upload types (avatars/KYC) retain their existing independent rules.
+    if ((cleanPrefix === 'ad' || cleanPrefix.startsWith('ad_')) && images.length > 2) {
+      return jsonResponse({ success: false, error: 'Security limit: a post can contain a maximum of 2 photos. Remove extra photos and try again.' }, 400);
+    }
     const isIdentityUpload =
       cleanPrefix === 'kyc' ||
       cleanPrefix.startsWith('kyc_') ||
