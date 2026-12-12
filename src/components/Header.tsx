@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { ProtectedKycImage } from './ProtectedKycImage';
 import { usePWAInstall } from '../hooks/usePWAInstall';
@@ -57,27 +57,11 @@ export const Header: React.FC = () => {
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  const closeUserMenu = () => {
-    setIsUserMenuOpen(false);
-    if (!(window as any).__kumpiBackIsDismissing) {
-      (window as any).__kumpiSkipNextPop = true;
-      window.history.back();
-    }
-  };
-  const closeMobileMenu = () => {
-    setIsMobileMenuOpen(false);
-    if (!(window as any).__kumpiBackIsDismissing) {
-      (window as any).__kumpiSkipNextPop = true;
-      window.history.back();
-    }
-  };
-
-  // Give the app-wide Back handler a history step to dismiss open header menus.
-  useEffect(() => {
-    if (isUserMenuOpen || isMobileMenuOpen) {
-      window.history.pushState({ kumpiHeaderMenu: true }, '', window.location.href);
-    }
-  }, [isUserMenuOpen, isMobileMenuOpen]);
+  // Closing a menu must only update its UI state. Calling history.back() here
+  // can pop the app's page history when no menu-specific entry exists, causing
+  // unrelated navigation (or exiting the website) after ordinary menu taps.
+  const closeUserMenu = () => setIsUserMenuOpen(false);
+  const closeMobileMenu = () => setIsMobileMenuOpen(false);
 
   const ADMIN_EMAIL = 'saviorquest3@gmail.com';
   const isAdminUser = Boolean(currentUser && currentUser.email?.toLowerCase().trim() === ADMIN_EMAIL);
@@ -460,7 +444,7 @@ export const Header: React.FC = () => {
 
       {/* Responsive Drawer for Tablet & Mobile screens */}
       {isMobileMenuOpen && (
-        <div data-kumpi-back-layer="mobile-menu" className="lg:hidden border-t border-slate-200 bg-white px-4 pt-3.5 pb-5 space-y-2 text-slate-900 shadow-lg">
+        <div data-kumpi-back-layer="mobile-menu" data-kumpi-back-close className="lg:hidden border-t border-slate-200 bg-white px-4 pt-3.5 pb-5 space-y-2 text-slate-900 shadow-lg">
           {/* Mobile Auth Banner */}
           {currentUser ? (
             <div className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between gap-2">

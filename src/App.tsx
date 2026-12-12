@@ -184,7 +184,7 @@ const AppContent: React.FC = () => {
       const closeControl =
         visibleModalClose ||
         document.querySelector<HTMLElement>(
-          '[data-kumpi-back-layer] [data-kumpi-back-close]'
+          '[data-kumpi-back-layer][data-kumpi-back-close], [data-kumpi-back-layer] [data-kumpi-back-close]'
         );
       if (closeControl) {
         event.stopImmediatePropagation();
