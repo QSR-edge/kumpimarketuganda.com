@@ -107,6 +107,27 @@ export const MyDashboard: React.FC = () => {
   useEffect(() => {
     if (activeTab === 'inquiries' && selectedConversation) setIsNavDrawerOpen(false);
   }, [activeTab, selectedConversation?.id]);
+
+  // Lock the page behind an open conversation on phones. Only the chat message
+  // pane should scroll; the dashboard must not move with touch gestures.
+  useEffect(() => {
+    const lockPage = activeTab === 'inquiries' && Boolean(selectedConversation);
+    if (!lockPage) return;
+    const previousBodyOverflow = document.body.style.overflow;
+    const previousBodyPosition = document.body.style.position;
+    const previousBodyWidth = document.body.style.width;
+    const previousHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.body.style.position = 'fixed';
+    document.body.style.width = '100%';
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+      document.body.style.position = previousBodyPosition;
+      document.body.style.width = previousBodyWidth;
+      document.documentElement.style.overflow = previousHtmlOverflow;
+    };
+  }, [activeTab, selectedConversation?.id]);
   const [replyText, setReplyText] = useState('');
   const [isSendingReply, setIsSendingReply] = useState(false);
   const [selectedReceipt, setSelectedReceipt] = useState<PaymentTransaction | null>(null);
@@ -2215,7 +2236,7 @@ export const MyDashboard: React.FC = () => {
                           </div>
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center justify-between gap-2 min-w-0">
-                              <p draggable onDragStart={(e) => { e.stopPropagation(); setDraggedConversationId(conv.id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', conv.id); }} onDragEnd={() => setDraggedConversationId(null)} onClick={(e) => e.stopPropagation()} className="font-bold text-xs text-slate-900 truncate cursor-grab active:cursor-grabbing select-none" title="Drag this account name to reorder conversations">{otherName}</p>
+                              <p draggable onDragStart={(e) => { e.stopPropagation(); setDraggedConversationId(conv.id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', conv.id); }} onDragEnd={() => setDraggedConversationId(null)} onClick={(e) => e.stopPropagation()} className="font-bold text-xs text-slate-900 truncate cursor-grab active:cursor-grabbing select-none touch-none" title="Drag this account name to reorder conversations">{otherName}</p>
                               <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">{isBuyer ? 'Seller' : 'Buyer'}</span>
                             </div>
                             <p className="text-[10px] text-emerald-700 font-semibold truncate">{conv.listingTitle}</p>
