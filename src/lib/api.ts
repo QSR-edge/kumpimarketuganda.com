@@ -527,7 +527,7 @@ async function fetchAccountWorkerJson<T = any>(pathAndQuery: string, options: Re
   }
 }
 
-async function fetchD1Json<T = any>(pathAndQuery: string, options: RequestInit = {}, timeoutMs = 18000): Promise<T> {
+async function fetchD1Json<T = any>(pathAndQuery: string, options: RequestInit = {}, timeoutMs = 18000, retrySafeRead = true): Promise<T> {
   const providedHeaders = new Headers(options.headers || {});
   const hadExplicitAuth = providedHeaders.has('Authorization');
 
@@ -561,13 +561,13 @@ async function fetchD1Json<T = any>(pathAndQuery: string, options: RequestInit =
   try {
     res = await executeD1Fetch(false);
     if (res.status === 401 && !hadExplicitAuth) res = await executeD1Fetch(true);
-    if (isSafeRead && [408, 425, 429, 502, 503, 504].includes(res.status)) {
+    if (retrySafeRead && isSafeRead && [408, 425, 429, 502, 503, 504].includes(res.status)) {
       await new Promise(resolve => setTimeout(resolve, 700));
       res = await executeD1Fetch(false);
       if (res.status === 401 && !hadExplicitAuth) res = await executeD1Fetch(true);
     }
   } catch (error) {
-    if (!isSafeRead || options.signal?.aborted) throw error;
+    if (!isSafeRead || !retrySafeRead || options.signal?.aborted) throw error;
     await new Promise(resolve => setTimeout(resolve, 700));
     res = await executeD1Fetch(false);
     if (res.status === 401 && !hadExplicitAuth) res = await executeD1Fetch(true);
@@ -4277,7 +4277,8 @@ export const api = {
       result = await fetchD1Json<{ success?: boolean; summary?: UserSubscriptionSummary }>(
         '?action=user-subscription',
         { cache: 'no-store' },
-        18000
+        8000,
+        false
       );
     } catch (error) {
       // A slow or briefly interrupted mobile connection must not erase a
