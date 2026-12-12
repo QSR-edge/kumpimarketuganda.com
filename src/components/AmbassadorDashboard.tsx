@@ -897,19 +897,19 @@ export const AmbassadorDashboard: React.FC = () => {
 
       {/* Compact Withdrawal Modal */}
       {isWithdrawModalOpen && (
-        <div className="fixed inset-0 z-[80] bg-[#081a2b]/75 backdrop-blur-sm overflow-y-auto overscroll-contain p-3 sm:p-5">
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/60 p-2 backdrop-blur-sm sm:p-4">
           <form
             onSubmit={handleRequestWithdrawal}
-            className="relative mx-auto my-3 sm:my-6 w-full max-w-lg max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-3rem)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xl text-slate-800"
+            className="relative flex max-h-[calc(100dvh-1rem)] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-emerald-100 bg-white p-0 text-slate-800 shadow-2xl sm:max-h-[calc(100dvh-2rem)]"
           >
-            <div className="-mx-4 -mt-4 sm:-mx-5 sm:-mt-5 mb-4 flex items-center justify-between gap-3 rounded-t-2xl bg-[#0b2239] px-4 py-4 sm:px-5">
+            <div className="flex shrink-0 items-center justify-between gap-3 rounded-t-2xl bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-800 px-4 py-4 sm:px-5">
               <div className="flex min-w-0 items-center gap-3 text-white">
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/10 text-[#f2c66d]">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/10 text-emerald-100">
                   <Wallet className="h-5 w-5" />
                 </span>
                 <div className="min-w-0">
                   <h3 className="truncate text-base font-extrabold text-white">Withdraw Earnings</h3>
-                  <p className="mt-0.5 text-[11px] text-slate-300">Secure Mobile Money payout</p>
+                  <p className="mt-0.5 text-[11px] text-emerald-100/80">Secure Mobile Money payout</p>
                 </div>
               </div>
               <button
@@ -917,13 +917,13 @@ export const AmbassadorDashboard: React.FC = () => {
                 onClick={() => setIsWithdrawModalOpen(false)}
                 disabled={isSubmittingWithdrawal}
                 aria-label="Close withdrawal form"
-                className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-xl leading-none text-slate-200 transition-colors hover:bg-white/10 hover:text-white disabled:opacity-50"
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-xl leading-none text-white transition-colors hover:bg-white/15 hover:text-white disabled:opacity-50"
               >
                 &times;
               </button>
             </div>
 
-            <div className="space-y-2.5 text-xs">
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4 text-xs sm:px-5">
               <div className="rounded-xl border border-[#c8e3dc] bg-[#eef7f5] px-3.5 py-3 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <div className="text-[11px] text-slate-500">Available Balance</div>
@@ -1084,7 +1084,7 @@ export const AmbassadorDashboard: React.FC = () => {
               </div>
             </div>
 
-            <div className="sticky bottom-0 -mx-4 -mb-4 sm:-mx-5 sm:-mb-5 mt-4 flex flex-col-reverse gap-2 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur sm:flex-row sm:justify-end sm:px-5">
+            <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-200 bg-white px-4 py-3 sm:flex-row sm:justify-end sm:px-5">
               <button
                 type="button"
                 onClick={() => setIsWithdrawModalOpen(false)}
@@ -1095,8 +1095,8 @@ export const AmbassadorDashboard: React.FC = () => {
               </button>
               <button
                 type="submit"
-                disabled={isSubmittingWithdrawal}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#087f70] px-5 py-3 text-sm font-bold text-white transition-colors hover:bg-[#06685d] disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+                disabled={isSubmittingWithdrawal || !/^\d{4,6}$/.test(withdrawPin)}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 py-3 text-sm font-bold text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
               >
                 {isSubmittingWithdrawal ? (
                   <>
