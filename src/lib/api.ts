@@ -269,7 +269,7 @@ export const isStaticHosting = (): boolean => {
 
 let isServerBackendAvailable = !isStaticHosting();
 
-export async function fetchApi<T>(path: string, options: RequestInit = {}, user?: User | null): Promise<T> {
+export async function fetchApi<T>(path: string, options: RequestInit = {}, user?: User | null, timeoutMs = 6500): Promise<T> {
   if (!isServerBackendAvailable || isStaticHosting()) {
     throw new Error(`Cloudflare D1 mode: ${path} handled via Cloudflare D1 & R2`);
   }
@@ -282,7 +282,7 @@ export async function fetchApi<T>(path: string, options: RequestInit = {}, user?
       headers.set('Authorization', `Bearer ${idToken}`);
     }
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6500);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       return await fetch(`${API_BASE}${path}`, {
         ...options,
@@ -501,9 +501,9 @@ async function fetchAccountWorkerJson<T = any>(pathAndQuery: string, options: Re
   }
 }
 
-async function fetchD1Json<T = any>(pathAndQuery: string, options: RequestInit = {}): Promise<T> {
+async function fetchD1Json<T = any>(pathAndQuery: string, options: RequestInit = {}, timeoutMs = 9000): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 9000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const providedHeaders = new Headers(options.headers || {});
     const hadExplicitAuth = providedHeaders.has('Authorization');
@@ -4195,16 +4195,23 @@ export const api = {
     };
 
     const token = await getFirebaseIdToken();
-    if (!token) return readCached();
+    if (!token) {
+      const cached = readCached();
+      if (cached) return cached;
+      throw new Error('Subscription status is waiting for Firebase authentication.');
+    }
 
+    // Subscription status is important for account display and posting gates.
+    // Give slower mobile connections more time than ordinary marketplace calls.
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
         const res = await fetchApi<{ success?: boolean; summary?: UserSubscriptionSummary }>(
           '/subscriptions/me',
           {},
-          user || undefined
+          user || undefined,
+          18000
         );
-        if (res?.success) {
+        if (res?.success === true) {
           const summary = res.summary || null;
           saveCached(summary);
           return summary;
@@ -4213,17 +4220,22 @@ export const api = {
     }
 
     try {
-      const res = await fetchD1Json<{ success?: boolean; summary?: UserSubscriptionSummary }>('?action=user-subscription');
-      if (res?.success) {
+      const res = await fetchD1Json<{ success?: boolean; summary?: UserSubscriptionSummary }>(
+        '?action=user-subscription',
+        {},
+        18000
+      );
+      if (res?.success === true) {
         const summary = res.summary || null;
         saveCached(summary);
         return summary;
       }
     } catch {}
 
-    // A timeout or temporary mobile-network failure must not overwrite a
-    // previously confirmed subscription with a false "no active package" state.
-    return readCached();
+    // A failed request is not proof that the account has no subscription.
+    const cached = readCached();
+    if (cached) return cached;
+    throw new Error('Could not verify subscription status. Please check your connection and try again.');
   },
 
   activateSubscription: async (
