@@ -9461,14 +9461,13 @@ async function handleJjuma(request: Request, url: URL, env: Env): Promise<Respon
   try {
     if (action === 'create') {
       if (request.method !== 'POST') return jsonResponse({ error: 'Method not allowed' }, 405, 'GET, POST, OPTIONS');
-      const token = request.headers.get('authorization') || '';
-      const verifiedAuth = await verifyFirebaseRequestToken(request);
-      const auth: any = verifiedAuth || {
-        uid: 'usr_guest',
-        email: 'guest@findit.ug',
-        name: 'Kumpi Member',
-        emailVerified: true
-      };
+      const auth = await verifyFirebaseRequestToken(request);
+      if (!auth) {
+        return jsonResponse({ success: false, error: 'Authentication required. Please sign in before starting checkout.' }, 401);
+      }
+      if (!isAllowedGmailEmail(auth.email)) {
+        return jsonResponse({ success: false, code: 'GMAIL_ONLY_REQUIRED', error: GMAIL_ONLY_ERROR }, 403);
+      }
       const rl = await enforceWorkerRateLimit(db, `pay:${auth.uid}`, 15, 600);
       if (!rl.allowed) {
         return jsonResponse({ success: false, error: 'Too many payment attempts. Please wait before retrying.' }, 429);
