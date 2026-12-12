@@ -1029,19 +1029,19 @@ export const AmbassadorDashboard: React.FC = () => {
                   </span>
                 </div>
                 <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 text-slate-600">
-                  <span>Jjuma Global Base Fee</span>
+                  <span>Withdraw Charge</span>
                   <span className="font-semibold text-slate-700 tabular-nums">
                     UGX {withdrawalBreakdown.baseFeeUgx.toLocaleString()}
                   </span>
                 </div>
                 <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 text-slate-600">
-                  <span>Kumpi 20% Markup ({withdrawalBreakdown.markupPercent}%)</span>
+                  <span>Tax ({withdrawalBreakdown.markupPercent}%)</span>
                   <span className="font-semibold text-slate-700 tabular-nums">
                     UGX {withdrawalBreakdown.kumpiMarkupUgx.toLocaleString()}
                   </span>
                 </div>
                 <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 text-slate-600">
-                  <span>Total Fee</span>
+                  <span>Total Charge</span>
                   <span className="font-semibold text-rose-600 tabular-nums">
                     - UGX {withdrawalBreakdown.totalFeeUgx.toLocaleString()}
                   </span>
