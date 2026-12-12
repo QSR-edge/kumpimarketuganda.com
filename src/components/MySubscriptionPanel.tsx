@@ -46,6 +46,7 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
     settings,
     userSubscription,
     subscriptionLoading,
+    subscriptionLoadError,
     refreshUserSubscription,
     openSubscriptionCheckout,
     openUploadFlow,
@@ -195,9 +196,15 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
                 </span>
               )}
 
-              {!hasSub && (
+              {!hasSub && !subscriptionLoading && !subscriptionLoadError && (
                 <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-slate-200 text-slate-700">
                   NO ACTIVE PLAN
+                </span>
+              )}
+
+              {subscriptionLoadError && !hasSub && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800">
+                  PACKAGE STATUS UNAVAILABLE
                 </span>
               )}
 
@@ -219,7 +226,7 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
                 isActive ? 'text-white' : 'text-slate-900'
               }`}
             >
-              {hasSub ? sub?.packageName || 'Premium Package' : 'Unlock a Premium Account Package'}
+              {hasSub ? sub?.packageName || 'Premium Package' : subscriptionLoading ? 'Checking your package status…' : subscriptionLoadError ? 'Unable to verify your package' : 'Unlock a Premium Account Package'}
             </h2>
           </div>
         </div>
