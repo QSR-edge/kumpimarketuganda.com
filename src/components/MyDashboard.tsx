@@ -1206,6 +1206,45 @@ export const MyDashboard: React.FC = () => {
         </div>
       </div>
 
+        {/* Compact Drawer Trigger & Active View Bar */}
+        <div className="bg-white rounded-xl border border-slate-200 px-3 py-2 flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => setIsNavDrawerOpen(true)}
+            aria-label="Open dashboard navigation menu"
+            aria-expanded={isNavDrawerOpen}
+            className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Menu className="w-4 h-4 shrink-0" />
+            <span>Menu</span>
+            <span className="text-slate-400" aria-hidden="true">·</span>
+            <span className="text-emerald-400 font-bold">
+              {activeTab === 'listings'
+                ? 'My Advertisements'
+                : activeTab === 'inquiries'
+                  ? 'Messages'
+                  : activeTab === 'receipts'
+                    ? 'Payment Receipts'
+                    : activeTab === 'analytics'
+                      ? 'Analytics & Leads'
+                      : activeTab === 'profile'
+                        ? 'Profile & Verification'
+                        : 'Ambassador Program'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={loadDashboardData}
+            title="Refresh Dashboard"
+            className="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <RotateCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-emerald-600' : ''}`} />
+            <span className="hidden sm:inline">Refresh</span>
+          </button>
+        </div>
+
+
       {/* 2. KPI Performance Strip */}
       <div className="grid w-full min-w-0 grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
         <div className="min-w-0 min-h-[92px] bg-white p-3 rounded-xl border border-slate-300">
@@ -1272,44 +1311,6 @@ export const MyDashboard: React.FC = () => {
 
       {/* 3. Main Dashboard Layout: Left-Hand Slider Drawer Navigation + Full-Width Active Page Content */}
       <div className="w-full min-w-0 space-y-4">
-        {/* Compact Drawer Trigger & Active View Bar */}
-        <div className="bg-white rounded-xl border border-slate-200 px-3 py-2 flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => setIsNavDrawerOpen(true)}
-            aria-label="Open dashboard navigation menu"
-            aria-expanded={isNavDrawerOpen}
-            className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Menu className="w-4 h-4 shrink-0" />
-            <span>Menu</span>
-            <span className="text-slate-400" aria-hidden="true">·</span>
-            <span className="text-emerald-400 font-bold">
-              {activeTab === 'listings'
-                ? 'My Advertisements'
-                : activeTab === 'inquiries'
-                  ? 'Messages'
-                  : activeTab === 'receipts'
-                    ? 'Payment Receipts'
-                    : activeTab === 'analytics'
-                      ? 'Analytics & Leads'
-                      : activeTab === 'profile'
-                        ? 'Profile & Verification'
-                        : 'Ambassador Program'}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={loadDashboardData}
-            title="Refresh Dashboard"
-            className="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <RotateCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-emerald-600' : ''}`} />
-            <span className="hidden sm:inline">Refresh</span>
-          </button>
-        </div>
-
         {/* Left-Hand Slider Drawer */}
         <div
           className={`fixed inset-0 z-[75] transition-opacity duration-200 ${
