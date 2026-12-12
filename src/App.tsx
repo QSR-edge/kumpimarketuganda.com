@@ -143,7 +143,10 @@ const AppContent: React.FC = () => {
   useEffect(() => {
     if (backHistoryInitialized.current) return;
     backHistoryInitialized.current = true;
-    window.history.pushState({ kumpiAppRoot: true }, '', window.location.href);
+    // Two same-document entries are required on a cold website visit.
+    // With only one entry, Back can leave the document without firing popstate.
+    window.history.pushState({ kumpiAppRoot: true, level: 1 }, '', window.location.href);
+    window.history.pushState({ kumpiAppRoot: true, level: 2 }, '', window.location.href);
   }, []);
 
   useEffect(() => {
