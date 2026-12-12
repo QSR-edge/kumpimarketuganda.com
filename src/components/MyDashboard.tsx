@@ -1560,7 +1560,7 @@ export const MyDashboard: React.FC = () => {
               </div>
             </div>
           ) : (
-            <div className="space-y-4">
+            <div className="w-full min-w-0 space-y-3 sm:space-y-4">
               {/* Listings Sub-Filter Pills */}
               <div className="flex items-center gap-2 overflow-x-auto pb-1">
                 <button
@@ -1647,7 +1647,7 @@ export const MyDashboard: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-4">
+              <div className="grid grid-cols-1 gap-3 sm:gap-4 min-w-0">
                 {(() => {
                   const currentFilteredListings = listings.filter((ad) => {
                     const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : 0;
@@ -1683,7 +1683,7 @@ export const MyDashboard: React.FC = () => {
                 return (
                   <div
                     key={ad.id}
-                    className={`rounded-2xl border p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-2xs transition-all ${
+                    className={`w-full min-w-0 rounded-xl sm:rounded-2xl border p-3 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 shadow-2xs transition-all ${
                       isPending
                         ? 'bg-amber-50/30 border-amber-300 ring-1 ring-amber-300/40'
                         : 'bg-white border-slate-200 hover:border-slate-300'
@@ -1692,9 +1692,9 @@ export const MyDashboard: React.FC = () => {
                     {/* Item info */}
                     <div
                       onClick={() => setSelectedListingId(ad.id)}
-                      className="flex items-start gap-4 flex-1 min-w-0 cursor-pointer group"
+                      className="flex items-start gap-2.5 sm:gap-4 flex-1 min-w-0 cursor-pointer group"
                     >
-                      <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl bg-slate-50 overflow-hidden shrink-0 border border-slate-200 relative flex items-center justify-center group-hover:border-emerald-400 transition-colors">
+                      <div className="w-16 h-16 sm:w-24 sm:h-24 rounded-lg sm:rounded-xl bg-slate-50 overflow-hidden shrink-0 border border-slate-200 relative flex items-center justify-center group-hover:border-emerald-400 transition-colors">
                         {ad.images && ad.images.length > 0 ? (
                           <img
                             src={normalizeImageUrl(ad.images[0])}
@@ -1727,7 +1727,7 @@ export const MyDashboard: React.FC = () => {
                       </div>
 
                       <div className="space-y-1.5 flex-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
                           {/* Pending Payment Status Indicator */}
                           {isPending && (
                             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1 shadow-2xs">
@@ -1789,7 +1789,7 @@ export const MyDashboard: React.FC = () => {
                           {ad.title}
                         </h3>
 
-                        <div className="flex items-center gap-3">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
                           <span className="text-sm font-black text-emerald-800 tabular-nums">
                             UGX {ad.price ? Number(ad.price).toLocaleString() : 'Negotiable'}
                           </span>
@@ -1815,7 +1815,7 @@ export const MyDashboard: React.FC = () => {
 
                         {/* Engagement stats (only for active/live listings) */}
                         {!isPending && (
-                          <div className="flex items-center gap-3 pt-1 text-[11px] text-slate-500 tabular-nums">
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[10px] sm:text-[11px] text-slate-500 tabular-nums">
                             <span className="flex items-center gap-1">
                               <Eye className="w-3.5 h-3.5 text-slate-400" />
                               {ad.viewsCount || 0} views
@@ -1834,7 +1834,7 @@ export const MyDashboard: React.FC = () => {
                     </div>
 
                     {/* Action buttons */}
-                    <div className="flex flex-wrap md:flex-col items-center md:items-end gap-2 shrink-0 border-t md:border-t-0 pt-3 md:pt-0 border-slate-100">
+                    <div className="w-full md:w-auto grid grid-cols-2 sm:flex sm:flex-wrap md:flex-col items-stretch md:items-end gap-2 min-w-0 border-t md:border-t-0 pt-2.5 md:pt-0 border-slate-100">
                       {/* If pending: Publish for Free when Free Posting enabled, or Enter PIN / Complete Payment */}
                       {isPending && (
                         isFreePosting ? (
@@ -1878,7 +1878,7 @@ export const MyDashboard: React.FC = () => {
                                 addToast(err?.message || 'Could not publish free listing', 'error');
                               }
                             }}
-                            className={`px-4 py-2 min-h-[40px] text-xs font-black rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer ${
+                            className={`w-full min-w-0 justify-center px-2 sm:px-4 py-2 min-h-[38px] text-[10px] sm:text-xs font-black rounded-lg sm:rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer ${
                               canPostAds
                                 ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                                 : 'bg-slate-200 text-slate-500 border border-slate-300'
@@ -1896,7 +1896,7 @@ export const MyDashboard: React.FC = () => {
                               }
                               setVerifyingPendingAd(ad);
                             }}
-                            className={`px-4 py-2 min-h-[40px] text-xs font-black rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer ${
+                            className={`w-full min-w-0 justify-center px-2 sm:px-4 py-2 min-h-[38px] text-[10px] sm:text-xs font-black rounded-lg sm:rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer ${
                               canPostAds
                                 ? 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white'
                                 : 'bg-slate-200 text-slate-500 border border-slate-300'
@@ -2456,7 +2456,7 @@ export const MyDashboard: React.FC = () => {
                           }
                         />
                         <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
                             <h1 className="text-base sm:text-xl font-extrabold text-slate-900 tracking-tight truncate">
                               {currentUser.accountType === 'business' && currentUser.businessName
                                 ? currentUser.businessName
