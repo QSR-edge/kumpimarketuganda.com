@@ -170,10 +170,23 @@ const AppContent: React.FC = () => {
         event.stopImmediatePropagation();
         return;
       }
-      // Close the topmost open menu/drawer before changing the current page.
-      const closeControl = document.querySelector<HTMLElement>(
-        '[data-kumpi-back-layer] [data-kumpi-back-close]'
+      // Dismiss the topmost modal first, then menus/drawers, before navigating pages.
+      // This covers dialogs opened by marketplace components as well as dashboard overlays.
+      const modalCloseControls = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          '[role="dialog"] button[aria-label*="close" i], [aria-modal="true"] button[aria-label*="close" i], [class*="fixed"][class*="inset-0"] button[aria-label*="close" i]'
+        )
       );
+      const visibleModalClose = modalCloseControls.reverse().find((control) => {
+        const rect = control.getBoundingClientRect();
+        const style = window.getComputedStyle(control);
+        return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
+      });
+      const closeControl =
+        visibleModalClose ||
+        document.querySelector<HTMLElement>(
+          '[data-kumpi-back-layer] [data-kumpi-back-close]'
+        );
       if (closeControl) {
         event.stopImmediatePropagation();
         (window as any).__kumpiBackIsDismissing = true;
