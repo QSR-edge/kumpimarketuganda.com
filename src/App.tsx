@@ -136,6 +136,15 @@ const AppContent: React.FC = () => {
   // Dashboard sub-pages and conversations keep their more specific Back stack.
   const appViewBackStack = useRef<Array<typeof currentView>>(['home']);
   const skipAppBackRecord = useRef(false);
+  const backHistoryInitialized = useRef(false);
+
+  // Install an in-app history entry immediately. Without this entry, the first
+  // Android/browser Back gesture can leave the WebView or close the app.
+  useEffect(() => {
+    if (backHistoryInitialized.current) return;
+    backHistoryInitialized.current = true;
+    window.history.pushState({ kumpiAppRoot: true }, '', window.location.href);
+  }, []);
 
   useEffect(() => {
     if (currentView === 'my_dashboard' || currentView === 'seller_dashboard') return;
@@ -171,7 +180,12 @@ const AppContent: React.FC = () => {
       }
       if (currentView === 'my_dashboard' || currentView === 'seller_dashboard') return;
       const stack = appViewBackStack.current;
-      if (stack.length <= 1) return; // Home is the only exit boundary.
+      if (stack.length <= 1) {
+        // Keep the user inside Kumpi at the root screen. The next Back gesture
+        // must not fall through to the browser history or Android app exit.
+        window.history.pushState({ kumpiAppRoot: true }, '', window.location.href);
+        return;
+      }
       stack.pop();
       const previousView = stack[stack.length - 1] || 'home';
       skipAppBackRecord.current = true;
