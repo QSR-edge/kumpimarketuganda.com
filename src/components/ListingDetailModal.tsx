@@ -300,8 +300,8 @@ export const ListingDetailModal: React.FC = () => {
   const handleShareWhatsApp = () => {
     if (!listing) return;
     api.trackContact(listing.id, 'share').catch(() => {});
-    const { text } = getShareDetails();
-    const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
+    const { text, url } = getShareDetails();
+    const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(`${text}\n${url}`)}`;
     window.open(waUrl, '_blank', 'noopener,noreferrer');
     addToast('Opening WhatsApp to share ad...', 'info');
   };
