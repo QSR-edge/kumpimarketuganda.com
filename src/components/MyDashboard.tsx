@@ -102,6 +102,10 @@ export const MyDashboard: React.FC = () => {
   const [listingFilter, setListingFilter] = useState<'all' | 'active' | 'pending' | 'expired'>('all');
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
   const [conversationSearch, setConversationSearch] = useState('');
+
+  useEffect(() => {
+    if (activeTab === 'inquiries' && selectedConversation) setIsNavDrawerOpen(false);
+  }, [activeTab, selectedConversation?.id]);
   const [replyText, setReplyText] = useState('');
   const [isSendingReply, setIsSendingReply] = useState(false);
   const [selectedReceipt, setSelectedReceipt] = useState<PaymentTransaction | null>(null);
@@ -1150,7 +1154,7 @@ export const MyDashboard: React.FC = () => {
       )}
 
         {/* Compact Drawer Trigger & Active View Bar */}
-        <div className="bg-white rounded-xl border border-slate-200 px-3 py-2 flex items-center justify-between gap-3">
+        <div className={`bg-white rounded-xl border border-slate-200 px-3 py-2 flex items-center justify-between gap-3 ${activeTab === 'inquiries' && selectedConversation ? 'hidden' : ''}`}>
           <button
             type="button"
             onClick={() => setIsNavDrawerOpen(true)}
@@ -2140,7 +2144,7 @@ export const MyDashboard: React.FC = () => {
 
       {/* 5. Tab Content: Fast In-App Messages */}
       {activeTab === 'inquiries' && currentUser && (
-        <div className="w-full h-[calc(100dvh-210px)] min-h-[440px] max-h-[780px] bg-white rounded-xl sm:rounded-2xl border border-slate-200 overflow-hidden shadow-xs grid grid-cols-1 md:grid-cols-[minmax(250px,340px)_minmax(0,1fr)]">
+        <div className={`w-full h-[calc(100dvh-210px)] min-h-[440px] max-h-[780px] bg-white rounded-xl sm:rounded-2xl border border-slate-200 overflow-hidden shadow-xs grid grid-cols-1 md:grid-cols-[minmax(250px,340px)_minmax(0,1fr)] ${selectedConversation ? 'fixed inset-0 z-[90] !w-screen !h-[100dvh] !min-h-0 !max-h-none !rounded-none !border-0' : ''}`}>
           {/* Conversation list: sidebar on desktop, first screen on mobile */}
           <aside className={`min-h-0 min-w-0 flex flex-col border-r border-slate-200 bg-white ${selectedConversation ? 'hidden md:flex' : 'flex'}`}>
             <div className="bg-emerald-800 text-white px-4 py-3 sm:py-4 flex items-center justify-between gap-2">
