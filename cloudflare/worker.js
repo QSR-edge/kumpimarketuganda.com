@@ -4738,6 +4738,9 @@ async function handleD1(request, url, env) {
         await ensureAmbassadorReferralInWorker(db, usersDb, callerUser);
       }
       const data = await computeAmbassadorDashboardInWorker(db, usersDb, env, targetUserId);
+      if (targetUserId === (callerUser?.id || auth.uid)) {
+        data.stats.hasWalletPin = Boolean(callerUser?.hasWalletPin);
+      }
       return jsonResponse({
         success: true,
         configured: true,
