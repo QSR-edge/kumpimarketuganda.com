@@ -4207,7 +4207,7 @@ export const api = {
       try {
         const res = await fetchApi<{ success?: boolean; summary?: UserSubscriptionSummary }>(
           '/subscriptions/me',
-          {},
+          { cache: 'no-store' },
           user || undefined,
           18000
         );
@@ -4222,7 +4222,7 @@ export const api = {
     try {
       const res = await fetchD1Json<{ success?: boolean; summary?: UserSubscriptionSummary }>(
         '?action=user-subscription',
-        {},
+        { cache: 'no-store' },
         18000
       );
       if (res?.success === true) {
