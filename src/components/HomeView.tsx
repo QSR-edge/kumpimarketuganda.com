@@ -38,8 +38,7 @@ const getInitialListings = (): Advertisement[] => {
       }
     }
   } catch {}
-  initialListingsCache = [];
-  return initialListingsCache;
+  return [];
 };
 
 export const HomeView: React.FC = () => {
