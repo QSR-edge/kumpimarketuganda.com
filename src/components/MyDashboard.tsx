@@ -135,6 +135,12 @@ export const MyDashboard: React.FC = () => {
     });
   };
 
+  // Messages arriving while a conversation is open are treated as seen.
+  useEffect(() => {
+    if (activeTab !== 'inquiries' || !selectedConversation || !currentUser) return;
+    markConversationSeen(selectedConversation);
+  }, [activeTab, selectedConversation?.id, selectedConversation?.messages?.length]);
+
   // Establish a baseline for existing conversations so old messages are not
   // incorrectly displayed as new the first time the inbox is opened.
   useEffect(() => {
