@@ -97,7 +97,7 @@ export const PostAdWizardModal: React.FC = () => {
         setSellerWhatsapp(accountWhatsapp || editingListing.sellerWhatsapp || accountPhone || '');
         setPaymentPhone(prev => prev || accountPhone || editingListing.sellerPhone || '');
         setDescription(editingListing.description || '');
-        setUploadedImages(Array.isArray(editingListing.images) ? editingListing.images : []);
+        setUploadedImages(Array.isArray(editingListing.images) ? editingListing.images.slice(0, 2) : []);
         setSelectedPackageId(editingListing.packageId || selectedPackageForPost || 'standard');
         setFormPage(2);
       } else if (replacingListing) {
@@ -459,9 +459,9 @@ export const PostAdWizardModal: React.FC = () => {
     try {
       const newImages: string[] = [];
       const currentCount = uploadedImages.length;
-      const limit = Math.max(0, 4 - currentCount);
+      const limit = Math.max(0, 2 - currentCount);
       if (limit === 0) {
-        addToast('Maximum 4 photos already attached', 'info');
+        addToast('Maximum 2 photos are allowed per post. Remove a photo before adding another.', 'warning');
         return;
       }
 
@@ -478,7 +478,7 @@ export const PostAdWizardModal: React.FC = () => {
       }
 
       if (newImages.length > 0) {
-        setUploadedImages(prev => [...prev, ...newImages].slice(0, 4));
+        setUploadedImages(prev => [...prev, ...newImages].slice(0, 2));
         clearFieldError('images');
         addToast(
           `Scanned & standardized ${newImages.length} photo(s) to ${STANDARD_IMAGE_WIDTH}×${STANDARD_IMAGE_HEIGHT} JPEG!`,
@@ -1602,15 +1602,15 @@ export const PostAdWizardModal: React.FC = () => {
                       <span>{isProcessingImage ? 'Processing Photo...' : 'Select Photos from Device'}</span>
                       <input
                         type="file"
-                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        accept="image/jpeg,image/png,.jpg,.jpeg,.png"
                         multiple
-                        disabled={uploadedImages.length >= 4 || isProcessingImage}
+                        disabled={uploadedImages.length >= 2 || isProcessingImage}
                         onChange={handleFileUpload}
                         className="hidden"
                       />
                     </label>
                     <p className="text-[10.5px] text-slate-500">
-                      Auto-standardized to {STANDARD_IMAGE_WIDTH}×{STANDARD_IMAGE_HEIGHT} JPEG.
+                      Maximum 2 photos. Files are security-checked and auto-standardized to {STANDARD_IMAGE_WIDTH}×{STANDARD_IMAGE_HEIGHT} JPEG.
                     </p>
                   </div>
 
