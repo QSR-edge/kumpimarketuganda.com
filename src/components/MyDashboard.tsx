@@ -378,18 +378,56 @@ export const MyDashboard: React.FC = () => {
       return;
     }
 
-    setIsLoading(true);
-    try {
-      const [allListingsRaw, allPaymentsRaw, allConvs, freeElig] = await Promise.all([
-        api.getListings({ sellerId: currentUser.id }, currentUser),
-        api.getPayments({}, currentUser).catch(() => []),
-        api.getConversations(currentUser).catch(() => []),
-        api.getFreeRenewalEligibility({ sellerId: currentUser.id, phone: currentUser.phone }, currentUser).catch(() => null)
-      ]);
+    const userId = currentUser.id;
+    // Keep existing dashboard content visible during background refreshes.
+    // Only show the loading state when there is no listing data to display yet.
+    if (listings.length === 0) setIsLoading(true);
 
-      const allListings = (allListingsRaw || []).filter(l => l.sellerId === currentUser.id);
-      const allPayments = (allPaymentsRaw || []).filter(p => p.sellerId === currentUser.id);
+    const listingsRequest = api.getListings({ sellerId: userId }, currentUser)
+      .then((allListingsRaw) => {
+        if (currentUser?.id !== userId) return;
+        const allListings = (allListingsRaw || []).filter(l => l.sellerId === userId);
 
+        // Strictly filter pending drafts by the authenticated user ID so accounts never mix.
+        let pendingDrafts: Advertisement[] = [];
+        try {
+          const storedDraftsStr = localStorage.getItem('findit_pending_drafts');
+          if (storedDraftsStr) {
+            const parsed = JSON.parse(storedDraftsStr);
+            if (Array.isArray(parsed)) {
+              pendingDrafts = parsed
+                .filter((d: any) => d && d.sellerId === userId)
+                .map((d: any) => ({ ...d, status: 'awaiting_payment' as const }));
+            }
+          }
+        } catch {}
+
+        const activeIds = new Set(allListings.map(l => l.id));
+        const activeTitles = new Set(allListings.map(l => l.title));
+        const filteredPendingDrafts = pendingDrafts.filter(d => !activeIds.has(d.id) && !activeTitles.has(d.title));
+        setListings([...filteredPendingDrafts, ...allListings]);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (currentUser?.id === userId) setIsLoading(false);
+      });
+
+    // Load each dashboard section independently. A slow messages/payments request
+    // must never hold back the Overview/listings screen.
+    const paymentsRequest = api.getPayments({}, currentUser)
+      .then((items) => {
+        if (currentUser?.id === userId) setPayments((items || []).filter(p => p.sellerId === userId));
+      }).catch(() => {});
+
+    const conversationsRequest = api.getConversations(currentUser)
+      .then((items) => {
+        if (currentUser?.id === userId) setConversations(items || []);
+      }).catch(() => {});
+
+    const eligibilityRequest = api.getFreeRenewalEligibility(
+      { sellerId: userId, phone: currentUser.phone }, currentUser
+    ).then((freeElig) => {
+      if (currentUser?.id !== userId) return;
       if (freeElig) {
         setFreeRenewalEligibility(freeElig);
       } else {
@@ -402,38 +440,9 @@ export const MyDashboard: React.FC = () => {
           claimedListingIds: []
         });
       }
+    }).catch(() => {});
 
-      // Strictly filter pending drafts by the authenticated user ID so accounts never mix
-      let pendingDrafts: Advertisement[] = [];
-      try {
-        const storedDraftsStr = localStorage.getItem('findit_pending_drafts');
-        if (storedDraftsStr) {
-          const parsed = JSON.parse(storedDraftsStr);
-          if (Array.isArray(parsed)) {
-            pendingDrafts = parsed
-              .filter((d: any) => d && d.sellerId === currentUser.id)
-              .map((d: any) => ({
-                ...d,
-                status: 'awaiting_payment' as const
-              }));
-          }
-        }
-      } catch {}
-
-      const activeIds = new Set(allListings.map(l => l.id));
-      const activeTitles = new Set(allListings.map(l => l.title));
-      const filteredPendingDrafts = pendingDrafts.filter(d => !activeIds.has(d.id) && !activeTitles.has(d.title));
-
-      setListings([...filteredPendingDrafts, ...allListings]);
-      setPayments(allPayments);
-      setConversations(allConvs);
-      // Keep the conversation list as the default Messages view.
-      // A chat opens only after the user selects a conversation name.
-    } catch {
-      // Silent error handling
-    } finally {
-      setIsLoading(false);
-    }
+    await Promise.allSettled([listingsRequest, paymentsRequest, conversationsRequest, eligibilityRequest]);
   };
 
   useEffect(() => {
