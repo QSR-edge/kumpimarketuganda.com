@@ -7,3 +7,7 @@ coverage/
 .env*
 !.env.example
 scripts/keystore/
+
+# Runtime exports may contain personal data, payment records, and admin security material.
+/data/database.json
+/data/d1_export.sql

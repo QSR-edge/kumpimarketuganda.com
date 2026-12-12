@@ -255,7 +255,7 @@ function isAllowedBrowserOrigin(origin: string, env?: AccountWorkerEnv): boolean
   try {
     const u = new URL(origin);
     const host = u.hostname.toLowerCase();
-    if (u.protocol === 'capacitor:' || u.protocol === 'ionic:') return true;
+    if ((u.protocol === 'capacitor:' || u.protocol === 'ionic:') && host === 'localhost') return true;
     if (u.protocol === 'http:' && (host === 'localhost' || host === '127.0.0.1')) return true;
     if (u.protocol !== 'https:') return false;
     if (env?.ALLOWED_ORIGINS) {
@@ -269,9 +269,8 @@ function isAllowedBrowserOrigin(origin: string, env?: AccountWorkerEnv): boolean
       host === 'kumpimarketuganda.com' ||
       host === 'www.kumpimarketuganda.com' ||
       host.endsWith('.kumpimarketuganda.com') ||
-      host === 'kumpimarketaccountworker.saviorquest3.workers.dev' ||
-      host.endsWith('.pages.dev') ||
-      host.endsWith('.run.app')
+      host === 'kumpimarketuganda-com.pages.dev' ||
+      host === 'kumpimarketaccountworker.saviorquest3.workers.dev'
     );
   } catch {
     return false;
