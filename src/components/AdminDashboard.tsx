@@ -90,6 +90,12 @@ export const AdminDashboard: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [isNavDrawerOpen, setIsNavDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    if (isNavDrawerOpen) {
+      window.history.pushState({ kumpiAdminDrawer: true }, '', window.location.href);
+    }
+  }, [isNavDrawerOpen]);
   const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
