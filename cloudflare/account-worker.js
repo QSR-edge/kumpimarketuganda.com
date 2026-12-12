@@ -79,7 +79,16 @@ var FORBIDDEN_SELF_UPDATE_KEYS = /* @__PURE__ */ new Set([
   "ambassadorBalance",
   "ambassadorPendingBalance",
   "ambassadorTotalEarned",
-  "password"
+  "password",
+  "walletPinHash",
+  "wallet_pin_hash",
+  "walletPin",
+  "wallet_pin",
+  "pinHash",
+  "walletPinFailedAttempts",
+  "walletPinLockedUntil",
+  "walletPinUpdatedAt",
+  "hasWalletPin"
 ]);
 var jwkCache = null;
 var initializedDbs = /* @__PURE__ */ new WeakSet();
@@ -218,8 +227,15 @@ function sanitizeUserRecord(u, options = {}) {
     tokensValidAfterSec: _tva,
     avatarR2Key: _ark,
     nationalIdR2Key: _nrk,
+    walletPinHash: wph,
+    walletPin: _wp,
+    pinHash: _ph,
+    walletPinSalt: _wps,
+    walletPinFailedAttempts: _wpfa,
+    walletPinLockedUntil: _wplu,
     ...safe
   } = u || {};
+  safe.hasWalletPin = Boolean(typeof wph === "string" && wph.length > 0 || u?.hasWalletPin === true);
   if (options.adminAllowlistEnv && safe.role === "admin" && !isAllowlistedAdminEmail(safe.email, options.adminAllowlistEnv)) {
     safe.role = "seller";
   }
@@ -595,7 +611,7 @@ async function runUserBatchMutations(db, mutations) {
   }
 }
 function buildUserMutation(user) {
-  const { password: _pw, ...persistable } = user || {};
+  const { password: _pw, walletPin: _wp, hasWalletPin: _hwp, ...persistable } = user || {};
   const raw = JSON.stringify(persistable);
   const ts = nowIso();
   const permsJson = JSON.stringify(
@@ -2323,7 +2339,11 @@ async function handlePrivateAccountApi(request, url, env) {
         verificationStatus: verifiedAdminFlag ? "approved" : existing?.verificationStatus || "unsubmitted",
         permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true, canContactSellers: true },
         referredBy: resolvedReferredBy || void 0,
-        tokensValidAfterSec: Number(existing?.tokensValidAfterSec || 0)
+        tokensValidAfterSec: Number(existing?.tokensValidAfterSec || 0),
+        walletPinHash: existing?.walletPinHash || void 0,
+        walletPinUpdatedAt: existing?.walletPinUpdatedAt || void 0,
+        walletPinFailedAttempts: Number(existing?.walletPinFailedAttempts || 0) || void 0,
+        walletPinLockedUntil: existing?.walletPinLockedUntil || void 0
       };
       const ok = await runUserBatchMutations(usersDb, buildUserMutation(newProfile));
       if (!ok) {
@@ -3353,6 +3373,181 @@ async function handlePrivateAccountApi(request, url, env) {
         details: `Deleted admin passcode ${id}`
       });
       return jsonResponse(request, { success: true, configured: true, deletedId: id }, 200, "POST, OPTIONS", void 0, env);
+    }
+    if (postAction === "set-wallet-pin") {
+      const pinRl = await enforceRateLimit(usersDb, `wpin_set:${auth.uid}`, 10, 600);
+      if (!pinRl.allowed) {
+        return jsonResponse(
+          request,
+          { success: false, code: "RATE_LIMITED", error: `Too many Wallet PIN updates. Wait ${pinRl.retryAfterSec}s.` },
+          429,
+          "POST, OPTIONS",
+          { "Retry-After": String(pinRl.retryAfterSec) },
+          env
+        );
+      }
+      const existing = rawCallerUser || await findRawUserForAuth(usersDb, auth);
+      if (!existing) {
+        return jsonResponse(request, { success: false, error: "Complete account onboarding before setting a Wallet PIN." }, 404, "POST, OPTIONS", void 0, env);
+      }
+      if (existing.accountStatus === "suspended" || existing.accountStatus === "banned") {
+        return jsonResponse(request, { success: false, error: "Suspended or banned accounts cannot configure Wallet PIN." }, 403, "POST, OPTIONS", void 0, env);
+      }
+      const newPin = String(body.newPin || body.walletPin || "").trim();
+      const confirmPin = body.confirmPin !== void 0 ? String(body.confirmPin || "").trim() : newPin;
+      if (!/^\d{4,6}$/.test(newPin)) {
+        return jsonResponse(request, { success: false, error: "Wallet PIN must be 4 to 6 numeric digits." }, 400, "POST, OPTIONS", void 0, env);
+      }
+      if (newPin !== confirmPin) {
+        return jsonResponse(request, { success: false, error: "Wallet PIN and confirmation PIN do not match." }, 400, "POST, OPTIONS", void 0, env);
+      }
+      if (existing.walletPinHash) {
+        const lockedMs = existing.walletPinLockedUntil ? Date.parse(String(existing.walletPinLockedUntil)) : 0;
+        if (Number.isFinite(lockedMs) && lockedMs > Date.now()) {
+          const waitSec = Math.max(1, Math.ceil((lockedMs - Date.now()) / 1e3));
+          return jsonResponse(
+            request,
+            { success: false, code: "WALLET_PIN_LOCKED", error: `Wallet PIN is temporarily locked. Try again in ${waitSec}s.` },
+            429,
+            "POST, OPTIONS",
+            { "Retry-After": String(waitSec) },
+            env
+          );
+        }
+        const currentPin = String(body.currentPin || "").trim();
+        if (!/^\d{4,6}$/.test(currentPin)) {
+          return jsonResponse(request, { success: false, code: "CURRENT_PIN_REQUIRED", error: "Enter your current Wallet PIN to change it." }, 400, "POST, OPTIONS", void 0, env);
+        }
+        const currentOk = await verifyAdminPasscodeHashWorker(currentPin, String(existing.walletPinHash));
+        if (!currentOk) {
+          const fails = Number(existing.walletPinFailedAttempts || 0) + 1;
+          const lockedUntil = fails >= 5 ? new Date(Date.now() + 15 * 60 * 1e3).toISOString() : "";
+          await runUserBatchMutations(
+            usersDb,
+            buildUserMutation({
+              ...existing,
+              walletPinFailedAttempts: fails,
+              walletPinLockedUntil: lockedUntil
+            })
+          );
+          return jsonResponse(
+            request,
+            {
+              success: false,
+              code: fails >= 5 ? "WALLET_PIN_LOCKED" : "INVALID_WALLET_PIN",
+              error: fails >= 5 ? "Too many incorrect PIN attempts. Wallet PIN locked for 15 minutes." : `Current Wallet PIN is incorrect (${Math.max(0, 5 - fails)} attempt(s) remaining).`
+            },
+            fails >= 5 ? 429 : 403,
+            "POST, OPTIONS",
+            void 0,
+            env
+          );
+        }
+      }
+      const hashed = await hashAdminPasscodeWorker(newPin);
+      const now = nowIso();
+      const updatedUser = {
+        ...existing,
+        walletPinHash: hashed.passcodeHash,
+        walletPinUpdatedAt: now,
+        walletPinFailedAttempts: 0,
+        walletPinLockedUntil: ""
+      };
+      const ok = await runUserBatchMutations(usersDb, buildUserMutation(updatedUser));
+      return jsonResponse(
+        request,
+        {
+          success: ok,
+          configured: true,
+          hasWalletPin: true,
+          walletPinUpdatedAt: now,
+          user: sanitizeUserRecord(updatedUser, { adminAllowlistEnv: env })
+        },
+        ok ? 200 : 502,
+        "POST, OPTIONS",
+        void 0,
+        env
+      );
+    }
+    if (postAction === "verify-wallet-pin") {
+      const existing = rawCallerUser || await findRawUserForAuth(usersDb, auth);
+      if (!existing) {
+        return jsonResponse(request, { success: false, error: "Account not found." }, 404, "POST, OPTIONS", void 0, env);
+      }
+      if (!existing.walletPinHash) {
+        return jsonResponse(
+          request,
+          { success: false, code: "WALLET_PIN_NOT_SET", error: "Set up your 4\u20136 digit Wallet PIN before withdrawing." },
+          403,
+          "POST, OPTIONS",
+          void 0,
+          env
+        );
+      }
+      const lockedMs = existing.walletPinLockedUntil ? Date.parse(String(existing.walletPinLockedUntil)) : 0;
+      if (Number.isFinite(lockedMs) && lockedMs > Date.now()) {
+        const waitSec = Math.max(1, Math.ceil((lockedMs - Date.now()) / 1e3));
+        return jsonResponse(
+          request,
+          { success: false, code: "WALLET_PIN_LOCKED", error: `Wallet PIN locked after too many wrong attempts. Try again in ${waitSec}s.` },
+          429,
+          "POST, OPTIONS",
+          { "Retry-After": String(waitSec) },
+          env
+        );
+      }
+      const pinRl = await enforceRateLimit(usersDb, `wpin_ver:${auth.uid}`, 10, 300);
+      if (!pinRl.allowed) {
+        return jsonResponse(
+          request,
+          { success: false, code: "RATE_LIMITED", error: `Too many Wallet PIN attempts. Please wait ${pinRl.retryAfterSec}s.` },
+          429,
+          "POST, OPTIONS",
+          { "Retry-After": String(pinRl.retryAfterSec) },
+          env
+        );
+      }
+      const candidate = String(body.walletPin || "").trim();
+      if (!/^\d{4,6}$/.test(candidate)) {
+        return jsonResponse(request, { success: false, code: "WALLET_PIN_REQUIRED", error: "Enter your 4\u20136 digit Wallet PIN to confirm this withdrawal." }, 400, "POST, OPTIONS", void 0, env);
+      }
+      const ok = await verifyAdminPasscodeHashWorker(candidate, String(existing.walletPinHash));
+      if (!ok) {
+        const fails = Number(existing.walletPinFailedAttempts || 0) + 1;
+        const lockedUntil = fails >= 5 ? new Date(Date.now() + 15 * 60 * 1e3).toISOString() : "";
+        await runUserBatchMutations(
+          usersDb,
+          buildUserMutation({
+            ...existing,
+            walletPinFailedAttempts: fails,
+            walletPinLockedUntil: lockedUntil
+          })
+        );
+        return jsonResponse(
+          request,
+          {
+            success: false,
+            code: fails >= 5 ? "WALLET_PIN_LOCKED" : "INVALID_WALLET_PIN",
+            remainingAttempts: Math.max(0, 5 - fails),
+            error: fails >= 5 ? "Too many incorrect Wallet PIN attempts. Locked for 15 minutes." : `Incorrect Wallet PIN (${Math.max(0, 5 - fails)} attempt(s) left).`
+          },
+          fails >= 5 ? 429 : 403,
+          "POST, OPTIONS",
+          void 0,
+          env
+        );
+      }
+      if (Number(existing.walletPinFailedAttempts || 0) > 0 || existing.walletPinLockedUntil) {
+        await runUserBatchMutations(
+          usersDb,
+          buildUserMutation({
+            ...existing,
+            walletPinFailedAttempts: 0,
+            walletPinLockedUntil: ""
+          })
+        );
+      }
+      return jsonResponse(request, { success: true, verified: true, hasWalletPin: true }, 200, "POST, OPTIONS", void 0, env);
     }
     if (postAction === "audit-log" || postAction === "admin-audit-log") {
       if (!callerIsAdmin) {

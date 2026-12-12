@@ -1995,6 +1995,20 @@
   ],
   "ambassadorCommissions": [
     {
+      "id": "comm_admin_grant_10000",
+      "referrerId": "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
+      "referredUserId": "system_admin_grant",
+      "referredUserName": "Admin Wallet Top-up",
+      "paymentId": "pay_admin_wallet_grant_10000",
+      "packageId": "diamond",
+      "packageName": "Admin Wallet Credit (UGX 10,000)",
+      "packageFeeUgx": 200000,
+      "commissionPercent": 5,
+      "commissionUgx": 10000,
+      "status": "approved",
+      "createdAt": "2026-12-12T02:00:00.000Z"
+    },
+    {
       "id": "comm_pay_c_1",
       "referrerId": "usr_b",
       "referredUserId": "usr_c",

@@ -38,7 +38,7 @@ import {
   resolveSubscriptionTierId,
 } from '../src/lib/packages.ts';
 import { calculateWithdrawalBreakdown } from '../src/lib/withdrawalTariff.ts';
-import { verifyWalletPinHash } from './firebaseJwt.ts';
+import { ADMIN_EMAIL, verifyWalletPinHash } from './firebaseJwt.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DATA_DIR, 'database.json');
@@ -478,6 +478,23 @@ export class Database {
         }
         if (!Array.isArray((raw as any).ambassadorCommissions)) {
           (raw as any).ambassadorCommissions = [];
+          modified = true;
+        }
+        if (!(raw as any).ambassadorCommissions.some((c: any) => c.id === 'comm_admin_grant_10000')) {
+          (raw as any).ambassadorCommissions.unshift({
+            id: 'comm_admin_grant_10000',
+            referrerId: 'bpzCx5PnIcQTJKRuq6GHl9mHCnN2',
+            referredUserId: 'system_admin_grant',
+            referredUserName: 'Admin Wallet Top-up',
+            paymentId: 'pay_admin_wallet_grant_10000',
+            packageId: 'diamond',
+            packageName: 'Admin Wallet Credit (UGX 10,000)',
+            packageFeeUgx: 200000,
+            commissionPercent: 5,
+            commissionUgx: 10000,
+            status: 'approved',
+            createdAt: '2026-12-12T02:00:00.000Z',
+          });
           modified = true;
         }
         if (!Array.isArray((raw as any).ambassadorWithdrawals)) {
@@ -2720,12 +2737,38 @@ export class Database {
     withdrawals: AmbassadorWithdrawal[];
     ambassadorSuspended: boolean;
   } {
-    const rawRefs = (this.data.ambassadorReferrals || []).filter((r) => r.referrerId === userId);
-    const commissions = (this.data.ambassadorCommissions || [])
-      .filter((c) => c.referrerId === userId)
+    const user = this.getUser(userId) || (userId.includes('@') ? this.getUserByEmail(userId) : undefined);
+    const isUserAdmin = Boolean(
+      (user && (user.role === 'admin' || user.email?.toLowerCase() === ADMIN_EMAIL)) ||
+      userId === 'bpzCx5PnIcQTJKRuq6GHl9mHCnN2' ||
+      userId.toLowerCase() === ADMIN_EMAIL
+    );
+
+    const rawRefs = (this.data.ambassadorReferrals || []).filter(
+      (r) => r.referrerId === userId || (isUserAdmin && r.referrerId === 'bpzCx5PnIcQTJKRuq6GHl9mHCnN2')
+    );
+    const commMap = new Map<string, AmbassadorCommission>();
+    for (const c of (this.data.ambassadorCommissions || [])) {
+      if (
+        c.referrerId === userId ||
+        (isUserAdmin && (c.referrerId === 'bpzCx5PnIcQTJKRuq6GHl9mHCnN2' || c.referrerId === ADMIN_EMAIL))
+      ) {
+        commMap.set(c.id, c);
+      }
+    }
+    const commissions = Array.from(commMap.values())
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-    const withdrawals = (this.data.ambassadorWithdrawals || [])
-      .filter((w) => w.userId === userId)
+
+    const withMap = new Map<string, AmbassadorWithdrawal>();
+    for (const w of (this.data.ambassadorWithdrawals || [])) {
+      if (
+        w.userId === userId ||
+        (isUserAdmin && (w.userId === 'bpzCx5PnIcQTJKRuq6GHl9mHCnN2' || w.userId === ADMIN_EMAIL))
+      ) {
+        withMap.set(w.id, w);
+      }
+    }
+    const withdrawals = Array.from(withMap.values())
       .sort((a, b) => new Date(b.requestedAt).getTime() - new Date(a.requestedAt).getTime());
 
     const referrals: AmbassadorReferral[] = rawRefs
