@@ -111,7 +111,7 @@ export const MyDashboard: React.FC = () => {
   // Lock the page behind an open conversation on phones. Only the chat message
   // pane should scroll; the dashboard must not move with touch gestures.
   useEffect(() => {
-    const lockPage = activeTab === 'inquiries' && Boolean(selectedConversation);
+    const lockPage = activeTab === 'inquiries';
     if (!lockPage) return;
     const previousBodyOverflow = document.body.style.overflow;
     const previousBodyPosition = document.body.style.position;
@@ -306,9 +306,8 @@ export const MyDashboard: React.FC = () => {
       setListings([...filteredPendingDrafts, ...allListings]);
       setPayments(allPayments);
       setConversations(allConvs);
-      if (allConvs.length > 0 && !selectedConversation) {
-        setSelectedConversation(allConvs[0]);
-      }
+      // Keep the conversation list as the default Messages view.
+      // A chat opens only after the user selects a conversation name.
     } catch {
       // Silent error handling
     } finally {
@@ -2166,7 +2165,7 @@ export const MyDashboard: React.FC = () => {
 
       {/* 5. Tab Content: Fast In-App Messages */}
       {activeTab === 'inquiries' && currentUser && (
-        <div className={`w-full h-[calc(100dvh-210px)] min-h-[440px] max-h-[780px] bg-white rounded-xl sm:rounded-2xl border border-slate-200 overflow-hidden shadow-xs grid grid-cols-1 md:grid-cols-[minmax(250px,340px)_minmax(0,1fr)] ${selectedConversation ? 'fixed inset-0 z-[90] !w-screen !h-[100dvh] !min-h-0 !max-h-none !rounded-none !border-0 md:static md:!w-full md:!h-[calc(100dvh-210px)] md:!min-h-[440px] md:!max-h-[780px] md:!rounded-2xl md:!border' : ''}`}>
+        <div className="fixed inset-0 z-[90] !w-screen !h-[100dvh] !min-h-0 !max-h-none !rounded-none !border-0 bg-white overflow-hidden shadow-xs grid grid-cols-1 md:static md:!w-full md:!h-[calc(100dvh-210px)] md:!min-h-[440px] md:!max-h-[780px] md:!rounded-2xl md:!border md:grid-cols-[minmax(250px,340px)_minmax(0,1fr)]">
           {/* Conversation list: sidebar on desktop, first screen on mobile */}
           <aside className={`min-h-0 min-w-0 flex flex-col border-r border-slate-200 bg-white ${selectedConversation ? 'hidden md:flex' : 'flex'}`}>
             <div className="bg-emerald-800 text-white px-4 py-3 sm:py-4 flex items-center justify-between gap-2">
@@ -2194,7 +2193,7 @@ export const MyDashboard: React.FC = () => {
                 />
               </div>
             </div>
-            <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-1">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2 space-y-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {conversations.length === 0 ? (
                 <p className="text-xs text-slate-400 py-8 text-center">No messages yet.</p>
               ) : (
@@ -2209,9 +2208,12 @@ export const MyDashboard: React.FC = () => {
                     const isBuyer = conv.buyerId === currentUser.id;
                     const otherName = isBuyer ? (conv.sellerName || 'Seller') : (conv.buyerName || 'Buyer');
                     const lastMsg = conv.messages[conv.messages.length - 1];
+                    // The API has no read receipts yet; show received-message count.
+                    const incomingMessageCount = (conv.messages || []).filter((message) => message.senderId !== currentUser.id).length;
                     return (
                       <button
                         key={conv.id}
+                        data-conversation-id={conv.id}
                         onClick={() => setSelectedConversation(conv)}
                         onDragOver={(e) => { if (draggedConversationId) e.preventDefault(); }}
                         onDrop={(e) => {
@@ -2236,7 +2238,10 @@ export const MyDashboard: React.FC = () => {
                           </div>
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center justify-between gap-2 min-w-0">
-                              <p draggable onDragStart={(e) => { e.stopPropagation(); setDraggedConversationId(conv.id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', conv.id); }} onDragEnd={() => setDraggedConversationId(null)} onClick={(e) => e.stopPropagation()} className="font-bold text-xs text-slate-900 truncate cursor-grab active:cursor-grabbing select-none touch-none" title="Drag this account name to reorder conversations">{otherName}</p>
+                              <div className="flex items-center gap-2 min-w-0">
+                                <p draggable onDragStart={(e) => { e.stopPropagation(); setDraggedConversationId(conv.id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', conv.id); }} onDragEnd={() => setDraggedConversationId(null)} onClick={(e) => e.stopPropagation()} className="font-bold text-xs text-slate-900 truncate cursor-grab active:cursor-grabbing select-none touch-none min-w-0" title="Drag this account name to reorder conversations">{otherName}</p>
+                                {incomingMessageCount > 0 && <span aria-label={`${incomingMessageCount} messages received`} className="ml-auto min-w-[19px] h-[19px] px-1 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold flex items-center justify-center shrink-0 tabular-nums">{incomingMessageCount > 99 ? '99+' : incomingMessageCount}</span>}
+                              </div>
                               <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">{isBuyer ? 'Seller' : 'Buyer'}</span>
                             </div>
                             <p className="text-[10px] text-emerald-700 font-semibold truncate">{conv.listingTitle}</p>
@@ -2278,7 +2283,7 @@ export const MyDashboard: React.FC = () => {
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" /> Live
                   </span>
                 </header>
-                <div ref={chatScrollRef} className="flex-1 min-h-0 overflow-y-auto space-y-3 p-3 sm:p-5">
+                <div ref={chatScrollRef} className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain space-y-3 p-3 sm:p-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   {selectedConversation.messages.map((m) => {
                     const isMe = m.senderId === currentUser.id;
                     return (
