@@ -103,10 +103,10 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
   const usagePercent = maxSlots > 0 ? Math.min(100, Math.round((usedSlots / maxSlots) * 100)) : 0;
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+    <div className="w-full min-w-0 bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
       {/* Header Strip */}
       <div
-        className={`p-4 sm:p-5 border-b flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
+        className={`p-3 sm:p-5 border-b flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${
           isExpired
             ? 'bg-rose-50/70 border-rose-200'
             : isExpiringSoon
@@ -116,9 +116,9 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
                 : 'bg-slate-50 border-slate-200'
         }`}
       >
-        <div className="flex items-start sm:items-center gap-3 min-w-0">
+        <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0">
           <div
-            className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${
+            className={`w-9 h-9 sm:w-11 sm:h-11 rounded-lg sm:rounded-xl flex items-center justify-center shrink-0 ${
               isActive
                 ? 'bg-amber-400 text-slate-950'
                 : isExpired
@@ -126,12 +126,12 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
                   : 'bg-emerald-100 text-emerald-700'
             }`}
           >
-            <Crown className="w-5 h-5" />
+            <Crown className="w-4 h-4 sm:w-5 sm:h-5" />
           </div>
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
               <span
-                className={`text-[10.5px] font-black uppercase tracking-wider ${
+                className={`text-[9px] sm:text-[10.5px] font-black uppercase tracking-wide sm:tracking-wider ${
                   isActive ? 'text-amber-300' : 'text-slate-500'
                 }`}
               >
@@ -195,14 +195,14 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
         </div>
 
         {/* Action Buttons */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 w-full lg:w-auto min-w-0">
           {isActive && availableSlots > 0 && (
             <button
               type="button"
               onClick={() => {
                 void openUploadFlow();
               }}
-              className="px-3.5 py-2 min-h-[38px] rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="w-full min-w-0 justify-center px-2 sm:px-3.5 py-2 min-h-[34px] sm:min-h-[38px] rounded-lg sm:rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[10px] sm:text-xs font-black flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer"
             >
               <PlusCircle className="w-3.5 h-3.5" />
               <span>Upload Product</span>
@@ -213,7 +213,7 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
             <button
               type="button"
               onClick={() => openSubscriptionCheckout(sub.packageId, 'renewal')}
-              className={`px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer ${
+              className={`w-full min-w-0 justify-center px-2 sm:px-3.5 py-2 min-h-[34px] sm:min-h-[38px] rounded-lg sm:rounded-xl text-[10px] sm:text-xs font-bold flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer ${
                 isExpired || isExpiringSoon
                   ? 'bg-rose-600 hover:bg-rose-700 text-white shadow-xs'
                   : 'bg-white/15 hover:bg-white/25 text-white border border-white/20'
@@ -233,7 +233,7 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
                   hasSub ? 'upgrade' : 'purchase'
                 )
               }
-              className={`px-3.5 py-2 min-h-[38px] rounded-xl text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer ${
+              className={`w-full min-w-0 justify-center px-2 sm:px-3.5 py-2 min-h-[34px] sm:min-h-[38px] rounded-lg sm:rounded-xl text-[10px] sm:text-xs font-black flex items-center gap-1 sm:gap-1.5 transition-colors cursor-pointer ${
                 !hasSub
                   ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                   : isActive
@@ -250,7 +250,7 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
             <button
               type="button"
               onClick={onManageProductsClick}
-              className={`px-3 py-2 min-h-[38px] rounded-xl text-xs font-bold transition-colors cursor-pointer ${
+              className={`w-full min-w-0 justify-center px-2 sm:px-3 py-2 min-h-[34px] sm:min-h-[38px] rounded-lg sm:rounded-xl text-[10px] sm:text-xs font-bold transition-colors cursor-pointer ${
                 isActive
                   ? 'bg-white/10 hover:bg-white/20 text-white border border-white/15'
                   : 'bg-white border border-slate-300 text-slate-700 hover:bg-slate-100'
@@ -266,7 +266,7 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
               void refreshUserSubscription();
             }}
             title="Sync subscription status"
-            className={`p-2 min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+            className={`w-full sm:w-auto p-2 min-h-[34px] sm:min-h-[38px] min-w-0 sm:min-w-[38px] rounded-lg sm:rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
               isActive
                 ? 'bg-white/10 hover:bg-white/20 text-white'
                 : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
@@ -322,11 +322,11 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
 
       {/* Main Metrics Grid */}
       {hasSub && sub ? (
-        <div className="p-4 sm:p-5 space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                <Calendar className="w-3.5 h-3.5 text-emerald-600" />
+        <div className="p-3 sm:p-5 space-y-3 sm:space-y-4 min-w-0">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-3 min-w-0">
+            <div className="min-w-0 p-2 sm:p-3 rounded-lg sm:rounded-xl bg-slate-50 border border-slate-200">
+              <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 text-[9px] sm:text-[10px] leading-tight font-bold uppercase tracking-wide sm:tracking-wider text-slate-500">
+                <Calendar className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 text-emerald-600" />
                 <span>Purchased</span>
               </div>
               <p className="text-xs sm:text-sm font-extrabold text-slate-900 mt-1">
@@ -334,9 +334,9 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
               </p>
             </div>
 
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                <Calendar className="w-3.5 h-3.5 text-rose-600" />
+            <div className="min-w-0 p-2 sm:p-3 rounded-lg sm:rounded-xl bg-slate-50 border border-slate-200">
+              <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 text-[9px] sm:text-[10px] leading-tight font-bold uppercase tracking-wide sm:tracking-wider text-slate-500">
+                <Calendar className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 text-rose-600" />
                 <span>Expiry Date</span>
               </div>
               <p className="text-xs sm:text-sm font-extrabold text-slate-900 mt-1">
@@ -345,7 +345,7 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
             </div>
 
             <div
-              className={`p-3 rounded-xl border ${
+              className={`min-w-0 p-2 sm:p-3 rounded-lg sm:rounded-xl border ${
                 isExpired
                   ? 'bg-rose-50 border-rose-200'
                   : isExpiringSoon
@@ -353,8 +353,8 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
                     : 'bg-emerald-50 border-emerald-200'
               }`}
             >
-              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-600">
-                <Clock className="w-3.5 h-3.5" />
+              <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 text-[9px] sm:text-[10px] leading-tight font-bold uppercase tracking-wide sm:tracking-wider text-slate-600">
+                <Clock className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
                 <span>Days Remaining</span>
               </div>
               <p
@@ -366,9 +366,9 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
               </p>
             </div>
 
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                <Layers className="w-3.5 h-3.5 text-slate-600" />
+            <div className="min-w-0 p-2 sm:p-3 rounded-lg sm:rounded-xl bg-slate-50 border border-slate-200">
+              <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 text-[9px] sm:text-[10px] leading-tight font-bold uppercase tracking-wide sm:tracking-wider text-slate-500">
+                <Layers className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 text-slate-600" />
                 <span>Max Slots</span>
               </div>
               <p className="text-sm sm:text-base font-black text-slate-900 tabular-nums mt-1">
@@ -376,9 +376,9 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
               </p>
             </div>
 
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
-              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                <Layers className="w-3.5 h-3.5 text-blue-600" />
+            <div className="min-w-0 p-2 sm:p-3 rounded-lg sm:rounded-xl bg-slate-50 border border-slate-200">
+              <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 text-[9px] sm:text-[10px] leading-tight font-bold uppercase tracking-wide sm:tracking-wider text-slate-500">
+                <Layers className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 text-blue-600" />
                 <span>Used Slots</span>
               </div>
               <p className="text-sm sm:text-base font-black text-blue-700 tabular-nums mt-1">
@@ -387,14 +387,14 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
             </div>
 
             <div
-              className={`p-3 rounded-xl border ${
+              className={`min-w-0 p-2 sm:p-3 rounded-lg sm:rounded-xl border ${
                 availableSlots === 0 && isActive
                   ? 'bg-amber-50 border-amber-200'
                   : 'bg-emerald-50 border-emerald-200'
               }`}
             >
-              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-600">
-                <Sparkles className="w-3.5 h-3.5 text-emerald-700" />
+              <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 text-[9px] sm:text-[10px] leading-tight font-bold uppercase tracking-wide sm:tracking-wider text-slate-600">
+                <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 text-emerald-700" />
                 <span>Available Slots</span>
               </div>
               <p
