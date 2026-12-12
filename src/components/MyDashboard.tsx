@@ -198,6 +198,12 @@ export const MyDashboard: React.FC = () => {
   const [isLoading, setIsLoading] = useState(false);
   const [isNavDrawerOpen, setIsNavDrawerOpen] = useState(false);
 
+  useEffect(() => {
+    if (isNavDrawerOpen) {
+      window.history.pushState({ kumpiDashboardDrawer: true }, '', window.location.href);
+    }
+  }, [isNavDrawerOpen]);
+
   // Keep the phone's system/browser Back gesture inside dashboard navigation.
   // The first dashboard page (Overview) remains the app's exit boundary.
   const dashboardBackStack = React.useRef<Array<{ tab: string; conversationId: string | null }>>([
