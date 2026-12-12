@@ -1400,6 +1400,24 @@ export const api = {
     return [];
   },
 
+  // Resolve a single registered account directly from the private account database.
+  // This avoids relying on the first page of the admin users list in the grant modal.
+  findAdminUserByEmail: async (email: string): Promise<User | null> => {
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(normalizedEmail)) {
+      throw new Error('Enter a valid registered email address.');
+    }
+    try {
+      const res = await fetchAccountWorkerJson<{ success?: boolean; user?: User | null }>(
+        `?action=user&email=${encodeURIComponent(normalizedEmail)}`
+      );
+      return res?.success && res.user?.id ? res.user : null;
+    } catch (err: any) {
+      if (Number(err?.status) === 404) return null;
+      throw err;
+    }
+  },
+
   updateUser: async (id: string, data: Partial<User>, user: User): Promise<User> => {
     if (user.role === 'admin' && id !== user.id) {
       return api.adminUpdateUser({ userId: id, ...data });
@@ -4488,6 +4506,9 @@ export const api = {
       listingLimit?: number;
       status?: 'active' | 'expired' | 'cancelled';
       note?: string;
+      userEmail?: string;
+      userName?: string;
+      userPhone?: string;
     },
     user?: User | null
   ): Promise<{ success: boolean; subscription: PackageSubscription }> => {
