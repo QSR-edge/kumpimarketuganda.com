@@ -17,9 +17,6 @@ import {
   ensureAuthPersistence,
   getFirebaseIdToken,
   waitForFirebaseAuthReady,
-  subscribeUserEnforcement,
-  submitAppealToFirestore,
-  UserEnforcementSnapshot,
   FirebaseUser
 } from '../lib/firebase';
 import { detectDeviceLocationAuto } from '../lib/location';
@@ -1399,9 +1396,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const submitAccountAppeal = async (appealMessage: string): Promise<User> => {
     const updated = await api.submitAccountAppeal(appealMessage);
-    if (updated?.id) {
-      void submitAppealToFirestore(updated.id, appealMessage).catch(() => {});
-    }
     const normalized = applyUserWithEnforcementToasts(updated);
     addToast('Your appeal has been submitted to administration for review.', 'success');
     triggerDataRefresh();
@@ -1762,40 +1756,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     isPostingAd
   ]);
 
-  // Real-time enforcement channel: Firestore onSnapshot + focus/visibility/403 triggers + 15s polling
+  // D1 is the source of truth for account enforcement. Refresh on focus and poll while visible.
   useEffect(() => {
     const uid = currentUser?.id;
     const isRootAdmin =
       currentUser?.role === 'admin' &&
       currentUser?.email?.toLowerCase().trim() === ADMIN_EMAIL;
     if (!uid || isRootAdmin) return;
-
-    let unsubFirestore: () => void = () => {};
-    if (firebaseUid === uid) {
-      unsubFirestore = subscribeUserEnforcement(uid, (snap: UserEnforcementSnapshot | null) => {
-        if (!snap) return;
-        const base = currentUserRef.current;
-        if (!base || base.id !== uid) return;
-        const merged: User = {
-          ...base,
-          accountStatus: snap.accountStatus,
-          suspensionReason: snap.suspensionReason ?? '',
-          canAppeal: snap.canAppeal,
-          appealStatus: snap.appealStatus,
-          appealMessage: snap.appealMessage ?? '',
-          appealDecisionNote: snap.appealDecisionNote ?? '',
-          permissions: {
-            ...(base.permissions || {}),
-            canPostAds: snap.canPostAds,
-            canMessage: snap.canMessage,
-            canPostWanted: snap.canPostWanted,
-            canContactSellers: snap.canContactSellers
-          }
-        };
-        applyUserWithEnforcementToasts(merged);
-        void refreshCurrentUser();
-      });
-    }
 
     const handleSyncNow = () => {
       void refreshCurrentUser();
@@ -1816,13 +1783,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }, 15000);
 
     return () => {
-      unsubFirestore();
       window.removeEventListener('findit:enforcement-sync-needed', handleSyncNow);
       window.removeEventListener('focus', handleSyncNow);
       document.removeEventListener('visibilitychange', handleVisibility);
       window.clearInterval(pollInterval);
     };
-  }, [currentUser?.id, currentUser?.role, currentUser?.email, firebaseUid]);
+  }, [currentUser?.id, currentUser?.role, currentUser?.email]);
 
   // Keep user subscription summary synchronized with authentication & listing mutations
   useEffect(() => {
