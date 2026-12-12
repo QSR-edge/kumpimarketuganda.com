@@ -557,6 +557,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const active = currentUserRef.current;
     if (!active?.id) {
       setUserSubscription(null);
+      setSubscriptionLoadError(false);
       return null;
     }
     setSubscriptionLoading(true);
