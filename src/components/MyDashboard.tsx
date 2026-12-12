@@ -378,9 +378,31 @@ export const MyDashboard: React.FC = () => {
       return;
     }
 
+    // Subscription screens have their own single-purpose D1 sync in AppContext.
+    // Do not load dashboard listings, receipts, messages or promo data there.
+    if (activeTab === 'subscription' || activeTab === 'subscriptionHistory') return;
+
     const userId = currentUser.id;
-    // Keep existing dashboard content visible during background refreshes.
-    // Only show the loading state when there is no listing data to display yet.
+    const cacheKey = `kmu_dashboard_listings_${encodeURIComponent(userId)}`;
+
+    // Render this seller's last known listings immediately, then reconcile with D1.
+    // The cache is user-scoped and never used as proof of subscription/payment status.
+    if (listings.length === 0) {
+      try {
+        const rawCache = localStorage.getItem(cacheKey);
+        if (rawCache) {
+          const cached = JSON.parse(rawCache);
+          if (Array.isArray(cached?.items)) {
+            const safeItems = cached.items.filter((item: any) => item?.sellerId === userId);
+            if (safeItems.length) {
+              setListings(safeItems);
+              setIsLoading(false);
+            }
+          }
+        }
+      } catch {}
+    }
+
     if (listings.length === 0) setIsLoading(true);
 
     const listingsRequest = api.getListings({ sellerId: userId }, currentUser)
@@ -388,7 +410,6 @@ export const MyDashboard: React.FC = () => {
         if (currentUser?.id !== userId) return;
         const allListings = (allListingsRaw || []).filter(l => l.sellerId === userId);
 
-        // Strictly filter pending drafts by the authenticated user ID so accounts never mix.
         let pendingDrafts: Advertisement[] = [];
         try {
           const storedDraftsStr = localStorage.getItem('findit_pending_drafts');
@@ -405,49 +426,51 @@ export const MyDashboard: React.FC = () => {
         const activeIds = new Set(allListings.map(l => l.id));
         const activeTitles = new Set(allListings.map(l => l.title));
         const filteredPendingDrafts = pendingDrafts.filter(d => !activeIds.has(d.id) && !activeTitles.has(d.title));
-        setListings([...filteredPendingDrafts, ...allListings]);
+        const nextListings = [...filteredPendingDrafts, ...allListings];
+        setListings(nextListings);
+        try {
+          localStorage.setItem(cacheKey, JSON.stringify({ savedAt: Date.now(), items: allListings }));
+        } catch {}
       })
       .catch(() => {})
       .finally(() => {
         if (currentUser?.id === userId) setIsLoading(false);
       });
 
-    // Load each dashboard section independently. A slow messages/payments request
-    // must never hold back the Overview/listings screen.
-    const paymentsRequest = api.getPayments({}, currentUser)
-      .then((items) => {
-        if (currentUser?.id === userId) setPayments((items || []).filter(p => p.sellerId === userId));
-      }).catch(() => {});
+    // Only fetch receipts when the user opens Receipts. This removes a full
+    // authenticated D1 request from the critical Overview load on slow data.
+    const paymentsRequest = activeTab === 'receipts'
+      ? api.getPayments({}, currentUser)
+          .then((items) => {
+            if (currentUser?.id === userId) setPayments((items || []).filter(p => p.sellerId === userId));
+          }).catch(() => {})
+      : Promise.resolve();
 
-    const conversationsRequest = api.getConversations(currentUser)
-      .then((items) => {
-        if (currentUser?.id === userId) setConversations(items || []);
-      }).catch(() => {});
+    // Keep the unread/messages badge current on Overview; load full conversations
+    // when the inbox is opened. Never let this request block the listings render.
+    const conversationsRequest = (activeTab === 'overview' || activeTab === 'inquiries')
+      ? api.getConversations(currentUser)
+          .then((items) => {
+            if (currentUser?.id === userId) setConversations(items || []);
+          }).catch(() => {})
+      : Promise.resolve();
 
-    const eligibilityRequest = api.getFreeRenewalEligibility(
-      { sellerId: userId, phone: currentUser.phone }, currentUser
-    ).then((freeElig) => {
-      if (currentUser?.id !== userId) return;
-      if (freeElig) {
-        setFreeRenewalEligibility(freeElig);
-      } else {
-        setFreeRenewalEligibility({
-          enabled: Boolean(settings?.freeRenewalEnabled),
-          promoId: settings?.freeRenewalPromoId || 'promo_1',
-          limit: Number(settings?.freeRenewalLimitPerUser ?? 1),
-          used: 0,
-          remaining: settings?.freeRenewalEnabled ? Number(settings?.freeRenewalLimitPerUser ?? 1) : 0,
-          claimedListingIds: []
-        });
-      }
-    }).catch(() => {});
+    // Promotion eligibility is only needed on the seller's Listings screen.
+    const eligibilityRequest = activeTab === 'listings'
+      ? api.getFreeRenewalEligibility(
+          { sellerId: userId, phone: currentUser.phone }, currentUser
+        ).then((freeElig) => {
+          if (currentUser?.id !== userId) return;
+          if (freeElig) setFreeRenewalEligibility(freeElig);
+        }).catch(() => {})
+      : Promise.resolve();
 
     await Promise.allSettled([listingsRequest, paymentsRequest, conversationsRequest, eligibilityRequest]);
   };
 
   useEffect(() => {
     void loadDashboardData();
-  }, [currentUser?.id, refreshDataCounter, settings?.freeRenewalEnabled, settings?.freeRenewalLimitPerUser, settings?.freeRenewalPromoId]);
+  }, [currentUser?.id, activeTab, refreshDataCounter, settings?.freeRenewalEnabled, settings?.freeRenewalLimitPerUser, settings?.freeRenewalPromoId]);
 
   useEffect(() => {
     if (chatScrollRef.current) {
