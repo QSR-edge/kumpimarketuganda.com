@@ -528,68 +528,69 @@ async function fetchAccountWorkerJson<T = any>(pathAndQuery: string, options: Re
 }
 
 async function fetchD1Json<T = any>(pathAndQuery: string, options: RequestInit = {}, timeoutMs = 18000): Promise<T> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const providedHeaders = new Headers(options.headers || {});
-    const hadExplicitAuth = providedHeaders.has('Authorization');
+  const providedHeaders = new Headers(options.headers || {});
+  const hadExplicitAuth = providedHeaders.has('Authorization');
 
-    const executeD1Fetch = async (forceRefreshToken: boolean) => {
-      const headers = new Headers(options.headers || {});
-      headers.set('Content-Type', 'application/json');
-      headers.set('Accept', 'application/json');
-      if (!hadExplicitAuth || forceRefreshToken) {
-        const token = await getFirebaseIdToken(forceRefreshToken);
-        if (token) {
-          headers.set('Authorization', `Bearer ${token}`);
-        }
-      }
-      return fetch(`${API_BASE}/d1${pathAndQuery}`, {
+  const executeD1Fetch = async (forceRefreshToken: boolean) => {
+    const headers = new Headers(options.headers || {});
+    headers.set('Content-Type', 'application/json');
+    headers.set('Accept', 'application/json');
+    if (!hadExplicitAuth || forceRefreshToken) {
+      const token = await getFirebaseIdToken(forceRefreshToken);
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+    }
+
+    // Give each retry its own timeout controller; a timed-out first attempt
+    // must not leave the retry attached to an already-aborted signal.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(`${API_BASE}/d1${pathAndQuery}`, {
         ...options,
         headers,
         cache: 'no-store',
         signal: options.signal || controller.signal
       });
-    };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 
-    const isSafeRead = (options.method || 'GET').toUpperCase() === 'GET';
-    let res: Response;
-    try {
-      res = await executeD1Fetch(false);
-      if (res.status === 401 && !hadExplicitAuth) res = await executeD1Fetch(true);
-      if (isSafeRead && [408, 425, 429, 502, 503, 504].includes(res.status)) {
-        await new Promise(resolve => setTimeout(resolve, 700));
-        res = await executeD1Fetch(false);
-        if (res.status === 401 && !hadExplicitAuth) res = await executeD1Fetch(true);
-      }
-    } catch (error) {
-      if (!isSafeRead || options.signal?.aborted) throw error;
+  const isSafeRead = (options.method || 'GET').toUpperCase() === 'GET';
+  let res: Response;
+  try {
+    res = await executeD1Fetch(false);
+    if (res.status === 401 && !hadExplicitAuth) res = await executeD1Fetch(true);
+    if (isSafeRead && [408, 425, 429, 502, 503, 504].includes(res.status)) {
       await new Promise(resolve => setTimeout(resolve, 700));
       res = await executeD1Fetch(false);
       if (res.status === 401 && !hadExplicitAuth) res = await executeD1Fetch(true);
     }
-
-    const ct = res.headers.get('content-type') || '';
-    const json = ct.includes('application/json') ? await res.json().catch(() => null) : null;
-    if (!res.ok || !json) {
-      if (res.status === 403 && typeof window !== 'undefined') {
-        try {
-          window.dispatchEvent(new CustomEvent('findit:enforcement-sync-needed'));
-        } catch {}
-      }
-      const err = new Error(json?.error || `Database HTTP ${res.status}`) as Error & { code?: string; status?: number; user?: User };
-      err.status = res.status;
-      if (json?.code) err.code = json.code;
-      if (json?.user) err.user = json.user;
-      throw err;
-    }
-    if (json && json.configured === false && json.success === false) {
-      throw new Error(json?.error || 'Database service is unavailable.');
-    }
-    return json as T;
-  } finally {
-    clearTimeout(timer);
+  } catch (error) {
+    if (!isSafeRead || options.signal?.aborted) throw error;
+    await new Promise(resolve => setTimeout(resolve, 700));
+    res = await executeD1Fetch(false);
+    if (res.status === 401 && !hadExplicitAuth) res = await executeD1Fetch(true);
   }
+
+  const ct = res.headers.get('content-type') || '';
+  const json = ct.includes('application/json') ? await res.json().catch(() => null) : null;
+  if (!res.ok || !json) {
+    if (res.status === 403 && typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(new CustomEvent('findit:enforcement-sync-needed'));
+      } catch {}
+    }
+    const err = new Error(json?.error || `Database HTTP ${res.status}`) as Error & { code?: string; status?: number; user?: User };
+    err.status = res.status;
+    if (json?.code) err.code = json.code;
+    if (json?.user) err.user = json.user;
+    throw err;
+  }
+  if (json && json.configured === false && json.success === false) {
+    throw new Error(json?.error || 'Database service is unavailable.');
+  }
+  return json as T;
 }
 
 let inMemoryAdminUnlockToken: string | null = null;
