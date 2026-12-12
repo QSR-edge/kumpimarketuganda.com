@@ -910,11 +910,11 @@ export const AmbassadorDashboard: React.FC = () => {
         <div className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-slate-950/60 p-2 backdrop-blur-sm sm:p-3">
           <form
             onSubmit={handleRequestWithdrawal}
-            className="relative my-auto flex max-h-[calc(100dvh-1.5rem)] w-full max-w-sm flex-col overflow-hidden rounded-xl border border-emerald-100 bg-white p-0 text-slate-800 shadow-2xl sm:max-h-[calc(100dvh-2rem)]"
+            className="relative my-auto flex max-h-[82dvh] w-full max-w-xs flex-col overflow-hidden rounded-xl border border-emerald-100 bg-white p-0 text-slate-800 shadow-2xl sm:max-h-[min(680px,88dvh)]"
           >
-            <div className="flex shrink-0 items-center justify-between gap-2 rounded-t-2xl bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-800 px-3 py-3 sm:px-4">
+            <div className="flex shrink-0 items-center justify-between gap-2 rounded-t-2xl bg-gradient-to-r from-emerald-950 via-emerald-900 to-teal-800 px-3 py-2.5 sm:px-3">
               <div className="flex min-w-0 items-center gap-2.5 text-white">
-                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white/10 text-emerald-100">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-white/10 text-emerald-100">
                   <Wallet className="h-4.5 w-4.5" />
                 </span>
                 <div className="min-w-0">
@@ -923,8 +923,8 @@ export const AmbassadorDashboard: React.FC = () => {
                 </div>
               </div>
               <div aria-hidden="true" className="flex shrink-0 items-center gap-1.5 text-emerald-100/90">
-                <div className="relative grid h-11 w-11 place-items-center rounded-full border border-white/20 bg-white/10 shadow-inner">
-                  <CircleDollarSign className="h-6 w-6" />
+                <div className="relative grid h-8 w-8 place-items-center rounded-full border border-white/20 bg-white/10 shadow-inner">
+                  <CircleDollarSign className="h-5 w-5" />
                   <span className="absolute -bottom-0.5 -right-1 grid h-5 w-5 place-items-center rounded-full border-2 border-emerald-900 bg-emerald-300 text-emerald-950">
                     <ArrowDownToLine className="h-3 w-3" />
                   </span>
@@ -941,13 +941,13 @@ export const AmbassadorDashboard: React.FC = () => {
               </button>
             </div>
 
-<div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-3 py-2.5 text-[10.5px] sm:px-3.5">
+<div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain px-2.5 py-2 text-[10px] sm:px-3">
               {withdrawStep === 'details' ? (
                 <>
-              <div className="rounded-xl border border-[#c8e3dc] bg-[#eef7f5] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="rounded-xl border border-[#c8e3dc] bg-[#eef7f5] px-2.5 py-2 flex flex-wrap items-center justify-between gap-1.5">
                 <div>
                   <div className="text-[11px] text-slate-500">Available Balance</div>
-                  <div className="text-sm font-extrabold text-emerald-700 tabular-nums">
+                  <div className="text-[13px] font-extrabold text-emerald-700 tabular-nums">
                     UGX {availableBalance.toLocaleString()}
                   </div>
                 </div>
@@ -966,12 +966,12 @@ export const AmbassadorDashboard: React.FC = () => {
 
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">Mobile Money Network *</label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-2 gap-1.5">
                   {mtnEnabled && (
                     <button
                       type="button"
                       onClick={() => setWithdrawNetwork('mtn_momo')}
-                      className={`px-2.5 py-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                      className={`px-2 py-1.5 rounded-lg border text-left transition-colors cursor-pointer ${
                         withdrawNetwork === 'mtn_momo'
                           ? 'border-[#087f70] bg-[#e7f5f1] text-[#064e45] ring-1 ring-[#087f70]/20'
                           : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300 hover:bg-slate-100'
@@ -1015,7 +1015,7 @@ export const AmbassadorDashboard: React.FC = () => {
                   max={availableBalance}
                   value={withdrawAmount}
                   onChange={(e) => setWithdrawAmount(e.target.value)}
-                  className="w-full min-w-0 rounded-xl border border-slate-300 bg-slate-50 px-3 py-2.5 text-xs font-bold tabular-nums outline-none transition focus:border-[#087f70] focus:ring-2 focus:ring-[#087f70]/15"
+                  className="w-full min-w-0 rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-2 text-[11px] font-bold tabular-nums outline-none transition focus:border-[#087f70] focus:ring-2 focus:ring-[#087f70]/15"
                   required
                 />
               </div>
@@ -1029,7 +1029,7 @@ export const AmbassadorDashboard: React.FC = () => {
                     value={withdrawPhone}
                     onChange={(e) => setWithdrawPhone(e.target.value)}
                     placeholder="e.g. 0772 123 456"
-                    className="w-full min-w-0 rounded-xl border border-slate-300 bg-slate-50 py-2.5 pl-9 pr-3 text-xs font-semibold outline-none transition focus:border-[#087f70] focus:ring-2 focus:ring-[#087f70]/15"
+                    className="w-full min-w-0 rounded-xl border border-slate-300 bg-slate-50 py-2 pl-8 pr-2.5 text-[11px] font-semibold outline-none transition focus:border-[#087f70] focus:ring-2 focus:ring-[#087f70]/15"
                     required
                   />
                 </div>
@@ -1041,7 +1041,7 @@ export const AmbassadorDashboard: React.FC = () => {
                 </p>
               </div>
 
-              <div className="rounded-xl border border-slate-200 bg-[#f7f9fc] px-3.5 py-3 space-y-2 text-[11px]">
+              <div className="rounded-xl border border-slate-200 bg-[#f7f9fc] px-2.5 py-2 space-y-1 text-[10px]">
                 <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 text-slate-600">
                   <span>Withdrawal Amount</span>
                   <span className="font-semibold text-slate-900 tabular-nums">
@@ -1071,7 +1071,7 @@ export const AmbassadorDashboard: React.FC = () => {
                     Tariff Band: {withdrawalBreakdown.bandLabel}
                   </div>
                 )}
-                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-t border-slate-200 pt-2 text-slate-900">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-t border-slate-200 pt-1.5 text-slate-900">
                   <span className="font-bold">Exact Amount Received</span>
                   <span className="font-extrabold text-emerald-700 text-xs tabular-nums">
                     UGX {withdrawalBreakdown.netAmountUgx.toLocaleString()}
@@ -1084,8 +1084,8 @@ export const AmbassadorDashboard: React.FC = () => {
               ) : (
                 <>
 
-              <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-center">
-                <div className="mx-auto mb-2 grid h-10 w-10 place-items-center rounded-full bg-white text-emerald-700 shadow-sm">
+              <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-2.5 text-center">
+                <div className="mx-auto mb-2 grid h-8 w-8 place-items-center rounded-full bg-white text-emerald-700 shadow-sm">
                   <ShieldAlert className="h-5 w-5" />
                 </div>
                 <h4 className="text-sm font-extrabold text-slate-900">Confirm Withdrawal</h4>
@@ -1111,7 +1111,7 @@ export const AmbassadorDashboard: React.FC = () => {
                   onChange={(e) => setWithdrawPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   placeholder="Enter Wallet PIN"
                   aria-required="true"
-                  className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-3 text-center text-sm font-bold tracking-[0.5em] outline-none focus:border-[#087f70] focus:ring-2 focus:ring-[#087f70]/15"
+                  className="w-full rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-2 text-center text-xs font-bold tracking-[0.5em] outline-none focus:border-[#087f70] focus:ring-2 focus:ring-[#087f70]/15"
                   required
                 />
               </div>
@@ -1119,9 +1119,9 @@ export const AmbassadorDashboard: React.FC = () => {
               )}
             </div>
 
-            <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-200 bg-white px-3 py-2.5 sm:flex-row sm:justify-end sm:px-4">
+            <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-200 bg-white px-2.5 py-2 sm:flex-row sm:justify-end sm:px-3">
               {withdrawStep === 'pin' && (
-                <button type="button" onClick={() => { setWithdrawStep('details'); setWithdrawPin(''); setWithdrawError(''); }} disabled={isSubmittingWithdrawal} className="w-full rounded-xl border border-slate-300 px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 sm:w-auto">Back</button>
+                <button type="button" onClick={() => { setWithdrawStep('details'); setWithdrawPin(''); setWithdrawError(''); }} disabled={isSubmittingWithdrawal} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 sm:w-auto">Back</button>
               )}
               <button
                 type="button"
@@ -1134,7 +1134,7 @@ export const AmbassadorDashboard: React.FC = () => {
               <button
                 type="submit"
                 disabled={isSubmittingWithdrawal || (withdrawStep === 'pin' && !/^\d{4,6}$/.test(withdrawPin))}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-5 py-2.5 text-xs font-bold text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-[11px] font-bold text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
               >
                 {isSubmittingWithdrawal ? (
                   <>
