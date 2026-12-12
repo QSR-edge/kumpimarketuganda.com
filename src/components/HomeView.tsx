@@ -24,17 +24,22 @@ const getTime = (v: any): number => {
   return isNaN(t) ? 0 : t;
 };
 
+let initialListingsCache: Advertisement[] | null = null;
+
 const getInitialListings = (): Advertisement[] => {
+  if (initialListingsCache) return initialListingsCache;
   try {
     const cached = localStorage.getItem('findit_cached_listings');
     if (cached) {
       const parsed = JSON.parse(cached);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.filter(a => a && !isMockListingId(a.id) && a.status === 'active' && (a as any).sellerSuspended !== true);
+        initialListingsCache = parsed.filter(a => a && !isMockListingId(a.id) && a.status === 'active' && (a as any).sellerSuspended !== true);
+        return initialListingsCache;
       }
     }
   } catch {}
-  return [];
+  initialListingsCache = [];
+  return initialListingsCache;
 };
 
 export const HomeView: React.FC = () => {
