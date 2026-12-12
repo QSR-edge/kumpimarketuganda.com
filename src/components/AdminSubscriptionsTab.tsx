@@ -946,6 +946,12 @@ export const AdminSubscriptionsTab: React.FC<AdminSubscriptionsTabProps> = ({
                       setGrantSelectedUser(null);
                       setGrantUserId('');
                     }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleFindGrantUser();
+                      }
+                    }}
                     placeholder="Enter the user's full registered email"
                     autoComplete="off"
                     className="min-w-0 flex-1 px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl font-medium"
@@ -970,7 +976,6 @@ export const AdminSubscriptionsTab: React.FC<AdminSubscriptionsTabProps> = ({
                     </p>
                   </div>
                 )}
-                <input type="hidden" value={grantUserId} required readOnly />
               </div>
 
               <div>
