@@ -44,27 +44,41 @@ interface ErrorBoundaryProps {
 
 interface ErrorBoundaryState {
   hasError: boolean;
+  retryCount: number;
 }
 
 class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   constructor(props: ErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false };
+    this.state = { hasError: false, retryCount: 0 };
   }
 
-  static getDerivedStateFromError(): ErrorBoundaryState {
+  static getDerivedStateFromError(): Partial<ErrorBoundaryState> {
     return { hasError: true };
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    // Keep diagnostics in the developer console, never expose technical details to customers.
-    console.error('Kumpi Market recovered from a screen error:', error, errorInfo);
+    // Keep technical details private on this device so the cause can be diagnosed
+    // without exposing stack traces or account information to marketplace visitors.
+    console.error('Kumpi Market screen recovery:', error, errorInfo);
+    try {
+      sessionStorage.setItem('kmu_last_render_failure', JSON.stringify({
+        name: String(error?.name || 'Error').slice(0, 100),
+        message: String(error?.message || 'Unknown render failure').slice(0, 500),
+        componentStack: String(errorInfo?.componentStack || '').slice(0, 3000),
+        capturedAt: new Date().toISOString(),
+      }));
+    } catch {}
   }
 
   handleRetry = () => {
-    // A normal reload preserves Firebase sign-in and saved account data.
-    // Do not clear Cache Storage, unregister the PWA service worker, or touch user data.
-    if (typeof window !== 'undefined') window.location.reload();
+    // Re-mount the failed React subtree in place. This avoids a full page reload,
+    // preserves the Firebase session and cached marketplace data, and can recover
+    // from a transient render/initialization failure on weak mobile connections.
+    this.setState((state) => ({
+      hasError: false,
+      retryCount: state.retryCount + 1,
+    }));
   };
 
   render() {
@@ -92,7 +106,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
         </div>
       );
     }
-    return this.props.children;
+    return <React.Fragment key={this.state.retryCount}>{this.props.children}</React.Fragment>;
   }
 }
 
