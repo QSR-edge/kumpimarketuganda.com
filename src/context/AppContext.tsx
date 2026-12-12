@@ -566,7 +566,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (subscriptionRefreshInFlightRef.current) return subscriptionRefreshInFlightRef.current;
 
     const request = (async (): Promise<UserSubscriptionSummary | null> => {
-      setSubscriptionLoading(false);
+      setSubscriptionLoading(!userSubscriptionRef.current);
       setSubscriptionLoadError(false);
       try {
         const summary = await api.fetchUserSubscription(active);
@@ -590,6 +590,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } catch {
         setSubscriptionLoadError(true);
         return userSubscriptionRef.current;
+      } finally {
+        setSubscriptionLoading(false);
       }
     })();
     subscriptionRefreshInFlightRef.current = request;
