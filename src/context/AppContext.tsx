@@ -1826,7 +1826,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const cached = localStorage.getItem(`kmu_subscription_status_${encodeURIComponent(uid)}`);
       if (cached) {
         const parsed = JSON.parse(cached);
-        if (parsed && typeof parsed === 'object') setUserSubscription(parsed as UserSubscriptionSummary);
+        if (parsed && typeof parsed === 'object') {
+          // Seed the synchronous ref as well as React state so the first failed
+          // network attempt cannot race the cache hydration and return "no plan".
+          userSubscriptionRef.current = parsed as UserSubscriptionSummary;
+          setUserSubscription(parsed as UserSubscriptionSummary);
+        }
       }
     } catch {}
 
