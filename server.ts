@@ -18,7 +18,7 @@ import {
   signAdminUnlockToken,
   verifyAdminPasscodeHash,
   verifyAdminUnlockToken,
-  verifyFirebaseIdToken,
+  verifyFirebaseIdTokenDetailed,
   type VerifiedFirebaseToken,
 } from './server/firebaseJwt.ts';
 import {
@@ -660,7 +660,9 @@ async function startServer() {
     }
 
     const bearer = extractBearerToken(req.headers.authorization);
-    const auth = bearer ? await verifyFirebaseIdToken(bearer) : null;
+    const authRes = bearer ? await verifyFirebaseIdTokenDetailed(bearer) : { auth: null, jwkUnavailable: false };
+    const auth = authRes.auth;
+    (req as any).firebaseAuthJwkUnavailable = authRes.jwkUnavailable;
     if (auth && !isAllowedGmailEmail(auth.email)) {
       res.status(403).json({
         success: false,
@@ -4048,17 +4050,54 @@ async function startServer() {
   });
 
   // --- Subscription Management REST Routes ---
+  const resolveSubscriptionLookupIds = (
+    auth: VerifiedFirebaseToken,
+    actor: User,
+    reqUserId: string,
+    callerIsAdmin: boolean
+  ): string[] => {
+    if (callerIsAdmin && reqUserId) return [reqUserId];
+    const emailsToMatch = new Set<string>();
+    if ((auth.emailVerified || callerIsAdmin) && auth.email) {
+      emailsToMatch.add(auth.email.trim().toLowerCase());
+    }
+    if (actor.email) {
+      emailsToMatch.add(actor.email.trim().toLowerCase());
+    }
+    const emailMatchedIds = emailsToMatch.size > 0
+      ? db
+          .getPackageSubscriptions()
+          .filter((s) => s.userEmail && emailsToMatch.has(String(s.userEmail).trim().toLowerCase()))
+          .map((s) => String(s.userId || '').trim())
+          .filter(Boolean)
+      : [];
+    return Array.from(
+      new Set([actor.id, auth.uid, ...emailMatchedIds].map((v) => String(v || '').trim()).filter(Boolean))
+    );
+  };
+
   app.get('/api/subscriptions/me', (req: Request, res: Response) => {
     const auth = (req as any).firebaseAuth as VerifiedFirebaseToken | null;
+    const authJwkUnavailable = Boolean((req as any).firebaseAuthJwkUnavailable);
     const actor = getActor(req);
     const callerIsAdmin = isAdminToken(auth);
+    if (authJwkUnavailable) {
+      res.status(503).json({
+        success: false,
+        configured: true,
+        code: 'TOKEN_VERIFICATION_UNAVAILABLE',
+        error: 'Authentication verification service is temporarily unavailable. Please retry.',
+      });
+      return;
+    }
     if (!auth || actor.id === 'usr_guest') {
       res.status(401).json({ success: false, error: 'Authentication required' });
       return;
     }
     const reqUserId = String(req.query.userId || '').trim();
-    const targetUserId = callerIsAdmin && reqUserId ? reqUserId : actor.id;
-    const summary = db.computeUserSubscriptionSummary(targetUserId);
+    const targetIds = resolveSubscriptionLookupIds(auth, actor, reqUserId, callerIsAdmin);
+    const summary = db.computeUserSubscriptionSummary(targetIds);
+    res.setHeader('Cache-Control', 'private, no-store, no-cache, max-age=0, must-revalidate');
     res.json({ success: true, configured: true, summary });
   });
 
@@ -5038,6 +5077,16 @@ async function startServer() {
     }
 
     if (action === 'user-subscription') {
+      const authJwkUnavailable = Boolean((req as any).firebaseAuthJwkUnavailable);
+      if (authJwkUnavailable) {
+        res.status(503).json({
+          success: false,
+          configured: cfg.configured,
+          code: 'TOKEN_VERIFICATION_UNAVAILABLE',
+          error: 'Authentication verification service is temporarily unavailable. Please retry.',
+        });
+        return;
+      }
       if (!auth || actor.id === 'usr_guest') {
         res.status(401).json({ success: false, error: 'Authentication required' });
         return;
@@ -5047,11 +5096,8 @@ async function startServer() {
         res.status(403).json({ success: false, error: 'Access denied to another user subscription.' });
         return;
       }
-      let summary = db.computeUserSubscriptionSummary(callerIsAdmin && reqUid ? reqUid : actor.id);
-      if (!callerIsAdmin && !summary.hasSubscription && auth.uid && auth.uid !== actor.id) {
-        const uidSummary = db.computeUserSubscriptionSummary(auth.uid);
-        if (uidSummary.hasSubscription) summary = uidSummary;
-      }
+      const targetIds = resolveSubscriptionLookupIds(auth, actor, reqUid, callerIsAdmin);
+      const summary = db.computeUserSubscriptionSummary(targetIds);
       res.setHeader('Cache-Control', 'private, no-store, no-cache, max-age=0, must-revalidate');
       res.json({ success: true, configured: cfg.configured, summary });
       return;

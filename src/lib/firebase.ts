@@ -136,18 +136,18 @@ export async function getFirebaseIdToken(forceRefresh = false): Promise<string |
 
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const token = await withTokenTimeout(user.getIdToken(forceRefresh), 9000);
+        const token = await withTokenTimeout(user.getIdToken(forceRefresh), 5000);
         if (token) return token;
       } catch {
         if (attempt === 0) {
-          await new Promise((resolve) => setTimeout(resolve, 350));
+          await new Promise((resolve) => setTimeout(resolve, 250));
         }
       }
     }
 
     if (forceRefresh) {
       try {
-        const cached = await withTokenTimeout(user.getIdToken(false), 3000);
+        const cached = await withTokenTimeout(user.getIdToken(false), 2500);
         if (cached && isJwtTokenUnexpired(cached, 5000)) {
           return cached;
         }

@@ -1910,8 +1910,22 @@ export class Database {
     );
   }
 
-  getUserPackageSubscriptions(userId: string): PackageSubscription[] {
-    return this.getPackageSubscriptions().filter((s) => s.userId === userId);
+  getUserPackageSubscriptions(userIdOrIds: string | string[]): PackageSubscription[] {
+    const idSet = new Set(
+      (Array.isArray(userIdOrIds) ? userIdOrIds : [userIdOrIds])
+        .map((v) => String(v || '').trim())
+        .filter(Boolean)
+    );
+    if (idSet.size === 0) return [];
+    const seen = new Set<string>();
+    const results: PackageSubscription[] = [];
+    for (const s of this.getPackageSubscriptions()) {
+      if (idSet.has(String(s.userId || '').trim()) && s.id && !seen.has(s.id)) {
+        seen.add(s.id);
+        results.push(s);
+      }
+    }
+    return results;
   }
 
   getSubscriptionAuditLogs(): SubscriptionAuditLog[] {
@@ -1989,16 +2003,42 @@ export class Database {
     return expiredCount;
   }
 
-  computeUserSubscriptionSummary(userId: string): UserSubscriptionSummary {
-    this.enforceSubscriptionExpiry(userId);
-    const historySubs = this.getUserPackageSubscriptions(userId);
+  computeUserSubscriptionSummary(userIdOrIds: string | string[]): UserSubscriptionSummary {
+    const userIds = Array.from(
+      new Set(
+        (Array.isArray(userIdOrIds) ? userIdOrIds : [userIdOrIds])
+          .map((v) => String(v || '').trim())
+          .filter(Boolean)
+      )
+    );
+    if (userIds.length === 0) {
+      return {
+        hasSubscription: false,
+        subscription: null,
+        history: [],
+        isActive: false,
+        isExpired: false,
+        isExpiringSoon: false,
+        remainingDays: 0,
+        maxSlots: 0,
+        usedSlots: 0,
+        availableSlots: 0,
+        activeListingIds: [],
+        privileges: {},
+      };
+    }
+    for (const id of userIds) {
+      this.enforceSubscriptionExpiry(id);
+    }
+    const historySubs = this.getUserPackageSubscriptions(userIds);
     const nowMs = Date.now();
     const activeSub =
       historySubs.find((s) => s.status === 'active' && new Date(s.expiresAt).getTime() > nowMs) || null;
     const currentSub = activeSub || historySubs[0] || null;
 
+    const userIdSet = new Set(userIds);
     const activeListingIds = this.data.listings
-      .filter((ad) => ad.sellerId === userId && isListingCountedAsActiveSlot(ad, nowMs))
+      .filter((ad) => userIdSet.has(String(ad.sellerId || '').trim()) && isListingCountedAsActiveSlot(ad, nowMs))
       .map((ad) => ad.id);
 
     const resolvedPkg = currentSub ? this.resolvePkgForSubscriptionTier(currentSub.packageId) : null;

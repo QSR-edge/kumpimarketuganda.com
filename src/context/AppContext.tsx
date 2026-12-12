@@ -1069,7 +1069,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } catch {
         profileFetchFailed = true;
       }
-      if (!profile && isAdminEmail) {
+      if (!profile && !profileFetchFailed && isAdminEmail) {
         profile = buildAdminBootstrap(fbUser, userLocation);
         await saveUserToD1(profile).catch(() => {});
       }
@@ -1366,7 +1366,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {
       profileFetchFailed = true;
     }
-    if (!profile && isAdminEmail) {
+    if (!profile && !profileFetchFailed && isAdminEmail) {
       profile = buildAdminBootstrap(fbUser, activeLoc);
       await saveUserToD1(profile).catch(() => {});
     }
@@ -1815,7 +1815,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } catch {
           profileFetchFailed = true;
         }
-        if (!resolved && isAdminEmail) {
+        if (!resolved && !profileFetchFailed && isAdminEmail) {
           resolved = buildAdminBootstrap(fbUser, activeLoc);
           await saveUserToD1(resolved).catch(() => {});
         }

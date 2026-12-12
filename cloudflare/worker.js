@@ -466,7 +466,16 @@ var DEFAULT_D1_DATABASE_ID = "fac8c3eb-b26e-448b-a288-850ba3df904b";
 var ADMIN_EMAIL = "saviorquest3@gmail.com";
 var FIREBASE_PROJECT_ID = "kumpimarketuganda";
 var GOOGLE_JWK_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
-async function fetchCallerFromAccountWorker(request, env, timeoutMs = 2500) {
+var WORKER_CALLER_CACHE_TTL_MS = 5 * 60 * 1e3;
+var workerCallerCache = /* @__PURE__ */ new Map();
+async function fetchCallerFromAccountWorker(request, env, timeoutMs = 4500, uidCacheKey) {
+  const cleanCacheKey = uidCacheKey ? String(uidCacheKey).trim() : "";
+  if (cleanCacheKey) {
+    const cached = workerCallerCache.get(cleanCacheKey);
+    if (cached && Date.now() < cached.expiresAtMs) {
+      return cached.user;
+    }
+  }
   const authHeader = request.headers.get("authorization") || request.headers.get("Authorization") || "";
   if (!authHeader.toLowerCase().startsWith("bearer ")) return null;
   const base = String(env.ACCOUNT_WORKER_URL || DEFAULT_ACCOUNT_WORKER_URL).trim().replace(/\/+$/, "");
@@ -485,7 +494,15 @@ async function fetchCallerFromAccountWorker(request, env, timeoutMs = 2500) {
     if (!res.ok) return null;
     const json = await res.json().catch(() => null);
     if (json?.success && json.user?.id) {
-      return sanitizeUserRecord(json.user);
+      const sanitized = sanitizeUserRecord(json.user);
+      if (cleanCacheKey) {
+        if (workerCallerCache.size > 500) workerCallerCache.clear();
+        workerCallerCache.set(cleanCacheKey, {
+          user: sanitized,
+          expiresAtMs: Date.now() + WORKER_CALLER_CACHE_TTL_MS
+        });
+      }
+      return sanitized;
     }
   } catch {
   }
@@ -2685,7 +2702,18 @@ async function ensureUsersD1Schema(usersDb, dedicated, force = false) {
     const results = await usersDb.batch(stmts);
     const ok = results.every((r) => r.success !== false);
     if (ok) {
+      let existingCols = null;
+      try {
+        const pragmaRes = await usersDb.prepare(`PRAGMA table_info(users)`).all();
+        if (Array.isArray(pragmaRes.results) && pragmaRes.results.length > 0) {
+          existingCols = new Set(pragmaRes.results.map((r) => String(r?.name || "").trim().toLowerCase()).filter(Boolean));
+        }
+      } catch {
+      }
       for (const alterSql of USER_COLUMN_MIGRATIONS) {
+        const colMatch = alterSql.match(/ADD\s+COLUMN\s+([a-zA-Z0-9_]+)/i);
+        const colName = colMatch ? colMatch[1].toLowerCase() : "";
+        if (existingCols && colName && existingCols.has(colName)) continue;
         try {
           await usersDb.prepare(alterSql).run();
         } catch {
@@ -4482,10 +4510,10 @@ async function handleD1(request, url, env) {
       const reqUserId = String(url.searchParams.get("userId") || "").trim();
       try {
         const [remoteCallerUser, emailSubRows] = await Promise.all([
-          !callerUser ? fetchCallerFromAccountWorker(request, env, 2200) : Promise.resolve(callerUser),
+          !callerUser ? fetchCallerFromAccountWorker(request, env, 4500, auth.uid) : Promise.resolve(callerUser),
           auth.emailVerified && auth.email ? db.prepare(
             `SELECT user_id FROM package_subscriptions
-                 WHERE LOWER(json_extract(raw_json, '$.userEmail')) = LOWER(?)
+                 WHERE TRIM(LOWER(json_extract(raw_json, '$.userEmail'))) = LOWER(?)
                  ORDER BY updated_at DESC, purchase_date DESC LIMIT 20`
           ).bind(auth.email).all().catch(() => ({ results: [] })) : Promise.resolve({ results: [] })
         ]);
@@ -4496,11 +4524,31 @@ async function handleD1(request, url, env) {
           targetIds = [reqUserId];
         } else {
           const emailMatchedIds = (emailSubRows.results || []).map((r) => String(r?.user_id || "").trim()).filter(Boolean);
+          const callerEmail = String(effectiveCaller?.email || "").trim().toLowerCase();
+          if (callerEmail && callerEmail !== String(auth.email || "").trim().toLowerCase()) {
+            const extraEmailRows = await db.prepare(
+              `SELECT user_id FROM package_subscriptions
+               WHERE TRIM(LOWER(json_extract(raw_json, '$.userEmail'))) = LOWER(?)
+               ORDER BY updated_at DESC, purchase_date DESC LIMIT 20`
+            ).bind(callerEmail).all().catch(() => ({ results: [] }));
+            for (const row of extraEmailRows.results || []) {
+              const cid = String(row?.user_id || "").trim();
+              if (cid) emailMatchedIds.push(cid);
+            }
+          }
           targetIds = Array.from(
             new Set([effectiveCaller?.id, auth.uid, ...emailMatchedIds].map((v) => String(v || "").trim()).filter(Boolean))
           );
         }
         const summary = await computeUserSubscriptionSummary(db, targetIds);
+        if (!summary.hasSubscription && !effectiveCaller && !usersDbDedicated && !(effectiveIsAdmin && reqUserId)) {
+          return jsonResponse({
+            success: false,
+            configured: true,
+            error: "Unable to verify your account identity right now. Please retry.",
+            code: "ACCOUNT_IDENTITY_UNAVAILABLE"
+          }, 503);
+        }
         return jsonResponse({ success: true, configured: true, summary });
       } catch (error) {
         console.error("[user-subscription] Failed to read subscription summary:", error);

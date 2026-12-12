@@ -516,7 +516,18 @@ async function ensureUsersSchema(db, force = false) {
     const results = await db.batch(stmts);
     const ok = results.every((r) => r.success !== false);
     if (ok) {
+      let existingCols = null;
+      try {
+        const pragmaRes = await db.prepare(`PRAGMA table_info(users)`).all();
+        if (Array.isArray(pragmaRes.results) && pragmaRes.results.length > 0) {
+          existingCols = new Set(pragmaRes.results.map((r) => String(r?.name || "").trim().toLowerCase()).filter(Boolean));
+        }
+      } catch {
+      }
       for (const alterSql of USER_COLUMN_MIGRATIONS) {
+        const colMatch = alterSql.match(/ADD\s+COLUMN\s+([a-zA-Z0-9_]+)/i);
+        const colName = colMatch ? colMatch[1].toLowerCase() : "";
+        if (existingCols && colName && existingCols.has(colName)) continue;
         try {
           await db.prepare(alterSql).run();
         } catch {

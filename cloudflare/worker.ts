@@ -613,11 +613,27 @@ const FIREBASE_PROJECT_ID = 'kumpimarketuganda';
 const GOOGLE_JWK_URL =
   'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 
+interface CachedCallerEntry {
+  user: Record<string, any>;
+  expiresAtMs: number;
+}
+
+const WORKER_CALLER_CACHE_TTL_MS = 5 * 60 * 1000;
+const workerCallerCache = new Map<string, CachedCallerEntry>();
+
 async function fetchCallerFromAccountWorker(
   request: Request,
   env: Env,
-  timeoutMs = 2500
+  timeoutMs = 4500,
+  uidCacheKey?: string
 ): Promise<Record<string, any> | null> {
+  const cleanCacheKey = uidCacheKey ? String(uidCacheKey).trim() : '';
+  if (cleanCacheKey) {
+    const cached = workerCallerCache.get(cleanCacheKey);
+    if (cached && Date.now() < cached.expiresAtMs) {
+      return cached.user;
+    }
+  }
   const authHeader = request.headers.get('authorization') || request.headers.get('Authorization') || '';
   if (!authHeader.toLowerCase().startsWith('bearer ')) return null;
   const base = String(env.ACCOUNT_WORKER_URL || DEFAULT_ACCOUNT_WORKER_URL).trim().replace(/\/+$/, '');
@@ -636,7 +652,15 @@ async function fetchCallerFromAccountWorker(
     if (!res.ok) return null;
     const json = (await res.json().catch(() => null)) as { success?: boolean; user?: Record<string, any> } | null;
     if (json?.success && json.user?.id) {
-      return sanitizeUserRecord(json.user);
+      const sanitized = sanitizeUserRecord(json.user);
+      if (cleanCacheKey) {
+        if (workerCallerCache.size > 500) workerCallerCache.clear();
+        workerCallerCache.set(cleanCacheKey, {
+          user: sanitized,
+          expiresAtMs: Date.now() + WORKER_CALLER_CACHE_TTL_MS,
+        });
+      }
+      return sanitized;
     }
   } catch {}
   return null;
@@ -3401,7 +3425,17 @@ async function ensureUsersD1Schema(usersDb: WorkerD1Database, dedicated: boolean
     const results = await usersDb.batch(stmts);
     const ok = results.every((r) => r.success !== false);
     if (ok) {
+      let existingCols: Set<string> | null = null;
+      try {
+        const pragmaRes = await usersDb.prepare(`PRAGMA table_info(users)`).all<{ name: string }>();
+        if (Array.isArray(pragmaRes.results) && pragmaRes.results.length > 0) {
+          existingCols = new Set(pragmaRes.results.map((r) => String(r?.name || '').trim().toLowerCase()).filter(Boolean));
+        }
+      } catch {}
       for (const alterSql of USER_COLUMN_MIGRATIONS) {
+        const colMatch = alterSql.match(/ADD\s+COLUMN\s+([a-zA-Z0-9_]+)/i);
+        const colName = colMatch ? colMatch[1].toLowerCase() : '';
+        if (existingCols && colName && existingCols.has(colName)) continue;
         try {
           await usersDb.prepare(alterSql).run();
         } catch {}
@@ -5428,11 +5462,11 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         // concurrently so a slow/unreachable workers.dev round-trip cannot block
         // or cause a false "No active package" on mobile data.
         const [remoteCallerUser, emailSubRows] = await Promise.all([
-          !callerUser ? fetchCallerFromAccountWorker(request, env, 2200) : Promise.resolve(callerUser),
+          !callerUser ? fetchCallerFromAccountWorker(request, env, 4500, auth.uid) : Promise.resolve(callerUser),
           auth.emailVerified && auth.email
             ? db.prepare(
                 `SELECT user_id FROM package_subscriptions
-                 WHERE LOWER(json_extract(raw_json, '$.userEmail')) = LOWER(?)
+                 WHERE TRIM(LOWER(json_extract(raw_json, '$.userEmail'))) = LOWER(?)
                  ORDER BY updated_at DESC, purchase_date DESC LIMIT 20`
               ).bind(auth.email).all<{ user_id: string }>().catch(() => ({ results: [] as { user_id: string }[] }))
             : Promise.resolve({ results: [] as { user_id: string }[] }),
@@ -5448,12 +5482,32 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
           const emailMatchedIds = (emailSubRows.results || [])
             .map((r) => String(r?.user_id || '').trim())
             .filter(Boolean);
+          const callerEmail = String(effectiveCaller?.email || '').trim().toLowerCase();
+          if (callerEmail && callerEmail !== String(auth.email || '').trim().toLowerCase()) {
+            const extraEmailRows = await db.prepare(
+              `SELECT user_id FROM package_subscriptions
+               WHERE TRIM(LOWER(json_extract(raw_json, '$.userEmail'))) = LOWER(?)
+               ORDER BY updated_at DESC, purchase_date DESC LIMIT 20`
+            ).bind(callerEmail).all<{ user_id: string }>().catch(() => ({ results: [] as { user_id: string }[] }));
+            for (const row of extraEmailRows.results || []) {
+              const cid = String(row?.user_id || '').trim();
+              if (cid) emailMatchedIds.push(cid);
+            }
+          }
           targetIds = Array.from(
             new Set([effectiveCaller?.id, auth.uid, ...emailMatchedIds].map((v) => String(v || '').trim()).filter(Boolean))
           );
         }
 
         const summary = await computeUserSubscriptionSummary(db, targetIds);
+        if (!summary.hasSubscription && !effectiveCaller && !usersDbDedicated && !(effectiveIsAdmin && reqUserId)) {
+          return jsonResponse({
+            success: false,
+            configured: true,
+            error: 'Unable to verify your account identity right now. Please retry.',
+            code: 'ACCOUNT_IDENTITY_UNAVAILABLE',
+          }, 503);
+        }
         return jsonResponse({ success: true, configured: true, summary });
       } catch (error) {
         console.error('[user-subscription] Failed to read subscription summary:', error);

@@ -274,14 +274,7 @@ export default defineConfig(() => {
           runtimeCaching: [
             {
               urlPattern: ({ request }: { request: Request }) => request.mode === 'navigate',
-              handler: 'NetworkFirst',
-              options: {
-                cacheName: 'html-pages-cache',
-                networkTimeoutSeconds: 3,
-                cacheableResponse: {
-                  statuses: [200],
-                },
-              },
+              handler: 'NetworkOnly',
             },
             {
               urlPattern: /\.(?:png|jpg|jpeg|svg|webp|gif|ico)$/i,

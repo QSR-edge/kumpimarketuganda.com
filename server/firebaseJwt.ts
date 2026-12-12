@@ -43,31 +43,55 @@ async function loadFirebasePublicKeys(forceRefresh = false): Promise<Map<string,
     return jwkCache.keys;
   }
 
-  const res = await fetch(GOOGLE_JWK_URL, { headers: { Accept: 'application/json' } });
-  if (!res.ok) {
-    if (jwkCache?.keys.size) return jwkCache.keys;
-    throw new Error(`Failed to load Firebase public keys (${res.status})`);
-  }
+  let lastStatus = 0;
+  let lastErr: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    try {
+      const res = await fetch(GOOGLE_JWK_URL, {
+        headers: { Accept: 'application/json' },
+        signal: controller.signal,
+      });
+      if (res.ok) {
+        const cc = res.headers.get('cache-control') || '';
+        const maxAgeMatch = cc.match(/max-age=(\d+)/i);
+        const ttlMs = maxAgeMatch ? Math.max(60, Math.min(21600, Number(maxAgeMatch[1]))) * 1000 : 3600 * 1000;
 
-  const cc = res.headers.get('cache-control') || '';
-  const maxAgeMatch = cc.match(/max-age=(\d+)/i);
-  const ttlMs = maxAgeMatch ? Math.max(60, Math.min(21600, Number(maxAgeMatch[1]))) * 1000 : 3600 * 1000;
-
-  const data = (await res.json()) as { keys?: Array<Record<string, any>> };
-  const map = new Map<string, crypto.KeyObject>();
-  for (const jwk of data.keys || []) {
-    if (jwk && typeof jwk.kid === 'string') {
-      try {
-        const keyObj = crypto.createPublicKey({ key: jwk as any, format: 'jwk' });
-        map.set(jwk.kid, keyObj);
-      } catch {}
+        const data = (await res.json()) as { keys?: Array<Record<string, any>> };
+        const map = new Map<string, crypto.KeyObject>();
+        for (const jwk of data.keys || []) {
+          if (jwk && typeof jwk.kid === 'string') {
+            try {
+              const keyObj = crypto.createPublicKey({ key: jwk as any, format: 'jwk' });
+              map.set(jwk.kid, keyObj);
+            } catch {}
+          }
+        }
+        if (map.size > 0) {
+          jwkCache = { keys: map, expiresAtMs: now + ttlMs };
+          return map;
+        }
+      } else {
+        lastStatus = res.status;
+      }
+    } catch (err) {
+      lastErr = err;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (attempt === 0) {
+      await new Promise((r) => setTimeout(r, 150));
     }
   }
-  jwkCache = { keys: map, expiresAtMs: now + ttlMs };
-  return map;
+
+  if (!forceRefresh && jwkCache?.keys.size) return jwkCache.keys;
+  throw lastErr instanceof Error
+    ? lastErr
+    : new Error(`Failed to load Firebase public keys (${lastStatus || 'network_error'})`);
 }
 
-const MAX_BEARER_TOKEN_CHARS = 8192;
+const MAX_BEARER_TOKEN_CHARS = 16384;
 
 export function isAllowedBrowserOrigin(origin: string, extraAllowedOrigins?: string): boolean {
   if (!origin) return false;
@@ -118,12 +142,19 @@ export function getCorsHeaders(
   return headers;
 }
 
-export async function verifyFirebaseIdToken(token: string | undefined | null): Promise<VerifiedFirebaseToken | null> {
-  if (!token || typeof token !== 'string') return null;
+export interface FirebaseTokenVerifyResult {
+  auth: VerifiedFirebaseToken | null;
+  jwkUnavailable: boolean;
+}
+
+export async function verifyFirebaseIdTokenDetailed(
+  token: string | undefined | null
+): Promise<FirebaseTokenVerifyResult> {
+  if (!token || typeof token !== 'string') return { auth: null, jwkUnavailable: false };
   const clean = token.trim();
-  if (!clean || clean.length > MAX_BEARER_TOKEN_CHARS) return null;
+  if (!clean || clean.length > MAX_BEARER_TOKEN_CHARS) return { auth: null, jwkUnavailable: false };
   const parts = clean.split('.');
-  if (parts.length !== 3) return null;
+  if (parts.length !== 3) return { auth: null, jwkUnavailable: false };
 
   try {
     const header = JSON.parse(decodeBase64UrlToBuffer(parts[0]).toString('utf8')) as {
@@ -131,46 +162,63 @@ export async function verifyFirebaseIdToken(token: string | undefined | null): P
       kid?: string;
       typ?: string;
     };
-    if (header.alg !== 'RS256' || !header.kid) return null;
-    if (header.typ && header.typ !== 'JWT') return null;
+    if (header.alg !== 'RS256' || !header.kid) return { auth: null, jwkUnavailable: false };
+    if (header.typ && header.typ !== 'JWT') return { auth: null, jwkUnavailable: false };
 
     const payload = JSON.parse(decodeBase64UrlToBuffer(parts[1]).toString('utf8')) as Record<string, any>;
     const nowSec = Math.floor(Date.now() / 1000);
 
     const expectedIss = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
-    if (payload.aud !== FIREBASE_PROJECT_ID || payload.iss !== expectedIss) return null;
-    if (typeof payload.sub !== 'string' || !/^[A-Za-z0-9_.:-]{4,128}$/.test(payload.sub)) return null;
-    if (payload.user_id !== undefined && payload.user_id !== payload.sub) return null;
-    if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp <= nowSec) return null;
-    if (typeof payload.iat !== 'number' || !Number.isFinite(payload.iat) || payload.iat > nowSec + 300) return null;
-    if (typeof payload.auth_time !== 'number' || !Number.isFinite(payload.auth_time) || payload.auth_time <= 0 || payload.auth_time > nowSec + 60) {
-      return null;
+    if (payload.aud !== FIREBASE_PROJECT_ID || payload.iss !== expectedIss) return { auth: null, jwkUnavailable: false };
+    if (typeof payload.sub !== 'string' || !/^[A-Za-z0-9_.:-]{4,128}$/.test(payload.sub)) return { auth: null, jwkUnavailable: false };
+    if (payload.user_id !== undefined && payload.user_id !== payload.sub) return { auth: null, jwkUnavailable: false };
+    if (typeof payload.exp !== 'number' || !Number.isFinite(payload.exp) || payload.exp <= nowSec) return { auth: null, jwkUnavailable: false };
+    if (typeof payload.iat !== 'number' || !Number.isFinite(payload.iat) || payload.iat > nowSec + 300) return { auth: null, jwkUnavailable: false };
+    if (typeof payload.auth_time !== 'number' || !Number.isFinite(payload.auth_time) || payload.auth_time <= 0 || payload.auth_time > nowSec + 300) {
+      return { auth: null, jwkUnavailable: false };
     }
 
-    let keys = await loadFirebasePublicKeys(false);
+    let keys: Map<string, crypto.KeyObject>;
+    try {
+      keys = await loadFirebasePublicKeys(false);
+    } catch {
+      return { auth: null, jwkUnavailable: true };
+    }
     let pubKey = keys.get(header.kid);
     if (!pubKey) {
-      keys = await loadFirebasePublicKeys(true);
+      try {
+        keys = await loadFirebasePublicKeys(true);
+      } catch {
+        return { auth: null, jwkUnavailable: true };
+      }
       pubKey = keys.get(header.kid);
     }
-    if (!pubKey) return null;
+    if (!pubKey) return { auth: null, jwkUnavailable: false };
 
     const signedContent = Buffer.from(`${parts[0]}.${parts[1]}`, 'utf8');
     const signature = decodeBase64UrlToBuffer(parts[2]);
     const valid = crypto.verify('RSA-SHA256', signedContent, pubKey, signature);
-    if (!valid) return null;
+    if (!valid) return { auth: null, jwkUnavailable: false };
 
     return {
-      uid: payload.sub,
-      email: typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '',
-      emailVerified: Boolean(payload.email_verified),
-      name: typeof payload.name === 'string' ? payload.name.trim() : undefined,
-      picture: typeof payload.picture === 'string' ? payload.picture.trim() : undefined,
-      signInProvider: typeof payload.firebase?.sign_in_provider === 'string' ? payload.firebase.sign_in_provider : undefined,
+      jwkUnavailable: false,
+      auth: {
+        uid: payload.sub,
+        email: typeof payload.email === 'string' ? payload.email.trim().toLowerCase() : '',
+        emailVerified: Boolean(payload.email_verified),
+        name: typeof payload.name === 'string' ? payload.name.trim() : undefined,
+        picture: typeof payload.picture === 'string' ? payload.picture.trim() : undefined,
+        signInProvider: typeof payload.firebase?.sign_in_provider === 'string' ? payload.firebase.sign_in_provider : undefined,
+      },
     };
   } catch {
-    return null;
+    return { auth: null, jwkUnavailable: false };
   }
+}
+
+export async function verifyFirebaseIdToken(token: string | undefined | null): Promise<VerifiedFirebaseToken | null> {
+  const result = await verifyFirebaseIdTokenDetailed(token);
+  return result.auth;
 }
 
 export function extractBearerToken(authHeader: string | string[] | undefined): string | null {

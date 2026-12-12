@@ -35,10 +35,8 @@
           } catch (_) {}
         });
 
-        // Clean unregistration & cache clearance logic:
-        // Development/preview hosts and the native APK WebView must not reuse browser PWA caches.
-        // Normal mobile browsers on the production domain keep the PWA service worker so
-        // repeat visits and previously downloaded assets can load on slower mobile connections.
+        // Unregister legacy/unused service workers and purge stale Workbox HTML/JS caches
+        // so slow mobile connections never serve outdated index.html or bundle hashes.
         var host = (window.location.hostname || '').toLowerCase();
         var isDevOrPreview = host.includes('.run.app') ||
                              host === 'localhost' ||
@@ -49,24 +47,30 @@
                              host.includes('pages.dev');
 
         if ('serviceWorker' in navigator) {
-          if (isDevOrPreview || isApkWebView) {
+          try {
+            navigator.serviceWorker.getRegistrations().then(function(registrations) {
+              for (var i = 0; i < registrations.length; i++) {
+                registrations[i].unregister();
+              }
+            }).catch(function() {});
+          } catch (_) {}
+
+          if ('caches' in window) {
             try {
-              navigator.serviceWorker.getRegistrations().then(function(registrations) {
-                for (var i = 0; i < registrations.length; i++) {
-                  registrations[i].unregister();
+              caches.keys().then(function(keys) {
+                for (var i = 0; i < keys.length; i++) {
+                  var key = keys[i];
+                  if (
+                    isDevOrPreview ||
+                    isApkWebView ||
+                    key === 'html-pages-cache' ||
+                    key.indexOf('workbox-') === 0
+                  ) {
+                    caches.delete(key);
+                  }
                 }
               }).catch(function() {});
             } catch (_) {}
-
-            if ('caches' in window) {
-              try {
-                caches.keys().then(function(keys) {
-                  for (var i = 0; i < keys.length; i++) {
-                    caches.delete(keys[i]);
-                  }
-                }).catch(function() {});
-              } catch (_) {}
-            }
           }
         }
       })();

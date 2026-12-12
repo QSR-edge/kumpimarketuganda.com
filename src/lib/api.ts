@@ -488,11 +488,13 @@ async function syncRecordToBackend(
 async function fetchAccountWorkerJson<T = any>(
   pathAndQuery: string,
   options: RequestInit = {},
-  timeoutMs = 12000
+  timeoutMs = 12000,
+  retrySafeRead = true
 ): Promise<T> {
   const providedHeaders = new Headers(options.headers || {});
   const hadExplicitAuth = providedHeaders.has('Authorization');
   const isSafeRead = (options.method || 'GET').toUpperCase() === 'GET';
+  const allowRetry = retrySafeRead && isSafeRead;
 
   const executeRequest = async (forceRefreshToken: boolean) => {
     const headers = new Headers(options.headers || {});
@@ -520,13 +522,13 @@ async function fetchAccountWorkerJson<T = any>(
   try {
     res = await executeRequest(false);
     if (res.status === 401 && !hadExplicitAuth) res = await executeRequest(true);
-    if (isSafeRead && [408, 425, 429, 502, 503, 504].includes(res.status)) {
+    if (allowRetry && [408, 425, 429, 502, 503, 504].includes(res.status)) {
       await new Promise(resolve => setTimeout(resolve, 500));
       res = await executeRequest(false);
       if (res.status === 401 && !hadExplicitAuth) res = await executeRequest(true);
     }
   } catch (error) {
-    if (!isSafeRead || options.signal?.aborted) throw error;
+    if (!allowRetry || options.signal?.aborted) throw error;
     await new Promise(resolve => setTimeout(resolve, 500));
     res = await executeRequest(false);
     if (res.status === 401 && !hadExplicitAuth) res = await executeRequest(true);
@@ -623,7 +625,13 @@ async function fetchD1Json<T = any>(
       break;
     } catch (error: any) {
       lastError = error;
-      if (!isSafeRead || !retrySafeRead || options.signal?.aborted || attempt >= maxAttempts - 1) {
+      if (
+        error?.code === 'AUTH_TOKEN_UNAVAILABLE' ||
+        !isSafeRead ||
+        !retrySafeRead ||
+        options.signal?.aborted ||
+        attempt >= maxAttempts - 1
+      ) {
         throw error;
       }
       await new Promise(resolve => setTimeout(resolve, retryDelays[attempt] ?? 800));
@@ -1051,7 +1059,8 @@ export const api = {
       const res = await fetchAccountWorkerJson<{ success?: boolean; user?: User | null }>(
         '?action=user',
         { headers: { Authorization: `Bearer ${token}` } },
-        9000
+        4500,
+        false
       );
       if (res?.success && res.user && res.user.id) {
         return res.user;
@@ -4359,7 +4368,7 @@ export const api = {
       result = await fetchD1Json<{ success?: boolean; summary?: UserSubscriptionSummary }>(
         '?action=user-subscription',
         { cache: 'no-store' },
-        15000,
+        12000,
         true,
         true
       );
