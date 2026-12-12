@@ -50,10 +50,16 @@ Kumpi Market Uganda is a modern, mobile-first web platform connecting sellers, b
 
 ## 2. Technology Stack
 
-- **Frontend**: React 19, TypeScript, Tailwind CSS, Lucide Icons, Plus Jakarta Sans & JetBrains Mono typography.
-- **Backend**: Node.js, Express, TypeScript (`tsx`).
-- **Data Persistence**: In-memory persistent database engine with JSON disk storage (`data/database.json`).
-- **Server Middleware**: Vite Dev Server middleware in dev; static serving in production.
+- **Frontend**: React, Vite, TypeScript, Tailwind CSS, and Lucide Icons.
+- **Authentication**: Firebase Authentication with Google Sign-In.
+- **Database**: Cloudflare D1 for marketplace and account data.
+- **File Storage**: Cloudflare R2 for listing images and private account files.
+- **Backend**: Cloudflare Workers for marketplace APIs, account services, and payment processing.
+- **Hosting**: Cloudflare Pages.
+- **Payments**: JjumaPay for supported mobile money and card payment methods.
+- **Android**: Existing native Android application is maintained alongside the web app.
+
+The marketplace is a classifieds platform: buyers contact sellers directly, and Kumpi Market Uganda does not take commission on buyer-seller transactions. Firebase is used for authentication; do not migrate application data to Firestore or Realtime Database.
 
 ---
 
