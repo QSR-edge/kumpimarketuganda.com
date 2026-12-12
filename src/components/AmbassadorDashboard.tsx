@@ -300,6 +300,11 @@ export const AmbassadorDashboard: React.FC = () => {
       setWithdrawError('Create your Wallet PIN before requesting a withdrawal.');
       return;
     }
+    if (withdrawStep === 'details') {
+      setWithdrawStep('pin');
+      setWithdrawError('');
+      return;
+    }
     if (!/^\d{4,6}$/.test(withdrawPin)) {
       setWithdrawError('Enter your 4–6 digit Wallet PIN to confirm this withdrawal.');
       return;
