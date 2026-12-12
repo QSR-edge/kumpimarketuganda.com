@@ -461,7 +461,7 @@ export const PostAdWizardModal: React.FC = () => {
       const currentCount = uploadedImages.length;
       const limit = Math.max(0, 2 - currentCount);
       if (limit === 0) {
-        addToast('Maximum 2 photos are allowed per post. Remove a photo before adding another.', 'warning');
+        addToast('Maximum 2 photos are allowed per post. Remove a photo before adding another.', 'error');
         return;
       }
 

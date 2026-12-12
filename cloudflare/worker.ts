@@ -4700,6 +4700,10 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         }
       }
 
+      const catFilterLower = categoryFilter.toLowerCase();
+      const distFilterLower = districtFilter.toLowerCase();
+      const condFilterLower = conditionFilter.toLowerCase();
+
       // Push common filters into indexed D1 columns so public feeds do not
       // deserialize every listing before filtering in JavaScript.
       const where: string[] = [];
@@ -4737,9 +4741,6 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
       const now = Date.now();
       const searchTokens = searchFilter ? searchFilter.toLowerCase().split(/\s+/).filter(Boolean) : [];
-      const catFilterLower = categoryFilter.toLowerCase();
-      const distFilterLower = districtFilter.toLowerCase();
-      const condFilterLower = conditionFilter.toLowerCase();
       const listings: Record<string, any>[] = [];
       for (const row of qRes.results || []) {
         try {
