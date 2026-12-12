@@ -471,60 +471,70 @@ async function syncRecordToBackend(
 }
 
 async function fetchAccountWorkerJson<T = any>(pathAndQuery: string, options: RequestInit = {}): Promise<T> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 18000);
-  try {
-    const providedHeaders = new Headers(options.headers || {});
-    const hadExplicitAuth = providedHeaders.has('Authorization');
+  const providedHeaders = new Headers(options.headers || {});
+  const hadExplicitAuth = providedHeaders.has('Authorization');
+  const isSafeRead = (options.method || 'GET').toUpperCase() === 'GET';
 
-    const executeRequest = async (forceRefreshToken: boolean) => {
-      const headers = new Headers(options.headers || {});
-      headers.set('Content-Type', 'application/json');
-      headers.set('Accept', 'application/json');
-      if (!hadExplicitAuth || forceRefreshToken) {
-        const token = await getFirebaseIdToken(forceRefreshToken);
-        if (token) {
-          headers.set('Authorization', `Bearer ${token}`);
-        }
-      }
-      return fetch(`${ACCOUNT_WORKER_BASE}/api/d1${pathAndQuery}`, {
+  const executeRequest = async (forceRefreshToken: boolean) => {
+    const headers = new Headers(options.headers || {});
+    headers.set('Content-Type', 'application/json');
+    headers.set('Accept', 'application/json');
+    if (!hadExplicitAuth || forceRefreshToken) {
+      const token = await getFirebaseIdToken(forceRefreshToken);
+      if (token) headers.set('Authorization', `Bearer ${token}`);
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 18000);
+    try {
+      return await fetch(`${ACCOUNT_WORKER_BASE}/api/d1${pathAndQuery}`, {
         ...options,
         headers,
         cache: 'no-store',
         signal: options.signal || controller.signal
       });
-    };
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 
-    let res = await executeRequest(false);
-    if (res.status === 401 && !hadExplicitAuth) {
-      res = await executeRequest(true);
+  let res: Response;
+  try {
+    res = await executeRequest(false);
+    if (res.status === 401 && !hadExplicitAuth) res = await executeRequest(true);
+    if (isSafeRead && [408, 425, 429, 502, 503, 504].includes(res.status)) {
+      await new Promise(resolve => setTimeout(resolve, 500));
+      res = await executeRequest(false);
+      if (res.status === 401 && !hadExplicitAuth) res = await executeRequest(true);
     }
-
-    const ct = res.headers.get('content-type') || '';
-    const json = ct.includes('application/json') ? await res.json().catch(() => null) : null;
-    if (!res.ok || !json) {
-      if (res.status === 403 && !pathAndQuery.includes('action=user') && typeof window !== 'undefined') {
-        try {
-          window.dispatchEvent(new CustomEvent('findit:enforcement-sync-needed'));
-        } catch {}
-      }
-      const err = new Error(json?.error || `Account service HTTP ${res.status}`) as Error & {
-        code?: string;
-        status?: number;
-        user?: User;
-      };
-      err.status = res.status;
-      if (json?.code) err.code = json.code;
-      if (json?.user) err.user = json.user;
-      throw err;
-    }
-    if (json && json.configured === false) {
-      throw new Error('Private user account database is not configured.');
-    }
-    return json as T;
-  } finally {
-    clearTimeout(timer);
+  } catch (error) {
+    if (!isSafeRead || options.signal?.aborted) throw error;
+    await new Promise(resolve => setTimeout(resolve, 500));
+    res = await executeRequest(false);
+    if (res.status === 401 && !hadExplicitAuth) res = await executeRequest(true);
   }
+
+  const ct = res.headers.get('content-type') || '';
+  const json = ct.includes('application/json') ? await res.json().catch(() => null) : null;
+  if (!res.ok || !json) {
+    if (res.status === 403 && !pathAndQuery.includes('action=user') && typeof window !== 'undefined') {
+      try {
+        window.dispatchEvent(new CustomEvent('findit:enforcement-sync-needed'));
+      } catch {}
+    }
+    const err = new Error(json?.error || `Account service HTTP ${res.status}`) as Error & {
+      code?: string;
+      status?: number;
+      user?: User;
+    };
+    err.status = res.status;
+    if (json?.code) err.code = json.code;
+    if (json?.user) err.user = json.user;
+    throw err;
+  }
+  if (json && json.configured === false) {
+    throw new Error('Private user account database is not configured.');
+  }
+  return json as T;
 }
 
 async function fetchD1Json<T = any>(pathAndQuery: string, options: RequestInit = {}, timeoutMs = 18000, retrySafeRead = true): Promise<T> {
@@ -4062,8 +4072,8 @@ export const api = {
     const res = await fetchD1Json<{ success?: boolean; stats?: AdminStats; error?: string }>(
       '?action=admin-stats',
       { cache: 'no-store' },
-      10000,
-      false
+      18000,
+      true
     );
     if (!res?.success || !res.stats) {
       throw new Error(res?.error || 'Could not load admin overview statistics.');
