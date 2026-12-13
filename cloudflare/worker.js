@@ -3593,7 +3593,18 @@ async function verifyJjumaPaymentServerSide(db, env, params) {
     };
   }
   for (const cid of cleanIds) {
-    const existingRow = await db.prepare(`SELECT raw_json FROM payments WHERE id = ? OR reference = ? LIMIT 1`).bind(cid, cid).first().catch(() => null);
+    let existingRow;
+    try {
+      existingRow = await db.prepare(`SELECT raw_json FROM payments WHERE id = ? OR reference = ? LIMIT 1`).bind(cid, cid).first();
+    } catch {
+      return {
+        verified: false,
+        amountUgx: 0,
+        transactionId: cid,
+        reference: cid,
+        error: 'Unable to check payment reuse protection. Please retry shortly.'
+      };
+    }
     if (existingRow?.raw_json) {
       let rec;
       try {
