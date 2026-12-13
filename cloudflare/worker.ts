@@ -916,6 +916,8 @@ async function verifyFirebaseRequestTokenDetailed(
         uid: payloadJson.sub,
         email: typeof payloadJson.email === 'string' ? payloadJson.email.trim().toLowerCase() : '',
         emailVerified: Boolean(payloadJson.email_verified),
+        authTime: Math.floor(payloadJson.auth_time),
+        iat: Math.floor(payloadJson.iat),
         name: typeof payloadJson.name === 'string' ? payloadJson.name.trim() : undefined,
         picture: typeof payloadJson.picture === 'string' ? payloadJson.picture.trim() : undefined,
       },
@@ -4854,6 +4856,25 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
   if (auth && !callerUser && !isFastUserSubGet) {
     callerUser = await fetchCallerFromAccountWorker(request, env);
   }
+  if (auth && usersDb) {
+    const revocationOwnerId = String(callerUser?.id || auth.uid).trim();
+    try {
+      const revocationRow = await usersDb
+        .prepare(`SELECT raw_json FROM users WHERE id = ? LIMIT 1`)
+        .bind(revocationOwnerId)
+        .first<{ raw_json: string }>();
+      if (revocationRow?.raw_json) {
+        const revocationUser = JSON.parse(revocationRow.raw_json) as Record<string, any>;
+        const validAfter = Number(revocationUser.tokensValidAfterSec || revocationUser.tokens_valid_after_sec || 0);
+        if (validAfter > 0 && (auth.authTime < validAfter || auth.iat < validAfter)) {
+          return jsonResponse({ success: false, code: 'TOKEN_REVOKED', error: 'Your session was revoked. Please sign in again.' }, 401);
+        }
+      }
+    } catch {
+      return jsonResponse({ success: false, code: 'SESSION_CHECK_UNAVAILABLE', error: 'Unable to verify account session security. Please try again.' }, 503);
+    }
+  }
+
   const callerIsAdmin = isCallerAdmin(auth, callerUser, env);
 
   if (request.method === 'GET') {
