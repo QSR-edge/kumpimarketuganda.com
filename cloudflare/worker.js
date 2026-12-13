@@ -3962,7 +3962,7 @@ async function handleD1(request, url, env) {
       const revocationRow = await usersDb
         .prepare(`SELECT raw_json FROM users WHERE id = ? LIMIT 1`)
         .bind(revocationOwnerId)
-        .first<{ raw_json: string }>();
+        .first();
       if (revocationRow?.raw_json) {
         const revocationUser = JSON.parse(revocationRow.raw_json) as Record<string, any>;
         const validAfter = Number(revocationUser.tokensValidAfterSec || revocationUser.tokens_valid_after_sec || 0);
