@@ -1385,6 +1385,14 @@ function sanitizeUserRecord(u: Record<string, any>): Record<string, any> {
     tokensValidAfterSec: _tva,
     avatarR2Key: _ak,
     nationalIdR2Key: _nk,
+    walletPinHash: _wph,
+    walletPin: _wp,
+    walletPinSalt: _wps,
+    walletPinFailedAttempts: _wpfa,
+    walletPinLockedUntil: _wplu,
+    walletPinRecoveryQuestionId: _wprq,
+    walletPinRecoveryAnswerHash: _wprh,
+    registrationDetails: _registrationDetails,
     ...safe
   } = u || {};
   return safe;
