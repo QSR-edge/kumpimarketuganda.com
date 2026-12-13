@@ -549,7 +549,9 @@ async function checkUpstreamFirebaseRevocation(
   env: AccountWorkerEnv
 ): Promise<{ ok: boolean; validSinceSec?: number; reason?: string }> {
   const apiKey = typeof env.FIREBASE_WEB_API_KEY === 'string' ? env.FIREBASE_WEB_API_KEY.trim() : '';
-  if (!apiKey) return { ok: true };
+  if (!apiKey) {
+    return { ok: false, reason: 'Session security verification is temporarily unavailable. Please try again later.' };
+  }
 
   const tokenHash = await sha256Hex(new TextEncoder().encode(auth.rawToken));
   const nowMs = Date.now();
@@ -580,10 +582,7 @@ async function checkUpstreamFirebaseRevocation(
         upstreamRevocationCache.set(tokenHash, { valid: false, validSinceSec: 0, expiresAt: nowMs + 60_000 });
         return { ok: false, reason: 'Firebase session is revoked, disabled, or expired.' };
       }
-      if (String(env.STRICT_FIREBASE_REVOCATION || '').toLowerCase() === 'true') {
-        return { ok: false, reason: 'Unable to verify Firebase token revocation status.' };
-      }
-      return { ok: true };
+      return { ok: false, reason: 'Unable to verify Firebase token revocation status. Please try again later.' };
     }
 
     const fbUser = Array.isArray(data?.users) ? data.users[0] : null;
@@ -599,10 +598,7 @@ async function checkUpstreamFirebaseRevocation(
     upstreamRevocationCache.set(tokenHash, { valid: true, validSinceSec, expiresAt: nowMs + 60_000 });
     return { ok: true, validSinceSec };
   } catch {
-    if (String(env.STRICT_FIREBASE_REVOCATION || '').toLowerCase() === 'true') {
-      return { ok: false, reason: 'Unable to verify Firebase token revocation status.' };
-    }
-    return { ok: true };
+    return { ok: false, reason: 'Unable to verify Firebase token revocation status. Please try again later.' };
   }
 }
 
@@ -4381,9 +4377,6 @@ export default {
         {
           ok: true,
           service: 'kumpi-account-worker',
-          usersD1Configured: Boolean(resolvePrivateUsersD1(env)),
-          usersDatabaseId: String(env.CLOUDFLARE_USERS_D1_DATABASE_ID || USERS_D1_DATABASE_ID),
-          privateR2Configured: Boolean(resolvePrivateFilesR2(env)),
         },
         200,
         'GET, OPTIONS',
