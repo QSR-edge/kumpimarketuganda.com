@@ -5054,6 +5054,9 @@ async function handleD1(request, url, env) {
     if (postAction === "verify-wallet-pin") {
       return proxyToAccountWorker(request, env, "verify-wallet-pin", body);
     }
+    if (postAction === "get-wallet-pin-recovery-question" || postAction === "set-wallet-pin-recovery" || postAction === "reset-wallet-pin") {
+      return proxyToAccountWorker(request, env, postAction, body);
+    }
     if (postAction === "export-sql") {
       if (!auth || !callerIsAdmin) return jsonResponse({ success: false, error: "Admin permission required" }, 403);
       const sql = exportSnapshotAsSqliteDump(body.snapshot || body || {}, dbId);
