@@ -9090,24 +9090,8 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
     }
 
     if (postAction === 'ambassador-withdraw') {
-      // Enforce the Wallet PIN on the server. A client-side PIN screen is not a security boundary.
-      const walletPin = String(body.walletPin || '').trim();
-      if (!/^\d{4,6}$/.test(walletPin)) {
-        return jsonResponse({ success: false, code: 'WALLET_PIN_REQUIRED', error: 'Enter your Wallet PIN to confirm this withdrawal.' }, 400);
-      }
-      const pinVerificationResponse = await proxyToAccountWorker(
-        request,
-        env,
-        'verify-wallet-pin',
-        { walletPin }
-      );
-      const pinVerification = await pinVerificationResponse.clone().json().catch(() => null) as
-        | { success?: boolean; verified?: boolean }
-        | null;
-      if (!pinVerification?.success || !pinVerification?.verified) {
-        return pinVerificationResponse;
-      }
-
+      // Wallet access is protected by verify-wallet-pin. Withdrawals require an authenticated session
+      // but deliberately do not prompt for the Wallet PIN a second time.
       await ensureD1Schema(db);
       const userId = callerUser?.id || auth.uid;
       const rl = await enforceWorkerRateLimit(db, `amb_with:${userId}`, 5, 300);
