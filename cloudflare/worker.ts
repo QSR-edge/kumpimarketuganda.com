@@ -1113,6 +1113,7 @@ const D1_SCHEMA_STATEMENTS: string[] = [
     created_at TEXT DEFAULT '',
     raw_json TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS payment_claims (payment_key TEXT PRIMARY KEY, transaction_id TEXT DEFAULT '', reference TEXT DEFAULT '', seller_id TEXT DEFAULT '', claimed_at TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS firestore_documents (
     collection_name TEXT NOT NULL,
     doc_id TEXT NOT NULL,
@@ -2237,7 +2238,7 @@ async function activateOrUpdateSubscriptionInWorker(
   if (!params.skipPaymentLock) {
     for (const k of lockKeys) {
       mutations.push({
-        sql: `INSERT OR REPLACE INTO subscription_payment_locks (payment_key, subscription_id, user_id, package_id, created_at)
+        sql: `INSERT INTO subscription_payment_locks (payment_key, subscription_id, user_id, package_id, created_at)
               VALUES (?, ?, ?, ?, ?)`,
         params: [k, targetSub.id, params.userId, resolved.key, now],
       });
@@ -3939,38 +3940,21 @@ function buildPrivacyRequestMutation(reqRec: Record<string, any>): SqlMutation[]
 
 function buildPaymentMutation(p: Record<string, any>): SqlMutation[] {
   const raw = JSON.stringify(p);
-  return [
-    {
-      sql: `INSERT INTO payments (
-              id, reference, listing_id, listing_title, seller_id, seller_name, amount_ugx,
-              currency, provider, account_or_phone, status, package_id, package_name,
-              receipt_number, created_at, raw_json
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
-              status = excluded.status,
-              listing_id = excluded.listing_id,
-              listing_title = excluded.listing_title,
-              raw_json = excluded.raw_json`,
-      params: [
-        String(p.id),
-        String(p.reference || ''),
-        String(p.listingId || ''),
-        String(p.listingTitle || ''),
-        String(p.sellerId || ''),
-        String(p.sellerName || ''),
-        Number(p.amountUgx || 0),
-        String(p.currency || 'UGX'),
-        String(p.provider || 'jjuma_pay'),
-        String(p.accountOrPhone || ''),
-        String(p.status || 'successful'),
-        String(p.packageId || 'standard'),
-        String(p.packageName || ''),
-        String(p.receiptNumber || ''),
-        String(p.createdAt || nowIso()),
-        raw,
-      ],
-    },
-  ];
+  const mutations: SqlMutation[] = [];
+  if (p._claimVerifiedPayment === true && String(p.status || 'successful').toLowerCase() === 'successful') {
+    const claimValues = Array.from(new Set([String(p.transactionId || '').trim(), String(p.reference || '').trim()].filter(Boolean)));
+    for (const value of claimValues) mutations.push({
+      sql: `INSERT INTO payment_claims (payment_key, transaction_id, reference, seller_id, claimed_at) VALUES (?, ?, ?, ?, ?)`,
+      params: [`jjuma:${value.toLowerCase()}`, String(p.transactionId || ''), String(p.reference || ''), String(p.sellerId || ''), nowIso()]
+    });
+  }
+  mutations.push({
+    sql: `INSERT INTO payments (id, reference, listing_id, listing_title, seller_id, seller_name, amount_ugx, currency, provider, account_or_phone, status, package_id, package_name, receipt_number, created_at, raw_json)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET status = excluded.status, listing_id = excluded.listing_id, listing_title = excluded.listing_title, raw_json = excluded.raw_json`,
+    params: [String(p.id), String(p.reference || ''), String(p.listingId || ''), String(p.listingTitle || ''), String(p.sellerId || ''), String(p.sellerName || ''), Number(p.amountUgx || 0), String(p.currency || 'UGX'), String(p.provider || 'jjuma_pay'), String(p.accountOrPhone || ''), String(p.status || 'successful'), String(p.packageId || 'standard'), String(p.packageName || ''), String(p.receiptNumber || ''), String(p.createdAt || nowIso()), raw]
+  });
+  return mutations;
 }
 
 function buildAuditLogMutation(log: Record<string, any>): SqlMutation[] {
@@ -6871,6 +6855,8 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         reference: verifiedRef,
         amountUgx: verifiedAmount,
         status: callerIsAdmin ? String(p.status || 'successful') : 'successful',
+        _claimVerifiedPayment: !callerIsAdmin,
+        transactionId: verifiedTxnId,
         sellerId,
         sellerName: String(p.sellerName || callerUser?.name || auth.name || 'Seller'),
         createdAt: String(p.createdAt || nowIso()),
@@ -7184,6 +7170,8 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
                 provider: listing.paymentProvider || 'jjuma_pay',
                 accountOrPhone: listing.paymentPhone || listing.sellerPhone || '',
                 status: 'successful',
+                _claimVerifiedPayment: true,
+                transactionId: payCheck.transactionId,
                 packageId: listing.packageId || 'standard',
                 packageName: chosenPkg?.name || listing.packageId || 'Standard Ad',
                 idempotencyKey: payId,
@@ -7534,6 +7522,8 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
                 provider: nextPatch.paymentProvider || 'jjuma_pay',
                 accountOrPhone: nextPatch.paymentPhone || existing.sellerPhone || '',
                 status: 'successful',
+                _claimVerifiedPayment: true,
+                transactionId: payCheck.transactionId,
                 packageId: activatingDraft ? targetPkgId : 'renew',
                 packageName: activatingDraft ? (chosenPkg?.name || targetPkgId) : 'Ad Renewal (30 Days)',
                 idempotencyKey: payId,
@@ -7699,6 +7689,8 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
           provider: 'jjuma_pay',
           accountOrPhone: existing.paymentPhone || existing.sellerPhone || '',
           status: 'successful',
+          _claimVerifiedPayment: true,
+          transactionId: payCheck.transactionId,
           packageId: existing.packageId || 'standard',
           packageName: `Banner Boost (${durationDays} Days)`,
           idempotencyKey: payId,
@@ -8717,6 +8709,8 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
             amountUgx: payCheck.amountUgx,
             status: 'successful',
             reference: payCheck.reference,
+            transactionId: payCheck.transactionId,
+            _claimVerifiedPayment: true,
           };
           ok = await runBatchMutations(db, buildPaymentMutation(p));
           if (ok && Number(p.amountUgx || 0) > 0) {
@@ -10034,7 +10028,7 @@ async function handleJjuma(request: Request, url: URL, env: Env): Promise<Respon
           const modeLabel = reqPayType === 'subscription_renewal' ? 'renewal' : reqPayType === 'subscription_upgrade' ? 'upgrade' : 'purchase';
           await db
             .prepare(
-              `INSERT OR REPLACE INTO subscription_payment_locks (payment_key, subscription_id, user_id, package_id, created_at)
+              `INSERT INTO subscription_payment_locks (payment_key, subscription_id, user_id, package_id, created_at)
                VALUES (?, ?, ?, ?, ?)`
             )
             .bind(pendingKey, `pending_${modeLabel}:${customerPhone}`, auth.uid, String(body.packageId || 'agent'), nowIso())
@@ -10485,7 +10479,7 @@ async function handleLegacyJjumaCreate(request: Request, url: URL, env: Env): Pr
         const modeLabel = reqTypeLower === 'subscription_renewal' ? 'renewal' : reqTypeLower === 'subscription_upgrade' ? 'upgrade' : 'purchase';
         await db
           .prepare(
-            `INSERT OR REPLACE INTO subscription_payment_locks (payment_key, subscription_id, user_id, package_id, created_at)
+            `INSERT INTO subscription_payment_locks (payment_key, subscription_id, user_id, package_id, created_at)
              VALUES (?, ?, ?, ?, ?)`
           )
           .bind(pendingKey, `pending_${modeLabel}:${payerPhone}`, auth.uid, resolvedPackageId, nowIso())
