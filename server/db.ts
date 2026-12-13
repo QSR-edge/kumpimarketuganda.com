@@ -2303,10 +2303,14 @@ export class Database {
       this.data.packageSubscriptions.unshift(targetSub);
     }
 
+    const migrationSourceSubscriptionIds = new Set(
+      [activeSub?.id, mode === 'renewal' ? latestSameTier?.id : undefined].filter(Boolean).map(String)
+    );
     for (const ad of this.data.listings) {
       if (ad.sellerId !== params.userId) continue;
       const belongsToRenewedSubscription =
         ad.subscriptionId === targetSub.id ||
+        migrationSourceSubscriptionIds.has(String(ad.subscriptionId || '')) ||
         (!ad.subscriptionId && Boolean(ad.coveredBySubscription));
       if (belongsToRenewedSubscription &&
           (ad.status === 'active' || ad.status === 'pending_moderation' || ad.status === 'expired')) {
