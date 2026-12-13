@@ -182,6 +182,17 @@ const FORBIDDEN_SELF_UPDATE_KEYS = new Set([
   'walletPinFailedAttempts',
   'walletPinLockedUntil',
   'walletPinUpdatedAt',
+  'walletPinRecoveryAnswerHashes',
+  'walletPinRecoveryAnswerHash',
+  'walletPinRecoveryQuestionId',
+  'walletPinRecoveryVersion',
+  'walletPinRecoveryUpdatedAt',
+  'wallet_pin_recovery_answer_hashes',
+  'wallet_pin_recovery_answer_hash',
+  'wallet_pin_recovery_question_id',
+  'wallet_pin_recovery_version',
+  'wallet_pin_recovery_updated_at',
+  'wallet_pin_recovery_salt',
   'hasWalletPin',
 ]);
 
@@ -4193,7 +4204,7 @@ async function handlePrivateAccountApi(
       const rl = await enforceRateLimit(usersDb, `wpin_recovery_setup:${auth.uid}`, 5, 900);
       if (!rl.allowed) return jsonResponse(request, { success: false, code: 'RATE_LIMITED', error: `Too many recovery setup attempts. Wait ${rl.retryAfterSec}s.` }, 429, 'POST, OPTIONS', { 'Retry-After': String(rl.retryAfterSec) }, env);
       const currentPin = String(body.currentPin || '').trim();
-      if (!/^\\d{4,6}$/.test(currentPin) || !await verifyAdminPasscodeHashWorker(currentPin, String(existing.walletPinHash))) return jsonResponse(request, { success: false, error: 'Your current Wallet PIN is incorrect.' }, 403, 'POST, OPTIONS', undefined, env);
+      if (!/^\d{4,6}$/.test(currentPin) || !await verifyAdminPasscodeHashWorker(currentPin, String(existing.walletPinHash))) return jsonResponse(request, { success: false, error: 'Your current Wallet PIN is incorrect.' }, 403, 'POST, OPTIONS', undefined, env);
       const answers = body.recoveryAnswers && typeof body.recoveryAnswers === 'object' ? body.recoveryAnswers : {};
       const answerHashes: Record<string, string> = {};
       for (const questionId of Object.keys(WALLET_RECOVERY_FIELDS)) {
@@ -4226,7 +4237,7 @@ async function handlePrivateAccountApi(
       }
       const newPin = String(body.newPin || '').trim();
       const confirmPin = String(body.confirmPin || '').trim();
-      if (!/^\\d{4,6}$/.test(newPin) || newPin !== confirmPin) return jsonResponse(request, { success: false, error: 'Enter matching 4–6 digit PINs.' }, 400, 'POST, OPTIONS', undefined, env);
+      if (!/^\d{4,6}$/.test(newPin) || newPin !== confirmPin) return jsonResponse(request, { success: false, error: 'Enter matching 4–6 digit PINs.' }, 400, 'POST, OPTIONS', undefined, env);
       const pinHash = await hashAdminPasscodeWorker(newPin);
       const now = nowIso();
       const updated = { ...existing, walletPinHash: pinHash.passcodeHash, walletPinUpdatedAt: now, walletPinFailedAttempts: 0, walletPinLockedUntil: '' };
