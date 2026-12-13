@@ -2168,6 +2168,7 @@ async function activateOrUpdateSubscriptionInWorker(
         (!ad.subscriptionId && Boolean(ad.coveredBySubscription));
       if (belongsToRenewedSubscription &&
           (ad.status === 'active' || ad.status === 'pending_moderation' || ad.status === 'expired')) {
+        if (ad.status === 'expired') ad.status = 'active';
         ad.subscriptionId = targetSub.id;
         ad.subscriptionPackageId = targetSub.packageId;
         ad.packageId = targetSub.packageId;
