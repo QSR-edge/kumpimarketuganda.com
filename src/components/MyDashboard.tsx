@@ -54,7 +54,8 @@ import {
   RefreshCw,
   Menu,
   Crown,
-  History
+  History,
+  Wallet
 } from 'lucide-react';
 import { BoostListingModal } from './BoostListingModal';
 import { RestrictionAppealBanner } from './RestrictionAppealBanner';
@@ -1356,7 +1357,9 @@ export const MyDashboard: React.FC = () => {
                           ? 'Analytics & Leads'
                           : activeTab === 'profile'
                             ? 'Profile & Verification'
-                            : 'Ambassador Program'}
+                            : activeTab === 'wallet'
+                              ? 'My Wallet'
+                              : 'Ambassador Program'}
             </span>
           </button>
 
@@ -1384,6 +1387,7 @@ export const MyDashboard: React.FC = () => {
             { label: 'Payment Receipts', tab: 'receipts', icon: Receipt, tone: 'text-cyan-700 bg-cyan-50' },
             { label: 'Analytics & Leads', tab: 'analytics', icon: TrendingUp, tone: 'text-indigo-700 bg-indigo-50' },
             { label: 'Profile & Verification', tab: 'profile', icon: IdCard, tone: 'text-slate-700 bg-slate-100' },
+            { label: 'My Wallet', tab: 'wallet', icon: Wallet, tone: 'text-emerald-700 bg-emerald-50' },
             { label: 'Ambassador Program', tab: 'ambassador', icon: Award, tone: 'text-rose-700 bg-rose-50' }
           ].filter((item) => item.tab !== 'inquiries' || Boolean(currentUser))
             .map(({ label, tab, icon: Icon, tone }) => (
@@ -1680,6 +1684,20 @@ export const MyDashboard: React.FC = () => {
               <button
                 type="button"
                 onClick={() => {
+                  setActiveTab('wallet' as any);
+                  closeDashboardDrawer();
+                }}
+                className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
+                  activeTab === 'wallet' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <Wallet className={`w-4 h-4 shrink-0 ${activeTab === 'wallet' ? 'text-emerald-400' : 'text-emerald-600'}`} />
+                <span className="flex-1 truncate">My Wallet</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
                   setActiveTab('ambassador');
                   closeDashboardDrawer();
                 }}
@@ -1702,7 +1720,8 @@ export const MyDashboard: React.FC = () => {
         <section className="w-full min-w-0 space-y-5">
 
       {/* Tab Content: Ambassador Program */}
-      {activeTab === 'ambassador' && <AmbassadorDashboard />}
+      {activeTab === 'ambassador' && <AmbassadorDashboard view="ambassador" />}
+      {activeTab === 'wallet' && <AmbassadorDashboard view="wallet" />}
 
       {/* 4. Tab Content: My Advertisements */}
       {activeTab === 'listings' && (
