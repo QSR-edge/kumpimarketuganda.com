@@ -783,33 +783,34 @@ async function enforceRateLimit(
   if (db) {
     try {
       await ensureUsersSchema(db);
+      // One atomic D1 upsert prevents parallel requests from racing past the limit.
       const row = await db
-        .prepare(`SELECT count, reset_at FROM rate_limits WHERE bucket_key = ? LIMIT 1`)
-        .bind(bucketKey)
+        .prepare(`INSERT INTO rate_limits (bucket_key, count, reset_at)
+          VALUES (?, 1, ?)
+          ON CONFLICT(bucket_key) DO UPDATE SET
+            count = CASE WHEN rate_limits.reset_at <= ? THEN 1 ELSE rate_limits.count + 1 END,
+            reset_at = CASE WHEN rate_limits.reset_at <= ? THEN excluded.reset_at ELSE rate_limits.reset_at END
+          RETURNING count, reset_at`)
+        .bind(bucketKey, nowSec + windowSeconds, nowSec, nowSec)
         .first<{ count: number; reset_at: number }>();
-
-      if (!row || Number(row.reset_at) <= nowSec) {
-        await db
-          .prepare(`INSERT OR REPLACE INTO rate_limits (bucket_key, count, reset_at) VALUES (?, 1, ?)`)
-          .bind(bucketKey, nowSec + windowSeconds)
-          .run();
-        return { allowed: true, retryAfterSec: 0 };
+      if (!row) return { allowed: false, retryAfterSec: windowSeconds };
+      const resetAt = Number(row.reset_at);
+      const count = Number(row.count);
+      if (!Number.isFinite(resetAt) || !Number.isFinite(count)) {
+        return { allowed: false, retryAfterSec: windowSeconds };
       }
-
-      if (Number(row.count) >= maxRequests) {
-        return { allowed: false, retryAfterSec: Math.max(1, Number(row.reset_at) - nowSec) };
+      if (count > maxRequests) {
+        return { allowed: false, retryAfterSec: Math.max(1, resetAt - nowSec) };
       }
-
-      await db
-        .prepare(`UPDATE rate_limits SET count = count + 1 WHERE bucket_key = ?`)
-        .bind(bucketKey)
-        .run();
       return { allowed: true, retryAfterSec: 0 };
     } catch {
-      // Fall through to memory limiter if D1 fails temporarily
+      // Fail closed when the shared limiter is unavailable; per-isolate memory
+      // counters are not a safe substitute for security-sensitive endpoints.
+      return { allowed: false, retryAfterSec: windowSeconds };
     }
   }
 
+  // Memory limiting is only a fallback when no D1 binding is configured.
   const mem = memoryRateLimits.get(bucketKey);
   if (!mem || mem.resetAt <= nowSec) {
     memoryRateLimits.set(bucketKey, { count: 1, resetAt: nowSec + windowSeconds });
