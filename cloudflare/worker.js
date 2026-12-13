@@ -3179,7 +3179,7 @@ function buildPrivacyRequestMutation(reqRec) {
     }
   ];
 }
-function buildPaymentMutation(p): {
+function buildPaymentMutation(p) {
   const raw = JSON.stringify(p);
   const mutations = [];
   if (p._claimVerifiedPayment === true && String(p.status || "successful").toLowerCase() === "successful") {
@@ -5732,6 +5732,7 @@ async function handleD1(request, url, env) {
       let verifiedAmount = Number(p.amountUgx || 0);
       let verifiedTxnId = String(p.id || p.transactionId || "");
       let verifiedRef = String(p.reference || verifiedTxnId || "");
+      let verifiedProviderTxnId = "";
       if (!callerIsAdmin) {
         const payCheck = await verifyJjumaPaymentServerSide(db, env, {
           identifiers: [String(p.transactionId || ""), String(p.id || ""), String(p.reference || "")],
@@ -5746,6 +5747,7 @@ async function handleD1(request, url, env) {
           return jsonResponse({ success: false, error: payCheck.error || "Payment could not be verified." }, payCheck.replayed ? 409 : 402);
         }
         verifiedAmount = payCheck.amountUgx;
+        verifiedProviderTxnId = payCheck.transactionId;
         verifiedTxnId = String(p.id || payCheck.transactionId);
         verifiedRef = payCheck.reference;
       }
@@ -5761,7 +5763,7 @@ async function handleD1(request, url, env) {
         amountUgx: verifiedAmount,
         status: callerIsAdmin ? String(p.status || "successful") : "successful",
         _claimVerifiedPayment: !callerIsAdmin,
-        transactionId: verifiedTxnId,
+        transactionId: verifiedProviderTxnId || verifiedTxnId,
         sellerId,
         sellerName: String(p.sellerName || callerUser?.name || auth.name || "Seller"),
         createdAt: String(p.createdAt || nowIso())
