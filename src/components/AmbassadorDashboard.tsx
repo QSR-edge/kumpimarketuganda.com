@@ -333,16 +333,6 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
       setWithdrawError('Create your Wallet PIN before requesting a withdrawal.');
       return;
     }
-    if (withdrawStep === 'details') {
-      setWithdrawStep('pin');
-      setWithdrawError('');
-      return;
-    }
-    if (!/^\d{4,6}$/.test(withdrawPin)) {
-      setWithdrawError('Enter your 4–6 digit Wallet PIN to confirm this withdrawal.');
-      return;
-    }
-
     setIsSubmittingWithdrawal(true);
     setWithdrawError('');
 
@@ -406,7 +396,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
         <div className="text-center space-y-1">
           <h2 className="text-lg font-extrabold text-slate-900">Secure Your Ambassador Wallet</h2>
           <p className="text-sm text-slate-600">
-            Create your Wallet PIN before using your Wallet. You will use this PIN to authorise withdrawals.
+            Create your Wallet PIN to protect access to your Wallet. You will enter it when opening the Wallet.
           </p>
         </div>
         <form onSubmit={handleSetupWalletPin} className="space-y-3">
@@ -1186,7 +1176,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
               </button>
               <button
                 type="submit"
-                disabled={isSubmittingWithdrawal || (withdrawStep === 'pin' && !/^\d{4,6}$/.test(withdrawPin))}
+                disabled={isSubmittingWithdrawal}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-[11px] font-bold text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
               >
                 {isSubmittingWithdrawal ? (
