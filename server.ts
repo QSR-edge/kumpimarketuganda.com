@@ -1418,8 +1418,13 @@ async function startServer() {
       return;
     }
     const sellerRestricted = isListingSellerRestricted(listing);
+    const listingExpiryMs = listing.expiresAt ? new Date(listing.expiresAt).getTime() : NaN;
+    const packageLinked = Boolean(
+      listing.subscriptionId || listing.coveredBySubscription || listing.paymentProvider === 'package_subscription'
+    );
+    const packageExpired = packageLinked && Number.isFinite(listingExpiryMs) && listingExpiryMs <= Date.now();
     if (
-      (listing.status !== 'active' || sellerRestricted) &&
+      (listing.status !== 'active' || sellerRestricted || packageExpired) &&
       !callerIsAdmin &&
       listing.sellerId !== actor.id &&
       listing.sellerId !== auth?.uid
