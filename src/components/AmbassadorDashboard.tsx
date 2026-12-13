@@ -48,7 +48,8 @@ function getStatusTextClass(status: string): string {
   }
 }
 
-export const AmbassadorDashboard: React.FC = () => {
+export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> = ({ view = 'ambassador' }) => {
+  const isWalletView = view === 'wallet';
   const { currentUser, settings, addToast } = useApp();
 
   const [stats, setStats] = useState<AmbassadorStats | null>(null);
@@ -374,7 +375,7 @@ export const AmbassadorDashboard: React.FC = () => {
         <div className="text-center space-y-1">
           <h2 className="text-lg font-extrabold text-slate-900">Secure Your Ambassador Wallet</h2>
           <p className="text-sm text-slate-600">
-            Create your Wallet PIN before entering the Ambassador Program. You will use this PIN to authorise withdrawals.
+            Create your Wallet PIN before using your Wallet. You will use this PIN to authorise withdrawals.
           </p>
         </div>
         <form onSubmit={handleSetupWalletPin} className="space-y-3">
@@ -453,20 +454,20 @@ export const AmbassadorDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* Ambassador heading */}
+      {/* Dashboard heading */}
       <div className="bg-white rounded-xl border border-slate-200 p-3.5 sm:p-4 flex items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2 min-w-0">
-            <Award className="w-4 h-4 text-emerald-600 shrink-0" />
+            {isWalletView ? <Wallet className="w-4 h-4 text-emerald-600 shrink-0" /> : <Award className="w-4 h-4 text-emerald-600 shrink-0" />}
             <h1 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
-              Ambassador Program
+              {isWalletView ? 'My Wallet' : 'Ambassador Program'}
             </h1>
-            <span className="text-[11px] font-semibold text-emerald-700 shrink-0">
+            {!isWalletView && <span className="text-[11px] font-semibold text-emerald-700 shrink-0">
               {commissionPercent}% direct commission
-            </span>
+            </span>}
           </div>
           <p className="text-[11.5px] text-slate-500 mt-0.5">
-            Earn <strong className="text-slate-700">{commissionPercent}%</strong> on every confirmed qualifying package purchased by sellers you directly refer.
+            {isWalletView ? 'Manage your available ambassador earnings, withdrawals and payout history.' : <>Earn <strong className="text-slate-700">{commissionPercent}%</strong> on every confirmed qualifying package purchased by sellers you directly refer.</>}
           </p>
         </div>
         <button
@@ -482,7 +483,7 @@ export const AmbassadorDashboard: React.FC = () => {
       </div>
 
       {/* Wallet balance card */}
-      <section className="w-full box-border rounded-2xl bg-[#073f32] p-[22px] text-white shadow-[0_5px_18px_rgba(0,0,0,0.10)]">
+      <section className={isWalletView ? '' : 'hidden'} className="w-full box-border rounded-2xl bg-[#073f32] p-[22px] text-white shadow-[0_5px_18px_rgba(0,0,0,0.10)]">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <span className="text-[11px] font-semibold tracking-[1.3px] text-[#b7d8ca]">
@@ -527,8 +528,8 @@ export const AmbassadorDashboard: React.FC = () => {
         )}
       </section>
 
-      {/* Compact Non-Overlapping KPI Grid (2 cols mobile, 3 cols tablet/desktop) */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+      {/* Wallet summary figures */}
+      <div className={isWalletView ? 'grid grid-cols-2 sm:grid-cols-3 gap-2.5' : 'hidden'} grid-cols-2 sm:grid-cols-3 gap-2.5">
         <div className="bg-white px-3 py-2.5 rounded-xl border border-slate-200 min-w-0">
           <div className="flex items-center justify-between gap-1.5 min-w-0">
             <span className="text-[11px] font-medium text-slate-500 truncate">Total Referrals</span>
@@ -598,8 +599,8 @@ export const AmbassadorDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* Compact Referral Link & Share Card */}
-      <div className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5">
+      {/* Ambassador referral tools */}
+      <div className={isWalletView ? 'hidden' : 'bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5'}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 min-w-0">
             <Share2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
@@ -715,8 +716,8 @@ export const AmbassadorDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* Referrals & Commissions Lists */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+      {/* Ambassador referral and commission records */}
+      <div className={isWalletView ? 'hidden' : 'grid grid-cols-1 lg:grid-cols-2 gap-3'}>
         {/* Referred Users List */}
         <div className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5 min-w-0">
           <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
@@ -816,8 +817,8 @@ export const AmbassadorDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* Withdrawal History */}
-      <div className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5">
+      {/* Wallet withdrawal history */}
+      <div className={isWalletView ? 'bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5' : 'hidden'} rounded-xl border border-slate-200 p-3.5 space-y-2.5">
         <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
           <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5 min-w-0 truncate">
             <Wallet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
