@@ -333,7 +333,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
     setForgotWalletConfirmPin('');
     setIsForgotWalletPin(true);
     try {
-      const result = await api.getWalletPinRecoveryQuestion();
+      const result = await api.getWalletPinRecoveryQuestions();
       setForgotWalletQuestions(result.questions);
     } catch (err: any) {
       setForgotWalletQuestions([]);
