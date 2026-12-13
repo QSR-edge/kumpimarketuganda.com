@@ -4767,8 +4767,11 @@ export const api = {
   },
 
   adminResetWalletPin: async (payload: { newPin: string; confirmPin: string }): Promise<void> => {
+    const freshToken = await getFirebaseIdToken(true);
+    if (!freshToken) throw new Error('Please sign in again with your administrator Google account.');
     const res = await fetchAdminPasscodeEndpoint<{ success?: boolean; error?: string; code?: string }>('?action=admin-reset-wallet-pin', {
       method: 'POST',
+      headers: { Authorization: `Bearer ${freshToken}` },
       body: JSON.stringify(payload)
     });
     if (!res?.success) {
