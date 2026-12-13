@@ -724,9 +724,27 @@ async function verifyFirebaseRequestTokenDetailed(request) {
     return { auth: null, jwkUnavailable: false };
   }
 }
-async function verifyFirebaseRequestToken(request) {
+async function verifyFirebaseRequestToken(request, env) {
   const res = await verifyFirebaseRequestTokenDetailed(request);
-  return res.auth;
+  const auth = res.auth;
+  if (!auth) return null;
+  const { db: usersDb } = resolveUsersD1Binding(env);
+  if (usersDb) {
+    try {
+      let row = await usersDb.prepare(`SELECT raw_json FROM users WHERE id = ? LIMIT 1`).bind(auth.uid).first();
+      if (!row?.raw_json && auth.emailVerified && auth.email) {
+        row = await usersDb.prepare(`SELECT raw_json FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1`).bind(auth.email).first();
+      }
+      if (row?.raw_json) {
+        const user = JSON.parse(row.raw_json);
+        const validAfter = Number(user.tokensValidAfterSec || user.tokens_valid_after_sec || 0);
+        if (validAfter > 0 && (auth.authTime < validAfter || auth.iat < validAfter)) return null;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return auth;
 }
 var GMAIL_ONLY_RE = /^[^\s@]+@gmail\.com$/i;
 var GMAIL_ONLY_ERROR = "Only @gmail.com email addresses are allowed.";
@@ -8254,7 +8272,7 @@ async function handleUploads(request, url, env) {
         );
       }
       if (isPrivateObject) {
-        const auth = await verifyFirebaseRequestToken(request);
+        const auth = await verifyFirebaseRequestToken(request, env);
         if (!auth) {
           return jsonResponse({ error: "Authentication required to view private files." }, 401);
         }
@@ -8297,7 +8315,7 @@ async function handleUploads(request, url, env) {
     });
   }
   if (request.method === "POST") {
-    const auth = await verifyFirebaseRequestToken(request);
+    const auth = await verifyFirebaseRequestToken(request, env);
     if (!auth) {
       return jsonResponse({ success: false, error: "Authentication required. Please sign in." }, 401);
     }
@@ -8358,7 +8376,7 @@ async function handleUploads(request, url, env) {
     });
   }
   if (request.method === "DELETE") {
-    const auth = await verifyFirebaseRequestToken(request);
+    const auth = await verifyFirebaseRequestToken(request, env);
     if (!auth) {
       return jsonResponse({ error: "Authentication required to delete storage objects" }, 401);
     }
@@ -8496,7 +8514,7 @@ async function handleJjuma(request, url, env) {
   try {
     if (action === "create") {
       if (request.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405, "GET, POST, OPTIONS");
-      const auth = await verifyFirebaseRequestToken(request);
+      const auth = await verifyFirebaseRequestToken(request, env);
       if (!auth) {
         return jsonResponse({ success: false, error: "Authentication required. Please sign in before starting checkout." }, 401);
       }
@@ -8636,7 +8654,7 @@ async function handleJjuma(request, url, env) {
     }
     if (action === "pay") {
       if (request.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405, "GET, POST, OPTIONS");
-      const auth = await verifyFirebaseRequestToken(request);
+      const auth = await verifyFirebaseRequestToken(request, env);
       if (!auth) {
         return jsonResponse({ success: false, error: "Authentication required. Please sign in." }, 401);
       }
@@ -8881,7 +8899,7 @@ async function handleLegacyJjumaCreate(request, url, env) {
   const jsonResponse = (data, status = 200, methods = "POST, OPTIONS") => workerJsonResponse(request, env, data, status, methods);
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders("POST, OPTIONS") });
   if (request.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405, "POST, OPTIONS");
-  const auth = await verifyFirebaseRequestToken(request);
+  const auth = await verifyFirebaseRequestToken(request, env);
   if (!auth) {
     return jsonResponse({ success: false, error: "Authentication required. Please sign in." }, 401);
   }
@@ -9046,7 +9064,7 @@ async function handleLegacyJjumaVerify(request, identifier, env) {
   const jsonResponse = (data, status = 200, methods = "GET, OPTIONS") => workerJsonResponse(request, env, data, status, methods);
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders("GET, OPTIONS") });
   if (request.method !== "GET") return jsonResponse({ error: "Method not allowed" }, 405, "GET, OPTIONS");
-  const auth = await verifyFirebaseRequestToken(request);
+  const auth = await verifyFirebaseRequestToken(request, env);
   if (!auth) {
     return jsonResponse({ success: false, error: "Authentication required. Please sign in." }, 401);
   }
