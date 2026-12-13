@@ -4740,7 +4740,7 @@ export const api = {
     };
   },
 
-  setWalletPin: async (payload: { currentPin?: string; newPin: string; confirmPin?: string }): Promise<{ success: boolean; hasWalletPin: boolean; user?: User }> => {
+  setWalletPin: async (payload: { currentPin?: string; newPin: string; confirmPin?: string; recoveryQuestionId?: string; recoveryAnswer?: string }): Promise<{ success: boolean; hasWalletPin: boolean; user?: User }> => {
     const res = await fetchD1Json<{ success?: boolean; hasWalletPin?: boolean; user?: User; error?: string }>('?action=set-wallet-pin', {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -4749,6 +4749,30 @@ export const api = {
       throw new Error(res?.error || 'Failed to set Wallet PIN.');
     }
     return { success: true, hasWalletPin: Boolean(res.hasWalletPin), user: res.user };
+  },
+
+  getWalletPinRecoveryQuestion: async (): Promise<{ questionId: string; question: string }> => {
+    const res = await fetchAccountWorkerJson<{ success?: boolean; questionId?: string; question?: string; error?: string; code?: string }>('?action=get-wallet-pin-recovery-question', { method: 'POST', body: JSON.stringify({}) });
+    if (!res?.success || !res.question || !res.questionId) {
+      const error = new Error(res?.error || 'Wallet PIN recovery is not configured.') as Error & { code?: string };
+      error.code = res?.code;
+      throw error;
+    }
+    return { questionId: res.questionId, question: res.question };
+  },
+
+  setWalletPinRecovery: async (payload: { currentPin: string; recoveryQuestionId: string; recoveryAnswer: string }): Promise<void> => {
+    const res = await fetchAccountWorkerJson<{ success?: boolean; error?: string }>('?action=set-wallet-pin-recovery', { method: 'POST', body: JSON.stringify(payload) });
+    if (!res?.success) throw new Error(res?.error || 'Could not configure Wallet PIN recovery.');
+  },
+
+  resetWalletPin: async (payload: { recoveryAnswer: string; newPin: string; confirmPin: string }): Promise<void> => {
+    const res = await fetchAccountWorkerJson<{ success?: boolean; error?: string; code?: string }>('?action=reset-wallet-pin', { method: 'POST', body: JSON.stringify(payload) });
+    if (!res?.success) {
+      const error = new Error(res?.error || 'Wallet PIN reset failed.') as Error & { code?: string };
+      error.code = res?.code;
+      throw error;
+    }
   },
 
   verifyWalletPin: async (payload: { walletPin: string }): Promise<{ success: boolean; verified: boolean }> => {
