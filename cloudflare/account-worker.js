@@ -88,6 +88,17 @@ var FORBIDDEN_SELF_UPDATE_KEYS = /* @__PURE__ */ new Set([
   "walletPinFailedAttempts",
   "walletPinLockedUntil",
   "walletPinUpdatedAt",
+  "walletPinRecoveryAnswerHashes",
+  "walletPinRecoveryAnswerHash",
+  "walletPinRecoveryQuestionId",
+  "walletPinRecoveryVersion",
+  "walletPinRecoveryUpdatedAt",
+  "wallet_pin_recovery_answer_hashes",
+  "wallet_pin_recovery_answer_hash",
+  "wallet_pin_recovery_question_id",
+  "wallet_pin_recovery_version",
+  "wallet_pin_recovery_updated_at",
+  "wallet_pin_recovery_salt",
   "hasWalletPin"
 ]);
 var jwkCache = null;
