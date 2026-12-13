@@ -530,7 +530,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
 
       {/* Wallet summary figures */}
       <div className={isWalletView ? 'grid grid-cols-2 sm:grid-cols-3 gap-2.5' : 'hidden'}>
-        <div className="bg-white px-3 py-2.5 rounded-xl border border-slate-200 min-w-0">
+        <div className={isWalletView ? 'hidden' : 'bg-white px-3 py-2.5 rounded-xl border border-slate-200 min-w-0'}>
           <div className="flex items-center justify-between gap-1.5 min-w-0">
             <span className="text-[11px] font-medium text-slate-500 truncate">Total Referrals</span>
             <Users className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -541,7 +541,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
           <div className="text-[10px] text-slate-400 truncate">Direct accounts</div>
         </div>
 
-        <div className="bg-white px-3 py-2.5 rounded-xl border border-slate-200 min-w-0">
+        <div className={isWalletView ? 'hidden' : 'bg-white px-3 py-2.5 rounded-xl border border-slate-200 min-w-0'}>
           <div className="flex items-center justify-between gap-1.5 min-w-0">
             <span className="text-[11px] font-medium text-slate-500 truncate">Purchases</span>
             <ShoppingBag className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -565,7 +565,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
           </div>
         </div>
 
-        <div className="bg-white px-3 py-2.5 rounded-xl border border-slate-200 min-w-0">
+        <div className={isWalletView ? 'hidden' : 'bg-white px-3 py-2.5 rounded-xl border border-slate-200 min-w-0'}>
           <div className="flex items-center justify-between gap-1.5 min-w-0">
             <span className="text-[11px] font-medium text-slate-500 truncate">Pending</span>
             <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
