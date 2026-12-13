@@ -763,6 +763,8 @@ interface VerifiedFirebaseToken {
   uid: string;
   email: string;
   emailVerified: boolean;
+  authTime: number;
+  iat: number;
   name?: string;
   picture?: string;
 }
