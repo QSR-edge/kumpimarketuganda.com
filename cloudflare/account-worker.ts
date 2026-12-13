@@ -1491,6 +1491,18 @@ function sanitizePlainTextInput(raw: unknown, maxLength: number): string {
     .slice(0, maxLength);
 }
 
+function isValidPngChunkCrc(bytes: Uint8Array, offset: number, dataLength: number): boolean {
+  let crc = 0xffffffff;
+  for (let i = offset + 4; i < offset + 8 + dataLength; i++) {
+    crc ^= bytes[i];
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+  }
+  const actual = (crc ^ 0xffffffff) >>> 0;
+  const crcOffset = offset + 8 + dataLength;
+  const expected = (bytes[crcOffset] * 0x1000000 + (bytes[crcOffset + 1] << 16) + (bytes[crcOffset + 2] << 8) + bytes[crcOffset + 3]) >>> 0;
+  return actual === expected;
+}
+
 function parsePngDimensionsAndClean(
   bytes: Uint8Array
 ): { ok: true; width: number; height: number; cleaned: Uint8Array } | { ok: false; reason: string } {
@@ -1506,6 +1518,7 @@ function parsePngDimensionsAndClean(
 
   let pos = 8;
   let sawIend = false;
+  let sawIdat = false;
   const safeChunks: Uint8Array[] = [bytes.slice(0, 8)];
   const safeTypes = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'gAMA', 'cHRM', 'sRGB', 'iCCP', 'pHYs', 'bKGD']);
 
@@ -1516,6 +1529,14 @@ function parsePngDimensionsAndClean(
     if (len > bytes.length || pos + totalChunk > bytes.length) {
       return { ok: false, reason: 'Truncated or malformed PNG chunk structure.' };
     }
+    if (!/^[A-Za-z]{4}$/.test(type) || !isValidPngChunkCrc(bytes, pos, len)) {
+      return { ok: false, reason: 'PNG chunk checksum or type validation failed.' };
+    }
+    if (type === 'IEND' && len !== 0) return { ok: false, reason: 'Invalid PNG IEND chunk.' };
+    if (type === 'IDAT') sawIdat = true;
+    if (type[0] >= 'A' && type[0] <= 'Z' && !safeTypes.has(type)) {
+      return { ok: false, reason: 'Unsupported critical PNG chunk.' };
+    }
     if (safeTypes.has(type)) {
       safeChunks.push(bytes.slice(pos, pos + totalChunk));
     }
@@ -1525,11 +1546,11 @@ function parsePngDimensionsAndClean(
       break;
     }
   }
-  if (!sawIend) {
-    return { ok: false, reason: 'PNG image missing valid IEND terminator.' };
+  if (!sawIend || !sawIdat) {
+    return { ok: false, reason: 'PNG image missing required image data or IEND terminator.' };
   }
-  if (bytes.length - pos > 2) {
-    return { ok: false, reason: 'Rejected PNG containing suspicious trailing data after IEND.' };
+  if (pos !== bytes.length) {
+    return { ok: false, reason: 'Rejected PNG containing trailing data after IEND.' };
   }
 
   let totalLen = 0;
@@ -1547,15 +1568,8 @@ function parseGifDimensions(bytes: Uint8Array): { ok: true; width: number; heigh
   if (bytes.length < 14) return { ok: false, reason: 'Corrupted GIF header.' };
   const width = bytes[6] | (bytes[7] << 8);
   const height = bytes[8] | (bytes[9] << 8);
-  // Check that trailer 0x3B appears near end
-  let hasTrailer = false;
-  for (let i = Math.max(10, bytes.length - 16); i < bytes.length; i++) {
-    if (bytes[i] === 0x3b) {
-      hasTrailer = true;
-      break;
-    }
-  }
-  if (!hasTrailer) {
+  // GIF trailer must be the final byte; reject appended payloads.
+  if (bytes[bytes.length - 1] !== 0x3b) {
     return { ok: false, reason: 'Invalid GIF trailer.' };
   }
   return { ok: true, width, height };
@@ -1564,7 +1578,7 @@ function parseGifDimensions(bytes: Uint8Array): { ok: true; width: number; heigh
 function parseWebpDimensions(bytes: Uint8Array): { ok: true; width: number; height: number } | { ok: false; reason: string } {
   if (bytes.length < 30) return { ok: false, reason: 'Corrupted WebP image.' };
   const riffSize = (bytes[4] | (bytes[5] << 8) | (bytes[6] << 16) | (bytes[7] << 24)) >>> 0;
-  if (riffSize + 8 > bytes.length || bytes.length - (riffSize + 8) > 16) {
+  if (riffSize + 8 !== bytes.length) {
     return { ok: false, reason: 'Invalid WebP RIFF container size.' };
   }
   const chunkType = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
@@ -1675,7 +1689,7 @@ function parseJpegDimensionsAndStripMetadata(
   if (eoiEnd === -1) {
     return { ok: false, reason: 'JPEG image is missing valid EOI terminator.' };
   }
-  if (bytes.length - eoiEnd > 2) {
+  if (bytes.length !== eoiEnd) {
     return { ok: false, reason: 'Rejected JPEG containing trailing payload after EOI.' };
   }
 
