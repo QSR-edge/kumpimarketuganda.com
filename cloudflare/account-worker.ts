@@ -274,14 +274,13 @@ function isAllowedBrowserOrigin(origin: string, env?: AccountWorkerEnv): boolean
         .split(/[\s,;]+/)
         .map((s) => s.trim().toLowerCase())
         .filter(Boolean);
-      if (extra.includes(origin.toLowerCase()) || extra.includes(host)) return true;
+      if (extra.includes(origin.toLowerCase())) return true;
     }
     return (
-      host === 'kumpimarketuganda.com' ||
-      host === 'www.kumpimarketuganda.com' ||
-      host.endsWith('.kumpimarketuganda.com') ||
-      (host === 'kumpimarketuganda-com.pages.dev' || host.endsWith('.kumpimarketuganda-com.pages.dev')) ||
-      host === 'kumpimarketaccountworker.saviorquest3.workers.dev'
+      origin.toLowerCase() === 'https://kumpimarketuganda.com' ||
+      origin.toLowerCase() === 'https://www.kumpimarketuganda.com' ||
+      origin.toLowerCase() === 'https://kumpimarketuganda-com.pages.dev' ||
+      origin.toLowerCase() === 'https://kumpimarketaccountworker.saviorquest3.workers.dev'
     );
   } catch {
     return false;
