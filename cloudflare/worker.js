@@ -1345,9 +1345,11 @@ async function purgeExpiredListingsInWorker(db, bucket, env) {
         const ad = JSON.parse(row.raw_json);
         if (!ad || !ad.id) continue;
         const isSubscriptionCovered = Boolean(ad.subscriptionId) || Boolean(ad.coveredBySubscription) || ad.paymentProvider === "package_subscription";
-        if (isSubscriptionCovered) continue;
         const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
-        const isPastGrace = !isNaN(expMs) && now >= expMs + threeDaysMs;
+        // Subscription products use the package expiry copied to expiresAt. Keep them hidden
+        // and renewable during the full three-day grace period, then purge them like other listings.
+        const isPastGrace = Number.isFinite(expMs) && now >= expMs + threeDaysMs;
+        if (isSubscriptionCovered && !isPastGrace) continue;
         const isLegitFree = Boolean(ad.isFreeListing) || ad.paymentProvider === "free_posting";
         const draftTs = ad.updatedAt ? new Date(ad.updatedAt).getTime() : ad.createdAt ? new Date(ad.createdAt).getTime() : NaN;
         const draftGraceMs = 2 * 60 * 60 * 1e3;
