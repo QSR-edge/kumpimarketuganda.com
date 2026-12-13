@@ -30,7 +30,18 @@ import {
   AmbassadorStats,
 } from '../types';
 import { api } from '../lib/api';
+import { auth, googleProvider, reauthenticateWithPopup } from '../lib/firebase';
 import { calculateWithdrawalBreakdown } from '../lib/withdrawalTariff';
+
+const WALLET_RECOVERY_QUESTIONS = [
+  { id: 'full_name', label: 'What full name did you enter when registering?', field: 'name' },
+  { id: 'phone', label: 'What phone number did you enter when registering?', field: 'phone' },
+  { id: 'whatsapp', label: 'What WhatsApp number did you enter when registering?', field: 'whatsapp' },
+  { id: 'region', label: 'Which region did you select when registering?', field: 'region' },
+  { id: 'district', label: 'Which district did you select when registering?', field: 'district' },
+  { id: 'business_name', label: 'What business name did you enter when registering?', field: 'businessName' },
+  { id: 'email', label: 'Which email address did you register with?', field: 'email' },
+] as const;
 
 function getStatusTextClass(status: string): string {
   switch (status) {
@@ -72,6 +83,21 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
   const [confirmWalletPin, setConfirmWalletPin] = useState('');
   const [isSavingWalletPin, setIsSavingWalletPin] = useState(false);
   const [walletPinSetupError, setWalletPinSetupError] = useState('');
+  const [setupRecoveryQuestion, setSetupRecoveryQuestion] = useState('phone');
+  const [setupRecoveryAnswer, setSetupRecoveryAnswer] = useState('');
+  const [walletRecoveryConfigured, setWalletRecoveryConfigured] = useState<boolean | null>(null);
+  const [walletRecoveryCurrentPin, setWalletRecoveryCurrentPin] = useState('');
+  const [walletRecoveryQuestionId, setWalletRecoveryQuestionId] = useState('phone');
+  const [walletRecoveryAnswer, setWalletRecoveryAnswer] = useState('');
+  const [isSavingWalletRecovery, setIsSavingWalletRecovery] = useState(false);
+  const [walletRecoveryError, setWalletRecoveryError] = useState('');
+  const [isForgotWalletPin, setIsForgotWalletPin] = useState(false);
+  const [forgotWalletQuestion, setForgotWalletQuestion] = useState('');
+  const [forgotWalletAnswer, setForgotWalletAnswer] = useState('');
+  const [forgotWalletNewPin, setForgotWalletNewPin] = useState('');
+  const [forgotWalletConfirmPin, setForgotWalletConfirmPin] = useState('');
+  const [forgotWalletError, setForgotWalletError] = useState('');
+  const [isResettingWalletPin, setIsResettingWalletPin] = useState(false);
   const [walletAccessPin, setWalletAccessPin] = useState('');
   const [walletAccessError, setWalletAccessError] = useState('');
   const [walletAccessVerified, setWalletAccessVerified] = useState(false);
@@ -86,6 +112,10 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
   const programEnabled = stats ? stats.programEnabled : settings?.ambassadorProgramEnabled !== false;
   const requireManualApproval = stats?.requireManualApproval ?? (settings?.ambassadorRequireManualApproval !== false);
   const jjumaWithdrawalConfigured = Boolean(stats?.jjumaWithdrawalConfigured);
+  const availableWalletRecoveryQuestions = WALLET_RECOVERY_QUESTIONS.filter((item) => {
+    const value = (currentUser as any)?.[item.field];
+    return typeof value === 'string' && value.trim().length > 0;
+  });
 
   const availableBalance = stats?.availableBalanceUgx ?? 0;
   const pendingBalance = stats?.pendingBalanceUgx ?? 0;
@@ -226,15 +256,21 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
       setWalletPinSetupError('The Wallet PIN entries do not match.');
       return;
     }
+    if (!setupRecoveryQuestion || !setupRecoveryAnswer.trim()) {
+      setWalletPinSetupError('Choose a registration question and enter the original registration detail.');
+      return;
+    }
     setIsSavingWalletPin(true);
     setWalletPinSetupError('');
     try {
-      const result = await api.setWalletPin({ newPin: pin, confirmPin: confirmation });
+      const result = await api.setWalletPin({ newPin: pin, confirmPin: confirmation, recoveryQuestionId: setupRecoveryQuestion, recoveryAnswer: setupRecoveryAnswer });
       if (!result.hasWalletPin) throw new Error('Wallet PIN setup could not be confirmed. Please try again.');
       setStats((previous) => previous ? { ...previous, hasWalletPin: true } : previous);
       setSetupWalletPin('');
       setConfirmWalletPin('');
-      addToast('Wallet PIN created. You can now unlock your Wallet.', 'success');
+      setSetupRecoveryAnswer('');
+      setWalletRecoveryConfigured(true);
+      addToast('Wallet PIN and recovery question secured. You can now unlock your Wallet.', 'success');
       await loadAmbassadorData();
     } catch (err: any) {
       setWalletPinSetupError(err?.message || 'Could not create your Wallet PIN. Please try again.');
@@ -254,6 +290,13 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
     setWalletAccessError('');
     try {
       await api.verifyWalletPin({ walletPin: walletAccessPin });
+      try {
+        await api.getWalletPinRecoveryQuestion();
+        setWalletRecoveryConfigured(true);
+      } catch (recoveryErr: any) {
+        if (recoveryErr?.code === 'WALLET_RECOVERY_NOT_CONFIGURED') setWalletRecoveryConfigured(false);
+        else throw recoveryErr;
+      }
       setWalletAccessVerified(true);
       setWalletAccessPin('');
     } catch (err: any) {
@@ -270,6 +313,68 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
       setWalletAccessError('');
     }
   }, [isWalletView]);
+
+  const handleSaveWalletRecovery = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSavingWalletRecovery) return;
+    setIsSavingWalletRecovery(true);
+    setWalletRecoveryError('');
+    try {
+      await api.setWalletPinRecovery({ currentPin: walletRecoveryCurrentPin.trim(), recoveryQuestionId: walletRecoveryQuestionId, recoveryAnswer: walletRecoveryAnswer.trim() });
+      setWalletRecoveryConfigured(true);
+      setWalletRecoveryCurrentPin('');
+      setWalletRecoveryAnswer('');
+      addToast('Wallet PIN recovery has been configured.', 'success');
+    } catch (err: any) {
+      setWalletRecoveryError(err?.message || 'Could not save Wallet recovery details.');
+    } finally {
+      setIsSavingWalletRecovery(false);
+    }
+  };
+
+  const handleStartWalletPinRecovery = async () => {
+    setForgotWalletError('');
+    setForgotWalletAnswer('');
+    setForgotWalletNewPin('');
+    setForgotWalletConfirmPin('');
+    setIsForgotWalletPin(true);
+    try {
+      const result = await api.getWalletPinRecoveryQuestion();
+      setForgotWalletQuestion(result.question);
+    } catch (err: any) {
+      setForgotWalletQuestion('');
+      setForgotWalletError(err?.message || 'Wallet recovery is not available for this account.');
+    }
+  };
+
+  const handleResetWalletPin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isResettingWalletPin) return;
+    if (!/^\\d{4,6}$/.test(forgotWalletNewPin) || forgotWalletNewPin !== forgotWalletConfirmPin) {
+      setForgotWalletError('Enter matching new PINs containing 4–6 digits.');
+      return;
+    }
+    setIsResettingWalletPin(true);
+    setForgotWalletError('');
+    try {
+      if (!auth.currentUser) throw new Error('Please sign in with your Google account again.');
+      await reauthenticateWithPopup(auth.currentUser, googleProvider);
+      await api.resetWalletPin({ recoveryAnswer: forgotWalletAnswer.trim(), newPin: forgotWalletNewPin, confirmPin: forgotWalletConfirmPin });
+      setIsForgotWalletPin(false);
+      setWalletAccessPin('');
+      setForgotWalletAnswer('');
+      setForgotWalletNewPin('');
+      setForgotWalletConfirmPin('');
+      setWalletAccessError('');
+      addToast('Wallet PIN reset successfully. Unlock your Wallet with the new PIN.', 'success');
+    } catch (err: any) {
+      setForgotWalletError(err?.code === 'auth/popup-blocked' || err?.code === 'auth/operation-not-supported-in-this-environment'
+        ? 'Google re-authentication popup is not supported here. Open Kumpi in a browser and try again.'
+        : err?.message || 'Wallet PIN reset failed.');
+    } finally {
+      setIsResettingWalletPin(false);
+    }
+  };
 
   const handleOpenWithdrawModal = () => {
     if (!programEnabled) {
@@ -408,6 +513,16 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
               className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-center text-lg tracking-[0.4em] outline-none focus:border-emerald-600" required />
           </label>
           <label className="block space-y-1">
+            <span className="text-xs font-semibold text-slate-700">Wallet PIN recovery question</span>
+            <select value={setupRecoveryQuestion} onChange={(e) => setSetupRecoveryQuestion(e.target.value)} className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-sm" required>
+              {availableWalletRecoveryQuestions.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
+            </select>
+          </label>
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold text-slate-700">Answer (must match your registration details)</span>
+            <input type="text" autoComplete="off" value={setupRecoveryAnswer} onChange={(e) => setSetupRecoveryAnswer(e.target.value)} placeholder="Enter the original registration detail" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-sm" required />
+          </label>
+          <label className="block space-y-1">
             <span className="text-xs font-semibold text-slate-700">Confirm Wallet PIN</span>
             <input type="password" inputMode="numeric" autoComplete="new-password" pattern="[0-9]{4,6}" maxLength={6}
               value={confirmWalletPin} onChange={(e) => setConfirmWalletPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
@@ -422,7 +537,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
           </button>
         </form>
         <p className="text-center text-[11px] text-slate-500">
-          Your PIN is stored securely as a hash and is never displayed to Kumpi administrators.
+          Your PIN and recovery answer are stored as secure hashes. Choose an answer that matches the information you originally registered.
         </p>
       </div>
     );
@@ -438,6 +553,18 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
           <h2 className="text-lg font-extrabold text-slate-900">Unlock My Wallet</h2>
           <p className="mt-1 text-sm text-slate-600">Enter your Wallet PIN to view your balance and wallet details.</p>
         </div>
+        {isForgotWalletPin ? (
+          <form onSubmit={handleResetWalletPin} className="space-y-3">
+            {forgotWalletQuestion && <p className="rounded-lg bg-emerald-50 p-3 text-sm font-semibold text-emerald-900">{forgotWalletQuestion}</p>}
+            <input type="text" autoComplete="off" value={forgotWalletAnswer} onChange={(e) => setForgotWalletAnswer(e.target.value)} placeholder="Your original registration answer" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-sm" required />
+            <input type="password" inputMode="numeric" maxLength={6} value={forgotWalletNewPin} onChange={(e) => setForgotWalletNewPin(e.target.value.replace(/\\D/g, '').slice(0, 6))} placeholder="New 4–6 digit PIN" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-center tracking-widest" required />
+            <input type="password" inputMode="numeric" maxLength={6} value={forgotWalletConfirmPin} onChange={(e) => setForgotWalletConfirmPin(e.target.value.replace(/\\D/g, '').slice(0, 6))} placeholder="Confirm new PIN" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-center tracking-widest" required />
+            {forgotWalletError && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{forgotWalletError}</p>}
+            <button type="submit" disabled={isResettingWalletPin || !forgotWalletQuestion || !forgotWalletAnswer.trim() || !/^\\d{4,6}$/.test(forgotWalletNewPin) || forgotWalletNewPin !== forgotWalletConfirmPin} className="w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white disabled:opacity-50">{isResettingWalletPin ? 'Verifying and resetting…' : 'Verify and Reset PIN'}</button>
+            <button type="button" onClick={() => setIsForgotWalletPin(false)} className="w-full py-2 text-sm font-semibold text-slate-600">Back to Wallet PIN</button>
+          </form>
+        ) : (
+        <>
         <form onSubmit={handleVerifyWalletAccess} className="space-y-3">
           <input
             type="password"
@@ -459,7 +586,11 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
             {isVerifyingWalletAccess ? 'Verifying…' : 'Unlock Wallet'}
           </button>
         </form>
+        <button type="button" onClick={handleStartWalletPinRecovery} className="mt-3 w-full text-center text-sm font-semibold text-emerald-700 hover:underline">Forgot Wallet PIN?</button>
+        {forgotWalletError && !isForgotWalletPin && <p role="alert" className="mt-2 text-center text-xs text-rose-700">{forgotWalletError}</p>}
         <p className="mt-3 text-center text-[11px] text-slate-500">Your Wallet PIN protects access to your private wallet information.</p>
+        </>
+        )}
       </div>
     );
   }
@@ -469,6 +600,18 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
 
   return (
     <div className="space-y-3 text-slate-900">
+      {isWalletView && walletAccessVerified && walletRecoveryConfigured === false && (
+        <div className="mx-auto max-w-lg rounded-xl border border-amber-200 bg-white p-4 space-y-3">
+          <div><h3 className="text-sm font-bold text-slate-900">Set up Wallet PIN recovery</h3><p className="text-xs text-slate-600">Choose a question using information you entered during Kumpi registration. This is required before you can recover a forgotten PIN.</p></div>
+          <form onSubmit={handleSaveWalletRecovery} className="space-y-2.5">
+            <input type="password" inputMode="numeric" maxLength={6} value={walletRecoveryCurrentPin} onChange={(e) => setWalletRecoveryCurrentPin(e.target.value.replace(/\\D/g, '').slice(0, 6))} placeholder="Confirm your current Wallet PIN" className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2.5 text-center tracking-widest" required />
+            <select value={walletRecoveryQuestionId} onChange={(e) => setWalletRecoveryQuestionId(e.target.value)} className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm">{availableWalletRecoveryQuestions.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
+            <input type="text" autoComplete="off" value={walletRecoveryAnswer} onChange={(e) => setWalletRecoveryAnswer(e.target.value)} placeholder="Enter the exact registered detail" className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm" required />
+            {walletRecoveryError && <p role="alert" className="text-xs text-rose-700">{walletRecoveryError}</p>}
+            <button type="submit" disabled={isSavingWalletRecovery || !/^\\d{4,6}$/.test(walletRecoveryCurrentPin) || !walletRecoveryAnswer.trim()} className="w-full rounded-lg bg-emerald-700 px-3 py-2.5 text-sm font-bold text-white disabled:opacity-50">{isSavingWalletRecovery ? 'Saving…' : 'Save Recovery Question'}</button>
+          </form>
+        </div>
+      )}
       {/* Status / Warning Alerts */}
       {!programEnabled && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-amber-900">
