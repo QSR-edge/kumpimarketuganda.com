@@ -3180,10 +3180,10 @@ function buildPrivacyRequestMutation(reqRec) {
   ];
 }
 function buildPaymentMutation(p) {
-  const raw = JSON.stringify(p);
+  const raw = JSON.stringify(Object.fromEntries(Object.entries(p).filter(([key]) => key !== '_claimVerifiedPayment')));
   const mutations = [];
   if (p._claimVerifiedPayment === true && String(p.status || "successful").toLowerCase() === "successful") {
-    const claimValues = Array.from(new Set([String(p.transactionId || "").trim(), String(p.reference || "").trim()].filter(Boolean)));
+    const claimValues = Array.from(new Set([String(p.transactionId || "").trim(), String(p.reference || "").trim()].filter(Boolean).map((value) => value.toLowerCase())));
     for (const value of claimValues) mutations.push({
       sql: `INSERT INTO payment_claims (payment_key, transaction_id, reference, seller_id, claimed_at) VALUES (?, ?, ?, ?, ?)`,
       params: [`jjuma:${value.toLowerCase()}`, String(p.transactionId || ""), String(p.reference || ""), String(p.sellerId || ""), nowIso()]
