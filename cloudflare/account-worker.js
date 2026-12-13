@@ -848,23 +848,6 @@ const WALLET_RECOVERY_FIELDS = Object.freeze({
 function normalizeWalletRecoveryAnswer(value) {
   return String(value || "").normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("en");
 }
-function getWalletRecoveryQuestion(user, questionId) {
-  const item = WALLET_RECOVERY_FIELDS[questionId];
-  if (!item) return null;
-  const source = user?.registrationDetails && typeof user.registrationDetails === "object" ? user.registrationDetails : user;
-  const expected = normalizeWalletRecoveryAnswer(source?.[item.field]);
-  if (!expected) return null;
-  return item;
-}
-function getWalletRegistrationDetails(user) {
-  if (user?.registrationDetails && typeof user.registrationDetails === "object") return user.registrationDetails;
-  return {
-    name: String(user?.name || ""), email: String(user?.email || ""), phone: String(user?.phone || ""),
-    whatsapp: String(user?.whatsapp || ""), region: String(user?.region || ""), district: String(user?.district || ""),
-    businessName: String(user?.businessName || "")
-  };
-}
-
 async function verifyAdminPasscodeHashWorker(passcode, storedHash) {
   if (!passcode || !storedHash || typeof storedHash !== "string") return false;
   const parts = storedHash.split("$");
