@@ -3066,6 +3066,7 @@ const MAX_UPLOAD_IMAGE_BYTES = 8 * 1024 * 1024;
 const MIN_UPLOAD_IMAGE_BYTES = 100;
 const MIN_DIMENSION_PX = 16;
 const MAX_DIMENSION_PX = 8192;
+const MAX_IMAGE_PIXELS = 32_000_000;
 
 const SUSPICIOUS_MARKUP_RE =
   /<\s*(?:script|iframe|object|embed|svg|foreignobject|html|body|meta|link|style)\b|javascript:|vbscript:|onload\s*=|onerror\s*=|<\?php/i;
