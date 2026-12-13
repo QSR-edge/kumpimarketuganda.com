@@ -3421,24 +3421,30 @@ async function enforceWorkerRateLimit(db, bucketKey, maxRequests, windowSeconds)
   if (db) {
     try {
       await ensureD1Schema(db);
-      const row = await db.prepare(`SELECT count, reset_at FROM rate_limits WHERE bucket_key = ? LIMIT 1`).bind(bucketKey).first();
-      let count = 1;
-      let resetAt = nowSec + windowSeconds;
-      if (row && Number(row.reset_at) > nowSec) {
-        count = Number(row.count || 0) + 1;
-        resetAt = Number(row.reset_at);
+      // Atomic increment prevents concurrent requests from racing past the shared limit.
+      const row = await db.prepare(`INSERT INTO rate_limits (bucket_key, count, reset_at)
+        VALUES (?, 1, ?)
+        ON CONFLICT(bucket_key) DO UPDATE SET
+          count = CASE WHEN rate_limits.reset_at <= ? THEN 1 ELSE rate_limits.count + 1 END,
+          reset_at = CASE WHEN rate_limits.reset_at <= ? THEN excluded.reset_at ELSE rate_limits.reset_at END
+        RETURNING count, reset_at`).bind(bucketKey, nowSec + windowSeconds, nowSec, nowSec).first();
+      if (!row) return { allowed: false, retryAfterSec: windowSeconds };
+      const count = Number(row.count);
+      const resetAt = Number(row.reset_at);
+      if (!Number.isFinite(count) || !Number.isFinite(resetAt)) {
+        return { allowed: false, retryAfterSec: windowSeconds };
       }
       if (count > maxRequests) {
         return { allowed: false, retryAfterSec: Math.max(1, resetAt - nowSec) };
       }
-      await db.prepare(
-        `INSERT INTO rate_limits (bucket_key, count, reset_at) VALUES (?, ?, ?)
-           ON CONFLICT(bucket_key) DO UPDATE SET count = excluded.count, reset_at = excluded.reset_at`
-      ).bind(bucketKey, count, resetAt).run();
       return { allowed: true, retryAfterSec: 0 };
     } catch {
+      // Fail closed: local isolate memory is not a safe replacement for shared D1 state.
+      return { allowed: false, retryAfterSec: windowSeconds };
     }
   }
+
+  // Memory limiting is only used when no D1 binding exists.
   const prev = workerMemoryRateLimits.get(bucketKey);
   if (prev && prev.resetAt > nowSec) {
     if (prev.count >= maxRequests) {
@@ -3446,7 +3452,7 @@ async function enforceWorkerRateLimit(db, bucketKey, maxRequests, windowSeconds)
     }
     prev.count += 1;
   } else {
-    if (workerMemoryRateLimits.size > 5e3) {
+    if (workerMemoryRateLimits.size > 5000) {
       for (const [k, v] of workerMemoryRateLimits.entries()) {
         if (v.resetAt <= nowSec) workerMemoryRateLimits.delete(k);
       }
@@ -3589,46 +3595,30 @@ async function verifyJjumaPaymentServerSide(db, env, params) {
   for (const cid of cleanIds) {
     const existingRow = await db.prepare(`SELECT raw_json FROM payments WHERE id = ? OR reference = ? LIMIT 1`).bind(cid, cid).first().catch(() => null);
     if (existingRow?.raw_json) {
+      let rec;
       try {
-        const rec = JSON.parse(existingRow.raw_json);
-        const recStatus = String(rec?.status || "").toLowerCase();
-        const recListingId = String(rec?.listingId || "");
-        const recSellerId = String(rec?.sellerId || "");
-        if (recStatus === "successful") {
-          if (params.targetListingId && recListingId && recListingId !== params.targetListingId) {
-            return {
-              verified: false,
-              replayed: true,
-              amountUgx: 0,
-              transactionId: cid,
-              reference: String(rec?.reference || cid),
-              error: "This payment transaction has already been applied to another listing."
-            };
-          }
-          const ownerOk = !recSellerId || recSellerId === params.sellerId || recSellerId === params.authUid;
-          if (!ownerOk) {
-            return {
-              verified: false,
-              replayed: true,
-              amountUgx: 0,
-              transactionId: cid,
-              reference: String(rec?.reference || cid),
-              error: "This payment transaction belongs to another account."
-            };
-          }
-          if (Number(rec?.amountUgx || 0) >= minFee) {
-            return {
-              verified: true,
-              amountUgx: Number(rec.amountUgx),
-              transactionId: String(rec.id || cid),
-              reference: String(rec.reference || cid)
-            };
-          }
-        }
+        rec = JSON.parse(existingRow.raw_json);
       } catch {
+        return {
+          verified: false,
+          replayed: true,
+          amountUgx: 0,
+          transactionId: cid,
+          reference: cid,
+          error: 'An existing payment record could not be safely validated. Please contact support.'
+        };
+      }
+      if (String(rec?.status || '').toLowerCase() === 'successful') {
+        return {
+          verified: false,
+          replayed: true,
+          amountUgx: 0,
+          transactionId: cid,
+          reference: String(rec?.reference || cid),
+          error: 'This payment transaction has already been used. A new payment is required.'
+        };
       }
     }
-  }
   const secretKey = String(env.JJUMA_SECRET_KEY || "").trim();
   if (!secretKey) {
     return {
