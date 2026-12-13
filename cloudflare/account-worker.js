@@ -235,6 +235,7 @@ function sanitizeUserRecord(u, options = {}) {
     walletPinLockedUntil: _wplu,
     walletPinRecoveryAnswerHash: _wprh,
     walletPinRecoveryQuestionId: _wprq,
+    walletPinRecoveryAnswerHashes: _wprhs,
     registrationDetails: _registrationDetails,
     ...safe
   } = u || {};
@@ -839,13 +840,10 @@ async function hashAdminPasscodeWorker(passcode) {
 }
 
 const WALLET_RECOVERY_FIELDS = Object.freeze({
-  full_name: { label: "What full name did you enter when registering your Kumpi account?", field: "name" },
-  phone: { label: "What phone number did you enter when registering your Kumpi account?", field: "phone" },
-  whatsapp: { label: "What WhatsApp number did you enter when registering your Kumpi account?", field: "whatsapp" },
-  region: { label: "Which region did you select when registering your Kumpi account?", field: "region" },
-  district: { label: "Which district did you select when registering your Kumpi account?", field: "district" },
-  business_name: { label: "What business name did you enter when registering your Kumpi business account?", field: "businessName" },
-  email: { label: "Which email address did you register your Kumpi account with?", field: "email" }
+  full_name: { label: "What full name did you enter when registering?", field: "name" },
+  phone: { label: "What phone number did you enter when registering?", field: "phone" },
+  email: { label: "Which email address did you register with?", field: "email" },
+  district: { label: "Which district did you select when registering?", field: "district" }
 });
 function normalizeWalletRecoveryAnswer(value) {
   return String(value || "").normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("en");
@@ -3533,14 +3531,15 @@ async function handlePrivateAccountApi(request, url, env) {
         env
       );
     }
-    if (postAction === "get-wallet-pin-recovery-question") {
+    if (postAction === "get-wallet-pin-recovery-questions") {
       const existing = rawCallerUser || await findRawUserForAuth(usersDb, auth);
       if (!existing || !existing.walletPinHash) return jsonResponse(request, { success: false, error: "Wallet PIN is not configured for this account." }, 404, "POST, OPTIONS", void 0, env);
-      const recovery = getWalletRecoveryQuestion(existing, String(existing.walletPinRecoveryQuestionId || ""));
-      if (!recovery || !existing.walletPinRecoveryAnswerHash) return jsonResponse(request, { success: false, code: "WALLET_RECOVERY_NOT_CONFIGURED", error: "Wallet PIN recovery has not been set up for this account. Sign in and unlock your Wallet to configure it." }, 409, "POST, OPTIONS", void 0, env);
-      return jsonResponse(request, { success: true, questionId: existing.walletPinRecoveryQuestionId, question: recovery.label }, 200, "POST, OPTIONS", void 0, env);
+      const hashes = existing.walletPinRecoveryAnswerHashes && typeof existing.walletPinRecoveryAnswerHashes === "object" ? existing.walletPinRecoveryAnswerHashes : {};
+      const questions = Object.entries(WALLET_RECOVERY_FIELDS).map(([id, question]) => ({ id, label: question.label }));
+      if (questions.length !== 4 || questions.some((question) => !hashes[question.id])) return jsonResponse(request, { success: false, code: "WALLET_RECOVERY_NOT_CONFIGURED", error: "All four Wallet PIN recovery questions must be configured." }, 409, "POST, OPTIONS", void 0, env);
+      return jsonResponse(request, { success: true, questions }, 200, "POST, OPTIONS", void 0, env);
     }
-    if (postAction === "set-wallet-pin-recovery") {
+    set-wallet-pin-recovery") {
       const existing = rawCallerUser || await findRawUserForAuth(usersDb, auth);
       if (!existing || !existing.walletPinHash) return jsonResponse(request, { success: false, error: "Set up your Wallet PIN before configuring recovery." }, 404, "POST, OPTIONS", void 0, env);
       if (existing.accountStatus === "suspended" || existing.accountStatus === "banned") return jsonResponse(request, { success: false, error: "This account cannot configure Wallet recovery." }, 403, "POST, OPTIONS", void 0, env);
