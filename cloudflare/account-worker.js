@@ -848,7 +848,7 @@ const WALLET_RECOVERY_FIELDS = Object.freeze({
   email: { label: "Which email address did you register your Kumpi account with?", field: "email" }
 });
 function normalizeWalletRecoveryAnswer(value) {
-  return String(value || "").normalize("NFKC").trim().replace(/\\s+/g, " ").toLocaleLowerCase("en");
+  return String(value || "").normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("en");
 }
 function getWalletRecoveryQuestion(user, questionId) {
   const item = WALLET_RECOVERY_FIELDS[questionId];
