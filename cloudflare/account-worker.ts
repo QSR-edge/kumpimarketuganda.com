@@ -4247,7 +4247,7 @@ async function handlePrivateAccountApi(
       if (!existing) return jsonResponse(request, { success: false, error: 'Administrator account record was not found.' }, 404, 'POST, OPTIONS', undefined, env);
       const newPin = String(body.newPin || '').trim();
       const confirmPin = String(body.confirmPin || '').trim();
-      if (!/^\\d{4,6}$/.test(newPin) || newPin !== confirmPin) return jsonResponse(request, { success: false, error: 'Enter matching new Wallet PINs containing 4–6 digits.' }, 400, 'POST, OPTIONS', undefined, env);
+      if (!/^\d{4,6}$/.test(newPin) || newPin !== confirmPin) return jsonResponse(request, { success: false, error: 'Enter matching new Wallet PINs containing 4–6 digits.' }, 400, 'POST, OPTIONS', undefined, env);
       const pinHash = await hashAdminPasscodeWorker(newPin);
       const now = nowIso();
       const updated = { ...existing, walletPinHash: pinHash.passcodeHash, walletPinUpdatedAt: now, walletPinFailedAttempts: 0, walletPinLockedUntil: '' };
