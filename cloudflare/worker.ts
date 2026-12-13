@@ -6065,7 +6065,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       return proxyToAccountWorker(request, env, 'verify-wallet-pin', body);
     }
 
-    if (postAction === 'get-wallet-pin-recovery-question' || postAction === 'set-wallet-pin-recovery' || postAction === 'reset-wallet-pin') {
+    if (postAction === 'get-wallet-pin-recovery-questions' || postAction === 'get-wallet-pin-recovery-question' || postAction === 'set-wallet-pin-recovery' || postAction === 'reset-wallet-pin') {
       return proxyToAccountWorker(request, env, postAction, body);
     }
 
