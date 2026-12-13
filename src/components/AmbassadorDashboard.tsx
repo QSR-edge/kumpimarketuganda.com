@@ -350,7 +350,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
   const handleResetWalletPin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isResettingWalletPin) return;
-    if (!/^\\d{4,6}$/.test(forgotWalletNewPin) || forgotWalletNewPin !== forgotWalletConfirmPin) {
+    if (!/^\d{4,6}$/.test(forgotWalletNewPin) || forgotWalletNewPin !== forgotWalletConfirmPin) {
       setForgotWalletError('Enter matching new PINs containing 4–6 digits.');
       return;
     }
@@ -557,10 +557,10 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
           <form onSubmit={handleResetWalletPin} className="space-y-3">
             {forgotWalletQuestion && <p className="rounded-lg bg-emerald-50 p-3 text-sm font-semibold text-emerald-900">{forgotWalletQuestion}</p>}
             <input type="text" autoComplete="off" value={forgotWalletAnswer} onChange={(e) => setForgotWalletAnswer(e.target.value)} placeholder="Your original registration answer" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-sm" required />
-            <input type="password" inputMode="numeric" maxLength={6} value={forgotWalletNewPin} onChange={(e) => setForgotWalletNewPin(e.target.value.replace(/\\D/g, '').slice(0, 6))} placeholder="New 4–6 digit PIN" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-center tracking-widest" required />
-            <input type="password" inputMode="numeric" maxLength={6} value={forgotWalletConfirmPin} onChange={(e) => setForgotWalletConfirmPin(e.target.value.replace(/\\D/g, '').slice(0, 6))} placeholder="Confirm new PIN" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-center tracking-widest" required />
+            <input type="password" inputMode="numeric" maxLength={6} value={forgotWalletNewPin} onChange={(e) => setForgotWalletNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="New 4–6 digit PIN" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-center tracking-widest" required />
+            <input type="password" inputMode="numeric" maxLength={6} value={forgotWalletConfirmPin} onChange={(e) => setForgotWalletConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="Confirm new PIN" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-center tracking-widest" required />
             {forgotWalletError && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{forgotWalletError}</p>}
-            <button type="submit" disabled={isResettingWalletPin || !forgotWalletQuestion || !forgotWalletAnswer.trim() || !/^\\d{4,6}$/.test(forgotWalletNewPin) || forgotWalletNewPin !== forgotWalletConfirmPin} className="w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white disabled:opacity-50">{isResettingWalletPin ? 'Verifying and resetting…' : 'Verify and Reset PIN'}</button>
+            <button type="submit" disabled={isResettingWalletPin || !forgotWalletQuestion || !forgotWalletAnswer.trim() || !/^\d{4,6}$/.test(forgotWalletNewPin) || forgotWalletNewPin !== forgotWalletConfirmPin} className="w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white disabled:opacity-50">{isResettingWalletPin ? 'Verifying and resetting…' : 'Verify and Reset PIN'}</button>
             <button type="button" onClick={() => setIsForgotWalletPin(false)} className="w-full py-2 text-sm font-semibold text-slate-600">Back to Wallet PIN</button>
           </form>
         ) : (
@@ -574,7 +574,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
             minLength={4}
             maxLength={6}
             value={walletAccessPin}
-            onChange={(e) => setWalletAccessPin(e.target.value.replace(/\\D/g, '').slice(0, 6))}
+            onChange={(e) => setWalletAccessPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
             placeholder="Enter 4–6 digit Wallet PIN"
             aria-label="Wallet PIN"
             className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-center text-lg tracking-[0.4em] outline-none focus:border-emerald-600"
@@ -604,11 +604,11 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
         <div className="mx-auto max-w-lg rounded-xl border border-amber-200 bg-white p-4 space-y-3">
           <div><h3 className="text-sm font-bold text-slate-900">Set up Wallet PIN recovery</h3><p className="text-xs text-slate-600">Choose a question using information you entered during Kumpi registration. This is required before you can recover a forgotten PIN.</p></div>
           <form onSubmit={handleSaveWalletRecovery} className="space-y-2.5">
-            <input type="password" inputMode="numeric" maxLength={6} value={walletRecoveryCurrentPin} onChange={(e) => setWalletRecoveryCurrentPin(e.target.value.replace(/\\D/g, '').slice(0, 6))} placeholder="Confirm your current Wallet PIN" className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2.5 text-center tracking-widest" required />
+            <input type="password" inputMode="numeric" maxLength={6} value={walletRecoveryCurrentPin} onChange={(e) => setWalletRecoveryCurrentPin(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="Confirm your current Wallet PIN" className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2.5 text-center tracking-widest" required />
             <select value={walletRecoveryQuestionId} onChange={(e) => setWalletRecoveryQuestionId(e.target.value)} className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm">{availableWalletRecoveryQuestions.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select>
             <input type="text" autoComplete="off" value={walletRecoveryAnswer} onChange={(e) => setWalletRecoveryAnswer(e.target.value)} placeholder="Enter the exact registered detail" className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm" required />
             {walletRecoveryError && <p role="alert" className="text-xs text-rose-700">{walletRecoveryError}</p>}
-            <button type="submit" disabled={isSavingWalletRecovery || !/^\\d{4,6}$/.test(walletRecoveryCurrentPin) || !walletRecoveryAnswer.trim()} className="w-full rounded-lg bg-emerald-700 px-3 py-2.5 text-sm font-bold text-white disabled:opacity-50">{isSavingWalletRecovery ? 'Saving…' : 'Save Recovery Question'}</button>
+            <button type="submit" disabled={isSavingWalletRecovery || !/^\d{4,6}$/.test(walletRecoveryCurrentPin) || !walletRecoveryAnswer.trim()} className="w-full rounded-lg bg-emerald-700 px-3 py-2.5 text-sm font-bold text-white disabled:opacity-50">{isSavingWalletRecovery ? 'Saving…' : 'Save Recovery Question'}</button>
           </form>
         </div>
       )}
