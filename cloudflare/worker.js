@@ -2450,6 +2450,7 @@ var MAX_UPLOAD_IMAGE_BYTES = 8 * 1024 * 1024;
 var MIN_UPLOAD_IMAGE_BYTES = 100;
 var MIN_DIMENSION_PX = 16;
 var MAX_DIMENSION_PX = 8192;
+var MAX_IMAGE_PIXELS = 32e6;
 var SUSPICIOUS_MARKUP_RE = /<\s*(?:script|iframe|object|embed|svg|foreignobject|html|body|meta|link|style)\b|javascript:|vbscript:|onload\s*=|onerror\s*=|<\?php/i;
 function containsSuspiciousMarkup(bytes) {
   let latin = "";
@@ -2474,7 +2475,7 @@ function inspectPngDimensions(bytes) {
   if (chunkType !== "IHDR") return { ok: false };
   const width = readU32BE(bytes, 16);
   const height = readU32BE(bytes, 20);
-  if (width < MIN_DIMENSION_PX || height < MIN_DIMENSION_PX || width > MAX_DIMENSION_PX || height > MAX_DIMENSION_PX) {
+  if (width < MIN_DIMENSION_PX || height < MIN_DIMENSION_PX || width > MAX_DIMENSION_PX || height > MAX_DIMENSION_PX || width * height > MAX_IMAGE_PIXELS) {
     return { ok: false };
   }
   return { ok: true, width, height };
