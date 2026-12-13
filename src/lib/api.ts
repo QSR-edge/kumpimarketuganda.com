@@ -2818,7 +2818,8 @@ export const api = {
         transaction: txn,
         transactionId: proxyRes.transactionId,
         reference: proxyRes.reference,
-        amountUgx: txn.amountUgx
+        amountUgx: txn.amountUgx,
+        checkoutUrl: proxyRes.checkoutUrl
       };
     } catch (proxyErr: any) {
       proxyErrorMsg = typeof proxyErr?.message === 'string' ? proxyErr.message.trim() : '';
@@ -2877,7 +2878,8 @@ export const api = {
       transaction: res.transaction as PaymentTransaction,
       transactionId: String(res.transactionId),
       reference: String(res.reference),
-      amountUgx: Number(finalAmount)
+      amountUgx: Number(finalAmount),
+      checkoutUrl: String(res.checkoutUrl || '')
     };
   },
 
@@ -3166,6 +3168,7 @@ export const api = {
     reference: string;
     amountUgx: number;
     currency: string;
+    checkoutUrl: string;
     merchantName?: string;
   }> => {
     const executeProxyCreate = async (forceRefresh: boolean) => {
