@@ -3531,6 +3531,14 @@ async function handlePrivateAccountApi(request, url, env) {
         env
       );
     }
+    if (postAction === "get-wallet-pin-recovery-questions") {
+      const existing = rawCallerUser || await findRawUserForAuth(usersDb, auth);
+      if (!existing || !existing.walletPinHash) return jsonResponse(request, { success: false, error: "Wallet PIN is not configured for this account." }, 404, "POST, OPTIONS", void 0, env);
+      const hashes = existing.walletPinRecoveryAnswerHashes && typeof existing.walletPinRecoveryAnswerHashes === "object" ? existing.walletPinRecoveryAnswerHashes : {};
+      const questions = Object.entries(WALLET_RECOVERY_FIELDS).map(([id, question]) => ({ id, label: question.label }));
+      if (questions.length !== 4 || questions.some((question) => !hashes[question.id])) return jsonResponse(request, { success: false, code: "WALLET_RECOVERY_NOT_CONFIGURED", error: "All four Wallet PIN recovery questions must be configured." }, 409, "POST, OPTIONS", void 0, env);
+      return jsonResponse(request, { success: true, questions }, 200, "POST, OPTIONS", void 0, env);
+    }
     if (postAction === "set-wallet-pin-recovery") {
       const existing = rawCallerUser || await findRawUserForAuth(usersDb, auth);
       if (!existing || !existing.walletPinHash) return jsonResponse(request, { success: false, error: "Set up your Wallet PIN before configuring recovery." }, 404, "POST, OPTIONS", void 0, env);
