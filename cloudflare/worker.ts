@@ -618,7 +618,7 @@ interface CachedCallerEntry {
   expiresAtMs: number;
 }
 
-const WORKER_CALLER_CACHE_TTL_MS = 5 * 60 * 1000;
+const WORKER_CALLER_CACHE_TTL_MS = 5 * 1000;
 const workerCallerCache = new Map<string, CachedCallerEntry>();
 
 async function fetchCallerFromAccountWorker(
