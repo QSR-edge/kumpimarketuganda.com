@@ -1799,10 +1799,15 @@ async function enforceSubscriptionExpiryInWorker(
         try {
           const ad = JSON.parse(adRow.raw_json);
           if (!ad || !ad.id) continue;
+          const adExpiryMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
+          // Match products to their own package only; legacy rows are matched by the shared expiry.
           const covered =
             ad.subscriptionId === sub.id ||
-            Boolean(ad.coveredBySubscription) ||
-            resolveWorkerSubscriptionTier(ad.packageId) !== null;
+            (!ad.subscriptionId &&
+              Boolean(ad.coveredBySubscription) &&
+              Number.isFinite(adExpiryMs) &&
+              Number.isFinite(expMs) &&
+              Math.abs(adExpiryMs - expMs) < 1000);
           if (!covered) continue;
           if (ad.status === 'active' || ad.status === 'pending_moderation') {
             ad.status = 'expired';
@@ -2158,7 +2163,11 @@ async function activateOrUpdateSubscriptionInWorker(
     try {
       const ad = JSON.parse(r.raw_json);
       if (!ad?.id) continue;
-      if ((ad.status === 'active' || ad.status === 'pending_moderation') && (ad.subscriptionId || ad.coveredBySubscription)) {
+      const belongsToRenewedSubscription =
+        ad.subscriptionId === targetSub.id ||
+        (!ad.subscriptionId && Boolean(ad.coveredBySubscription));
+      if (belongsToRenewedSubscription &&
+          (ad.status === 'active' || ad.status === 'pending_moderation' || ad.status === 'expired')) {
         ad.subscriptionId = targetSub.id;
         ad.subscriptionPackageId = targetSub.packageId;
         ad.packageId = targetSub.packageId;
@@ -4934,6 +4943,13 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
           const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
           if (!isNaN(expMs) && now >= expMs + threeDaysMs) continue;
 
+           const subscriptionLinked =
+             Boolean(ad.subscriptionId) ||
+             Boolean(ad.coveredBySubscription) ||
+             ad.paymentProvider === 'package_subscription';
+           // Package-covered products disappear at the exact package expiry.
+           if (subscriptionLinked && Number.isFinite(expMs) && expMs <= now && !sellerFilter && !callerIsAdmin) continue;
+
           if (!sellerFilter && !callerIsAdmin) {
             if (String(ad.status || '').toLowerCase() !== 'active') continue;
             if (ad.sellerSuspended === true || suspendedIds.has(String(ad.sellerId || ''))) continue;
@@ -4986,7 +5002,12 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
           }
         } catch {}
       }
-      if (listing && (listing.status !== 'active' || listingRestricted)) {
+      const detailExpiryMs = listing?.expiresAt ? new Date(listing.expiresAt).getTime() : NaN;
+      const detailIsSubscriptionLinked = Boolean(
+        listing?.subscriptionId || listing?.coveredBySubscription || listing?.paymentProvider === 'package_subscription'
+      );
+      const detailPackageExpired = detailIsSubscriptionLinked && Number.isFinite(detailExpiryMs) && detailExpiryMs <= Date.now();
+      if (listing && (listing.status !== 'active' || listingRestricted || detailPackageExpired)) {
         if (!auth || (!callerIsAdmin && !isOwnerOfRecord(auth, callerUser, String(listing.sellerId || '')))) {
           return jsonResponse({ success: false, error: 'Listing not publicly available' }, 404);
         }
