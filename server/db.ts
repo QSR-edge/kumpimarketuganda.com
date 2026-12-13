@@ -795,6 +795,7 @@ export class Database {
     verifiedOnly?: boolean;
     sort?: 'relevance' | 'newest' | 'price_asc' | 'price_desc' | 'views';
   }): Advertisement[] {
+    this.enforceSubscriptionExpiry();
     this.purgeExpiredListings();
     let results = [...this.data.listings];
     const now = new Date();
@@ -1990,10 +1991,14 @@ export class Database {
 
       for (const ad of this.data.listings) {
         if (ad.sellerId !== sub.userId) continue;
+        const adExpiryMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
         const covered =
           ad.subscriptionId === sub.id ||
-          Boolean(ad.coveredBySubscription) ||
-          resolveSubscriptionTierId(ad.packageId) !== null;
+          (!ad.subscriptionId &&
+            Boolean(ad.coveredBySubscription) &&
+            Number.isFinite(adExpiryMs) &&
+            Number.isFinite(expMs) &&
+            Math.abs(adExpiryMs - expMs) < 1000);
         if (!covered) continue;
         if (ad.status === 'active' || ad.status === 'pending_moderation') {
           ad.status = 'expired';
@@ -2300,7 +2305,12 @@ export class Database {
 
     for (const ad of this.data.listings) {
       if (ad.sellerId !== params.userId) continue;
-      if ((ad.status === 'active' || ad.status === 'pending_moderation') && (ad.subscriptionId || ad.coveredBySubscription)) {
+      const belongsToRenewedSubscription =
+        ad.subscriptionId === targetSub.id ||
+        (!ad.subscriptionId && Boolean(ad.coveredBySubscription));
+      if (belongsToRenewedSubscription &&
+          (ad.status === 'active' || ad.status === 'pending_moderation' || ad.status === 'expired')) {
+        ad.status = ad.status === 'pending_moderation' ? 'pending_moderation' : 'active';
         ad.subscriptionId = targetSub.id;
         ad.subscriptionPackageId = targetSub.packageId;
         ad.packageId = targetSub.packageId as any;
