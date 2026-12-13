@@ -483,7 +483,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
       </div>
 
       {/* Wallet balance card */}
-      <section className={isWalletView ? '' : 'hidden'} className="w-full box-border rounded-2xl bg-[#073f32] p-[22px] text-white shadow-[0_5px_18px_rgba(0,0,0,0.10)]">
+      <section className={isWalletView ? 'w-full box-border rounded-2xl bg-[#073f32] p-[22px] text-white shadow-[0_5px_18px_rgba(0,0,0,0.10)]' : 'hidden'}>
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <span className="text-[11px] font-semibold tracking-[1.3px] text-[#b7d8ca]">
@@ -529,7 +529,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
       </section>
 
       {/* Wallet summary figures */}
-      <div className={isWalletView ? 'grid grid-cols-2 sm:grid-cols-3 gap-2.5' : 'hidden'} grid-cols-2 sm:grid-cols-3 gap-2.5">
+      <div className={isWalletView ? 'grid grid-cols-2 sm:grid-cols-3 gap-2.5' : 'hidden'}>
         <div className="bg-white px-3 py-2.5 rounded-xl border border-slate-200 min-w-0">
           <div className="flex items-center justify-between gap-1.5 min-w-0">
             <span className="text-[11px] font-medium text-slate-500 truncate">Total Referrals</span>
@@ -818,7 +818,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
       </div>
 
       {/* Wallet withdrawal history */}
-      <div className={isWalletView ? 'bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5' : 'hidden'} rounded-xl border border-slate-200 p-3.5 space-y-2.5">
+      <div className={isWalletView ? 'bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5' : 'hidden'}>
         <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
           <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5 min-w-0 truncate">
             <Wallet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
