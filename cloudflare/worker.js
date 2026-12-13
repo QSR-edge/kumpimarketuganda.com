@@ -1156,6 +1156,14 @@ function sanitizeUserRecord(u) {
     walletPinLockedUntil: _wplu,
     walletPinRecoveryQuestionId: _wprq,
     walletPinRecoveryAnswerHash: _wprh,
+    walletPinRecoveryAnswerHashes: _wprhs,
+    walletPinRecoveryVersion: _wprv,
+    walletPinRecoveryUpdatedAt: _wpru,
+    wallet_pin_recovery_answer_hashes: _wprhsSnake,
+    wallet_pin_recovery_answer_hash: _wprhSnake,
+    wallet_pin_recovery_question_id: _wprqSnake,
+    wallet_pin_recovery_version: _wprvSnake,
+    wallet_pin_recovery_updated_at: _wpruSnake,
     registrationDetails: _registrationDetails,
     ...safe
   } = u || {};
