@@ -3619,6 +3619,7 @@ async function verifyJjumaPaymentServerSide(db, env, params) {
         };
       }
     }
+  }
   const secretKey = String(env.JJUMA_SECRET_KEY || "").trim();
   if (!secretKey) {
     return {
