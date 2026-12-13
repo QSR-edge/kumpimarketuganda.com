@@ -399,6 +399,12 @@ function sanitizeUserRecord(
     walletPinSalt: _wps,
     walletPinFailedAttempts: _wpfa,
     walletPinLockedUntil: _wplu,
+    wallet_pin_hash: _wphSnake,
+    wallet_pin: _wpSnake,
+    pin_hash: _phSnake,
+    wallet_pin_salt: _wpsSnake,
+    wallet_pin_failed_attempts: _wpfaSnake,
+    wallet_pin_locked_until: _wpluSnake,
     walletPinRecoveryAnswerHash: _wprh,
     walletPinRecoveryQuestionId: _wprq,
     walletPinRecoveryAnswerHashes: _wprhs,
@@ -412,7 +418,7 @@ function sanitizeUserRecord(
     registrationDetails: _registrationDetails,
     ...safe
   } = u || {};
-  safe.hasWalletPin = Boolean((typeof wph === 'string' && wph.length > 0) || u?.hasWalletPin === true);
+  safe.hasWalletPin = Boolean(((typeof wph === 'string' && wph.length > 0) || (typeof _wphSnake === 'string' && _wphSnake.length > 0)) || u?.hasWalletPin === true || u?.has_wallet_pin === true);
   if (options.adminAllowlistEnv && safe.role === 'admin' && !isAllowlistedAdminEmail(safe.email, options.adminAllowlistEnv)) {
     safe.role = 'seller';
   }
