@@ -25,3 +25,8 @@ jobs:
 
       - name: Build production website
         run: npm run build
+
+      - name: Validate Cloudflare Worker TypeScript bundles
+        run: |
+          npx esbuild cloudflare/account-worker.ts --bundle --platform=browser --format=esm --outfile=/tmp/account-worker-check.js
+          npx esbuild cloudflare/worker.ts --bundle --platform=browser --format=esm --outfile=/tmp/market-worker-check.js
