@@ -402,6 +402,13 @@ function sanitizeUserRecord(
     walletPinRecoveryAnswerHash: _wprh,
     walletPinRecoveryQuestionId: _wprq,
     walletPinRecoveryAnswerHashes: _wprhs,
+    walletPinRecoveryVersion: _wprv,
+    walletPinRecoveryUpdatedAt: _wpru,
+    wallet_pin_recovery_answer_hashes: _wprhsSnake,
+    wallet_pin_recovery_answer_hash: _wprhSnake,
+    wallet_pin_recovery_question_id: _wprqSnake,
+    wallet_pin_recovery_version: _wprvSnake,
+    wallet_pin_recovery_updated_at: _wpruSnake,
     registrationDetails: _registrationDetails,
     ...safe
   } = u || {};
@@ -3842,6 +3849,17 @@ async function handlePrivateAccountApi(
         return jsonResponse(request, { success: false, error: 'Administrator permission required.' }, 403, 'POST, OPTIONS', undefined, env);
       }
       const ip = getClientIp(request);
+      const uidRl = await enforceRateLimit(usersDb, `admpass-uid:${auth.uid}`, 10, 900);
+      if (!uidRl.allowed) {
+        return jsonResponse(
+          request,
+          { success: false, code: 'RATE_LIMITED', retryAfterSec: uidRl.retryAfterSec, error: 'Too many administrator passcode attempts for this account. Please wait before trying again.' },
+          429,
+          'POST, OPTIONS',
+          { 'Retry-After': String(uidRl.retryAfterSec) },
+          env
+        );
+      }
       const rl = await enforceRateLimit(usersDb, `admpass:${auth.uid}:${ip}`, 5, 300);
       if (!rl.allowed) {
         return jsonResponse(
