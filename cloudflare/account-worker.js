@@ -3495,18 +3495,17 @@ async function handlePrivateAccountApi(request, url, env) {
           );
         }
       }
-      let recoveryQuestionId = String(body.recoveryQuestionId || "").trim();
-      let recoveryAnswerHash = "";
+      let recoveryAnswerHashes = {};
       if (!existing.walletPinHash) {
-        const recovery = getWalletRecoveryQuestion(existing, recoveryQuestionId);
-        const recoveryAnswer = normalizeWalletRecoveryAnswer(body.recoveryAnswer);
+        const answers = body.recoveryAnswers && typeof body.recoveryAnswers === "object" ? body.recoveryAnswers : {};
         const registrationDetails = getWalletRegistrationDetails(existing);
-        const expectedAnswer = recovery ? normalizeWalletRecoveryAnswer(registrationDetails[recovery.field]) : "";
-        if (!recovery || !recoveryAnswer || recoveryAnswer !== expectedAnswer) {
-          return jsonResponse(request, { success: false, code: "WALLET_RECOVERY_SETUP_REQUIRED", error: "Choose a question based on your registration details and enter the exact registered answer." }, 400, "POST, OPTIONS", void 0, env);
+        for (const [questionId, question] of Object.entries(WALLET_RECOVERY_FIELDS)) {
+          const answer = normalizeWalletRecoveryAnswer(answers[questionId]);
+          const expected = normalizeWalletRecoveryAnswer(registrationDetails[question.field]);
+          if (!expected || !answer || answer !== expected) return jsonResponse(request, { success: false, code: "WALLET_RECOVERY_SETUP_REQUIRED", error: "All four security answers must exactly match the details entered during Kumpi registration." }, 400, "POST, OPTIONS", void 0, env);
+          const answerHash = await hashAdminPasscodeWorker(answer);
+          recoveryAnswerHashes[questionId] = answerHash.passcodeHash;
         }
-        const recoveryHash = await hashAdminPasscodeWorker(recoveryAnswer);
-        recoveryAnswerHash = recoveryHash.passcodeHash;
       }
       const hashed = await hashAdminPasscodeWorker(newPin);
       const now = nowIso();
@@ -3516,7 +3515,7 @@ async function handlePrivateAccountApi(request, url, env) {
         walletPinUpdatedAt: now,
         walletPinFailedAttempts: 0,
         walletPinLockedUntil: "",
-        ...(recoveryAnswerHash ? { registrationDetails: getWalletRegistrationDetails(existing), walletPinRecoveryQuestionId: recoveryQuestionId, walletPinRecoveryAnswerHash: recoveryAnswerHash, walletPinRecoveryUpdatedAt: now } : {})
+        ...(Object.keys(recoveryAnswerHashes).length === 4 ? { registrationDetails: getWalletRegistrationDetails(existing), walletPinRecoveryAnswerHashes: recoveryAnswerHashes, walletPinRecoveryUpdatedAt: now } : {})
       };
       const ok = await runUserBatchMutations(usersDb, buildUserMutation(updatedUser));
       return jsonResponse(
