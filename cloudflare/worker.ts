@@ -3119,6 +3119,18 @@ function inspectPngDimensions(bytes: Uint8Array): { ok: boolean; width?: number;
   return { ok: true, width, height };
 }
 
+function isValidPngChunkCrc(bytes: Uint8Array, offset: number, dataLength: number): boolean {
+  let crc = 0xffffffff;
+  for (let i = offset + 4; i < offset + 8 + dataLength; i++) {
+    crc ^= bytes[i];
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+  }
+  const actual = (crc ^ 0xffffffff) >>> 0;
+  const crcOffset = offset + 8 + dataLength;
+  const expected = (bytes[crcOffset] * 0x1000000 + (bytes[crcOffset + 1] << 16) + (bytes[crcOffset + 2] << 8) + bytes[crcOffset + 3]) >>> 0;
+  return actual === expected;
+}
+
 function stripPngMetadataChunks(bytes: Uint8Array): Uint8Array | null {
   if (bytes.length < 33) return null;
   const allowedCriticalAndColor = new Set(['IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'gAMA', 'cHRM', 'sRGB']);
@@ -3126,12 +3138,17 @@ function stripPngMetadataChunks(bytes: Uint8Array): Uint8Array | null {
   let pos = 8;
   let totalOut = 8;
   let sawIend = false;
+  let sawIdat = false;
 
   while (pos + 12 <= bytes.length) {
     const length = readU32BE(bytes, pos);
     const totalChunkLen = 12 + length;
-    if (length > 64 * 1024 * 1024 || pos + totalChunkLen > bytes.length) return null;
+    if (length > bytes.length || pos + totalChunkLen > bytes.length) return null;
     const type = String.fromCharCode(bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7]);
+    if (!/^[A-Za-z]{4}$/.test(type) || !isValidPngChunkCrc(bytes, pos, length)) return null;
+    if (type === 'IEND' && length !== 0) return null;
+    if (type === 'IDAT') sawIdat = true;
+    if (type[0] >= 'A' && type[0] <= 'Z' && !allowedCriticalAndColor.has(type)) return null;
     if (allowedCriticalAndColor.has(type)) {
       const part = bytes.subarray(pos, pos + totalChunkLen);
       chunks.push(part);
@@ -3143,7 +3160,7 @@ function stripPngMetadataChunks(bytes: Uint8Array): Uint8Array | null {
       break;
     }
   }
-  if (!sawIend || pos < bytes.length - 64) return null;
+  if (!sawIend || !sawIdat || pos !== bytes.length) return null;
   const out = new Uint8Array(totalOut);
   let off = 0;
   for (const c of chunks) {
@@ -3212,7 +3229,7 @@ function parseJpegAndStripMetadata(bytes: Uint8Array): { ok: boolean; stripped?:
     pos += segLen;
   }
 
-  if (!sawSos || eoiIndex === -1 || eoiIndex < bytes.length - 64) return { ok: false };
+  if (!sawSos || eoiIndex !== bytes.length) return { ok: false };
   if (
     !width ||
     !height ||
