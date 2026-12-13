@@ -4234,6 +4234,28 @@ async function handlePrivateAccountApi(
       if (ok) await recordPrivateAuditLog(usersDb, auth, sanitizeUserRecord(existing, { adminAllowlistEnv: env }), { action: 'WALLET_PIN_RECOVERY_CONFIGURED', targetType: 'account', targetId: auth.uid, details: 'All four Wallet PIN recovery questions configured.' });
       return jsonResponse(request, { success: ok, configured: ok }, ok ? 200 : 502, 'POST, OPTIONS', undefined, env);
     }
+    if (postAction === 'admin-reset-wallet-pin') {
+      if (!callerIsAdmin) return jsonResponse(request, { success: false, error: 'Administrator permission required.' }, 403, 'POST, OPTIONS', undefined, env);
+      const hmacSecret = await resolveAdminHmacSecretWorker(usersDb, env);
+      const unlocked = await verifyAdminUnlockTokenWorker(request, auth, callerIsAdmin, hmacSecret);
+      if (!unlocked) return jsonResponse(request, { success: false, code: 'PASSCODE_REQUIRED', error: 'Unlock the Admin Panel with your admin passcode before resetting the administrator Wallet PIN.' }, 403, 'POST, OPTIONS', undefined, env);
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (!Number.isFinite(auth.authTime) || nowSec - auth.authTime > 300 || auth.authTime > nowSec + 60) return jsonResponse(request, { success: false, code: 'RECENT_GOOGLE_AUTH_REQUIRED', error: 'Sign in again with your administrator Google account before resetting the Wallet PIN.' }, 401, 'POST, OPTIONS', undefined, env);
+      const rl = await enforceRateLimit(usersDb, `wpin_admin_reset:${auth.uid}`, 3, 900);
+      if (!rl.allowed) return jsonResponse(request, { success: false, code: 'RATE_LIMITED', error: `Too many administrator PIN reset attempts. Wait ${rl.retryAfterSec}s.` }, 429, 'POST, OPTIONS', { 'Retry-After': String(rl.retryAfterSec) }, env);
+      const existing = rawCallerUser || await findRawUserForAuth(usersDb, auth);
+      if (!existing) return jsonResponse(request, { success: false, error: 'Administrator account record was not found.' }, 404, 'POST, OPTIONS', undefined, env);
+      const newPin = String(body.newPin || '').trim();
+      const confirmPin = String(body.confirmPin || '').trim();
+      if (!/^\\d{4,6}$/.test(newPin) || newPin !== confirmPin) return jsonResponse(request, { success: false, error: 'Enter matching new Wallet PINs containing 4–6 digits.' }, 400, 'POST, OPTIONS', undefined, env);
+      const pinHash = await hashAdminPasscodeWorker(newPin);
+      const now = nowIso();
+      const updated = { ...existing, walletPinHash: pinHash.passcodeHash, walletPinUpdatedAt: now, walletPinFailedAttempts: 0, walletPinLockedUntil: '' };
+      const ok = await runUserBatchMutations(usersDb, buildUserMutation(updated));
+      if (ok) await recordPrivateAuditLog(usersDb, auth, sanitizeUserRecord(existing, { adminAllowlistEnv: env }), { action: 'ADMIN_WALLET_PIN_RESET', targetType: 'account', targetId: auth.uid, details: 'Administrator Wallet PIN reset after Admin Panel passcode unlock and recent Google re-authentication; recovery questions were not configured.' });
+      return jsonResponse(request, { success: ok, hasWalletPin: ok }, ok ? 200 : 502, 'POST, OPTIONS', undefined, env);
+    }
+
     if (postAction === 'reset-wallet-pin') {
       const existing = rawCallerUser || (await findRawUserForAuth(usersDb, auth));
       if (!existing || !existing.walletPinHash) return jsonResponse(request, { success: false, error: 'Wallet PIN is not configured.' }, 404, 'POST, OPTIONS', undefined, env);
