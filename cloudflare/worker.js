@@ -3985,7 +3985,7 @@ async function handleD1(request, url, env) {
         .bind(revocationOwnerId)
         .first();
       if (revocationRow?.raw_json) {
-        const revocationUser = JSON.parse(revocationRow.raw_json) as Record<string, any>;
+        const revocationUser = JSON.parse(revocationRow.raw_json);
         const validAfter = Number(revocationUser.tokensValidAfterSec || revocationUser.tokens_valid_after_sec || 0);
         if (validAfter > 0 && (auth.authTime < validAfter || auth.iat < validAfter)) {
           return jsonResponse({ success: false, code: 'TOKEN_REVOKED', error: 'Your session was revoked. Please sign in again.' }, 401);
