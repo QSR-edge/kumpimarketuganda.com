@@ -935,9 +935,10 @@ async function verifyFirebaseRequestToken(request: Request, env: Env): Promise<V
   const auth = res.auth;
   if (!auth) return null;
 
-  const { db: usersDb } = resolveUsersD1Binding(env);
+  const { db: usersDb, dedicated } = resolveUsersD1Binding(env);
   if (usersDb) {
     try {
+      await ensureUsersD1Schema(usersDb, dedicated);
       let row = await usersDb
         .prepare(`SELECT raw_json FROM users WHERE id = ? LIMIT 1`)
         .bind(auth.uid)
