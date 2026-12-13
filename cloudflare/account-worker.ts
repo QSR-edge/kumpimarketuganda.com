@@ -390,6 +390,7 @@ function sanitizeUserRecord(
     walletPinLockedUntil: _wplu,
     walletPinRecoveryAnswerHash: _wprh,
     walletPinRecoveryQuestionId: _wprq,
+    walletPinRecoveryAnswerHashes: _wprhs,
     registrationDetails: _registrationDetails,
     ...safe
   } = u || {};
@@ -1111,14 +1112,11 @@ async function verifyAdminPasscodeHashWorker(passcode: string, storedHash: strin
   }
 }
 
-const WALLET_RECOVERY_FIELDS: Record<string, { label: string; field: string }> = {
-  full_name: { label: 'What full name did you enter when registering your Kumpi account?', field: 'name' },
-  phone: { label: 'What phone number did you enter when registering your Kumpi account?', field: 'phone' },
-  whatsapp: { label: 'What WhatsApp number did you enter when registering your Kumpi account?', field: 'whatsapp' },
-  region: { label: 'Which region did you select when registering your Kumpi account?', field: 'region' },
-  district: { label: 'Which district did you select when registering your Kumpi account?', field: 'district' },
-  business_name: { label: 'What business name did you enter when registering your Kumpi business account?', field: 'businessName' },
-  email: { label: 'Which email address did you register your Kumpi account with?', field: 'email' },
+const WALLET_RECOVERY_FIELDS = {
+  full_name: { label: "What full name did you enter when registering?", field: "name" },
+  phone: { label: "What phone number did you enter when registering?", field: "phone" },
+  email: { label: "Which email address did you register with?", field: "email" },
+  district: { label: "Which district did you select when registering?", field: "district" }
 };
 function normalizeWalletRecoveryAnswer(value: unknown): string {
   return String(value || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('en');
@@ -4164,18 +4162,19 @@ async function handlePrivateAccountApi(
         }
       }
 
-      let recoveryQuestionId = String(body.recoveryQuestionId || '').trim();
-      let recoveryAnswerHash = '';
+      let recoveryAnswerHashes: Record<string, string> = {};
       if (!existing.walletPinHash) {
-        const recovery = getWalletRecoveryQuestion(existing, recoveryQuestionId);
+        const answers = body.recoveryAnswers && typeof body.recoveryAnswers === 'object' ? body.recoveryAnswers : {};
         const registrationDetails = getWalletRegistrationDetails(existing);
-        const recoveryAnswer = normalizeWalletRecoveryAnswer(body.recoveryAnswer);
-        const expectedAnswer = recovery ? normalizeWalletRecoveryAnswer(registrationDetails[recovery.field]) : '';
-        if (!recovery || !recoveryAnswer || recoveryAnswer !== expectedAnswer) {
-          return jsonResponse(request, { success: false, code: 'WALLET_RECOVERY_SETUP_REQUIRED', error: 'Choose a question based on your registration details and enter the exact registered answer.' }, 400, 'POST, OPTIONS', undefined, env);
+        for (const [questionId, question] of Object.entries(WALLET_RECOVERY_FIELDS)) {
+          const answer = normalizeWalletRecoveryAnswer(answers[questionId]);
+          const expected = normalizeWalletRecoveryAnswer(registrationDetails[question.field]);
+          if (!expected || !answer || answer !== expected) {
+            return jsonResponse(request, { success: false, code: 'WALLET_RECOVERY_SETUP_REQUIRED', error: 'All four security answers must exactly match the details entered during Kumpi registration.' }, 400, 'POST, OPTIONS', undefined, env);
+          }
+          const answerHash = await hashAdminPasscodeWorker(answer);
+          recoveryAnswerHashes[questionId] = answerHash.passcodeHash;
         }
-        const recoveryHash = await hashAdminPasscodeWorker(recoveryAnswer);
-        recoveryAnswerHash = recoveryHash.passcodeHash;
       }
       const hashed = await hashAdminPasscodeWorker(newPin);
       const now = nowIso();
@@ -4185,7 +4184,7 @@ async function handlePrivateAccountApi(
         walletPinUpdatedAt: now,
         walletPinFailedAttempts: 0,
         walletPinLockedUntil: '',
-        ...(recoveryAnswerHash ? { registrationDetails: getWalletRegistrationDetails(existing), walletPinRecoveryQuestionId: recoveryQuestionId, walletPinRecoveryAnswerHash: recoveryAnswerHash, walletPinRecoveryUpdatedAt: now } : {}),
+        ...(Object.keys(recoveryAnswerHashes).length === 4 ? { registrationDetails: getWalletRegistrationDetails(existing), walletPinRecoveryAnswerHashes: recoveryAnswerHashes, walletPinRecoveryUpdatedAt: now } : {}),
       };
       const ok = await runUserBatchMutations(usersDb, buildUserMutation(updatedUser));
       return jsonResponse(
@@ -4204,12 +4203,13 @@ async function handlePrivateAccountApi(
       );
     }
 
-    if (postAction === 'get-wallet-pin-recovery-question') {
+    if (postAction === 'get-wallet-pin-recovery-questions') {
       const existing = rawCallerUser || (await findRawUserForAuth(usersDb, auth));
       if (!existing || !existing.walletPinHash) return jsonResponse(request, { success: false, error: 'Wallet PIN is not configured for this account.' }, 404, 'POST, OPTIONS', undefined, env);
-      const recovery = getWalletRecoveryQuestion(existing, String(existing.walletPinRecoveryQuestionId || ''));
-      if (!recovery || !existing.walletPinRecoveryAnswerHash) return jsonResponse(request, { success: false, code: 'WALLET_RECOVERY_NOT_CONFIGURED', error: 'Wallet PIN recovery has not been set up for this account. Sign in and unlock your Wallet to configure it.' }, 409, 'POST, OPTIONS', undefined, env);
-      return jsonResponse(request, { success: true, questionId: existing.walletPinRecoveryQuestionId, question: recovery.label }, 200, 'POST, OPTIONS', undefined, env);
+      const hashes = existing.walletPinRecoveryAnswerHashes && typeof existing.walletPinRecoveryAnswerHashes === 'object' ? existing.walletPinRecoveryAnswerHashes : {};
+      const questions = Object.entries(WALLET_RECOVERY_FIELDS).map(([id, question]) => ({ id, label: question.label }));
+      if (questions.length !== 4 || questions.some((question) => !hashes[question.id])) return jsonResponse(request, { success: false, code: 'WALLET_RECOVERY_NOT_CONFIGURED', error: 'All four Wallet PIN recovery questions must be configured.' }, 409, 'POST, OPTIONS', undefined, env);
+      return jsonResponse(request, { success: true, questions }, 200, 'POST, OPTIONS', undefined, env);
     }
     if (postAction === 'set-wallet-pin-recovery') {
       const existing = rawCallerUser || (await findRawUserForAuth(usersDb, auth));
@@ -4218,17 +4218,20 @@ async function handlePrivateAccountApi(
       const rl = await enforceRateLimit(usersDb, `wpin_recovery_setup:${auth.uid}`, 5, 900);
       if (!rl.allowed) return jsonResponse(request, { success: false, code: 'RATE_LIMITED', error: `Too many recovery setup attempts. Wait ${rl.retryAfterSec}s.` }, 429, 'POST, OPTIONS', { 'Retry-After': String(rl.retryAfterSec) }, env);
       const currentPin = String(body.currentPin || '').trim();
-      if (!/^\d{4,6}$/.test(currentPin) || !await verifyAdminPasscodeHashWorker(currentPin, String(existing.walletPinHash))) return jsonResponse(request, { success: false, error: 'Your current Wallet PIN is incorrect.' }, 403, 'POST, OPTIONS', undefined, env);
-      const questionId = String(body.recoveryQuestionId || '').trim();
-      const recovery = getWalletRecoveryQuestion(existing, questionId);
+      if (!/^\\d{4,6}$/.test(currentPin) || !await verifyAdminPasscodeHashWorker(currentPin, String(existing.walletPinHash))) return jsonResponse(request, { success: false, error: 'Your current Wallet PIN is incorrect.' }, 403, 'POST, OPTIONS', undefined, env);
+      const answers = body.recoveryAnswers && typeof body.recoveryAnswers === 'object' ? body.recoveryAnswers : {};
       const registrationDetails = getWalletRegistrationDetails(existing);
-      const answer = normalizeWalletRecoveryAnswer(body.recoveryAnswer);
-      const expected = recovery ? normalizeWalletRecoveryAnswer(registrationDetails[recovery.field]) : '';
-      if (!recovery || !answer || answer !== expected) return jsonResponse(request, { success: false, error: 'The answer must exactly match the detail originally entered during Kumpi registration.' }, 400, 'POST, OPTIONS', undefined, env);
-      const answerHash = await hashAdminPasscodeWorker(answer);
-      const updated = { ...existing, registrationDetails, walletPinRecoveryQuestionId: questionId, walletPinRecoveryAnswerHash: answerHash.passcodeHash, walletPinRecoveryUpdatedAt: nowIso() };
+      const answerHashes: Record<string, string> = {};
+      for (const [questionId, question] of Object.entries(WALLET_RECOVERY_FIELDS)) {
+        const answer = normalizeWalletRecoveryAnswer(answers[questionId]);
+        const expected = normalizeWalletRecoveryAnswer(registrationDetails[question.field]);
+        if (!expected || !answer || answer !== expected) return jsonResponse(request, { success: false, code: 'INVALID_RECOVERY_ANSWERS', error: 'All four answers must exactly match your original Kumpi registration details.' }, 400, 'POST, OPTIONS', undefined, env);
+        const answerHash = await hashAdminPasscodeWorker(answer);
+        answerHashes[questionId] = answerHash.passcodeHash;
+      }
+      const updated = { ...existing, registrationDetails, walletPinRecoveryAnswerHashes: answerHashes, walletPinRecoveryUpdatedAt: nowIso() };
       const ok = await runUserBatchMutations(usersDb, buildUserMutation(updated));
-      if (ok) await recordPrivateAuditLog(usersDb, auth, sanitizeUserRecord(existing, { adminAllowlistEnv: env }), { action: 'WALLET_PIN_RECOVERY_CONFIGURED', targetType: 'account', targetId: auth.uid, details: 'Wallet PIN recovery question configured.' });
+      if (ok) await recordPrivateAuditLog(usersDb, auth, sanitizeUserRecord(existing, { adminAllowlistEnv: env }), { action: 'WALLET_PIN_RECOVERY_CONFIGURED', targetType: 'account', targetId: auth.uid, details: 'All four Wallet PIN recovery questions configured.' });
       return jsonResponse(request, { success: ok, configured: ok }, ok ? 200 : 502, 'POST, OPTIONS', undefined, env);
     }
     if (postAction === 'reset-wallet-pin') {
@@ -4239,19 +4242,22 @@ async function handlePrivateAccountApi(
       if (!Number.isFinite(auth.authTime) || nowSec - auth.authTime > 300 || auth.authTime > nowSec + 60) return jsonResponse(request, { success: false, code: 'RECENT_GOOGLE_AUTH_REQUIRED', error: 'Please re-authenticate with your Google account before resetting your Wallet PIN.' }, 401, 'POST, OPTIONS', undefined, env);
       const rl = await enforceRateLimit(usersDb, `wpin_recovery_reset:${auth.uid}`, 5, 900);
       if (!rl.allowed) return jsonResponse(request, { success: false, code: 'RATE_LIMITED', error: `Too many recovery attempts. Wait ${rl.retryAfterSec}s.` }, 429, 'POST, OPTIONS', { 'Retry-After': String(rl.retryAfterSec) }, env);
-      const recovery = getWalletRecoveryQuestion(existing, String(existing.walletPinRecoveryQuestionId || ''));
-      if (!recovery || !existing.walletPinRecoveryAnswerHash) return jsonResponse(request, { success: false, code: 'WALLET_RECOVERY_NOT_CONFIGURED', error: 'Wallet PIN recovery has not been configured.' }, 409, 'POST, OPTIONS', undefined, env);
-      const answer = normalizeWalletRecoveryAnswer(body.recoveryAnswer);
-      const answerOk = await verifyAdminPasscodeHashWorker(answer, String(existing.walletPinRecoveryAnswerHash));
-      if (!answerOk) return jsonResponse(request, { success: false, code: 'INVALID_RECOVERY_ANSWER', error: 'The answer does not match your registration details.' }, 403, 'POST, OPTIONS', undefined, env);
+      const hashes = existing.walletPinRecoveryAnswerHashes && typeof existing.walletPinRecoveryAnswerHashes === 'object' ? existing.walletPinRecoveryAnswerHashes : {};
+      const answers = body.recoveryAnswers && typeof body.recoveryAnswers === 'object' ? body.recoveryAnswers : {};
+      for (const questionId of Object.keys(WALLET_RECOVERY_FIELDS)) {
+        if (!hashes[questionId]) return jsonResponse(request, { success: false, code: 'WALLET_RECOVERY_NOT_CONFIGURED', error: 'All four Wallet PIN recovery questions must be configured.' }, 409, 'POST, OPTIONS', undefined, env);
+        const answer = normalizeWalletRecoveryAnswer(answers[questionId]);
+        const answerOk = await verifyAdminPasscodeHashWorker(answer, String(hashes[questionId]));
+        if (!answerOk) return jsonResponse(request, { success: false, code: 'INVALID_RECOVERY_ANSWERS', error: 'One or more answers do not match your original registration details.' }, 403, 'POST, OPTIONS', undefined, env);
+      }
       const newPin = String(body.newPin || '').trim();
       const confirmPin = String(body.confirmPin || '').trim();
-      if (!/^\d{4,6}$/.test(newPin) || newPin !== confirmPin) return jsonResponse(request, { success: false, error: 'Enter matching 4–6 digit PINs.' }, 400, 'POST, OPTIONS', undefined, env);
+      if (!/^\\d{4,6}$/.test(newPin) || newPin !== confirmPin) return jsonResponse(request, { success: false, error: 'Enter matching 4–6 digit PINs.' }, 400, 'POST, OPTIONS', undefined, env);
       const pinHash = await hashAdminPasscodeWorker(newPin);
       const now = nowIso();
       const updated = { ...existing, walletPinHash: pinHash.passcodeHash, walletPinUpdatedAt: now, walletPinFailedAttempts: 0, walletPinLockedUntil: '' };
       const ok = await runUserBatchMutations(usersDb, buildUserMutation(updated));
-      if (ok) await recordPrivateAuditLog(usersDb, auth, sanitizeUserRecord(existing, { adminAllowlistEnv: env }), { action: 'WALLET_PIN_RESET', targetType: 'account', targetId: auth.uid, details: 'Wallet PIN reset after Google re-authentication and recovery-answer verification.' });
+      if (ok) await recordPrivateAuditLog(usersDb, auth, sanitizeUserRecord(existing, { adminAllowlistEnv: env }), { action: 'WALLET_PIN_RESET', targetType: 'account', targetId: auth.uid, details: 'Wallet PIN reset after Google re-authentication and all four recovery answers verified.' });
       return jsonResponse(request, { success: ok, hasWalletPin: ok }, ok ? 200 : 502, 'POST, OPTIONS', undefined, env);
     }
 
