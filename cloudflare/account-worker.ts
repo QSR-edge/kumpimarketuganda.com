@@ -1121,7 +1121,7 @@ const WALLET_RECOVERY_FIELDS: Record<string, { label: string; field: string }> =
   email: { label: 'Which email address did you register your Kumpi account with?', field: 'email' },
 };
 function normalizeWalletRecoveryAnswer(value: unknown): string {
-  return String(value || '').normalize('NFKC').trim().replace(/\\s+/g, ' ').toLocaleLowerCase('en');
+  return String(value || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('en');
 }
 function getWalletRecoveryQuestion(user: Record<string, any>, questionId: string) {
   const item = WALLET_RECOVERY_FIELDS[questionId];
@@ -4218,7 +4218,7 @@ async function handlePrivateAccountApi(
       const rl = await enforceRateLimit(usersDb, `wpin_recovery_setup:${auth.uid}`, 5, 900);
       if (!rl.allowed) return jsonResponse(request, { success: false, code: 'RATE_LIMITED', error: `Too many recovery setup attempts. Wait ${rl.retryAfterSec}s.` }, 429, 'POST, OPTIONS', { 'Retry-After': String(rl.retryAfterSec) }, env);
       const currentPin = String(body.currentPin || '').trim();
-      if (!/^\\d{4,6}$/.test(currentPin) || !await verifyAdminPasscodeHashWorker(currentPin, String(existing.walletPinHash))) return jsonResponse(request, { success: false, error: 'Your current Wallet PIN is incorrect.' }, 403, 'POST, OPTIONS', undefined, env);
+      if (!/^\d{4,6}$/.test(currentPin) || !await verifyAdminPasscodeHashWorker(currentPin, String(existing.walletPinHash))) return jsonResponse(request, { success: false, error: 'Your current Wallet PIN is incorrect.' }, 403, 'POST, OPTIONS', undefined, env);
       const questionId = String(body.recoveryQuestionId || '').trim();
       const recovery = getWalletRecoveryQuestion(existing, questionId);
       const registrationDetails = getWalletRegistrationDetails(existing);
@@ -4246,7 +4246,7 @@ async function handlePrivateAccountApi(
       if (!answerOk) return jsonResponse(request, { success: false, code: 'INVALID_RECOVERY_ANSWER', error: 'The answer does not match your registration details.' }, 403, 'POST, OPTIONS', undefined, env);
       const newPin = String(body.newPin || '').trim();
       const confirmPin = String(body.confirmPin || '').trim();
-      if (!/^\\d{4,6}$/.test(newPin) || newPin !== confirmPin) return jsonResponse(request, { success: false, error: 'Enter matching 4–6 digit PINs.' }, 400, 'POST, OPTIONS', undefined, env);
+      if (!/^\d{4,6}$/.test(newPin) || newPin !== confirmPin) return jsonResponse(request, { success: false, error: 'Enter matching 4–6 digit PINs.' }, 400, 'POST, OPTIONS', undefined, env);
       const pinHash = await hashAdminPasscodeWorker(newPin);
       const now = nowIso();
       const updated = { ...existing, walletPinHash: pinHash.passcodeHash, walletPinUpdatedAt: now, walletPinFailedAttempts: 0, walletPinLockedUntil: '' };
