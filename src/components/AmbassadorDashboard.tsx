@@ -295,7 +295,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
         setWalletRecoveryConfigured(true);
       } catch (recoveryErr: any) {
         if (recoveryErr?.code === 'WALLET_RECOVERY_NOT_CONFIGURED') setWalletRecoveryConfigured(false);
-        else throw recoveryErr;
+        else setWalletRecoveryConfigured(null);
       }
       setWalletAccessVerified(true);
       setWalletAccessPin('');
