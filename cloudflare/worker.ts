@@ -2153,7 +2153,10 @@ async function activateOrUpdateSubscriptionInWorker(
     mutations.push(...buildPackageSubscriptionMutation(targetSub));
   }
 
-  // Migrate/refresh any existing active subscription listings under the user to match active package expiry & privileges
+  // Refresh products tied to the active package; on renewal also restore products tied to that same expired subscription.
+  const migrationSourceSubscriptionIds = new Set(
+    [activeSub?.id, mode === 'renewal' ? latestSameTier?.id : undefined].filter(Boolean).map(String)
+  );
   const userAdsRes = await db
     .prepare(`SELECT raw_json FROM listings WHERE seller_id = ?`)
     .bind(params.userId)
@@ -2165,6 +2168,7 @@ async function activateOrUpdateSubscriptionInWorker(
       if (!ad?.id) continue;
       const belongsToRenewedSubscription =
         ad.subscriptionId === targetSub.id ||
+        migrationSourceSubscriptionIds.has(String(ad.subscriptionId || '')) ||
         (!ad.subscriptionId && Boolean(ad.coveredBySubscription));
       if (belongsToRenewedSubscription &&
           (ad.status === 'active' || ad.status === 'pending_moderation' || ad.status === 'expired')) {
