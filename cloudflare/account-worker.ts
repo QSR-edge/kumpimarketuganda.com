@@ -1121,23 +1121,6 @@ const WALLET_RECOVERY_FIELDS = {
 function normalizeWalletRecoveryAnswer(value: unknown): string {
   return String(value || '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLocaleLowerCase('en');
 }
-function getWalletRecoveryQuestion(user: Record<string, any>, questionId: string) {
-  const item = WALLET_RECOVERY_FIELDS[questionId];
-  if (!item) return null;
-  const source = user?.registrationDetails && typeof user.registrationDetails === 'object' ? user.registrationDetails : user;
-  const expected = normalizeWalletRecoveryAnswer(source?.[item.field]);
-  if (!expected) return null;
-  return item;
-}
-function getWalletRegistrationDetails(user: Record<string, any>): Record<string, string> {
-  if (user?.registrationDetails && typeof user.registrationDetails === 'object') return user.registrationDetails;
-  return {
-    name: String(user?.name || ''), email: String(user?.email || ''), phone: String(user?.phone || ''),
-    whatsapp: String(user?.whatsapp || ''), region: String(user?.region || ''), district: String(user?.district || ''),
-    businessName: String(user?.businessName || ''),
-  };
-}
-
 async function resolveAdminHmacSecretWorker(db: WorkerD1Database | undefined, env: AccountWorkerEnv): Promise<string> {
   const envSecret = String(env.ADMIN_PANEL_TOKEN_SECRET || '').trim();
   if (envSecret.length >= 16) return envSecret;
