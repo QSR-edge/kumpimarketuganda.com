@@ -332,6 +332,10 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
     setForgotWalletNewPin('');
     setForgotWalletConfirmPin('');
     setIsForgotWalletPin(true);
+    if (currentUser?.role === 'admin') {
+      setForgotWalletQuestions([]);
+      return;
+    }
     try {
       const result = await api.getWalletPinRecoveryQuestions();
       setForgotWalletQuestions(result.questions);
@@ -353,7 +357,11 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
     try {
       if (!auth.currentUser) throw new Error('Please sign in with your Google account again.');
       await reauthenticateWithPopup(auth.currentUser, googleProvider);
-      await api.resetWalletPin({ recoveryAnswers: forgotWalletAnswers, newPin: forgotWalletNewPin, confirmPin: forgotWalletConfirmPin });
+      if (currentUser?.role === 'admin') {
+        await api.adminResetWalletPin({ newPin: forgotWalletNewPin, confirmPin: forgotWalletConfirmPin });
+      } else {
+        await api.resetWalletPin({ recoveryAnswers: forgotWalletAnswers, newPin: forgotWalletNewPin, confirmPin: forgotWalletConfirmPin });
+      }
       setIsForgotWalletPin(false);
       setWalletAccessPin('');
       setForgotWalletAnswers({ full_name: '', phone: '', email: '', district: '' });
@@ -546,15 +554,21 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
         </div>
         {isForgotWalletPin ? (
           <form onSubmit={handleResetWalletPin} className="space-y-3">
-            <p className="rounded-lg bg-emerald-50 p-3 text-sm font-semibold text-emerald-900">Answer all four security questions exactly as you registered them.</p>
-            {forgotWalletQuestions.map((item) => <label key={item.id} className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-700">{item.label}</span>
-              <input type="text" autoComplete="off" value={forgotWalletAnswers[item.id] || ''} onChange={(e) => setForgotWalletAnswers((prev) => ({ ...prev, [item.id]: e.target.value }))} placeholder="Your original registration answer" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-sm" required />
-            </label>)}
+            {currentUser?.role === 'admin' ? (
+              <p className="rounded-lg bg-amber-50 p-3 text-sm font-semibold text-amber-900">Administrator recovery: your Admin Panel passcode unlock and recent Google sign-in will be verified. No security questions are needed.</p>
+            ) : (
+              <>
+                <p className="rounded-lg bg-emerald-50 p-3 text-sm font-semibold text-emerald-900">Answer all four security questions exactly as you registered them.</p>
+                {forgotWalletQuestions.map((item) => <label key={item.id} className="block space-y-1">
+                  <span className="text-xs font-semibold text-slate-700">{item.label}</span>
+                  <input type="text" autoComplete="off" value={forgotWalletAnswers[item.id] || ''} onChange={(e) => setForgotWalletAnswers((prev) => ({ ...prev, [item.id]: e.target.value }))} placeholder="Your original registration answer" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-sm" required />
+                </label>)}
+              </>
+            )}
             <input type="password" inputMode="numeric" maxLength={6} value={forgotWalletNewPin} onChange={(e) => setForgotWalletNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="New 4–6 digit PIN" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-center tracking-widest" required />
             <input type="password" inputMode="numeric" maxLength={6} value={forgotWalletConfirmPin} onChange={(e) => setForgotWalletConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="Confirm new PIN" className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-3 text-center tracking-widest" required />
             {forgotWalletError && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700">{forgotWalletError}</p>}
-            <button type="submit" disabled={isResettingWalletPin || forgotWalletQuestions.length !== 4 || !resetRecoveryAnswersComplete || !/^\d{4,6}$/.test(forgotWalletNewPin) || forgotWalletNewPin !== forgotWalletConfirmPin} className="w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white disabled:opacity-50">{isResettingWalletPin ? 'Verifying and resetting…' : 'Verify and Reset PIN'}</button>
+            <button type="submit" disabled={isResettingWalletPin || (currentUser?.role !== 'admin' && (forgotWalletQuestions.length !== 4 || !resetRecoveryAnswersComplete)) || !/^\d{4,6}$/.test(forgotWalletNewPin) || forgotWalletNewPin !== forgotWalletConfirmPin} className="w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white disabled:opacity-50">{isResettingWalletPin ? 'Verifying and resetting…' : 'Verify and Reset PIN'}</button>
             <button type="button" onClick={() => setIsForgotWalletPin(false)} className="w-full py-2 text-sm font-semibold text-slate-600">Back to Wallet PIN</button>
           </form>
         ) : (
