@@ -246,7 +246,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
   const handleVerifyWalletAccess = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isVerifyingWalletAccess) return;
-    if (!/^\\d{4,6}$/.test(walletAccessPin)) {
+    if (!/^\d{4,6}$/.test(walletAccessPin)) {
       setWalletAccessError('Enter your 4–6 digit Wallet PIN.');
       return;
     }
@@ -464,7 +464,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
             required
           />
           {walletAccessError && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">{walletAccessError}</p>}
-          <button type="submit" disabled={isVerifyingWalletAccess || !/^\\d{4,6}$/.test(walletAccessPin)}
+          <button type="submit" disabled={isVerifyingWalletAccess || !/^\d{4,6}$/.test(walletAccessPin)}
             className="w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">
             {isVerifyingWalletAccess ? 'Verifying…' : 'Unlock Wallet'}
           </button>
