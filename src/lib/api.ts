@@ -4766,21 +4766,6 @@ export const api = {
     if (!res?.success) throw new Error(res?.error || 'Could not configure all four Wallet PIN recovery questions.');
   },
 
-  adminResetWalletPin: async (payload: { newPin: string; confirmPin: string }): Promise<void> => {
-    const freshToken = await getFirebaseIdToken(true);
-    if (!freshToken) throw new Error('Please sign in again with your administrator Google account.');
-    const res = await fetchAdminPasscodeEndpoint<{ success?: boolean; error?: string; code?: string }>('?action=admin-reset-wallet-pin', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${freshToken}` },
-      body: JSON.stringify(payload)
-    });
-    if (!res?.success) {
-      const error = new Error(res?.error || 'Administrator Wallet PIN reset failed.') as Error & { code?: string };
-      error.code = res?.code;
-      throw error;
-    }
-  },
-
   resetWalletPin: async (payload: { recoveryAnswers: Record<string, string>; newPin: string; confirmPin: string }): Promise<void> => {
     const res = await fetchAccountWorkerJson<{ success?: boolean; error?: string; code?: string }>('?action=reset-wallet-pin', { method: 'POST', body: JSON.stringify(payload) });
     if (!res?.success) {
