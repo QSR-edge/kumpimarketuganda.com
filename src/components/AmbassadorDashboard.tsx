@@ -72,6 +72,10 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
   const [confirmWalletPin, setConfirmWalletPin] = useState('');
   const [isSavingWalletPin, setIsSavingWalletPin] = useState(false);
   const [walletPinSetupError, setWalletPinSetupError] = useState('');
+  const [walletAccessPin, setWalletAccessPin] = useState('');
+  const [walletAccessError, setWalletAccessError] = useState('');
+  const [walletAccessVerified, setWalletAccessVerified] = useState(false);
+  const [isVerifyingWalletAccess, setIsVerifyingWalletAccess] = useState(false);
   const [isSubmittingWithdrawal, setIsSubmittingWithdrawal] = useState(false);
   const [withdrawError, setWithdrawError] = useState('');
   const idempotencyKeyRef = useRef<string>('');
@@ -230,7 +234,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
       setStats((previous) => previous ? { ...previous, hasWalletPin: true } : previous);
       setSetupWalletPin('');
       setConfirmWalletPin('');
-      addToast('Wallet PIN created. You can now access the Ambassador Program.', 'success');
+      addToast('Wallet PIN created. You can now unlock your Wallet.', 'success');
       await loadAmbassadorData();
     } catch (err: any) {
       setWalletPinSetupError(err?.message || 'Could not create your Wallet PIN. Please try again.');
@@ -238,6 +242,34 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
       setIsSavingWalletPin(false);
     }
   };
+
+  const handleVerifyWalletAccess = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isVerifyingWalletAccess) return;
+    if (!/^\\d{4,6}$/.test(walletAccessPin)) {
+      setWalletAccessError('Enter your 4–6 digit Wallet PIN.');
+      return;
+    }
+    setIsVerifyingWalletAccess(true);
+    setWalletAccessError('');
+    try {
+      await api.verifyWalletPin({ walletPin: walletAccessPin });
+      setWalletAccessVerified(true);
+      setWalletAccessPin('');
+    } catch (err: any) {
+      setWalletAccessError(err?.message || 'Incorrect Wallet PIN. Please try again.');
+    } finally {
+      setIsVerifyingWalletAccess(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isWalletView) {
+      setWalletAccessVerified(false);
+      setWalletAccessPin('');
+      setWalletAccessError('');
+    }
+  }, [isWalletView]);
 
   const handleOpenWithdrawModal = () => {
     if (!programEnabled) {
@@ -321,7 +353,6 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
           userPhone: cleanPhone,
           network: withdrawNetwork,
           idempotencyKey: idempotencyKeyRef.current,
-          walletPin: withdrawPin.trim() || undefined,
         },
         currentUser
       );
@@ -366,7 +397,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
     );
   }
 
-  if (!isLoading && stats && !stats.hasWalletPin) {
+  if (isWalletView && !isLoading && stats && !stats.hasWalletPin) {
     return (
       <div className="max-w-lg mx-auto bg-white rounded-2xl border border-slate-200 p-5 sm:p-7 shadow-sm space-y-4">
         <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-emerald-50 text-emerald-700">
@@ -403,6 +434,42 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
         <p className="text-center text-[11px] text-slate-500">
           Your PIN is stored securely as a hash and is never displayed to Kumpi administrators.
         </p>
+      </div>
+    );
+  }
+
+  if (isWalletView && !isLoading && stats?.hasWalletPin && !walletAccessVerified) {
+    return (
+      <div className="max-w-md mx-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+        <div className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-emerald-50 text-emerald-700">
+          <ShieldAlert className="h-7 w-7" />
+        </div>
+        <div className="mb-5 text-center">
+          <h2 className="text-lg font-extrabold text-slate-900">Unlock My Wallet</h2>
+          <p className="mt-1 text-sm text-slate-600">Enter your Wallet PIN to view your balance and wallet details.</p>
+        </div>
+        <form onSubmit={handleVerifyWalletAccess} className="space-y-3">
+          <input
+            type="password"
+            inputMode="numeric"
+            autoComplete="current-password"
+            pattern="[0-9]{4,6}"
+            minLength={4}
+            maxLength={6}
+            value={walletAccessPin}
+            onChange={(e) => setWalletAccessPin(e.target.value.replace(/\\D/g, '').slice(0, 6))}
+            placeholder="Enter 4–6 digit Wallet PIN"
+            aria-label="Wallet PIN"
+            className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-center text-lg tracking-[0.4em] outline-none focus:border-emerald-600"
+            required
+          />
+          {walletAccessError && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">{walletAccessError}</p>}
+          <button type="submit" disabled={isVerifyingWalletAccess || !/^\\d{4,6}$/.test(walletAccessPin)}
+            className="w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">
+            {isVerifyingWalletAccess ? 'Verifying…' : 'Unlock Wallet'}
+          </button>
+        </form>
+        <p className="mt-3 text-center text-[11px] text-slate-500">Your Wallet PIN protects access to your private wallet information.</p>
       </div>
     );
   }
@@ -943,7 +1010,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
             </div>
 
 <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto overscroll-contain px-2.5 py-2 text-[10px] sm:px-3">
-              {withdrawStep === 'details' ? (
+              {true ? (
                 <>
               {withdrawError && (
                 <div className="p-2 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 flex items-start gap-2">
@@ -1108,9 +1175,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
             </div>
 
             <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-200 bg-white px-2.5 py-2 sm:flex-row sm:justify-end sm:px-3">
-              {withdrawStep === 'pin' && (
-                <button type="button" onClick={() => { setWithdrawStep('details'); setWithdrawPin(''); setWithdrawError(''); }} disabled={isSubmittingWithdrawal} className="w-full rounded-xl border border-slate-300 px-3 py-2 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 sm:w-auto">Back</button>
-              )}
+
               <button
                 type="button"
                 onClick={() => setIsWithdrawModalOpen(false)}
@@ -1130,7 +1195,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
                     <span>Submitting...</span>
                   </>
                 ) : (
-                  <span>{withdrawStep === 'details' ? 'Continue to PIN' : 'Confirm Withdrawal'}</span>
+                  <span>Submit Withdrawal</span>
                 )}
               </button>
             </div>
