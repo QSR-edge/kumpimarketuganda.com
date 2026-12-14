@@ -1031,9 +1031,6 @@ export const PostAdWizardModal: React.FC = () => {
     try {
       const amountToCharge = jjumaSession.amountUgx || PUBLISHING_FEE_UGX;
       const clientRequestId = `kmu-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.kumpimarketuganda.com';
-      const returnUrl = `${origin}/?kmu_pay_return=1&slug=${encodeURIComponent(jjumaSession.transactionId)}&ref=${encodeURIComponent(jjumaSession.reference)}`;
-
       const payRes = await api.jjumaProxyPay({
         slug: jjumaSession.transactionId,
         senderName: cleanName,
@@ -1041,8 +1038,7 @@ export const PostAdWizardModal: React.FC = () => {
         senderPhone: cleanPhone,
         amount: amountToCharge,
         displayAmount: jjumaQuote?.totalToPay || amountToCharge,
-        clientRequestId,
-        redirectUrl: returnUrl
+        clientRequestId
       });
 
       const draftWithPayInfo = {
