@@ -2689,10 +2689,12 @@ async function handlePrivateAccountApi(request, url, env) {
         nextAvatarUrl = avatarRes.avatarUrl;
         nextAvatarKey = avatarRes.avatarR2Key;
       }
-      if (typeof body.phone === "string" && body.phone.trim() && sanitizePlainTextInput(body.phone, 50) !== String(existing.phone || "")) {
-        return jsonResponse(request, { success: false, code: "PHONE_CHANGE_APPROVAL_REQUIRED", error: "Your registered phone number can only be changed after an administrator approves a phone-change request." }, 403, "POST, OPTIONS", void 0, env);
+      const submittedPhone = typeof body.phone === "string" ? sanitizePlainTextInput(body.phone, 50).trim() : String(existing.phone || "");
+      const phoneDigits = submittedPhone.replace(/\\D/g, "");
+      if (body.phone !== void 0 && (!submittedPhone || phoneDigits.length < 9 || phoneDigits.length > 15)) {
+        return jsonResponse(request, { success: false, error: "Enter a valid mobile phone number." }, 400, "POST, OPTIONS", void 0, env);
       }
-      const nextPhone = String(existing.phone || "");
+      const nextPhone = submittedPhone;
       const nextName = typeof body.name === "string" && body.name.trim() ? sanitizePlainTextInput(body.name, 120) : existing.name;
       if (!nextName || nextName.length < 2) {
         return jsonResponse(request, { success: false, error: "Valid full name is required." }, 400, "POST, OPTIONS", void 0, env);
