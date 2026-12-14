@@ -50,6 +50,6 @@ jobs:
             # Rebase generated output onto the latest branch head to avoid
             # non-fast-forward failures when another push lands during the build.
             git fetch origin "$GITHUB_REF_NAME"
-            git rebase "origin/$GITHUB_REF_NAME"
+            git rebase --autostash "origin/$GITHUB_REF_NAME"
             git push origin "HEAD:$GITHUB_REF_NAME"
           fi
