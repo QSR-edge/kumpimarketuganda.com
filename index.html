@@ -121,7 +121,48 @@
     <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
   </head>
   <body style="margin: 0; padding: 0; background-color: #e9eef4; color: #0f172a; min-height: 100vh;">
-    <div id="root" style="min-height: 100vh; background-color: #e9eef4;"></div>
+    <div id="root" style="min-height: 100vh; background-color: #e9eef4;">
+      <div id="kmu-startup-fallback" role="status" aria-live="polite" style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;box-sizing:border-box;font-family:Arial,sans-serif;color:#0f172a;background:#e9eef4;">
+        <div style="width:100%;max-width:360px;padding:28px 22px;background:#fff;border:1px solid #dbe3ec;border-radius:20px;text-align:center;box-shadow:0 8px 30px rgba(15,23,42,.08);">
+          <img src="/pwa-192x192.png" alt="" width="64" height="64" style="object-fit:contain;border-radius:14px;margin:0 auto 14px;">
+          <div style="font-size:20px;font-weight:800;margin-bottom:8px;">Kumpi Market Uganda</div>
+          <div id="kmu-startup-message" style="font-size:14px;line-height:1.5;color:#475569;">Loading the marketplace…</div>
+          <div id="kmu-startup-retry" style="display:none;margin-top:18px;">
+            <button type="button" onclick="window.location.reload()" style="width:100%;padding:13px 16px;border:0;border-radius:12px;background:#047857;color:#fff;font-size:14px;font-weight:700;">Reload Kumpi Market</button>
+            <p style="font-size:12px;line-height:1.5;color:#64748b;margin:12px 0 0;">If this keeps happening, close this tab and reopen the website. Your account and listings are not deleted.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var root = document.getElementById('root');
+        var fallback = document.getElementById('kmu-startup-fallback');
+        var message = document.getElementById('kmu-startup-message');
+        var retry = document.getElementById('kmu-startup-retry');
+        if (!root || !fallback) return;
+        var showRecovery = function (reason) {
+          if (!document.getElementById('kmu-startup-fallback')) return;
+          if (message) message.textContent = reason || 'The marketplace could not start. Please reload.';
+          if (retry) retry.style.display = 'block';
+        };
+        window.addEventListener('error', function (event) {
+          if (event && event.target && event.target !== window) {
+            showRecovery('A website file could not load. Please reload Kumpi Market.');
+          } else {
+            showRecovery('The website encountered a startup error. Please reload Kumpi Market.');
+          }
+        }, true);
+        window.addEventListener('unhandledrejection', function () {
+          showRecovery('The website could not complete startup. Please reload Kumpi Market.');
+        });
+        window.setTimeout(function () {
+          if (document.getElementById('kmu-startup-fallback')) {
+            showRecovery('Kumpi is taking longer than expected to load.');
+          }
+        }, 12000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
