@@ -1128,7 +1128,7 @@ function isAllowedWorkerOrigin(origin, env) {
       const extra = String(env.ALLOWED_ORIGINS).split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
       if (extra.includes(origin.toLowerCase()) || extra.includes(host)) return true;
     }
-    return host === "kumpimarketuganda.com" || host === "www.kumpimarketuganda.com" || host.endsWith(".kumpimarketuganda.com") || host === "kumpimarketaccountworker.saviorquest3.workers.dev" || host === "kumpimarketuganda-com.pages.dev" || host.endsWith(".kumpimarketuganda-com.pages.dev");
+    return host === "kumpimarketuganda.com" || host === "www.kumpimarketuganda.com" || host.endsWith(".kumpimarketuganda.com") || (host === "kumpimarketuganda-com.pages.dev" || host.endsWith(".kumpimarketuganda-com.pages.dev")) || host === "kumpimarketaccountworker.saviorquest3.workers.dev";
   } catch {
     return false;
   }
@@ -1383,8 +1383,6 @@ async function purgeExpiredListingsInWorker(db, bucket, env) {
         if (!ad || !ad.id) continue;
         const isSubscriptionCovered = Boolean(ad.subscriptionId) || Boolean(ad.coveredBySubscription) || ad.paymentProvider === "package_subscription";
         const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
-        // Subscription products use the package expiry copied to expiresAt. Keep them hidden
-        // and renewable during the full three-day grace period, then purge them like other listings.
         const isPastGrace = Number.isFinite(expMs) && now >= expMs + threeDaysMs;
         if (isSubscriptionCovered && !isPastGrace) continue;
         const isLegitFree = Boolean(ad.isFreeListing) || ad.paymentProvider === "free_posting";
@@ -1522,7 +1520,8 @@ async function enforceSubscriptionExpiryInWorker(db, targetUserId) {
         try {
           const ad = JSON.parse(adRow.raw_json);
           if (!ad || !ad.id) continue;
-          const covered = ad.subscriptionId === sub.id || Boolean(ad.coveredBySubscription) || resolveWorkerSubscriptionTier(ad.packageId) !== null;
+          const adExpiryMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
+          const covered = ad.subscriptionId === sub.id || !ad.subscriptionId && Boolean(ad.coveredBySubscription) && Number.isFinite(adExpiryMs) && Number.isFinite(expMs) && Math.abs(adExpiryMs - expMs) < 1e3;
           if (!covered) continue;
           if (ad.status === "active" || ad.status === "pending_moderation") {
             ad.status = "expired";
@@ -1795,12 +1794,17 @@ async function activateOrUpdateSubscriptionInWorker(db, params) {
     };
     mutations.push(...buildPackageSubscriptionMutation(targetSub));
   }
+  const migrationSourceSubscriptionIds = new Set(
+    [activeSub?.id, mode === "renewal" ? latestSameTier?.id : void 0].filter(Boolean).map(String)
+  );
   const userAdsRes = await db.prepare(`SELECT raw_json FROM listings WHERE seller_id = ?`).bind(params.userId).all().catch(() => ({ results: [] }));
   for (const r of userAdsRes.results || []) {
     try {
       const ad = JSON.parse(r.raw_json);
       if (!ad?.id) continue;
-      if ((ad.status === "active" || ad.status === "pending_moderation") && (ad.subscriptionId || ad.coveredBySubscription)) {
+      const belongsToRenewedSubscription = ad.subscriptionId === targetSub.id || migrationSourceSubscriptionIds.has(String(ad.subscriptionId || "")) || !ad.subscriptionId && Boolean(ad.coveredBySubscription);
+      if (belongsToRenewedSubscription && (ad.status === "active" || ad.status === "pending_moderation" || ad.status === "expired")) {
+        if (ad.status === "expired") ad.status = "active";
         ad.subscriptionId = targetSub.id;
         ad.subscriptionPackageId = targetSub.packageId;
         ad.packageId = targetSub.packageId;
@@ -2487,7 +2491,6 @@ var MAX_UPLOAD_IMAGE_BYTES = 8 * 1024 * 1024;
 var MIN_UPLOAD_IMAGE_BYTES = 100;
 var MIN_DIMENSION_PX = 16;
 var MAX_DIMENSION_PX = 8192;
-var MAX_IMAGE_PIXELS = 32e6;
 var SUSPICIOUS_MARKUP_RE = /<\s*(?:script|iframe|object|embed|svg|foreignobject|html|body|meta|link|style)\b|javascript:|vbscript:|onload\s*=|onerror\s*=|<\?php/i;
 function containsSuspiciousMarkup(bytes) {
   let latin = "";
@@ -2512,7 +2515,7 @@ function inspectPngDimensions(bytes) {
   if (chunkType !== "IHDR") return { ok: false };
   const width = readU32BE(bytes, 16);
   const height = readU32BE(bytes, 20);
-  if (width < MIN_DIMENSION_PX || height < MIN_DIMENSION_PX || width > MAX_DIMENSION_PX || height > MAX_DIMENSION_PX || width * height > MAX_IMAGE_PIXELS) {
+  if (width < MIN_DIMENSION_PX || height < MIN_DIMENSION_PX || width > MAX_DIMENSION_PX || height > MAX_DIMENSION_PX) {
     return { ok: false };
   }
   return { ok: true, width, height };
@@ -2525,10 +2528,9 @@ function isValidPngChunkCrc(bytes, offset, dataLength) {
   }
   const actual = (crc ^ 4294967295) >>> 0;
   const crcOffset = offset + 8 + dataLength;
-  const expected = (bytes[crcOffset] * 16777216 + (bytes[crcOffset + 1] << 16) + (bytes[crcOffset + 2] << 8) + bytes[crcOffset + 3]) >>> 0;
+  const expected = bytes[crcOffset] * 16777216 + (bytes[crcOffset + 1] << 16) + (bytes[crcOffset + 2] << 8) + bytes[crcOffset + 3] >>> 0;
   return actual === expected;
 }
-
 function stripPngMetadataChunks(bytes) {
   if (bytes.length < 33) return null;
   const allowedCriticalAndColor = /* @__PURE__ */ new Set(["IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "cHRM", "sRGB"]);
@@ -3421,13 +3423,12 @@ async function enforceWorkerRateLimit(db, bucketKey, maxRequests, windowSeconds)
   if (db) {
     try {
       await ensureD1Schema(db);
-      // Atomic increment prevents concurrent requests from racing past the shared limit.
       const row = await db.prepare(`INSERT INTO rate_limits (bucket_key, count, reset_at)
-        VALUES (?, 1, ?)
-        ON CONFLICT(bucket_key) DO UPDATE SET
-          count = CASE WHEN rate_limits.reset_at <= ? THEN 1 ELSE rate_limits.count + 1 END,
-          reset_at = CASE WHEN rate_limits.reset_at <= ? THEN excluded.reset_at ELSE rate_limits.reset_at END
-        RETURNING count, reset_at`).bind(bucketKey, nowSec + windowSeconds, nowSec, nowSec).first();
+          VALUES (?, 1, ?)
+          ON CONFLICT(bucket_key) DO UPDATE SET
+            count = CASE WHEN rate_limits.reset_at <= ? THEN 1 ELSE rate_limits.count + 1 END,
+            reset_at = CASE WHEN rate_limits.reset_at <= ? THEN excluded.reset_at ELSE rate_limits.reset_at END
+          RETURNING count, reset_at`).bind(bucketKey, nowSec + windowSeconds, nowSec, nowSec).first();
       if (!row) return { allowed: false, retryAfterSec: windowSeconds };
       const count = Number(row.count);
       const resetAt = Number(row.reset_at);
@@ -3439,12 +3440,9 @@ async function enforceWorkerRateLimit(db, bucketKey, maxRequests, windowSeconds)
       }
       return { allowed: true, retryAfterSec: 0 };
     } catch {
-      // Fail closed: local isolate memory is not a safe replacement for shared D1 state.
       return { allowed: false, retryAfterSec: windowSeconds };
     }
   }
-
-  // Memory limiting is only used when no D1 binding exists.
   const prev = workerMemoryRateLimits.get(bucketKey);
   if (prev && prev.resetAt > nowSec) {
     if (prev.count >= maxRequests) {
@@ -3452,7 +3450,7 @@ async function enforceWorkerRateLimit(db, bucketKey, maxRequests, windowSeconds)
     }
     prev.count += 1;
   } else {
-    if (workerMemoryRateLimits.size > 5000) {
+    if (workerMemoryRateLimits.size > 5e3) {
       for (const [k, v] of workerMemoryRateLimits.entries()) {
         if (v.resetAt <= nowSec) workerMemoryRateLimits.delete(k);
       }
@@ -3602,7 +3600,7 @@ async function verifyJjumaPaymentServerSide(db, env, params) {
         amountUgx: 0,
         transactionId: cid,
         reference: cid,
-        error: 'Unable to check payment reuse protection. Please retry shortly.'
+        error: "Unable to check payment reuse protection. Please retry shortly."
       };
     }
     if (existingRow?.raw_json) {
@@ -3616,17 +3614,17 @@ async function verifyJjumaPaymentServerSide(db, env, params) {
           amountUgx: 0,
           transactionId: cid,
           reference: cid,
-          error: 'An existing payment record could not be safely validated. Please contact support.'
+          error: "An existing payment record could not be safely validated. Please contact support."
         };
       }
-      if (String(rec?.status || '').toLowerCase() === 'successful') {
+      if (String(rec?.status || "").toLowerCase() === "successful") {
         return {
           verified: false,
           replayed: true,
           amountUgx: 0,
           transactionId: cid,
           reference: String(rec?.reference || cid),
-          error: 'This payment transaction has already been used. A new payment is required.'
+          error: "This payment transaction has already been used. A new payment is required."
         };
       }
     }
@@ -3654,7 +3652,10 @@ async function verifyJjumaPaymentServerSide(db, env, params) {
         const paidAmount = Number(
           d?.source_amount ?? d?.amount ?? d?.transaction?.source_amount ?? d?.transaction?.amount ?? 0
         );
-        if (isPaid && paidAmount >= minFee) {
+        const paidCurrency = String(
+          d?.source_currency ?? d?.currency ?? d?.transaction?.source_currency ?? d?.transaction?.currency ?? ""
+        ).trim().toUpperCase();
+        if (isPaid && paidCurrency === "UGX" && Number.isFinite(paidAmount) && paidAmount >= minFee) {
           return {
             verified: true,
             amountUgx: paidAmount,
@@ -3698,14 +3699,6 @@ async function verifyJjumaPaymentServerSide(db, env, params) {
         const cbAmount = Number(
           cbData?.transaction?.source_amount ?? cbData?.transaction?.amount ?? cbData?.source_amount ?? cbData?.amount ?? 0
         );
-        if (cbPaid && (providerVerified || completionVerified || cbData?.provider_verification_required === false) && cbAmount >= minFee) {
-          return {
-            verified: true,
-            amountUgx: cbAmount,
-            transactionId: primarySlug,
-            reference: String(cbData?.transaction?.reference_code || refCode || primarySlug)
-          };
-        }
       }
     } catch {
     }
@@ -3980,22 +3973,18 @@ async function handleD1(request, url, env) {
   if (auth && usersDb) {
     const revocationOwnerId = String(callerUser?.id || auth.uid).trim();
     try {
-      const revocationRow = await usersDb
-        .prepare(`SELECT raw_json FROM users WHERE id = ? LIMIT 1`)
-        .bind(revocationOwnerId)
-        .first();
+      const revocationRow = await usersDb.prepare(`SELECT raw_json FROM users WHERE id = ? LIMIT 1`).bind(revocationOwnerId).first();
       if (revocationRow?.raw_json) {
         const revocationUser = JSON.parse(revocationRow.raw_json);
         const validAfter = Number(revocationUser.tokensValidAfterSec || revocationUser.tokens_valid_after_sec || 0);
         if (validAfter > 0 && (auth.authTime < validAfter || auth.iat < validAfter)) {
-          return jsonResponse({ success: false, code: 'TOKEN_REVOKED', error: 'Your session was revoked. Please sign in again.' }, 401);
+          return jsonResponse({ success: false, code: "TOKEN_REVOKED", error: "Your session was revoked. Please sign in again." }, 401);
         }
       }
     } catch {
-      return jsonResponse({ success: false, code: 'SESSION_CHECK_UNAVAILABLE', error: 'Unable to verify account session security. Please try again.' }, 503);
+      return jsonResponse({ success: false, code: "SESSION_CHECK_UNAVAILABLE", error: "Unable to verify account session security. Please try again." }, 503);
     }
   }
-
   const callerIsAdmin = isCallerAdmin(auth, callerUser, env);
   if (request.method === "GET") {
     if (action === "boosted-banner") {
@@ -4101,6 +4090,8 @@ async function handleD1(request, url, env) {
           if (!ad || !ad.id) continue;
           const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
           if (!isNaN(expMs) && now >= expMs + threeDaysMs) continue;
+          const subscriptionLinked = Boolean(ad.subscriptionId) || Boolean(ad.coveredBySubscription) || ad.paymentProvider === "package_subscription";
+          if (subscriptionLinked && Number.isFinite(expMs) && expMs <= now && !sellerFilter && !callerIsAdmin) continue;
           if (!sellerFilter && !callerIsAdmin) {
             if (String(ad.status || "").toLowerCase() !== "active") continue;
             if (ad.sellerSuspended === true || suspendedIds.has(String(ad.sellerId || ""))) continue;
@@ -4152,7 +4143,12 @@ async function handleD1(request, url, env) {
         } catch {
         }
       }
-      if (listing && (listing.status !== "active" || listingRestricted)) {
+      const detailExpiryMs = listing?.expiresAt ? new Date(listing.expiresAt).getTime() : NaN;
+      const detailIsSubscriptionLinked = Boolean(
+        listing?.subscriptionId || listing?.coveredBySubscription || listing?.paymentProvider === "package_subscription"
+      );
+      const detailPackageExpired = detailIsSubscriptionLinked && Number.isFinite(detailExpiryMs) && detailExpiryMs <= Date.now();
+      if (listing && (listing.status !== "active" || listingRestricted || detailPackageExpired)) {
         if (!auth || !callerIsAdmin && !isOwnerOfRecord(auth, callerUser, String(listing.sellerId || ""))) {
           return jsonResponse({ success: false, error: "Listing not publicly available" }, 404);
         }
@@ -5748,9 +5744,24 @@ async function handleD1(request, url, env) {
       let verifiedTxnId = String(p.id || p.transactionId || "");
       let verifiedRef = String(p.reference || verifiedTxnId || "");
       if (!callerIsAdmin) {
+        const paymentKind = String(p.type || p.paymentType || "").trim().toLowerCase();
+        const packageId = String(p.packageId || "").trim();
+        if (!packageId || !paymentKind) {
+          return jsonResponse({ success: false, error: "A valid package and payment type are required for server-side payment verification." }, 400);
+        }
+        const authoritativeFee = await resolveAuthoritativeFeeUgx(
+          db,
+          packageId,
+          paymentKind,
+          verifiedAmount,
+          false
+        );
+        if (!Number.isFinite(authoritativeFee) || authoritativeFee <= 0) {
+          return jsonResponse({ success: false, error: "Unable to determine the required package fee on the server." }, 400);
+        }
         const payCheck = await verifyJjumaPaymentServerSide(db, env, {
           identifiers: [String(p.transactionId || ""), String(p.id || ""), String(p.reference || "")],
-          expectedMinAmountUgx: Math.max(100, verifiedAmount || 1e3),
+          expectedMinAmountUgx: authoritativeFee,
           targetListingId: p.listingId ? String(p.listingId) : void 0,
           sellerId,
           authUid: auth.uid,
@@ -7422,9 +7433,24 @@ async function handleD1(request, url, env) {
           return jsonResponse({ success: false, error: "Payment record belongs to another seller." }, 403);
         }
         if (!callerIsAdmin) {
+          const paymentKind = String(data.type || data.paymentType || "").trim().toLowerCase();
+          const packageId = String(data.packageId || "").trim();
+          if (!packageId || !paymentKind) {
+            return jsonResponse({ success: false, error: "A valid package and payment type are required for server-side payment verification." }, 400);
+          }
+          const authoritativeFee = await resolveAuthoritativeFeeUgx(
+            db,
+            packageId,
+            paymentKind,
+            Number(data.amountUgx || 0),
+            false
+          );
+          if (!Number.isFinite(authoritativeFee) || authoritativeFee <= 0) {
+            return jsonResponse({ success: false, error: "Unable to determine the required package fee on the server." }, 400);
+          }
           const payCheck = await verifyJjumaPaymentServerSide(db, env, {
             identifiers: [String(data.transactionId || ""), String(data.id || ""), String(data.reference || "")],
-            expectedMinAmountUgx: Math.max(100, Number(data.amountUgx || 1e3)),
+            expectedMinAmountUgx: authoritativeFee,
             targetListingId: data.listingId ? String(data.listingId) : void 0,
             sellerId: callerUser?.id || auth.uid,
             authUid: auth.uid
@@ -7846,9 +7872,6 @@ async function handleD1(request, url, env) {
       });
     }
     if (postAction === "ambassador-withdraw") {
-      // Wallet access is protected by verify-wallet-pin. Withdrawals require an authenticated session
-      // but deliberately do not prompt for the Wallet PIN a second time.
-
       await ensureD1Schema(db);
       const userId = callerUser?.id || auth.uid;
       const rl = await enforceWorkerRateLimit(db, `amb_with:${userId}`, 5, 300);
@@ -8580,12 +8603,24 @@ async function handleJjuma(request, url, env) {
           customer_phone: customerPhone,
           description,
           reference,
+          redirect_url: `${runtimeOrigin}/?kmu_pay_return=1&ref=${encodeURIComponent(reference)}`,
+          return_url: `${runtimeOrigin}/?kmu_pay_return=1&ref=${encodeURIComponent(reference)}`,
+          cancel_redirect_url: `${runtimeOrigin}/?kmu_pay_return=1&ref=${encodeURIComponent(reference)}&status=cancelled`,
           webhook_url: `${runtimeOrigin}/api/webhooks/jjuma`
         })
       });
       const upstreamJson = await upstreamRes.json().catch(() => ({}));
       const data = upstreamJson?.data || upstreamJson || {};
-      if (!upstreamRes.ok || !data.transaction_id) {
+      const rawPaymentUrl = String(data.payment_url || upstreamJson?.payment_url || "").trim();
+      let paymentUrl = "";
+      try {
+        const parsedPaymentUrl = new URL(rawPaymentUrl);
+        if (parsedPaymentUrl.protocol === "https:" && parsedPaymentUrl.hostname === "pay.jjuma.com") {
+          paymentUrl = parsedPaymentUrl.toString();
+        }
+      } catch {
+      }
+      if (!upstreamRes.ok || !data.transaction_id || !paymentUrl) {
         return jsonResponse(
           {
             success: false,
@@ -8616,6 +8651,7 @@ async function handleJjuma(request, url, env) {
         reference: String(data.reference || reference),
         amountUgx: Number(data.amount || amountUgx),
         currency: "UGX",
+        checkoutUrl: paymentUrl,
         merchantName: "Kumpi Market Uganda"
       });
     }
@@ -8988,12 +9024,24 @@ async function handleLegacyJjumaCreate(request, url, env) {
       customer_name: payerName,
       customer_email: payerEmail,
       customer_phone: payerPhone,
+      redirect_url: `${runtimeOrigin}/?kmu_pay_return=1&ref=${encodeURIComponent(reference)}`,
+      return_url: `${runtimeOrigin}/?kmu_pay_return=1&ref=${encodeURIComponent(reference)}`,
+      cancel_redirect_url: `${runtimeOrigin}/?kmu_pay_return=1&ref=${encodeURIComponent(reference)}&status=cancelled`,
       webhook_url: `${runtimeOrigin}/api/webhooks/jjuma`
     })
   });
   const upstreamJson = await upstreamRes.json().catch(() => ({}));
   const jjumaData = upstreamJson?.data || upstreamJson;
-  if (upstreamRes.ok && jjumaData?.transaction_id) {
+  const rawLegacyPaymentUrl = String(jjumaData?.payment_url || upstreamJson?.payment_url || "").trim();
+  let legacyPaymentUrl = "";
+  try {
+    const parsedPaymentUrl = new URL(rawLegacyPaymentUrl);
+    if (parsedPaymentUrl.protocol === "https:" && parsedPaymentUrl.hostname === "pay.jjuma.com") {
+      legacyPaymentUrl = parsedPaymentUrl.toString();
+    }
+  } catch {
+  }
+  if (upstreamRes.ok && jjumaData?.transaction_id && legacyPaymentUrl) {
     const jjumaTxnId = String(jjumaData.transaction_id);
     const jjumaRef = String(jjumaData.reference || reference);
     if (db && isSubscriptionPayment) {
@@ -9031,7 +9079,8 @@ async function handleLegacyJjumaCreate(request, url, env) {
         },
         transactionId: jjumaTxnId,
         reference: jjumaRef,
-        amountUgx
+        amountUgx,
+        checkoutUrl: legacyPaymentUrl
       },
       201
     );
@@ -9183,7 +9232,7 @@ async function handleJjumaWebhook(request, env) {
     if (!db) {
       return jsonResponse({ status: "error", error: "Payment database is unavailable; webhook was not processed." }, 503);
     }
-    if (!(await ensureD1Schema(db))) {
+    if (!await ensureD1Schema(db)) {
       return jsonResponse({ status: "error", error: "Payment database schema is unavailable; webhook was not processed." }, 503);
     }
     if (db) {
@@ -9605,11 +9654,15 @@ var worker_default = {
                 const priceDisplay = row.price ? Number(row.price).toLocaleString() : "Negotiable";
                 const title = `${row.title} - UGX ${priceDisplay} | Kumpi Market Uganda`;
                 const description = `Buy ${row.title} for UGX ${priceDisplay} in ${row.district || "Uganda"}. Connect directly with verified sellers on Kumpi Market Uganda.`;
-                // D1 stores listing photos in images_json; raw_json preserves the full payload.
                 const parseImageList = (value) => {
                   if (Array.isArray(value)) return value;
                   if (typeof value === "string") {
-                    try { const parsed = JSON.parse(value); return Array.isArray(parsed) ? parsed : []; } catch { return []; }
+                    try {
+                      const parsed = JSON.parse(value);
+                      return Array.isArray(parsed) ? parsed : [];
+                    } catch {
+                      return [];
+                    }
                   }
                   return [];
                 };

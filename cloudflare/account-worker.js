@@ -9,7 +9,6 @@ function isAllowedGmailEmail(email) {
   return GMAIL_ONLY_RE.test(clean);
 }
 var DEFAULT_FIREBASE_PROJECT_ID = "kumpimarketuganda";
-var USERS_D1_DATABASE_ID = "666a90ef-117d-4458-a66e-f6f9ed49b2e7";
 var GOOGLE_JWK_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
 var FIREBASE_ACCOUNTS_LOOKUP_URL = "https://identitytoolkit.googleapis.com/v1/accounts:lookup";
 var MAX_BEARER_TOKEN_CHARS = 16384;
@@ -158,7 +157,7 @@ function isAllowedBrowserOrigin(origin, env) {
       const extra = String(env.ALLOWED_ORIGINS).split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
       if (extra.includes(origin.toLowerCase()) || extra.includes(host)) return true;
     }
-    return host === "kumpimarketuganda.com" || host === "www.kumpimarketuganda.com" || host.endsWith(".kumpimarketuganda.com") || host === "kumpimarketaccountworker.saviorquest3.workers.dev" || host === "kumpimarketuganda-com.pages.dev" || host.endsWith(".kumpimarketuganda-com.pages.dev");
+    return host === "kumpimarketuganda.com" || host === "www.kumpimarketuganda.com" || host.endsWith(".kumpimarketuganda.com") || (host === "kumpimarketuganda-com.pages.dev" || host.endsWith(".kumpimarketuganda-com.pages.dev")) || host === "kumpimarketaccountworker.saviorquest3.workers.dev";
   } catch {
     return false;
   }
@@ -263,7 +262,7 @@ function sanitizeUserRecord(u, options = {}) {
     registrationDetails: _registrationDetails,
     ...safe
   } = u || {};
-  safe.hasWalletPin = Boolean((typeof wph === "string" && wph.length > 0 || typeof _wphSnake === "string" && _wphSnake.length > 0) || u?.hasWalletPin === true || u?.has_wallet_pin === true);
+  safe.hasWalletPin = Boolean(typeof wph === "string" && wph.length > 0 || typeof _wphSnake === "string" && _wphSnake.length > 0 || u?.hasWalletPin === true || u?.has_wallet_pin === true);
   if (options.adminAllowlistEnv && safe.role === "admin" && !isAllowlistedAdminEmail(safe.email, options.adminAllowlistEnv)) {
     safe.role = "seller";
   }
@@ -585,13 +584,12 @@ async function enforceRateLimit(db, bucketKey, maxRequests, windowSeconds) {
   if (db) {
     try {
       await ensureUsersSchema(db);
-      // One atomic D1 upsert prevents parallel requests from racing past the limit.
       const row = await db.prepare(`INSERT INTO rate_limits (bucket_key, count, reset_at)
-        VALUES (?, 1, ?)
-        ON CONFLICT(bucket_key) DO UPDATE SET
-          count = CASE WHEN rate_limits.reset_at <= ? THEN 1 ELSE rate_limits.count + 1 END,
-          reset_at = CASE WHEN rate_limits.reset_at <= ? THEN excluded.reset_at ELSE rate_limits.reset_at END
-        RETURNING count, reset_at`).bind(bucketKey, nowSec + windowSeconds, nowSec, nowSec).first();
+          VALUES (?, 1, ?)
+          ON CONFLICT(bucket_key) DO UPDATE SET
+            count = CASE WHEN rate_limits.reset_at <= ? THEN 1 ELSE rate_limits.count + 1 END,
+            reset_at = CASE WHEN rate_limits.reset_at <= ? THEN excluded.reset_at ELSE rate_limits.reset_at END
+          RETURNING count, reset_at`).bind(bucketKey, nowSec + windowSeconds, nowSec, nowSec).first();
       if (!row) return { allowed: false, retryAfterSec: windowSeconds };
       const resetAt = Number(row.reset_at);
       const count = Number(row.count);
@@ -603,13 +601,9 @@ async function enforceRateLimit(db, bucketKey, maxRequests, windowSeconds) {
       }
       return { allowed: true, retryAfterSec: 0 };
     } catch {
-      // Fail closed when the shared limiter is unavailable; per-isolate memory
-      // counters are not a safe substitute for security-sensitive endpoints.
       return { allowed: false, retryAfterSec: windowSeconds };
     }
   }
-
-  // Memory limiting is only a fallback when no D1 binding is configured.
   const mem = memoryRateLimits.get(bucketKey);
   if (!mem || mem.resetAt <= nowSec) {
     memoryRateLimits.set(bucketKey, { count: 1, resetAt: nowSec + windowSeconds });
@@ -870,16 +864,6 @@ async function hashAdminPasscodeWorker(passcode) {
     passcodeHash: `pbkdf2_sha256$${ADMIN_PASSCODE_PBKDF2_ITERATIONS}$${saltHex}$${hashHex}`
   };
 }
-
-const WALLET_RECOVERY_FIELDS = Object.freeze({
-  first_school: { label: "What was the name of your first school?" },
-  favourite_food: { label: "What is your favourite food?" },
-  childhood_friend: { label: "What is the name of your childhood best friend?" },
-  favourite_colour: { label: "What is your favourite colour?" }
-});
-function normalizeWalletRecoveryAnswer(value) {
-  return String(value || "").normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("en");
-}
 async function verifyAdminPasscodeHashWorker(passcode, storedHash) {
   if (!passcode || !storedHash || typeof storedHash !== "string") return false;
   const parts = storedHash.split("$");
@@ -902,6 +886,15 @@ async function verifyAdminPasscodeHashWorker(passcode, storedHash) {
   } catch {
     return false;
   }
+}
+var WALLET_RECOVERY_FIELDS = {
+  first_school: { label: "What was the name of your first school?" },
+  favourite_food: { label: "What is your favourite food?" },
+  childhood_friend: { label: "What is the name of your childhood best friend?" },
+  favourite_colour: { label: "What is your favourite colour?" }
+};
+function normalizeWalletRecoveryAnswer(value) {
+  return String(value || "").normalize("NFKC").trim().replace(/\s+/g, " ").toLocaleLowerCase("en");
 }
 async function resolveAdminHmacSecretWorker(db, env) {
   const envSecret = String(env.ADMIN_PANEL_TOKEN_SECRET || "").trim();
@@ -1223,10 +1216,9 @@ function isValidPngChunkCrc(bytes, offset, dataLength) {
   }
   const actual = (crc ^ 4294967295) >>> 0;
   const crcOffset = offset + 8 + dataLength;
-  const expected = (bytes[crcOffset] * 16777216 + (bytes[crcOffset + 1] << 16) + (bytes[crcOffset + 2] << 8) + bytes[crcOffset + 3]) >>> 0;
+  const expected = bytes[crcOffset] * 16777216 + (bytes[crcOffset + 1] << 16) + (bytes[crcOffset + 2] << 8) + bytes[crcOffset + 3] >>> 0;
   return actual === expected;
 }
-
 function parsePngDimensionsAndClean(bytes) {
   if (bytes.length < 33) return { ok: false, reason: "Corrupted PNG image header." };
   const ihdrLen = (bytes[8] << 24 | bytes[9] << 16 | bytes[10] << 8 | bytes[11]) >>> 0;
@@ -2379,8 +2371,13 @@ async function handlePrivateAccountApi(request, url, env) {
         locationDetails,
         businessName: accountType === "business" ? businessName : "",
         registrationDetails: existing?.registrationDetails || {
-          name: fullName, email, phone, whatsapp: whatsapp || phone.replace(/[^0-9]/g, ""),
-          region, district, businessName: accountType === "business" ? businessName : ""
+          name: fullName,
+          email,
+          phone,
+          whatsapp: whatsapp || phone.replace(/[^0-9]/g, ""),
+          region,
+          district,
+          businessName: accountType === "business" ? businessName : ""
         },
         isVerified: verifiedAdminFlag ? true : Boolean(existing?.isVerified),
         joinedDate: existing?.joinedDate || now.split("T")[0],
@@ -3537,7 +3534,7 @@ async function handlePrivateAccountApi(request, url, env) {
         walletPinUpdatedAt: now,
         walletPinFailedAttempts: 0,
         walletPinLockedUntil: "",
-        ...(Object.keys(recoveryAnswerHashes).length === 4 ? { walletPinRecoveryAnswerHashes: recoveryAnswerHashes, walletPinRecoveryVersion: 2, walletPinRecoveryUpdatedAt: now } : {})
+        ...Object.keys(recoveryAnswerHashes).length === 4 ? { walletPinRecoveryAnswerHashes: recoveryAnswerHashes, walletPinRecoveryVersion: 2, walletPinRecoveryUpdatedAt: now } : {}
       };
       const ok = await runUserBatchMutations(usersDb, buildUserMutation(updatedUser));
       return jsonResponse(
@@ -3588,7 +3585,7 @@ async function handlePrivateAccountApi(request, url, env) {
       const existing = rawCallerUser || await findRawUserForAuth(usersDb, auth);
       if (!existing || !existing.walletPinHash) return jsonResponse(request, { success: false, error: "Wallet PIN is not configured." }, 404, "POST, OPTIONS", void 0, env);
       if (existing.accountStatus === "suspended" || existing.accountStatus === "banned") return jsonResponse(request, { success: false, error: "This account cannot reset its Wallet PIN." }, 403, "POST, OPTIONS", void 0, env);
-      const nowSec = Math.floor(Date.now() / 1000);
+      const nowSec = Math.floor(Date.now() / 1e3);
       if (!Number.isFinite(auth.authTime) || nowSec - auth.authTime > 300 || auth.authTime > nowSec + 60) return jsonResponse(request, { success: false, code: "RECENT_GOOGLE_AUTH_REQUIRED", error: "Please re-authenticate with your Google account before resetting your Wallet PIN." }, 401, "POST, OPTIONS", void 0, env);
       const rl = await enforceRateLimit(usersDb, `wpin_recovery_reset:${auth.uid}`, 5, 900);
       if (!rl.allowed) return jsonResponse(request, { success: false, code: "RATE_LIMITED", error: `Too many recovery attempts. Wait ${rl.retryAfterSec}s.` }, 429, "POST, OPTIONS", { "Retry-After": String(rl.retryAfterSec) }, env);
@@ -3603,7 +3600,7 @@ async function handlePrivateAccountApi(request, url, env) {
       }
       const newPin = String(body.newPin || "").trim();
       const confirmPin = String(body.confirmPin || "").trim();
-      if (!/^\d{4,6}$/.test(newPin) || newPin !== confirmPin) return jsonResponse(request, { success: false, error: "Enter matching 4–6 digit PINs." }, 400, "POST, OPTIONS", void 0, env);
+      if (!/^\d{4,6}$/.test(newPin) || newPin !== confirmPin) return jsonResponse(request, { success: false, error: "Enter matching 4\u20136 digit PINs." }, 400, "POST, OPTIONS", void 0, env);
       const pinHash = await hashAdminPasscodeWorker(newPin);
       const now = nowIso();
       const updated = { ...existing, walletPinHash: pinHash.passcodeHash, walletPinUpdatedAt: now, walletPinFailedAttempts: 0, walletPinLockedUntil: "" };
