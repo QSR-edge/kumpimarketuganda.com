@@ -63,7 +63,6 @@ export const SubscriptionGateModal: React.FC = () => {
     transactionId: string;
     reference: string;
     amountUgx: number;
-    checkoutUrl: string;
     customerPhone: string;
   } | null>(null);
   const [jjumaQuote, setJjumaQuote] = useState<{
@@ -285,7 +284,6 @@ export const SubscriptionGateModal: React.FC = () => {
       let sessionId = '';
       let sessionRef = '';
       let sessionAmount = fee;
-      let checkoutUrl = '';
 
       try {
         const proxyRes = await api.jjumaProxyCreate({
@@ -300,7 +298,6 @@ export const SubscriptionGateModal: React.FC = () => {
         sessionId = proxyRes.transactionId;
         sessionRef = proxyRes.reference;
         sessionAmount = proxyRes.amountUgx || fee;
-        checkoutUrl = proxyRes.checkoutUrl;
       } catch (proxyErr: any) {
         try {
           const fallbackRes = await api.createJjumaPayment(
@@ -318,7 +315,6 @@ export const SubscriptionGateModal: React.FC = () => {
           sessionId = fallbackRes.transactionId;
           sessionRef = fallbackRes.reference;
           sessionAmount = fallbackRes.amountUgx || fee;
-          checkoutUrl = fallbackRes.checkoutUrl;
         } catch (fallbackErr: any) {
           throw new Error(
             proxyErr?.message ||
@@ -332,7 +328,6 @@ export const SubscriptionGateModal: React.FC = () => {
         transactionId: sessionId,
         reference: sessionRef,
         amountUgx: sessionAmount,
-        checkoutUrl,
         customerPhone: cleanPhone
       });
 
@@ -374,62 +369,46 @@ export const SubscriptionGateModal: React.FC = () => {
       return;
     }
     setCheckoutWarning('');
-    if (!jjumaSession.checkoutUrl) {
-      addToast('JjumaPay did not provide a secure checkout link. Please go back and try again.', 'error');
-      return;
-    }
-
     setIsInitiatingPay(true);
     try {
-      let checkoutSession = jjumaSession;
-      if (cleanPhone !== jjumaSession.customerPhone) {
-        const jType =
-          checkoutMode === 'renewal'
-            ? 'subscription_renewal'
-            : checkoutMode === 'upgrade'
-              ? 'subscription_upgrade'
-              : 'subscription';
-        const refreshed = await api.jjumaProxyCreate({
-          packageId: selectedPkg.id,
-          type: jType,
-          amountUgx: jjumaSession.amountUgx,
-          customerName: payerName.trim() || currentUser?.name || 'Subscriber',
-          customerEmail: payerEmail.trim() || currentUser?.email || undefined,
-          customerPhone: cleanPhone,
-          description: `Kumpi Market ${selectedPkg.name} Subscription (${checkoutMode})`
-        });
-        checkoutSession = {
-          transactionId: refreshed.transactionId,
-          reference: refreshed.reference,
-          amountUgx: refreshed.amountUgx || jjumaSession.amountUgx,
-          checkoutUrl: refreshed.checkoutUrl,
-          customerPhone: cleanPhone
-        };
-        if (!checkoutSession.checkoutUrl) throw new Error('JjumaPay did not return a secure checkout link.');
-        setJjumaSession(checkoutSession);
-      }
+      const clientRequestId = 'kmu-sub-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+      const payRes = await api.jjumaProxyPay({
+        slug: jjumaSession.transactionId,
+        senderName: payerName.trim() || currentUser?.name || 'Subscriber',
+        senderEmail: payerEmail.trim() || currentUser?.email || undefined,
+        senderPhone: cleanPhone,
+        amount: jjumaSession.amountUgx,
+        displayAmount: jjumaQuote?.totalToPay || jjumaSession.amountUgx,
+        clientRequestId
+      });
 
-      const jType =
-        checkoutMode === 'renewal'
-          ? 'subscription_renewal'
-          : checkoutMode === 'upgrade'
-            ? 'subscription_upgrade'
-            : 'subscription';
+      const resolvedReference = payRes.referenceCode || jjumaSession.reference;
+      const resolvedRequestId = payRes.clientRequestId || clientRequestId;
       setActiveCheckoutContext({
-        type: jType,
-        slug: checkoutSession.transactionId,
-        reference: checkoutSession.reference,
-        feePaidUgx: checkoutSession.amountUgx,
+        type: checkoutMode === 'renewal' ? 'subscription_renewal' : checkoutMode === 'upgrade' ? 'subscription_upgrade' : 'subscription',
+        slug: jjumaSession.transactionId,
+        reference: jjumaSession.reference,
+        referenceCode: resolvedReference,
+        clientRequestId: resolvedRequestId,
+        feePaidUgx: jjumaSession.amountUgx,
         durationDays: selectedPkg.durationDays,
         subscriptionPackageId: selectedPkg.id,
         subscriptionMode: checkoutMode
       });
+      setPayFlowInfo({ referenceCode: resolvedReference, clientRequestId: resolvedRequestId,
+        message: payRes.message || ('Payment prompt sent to ' + cleanPhone + '. Approve it using your Mobile Money PIN.')
+      });
 
-      // Use JJuma's documented hosted checkout so the merchant-enabled payment methods
-      // and Mobile Money authorization are handled by JJuma, not an undocumented push route.
-      window.location.assign(checkoutSession.checkoutUrl);
-    } catch (err: any) {
-      addToast(err?.message || 'Could not open JjumaPay secure checkout.', 'error');
+      if (payRes.verified) {
+        await finalizeSubscriptionActivation(selectedPkg.id, checkoutMode, {
+          transactionId: jjumaSession.transactionId,
+          reference: jjumaSession.reference,
+          clientRequestId: resolvedRequestId,
+          referenceCode: resolvedReference
+        });
+        return;
+      }
+      addToast(payRes.message || ('Mobile Money approval prompt sent to ' + cleanPhone + '. Stay on this page and approve it on your phone.'), 'info');
     } finally {
       setIsInitiatingPay(false);
     }
