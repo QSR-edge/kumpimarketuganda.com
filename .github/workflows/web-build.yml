@@ -1,6 +1,9 @@
 name: Validate Kumpi Market Web Build
 
 on:
+  concurrency:
+    group: kumpi-web-build-${{ github.ref }}
+    cancel-in-progress: true
   pull_request:
     branches: [main, master]
   push:
@@ -42,5 +45,9 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add cloudflare/account-worker.js cloudflare/worker.js
             git commit -m "Build deployable Cloudflare Worker JavaScript"
-            git push
+            # Rebase generated output onto the latest branch head to avoid
+            # non-fast-forward failures when another push lands during the build.
+            git fetch origin "$GITHUB_REF_NAME"
+            git rebase "origin/$GITHUB_REF_NAME"
+            git push origin "HEAD:$GITHUB_REF_NAME"
           fi
