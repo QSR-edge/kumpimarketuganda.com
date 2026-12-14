@@ -535,7 +535,7 @@ export interface PrivacyRequest {
   email: string;
   name: string;
   phone?: string;
-  type: 'deletion' | 'data_request' | 'privacy' | 'complaint' | 'contact';
+  type: 'deletion' | 'data_request' | 'privacy' | 'complaint' | 'contact' | 'phone_change';
   subject: string;
   message: string;
   status: 'pending' | 'in_review' | 'resolved' | 'rejected';
