@@ -414,7 +414,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
     if (!currentUser?.id || isSubmittingWithdrawal) return;
 
     const amt = Math.floor(Number(withdrawAmount));
-    const cleanPhone = withdrawPhone.trim();
+    const cleanPhone = String(currentUser?.phone || '').trim();
 
     if (!withdrawalBreakdown.valid) {
       setWithdrawError(withdrawalBreakdown.reason || 'Invalid withdrawal breakdown.');
@@ -1205,15 +1205,15 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Mobile Money Phone *</label>
+                <label className="block font-semibold text-slate-700 mb-1">Registered Withdrawal Number (Locked)</label>
                 <div className="relative">
                   <Smartphone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="tel"
-                    value={withdrawPhone}
-                    onChange={(e) => setWithdrawPhone(e.target.value)}
-                    placeholder="e.g. 0772 123 456"
-                    className="w-full min-w-0 rounded-xl border border-slate-300 bg-slate-50 py-2 pl-8 pr-2.5 text-[11px] font-semibold outline-none transition focus:border-[#087f70] focus:ring-2 focus:ring-[#087f70]/15"
+                    value={currentUser?.phone || 'No registered phone number'}
+                    readOnly
+                    aria-readonly="true"
+                    className="w-full min-w-0 rounded-xl border border-slate-300 bg-slate-100 py-2 pl-8 pr-2.5 text-[11px] font-semibold text-slate-700 cursor-not-allowed"
                     required
                   />
                 </div>
