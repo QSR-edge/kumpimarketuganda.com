@@ -5810,7 +5810,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       if (!auth) return jsonResponse({ success: false, error: 'Authentication required' }, 401);
       const netParam = toJjumaPayoutNetwork(url.searchParams.get('network'));
       const amtParam = Math.floor(Number(url.searchParams.get('amountUgx') || 0));
-      const phoneParam = normalizeUgandaPhone(String(url.searchParams.get('phone') || callerUser?.phone || ''));
+      const phoneParam = normalizeUgandaPhone(String(callerUser?.phone || ''));
       const networksRes = await fetchJjumaMobileNetworksInWorker(env);
       let quoteRes: any = null;
       if (amtParam > 0 && phoneParam.replace(/\D/g, '').length >= 9) {
@@ -9180,7 +9180,7 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
     if (postAction === 'ambassador-payout-quote') {
       const amountUgx = Math.floor(Number(body.amountUgx || 0));
       const network = toJjumaPayoutNetwork(body.network);
-      const userPhone = normalizeUgandaPhone(String(body.userPhone || body.phone || callerUser?.phone || ''));
+      const userPhone = normalizeUgandaPhone(String(callerUser?.phone || ''));
       const networksRes = await fetchJjumaMobileNetworksInWorker(env);
       let quoteRes: any = null;
       if (amountUgx > 0 && userPhone.replace(/\D/g, '').length >= 9) {
@@ -9225,9 +9225,9 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
 
       const amountUgx = Math.floor(Number(body.amountUgx || 0));
       const network = body.network === 'airtel_money' ? 'airtel_money' : 'mtn_momo';
-      const userPhone = normalizeUgandaPhone(String(body.userPhone || body.phone || callerUser?.phone || callerUser?.whatsapp || ''));
+      const userPhone = normalizeUgandaPhone(String(callerUser?.phone || ''));
       if (!userPhone || userPhone.replace(/\D/g, '').length < 9) {
-        return jsonResponse({ success: false, error: 'Valid Ugandan Mobile Money phone number is required.' }, 400);
+        return jsonResponse({ success: false, code: 'REGISTERED_PHONE_REQUIRED', error: 'Add a valid registered phone number to your Kumpi account before requesting a withdrawal.' }, 400);
       }
 
       const minWithdrawal = Math.max(500, Number(liveSettings?.ambassadorMinWithdrawalUgx ?? 10000));
