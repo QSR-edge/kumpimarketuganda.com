@@ -4498,7 +4498,11 @@ async function verifyJjumaPaymentServerSide(
         const paidAmount = Number(
           d?.source_amount ?? d?.amount ?? d?.transaction?.source_amount ?? d?.transaction?.amount ?? 0
         );
-        if (isPaid && paidAmount >= minFee) {
+        const paidCurrency = String(
+          d?.source_currency ?? d?.currency ?? d?.transaction?.source_currency ?? d?.transaction?.currency ?? ''
+        ).trim().toUpperCase();
+        // A successful status alone is insufficient: only accept a confirmed UGX payment.
+        if (isPaid && paidCurrency === 'UGX' && Number.isFinite(paidAmount) && paidAmount >= minFee) {
           return {
             verified: true,
             amountUgx: paidAmount,
@@ -4544,18 +4548,9 @@ async function verifyJjumaPaymentServerSide(
         const cbAmount = Number(
           cbData?.transaction?.source_amount ?? cbData?.transaction?.amount ?? cbData?.source_amount ?? cbData?.amount ?? 0
         );
-        if (
-          cbPaid &&
-          (providerVerified || completionVerified || cbData?.provider_verification_required === false) &&
-          cbAmount >= minFee
-        ) {
-          return {
-            verified: true,
-            amountUgx: cbAmount,
-            transactionId: primarySlug,
-            reference: String(cbData?.transaction?.reference_code || refCode || primarySlug),
-          };
-        }
+        // Do not trust callback/recovery payloads as proof of payment. They are not
+        // independently authenticated here and may be browser-reachable. Only the
+        // authenticated JJuma verification endpoint above can authorize activation.
       }
     } catch {}
   }
@@ -6840,9 +6835,24 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       let verifiedTxnId = String(p.id || p.transactionId || '');
       let verifiedRef = String(p.reference || verifiedTxnId || '');
       if (!callerIsAdmin) {
+        const paymentKind = String(p.type || p.paymentType || '').trim().toLowerCase();
+        const packageId = String(p.packageId || '').trim();
+        if (!packageId || !paymentKind) {
+          return jsonResponse({ success: false, error: 'A valid package and payment type are required for server-side payment verification.' }, 400);
+        }
+        const authoritativeFee = await resolveAuthoritativeFeeUgx(
+          db,
+          packageId,
+          paymentKind,
+          verifiedAmount,
+          false
+        );
+        if (!Number.isFinite(authoritativeFee) || authoritativeFee <= 0) {
+          return jsonResponse({ success: false, error: 'Unable to determine the required package fee on the server.' }, 400);
+        }
         const payCheck = await verifyJjumaPaymentServerSide(db, env, {
           identifiers: [String(p.transactionId || ''), String(p.id || ''), String(p.reference || '')],
-          expectedMinAmountUgx: Math.max(100, verifiedAmount || 1000),
+          expectedMinAmountUgx: authoritativeFee,
           targetListingId: p.listingId ? String(p.listingId) : undefined,
           sellerId,
           authUid: auth.uid,
@@ -8701,9 +8711,24 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
           return jsonResponse({ success: false, error: 'Payment record belongs to another seller.' }, 403);
         }
         if (!callerIsAdmin) {
+          const paymentKind = String(data.type || data.paymentType || '').trim().toLowerCase();
+          const packageId = String(data.packageId || '').trim();
+          if (!packageId || !paymentKind) {
+            return jsonResponse({ success: false, error: 'A valid package and payment type are required for server-side payment verification.' }, 400);
+          }
+          const authoritativeFee = await resolveAuthoritativeFeeUgx(
+            db,
+            packageId,
+            paymentKind,
+            Number(data.amountUgx || 0),
+            false
+          );
+          if (!Number.isFinite(authoritativeFee) || authoritativeFee <= 0) {
+            return jsonResponse({ success: false, error: 'Unable to determine the required package fee on the server.' }, 400);
+          }
           const payCheck = await verifyJjumaPaymentServerSide(db, env, {
             identifiers: [String(data.transactionId || ''), String(data.id || ''), String(data.reference || '')],
-            expectedMinAmountUgx: Math.max(100, Number(data.amountUgx || 1000)),
+            expectedMinAmountUgx: authoritativeFee,
             targetListingId: data.listingId ? String(data.listingId) : undefined,
             sellerId: callerUser?.id || auth.uid,
             authUid: auth.uid,
