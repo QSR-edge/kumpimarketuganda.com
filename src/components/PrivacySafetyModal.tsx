@@ -30,6 +30,10 @@ export const PrivacySafetyModal: React.FC = () => {
   } = useApp();
 
   const [isExporting, setIsExporting] = useState(false);
+  const [phoneChangeNumber, setPhoneChangeNumber] = useState('');
+  const [phoneChangeReason, setPhoneChangeReason] = useState('');
+  const [isSubmittingPhoneChange, setIsSubmittingPhoneChange] = useState(false);
+
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deletionReason, setDeletionReason] = useState('');
   const [isRequestingDelete, setIsRequestingDelete] = useState(false);
@@ -104,6 +108,23 @@ export const PrivacySafetyModal: React.FC = () => {
     } finally {
       setIsRequestingDelete(false);
     }
+  };
+
+  const handlePhoneChangeRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUser?.id) { addToast('Please sign in first.', 'error'); return; }
+    if (!phoneChangeNumber.trim() || phoneChangeReason.trim().length < 8) {
+      addToast('Enter the new phone number and explain why it must change.', 'error'); return;
+    }
+    setIsSubmittingPhoneChange(true);
+    try {
+      const request = await api.requestPhoneChange(phoneChangeNumber.trim(), phoneChangeReason.trim());
+      setPhoneChangeNumber('');
+      setPhoneChangeReason('');
+      addToast('Phone-number change request submitted (' + request.id + '). Your registered number stays unchanged until admin approval.', 'success');
+    } catch (err: any) {
+      addToast(err?.message || 'Could not submit phone-number change request.', 'error');
+    } finally { setIsSubmittingPhoneChange(false); }
   };
 
   const handleSubmitContact = async (e: React.FormEvent) => {
@@ -1157,6 +1178,18 @@ export const PrivacySafetyModal: React.FC = () => {
                 </p>
               </div>
 
+              <div className="p-4 rounded-xl border border-amber-200 bg-amber-50 space-y-3">
+                <div>
+                  <h4 className="text-xs font-black text-slate-900">Request a registered phone-number change</h4>
+                  <p className="text-[11px] text-slate-600 mt-1">Current registered number: <strong>{currentUser?.phone || 'Not set'}</strong>. This number receives wallet withdrawals. You cannot edit it directly; submit a request and wait for an administrator's decision.</p>
+                </div>
+                <form onSubmit={handlePhoneChangeRequest} className="space-y-2">
+                  <input type="tel" required value={phoneChangeNumber} onChange={(e) => setPhoneChangeNumber(e.target.value)} placeholder="+256 7XX XXX XXX" className="w-full min-h-[40px] px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl" />
+                  <textarea required minLength={8} rows={2} value={phoneChangeReason} onChange={(e) => setPhoneChangeReason(e.target.value)} placeholder="Explain why you need to change your registered number" className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl resize-none" />
+                  <button type="submit" disabled={isSubmittingPhoneChange || !currentUser?.id} className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-bold disabled:opacity-50">{isSubmittingPhoneChange ? 'Submitting...' : 'Submit number-change request'}</button>
+                </form>
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {/* Update My Info */}
                 <div className="p-4 rounded-xl border border-slate-200 bg-slate-50 flex flex-col justify-between gap-3">
@@ -1166,7 +1199,7 @@ export const PrivacySafetyModal: React.FC = () => {
                       <span>Update My Information</span>
                     </div>
                     <p className="text-[11px] text-slate-600">
-                      Edit your phone number, WhatsApp, region, district, business name, or account type anytime without creating a duplicate account.
+                      Update your WhatsApp, region, district, business name, or account type. Your registered phone number can only change after admin approval.
                     </p>
                   </div>
                   <button
