@@ -10224,11 +10224,29 @@ async function handleJjuma(request: Request, url: URL, env: Env): Promise<Respon
         return { upstreamRes, payData };
       };
 
-      let quoteSnapshot = await fetchLiveQuote();
-      let { upstreamRes, payData } = await submitPay(quoteSnapshot);
-      if (upstreamRes.status === 409) {
-        quoteSnapshot = await fetchLiveQuote();
-        ({ upstreamRes, payData } = await submitPay(quoteSnapshot));
+      const quoteSnapshot = await fetchLiveQuote();
+      const { upstreamRes, payData } = await submitPay(quoteSnapshot);
+      const upstreamMessage = String(payData?.detail || payData?.message || payData?.error || '').trim();
+      const isAlreadyInitializing =
+        upstreamRes.status === 409 ||
+        /payment initialization is already in progress|initiali[sz]ation.*already.*progress/i.test(upstreamMessage);
+
+      // A duplicate/in-flight response must never trigger a second collection request.
+      // Keep the customer on Kumpi and require status reconciliation before another attempt.
+      if (isAlreadyInitializing) {
+        return jsonResponse(
+          {
+            success: false,
+            verified: false,
+            status: 'initializing',
+            existingRequest: true,
+            redirectRequired: false,
+            checkoutUrl: '',
+            clientRequestId,
+            error: 'A payment request is already being processed. No new PIN prompt was sent by this response. Check payment status before trying again.',
+          },
+          409
+        );
       }
 
       if (!upstreamRes.ok) {
