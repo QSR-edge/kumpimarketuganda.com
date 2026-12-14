@@ -3275,6 +3275,18 @@ export const api = {
     });
     const ct = response.headers.get('content-type') || '';
     const data = ct.includes('application/json') ? await response.json().catch(() => ({})) : {};
+    // A 409 with an existing in-flight request is recoverable, not a fresh
+    // payment failure. Keep the customer in the same checkout and reconcile it.
+    if (!response.ok && data?.existingRequest && ['initializing', 'pending'].includes(String(data?.status || '').toLowerCase())) {
+      return {
+        ...data,
+        success: true,
+        verified: false,
+        action: data?.action || 'provider_flow',
+        redirectRequired: false,
+        checkoutUrl: '',
+      };
+    }
     if (!response.ok || !data?.success) {
       throw new Error(data?.error || 'Payment initiation failed');
     }

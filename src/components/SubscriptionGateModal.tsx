@@ -371,7 +371,19 @@ export const SubscriptionGateModal: React.FC = () => {
     setCheckoutWarning('');
     setIsInitiatingPay(true);
     try {
-      const clientRequestId = 'kmu-sub-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+      // Keep one stable request ID per checkout session so retries recover
+      // the original provider request rather than creating a second collection.
+      const requestStorageKey = `kmu_jjuma_request_${jjumaSession.transactionId}`;
+      let clientRequestId = '';
+      try {
+        clientRequestId = localStorage.getItem(requestStorageKey) || '';
+        if (!clientRequestId) {
+          clientRequestId = 'kmu-sub-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+          localStorage.setItem(requestStorageKey, clientRequestId);
+        }
+      } catch {
+        clientRequestId = 'kmu-sub-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+      }
       const payRes = await api.jjumaProxyPay({
         slug: jjumaSession.transactionId,
         senderName: payerName.trim() || currentUser?.name || 'Subscriber',

@@ -1030,7 +1030,18 @@ export const PostAdWizardModal: React.FC = () => {
     setIsInitiatingPay(true);
     try {
       const amountToCharge = jjumaSession.amountUgx || PUBLISHING_FEE_UGX;
-      const clientRequestId = `kmu-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      // Reuse the same id for this checkout session after timeouts/retries.
+      const requestStorageKey = `kmu_jjuma_request_${jjumaSession.transactionId}`;
+      let clientRequestId = '';
+      try {
+        clientRequestId = localStorage.getItem(requestStorageKey) || '';
+        if (!clientRequestId) {
+          clientRequestId = `kmu-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+          localStorage.setItem(requestStorageKey, clientRequestId);
+        }
+      } catch {
+        clientRequestId = `kmu-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      }
       const payRes = await api.jjumaProxyPay({
         slug: jjumaSession.transactionId,
         senderName: cleanName,
