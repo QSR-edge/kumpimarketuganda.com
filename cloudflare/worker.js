@@ -8600,6 +8600,7 @@ async function handleJjuma(request, url, env) {
       );
       const candidateOrigin = String(env.APP_URL || url.origin || "https://www.kumpimarketuganda.com").replace(/\/$/, "");
       const runtimeOrigin = candidateOrigin.startsWith("https://") ? candidateOrigin : "https://www.kumpimarketuganda.com";
+      const runtimeOrigin = 'https://www.kumpimarketuganda.com';
       const upstreamRes = await fetch(`${JJUMA_API_BASE}/api/v1/payments/create`, {
         method: "POST",
         headers: {
@@ -9022,6 +9023,7 @@ async function handleLegacyJjumaCreate(request, url, env) {
   const reference = `JJPAY-${isSubscriptionPayment ? "SUB" : isRenewal ? "REN" : "POST"}-${Date.now().toString().slice(-6)}-${Math.floor(1e3 + Math.random() * 9e3)}`;
   const candidateOrigin = String(env.APP_URL || url.origin || "https://www.kumpimarketuganda.com").replace(/\/$/, "");
   const runtimeOrigin = candidateOrigin.startsWith("https://") ? candidateOrigin : "https://www.kumpimarketuganda.com";
+  const runtimeOrigin = 'https://www.kumpimarketuganda.com';
   const upstreamRes = await fetch(`${JJUMA_API_BASE}/api/v1/payments/create`, {
     method: "POST",
     headers: {
