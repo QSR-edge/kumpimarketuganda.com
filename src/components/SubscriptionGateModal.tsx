@@ -761,8 +761,9 @@ export const SubscriptionGateModal: React.FC = () => {
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Mobile Money Number <span className="text-rose-600">*</span>
+                    Payment Phone Number (any MTN or Airtel number) <span className="text-rose-600">*</span>
                   </label>
+                  <p className="text-[10.5px] text-slate-500 mb-1">You may pay using another person's number. It does not have to match your Kumpi registered number.</p>
                   <input
                     type="tel"
                     value={payerPhone}
