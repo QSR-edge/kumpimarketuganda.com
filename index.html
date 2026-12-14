@@ -121,17 +121,7 @@
     <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
   </head>
   <body style="margin: 0; padding: 0; background-color: #e9eef4; color: #0f172a; min-height: 100vh;">
-    <div id="root" style="min-height: 100vh; background-color: #e9eef4;">
-      <div id="kmu-startup-fallback" role="status" aria-label="Kumpi Market loading" style="min-height:100vh;display:flex;align-items:center;justify-content:center;box-sizing:border-box;background:#e9eef4;">
-        <div style="display:flex;flex-direction:column;align-items:center;gap:14px;">
-          <img src="/pwa-192x192.png" alt="" width="64" height="64" style="object-fit:contain;border-radius:50%;">
-          <div style="width:88px;height:6px;border-radius:99px;background:#dbe3ec;overflow:hidden;">
-            <div style="width:50%;height:100%;border-radius:99px;background:#047857;animation:kmu-loading 1s ease-in-out infinite alternate;"></div>
-          </div>
-        </div>
-      </div>
-      <style>@keyframes kmu-loading{from{transform:translateX(0)}to{transform:translateX(88px)}}</style>
-    </div>
+    <div id="root" style="min-height: 100vh; background-color: #e9eef4;"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
