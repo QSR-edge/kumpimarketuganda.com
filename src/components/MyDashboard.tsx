@@ -278,10 +278,7 @@ export const MyDashboard: React.FC = () => {
   const [editName, setEditName] = useState<string>(currentUser?.name || '');
   const [editBusinessName, setEditBusinessName] = useState<string>(currentUser?.businessName || '');
   const [editOwnerFullName, setEditOwnerFullName] = useState<string>(currentUser?.ownerFullName || currentUser?.name || '');
-  const [phoneChangeNewNumber, setPhoneChangeNewNumber] = useState('');
-  const [phoneChangeReason, setPhoneChangeReason] = useState('');
-  const [isSubmittingPhoneChange, setIsSubmittingPhoneChange] = useState(false);
-  const [phoneChangeRequestSubmitted, setPhoneChangeRequestSubmitted] = useState(false);
+  const [editPhone, setEditPhone] = useState<string>(currentUser?.phone || '');
   const [editWhatsapp, setEditWhatsapp] = useState<string>(currentUser?.whatsapp || '');
   const [editRegion, setEditRegion] = useState<string>(
     currentUser?.region || inferRegionFromDistrict(currentUser?.district || 'Kampala Capital City')
@@ -310,6 +307,7 @@ export const MyDashboard: React.FC = () => {
       setEditName(currentUser.name || '');
       setEditBusinessName(currentUser.businessName || '');
       setEditOwnerFullName(currentUser.ownerFullName || currentUser.name || '');
+      setEditPhone(currentUser.phone || '');
       setEditWhatsapp(currentUser.whatsapp || '');
       const dist = currentUser.district || 'Kampala Capital City';
       setEditDistrict(dist);
@@ -649,6 +647,7 @@ export const MyDashboard: React.FC = () => {
       const effectiveAccountType = isAdmin ? editAccountType : (currentUser.accountType || 'regular');
       await updateOwnProfile({
         ...(isAdmin ? { accountType: editAccountType } : {}),
+        phone: editPhone.trim(),
         whatsapp: editWhatsapp.trim(),
         region: resolvedRegion,
         district: editDistrict,
@@ -666,26 +665,6 @@ export const MyDashboard: React.FC = () => {
     }
   };
 
-  const handleSubmitPhoneChangeRequest = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!currentUser) return;
-    if (phoneChangeNewNumber.replace(/[^0-9]/g, '').length < 9 || phoneChangeReason.trim().length < 8) {
-      addToast('Enter a valid new phone number and explain why it must be changed.', 'error');
-      return;
-    }
-    setIsSubmittingPhoneChange(true);
-    try {
-      await api.requestPhoneChange(phoneChangeNewNumber.trim(), phoneChangeReason.trim());
-      setPhoneChangeNewNumber('');
-      setPhoneChangeReason('');
-      setPhoneChangeRequestSubmitted(true);
-      addToast('Phone-number change request sent to the administrator for review.', 'success');
-    } catch (err: any) {
-      addToast(err?.message || 'Could not submit phone-number change request.', 'error');
-    } finally {
-      setIsSubmittingPhoneChange(false);
-    }
-  };
 
   const handleKycPhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -2876,27 +2855,16 @@ export const MyDashboard: React.FC = () => {
                   </div>
                 )}
 
-                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2">
-                  <p className="text-[11px] text-amber-900">Your registered number can only be changed after administrator approval. Use the request form below if you have a new number.</p>
-                  {phoneChangeRequestSubmitted && <p className="text-xs font-bold text-emerald-700">Your request has been submitted for admin review.</p>}
-                  <form onSubmit={handleSubmitPhoneChangeRequest} className="space-y-2">
-                    <label className="block text-xs font-semibold text-slate-700">Request a phone-number change</label>
-                    <input type="tel" value={phoneChangeNewNumber} onChange={e => setPhoneChangeNewNumber(e.target.value)} placeholder="New MTN or Airtel number" className="w-full min-h-[42px] px-3.5 py-2 text-xs sm:text-sm bg-white border border-slate-200 rounded-xl" required />
-                    <textarea value={phoneChangeReason} onChange={e => setPhoneChangeReason(e.target.value)} placeholder="Explain why you need to change your registered number" rows={2} className="w-full px-3.5 py-2 text-xs sm:text-sm bg-white border border-slate-200 rounded-xl resize-y" required />
-                    <button type="submit" disabled={isSubmittingPhoneChange} className="px-3 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold disabled:opacity-50">{isSubmittingPhoneChange ? 'Submitting...' : 'Submit phone-change request'}</button>
-                  </form>
-                </div>
-
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">Phone Number (Locked)</label>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">Phone Number</label>
                     <input
                       type="tel"
                       required
-                      value={currentUser.phone || 'No registered number'}
-                      readOnly
-                      aria-readonly="true"
-                      className="w-full min-h-[42px] px-3.5 py-2 text-xs sm:text-sm bg-slate-100 border border-slate-200 rounded-xl text-slate-700 cursor-not-allowed"
+                      value={editPhone}
+                      onChange={e => setEditPhone(e.target.value)}
+                      placeholder="Enter your MTN or Airtel number"
+                      className="w-full min-h-[42px] px-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     />
                   </div>
                   <div>
