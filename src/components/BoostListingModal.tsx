@@ -366,9 +366,6 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
       }
 
       const clientRequestId = `kmu-boost-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.kumpimarketuganda.com';
-      const returnUrl = `${origin}/?kmu_pay_return=1&slug=${encodeURIComponent(activeSlug)}&ref=${encodeURIComponent(activeRef)}`;
-
       const res = await api.jjumaProxyPay({
         slug: activeSlug,
         senderPhone: cleanPhone,
@@ -376,8 +373,7 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
         senderEmail: cleanEmail,
         amount: chargeAmount,
         displayAmount: quote?.totalToPay || chargeAmount,
-        clientRequestId,
-        redirectUrl: returnUrl
+        clientRequestId
       });
 
       const resolvedRefCode = res?.referenceCode || activeRef;
