@@ -3254,7 +3254,6 @@ export const api = {
     amount: number;
     displayAmount?: number;
     clientRequestId?: string;
-    redirectUrl?: string;
   }): Promise<{
     success: boolean;
     verified: boolean;
