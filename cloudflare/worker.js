@@ -5772,13 +5772,11 @@ async function handleD1(request, url, env) {
           return jsonResponse({ success: false, error: payCheck.error || "Payment could not be verified." }, payCheck.replayed ? 409 : 402);
         }
         verifiedAmount = payCheck.amountUgx;
-        // Always persist the provider-verified transaction ID; never trust a client-supplied payment ID.
         verifiedTxnId = String(payCheck.transactionId || "").trim();
         verifiedRef = String(payCheck.reference || "").trim();
         if (!verifiedTxnId || !verifiedRef) {
           return jsonResponse({ success: false, error: "JjumaPay verification did not return a usable transaction identity." }, 502);
         }
-        // Re-check the canonical provider identity, because it may differ from every client-supplied identifier.
         let canonicalExisting;
         try {
           canonicalExisting = await db.prepare(`SELECT id FROM payments WHERE (id = ? OR reference = ?) AND lower(status) = 'successful' LIMIT 1`).bind(verifiedTxnId, verifiedRef).first();
