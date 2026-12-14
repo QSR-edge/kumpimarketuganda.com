@@ -45,22 +45,24 @@ interface ErrorBoundaryProps {
 interface ErrorBoundaryState {
   hasError: boolean;
   retryCount: number;
+  errorMessage: string;
 }
 
 class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   constructor(props: ErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false, retryCount: 0 };
+    this.state = { hasError: false, retryCount: 0, errorMessage: '' };
   }
 
   static getDerivedStateFromError(): ErrorBoundaryState {
-    return { hasError: true, retryCount: 0 };
+    return { hasError: true, retryCount: 0, errorMessage: '' };
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     // Keep technical details private on this device so the cause can be diagnosed
     // without exposing stack traces or account information to marketplace visitors.
     console.error('Kumpi Market screen recovery:', error, errorInfo);
+    this.setState({ errorMessage: String(error?.message || error?.name || 'Unknown startup error').slice(0, 180) });
     try {
       sessionStorage.setItem('kmu_last_render_failure', JSON.stringify({
         name: String(error?.name || 'Error').slice(0, 100),
@@ -95,6 +97,11 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
             <p className="text-sm leading-relaxed text-slate-600 mb-4">
               This page could not finish loading. Your account and saved information have not been deleted. Please try again.
             </p>
+            {this.state.errorMessage && (
+              <p className="w-full mb-4 rounded-lg bg-slate-100 px-3 py-2 text-left text-[11px] leading-relaxed text-slate-600 break-words" aria-label="Startup diagnostic">
+                Loading issue: {this.state.errorMessage}
+              </p>
+            )}
             <button
               type="button"
               onClick={this.handleRetry}
@@ -312,21 +319,33 @@ const AppContent: React.FC = () => {
     } catch {}
   }, []);
 
-  // Silently preload secondary chunks in idle background
+  // Keep first visits light on mobile data. Only warm secondary screens
+  // on a fast, non-metered connection when the device is idle.
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const connection = (navigator as any).connection;
+    const effectiveType = String(connection?.effectiveType || '').toLowerCase();
+    const isConstrained = Boolean(connection?.saveData) || effectiveType.includes('2g') || effectiveType.includes('3g');
+    const isSmallScreen = window.matchMedia?.('(max-width: 767px)').matches;
+    if (isConstrained || (isSmallScreen && effectiveType !== '4g')) return;
+
     const prefetchIdle = () => {
-      import('./components/SearchResultsView');
-      import('./components/PostAdWizardModal');
-      import('./components/AuthModal');
-      import('./components/MyDashboard');
+      void import('./components/SearchResultsView');
+      void import('./components/PostAdWizardModal');
+      void import('./components/AuthModal');
+      void import('./components/MyDashboard');
     };
-    if (typeof window !== 'undefined') {
-      if ('requestIdleCallback' in window) {
-        (window as any).requestIdleCallback(prefetchIdle);
-      } else {
-        setTimeout(prefetchIdle, 1200);
-      }
+    let idleId: number | undefined;
+    let timerId: number | undefined;
+    if ('requestIdleCallback' in window) {
+      idleId = (window as any).requestIdleCallback(prefetchIdle, { timeout: 8000 });
+    } else {
+      timerId = window.setTimeout(prefetchIdle, 5000);
     }
+    return () => {
+      if (idleId !== undefined && 'cancelIdleCallback' in window) (window as any).cancelIdleCallback(idleId);
+      if (timerId !== undefined) window.clearTimeout(timerId);
+    };
   }, []);
 
   // Auto-detect redirect from Jjuma, Flutterwave, or PesaPal and strictly verify before instant posting
