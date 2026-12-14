@@ -1962,6 +1962,19 @@ async function handlePrivateAccountApi(request, url, env) {
       }
       return jsonResponse(request, { success: true, configured: true, users }, 200, "GET, OPTIONS", void 0, env);
     }
+    if (action === "phone-change-requests") {
+      const wantsAll = url.searchParams.get("all") === "1";
+      if (wantsAll && !callerIsAdmin) return jsonResponse(request, { success: false, error: "Administrator permission required." }, 403, "GET, OPTIONS", void 0, env);
+      const q = wantsAll ? await usersDb.prepare(`SELECT raw_json FROM privacy_requests WHERE type = 'phone_change' ORDER BY created_at DESC LIMIT 500`).all() : await usersDb.prepare(`SELECT raw_json FROM privacy_requests WHERE type = 'phone_change' AND (user_id = ? OR user_id = ?) ORDER BY created_at DESC LIMIT 100`).bind(callerUser?.id || auth.uid, auth.uid).all();
+      const requests = (q.results || []).map((r) => {
+        try {
+          return JSON.parse(r.raw_json);
+        } catch {
+          return null;
+        }
+      }).filter(Boolean);
+      return jsonResponse(request, { success: true, requests }, 200, "GET, OPTIONS", void 0, env);
+    }
     if (action === "privacy-requests") {
       const wantsAll = url.searchParams.get("all") === "1";
       if (wantsAll && !callerIsAdmin) {
@@ -2567,6 +2580,50 @@ async function handlePrivateAccountApi(request, url, env) {
         env
       );
     }
+    if (postAction === "request-phone-change") {
+      const existing = rawCallerUser || await findRawUserForAuth(usersDb, auth);
+      if (!existing) return jsonResponse(request, { success: false, error: "Account not found." }, 404, "POST, OPTIONS", void 0, env);
+      const newPhone = sanitizePlainTextInput(body.newPhone || body.phone, 50);
+      const digits = newPhone.replace(/\\D/g, "");
+      const reason = sanitizePlainTextInput(body.reason, 500);
+      if (digits.length < 9 || digits.length > 12) return jsonResponse(request, { success: false, error: "Enter a valid Ugandan phone number." }, 400, "POST, OPTIONS", void 0, env);
+      if (digits.slice(-9) === String(existing.phone || "").replace(/\\D/g, "").slice(-9)) return jsonResponse(request, { success: false, error: "That is already your registered phone number." }, 400, "POST, OPTIONS", void 0, env);
+      if (reason.length < 8) return jsonResponse(request, { success: false, error: "Explain why you need to change your registered number." }, 400, "POST, OPTIONS", void 0, env);
+      const pending = await usersDb.prepare(`SELECT id FROM privacy_requests WHERE user_id = ? AND type = 'phone_change' AND status = 'pending' LIMIT 1`).bind(auth.uid).first();
+      if (pending?.id) return jsonResponse(request, { success: false, error: "You already have a pending phone-number change request." }, 409, "POST, OPTIONS", void 0, env);
+      const id = `phone_change_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      const now = nowIso();
+      const rec = { id, userId: auth.uid, email: auth.email, type: "phone_change", subject: "Registered phone number change", currentPhone: String(existing.phone || ""), requestedPhone: newPhone, message: reason, reason, status: "pending", createdAt: now, updatedAt: now };
+      const result = await usersDb.prepare(`INSERT INTO privacy_requests (id, user_id, email, type, subject, message, status, created_at, updated_at, raw_json) VALUES (?, ?, ?, 'phone_change', ?, ?, 'pending', ?, ?, ?)`).bind(id, auth.uid, auth.email, rec.subject, reason, now, now, JSON.stringify(rec)).run();
+      return jsonResponse(request, { success: result.success !== false, request: rec }, result.success === false ? 502 : 201, "POST, OPTIONS", void 0, env);
+    }
+    if (postAction === "admin-review-phone-change") {
+      if (!callerIsAdmin) return jsonResponse(request, { success: false, error: "Administrator permission required." }, 403, "POST, OPTIONS", void 0, env);
+      const requestId = String(body.requestId || body.id || "").trim();
+      const decision = String(body.decision || "").toLowerCase();
+      const adminReason = sanitizePlainTextInput(body.adminReason || body.reason, 500);
+      if (!requestId || !["approved", "rejected"].includes(decision) || adminReason.length < 5) return jsonResponse(request, { success: false, error: "Request ID, approval/rejection, and an admin reason are required." }, 400, "POST, OPTIONS", void 0, env);
+      const row = await usersDb.prepare(`SELECT raw_json FROM privacy_requests WHERE id = ? AND type = 'phone_change' LIMIT 1`).bind(requestId).first();
+      if (!row?.raw_json) return jsonResponse(request, { success: false, error: "Phone-change request not found." }, 404, "POST, OPTIONS", void 0, env);
+      const rec = JSON.parse(row.raw_json);
+      if (rec.status !== "pending") return jsonResponse(request, { success: false, error: "This request has already been reviewed." }, 409, "POST, OPTIONS", void 0, env);
+      if (decision === "approved") {
+        const userRow = await usersDb.prepare(`SELECT raw_json FROM users WHERE id = ? LIMIT 1`).bind(String(rec.userId)).first();
+        if (!userRow?.raw_json) return jsonResponse(request, { success: false, error: "The account for this request no longer exists." }, 404, "POST, OPTIONS", void 0, env);
+        const target = JSON.parse(userRow.raw_json);
+        target.phone = String(rec.requestedPhone || "");
+        target.phoneChangedAt = nowIso();
+        target.phoneChangeApprovedBy = auth.uid;
+        const saved = await runUserBatchMutations(usersDb, buildUserMutation(target));
+        if (!saved) return jsonResponse(request, { success: false, error: "Could not update the registered phone number." }, 502, "POST, OPTIONS", void 0, env);
+      }
+      const now = nowIso();
+      const updated = { ...rec, status: decision, adminReason, reviewedAt: now, reviewedBy: auth.uid, reviewedByEmail: auth.email, updatedAt: now };
+      const savedReq = await usersDb.prepare(`UPDATE privacy_requests SET status = ?, message = ?, updated_at = ?, raw_json = ? WHERE id = ? AND status = 'pending'`).bind(decision, adminReason, now, JSON.stringify(updated), requestId).run();
+      if (savedReq.success === false) return jsonResponse(request, { success: false, error: "Could not save the review decision." }, 502, "POST, OPTIONS", void 0, env);
+      await recordPrivateAuditLog(usersDb, auth, callerUser, { action: `PHONE_CHANGE_${decision.toUpperCase()}`, targetType: "user", targetId: String(rec.userId), details: `Phone change request ${requestId} ${decision}. Reason: ${adminReason}` });
+      return jsonResponse(request, { success: true, request: updated }, 200, "POST, OPTIONS", void 0, env);
+    }
     if (postAction === "update-profile") {
       const existing = rawCallerUser || await findRawUserForAuth(usersDb, auth);
       if (!existing) {
@@ -2632,10 +2689,10 @@ async function handlePrivateAccountApi(request, url, env) {
         nextAvatarUrl = avatarRes.avatarUrl;
         nextAvatarKey = avatarRes.avatarR2Key;
       }
-      const nextPhone = typeof body.phone === "string" && body.phone.trim() ? sanitizePlainTextInput(body.phone, 50) : existing.phone;
-      if (nextPhone && nextPhone.replace(/\D/g, "").length < 8) {
-        return jsonResponse(request, { success: false, error: "Valid phone number is required." }, 400, "POST, OPTIONS", void 0, env);
+      if (typeof body.phone === "string" && body.phone.trim() && sanitizePlainTextInput(body.phone, 50) !== String(existing.phone || "")) {
+        return jsonResponse(request, { success: false, code: "PHONE_CHANGE_APPROVAL_REQUIRED", error: "Your registered phone number can only be changed after an administrator approves a phone-change request." }, 403, "POST, OPTIONS", void 0, env);
       }
+      const nextPhone = String(existing.phone || "");
       const nextName = typeof body.name === "string" && body.name.trim() ? sanitizePlainTextInput(body.name, 120) : existing.name;
       if (!nextName || nextName.length < 2) {
         return jsonResponse(request, { success: false, error: "Valid full name is required." }, 400, "POST, OPTIONS", void 0, env);
