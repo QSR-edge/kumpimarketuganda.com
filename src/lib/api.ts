@@ -1336,16 +1336,35 @@ export const api = {
     return { success: true, request: reqObj };
   },
 
+  requestPhoneChange: async (newPhone: string, reason: string): Promise<any> => {
+    const res = await fetchAccountWorkerJson<{ success: boolean; request?: any }>('?action=request-phone-change', {
+      method: 'POST', body: JSON.stringify({ newPhone: sanitizePhoneInput(newPhone, 50), reason: sanitizePlainText(reason, 500) })
+    });
+    if (!res?.request) throw new Error('Could not submit phone-number change request.');
+    return res.request;
+  },
+
+  adminReviewPhoneChange: async (requestId: string, decision: 'approved' | 'rejected', adminReason: string): Promise<any> => {
+    const res = await fetchAccountWorkerJson<{ success: boolean; request?: any }>('?action=admin-review-phone-change', {
+      method: 'POST', body: JSON.stringify({ requestId, decision, adminReason: sanitizePlainText(adminReason, 500) })
+    });
+    if (!res?.success || !res.request) throw new Error('Could not save the phone-number change decision.');
+    return res.request;
+  },
+
   getPrivacyRequests: async (all = false): Promise<PrivacyRequest[]> => {
     try {
-      const res = await fetchAccountWorkerJson<{
-        success?: boolean;
-        requests?: PrivacyRequest[];
-        privacyRequests?: PrivacyRequest[];
-      }>(`?action=privacy-requests${all ? '&all=1' : ''}`);
-      if (Array.isArray(res?.requests)) return res.requests;
-      if (Array.isArray(res?.privacyRequests)) return res.privacyRequests;
-      return [];
+      const [res, phoneRes] = await Promise.all([
+        fetchAccountWorkerJson<{ success?: boolean; requests?: PrivacyRequest[]; privacyRequests?: PrivacyRequest[] }>(`?action=privacy-requests${all ? '&all=1' : ''}`),
+        fetchAccountWorkerJson<{ success?: boolean; requests?: any[] }>(`?action=phone-change-requests${all ? '&all=1' : ''}`).catch(() => ({ requests: [] }))
+      ]);
+      const normal = Array.isArray(res?.requests) ? res.requests : Array.isArray(res?.privacyRequests) ? res.privacyRequests : [];
+      const phoneChanges = (phoneRes?.requests || []).map((r: any) => ({
+        ...r, name: r.name || r.userName || 'Kumpi user', phone: r.currentPhone || '',
+        type: 'phone_change', subject: r.subject || 'Registered phone number change',
+        message: r.reason || r.message || '', adminNotes: r.adminReason || ''
+      }));
+      return [...phoneChanges, ...normal].sort((a: any, b: any) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
     } catch {
       return [];
     }
