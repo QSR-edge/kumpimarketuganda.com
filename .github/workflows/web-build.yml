@@ -1,9 +1,10 @@
 name: Validate Kumpi Market Web Build
 
+concurrency:
+  group: kumpi-web-build-${{ github.ref }}
+  cancel-in-progress: false
+
 on:
-  concurrency:
-    group: kumpi-web-build-${{ github.ref }}
-    cancel-in-progress: true
   pull_request:
     branches: [main, master]
   push:
@@ -39,6 +40,7 @@ jobs:
           node --check cloudflare/worker.js
 
       - name: Commit generated Worker files
+        if: github.event_name == 'push'
         run: |
           if ! git diff --quiet -- cloudflare/account-worker.js cloudflare/worker.js; then
             git config user.name "github-actions[bot]"
