@@ -8768,19 +8768,52 @@ async function handleJjuma(request, url, env) {
       const upstreamMessage = String(payData?.detail || payData?.message || payData?.error || "").trim();
       const isAlreadyInitializing = upstreamRes.status === 409 || /payment initialization is already in progress|initiali[sz]ation.*already.*progress/i.test(upstreamMessage);
       if (isAlreadyInitializing) {
-        return jsonResponse(
-          {
-            success: false,
-            verified: false,
-            status: "initializing",
-            existingRequest: true,
-            redirectRequired: false,
-            checkoutUrl: "",
-            clientRequestId,
-            error: "A payment request is already being processed. No new PIN prompt was sent by this response. Check payment status before trying again."
-          },
-          409
+        let recoveryData = {};
+        try {
+          const recoveryQs = new URLSearchParams({
+            recovery: "attempt",
+            client_request_id: clientRequestId
+          });
+          const recoveryRes = await fetch(
+            `${JJUMA_API_BASE}/api/pay/${encodeURIComponent(slug)}/callback?${recoveryQs.toString()}`,
+            { headers: { Accept: "application/json" } }
+          );
+          if (recoveryRes.ok) recoveryData = await recoveryRes.json().catch(() => ({}));
+        } catch {
+        }
+        const recoveredTransaction = recoveryData?.transaction && typeof recoveryData.transaction === "object" ? recoveryData.transaction : {};
+        const recoveredStatuses = [
+          recoveryData?.status,
+          recoveryData?.payment_status,
+          recoveredTransaction?.status,
+          recoveredTransaction?.payment_status
+        ].filter((value) => typeof value === "string" && String(value).trim()).map((value) => String(value).trim().toLowerCase());
+        const recoveredPaid = recoveredStatuses.some(
+          (value) => ["success", "successful", "completed", "paid"].includes(value)
         );
+        const recoveredFailed = recoveredStatuses.find(
+          (value) => ["failed", "expired", "cancelled", "canceled", "rejected", "terminal_unsuccessful"].includes(value)
+        );
+        const recoveredReference = String(
+          recoveredTransaction?.reference_code || recoveryData?.reference_code || recoveryData?.transaction_reference || recoveryData?.reference || ""
+        );
+        const recoveredProviderVerified = Boolean(recoveryData?.provider_verified);
+        const recoveredCompletionVerified = Boolean(recoveryData?.completion_verified);
+        const recoveredIsVerified = recoveredPaid && (recoveredProviderVerified || recoveredCompletionVerified || recoveryData?.provider_verification_required === false);
+        return jsonResponse({
+          success: true,
+          verified: recoveredIsVerified,
+          status: recoveredIsVerified ? "successful" : recoveredFailed || "initializing",
+          action: "provider_flow",
+          existingRequest: true,
+          redirectRequired: false,
+          checkoutUrl: "",
+          referenceCode: recoveredReference,
+          clientRequestId,
+          providerVerified: recoveredProviderVerified,
+          completionVerified: recoveredCompletionVerified,
+          message: recoveredIsVerified ? "Your existing Mobile Money payment has been recovered and verified." : recoveredFailed ? sanitizeMessage(recoveryData?.message, `The existing payment ${recoveredFailed}.`) : "Your existing payment request is being recovered. No duplicate charge was created. If a Mobile Money PIN prompt is already on your phone, approve it; otherwise check payment status again shortly."
+        });
       }
       if (!upstreamRes.ok) {
         return jsonResponse(
