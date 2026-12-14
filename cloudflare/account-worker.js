@@ -2584,7 +2584,7 @@ async function handlePrivateAccountApi(request, url, env) {
       const existing = rawCallerUser || await findRawUserForAuth(usersDb, auth);
       if (!existing) return jsonResponse(request, { success: false, error: "Account not found." }, 404, "POST, OPTIONS", void 0, env);
       const newPhone = sanitizePlainTextInput(body.newPhone || body.phone, 50);
-      const digits = newPhone.replace(/\\D/g, "");
+      const digits = newPhone.replace(/\D/g, "");
       const reason = sanitizePlainTextInput(body.reason, 500);
       if (digits.length < 9 || digits.length > 12) return jsonResponse(request, { success: false, error: "Enter a valid Ugandan phone number." }, 400, "POST, OPTIONS", void 0, env);
       if (digits.slice(-9) === String(existing.phone || "").replace(/\\D/g, "").slice(-9)) return jsonResponse(request, { success: false, error: "That is already your registered phone number." }, 400, "POST, OPTIONS", void 0, env);
