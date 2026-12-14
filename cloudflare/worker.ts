@@ -6863,8 +6863,25 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
           return jsonResponse({ success: false, error: payCheck.error || 'Payment could not be verified.' }, payCheck.replayed ? 409 : 402);
         }
         verifiedAmount = payCheck.amountUgx;
-        verifiedTxnId = String(p.id || payCheck.transactionId);
-        verifiedRef = payCheck.reference;
+        // Always persist the provider-verified transaction ID; never trust a client-supplied payment ID.
+        verifiedTxnId = String(payCheck.transactionId || '').trim();
+        verifiedRef = String(payCheck.reference || '').trim();
+        if (!verifiedTxnId || !verifiedRef) {
+          return jsonResponse({ success: false, error: 'JjumaPay verification did not return a usable transaction identity.' }, 502);
+        }
+        // Re-check the canonical provider identity, because it may differ from every client-supplied identifier.
+        let canonicalExisting: { id: string } | null;
+        try {
+          canonicalExisting = await db
+            .prepare(`SELECT id FROM payments WHERE (id = ? OR reference = ?) AND lower(status) = 'successful' LIMIT 1`)
+            .bind(verifiedTxnId, verifiedRef)
+            .first<{ id: string }>();
+        } catch {
+          return jsonResponse({ success: false, error: 'Unable to confirm that this payment is unused. Please retry.' }, 503);
+        }
+        if (canonicalExisting) {
+          return jsonResponse({ success: false, error: 'This JjumaPay transaction has already been used.' }, 409);
+        }
       }
       await ensureD1Schema(db);
       const existingPayRow = await db
