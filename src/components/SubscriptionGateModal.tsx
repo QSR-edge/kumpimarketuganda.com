@@ -409,6 +409,11 @@ export const SubscriptionGateModal: React.FC = () => {
         return;
       }
       addToast(payRes.message || ('Mobile Money approval prompt sent to ' + cleanPhone + '. Stay on this page and approve it on your phone.'), 'info');
+    } catch (err: any) {
+      setPayFlowInfo(null);
+      const message = err?.message || 'Payment could not be started. Check the existing transaction status before trying again.';
+      setCheckoutWarning(message);
+      addToast(message, 'error');
     } finally {
       setIsInitiatingPay(false);
     }
