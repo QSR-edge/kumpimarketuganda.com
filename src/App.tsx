@@ -84,20 +84,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   };
 
   render() {
-    if (this.state.hasError) {
-      // Keep the public page quiet and branded if a screen fails to render.
-      // The technical error remains in the browser console/session diagnostics.
-      return (
-        <div className="min-h-screen w-full bg-[#e9eef4] flex items-center justify-center" role="status" aria-label="Kumpi Market loading">
-          <div className="flex flex-col items-center gap-3">
-            <img src="/pwa-192x192.png" alt="" className="w-14 h-14 rounded-full object-contain" />
-            <div className="h-1.5 w-24 overflow-hidden rounded-full bg-slate-200">
-              <div className="h-full w-1/2 rounded-full bg-emerald-700 animate-pulse" />
-            </div>
-          </div>
-        </div>
-      );
-    }
+    if (this.state.hasError) return null;
     return <React.Fragment key={this.state.retryCount}>{this.props.children}</React.Fragment>;
   }
 }
@@ -547,7 +534,7 @@ const AppContent: React.FC = () => {
       {/* Main Page Content by Active View */}
       <main className="flex-1 pb-24 md:pb-0 w-full max-w-full min-w-0 kmu-main-scroll">
         <ErrorBoundary>
-          <React.Suspense fallback={<div className="min-h-[35vh] flex items-center justify-center text-sm text-slate-500">Loading Kumpi Market…</div>}>
+          <React.Suspense fallback={null}>
             {currentView === 'home' && <HomeView />}
             {currentView === 'recent_ads' && <RecentAdsView />}
             {currentView === 'search' && <SearchResultsView />}
