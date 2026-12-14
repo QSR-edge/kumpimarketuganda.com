@@ -2584,7 +2584,7 @@ async function handlePrivateAccountApi(request, url, env) {
       const existing = rawCallerUser || await findRawUserForAuth(usersDb, auth);
       if (!existing) return jsonResponse(request, { success: false, error: "Account not found." }, 404, "POST, OPTIONS", void 0, env);
       const newPhone = sanitizePlainTextInput(body.newPhone || body.phone, 50);
-      const digits = newPhone.replace(/\D/g, "");
+      const digits = newPhone.replace(/\\D/g, "");
       const reason = sanitizePlainTextInput(body.reason, 500);
       if (digits.length < 9 || digits.length > 12) return jsonResponse(request, { success: false, error: "Enter a valid Ugandan phone number." }, 400, "POST, OPTIONS", void 0, env);
       if (digits.slice(-9) === String(existing.phone || "").replace(/\\D/g, "").slice(-9)) return jsonResponse(request, { success: false, error: "That is already your registered phone number." }, 400, "POST, OPTIONS", void 0, env);
@@ -2689,12 +2689,10 @@ async function handlePrivateAccountApi(request, url, env) {
         nextAvatarUrl = avatarRes.avatarUrl;
         nextAvatarKey = avatarRes.avatarR2Key;
       }
-      const submittedPhone = typeof body.phone === "string" ? sanitizePlainTextInput(body.phone, 50).trim() : String(existing.phone || "");
-      const phoneDigits = submittedPhone.replace(/\\D/g, "");
-      if (body.phone !== void 0 && (!submittedPhone || phoneDigits.length < 9 || phoneDigits.length > 15)) {
-        return jsonResponse(request, { success: false, error: "Enter a valid mobile phone number." }, 400, "POST, OPTIONS", void 0, env);
+      if (typeof body.phone === "string" && body.phone.trim() && sanitizePlainTextInput(body.phone, 50) !== String(existing.phone || "")) {
+        return jsonResponse(request, { success: false, code: "PHONE_CHANGE_APPROVAL_REQUIRED", error: "Your registered phone number can only be changed after an administrator approves a phone-change request." }, 403, "POST, OPTIONS", void 0, env);
       }
-      const nextPhone = submittedPhone;
+      const nextPhone = String(existing.phone || "");
       const nextName = typeof body.name === "string" && body.name.trim() ? sanitizePlainTextInput(body.name, 120) : existing.name;
       if (!nextName || nextName.length < 2) {
         return jsonResponse(request, { success: false, error: "Valid full name is required." }, 400, "POST, OPTIONS", void 0, env);
