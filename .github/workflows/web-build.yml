@@ -9,6 +9,8 @@ on:
 
 jobs:
   build-web:
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -26,9 +28,19 @@ jobs:
       - name: Build production website
         run: npm run build
 
-      - name: Validate Cloudflare Worker TypeScript bundles
+      - name: Build deployable Cloudflare Worker JavaScript files
         run: |
-          npx esbuild cloudflare/account-worker.ts --bundle --platform=browser --format=esm --outfile=/tmp/account-worker-check.js
-          npx esbuild cloudflare/worker.ts --bundle --platform=browser --format=esm --outfile=/tmp/market-worker-check.js
+          npx esbuild cloudflare/account-worker.ts --bundle --platform=browser --format=esm --outfile=cloudflare/account-worker.js
+          npx esbuild cloudflare/worker.ts --bundle --platform=browser --format=esm --outfile=cloudflare/worker.js
           node --check cloudflare/account-worker.js
           node --check cloudflare/worker.js
+
+      - name: Commit generated Worker files
+        run: |
+          if ! git diff --quiet -- cloudflare/account-worker.js cloudflare/worker.js; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add cloudflare/account-worker.js cloudflare/worker.js
+            git commit -m "Build deployable Cloudflare Worker JavaScript"
+            git push
+          fi
