@@ -1770,6 +1770,35 @@ export const AdminDashboard: React.FC = () => {
                         Admin Note: {req.adminNotes}
                       </div>
                     )}
+                    {req.type === 'phone_change' && req.status === 'pending' && (
+                      <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 space-y-2">
+                        <div className="text-[11px] text-slate-700">
+                          <div>Current registered number: <strong>{(req as any).currentPhone || req.phone || 'Not available'}</strong></div>
+                          <div>Requested new number: <strong>{(req as any).requestedPhone || 'Not available'}</strong></div>
+                          <div>User's reason: {(req as any).reason || req.message}</div>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <button type="button" onClick={async () => {
+                            const reason = window.prompt('Enter the reason for approving this phone-number change:');
+                            if (!reason?.trim()) return;
+                            try {
+                              await api.adminReviewPhoneChange(req.id, 'approved', reason.trim());
+                              addToast('Registered phone number updated after approval.', 'success');
+                              await loadAdminData();
+                            } catch (err: any) { addToast(err?.message || 'Could not approve request.', 'error'); }
+                          }} className="px-3 py-2 rounded-lg bg-emerald-600 text-white font-bold">Approve number change</button>
+                          <button type="button" onClick={async () => {
+                            const reason = window.prompt('Enter the reason for rejecting this phone-number change:');
+                            if (!reason?.trim()) return;
+                            try {
+                              await api.adminReviewPhoneChange(req.id, 'rejected', reason.trim());
+                              addToast('Phone-number change request rejected.', 'info');
+                              await loadAdminData();
+                            } catch (err: any) { addToast(err?.message || 'Could not reject request.', 'error'); }
+                          }} className="px-3 py-2 rounded-lg bg-rose-600 text-white font-bold">Reject request</button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ))}
               </div>
