@@ -41,6 +41,24 @@ const getInitialListings = (): Advertisement[] => {
   return [];
 };
 
+const ListingCardSkeleton: React.FC = () => (
+  <div className="bg-white border border-slate-300 overflow-hidden flex flex-col rounded-lg w-full min-w-0 h-full" aria-hidden="true">
+    <div className="w-full aspect-[4/3] bg-slate-100 border-b border-slate-200 animate-pulse" />
+    <div className="p-2 sm:p-2.5 space-y-2">
+      <div className="h-2.5 w-2/5 rounded bg-slate-200 animate-pulse" />
+      <div className="h-3.5 w-4/5 rounded bg-slate-200 animate-pulse" />
+      <div className="h-3.5 w-3/5 rounded bg-slate-100 animate-pulse" />
+      <div className="h-4 w-1/2 rounded bg-slate-200 animate-pulse mt-2" />
+    </div>
+  </div>
+);
+
+const ListingGridSkeleton: React.FC<{ count?: number }> = ({ count = 4 }) => (
+  <div className="listing-grid" aria-label="Loading listings">
+    {Array.from({ length: count }, (_, index) => <ListingCardSkeleton key={index} />)}
+  </div>
+);
+
 export const HomeView: React.FC = () => {
   const {
     setSearchState,
@@ -94,7 +112,7 @@ export const HomeView: React.FC = () => {
     return [...distMatches].sort((a, b) => getTime(b?.createdAt) - getTime(a?.createdAt));
   });
 
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(() => getInitialListings().length === 0);
 
   useEffect(() => {
     setSelectedDistrictFilter(userLocation || 'Kampala Capital City');
@@ -182,7 +200,7 @@ export const HomeView: React.FC = () => {
       <BoostedBannerCarousel listings={allListings} />
 
       {/* 3. Featured Products (Direct flat grid with crisp section header — left aligned, page by page) */}
-      {featuredListings.length > 0 && (
+      {featuredListings.length > 0 ? (
         <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 w-full min-w-0 text-left">
           <div className="flex items-center justify-between gap-2 pb-2.5 mb-3 border-b border-slate-300/80 min-w-0 text-left">
             <div className="flex items-center gap-2 min-w-0 flex-1 text-left">
@@ -242,7 +260,12 @@ export const HomeView: React.FC = () => {
             )}
           </div>
         </section>
-      )}
+      ) : isLoading ? (
+        <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 w-full min-w-0">
+          <div className="h-5 w-40 bg-slate-200 rounded mb-3 animate-pulse" />
+          <ListingGridSkeleton />
+        </section>
+      ) : null}
 
       {/* 3. Nearest to You (Page by page left-aligned) */}
       <section className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-5 lg:px-8 w-full min-w-0 text-left">
@@ -272,16 +295,7 @@ export const HomeView: React.FC = () => {
         </div>
 
         {isLoading && nearestListings.length === 0 ? (
-          <div className="listing-grid">
-            {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="bg-white rounded-lg border border-slate-200 p-2.5 space-y-2">
-                <div className="w-full aspect-[4/3] bg-slate-100 rounded"></div>
-                <div className="h-3.5 bg-slate-200 rounded w-3/4"></div>
-                <div className="h-3 bg-slate-100 rounded w-1/2"></div>
-                <div className="h-4 bg-slate-200 rounded w-1/3"></div>
-              </div>
-            ))}
-          </div>
+          <ListingGridSkeleton />
         ) : nearestListings.length > 0 ? (
           <div className="space-y-4">
             <div className="listing-grid">
@@ -457,6 +471,8 @@ export const HomeView: React.FC = () => {
               </div>
             )}
           </div>
+        ) : isLoading ? (
+          <ListingGridSkeleton />
         ) : (
           <div className="p-6 text-center bg-white rounded-lg border border-slate-300 text-xs text-slate-700 font-semibold">
             No listings currently active in {selectedDistrictFilter}. Be the first to advertise there!
