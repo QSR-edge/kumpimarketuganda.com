@@ -8598,6 +8598,8 @@ async function handleJjuma(request, url, env) {
         body.reference || `KMU-${Date.now().toString().slice(-6)}-${Math.floor(1e3 + Math.random() * 9e3)}`,
         64
       );
+      const candidateOrigin = String(env.APP_URL || url.origin || "https://www.kumpimarketuganda.com").replace(/\/$/, "");
+      const runtimeOrigin = candidateOrigin.startsWith("https://") ? candidateOrigin : "https://www.kumpimarketuganda.com";
       const upstreamRes = await fetch(`${JJUMA_API_BASE}/api/v1/payments/create`, {
         method: "POST",
         headers: {
@@ -8613,12 +8615,24 @@ async function handleJjuma(request, url, env) {
           customer_phone: customerPhone,
           description,
           reference,
+          redirect_url: `${runtimeOrigin}/?kmu_pay_return=1&ref=${encodeURIComponent(reference)}`,
+          return_url: `${runtimeOrigin}/?kmu_pay_return=1&ref=${encodeURIComponent(reference)}`,
+          cancel_redirect_url: `${runtimeOrigin}/?kmu_pay_return=1&ref=${encodeURIComponent(reference)}&status=cancelled`,
           webhook_url: `${runtimeOrigin}/api/webhooks/jjuma`
         })
       });
       const upstreamJson = await upstreamRes.json().catch(() => ({}));
       const data = upstreamJson?.data || upstreamJson || {};
-      if (!upstreamRes.ok || !data.transaction_id) {
+      const rawPaymentUrl = String(data.payment_url || upstreamJson?.payment_url || "").trim();
+      let paymentUrl = "";
+      try {
+        const parsedPaymentUrl = new URL(rawPaymentUrl);
+        if (parsedPaymentUrl.protocol === "https:" && parsedPaymentUrl.hostname === "pay.jjuma.com") {
+          paymentUrl = parsedPaymentUrl.toString();
+        }
+      } catch {
+      }
+      if (!upstreamRes.ok || !data.transaction_id || !paymentUrl) {
         return jsonResponse(
           {
             success: false,
@@ -8649,7 +8663,7 @@ async function handleJjuma(request, url, env) {
         reference: String(data.reference || reference),
         amountUgx: Number(data.amount || amountUgx),
         currency: "UGX",
-        checkoutUrl: "",
+        checkoutUrl: paymentUrl,
         merchantName: "Kumpi Market Uganda"
       });
     }
@@ -8725,6 +8739,7 @@ async function handleJjuma(request, url, env) {
         body.clientRequestId || `kmu-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
         80
       );
+      const redirectUrl = sanitizeWorkerRedirectUrl(body.redirectUrl);
       if (!isValidWorkerJjumaSlug(slug) || !senderName || !senderPhone || !Number.isFinite(amount) || amount <= 0) {
         return jsonResponse({ error: "Locked checkout details are incomplete. Go back to verify form details." }, 400);
       }
@@ -8761,6 +8776,7 @@ async function handleJjuma(request, url, env) {
           source_currency: "UGX",
           currency: "UGX",
           display_amount: displayAmount,
+          redirect_url: redirectUrl,
           provider: "auto",
           client_request_id: clientRequestId
         };
@@ -9004,6 +9020,8 @@ async function handleLegacyJjumaCreate(request, url, env) {
   const rawEmail = String(auth.email || (typeof customerEmail === "string" ? customerEmail.trim() : "")).trim();
   const payerEmail = rawEmail && !rawEmail.includes("guest@") ? rawEmail : `seller_${payerPhone.replace(/[^0-9]/g, "") || Date.now()}@kumpimarketuganda.com`;
   const reference = `JJPAY-${isSubscriptionPayment ? "SUB" : isRenewal ? "REN" : "POST"}-${Date.now().toString().slice(-6)}-${Math.floor(1e3 + Math.random() * 9e3)}`;
+  const candidateOrigin = String(env.APP_URL || url.origin || "https://www.kumpimarketuganda.com").replace(/\/$/, "");
+  const runtimeOrigin = candidateOrigin.startsWith("https://") ? candidateOrigin : "https://www.kumpimarketuganda.com";
   const upstreamRes = await fetch(`${JJUMA_API_BASE}/api/v1/payments/create`, {
     method: "POST",
     headers: {
@@ -9018,12 +9036,24 @@ async function handleLegacyJjumaCreate(request, url, env) {
       customer_name: payerName,
       customer_email: payerEmail,
       customer_phone: payerPhone,
+      redirect_url: `${runtimeOrigin}/?kmu_pay_return=1&ref=${encodeURIComponent(reference)}`,
+      return_url: `${runtimeOrigin}/?kmu_pay_return=1&ref=${encodeURIComponent(reference)}`,
+      cancel_redirect_url: `${runtimeOrigin}/?kmu_pay_return=1&ref=${encodeURIComponent(reference)}&status=cancelled`,
       webhook_url: `${runtimeOrigin}/api/webhooks/jjuma`
     })
   });
   const upstreamJson = await upstreamRes.json().catch(() => ({}));
   const jjumaData = upstreamJson?.data || upstreamJson;
-  if (upstreamRes.ok && jjumaData?.transaction_id) {
+  const rawLegacyPaymentUrl = String(jjumaData?.payment_url || upstreamJson?.payment_url || "").trim();
+  let legacyPaymentUrl = "";
+  try {
+    const parsedPaymentUrl = new URL(rawLegacyPaymentUrl);
+    if (parsedPaymentUrl.protocol === "https:" && parsedPaymentUrl.hostname === "pay.jjuma.com") {
+      legacyPaymentUrl = parsedPaymentUrl.toString();
+    }
+  } catch {
+  }
+  if (upstreamRes.ok && jjumaData?.transaction_id && legacyPaymentUrl) {
     const jjumaTxnId = String(jjumaData.transaction_id);
     const jjumaRef = String(jjumaData.reference || reference);
     if (db && isSubscriptionPayment) {
@@ -9062,7 +9092,7 @@ async function handleLegacyJjumaCreate(request, url, env) {
         transactionId: jjumaTxnId,
         reference: jjumaRef,
         amountUgx,
-        checkoutUrl: ""
+        checkoutUrl: legacyPaymentUrl
       },
       201
     );
