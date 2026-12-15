@@ -1126,8 +1126,9 @@ export const PostAdWizardModal: React.FC = () => {
 
       if (payRes.action === 'inline' && payRes.flutterwaveCheckout) {
         const inlineOutcome = await launchJjumaInlineCheckout(payRes.flutterwaveCheckout, {
-          onComplete: () => {
-            void handleVerifyJjuma();
+          onComplete: (resp: any) => {
+            const txnId = resp?.transaction_id ? String(resp.transaction_id) : undefined;
+            void handleVerifyJjuma(txnId);
           },
           onClose: () => {
             addToast('Payment window closed. Tap "Verify Payment" if you completed authorization.', 'info');
@@ -1166,11 +1167,12 @@ export const PostAdWizardModal: React.FC = () => {
     }
   };
 
-  const handleVerifyJjuma = async () => {
+  const handleVerifyJjuma = async (providerTxnId?: string) => {
     setIsVerifyingJjuma(true);
     try {
       const slug = jjumaSession?.transactionId || (createdListing as any)?.jjumaTransactionId || '';
       const ref = payFlowInfo?.referenceCode || jjumaSession?.reference || (createdListing as any)?.jjumaReference || '';
+      const safeProviderTxnId = typeof providerTxnId === 'string' && providerTxnId.trim() ? providerTxnId.trim() : undefined;
       if (!slug && !ref) {
         addToast('No active checkout session found to verify.', 'error');
         return;
@@ -1179,7 +1181,8 @@ export const PostAdWizardModal: React.FC = () => {
       const res = await api.jjumaProxyStatus({
         slug: slug || undefined,
         ref: ref || undefined,
-        clientRequestId: payFlowInfo?.clientRequestId
+        clientRequestId: payFlowInfo?.clientRequestId,
+        providerTxnId: safeProviderTxnId
       });
 
       if (res?.verified) {
@@ -1978,7 +1981,7 @@ export const PostAdWizardModal: React.FC = () => {
 
               <button
                 type="button"
-                onClick={handleVerifyJjuma}
+                onClick={() => void handleVerifyJjuma()}
                 disabled={isVerifyingJjuma}
                 className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg cursor-pointer flex items-center gap-1.5 shadow-xs transition-all disabled:opacity-60"
               >
@@ -2123,7 +2126,7 @@ export const PostAdWizardModal: React.FC = () => {
               <div className="flex items-center justify-center text-[11px]">
                 <button
                   type="button"
-                  onClick={handleVerifyJjuma}
+                  onClick={() => void handleVerifyJjuma()}
                   disabled={isVerifyingJjuma}
                   className="text-slate-700 hover:text-emerald-700 font-bold cursor-pointer flex items-center gap-1.5 py-1"
                 >

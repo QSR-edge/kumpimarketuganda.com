@@ -25,13 +25,13 @@ export const PrivacySafetyModal: React.FC = () => {
     setPrivacySafetyTab,
     currentUser,
     refreshCurrentUser,
+    updateOwnProfile,
     setCurrentView,
     addToast
   } = useApp();
 
   const [isExporting, setIsExporting] = useState(false);
   const [phoneChangeNumber, setPhoneChangeNumber] = useState('');
-  const [phoneChangeReason, setPhoneChangeReason] = useState('');
   const [isSubmittingPhoneChange, setIsSubmittingPhoneChange] = useState(false);
 
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -112,19 +112,26 @@ export const PrivacySafetyModal: React.FC = () => {
 
   const handlePhoneChangeRequest = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentUser?.id) { addToast('Please sign in first.', 'error'); return; }
-    if (!phoneChangeNumber.trim() || phoneChangeReason.trim().length < 8) {
-      addToast('Enter the new phone number and explain why it must change.', 'error'); return;
+    if (!currentUser?.id) {
+      addToast('Please sign in first.', 'error');
+      return;
+    }
+    const cleanPhone = phoneChangeNumber.trim();
+    const digits = cleanPhone.replace(/\D/g, '');
+    if (digits.length < 9 || digits.length > 15) {
+      addToast('Please enter a valid phone number (at least 9 digits).', 'error');
+      return;
     }
     setIsSubmittingPhoneChange(true);
     try {
-      const request = await api.requestPhoneChange(phoneChangeNumber.trim(), phoneChangeReason.trim());
+      await updateOwnProfile({ phone: cleanPhone });
       setPhoneChangeNumber('');
-      setPhoneChangeReason('');
-      addToast('Phone-number change request submitted (' + request.id + '). Your registered number stays unchanged until admin approval.', 'success');
+      addToast('Your registered phone number has been updated.', 'success');
     } catch (err: any) {
-      addToast(err?.message || 'Could not submit phone-number change request.', 'error');
-    } finally { setIsSubmittingPhoneChange(false); }
+      addToast(err?.message || 'Could not update your registered phone number.', 'error');
+    } finally {
+      setIsSubmittingPhoneChange(false);
+    }
   };
 
   const handleSubmitContact = async (e: React.FormEvent) => {
@@ -1178,15 +1185,14 @@ export const PrivacySafetyModal: React.FC = () => {
                 </p>
               </div>
 
-              <div className="p-4 rounded-xl border border-amber-200 bg-amber-50 space-y-3">
+              <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/70 space-y-3">
                 <div>
-                  <h4 className="text-xs font-black text-slate-900">Request a registered phone-number change</h4>
-                  <p className="text-[11px] text-slate-600 mt-1">Current registered number: <strong>{currentUser?.phone || 'Not set'}</strong>. This number receives wallet withdrawals. You cannot edit it directly; submit a request and wait for an administrator's decision.</p>
+                  <h4 className="text-xs font-black text-slate-900">Change registered phone number</h4>
+                  <p className="text-[11px] text-slate-600 mt-1">Current registered number: <strong>{currentUser?.phone || 'Not set'}</strong>. This exact number is used for wallet withdrawals and can be updated anytime without administrator approval.</p>
                 </div>
                 <form onSubmit={handlePhoneChangeRequest} className="space-y-2">
                   <input type="tel" required value={phoneChangeNumber} onChange={(e) => setPhoneChangeNumber(e.target.value)} placeholder="+256 7XX XXX XXX" className="w-full min-h-[40px] px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl" />
-                  <textarea required minLength={8} rows={2} value={phoneChangeReason} onChange={(e) => setPhoneChangeReason(e.target.value)} placeholder="Explain why you need to change your registered number" className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl resize-none" />
-                  <button type="submit" disabled={isSubmittingPhoneChange || !currentUser?.id} className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-bold disabled:opacity-50">{isSubmittingPhoneChange ? 'Submitting...' : 'Submit number-change request'}</button>
+                  <button type="submit" disabled={isSubmittingPhoneChange || !currentUser?.id} className="px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-bold disabled:opacity-50 cursor-pointer">{isSubmittingPhoneChange ? 'Updating...' : 'Update phone number'}</button>
                 </form>
               </div>
 
@@ -1199,7 +1205,7 @@ export const PrivacySafetyModal: React.FC = () => {
                       <span>Update My Information</span>
                     </div>
                     <p className="text-[11px] text-slate-600">
-                      Update your WhatsApp, region, district, business name, or account type. Your registered phone number can only change after admin approval.
+                      Update your registered phone number, WhatsApp, region, district, or business name directly in your profile.
                     </p>
                   </div>
                   <button

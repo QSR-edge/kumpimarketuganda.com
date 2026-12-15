@@ -5432,6 +5432,7 @@ async function handleD1(request, url, env) {
         }
       }
       const candidateFields = [
+        body.phone,
         body.name,
         body.ownerFullName,
         body.businessName,
@@ -5441,6 +5442,19 @@ async function handleD1(request, url, env) {
       ];
       if (candidateFields.some((v) => containsDangerousWorkerMarkup(v))) {
         return jsonResponse({ success: false, error: "Invalid characters or markup detected in profile fields." }, 400);
+      }
+      let nextPhone = String(existing.phone || "");
+      let nextPhoneChangedAt = existing.phoneChangedAt;
+      if (typeof body.phone === "string" && body.phone.trim()) {
+        const candidatePhone = sanitizeWorkerText(body.phone, 50);
+        const phoneDigits = candidatePhone.replace(/\D/g, "");
+        if (phoneDigits.length < 9 || phoneDigits.length > 15) {
+          return jsonResponse({ success: false, error: "Please enter a valid phone number (at least 9 digits)." }, 400);
+        }
+        if (candidatePhone !== nextPhone) {
+          nextPhone = candidatePhone;
+          nextPhoneChangedAt = nowIso();
+        }
       }
       let nextAvatarUrl = typeof body.avatarUrl === "string" && body.avatarUrl.trim() ? body.avatarUrl.trim() : existing.avatarUrl;
       if (nextAvatarUrl && nextAvatarUrl.startsWith("data:")) {
@@ -5454,7 +5468,8 @@ async function handleD1(request, url, env) {
       const updatedUser = {
         ...existing,
         accountType: nextAccountType,
-        phone: typeof body.phone === "string" && body.phone.trim() ? sanitizeWorkerText(body.phone, 50) : existing.phone,
+        phone: nextPhone,
+        ...nextPhoneChangedAt ? { phoneChangedAt: nextPhoneChangedAt } : {},
         whatsapp: typeof body.whatsapp === "string" ? sanitizeWorkerText(body.whatsapp, 50) : existing.whatsapp,
         region: typeof body.region === "string" && body.region.trim() ? sanitizeWorkerText(body.region, 80) : existing.region || "",
         district: typeof body.district === "string" && body.district.trim() ? sanitizeWorkerText(body.district, 100) : existing.district,
@@ -7877,7 +7892,9 @@ async function handleD1(request, url, env) {
     if (postAction === "ambassador-payout-quote") {
       const amountUgx = Math.floor(Number(body.amountUgx || 0));
       const network = toJjumaPayoutNetwork(body.network);
-      const userPhone = normalizeUgandaPhone(String(callerUser?.phone || ""));
+      const freshAccountCaller = !usersDbDedicated ? await fetchCallerFromAccountWorker(request, env) : null;
+      const profilePhoneRaw = String(freshAccountCaller?.phone || callerUser?.phone || "");
+      const userPhone = normalizeUgandaPhone(profilePhoneRaw);
       const networksRes = await fetchJjumaMobileNetworksInWorker(env);
       let quoteRes = null;
       if (amountUgx > 0 && userPhone.replace(/\D/g, "").length >= 9) {
@@ -7885,7 +7902,7 @@ async function handleD1(request, url, env) {
           amount: amountUgx,
           network,
           phone: userPhone,
-          name: String(callerUser?.name || auth.name || "Kumpi Ambassador")
+          name: String(freshAccountCaller?.name || callerUser?.name || auth.name || "Kumpi Ambassador")
         });
       }
       return jsonResponse({
@@ -7899,7 +7916,9 @@ async function handleD1(request, url, env) {
     }
     if (postAction === "ambassador-withdraw") {
       await ensureD1Schema(db);
-      const userId = callerUser?.id || auth.uid;
+      const freshAccountCaller = !usersDbDedicated ? await fetchCallerFromAccountWorker(request, env) : null;
+      const activeCaller = freshAccountCaller || callerUser;
+      const userId = activeCaller?.id || auth.uid;
       const rl = await enforceWorkerRateLimit(db, `amb_with:${userId}`, 5, 300);
       if (!rl.allowed) {
         return jsonResponse({ success: false, error: "Too many withdrawal attempts. Please wait a few minutes." }, 429);
@@ -7908,7 +7927,7 @@ async function handleD1(request, url, env) {
       if (liveSettings?.ambassadorProgramEnabled === false) {
         return jsonResponse({ success: false, error: "The Ambassador Program is currently disabled by administrator." }, 403);
       }
-      if (callerUser?.accountStatus === "suspended" || callerUser?.accountStatus === "banned") {
+      if (activeCaller?.accountStatus === "suspended" || activeCaller?.accountStatus === "banned") {
         return jsonResponse({ success: false, error: "Suspended or banned accounts cannot request withdrawals." }, 403);
       }
       const suspended = await isAmbassadorSuspendedInWorker(db, usersDb, userId);
@@ -7917,9 +7936,21 @@ async function handleD1(request, url, env) {
       }
       const amountUgx = Math.floor(Number(body.amountUgx || 0));
       const network = body.network === "airtel_money" ? "airtel_money" : "mtn_momo";
-      const userPhone = normalizeUgandaPhone(String(callerUser?.phone || ""));
-      if (!userPhone || userPhone.replace(/\D/g, "").length < 9) {
+      const userPhone = normalizeUgandaPhone(String(activeCaller?.phone || ""));
+      const userPhoneDigits = userPhone.replace(/\D/g, "");
+      if (!userPhone || userPhoneDigits.length < 9) {
         return jsonResponse({ success: false, code: "REGISTERED_PHONE_REQUIRED", error: "Add a valid registered phone number to your Kumpi account before requesting a withdrawal." }, 400);
+      }
+      const requestedWithdrawalPhone = String(body.userPhone || body.phone || "").trim();
+      if (requestedWithdrawalPhone) {
+        const reqDigits = normalizeUgandaPhone(requestedWithdrawalPhone).replace(/\D/g, "");
+        if (!reqDigits || reqDigits.slice(-9) !== userPhoneDigits.slice(-9)) {
+          return jsonResponse({
+            success: false,
+            code: "WITHDRAWAL_PHONE_MISMATCH",
+            error: "Withdrawal phone number must match your registered profile phone number and cannot be edited on the withdrawal page."
+          }, 400);
+        }
       }
       const minWithdrawal = Math.max(500, Number(liveSettings?.ambassadorMinWithdrawalUgx ?? 1e4));
       const withdrawalFeeUgx = Math.max(0, Number(liveSettings?.ambassadorWithdrawalFeeUgx ?? 500));
@@ -8342,15 +8373,22 @@ async function handleUploads(request, url, env) {
       if (!obj) {
         return jsonResponse({ error: "Object not found in Cloudflare R2" }, 404);
       }
+      const lowerKey = key.toLowerCase();
+      const rawCt = obj.httpMetadata?.contentType || "";
+      const inferredContentType = rawCt && rawCt !== "application/octet-stream" ? rawCt : lowerKey.endsWith(".png") ? "image/png" : lowerKey.endsWith(".webp") ? "image/webp" : lowerKey.endsWith(".gif") ? "image/gif" : lowerKey.endsWith(".jpg") || lowerKey.endsWith(".jpeg") || lowerKey.startsWith("listings/") ? "image/jpeg" : "application/octet-stream";
       const responseHeaders = {
         ...corsHeaders("GET, HEAD, OPTIONS"),
-        "Content-Type": obj.httpMetadata?.contentType || "application/octet-stream",
+        "Content-Type": inferredContentType,
         "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": "default-src 'none'; sandbox",
         "Cache-Control": isPrivateObject ? "private, no-store, max-age=0" : "public, max-age=31536000, immutable"
       };
+      if (typeof obj.size === "number") {
+        responseHeaders["Content-Length"] = String(obj.size);
+      }
       if (!isPrivateObject) {
         responseHeaders["Access-Control-Allow-Origin"] = "*";
+        responseHeaders["Cross-Origin-Resource-Policy"] = "cross-origin";
       }
       return new Response(request.method === "HEAD" ? null : obj.body, {
         status: 200,
@@ -8887,10 +8925,12 @@ async function handleJjuma(request, url, env) {
       }
       const status = String(payData?.status || "").trim().toLowerCase();
       const payAction = String(payData?.action || "").trim().toLowerCase();
-      const provider = String(payData?.provider || "").trim().toLowerCase();
+      const rawProvider = payData?.provider || payData?.selected_provider || payData?.transaction?.provider || payData?.transaction?.gateway || "";
+      const provider = String(rawProvider).trim().toLowerCase();
+      const isIotecProvider = provider.replace(/[-_\s]+/g, "") === "iotec";
       const flutterwaveCheckout = payData?.flutterwave_checkout && typeof payData.flutterwave_checkout === "object" ? payData.flutterwave_checkout : payData?.flutterwave && typeof payData.flutterwave === "object" ? payData.flutterwave : null;
       const rawCheckoutUrl = sanitizeWorkerCheckoutUrl(
-        payData?.checkout_url || payData?.payment_url || payData?.authorization_url || payData?.url || ""
+        payData?.checkout_url || payData?.payment_url || payData?.redirect_url || payData?.authorization_url || payData?.url || ""
       );
       const hostedFallbackUrl = rawCheckoutUrl || `https://pay.jjuma.com/${encodeURIComponent(slug)}`;
       const referenceCode = String(
@@ -8924,7 +8964,7 @@ async function handleJjuma(request, url, env) {
           message: sanitizeMessage(payData?.message, "Payment verified successfully!")
         });
       }
-      if ((payAction === "inline" || status === "inline") && provider !== "iotec" && flutterwaveCheckout) {
+      if ((payAction === "inline" || status === "inline") && !isIotecProvider && flutterwaveCheckout) {
         return jsonResponse({
           success: true,
           verified: false,
@@ -8942,7 +8982,7 @@ async function handleJjuma(request, url, env) {
           )
         });
       }
-      if (payAction === "redirect" || Boolean(payData?.redirect_required) || (payAction === "inline" || status === "inline") && provider !== "iotec" && !flutterwaveCheckout && Boolean(rawCheckoutUrl)) {
+      if (payAction === "redirect" || Boolean(payData?.redirect_required) || (payAction === "inline" || status === "inline") && !isIotecProvider && !flutterwaveCheckout && Boolean(rawCheckoutUrl)) {
         return jsonResponse({
           success: true,
           verified: false,
@@ -9812,16 +9852,62 @@ var worker_default = {
                   }
                   return [];
                 };
+                const canonicalOrigin = "https://www.kumpimarketuganda.com";
+                const fallbackImage = `${canonicalOrigin}/assets/aistudio/Gradient_Circular_Commerce_Emblem_8bbda444.png`;
+                const resolveWorkerShareImageUrl = (rawVal) => {
+                  if (typeof rawVal !== "string") return "";
+                  const trimmed = rawVal.trim();
+                  if (!trimmed || trimmed === "null" || trimmed === "undefined") return "";
+                  if (/^(?:data|blob|javascript|vbscript):/i.test(trimmed)) return "";
+                  const uploadsIdx = trimmed.indexOf("/api/uploads?key=");
+                  if (uploadsIdx !== -1) {
+                    const suffix = trimmed.slice(uploadsIdx);
+                    const rawKey = decodeURIComponent(suffix.slice("/api/uploads?key=".length).split("&")[0] || "");
+                    if (!rawKey || rawKey.startsWith("kyc/") || rawKey.startsWith("avatars/")) return "";
+                    return `${canonicalOrigin}${suffix}`;
+                  }
+                  if (trimmed.startsWith("kyc/") || trimmed.startsWith("avatars/")) return "";
+                  if (trimmed.startsWith("listings/")) {
+                    return `${canonicalOrigin}/api/uploads?key=${encodeURIComponent(trimmed)}`;
+                  }
+                  if (trimmed.startsWith("api/uploads")) {
+                    return `${canonicalOrigin}/${trimmed}`;
+                  }
+                  if (trimmed.startsWith("/")) {
+                    return trimmed.startsWith("//") ? "" : `${canonicalOrigin}${trimmed}`;
+                  }
+                  if (!isSafeWorkerMediaUrl(trimmed)) return "";
+                  try {
+                    const parsed = new URL(trimmed);
+                    const host = parsed.hostname.toLowerCase();
+                    if (host === "kumpimarketuganda.com" || host === "www.kumpimarketuganda.com") {
+                      return `${canonicalOrigin}${parsed.pathname}${parsed.search}`;
+                    }
+                    return parsed.protocol === "http:" ? `https://${parsed.host}${parsed.pathname}${parsed.search}` : parsed.toString();
+                  } catch {
+                    return "";
+                  }
+                };
                 const imgs = parseImageList(parsedAd?.images || parsedAd?.imageUrls || row.images_json || row.images);
-                const rawImg = typeof imgs[0] === "string" ? imgs[0].trim() : "";
-                const image = rawImg && !rawImg.startsWith("data:") && isSafeWorkerMediaUrl(rawImg) ? rawImg : "https://www.kumpimarketuganda.com/assets/aistudio/Gradient_Circular_Commerce_Emblem_8bbda444.png";
-                const shareUrl = `https://www.kumpimarketuganda.com/?ad=${encodeURIComponent(adId)}`;
+                let resolvedImg = "";
+                for (const candidate of imgs) {
+                  resolvedImg = resolveWorkerShareImageUrl(candidate);
+                  if (resolvedImg) break;
+                }
+                const isListingPhoto = Boolean(resolvedImg);
+                const image = resolvedImg || fallbackImage;
+                const lowerImg = image.toLowerCase();
+                const imageMime = lowerImg.includes(".png") ? "image/png" : lowerImg.includes(".webp") ? "image/webp" : lowerImg.includes(".gif") ? "image/gif" : "image/jpeg";
+                const imageWidth = isListingPhoto ? "1080" : "1254";
+                const imageHeight = isListingPhoto ? "810" : "1254";
+                const shareUrl = `${canonicalOrigin}/?ad=${encodeURIComponent(adId)}`;
                 const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-                html = html.replace(/<title>.*?<\/title>/i, `<title>${esc(title)}</title>`).replace(/<meta name="description" content=".*?"\s*\/?>/i, `<meta name="description" content="${esc(description)}" />`).replace(/<meta property="og:title" content=".*?"\s*\/?>/i, `<meta property="og:title" content="${esc(title)}" />`).replace(/<meta property="og:description" content=".*?"\s*\/?>/i, `<meta property="og:description" content="${esc(description)}" />`).replace(/<meta property="og:image" content=".*?"\s*\/?>/i, `<meta property="og:image" content="${esc(image)}" />`).replace(/<meta property="og:url" content=".*?"\s*\/?>/i, `<meta property="og:url" content="${esc(shareUrl)}" />`).replace(/<meta name="twitter:title" content=".*?"\s*\/?>/i, `<meta name="twitter:title" content="${esc(title)}" />`).replace(/<meta name="twitter:description" content=".*?"\s*\/?>/i, `<meta name="twitter:description" content="${esc(description)}" />`).replace(/<meta name="twitter:image" content=".*?"\s*\/?>/i, `<meta name="twitter:image" content="${esc(image)}" />`);
+                const titleText = String(row.title || "Kumpi Market Uganda");
+                html = html.replace(/<title>.*?<\/title>/i, `<title>${esc(title)}</title>`).replace(/<meta name="description" content=".*?"\s*\/?>/i, `<meta name="description" content="${esc(description)}" />`).replace(/<link rel="canonical" href=".*?"\s*\/?>/i, `<link rel="canonical" href="${esc(shareUrl)}" />`).replace(/<meta property="og:title" content=".*?"\s*\/?>/i, `<meta property="og:title" content="${esc(title)}" />`).replace(/<meta property="og:description" content=".*?"\s*\/?>/i, `<meta property="og:description" content="${esc(description)}" />`).replace(/<meta property="og:type" content=".*?"\s*\/?>/i, `<meta property="og:type" content="product" />`).replace(/<meta property="og:image" content=".*?"\s*\/?>/i, `<meta property="og:image" content="${esc(image)}" />`).replace(/<meta property="og:image:secure_url" content=".*?"\s*\/?>/i, `<meta property="og:image:secure_url" content="${esc(image)}" />`).replace(/<meta property="og:image:type" content=".*?"\s*\/?>/i, `<meta property="og:image:type" content="${esc(imageMime)}" />`).replace(/<meta property="og:image:width" content=".*?"\s*\/?>/i, `<meta property="og:image:width" content="${esc(imageWidth)}" />`).replace(/<meta property="og:image:height" content=".*?"\s*\/?>/i, `<meta property="og:image:height" content="${esc(imageHeight)}" />`).replace(/<meta property="og:image:alt" content=".*?"\s*\/?>/i, `<meta property="og:image:alt" content="${esc(titleText)}" />`).replace(/<meta property="og:url" content=".*?"\s*\/?>/i, `<meta property="og:url" content="${esc(shareUrl)}" />`).replace(/<meta name="twitter:url" content=".*?"\s*\/?>/i, `<meta name="twitter:url" content="${esc(shareUrl)}" />`).replace(/<meta name="twitter:title" content=".*?"\s*\/?>/i, `<meta name="twitter:title" content="${esc(title)}" />`).replace(/<meta name="twitter:description" content=".*?"\s*\/?>/i, `<meta name="twitter:description" content="${esc(description)}" />`).replace(/<meta name="twitter:image" content=".*?"\s*\/?>/i, `<meta name="twitter:image" content="${esc(image)}" />`).replace(/<meta name="twitter:image:alt" content=".*?"\s*\/?>/i, `<meta name="twitter:image:alt" content="${esc(titleText)}" />`);
               }
             }
             return applyAssetHeaders(
-              new Response(html, {
+              new Response(request.method === "HEAD" ? null : html, {
                 status: assetResponse.status,
                 headers: assetResponse.headers
               }),

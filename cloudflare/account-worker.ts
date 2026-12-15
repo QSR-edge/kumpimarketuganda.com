@@ -3248,18 +3248,35 @@ async function handlePrivateAccountApi(
         nextAvatarKey = avatarRes.avatarR2Key;
       }
 
-      if (typeof body.phone === 'string' && body.phone.trim() && sanitizePlainTextInput(body.phone, 50) !== String(existing.phone || '')) {
-        return jsonResponse(request, { success: false, code: 'PHONE_CHANGE_APPROVAL_REQUIRED', error: 'Your registered phone number can only be changed after an administrator approves a phone-change request.' }, 403, 'POST, OPTIONS', undefined, env);
+      if (containsDangerousMarkup(`${body.phone || ''} ${body.name || ''} ${body.ownerFullName || ''} ${body.businessName || ''} ${body.locationDetails || ''}`)) {
+        return jsonResponse(request, { success: false, error: 'Invalid markup content rejected.' }, 400, 'POST, OPTIONS', undefined, env);
       }
-      const nextPhone = String(existing.phone || '');
+
+      let nextPhone = String(existing.phone || '');
+      let nextPhoneChangedAt = existing.phoneChangedAt;
+      if (typeof body.phone === 'string' && body.phone.trim()) {
+        const candidatePhone = sanitizePlainTextInput(body.phone, 50);
+        const phoneDigits = candidatePhone.replace(/\D/g, '');
+        if (phoneDigits.length < 9 || phoneDigits.length > 15) {
+          return jsonResponse(
+            request,
+            { success: false, error: 'Please enter a valid phone number (at least 9 digits).' },
+            400,
+            'POST, OPTIONS',
+            undefined,
+            env
+          );
+        }
+        if (candidatePhone !== nextPhone) {
+          nextPhone = candidatePhone;
+          nextPhoneChangedAt = nowIso();
+        }
+      }
 
       const nextName =
         typeof body.name === 'string' && body.name.trim() ? sanitizePlainTextInput(body.name, 120) : existing.name;
       if (!nextName || nextName.length < 2) {
         return jsonResponse(request, { success: false, error: 'Valid full name is required.' }, 400, 'POST, OPTIONS', undefined, env);
-      }
-      if (containsDangerousMarkup(`${body.name || ''} ${body.ownerFullName || ''} ${body.businessName || ''} ${body.locationDetails || ''}`)) {
-        return jsonResponse(request, { success: false, error: 'Invalid markup content rejected.' }, 400, 'POST, OPTIONS', undefined, env);
       }
 
       // Strict allowlist: immutable/privileged fields are preserved exclusively from server-side D1 record
@@ -3270,6 +3287,7 @@ async function handlePrivateAccountApi(
         role: isAllowlistedAdminEmail(existing.email, env) ? 'admin' : (existing.role === 'buyer' ? 'buyer' : 'seller'),
         accountType: nextAccountType,
         phone: nextPhone,
+        ...(nextPhoneChangedAt ? { phoneChangedAt: nextPhoneChangedAt } : {}),
         whatsapp: typeof body.whatsapp === 'string' ? sanitizePlainTextInput(body.whatsapp, 50) : existing.whatsapp,
         region:
           typeof body.region === 'string' && body.region.trim() ? sanitizePlainTextInput(body.region, 80) : existing.region || '',

@@ -118,23 +118,20 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
   const handleShare = (e: React.MouseEvent) => {
     e.stopPropagation();
     api.trackContact(listing.id, 'share').catch(() => {});
-    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.kumpimarketuganda.com';
-    const url = `${origin}/?ad=${listing.id}`;
+    const url = `https://www.kumpimarketuganda.com/?ad=${encodeURIComponent(listing.id)}`;
     const priceDisplay = listing.price ? Number(listing.price).toLocaleString() : 'Negotiable';
     const titleText = listing.title || 'Listing';
     const districtText = listing.district || 'Uganda';
-    const rawImages = Array.isArray(listing.images) ? listing.images : [];
-    const imageUrl = rawImages.length > 0 ? normalizeImageUrl(rawImages[0]) : '';
-    const text = `Check out this listing on Kumpi Market Uganda:\n*${titleText}*\nPrice: UGX ${priceDisplay} (${districtText})\n${imageUrl ? `📷 Image: ${imageUrl}\n` : ''}\n🌐 Website Link:\n${url}`;
+    const shareBody = `Check out this listing on Kumpi Market Uganda:\n*${titleText}*\nPrice: UGX ${priceDisplay} (${districtText})\n\nView the full post and pictures:`;
 
     if (typeof navigator !== 'undefined' && navigator.share) {
       navigator.share({
-        title: titleText,
-        text,
+        title: `${titleText} - UGX ${priceDisplay}`,
+        text: shareBody,
         url
       }).catch(() => {});
     } else {
-      const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
+      const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(`${shareBody}\n${url}`)}`;
       window.open(waUrl, '_blank', 'noopener,noreferrer');
       addToast('Opening WhatsApp to share ad...', 'info');
     }

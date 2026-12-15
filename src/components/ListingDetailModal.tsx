@@ -229,8 +229,14 @@ export const ListingDetailModal: React.FC = () => {
       const priceDisplay = listing.price ? Number(listing.price).toLocaleString() : 'Negotiable';
       const title = `${listing.title} - UGX ${priceDisplay} | Kumpi Market Uganda`;
       const description = `Buy ${listing.title} for UGX ${priceDisplay} (${listing.priceType || 'negotiable'}) in ${listing.district || 'Uganda'}. Connect directly with verified sellers on Kumpi Market Uganda.`;
-      const image = (listing.images && listing.images[0]) ? listing.images[0] : 'https://www.kumpimarketuganda.com/assets/aistudio/Gradient_Circular_Commerce_Emblem_8bbda444.png';
-      const url = typeof window !== 'undefined' ? window.location.href : 'https://www.kumpimarketuganda.com/';
+      const rawFirst = Array.isArray(listing.images) ? listing.images.find((u) => typeof u === 'string' && u.trim() && !u.startsWith('data:')) : '';
+      const normalized = rawFirst ? normalizeImageUrl(rawFirst) : '';
+      const image = normalized
+        ? normalized.startsWith('/')
+          ? `https://www.kumpimarketuganda.com${normalized}`
+          : normalized
+        : 'https://www.kumpimarketuganda.com/assets/aistudio/Gradient_Circular_Commerce_Emblem_8bbda444.png';
+      const url = `https://www.kumpimarketuganda.com/?ad=${encodeURIComponent(listing.id)}`;
 
       document.title = title;
       const setMeta = (property: string, content: string, isName = false) => {
@@ -245,14 +251,21 @@ export const ListingDetailModal: React.FC = () => {
         el.setAttribute('content', content);
       };
 
+      const canonicalEl = document.querySelector('link[rel="canonical"]');
+      if (canonicalEl) canonicalEl.setAttribute('href', url);
+
       setMeta('description', description, true);
       setMeta('og:title', title);
       setMeta('og:description', description);
       setMeta('og:image', image);
+      setMeta('og:image:secure_url', image);
+      setMeta('og:image:alt', listing.title || 'Kumpi Market Uganda');
       setMeta('og:url', url);
-      setMeta('twitter:title', title);
-      setMeta('twitter:description', description);
-      setMeta('twitter:image', image);
+      setMeta('twitter:url', url, true);
+      setMeta('twitter:title', title, true);
+      setMeta('twitter:description', description, true);
+      setMeta('twitter:image', image, true);
+      setMeta('twitter:image:alt', listing.title || 'Kumpi Market Uganda', true);
     }
   }, [listing]);
 

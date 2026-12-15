@@ -72,7 +72,6 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
   const [copiedLink, setCopiedLink] = useState(false);
   const [isWithdrawModalOpen, setIsWithdrawModalOpen] = useState(false);
   const [withdrawAmount, setWithdrawAmount] = useState('');
-  const [withdrawPhone, setWithdrawPhone] = useState(currentUser?.phone || currentUser?.whatsapp || '');
   const [withdrawNetwork, setWithdrawNetwork] = useState<'mtn_momo' | 'airtel_money'>('mtn_momo');
   const [withdrawPin, setWithdrawPin] = useState('');
   const [withdrawStep, setWithdrawStep] = useState<'details' | 'pin'>('details');
@@ -151,12 +150,12 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
     }
   }, [currentUser]);
 
+  const profilePhone = String(currentUser?.phone || '').trim();
+  const hasValidProfilePhone = profilePhone.replace(/\D/g, '').length >= 9;
+
   useEffect(() => {
     loadAmbassadorData();
-    if (currentUser?.phone || currentUser?.whatsapp) {
-      setWithdrawPhone(currentUser.phone || currentUser.whatsapp || '');
-    }
-  }, [loadAmbassadorData, currentUser?.phone, currentUser?.whatsapp]);
+  }, [loadAmbassadorData]);
 
   useEffect(() => {
     if (!mtnEnabled && airtelEnabled) {
@@ -393,7 +392,6 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
       .toString(36)
       .slice(2, 7)}`.slice(0, 96);
     setWithdrawAmount(String(availableBalance));
-    setWithdrawPhone(currentUser?.phone || currentUser?.whatsapp || '');
     setWithdrawNetwork(mtnEnabled ? 'mtn_momo' : 'airtel_money');
     setWithdrawError('');
     setWithdrawPin('');
@@ -425,7 +423,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
       return;
     }
     if (!cleanPhone || cleanPhone.replace(/\D/g, '').length < 9) {
-      setWithdrawError('Enter a valid Uganda Mobile Money phone number for payout.');
+      setWithdrawError('Add a valid Mobile Money phone number in your Profile before withdrawing.');
       return;
     }
     if (!stats?.hasWalletPin) {
@@ -1205,24 +1203,33 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">Registered Withdrawal Number (Locked)</label>
+                <label className="block font-semibold text-slate-700 mb-1">Profile Withdrawal Number (Not Editable)</label>
                 <div className="relative">
                   <Smartphone className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="tel"
-                    value={currentUser?.phone || 'No registered phone number'}
+                    value={profilePhone}
+                    placeholder="No phone number saved in Profile"
                     readOnly
+                    disabled
+                    tabIndex={-1}
                     aria-readonly="true"
-                    className="w-full min-w-0 rounded-xl border border-slate-300 bg-slate-100 py-2 pl-8 pr-2.5 text-[11px] font-semibold text-slate-700 cursor-not-allowed"
+                    className="w-full min-w-0 rounded-xl border border-slate-300 bg-slate-100 py-2 pl-8 pr-2.5 text-[11px] font-semibold text-slate-700 cursor-not-allowed select-none"
                     required
                   />
                 </div>
-                <p className="text-[10.5px] text-slate-500 mt-1">
-                  Processed via JjumaPay{' '}
-                  {requireManualApproval || !jjumaWithdrawalConfigured
-                    ? 'upon admin approval.'
-                    : 'automatically.'}
-                </p>
+                {!hasValidProfilePhone ? (
+                  <p className="text-[10.5px] text-rose-700 font-semibold mt-1">
+                    Add a valid phone number in My Profile first. Withdrawals cannot be edited here.
+                  </p>
+                ) : (
+                  <p className="text-[10.5px] text-slate-500 mt-1">
+                    Locked to your profile phone number. To change it, update your phone number in Profile. Processed via JjumaPay{' '}
+                    {requireManualApproval || !jjumaWithdrawalConfigured
+                      ? 'upon admin approval.'
+                      : 'automatically.'}
+                  </p>
+                )}
               </div>
 
               <div className="rounded-xl border border-slate-200 bg-[#f7f9fc] px-2.5 py-2 space-y-1 text-[10px]">
@@ -1315,7 +1322,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
               </button>
               <button
                 type="submit"
-                disabled={isSubmittingWithdrawal}
+                disabled={isSubmittingWithdrawal || !hasValidProfilePhone}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2 text-[11px] font-bold text-white transition-colors hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
               >
                 {isSubmittingWithdrawal ? (

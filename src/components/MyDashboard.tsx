@@ -661,6 +661,12 @@ export const MyDashboard: React.FC = () => {
   const handleSaveProfileChanges = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser) return;
+    const cleanPhone = editPhone.trim();
+    const phoneDigits = cleanPhone.replace(/\D/g, '');
+    if (phoneDigits.length < 9 || phoneDigits.length > 15) {
+      addToast('Please enter a valid registered phone number (at least 9 digits).', 'error');
+      return;
+    }
     setIsSavingProfile(true);
     try {
       const isAdmin = currentUser.role === 'admin';
@@ -668,7 +674,7 @@ export const MyDashboard: React.FC = () => {
       const effectiveAccountType = isAdmin ? editAccountType : (currentUser.accountType || 'regular');
       await updateOwnProfile({
         ...(isAdmin ? { accountType: editAccountType } : {}),
-        phone: editPhone.trim(),
+        phone: cleanPhone,
         whatsapp: editWhatsapp.trim(),
         region: resolvedRegion,
         district: editDistrict,
@@ -1003,7 +1009,8 @@ export const MyDashboard: React.FC = () => {
         customerName: payerName,
         customerEmail: payerEmail,
         customerPhone: phone || currentUser?.phone,
-        description: `Kumpi Market Ad Renewal (30 Days): ${ad.title.slice(0, 45)}`
+        description: `Kumpi Market Ad Renewal (30 Days): ${ad.title.slice(0, 45)}`,
+        redirectUrl: buildJjumaReturnUrl()
       })
       .then((res) => {
         setRenewTxSlug(res.transactionId);
@@ -1081,7 +1088,8 @@ export const MyDashboard: React.FC = () => {
           customerName: renewName.trim() || renewingAd.sellerName || 'Kumpi Market Seller',
           customerEmail: renewEmail.trim() || undefined,
           customerPhone: cleanPhone,
-          description: `Kumpi Market Ad Renewal (30 Days): ${renewingAd.title.slice(0, 45)}`
+          description: `Kumpi Market Ad Renewal (30 Days): ${renewingAd.title.slice(0, 45)}`,
+          redirectUrl: buildJjumaReturnUrl()
         });
         activeSlug = created.transactionId;
         activeRef = created.reference;
@@ -1141,8 +1149,9 @@ export const MyDashboard: React.FC = () => {
 
       if (payRes.action === 'inline' && payRes.flutterwaveCheckout) {
         const inlineOutcome = await launchJjumaInlineCheckout(payRes.flutterwaveCheckout, {
-          onComplete: () => {
-            void handleConfirmJjumaRenewal();
+          onComplete: (resp: any) => {
+            const txnId = resp?.transaction_id ? String(resp.transaction_id) : undefined;
+            void handleConfirmJjumaRenewal(undefined, txnId);
           },
           onClose: () => {
             addToast('Payment window closed. Tap "Verify" if you completed authorization.', 'info');
@@ -1178,7 +1187,7 @@ export const MyDashboard: React.FC = () => {
     }
   };
 
-  const handleConfirmJjumaRenewal = async (referenceParam?: string) => {
+  const handleConfirmJjumaRenewal = async (referenceParam?: string, providerTxnId?: string) => {
     if (!renewingAd) return;
     if (
       currentUser &&
@@ -1190,13 +1199,15 @@ export const MyDashboard: React.FC = () => {
       addToast('Ad renewal is restricted on your account.', 'error');
       return;
     }
-    const refToUse = (referenceParam || renewRefInput).trim();
+    const refToUse = (typeof referenceParam === 'string' ? referenceParam : renewRefInput).trim();
+    const safeProviderTxnId = typeof providerTxnId === 'string' && providerTxnId.trim() ? providerTxnId.trim() : undefined;
     setIsVerifyingJjumaRenew(true);
     try {
       const statusRes = await api.jjumaProxyStatus({
         slug: renewTxSlug || undefined,
         ref: refToUse || renewPayInfo?.referenceCode || renewTxRef || undefined,
-        clientRequestId: renewPayInfo?.clientRequestId
+        clientRequestId: renewPayInfo?.clientRequestId,
+        providerTxnId: safeProviderTxnId
       });
 
       if (statusRes?.verified) {
@@ -2827,7 +2838,7 @@ export const MyDashboard: React.FC = () => {
                 <div>
                   <h3 className="text-sm font-black text-slate-900">Update My Information</h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Update your account details, WhatsApp, location, and profile photo. Your registered phone number is locked for account security.
+                    Update your phone number, WhatsApp, location, and profile photo directly. Your profile phone number is also used as your fixed withdrawal number.
                   </p>
                 </div>
 

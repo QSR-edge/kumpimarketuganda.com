@@ -671,7 +671,14 @@ export default async function jjumaHandler(req: any, res: any) {
 
       const status = String(payData?.status || '').trim().toLowerCase();
       const payAction = String(payData?.action || '').trim().toLowerCase();
-      const provider = String(payData?.provider || '').trim().toLowerCase();
+      const rawProvider =
+        payData?.provider ||
+        payData?.selected_provider ||
+        payData?.transaction?.provider ||
+        payData?.transaction?.gateway ||
+        '';
+      const provider = String(rawProvider).trim().toLowerCase();
+      const isIotecProvider = provider.replace(/[-_\s]+/g, '') === 'iotec';
       const flutterwaveCheckout =
         payData?.flutterwave_checkout && typeof payData.flutterwave_checkout === 'object'
           ? payData.flutterwave_checkout
@@ -679,7 +686,7 @@ export default async function jjumaHandler(req: any, res: any) {
             ? payData.flutterwave
             : null;
       const rawCheckoutUrl = sanitizeJjumaCheckoutUrl(
-        payData?.checkout_url || payData?.payment_url || payData?.authorization_url || payData?.url || ''
+        payData?.checkout_url || payData?.payment_url || payData?.redirect_url || payData?.authorization_url || payData?.url || ''
       );
       const hostedFallbackUrl = rawCheckoutUrl || `https://pay.jjuma.com/${encodeURIComponent(slug)}`;
       const referenceCode = String(
@@ -725,7 +732,7 @@ export default async function jjumaHandler(req: any, res: any) {
       // In-page Flutterwave inline overlay (zero external page redirect)
       if (
         (payAction === 'inline' || status === 'inline') &&
-        provider !== 'iotec' &&
+        !isIotecProvider &&
         flutterwaveCheckout
       ) {
         res.status(200).json({
@@ -751,7 +758,7 @@ export default async function jjumaHandler(req: any, res: any) {
       if (
         payAction === 'redirect' ||
         Boolean(payData?.redirect_required) ||
-        ((payAction === 'inline' || status === 'inline') && provider !== 'iotec' && !flutterwaveCheckout && Boolean(rawCheckoutUrl))
+        ((payAction === 'inline' || status === 'inline') && !isIotecProvider && !flutterwaveCheckout && Boolean(rawCheckoutUrl))
       ) {
         res.status(200).json({
           success: true,

@@ -348,7 +348,8 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
             customerName: cleanName,
             customerEmail: cleanEmail,
             customerPhone: cleanPhone,
-            description: `Kumpi Market Boost (${durationDays} Days): ${listing.title.slice(0, 45)}`
+            description: `Kumpi Market Boost (${durationDays} Days): ${listing.title.slice(0, 45)}`,
+            redirectUrl: buildJjumaReturnUrl()
           });
           activeSlug = created.transactionId;
           activeRef = created.reference;
@@ -426,8 +427,9 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
 
       if (res?.action === 'inline' && res?.flutterwaveCheckout) {
         const inlineOutcome = await launchJjumaInlineCheckout(res.flutterwaveCheckout, {
-          onComplete: () => {
-            void handleManualVerify();
+          onComplete: (resp: any) => {
+            const txnId = resp?.transaction_id ? String(resp.transaction_id) : undefined;
+            void handleManualVerify(txnId);
           },
           onClose: () => {
             addToast('Payment window closed. Tap "Confirm" if you completed authorization.', 'info');
@@ -462,12 +464,13 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
     }
   };
 
-  const handleManualVerify = async () => {
+  const handleManualVerify = async (providerTxnId?: string) => {
     if (isBoostRestricted) {
       addToast('Boosting advertisements is restricted on your account.', 'error');
       return;
     }
     const refToUse = (refInput || payFlowInfo?.referenceCode || txRef).trim();
+    const safeProviderTxnId = typeof providerTxnId === 'string' && providerTxnId.trim() ? providerTxnId.trim() : undefined;
     if (!refToUse && !txSlug) {
       addToast('Please initiate payment or enter your Transaction Reference to verify.', 'error');
       return;
@@ -477,7 +480,8 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
       const statusRes = await api.jjumaProxyStatus({
         slug: txSlug || (refToUse.startsWith('TXN-') ? refToUse : undefined),
         ref: refToUse || undefined,
-        clientRequestId: payFlowInfo?.clientRequestId
+        clientRequestId: payFlowInfo?.clientRequestId,
+        providerTxnId: safeProviderTxnId
       });
 
       if (statusRes?.verified) {
@@ -675,7 +679,7 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
                         />
                         <button
                           type="button"
-                          onClick={handleManualVerify}
+                          onClick={() => void handleManualVerify()}
                           disabled={isCheckingStatus || isSubmitting}
                           className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 shrink-0 disabled:opacity-50"
                         >

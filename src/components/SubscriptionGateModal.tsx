@@ -444,8 +444,9 @@ export const SubscriptionGateModal: React.FC = () => {
 
       if (payRes.action === 'inline' && payRes.flutterwaveCheckout) {
         const inlineOutcome = await launchJjumaInlineCheckout(payRes.flutterwaveCheckout, {
-          onComplete: () => {
-            void handleVerifyPayment();
+          onComplete: (resp: any) => {
+            const txnId = resp?.transaction_id ? String(resp.transaction_id) : undefined;
+            void handleVerifyPayment(txnId);
           },
           onClose: () => {
             addToast('Payment window closed. Tap "Verify Status" if you completed authorization.', 'info');
@@ -482,14 +483,16 @@ export const SubscriptionGateModal: React.FC = () => {
     }
   };
 
-  const handleVerifyPayment = async () => {
+  const handleVerifyPayment = async (providerTxnId?: string) => {
     if (!jjumaSession || !selectedPkg) return;
+    const safeProviderTxnId = typeof providerTxnId === 'string' && providerTxnId.trim() ? providerTxnId.trim() : undefined;
     setIsVerifying(true);
     try {
       const res = await api.jjumaProxyStatus({
         slug: jjumaSession.transactionId,
         ref: payFlowInfo?.referenceCode || jjumaSession.reference,
-        clientRequestId: payFlowInfo?.clientRequestId
+        clientRequestId: payFlowInfo?.clientRequestId,
+        providerTxnId: safeProviderTxnId
       });
       if (res?.verified) {
         clearJjumaRequestId(jjumaSession.transactionId);

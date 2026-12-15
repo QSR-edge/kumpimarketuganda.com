@@ -6356,10 +6356,12 @@ async function jjumaHandler(req, res) {
       }
       const status = String(payData?.status || "").trim().toLowerCase();
       const payAction = String(payData?.action || "").trim().toLowerCase();
-      const provider = String(payData?.provider || "").trim().toLowerCase();
+      const rawProvider = payData?.provider || payData?.selected_provider || payData?.transaction?.provider || payData?.transaction?.gateway || "";
+      const provider = String(rawProvider).trim().toLowerCase();
+      const isIotecProvider = provider.replace(/[-_\s]+/g, "") === "iotec";
       const flutterwaveCheckout = payData?.flutterwave_checkout && typeof payData.flutterwave_checkout === "object" ? payData.flutterwave_checkout : payData?.flutterwave && typeof payData.flutterwave === "object" ? payData.flutterwave : null;
       const rawCheckoutUrl = sanitizeJjumaCheckoutUrl(
-        payData?.checkout_url || payData?.payment_url || payData?.authorization_url || payData?.url || ""
+        payData?.checkout_url || payData?.payment_url || payData?.redirect_url || payData?.authorization_url || payData?.url || ""
       );
       const hostedFallbackUrl = rawCheckoutUrl || `https://pay.jjuma.com/${encodeURIComponent(slug)}`;
       const referenceCode = String(
@@ -6392,7 +6394,7 @@ async function jjumaHandler(req, res) {
         });
         return;
       }
-      if ((payAction === "inline" || status === "inline") && provider !== "iotec" && flutterwaveCheckout) {
+      if ((payAction === "inline" || status === "inline") && !isIotecProvider && flutterwaveCheckout) {
         res.status(200).json({
           success: true,
           verified: false,
@@ -6411,7 +6413,7 @@ async function jjumaHandler(req, res) {
         });
         return;
       }
-      if (payAction === "redirect" || Boolean(payData?.redirect_required) || (payAction === "inline" || status === "inline") && provider !== "iotec" && !flutterwaveCheckout && Boolean(rawCheckoutUrl)) {
+      if (payAction === "redirect" || Boolean(payData?.redirect_required) || (payAction === "inline" || status === "inline") && !isIotecProvider && !flutterwaveCheckout && Boolean(rawCheckoutUrl)) {
         res.status(200).json({
           success: true,
           verified: false,
@@ -7145,6 +7147,8 @@ async function startServer() {
           const cfCacheFile = path3.resolve(CF_IMAGE_CACHE_DIR, key);
           const localFile = cfCacheFile.startsWith(CF_IMAGE_CACHE_DIR + path3.sep) && fs3.existsSync(cfCacheFile) ? cfCacheFile : nestedLocalFile.startsWith(UPLOADS_DIR + path3.sep) && fs3.existsSync(nestedLocalFile) ? nestedLocalFile : flatLocalFile.startsWith(UPLOADS_DIR + path3.sep) && fs3.existsSync(flatLocalFile) ? flatLocalFile : null;
           if (localFile) {
+            res.setHeader("Access-Control-Allow-Origin", "*");
+            res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
             res.setHeader("X-Content-Type-Options", "nosniff");
             res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
             res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
@@ -7200,6 +7204,8 @@ async function startServer() {
             }
             const downloaded = await pending;
             if (downloaded) {
+              res.setHeader("Access-Control-Allow-Origin", "*");
+              res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
               res.setHeader("Content-Type", downloaded.contentType);
               res.setHeader("X-Content-Type-Options", "nosniff");
               res.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
@@ -11600,11 +11606,26 @@ async function startServer() {
         }
         nextAvatarUrl = up.urls[0] || nextAvatarUrl;
       }
+      let nextPhone = String(existing.phone || "");
+      let nextPhoneChangedAt = existing.phoneChangedAt;
+      if (typeof body.phone === "string" && body.phone.trim()) {
+        const candidatePhone = body.phone.trim().slice(0, 50);
+        const phoneDigits = candidatePhone.replace(/\D/g, "");
+        if (phoneDigits.length < 9 || phoneDigits.length > 15) {
+          res.status(400).json({ success: false, error: "Please enter a valid phone number (at least 9 digits)." });
+          return;
+        }
+        if (candidatePhone !== nextPhone) {
+          nextPhone = candidatePhone;
+          nextPhoneChangedAt = (/* @__PURE__ */ new Date()).toISOString();
+        }
+      }
       const nextAccountType = callerIsAdmin && (body.accountType === "business" || body.accountType === "regular") ? body.accountType : existing.accountType || "regular";
       const updatedUser = {
         ...existing,
         accountType: nextAccountType,
-        phone: typeof body.phone === "string" && body.phone.trim() ? body.phone.trim().slice(0, 50) : existing.phone,
+        phone: nextPhone,
+        ...nextPhoneChangedAt ? { phoneChangedAt: nextPhoneChangedAt } : {},
         whatsapp: typeof body.whatsapp === "string" ? body.whatsapp.trim().slice(0, 50) : existing.whatsapp,
         region: typeof body.region === "string" && body.region.trim() ? body.region.trim().slice(0, 80) : existing.region || "",
         district: typeof body.district === "string" && body.district.trim() ? body.district.trim().slice(0, 100) : existing.district,
@@ -13441,7 +13462,7 @@ async function startServer() {
     if (action === "ambassador-payout-quote") {
       const amountUgx = Math.floor(Number(body.amountUgx || 0));
       const network = toExpressJjumaNetwork(body.network);
-      const userPhone = normalizeExpressUgPhone(body.userPhone || body.phone || actor.phone || "");
+      const userPhone = normalizeExpressUgPhone(actor.phone || "");
       const networksRes = await fetchExpressJjumaMobileNetworks();
       let quoteRes = null;
       if (amountUgx > 0 && userPhone.replace(/\D/g, "").length >= 9) {
@@ -13471,10 +13492,27 @@ async function startServer() {
         res.status(403).json({ success: false, error: "Suspended or banned accounts cannot request withdrawals." });
         return;
       }
-      const userPhone = normalizeExpressUgPhone(body.userPhone || body.phone || actor.phone || actor.whatsapp || "");
-      if (!userPhone || userPhone.replace(/\D/g, "").length < 9) {
-        res.status(400).json({ success: false, error: "Valid Ugandan Mobile Money phone number is required." });
+      const userPhone = normalizeExpressUgPhone(actor.phone || "");
+      const userPhoneDigits = userPhone.replace(/\D/g, "");
+      if (!userPhone || userPhoneDigits.length < 9) {
+        res.status(400).json({
+          success: false,
+          code: "REGISTERED_PHONE_REQUIRED",
+          error: "Add a valid registered phone number to your Kumpi account before requesting a withdrawal."
+        });
         return;
+      }
+      const requestedWithdrawalPhone = String(body.userPhone || body.phone || "").trim();
+      if (requestedWithdrawalPhone) {
+        const reqDigits = normalizeExpressUgPhone(requestedWithdrawalPhone).replace(/\D/g, "");
+        if (!reqDigits || reqDigits.slice(-9) !== userPhoneDigits.slice(-9)) {
+          res.status(400).json({
+            success: false,
+            code: "WITHDRAWAL_PHONE_MISMATCH",
+            error: "Withdrawal phone number must match your registered profile phone number and cannot be edited on the withdrawal page."
+          });
+          return;
+        }
       }
       const amountUgx = Math.floor(Number(body.amountUgx || 0));
       const network = body.network === "airtel_money" ? "airtel_money" : "mtn_momo";
@@ -13860,12 +13898,58 @@ async function startServer() {
             const priceDisplay = listing.price ? Number(listing.price).toLocaleString() : "Negotiable";
             const title = `${listing.title} - UGX ${priceDisplay} | Kumpi Market Uganda`;
             const description = `Buy ${listing.title} for UGX ${priceDisplay} (${listing.priceType || "negotiable"}) in ${listing.district || "Uganda"}. Connect directly with verified sellers on Kumpi Market Uganda.`;
+            const canonicalOrigin = "https://www.kumpimarketuganda.com";
+            const fallbackImage = `${canonicalOrigin}/assets/aistudio/Gradient_Circular_Commerce_Emblem_8bbda444.png`;
+            const resolveServerShareImageUrl = (rawVal) => {
+              if (typeof rawVal !== "string") return "";
+              const trimmed = rawVal.trim();
+              if (!trimmed || trimmed === "null" || trimmed === "undefined") return "";
+              if (/^(?:data|blob|javascript|vbscript):/i.test(trimmed)) return "";
+              const uploadsIdx = trimmed.indexOf("/api/uploads?key=");
+              if (uploadsIdx !== -1) {
+                const suffix = trimmed.slice(uploadsIdx);
+                const rawKey = decodeURIComponent(suffix.slice("/api/uploads?key=".length).split("&")[0] || "");
+                if (!rawKey || rawKey.startsWith("kyc/") || rawKey.startsWith("avatars/")) return "";
+                return `${canonicalOrigin}${suffix}`;
+              }
+              if (trimmed.startsWith("kyc/") || trimmed.startsWith("avatars/")) return "";
+              if (trimmed.startsWith("listings/")) {
+                return `${canonicalOrigin}/api/uploads?key=${encodeURIComponent(trimmed)}`;
+              }
+              if (trimmed.startsWith("api/uploads")) {
+                return `${canonicalOrigin}/${trimmed}`;
+              }
+              if (trimmed.startsWith("/")) {
+                return trimmed.startsWith("//") ? "" : `${canonicalOrigin}${trimmed}`;
+              }
+              if (!isSafeServerMediaUrl(trimmed)) return "";
+              try {
+                const parsed = new URL(trimmed);
+                const host = parsed.hostname.toLowerCase();
+                if (host === "kumpimarketuganda.com" || host === "www.kumpimarketuganda.com") {
+                  return `${canonicalOrigin}${parsed.pathname}${parsed.search}`;
+                }
+                return parsed.protocol === "http:" ? `https://${parsed.host}${parsed.pathname}${parsed.search}` : parsed.toString();
+              } catch {
+                return "";
+              }
+            };
             const images = Array.isArray(listing.images) ? listing.images : [];
-            const rawImg = typeof images[0] === "string" ? images[0].trim() : "";
-            const image = rawImg && !rawImg.startsWith("data:") && isSafeServerMediaUrl(rawImg) ? rawImg : "https://www.kumpimarketuganda.com/assets/aistudio/Gradient_Circular_Commerce_Emblem_8bbda444.png";
-            const url = `https://www.kumpimarketuganda.com/?ad=${encodeURIComponent(adId)}`;
+            let resolvedImg = "";
+            for (const candidate of images) {
+              resolvedImg = resolveServerShareImageUrl(candidate);
+              if (resolvedImg) break;
+            }
+            const isListingPhoto = Boolean(resolvedImg);
+            const image = resolvedImg || fallbackImage;
+            const lowerImg = image.toLowerCase();
+            const imageMime = lowerImg.includes(".png") ? "image/png" : lowerImg.includes(".webp") ? "image/webp" : lowerImg.includes(".gif") ? "image/gif" : "image/jpeg";
+            const imageWidth = isListingPhoto ? "1080" : "1254";
+            const imageHeight = isListingPhoto ? "810" : "1254";
+            const url = `${canonicalOrigin}/?ad=${encodeURIComponent(adId)}`;
             const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-            html = html.replace(/<title>.*?<\/title>/i, `<title>${esc(title)}</title>`).replace(/<meta name="description" content=".*?"\s*\/?>/i, `<meta name="description" content="${esc(description)}" />`).replace(/<meta property="og:title" content=".*?"\s*\/?>/i, `<meta property="og:title" content="${esc(title)}" />`).replace(/<meta property="og:description" content=".*?"\s*\/?>/i, `<meta property="og:description" content="${esc(description)}" />`).replace(/<meta property="og:image" content=".*?"\s*\/?>/i, `<meta property="og:image" content="${esc(image)}" />`).replace(/<meta property="og:url" content=".*?"\s*\/?>/i, `<meta property="og:url" content="${esc(url)}" />`).replace(/<meta name="twitter:title" content=".*?"\s*\/?>/i, `<meta name="twitter:title" content="${esc(title)}" />`).replace(/<meta name="twitter:description" content=".*?"\s*\/?>/i, `<meta name="twitter:description" content="${esc(description)}" />`).replace(/<meta name="twitter:image" content=".*?"\s*\/?>/i, `<meta name="twitter:image" content="${esc(image)}" />`);
+            const titleText = String(listing.title || "Kumpi Market Uganda");
+            html = html.replace(/<title>.*?<\/title>/i, `<title>${esc(title)}</title>`).replace(/<meta name="description" content=".*?"\s*\/?>/i, `<meta name="description" content="${esc(description)}" />`).replace(/<link rel="canonical" href=".*?"\s*\/?>/i, `<link rel="canonical" href="${esc(url)}" />`).replace(/<meta property="og:title" content=".*?"\s*\/?>/i, `<meta property="og:title" content="${esc(title)}" />`).replace(/<meta property="og:description" content=".*?"\s*\/?>/i, `<meta property="og:description" content="${esc(description)}" />`).replace(/<meta property="og:type" content=".*?"\s*\/?>/i, `<meta property="og:type" content="product" />`).replace(/<meta property="og:image" content=".*?"\s*\/?>/i, `<meta property="og:image" content="${esc(image)}" />`).replace(/<meta property="og:image:secure_url" content=".*?"\s*\/?>/i, `<meta property="og:image:secure_url" content="${esc(image)}" />`).replace(/<meta property="og:image:type" content=".*?"\s*\/?>/i, `<meta property="og:image:type" content="${esc(imageMime)}" />`).replace(/<meta property="og:image:width" content=".*?"\s*\/?>/i, `<meta property="og:image:width" content="${esc(imageWidth)}" />`).replace(/<meta property="og:image:height" content=".*?"\s*\/?>/i, `<meta property="og:image:height" content="${esc(imageHeight)}" />`).replace(/<meta property="og:image:alt" content=".*?"\s*\/?>/i, `<meta property="og:image:alt" content="${esc(titleText)}" />`).replace(/<meta property="og:url" content=".*?"\s*\/?>/i, `<meta property="og:url" content="${esc(url)}" />`).replace(/<meta name="twitter:url" content=".*?"\s*\/?>/i, `<meta name="twitter:url" content="${esc(url)}" />`).replace(/<meta name="twitter:title" content=".*?"\s*\/?>/i, `<meta name="twitter:title" content="${esc(title)}" />`).replace(/<meta name="twitter:description" content=".*?"\s*\/?>/i, `<meta name="twitter:description" content="${esc(description)}" />`).replace(/<meta name="twitter:image" content=".*?"\s*\/?>/i, `<meta name="twitter:image" content="${esc(image)}" />`).replace(/<meta name="twitter:image:alt" content=".*?"\s*\/?>/i, `<meta name="twitter:image:alt" content="${esc(titleText)}" />`);
           }
         }
         res.send(html);
