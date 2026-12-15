@@ -456,36 +456,6 @@ export const SubscriptionGateModal: React.FC = () => {
     }
   };
 
-  const handleOpenHostedCheckout = () => {
-    if (!jjumaSession || !selectedPkg) return;
-    const hostedUrl = getSafeJjumaHostedUrl(
-      payFlowInfo?.checkoutUrl || jjumaSession.paymentUrl,
-      jjumaSession.transactionId
-    );
-    if (!hostedUrl) {
-      addToast('Hosted Checkout link is unavailable right now. Please try again.', 'error');
-      return;
-    }
-    const jType =
-      checkoutMode === 'renewal'
-        ? 'subscription_renewal'
-        : checkoutMode === 'upgrade'
-          ? 'subscription_upgrade'
-          : 'subscription';
-    setActiveCheckoutContext({
-      type: jType,
-      slug: jjumaSession.transactionId,
-      reference: jjumaSession.reference,
-      referenceCode: payFlowInfo?.referenceCode || jjumaSession.reference,
-      clientRequestId: payFlowInfo?.clientRequestId,
-      feePaidUgx: jjumaSession.amountUgx,
-      durationDays: selectedPkg.durationDays,
-      subscriptionPackageId: selectedPkg.id,
-      subscriptionMode: checkoutMode
-    });
-    addToast('Provider-hosted checkout is not opened because its page displays provider-controlled merchant and verification details. Use the Kumpi payment prompt instead.', 'warning');
-  };
-
   const handleVerifyPayment = async () => {
     if (!jjumaSession || !selectedPkg) return;
     setIsVerifying(true);
