@@ -24,6 +24,7 @@ import {
   Trash2,
   Sparkles,
   LogIn,
+  ExternalLink
 } from 'lucide-react';
 
 export const SubscriptionGateModal: React.FC = () => {
@@ -78,7 +79,7 @@ export const SubscriptionGateModal: React.FC = () => {
   } | null>(null);
   const [activatedPkgName, setActivatedPkgName] = useState<string>('');
   const [checkoutWarning, setCheckoutWarning] = useState<string>('');
-  const [hostedCheckoutUrl, setHostedCheckoutUrl] = useState<string | null>(null);
+  const [hostedCheckoutUrl, setHostedCheckoutUrl] = useState<string>('');
 
   const currentSubTier = userSubscription?.subscription
     ? resolveSubscriptionTierId(userSubscription.subscription.packageId)
@@ -94,7 +95,7 @@ export const SubscriptionGateModal: React.FC = () => {
       setIsInitiatingPay(false);
       setIsVerifying(false);
       setCheckoutWarning('');
-      setHostedCheckoutUrl(null);
+      setHostedCheckoutUrl('');
       return;
     }
 
@@ -376,12 +377,6 @@ export const SubscriptionGateModal: React.FC = () => {
     }
   };
 
-  const handleOpenHostedCheckout = () => {
-    const safeUrl = getSafeJjumaHostedUrl(jjumaSession?.paymentUrl || payFlowInfo?.checkoutUrl, jjumaSession?.transactionId || '');
-    if (safeUrl) setHostedCheckoutUrl(safeUrl);
-    else addToast('Hosted checkout link is not available for this payment session.', 'error');
-  };
-
   const handleTriggerJjumaPay = async () => {
     if (!jjumaSession || !selectedPkg) return;
     const cleanPhone = payerPhone.trim();
@@ -464,6 +459,36 @@ export const SubscriptionGateModal: React.FC = () => {
     }
   };
 
+  const handleOpenHostedCheckout = () => {
+    if (!jjumaSession || !selectedPkg) return;
+    const hostedUrl = getSafeJjumaHostedUrl(
+      payFlowInfo?.checkoutUrl || jjumaSession.paymentUrl,
+      jjumaSession.transactionId
+    );
+    if (!hostedUrl) {
+      addToast('Hosted Checkout link is unavailable right now. Please try again.', 'error');
+      return;
+    }
+    const jType =
+      checkoutMode === 'renewal'
+        ? 'subscription_renewal'
+        : checkoutMode === 'upgrade'
+          ? 'subscription_upgrade'
+          : 'subscription';
+    setActiveCheckoutContext({
+      type: jType,
+      slug: jjumaSession.transactionId,
+      reference: jjumaSession.reference,
+      referenceCode: payFlowInfo?.referenceCode || jjumaSession.reference,
+      clientRequestId: payFlowInfo?.clientRequestId,
+      feePaidUgx: jjumaSession.amountUgx,
+      durationDays: selectedPkg.durationDays,
+      subscriptionPackageId: selectedPkg.id,
+      subscriptionMode: checkoutMode
+    });
+    setHostedCheckoutUrl(hostedUrl);
+  };
+
   const handleVerifyPayment = async () => {
     if (!jjumaSession || !selectedPkg) return;
     setIsVerifying(true);
@@ -500,7 +525,7 @@ export const SubscriptionGateModal: React.FC = () => {
       onClick={(e) => {
         if (e.target === e.currentTarget) setSubscriptionGateOpen(false);
       }}
-      className="fixed inset-0 z-[80] bg-slate-950/20 flex items-center justify-center p-2 sm:p-4 overflow-y-auto pointer-events-auto"
+      className="fixed inset-0 z-[80] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -782,32 +807,6 @@ export const SubscriptionGateModal: React.FC = () => {
                 </div>
               </div>
 
-              <section aria-label="Payment summary" className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-3">
-                <h3 className="text-xs font-black uppercase tracking-wide text-slate-900">Payment Summary</h3>
-                <div className="flex items-center justify-between gap-3 text-xs">
-                  <span className="text-slate-600">Currency</span>
-                  <strong className="text-slate-900">UGX - Ugandan Shilling</strong>
-                </div>
-                <div className="flex items-center justify-between gap-3 text-xs">
-                  <span className="text-slate-600">Amount</span>
-                  <strong className="text-slate-900 tabular-nums">UGX {(jjumaQuote?.amount || jjumaSession.amountUgx).toLocaleString()}</strong>
-                </div>
-                <div className="border-t border-slate-100 pt-2 space-y-2">
-                  <div className="flex items-center justify-between gap-3 text-xs">
-                    <span className="text-slate-600">Payment amount</span>
-                    <strong className="text-slate-900 tabular-nums">UGX {(jjumaQuote?.amount || jjumaSession.amountUgx).toLocaleString()}</strong>
-                  </div>
-                  <div className="flex items-center justify-between gap-3 text-xs">
-                    <span className="text-slate-600">Transaction fee</span>
-                    <strong className="text-slate-900 tabular-nums">{jjumaQuote ? `UGX ${jjumaQuote.processingFee.toLocaleString()}` : '—'}</strong>
-                  </div>
-                  <div className="flex items-center justify-between gap-3 border-t border-slate-200 pt-2">
-                    <span className="font-extrabold text-slate-900">Total to pay</span>
-                    <strong className="text-base font-black text-emerald-800 tabular-nums">UGX {(jjumaQuote?.totalToPay || jjumaSession.amountUgx).toLocaleString()}</strong>
-                  </div>
-                </div>
-              </section>
-
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
                 <div className="font-bold text-slate-800 flex items-center gap-1.5">
                   <Smartphone className="w-4 h-4 text-emerald-700" />
@@ -871,11 +870,6 @@ export const SubscriptionGateModal: React.FC = () => {
             </div>
 
             <div className="p-4 border-t border-slate-200 bg-white space-y-2 shrink-0">
-              {!settings?.jjumaDirectPayEnabled && (
-                <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">
-                  Mobile Money direct payment is currently disabled. Enable Direct API Payment in Kumpi admin settings to accept payments from this Kumpi checkout.
-                </p>
-              )}
               {Boolean(settings?.jjumaDirectPayEnabled) && (
                 <button
                   type="button"
@@ -893,16 +887,21 @@ export const SubscriptionGateModal: React.FC = () => {
                   </span>
                 </button>
               )}
-              {jjumaSession.paymentUrl && (
-                <button
-                  type="button"
-                  onClick={handleOpenHostedCheckout}
-                  className="w-full min-h-[44px] py-2.5 px-4 bg-slate-900 hover:bg-black text-white font-bold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <CreditCard className="w-4 h-4" />
-                  <span>Continue to Hosted Checkout</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={handleOpenHostedCheckout}
+                disabled={isInitiatingPay}
+                className={`w-full min-h-[44px] py-2.5 px-4 disabled:opacity-60 font-bold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 cursor-pointer ${
+                  Boolean(settings?.jjumaDirectPayEnabled)
+                    ? 'bg-slate-900 hover:bg-slate-800 text-white'
+                    : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                }`}
+              >
+                <ExternalLink className="w-4 h-4" />
+                <span>
+                  {`Pay UGX ${(jjumaQuote?.totalToPay || jjumaSession.amountUgx).toLocaleString()} via Jjuma Hosted Checkout`}
+                </span>
+              </button>
             </div>
           </div>
         )}
@@ -946,28 +945,30 @@ export const SubscriptionGateModal: React.FC = () => {
         )}
       </div>
       {hostedCheckoutUrl && (
-        <div
-          className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/20 p-2 sm:p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label="JjumaPay hosted checkout"
-          onClick={(e) => { if (e.target === e.currentTarget) setHostedCheckoutUrl(null); }}
-        >
-          <div className="relative flex h-[72dvh] max-h-[720px] min-h-[360px] w-[94vw] max-w-[430px] flex-col overflow-hidden rounded-2xl border border-slate-300 bg-white shadow-2xl">
-            <div className="flex h-11 shrink-0 items-center justify-between bg-slate-900 px-3 text-white">
-              <span className="text-xs font-bold">Secure payment</span>
-              <button type="button" onClick={() => setHostedCheckoutUrl(null)} className="rounded-lg p-1.5 text-slate-200 hover:bg-slate-800 hover:text-white" aria-label="Close checkout">
-                <X className="h-4 w-4" />
-              </button>
+        <div className="fixed inset-0 z-[110] bg-white flex flex-col overflow-hidden overscroll-none" role="dialog" aria-modal="true" aria-label="JjumaPay secure checkout">
+          <div className="h-14 shrink-0 bg-slate-950 text-white flex items-center justify-between px-3 shadow-md">
+            <div className="min-w-0">
+              <div className="text-sm font-extrabold">Kumpi Market · Secure Payment</div>
+              <div className="text-[10px] text-slate-300 truncate">JjumaPay hosted checkout · stays inside Kumpi</div>
             </div>
-            <iframe
-              title="JjumaPay hosted checkout"
-              src={hostedCheckoutUrl}
-              className="min-h-0 w-full flex-1 border-0 bg-white"
-              allow="payment *; clipboard-read; clipboard-write"
-              referrerPolicy="strict-origin-when-cross-origin"
-            />
+            <button
+              type="button"
+              onClick={() => setHostedCheckoutUrl('')}
+              className="ml-3 shrink-0 rounded-lg bg-white/10 hover:bg-white/20 px-3 py-2 text-xs font-bold"
+              aria-label="Close payment browser"
+            >
+              Close
+            </button>
           </div>
+          <iframe
+            title="JjumaPay hosted checkout"
+            src={hostedCheckoutUrl}
+            className="w-full flex-1 border-0 bg-white overflow-hidden"
+            scrolling="no"
+            style={{ overflow: 'hidden', touchAction: 'none', overscrollBehavior: 'none' }}
+            allow="payment *; clipboard-read; clipboard-write"
+            referrerPolicy="strict-origin-when-cross-origin"
+          />
         </div>
       )}
     </div>
