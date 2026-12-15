@@ -529,11 +529,11 @@ export const SubscriptionGateModal: React.FC = () => {
       onClick={(e) => {
         if (e.target === e.currentTarget) setSubscriptionGateOpen(false);
       }}
-      className={`fixed inset-0 ${hostedCheckoutUrl ? "z-[30]" : "z-[80]"} bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto`}
+      className={`fixed inset-0 ${hostedCheckoutUrl ? "z-[30] bg-transparent overflow-hidden" : "z-[80] bg-slate-950/70 backdrop-blur-xs overflow-y-auto"} flex items-center justify-center p-3 sm:p-4`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full ${step === 'checkout' ? 'max-w-[360px] sm:max-w-[385px]' : 'max-w-2xl'} bg-white rounded-2xl border border-slate-300 shadow-2xl overflow-hidden my-auto ${step === 'checkout' && payFlowInfo ? 'max-h-[calc(100dvh-132px)]' : 'max-h-[76dvh]'} flex flex-col text-slate-900`}
+        className={`${hostedCheckoutUrl ? 'hidden' : 'w-full'} ${step === 'checkout' ? 'max-w-[360px] sm:max-w-[385px]' : 'max-w-2xl'} bg-white rounded-2xl border border-slate-300 shadow-2xl overflow-hidden my-auto ${step === 'checkout' && payFlowInfo ? 'max-h-[calc(100dvh-132px)]' : 'max-h-[76dvh]'} flex flex-col text-slate-900`}
       >
         {/* Top Modal Header */}
         <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-3 shrink-0">
