@@ -199,19 +199,12 @@ export function clearActiveCheckoutContext(): void {
   setActiveCheckoutContext(null);
 }
 
-export function getSafeJjumaHostedUrl(rawUrl?: string, transactionId?: string): string {
-  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return '';
-  try {
-    const u = new URL(rawUrl.trim());
-    if (
-      u.protocol === 'https:' &&
-      u.hostname.toLowerCase() === 'pay.jjuma.com' &&
-      u.pathname === `/pay/${encodeURIComponent(String(transactionId || '').trim())}`
-    ) {
-      return u.toString();
-    }
-  } catch {}
-  return '';
+export function getSafeJjumaHostedUrl(_rawUrl?: string, transactionId?: string): string {
+  // Build the payer checkout URL ourselves; never follow a gateway URL that
+  // could send a customer to the merchant dashboard/login.
+  const id = String(transactionId || '').trim();
+  if (!id || !/^[A-Za-z0-9_.-]{2,160}$/.test(id)) return '';
+  return `https://pay.jjuma.com/pay/${encodeURIComponent(id)}`;
 }
 
 export function isMockListingId(id?: string): boolean {
