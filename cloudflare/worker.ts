@@ -1413,15 +1413,14 @@ function sanitizeWorkerRedirectUrl(raw: unknown, defaultFallback = 'https://www.
   return fallback;
 }
 
-function sanitizeWorkerJjumaCheckoutUrl(rawUrl: unknown, _transactionId: string): string {
+function sanitizeWorkerJjumaCheckoutUrl(rawUrl: unknown, transactionId: string): string {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) return '';
   try {
     const u = new URL(rawUrl.trim());
     if (
       u.protocol === 'https:' &&
       u.hostname.toLowerCase() === 'pay.jjuma.com' &&
-      u.pathname.startsWith('/pay/') &&
-      u.pathname.length > '/pay/'.length
+      u.pathname === `/pay/${encodeURIComponent(String(transactionId || '').trim())}`
     ) {
       return u.toString();
     }
@@ -9563,7 +9562,10 @@ async function handleJjuma(request: Request, url: URL, env: Env): Promise<Respon
           customer_email: customerEmail,
           customer_phone: customerPhone,
           description,
-          reference,
+          external_order_id: reference,
+          idempotency_key: reference,
+          source: 'kumpi_market_uganda',
+          metadata: { platform: 'kumpi_market_uganda', reference, payment_type: String(body.type || 'posting') },
           redirect_url: safeReturnUrl,
           cancel_redirect_url: safeCancelUrl,
           cancel_url: safeCancelUrl,
@@ -10060,7 +10062,10 @@ async function handleLegacyJjumaCreate(request: Request, url: URL, env: Env): Pr
       customer_name: payerName,
       customer_email: payerEmail,
       customer_phone: payerPhone,
-      reference,
+      external_order_id: reference,
+      idempotency_key: reference,
+      source: 'kumpi_market_uganda',
+      metadata: { platform: 'kumpi_market_uganda', reference, payment_type: reqTypeLower || 'posting' },
       redirect_url: safeReturnUrl,
       cancel_redirect_url: safeCancelUrl,
       cancel_url: safeCancelUrl,
