@@ -3057,7 +3057,16 @@ export const api = {
         : 'Failed to initialize Jjuma Pay checkout session';
       throw new Error(data?.error || data?.message || fallbackMsg);
     }
-    return data;
+
+    // Fail closed: never expose a merchant dashboard/login URL to a customer.
+    const safeCheckoutUrl = getSafeJjumaHostedUrl(
+      data.paymentUrl || data.checkoutUrl,
+      String(data.transactionId)
+    );
+    if (!safeCheckoutUrl) {
+      throw new Error('JJuma did not return a valid customer checkout URL. No redirect was started.');
+    }
+    return { ...data, paymentUrl: safeCheckoutUrl, checkoutUrl: safeCheckoutUrl };
   },
 
   jjumaProxyQuote: async (
