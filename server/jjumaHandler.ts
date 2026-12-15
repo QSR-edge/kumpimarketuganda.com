@@ -200,29 +200,20 @@ function sanitizeRedirectUrl(raw: unknown, defaultFallback = 'https://www.kumpim
   return fallback;
 }
 
-function sanitizeJjumaCheckoutUrl(rawUrl: unknown, transactionId: string): string {
-  const cleanTxn = String(transactionId || '').trim();
-  const fallback =
-    cleanTxn && isValidJjumaSlug(cleanTxn)
-      ? `https://pay.jjuma.com/pay/${encodeURIComponent(cleanTxn)}`
-      : '';
-  if (typeof rawUrl === 'string' && rawUrl.trim()) {
-    try {
-      const u = new URL(rawUrl.trim());
-      const host = u.hostname.toLowerCase();
-      if (
-        u.protocol === 'https:' &&
-        (host === 'pay.jjuma.com' ||
-          (host.endsWith('.jjuma.com') && host !== 'dashboard.jjuma.com' && host !== 'api.jjuma.com')) &&
-        u.pathname &&
-        u.pathname !== '/' &&
-        !u.pathname.startsWith('/dashboard')
-      ) {
-        return u.toString();
-      }
-    } catch {}
-  }
-  return fallback;
+function sanitizeJjumaCheckoutUrl(rawUrl: unknown, _transactionId: string): string {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return '';
+  try {
+    const u = new URL(rawUrl.trim());
+    if (
+      u.protocol === 'https:' &&
+      u.hostname.toLowerCase() === 'pay.jjuma.com' &&
+      u.pathname.startsWith('/pay/') &&
+      u.pathname.length > '/pay/'.length
+    ) {
+      return u.toString();
+    }
+  } catch {}
+  return '';
 }
 
 function normalizeUgandaPhone(raw: unknown): string {
@@ -415,6 +406,13 @@ export default async function jjumaHandler(req: any, res: any) {
         data.payment_url || data.checkout_url || upstreamJson?.payment_url || upstreamJson?.checkout_url,
         String(data.transaction_id)
       );
+      if (!checkoutUrl) {
+        res.status(502).json({
+          success: false,
+          error: 'JJuma did not return a valid hosted checkout URL. No payment redirect was started.'
+        });
+        return;
+      }
 
       const reqTypeLower = String(body.type || '').toLowerCase();
       if (
