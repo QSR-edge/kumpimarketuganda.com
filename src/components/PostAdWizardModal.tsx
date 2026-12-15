@@ -1960,8 +1960,18 @@ export const PostAdWizardModal: React.FC = () => {
               )}
             </div>
 
-            {/* Sticky Always-Visible Payment Footer */}
+            {/* Sticky Payment Footer: keep both gateway modes visible.
+                Direct API remains safely unavailable until JJuma restores its documented flow. */}
             <div className="shrink-0 border-t border-slate-200 bg-white px-3 py-2 space-y-1.5">
+              <button
+                type="button"
+                disabled
+                title="Direct API payment will be enabled when JJuma restores the service."
+                className="w-full min-h-[38px] py-2 px-3 bg-slate-100 border border-slate-300 text-slate-500 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-not-allowed"
+              >
+                <Smartphone className="w-4 h-4" />
+                <span>Direct API Payment — Temporarily Unavailable</span>
+              </button>
               <button
                 type="button"
                 onClick={handleOpenHostedCheckout}
