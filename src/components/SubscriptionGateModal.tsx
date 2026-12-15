@@ -358,20 +358,20 @@ export const SubscriptionGateModal: React.FC = () => {
         subscriptionMode: mode
       });
 
-      // Calculate the final checkout amount before opening the hosted payment browser.
-      const quote = await api.jjumaProxyQuote(sessionId, sessionAmount);
-      const calculatedQuote = {
-        amount: quote.amount,
-        processingFee: quote.processingFee,
-        totalToPay: quote.totalToPay
-      };
-      setJjumaQuote(calculatedQuote);
-
       if (sessionCheckoutUrl && !settings?.jjumaDirectPayEnabled) {
-        // Hosted mode: open payment browser directly and skip the extra checkout-details page.
+        // Hosted checkout calculates/displays JJuma's customer fee from the created
+        // payment session. Do not call the separate quote endpoint here: it cannot
+        // amend the already-created transaction and only delays opening checkout.
+        setJjumaQuote(null);
         setHostedCheckoutUrl(sessionCheckoutUrl);
       } else {
-        // Direct API mode remains available through the existing in-app payment controls.
+        // Keep the quote only for the optional in-app payment-details path.
+        const quote = await api.jjumaProxyQuote(sessionId, sessionAmount);
+        setJjumaQuote({
+          amount: quote.amount,
+          processingFee: quote.processingFee,
+          totalToPay: quote.totalToPay
+        });
         setStep('checkout');
       }
     } catch (err: any) {
