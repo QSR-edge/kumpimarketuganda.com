@@ -807,7 +807,7 @@ export const SubscriptionGateModal: React.FC = () => {
                 </div>
               </div>
 
-              <div className={`bg-slate-50 border border-slate-200 rounded-xl ${payFlowInfo ? 'p-2 space-y-0.5' : 'p-3 space-y-1.5'}`}>
+              <div className={`${payFlowInfo ? 'hidden' : 'p-3 space-y-1.5'} bg-slate-50 border border-slate-200 rounded-xl`}>
                 <div className="font-bold text-slate-800 flex items-center gap-1.5">
                   <Smartphone className="w-4 h-4 text-emerald-700" />
                   <span>Registered Mobile Money Number</span>
@@ -841,19 +841,19 @@ export const SubscriptionGateModal: React.FC = () => {
                       <span className="text-slate-500">Amount</span>
                       <strong className="text-xs tabular-nums text-slate-950">UGX {(jjumaQuote?.totalToPay || jjumaSession.amountUgx).toLocaleString()}</strong>
                     </div>
-                    <div className="flex items-center justify-between gap-3 py-2">
+                    <div className="flex items-center justify-between gap-3 py-1">
                       <span className="text-slate-500">Reference</span>
                       <strong className="text-[11px] font-mono text-slate-950">{payFlowInfo.referenceCode || jjumaSession.reference}</strong>
                     </div>
-                    <div className="flex items-center justify-between gap-3 py-2">
+                    <div className="flex items-center justify-between gap-3 py-1">
                       <span className="text-slate-500">Payment method</span>
                       <strong className="text-slate-950">Mobile Money</strong>
                     </div>
-                    <div className="flex items-center justify-between gap-3 py-2">
+                    <div className="flex items-center justify-between gap-3 py-1">
                       <span className="text-slate-500">Phone</span>
                       <strong className="text-slate-950">{payerPhone ? `${payerPhone.slice(0, 5)}•••${payerPhone.slice(-3)}` : 'Not available'}</strong>
                     </div>
-                    <div className="flex items-center justify-between gap-3 py-2">
+                    <div className="flex items-center justify-between gap-3 py-1">
                       <span className="text-slate-500">Status</span>
                       <strong className="text-amber-700">Pending</strong>
                     </div>
