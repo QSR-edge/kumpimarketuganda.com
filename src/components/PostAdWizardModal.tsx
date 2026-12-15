@@ -1140,10 +1140,9 @@ export const PostAdWizardModal: React.FC = () => {
       scrollCheckoutTop();
       return;
     }
-    const hostedUrl = getSafeJjumaHostedUrl(
-      payFlowInfo?.checkoutUrl || jjumaSession.paymentUrl,
-      jjumaSession.transactionId
-    );
+    // Hosted checkout must use the payment_url returned by POST /api/v1/payments/create.
+    // Never reuse a URL returned by the separate direct-payment action.
+    const hostedUrl = getSafeJjumaHostedUrl(jjumaSession.paymentUrl, jjumaSession.transactionId);
     if (!hostedUrl) {
       addToast('Hosted Checkout link is unavailable right now. Please try again.', 'error');
       return;
