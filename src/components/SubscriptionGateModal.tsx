@@ -439,10 +439,15 @@ export const SubscriptionGateModal: React.FC = () => {
       }
 
       if (payRes.redirectRequired && payRes.checkoutUrl) {
-        const safeRedirectUrl = getSafeJjumaHostedUrl(payRes.checkoutUrl, jjumaSession.transactionId);
-        if (safeRedirectUrl) {
-          addToast('Opening Jjuma Hosted Checkout...', 'info');
-          window.location.href = safeRedirectUrl;
+        const safeCheckoutUrl = getSafeJjumaHostedUrl(payRes.checkoutUrl, jjumaSession.transactionId);
+        if (safeCheckoutUrl) {
+          setPayFlowInfo((current) => ({
+            ...current,
+            referenceCode: current?.referenceCode || jjumaSession.reference,
+            message: 'Complete your payment in the secure checkout shown below. Kumpi will check the transaction automatically.',
+            checkoutUrl: safeCheckoutUrl
+          }));
+          addToast('Secure checkout is ready below. You will stay on Kumpi Market.', 'info');
           return;
         }
       }
@@ -846,7 +851,7 @@ export const SubscriptionGateModal: React.FC = () => {
                       Pending Confirmation
                     </div>
                     <h3 className="mt-2 text-base font-black text-slate-950">
-                      Approve payment on your phone
+                      {payFlowInfo.checkoutUrl ? 'Complete payment in the checkout below' : 'Approve payment on your phone'}
                     </h3>
                     <p className="mt-1 text-[11px] text-slate-700">
                       {payFlowInfo.message || `A payment request has been sent to ${payerPhone}. Enter your Mobile Money PIN on your phone to approve it.`}
