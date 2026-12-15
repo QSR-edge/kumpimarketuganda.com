@@ -79,6 +79,7 @@ export const SubscriptionGateModal: React.FC = () => {
   } | null>(null);
   const [activatedPkgName, setActivatedPkgName] = useState<string>('');
   const [checkoutWarning, setCheckoutWarning] = useState<string>('');
+  const [hostedCheckoutUrl, setHostedCheckoutUrl] = useState<string>('');
 
   const currentSubTier = userSubscription?.subscription
     ? resolveSubscriptionTierId(userSubscription.subscription.packageId)
@@ -94,6 +95,7 @@ export const SubscriptionGateModal: React.FC = () => {
       setIsInitiatingPay(false);
       setIsVerifying(false);
       setCheckoutWarning('');
+      setHostedCheckoutUrl('');
       return;
     }
 
@@ -441,8 +443,7 @@ export const SubscriptionGateModal: React.FC = () => {
       if (payRes.redirectRequired && payRes.checkoutUrl) {
         const safeRedirectUrl = getSafeJjumaHostedUrl(payRes.checkoutUrl, jjumaSession.transactionId);
         if (safeRedirectUrl) {
-          addToast('Opening Jjuma Hosted Checkout...', 'info');
-          window.location.href = safeRedirectUrl;
+          setHostedCheckoutUrl(safeRedirectUrl);
           return;
         }
       }
@@ -485,7 +486,7 @@ export const SubscriptionGateModal: React.FC = () => {
       subscriptionPackageId: selectedPkg.id,
       subscriptionMode: checkoutMode
     });
-    window.location.href = hostedUrl;
+    setHostedCheckoutUrl(hostedUrl);
   };
 
   const handleVerifyPayment = async () => {
@@ -524,7 +525,7 @@ export const SubscriptionGateModal: React.FC = () => {
       onClick={(e) => {
         if (e.target === e.currentTarget) setSubscriptionGateOpen(false);
       }}
-      className="fixed inset-0 z-[80] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+      className={`fixed inset-0 z-[80] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto ${hostedCheckoutUrl ? 'hidden' : ''}`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -943,6 +944,31 @@ export const SubscriptionGateModal: React.FC = () => {
           </div>
         )}
       </div>
+      {hostedCheckoutUrl && (
+        <div className="fixed inset-0 z-[110] bg-white flex flex-col" role="dialog" aria-modal="true" aria-label="JjumaPay secure checkout">
+          <div className="h-14 shrink-0 bg-slate-950 text-white flex items-center justify-between px-3 shadow-md">
+            <div className="min-w-0">
+              <div className="text-sm font-extrabold">Kumpi Market · Secure Payment</div>
+              <div className="text-[10px] text-slate-300 truncate">JjumaPay hosted checkout · stays inside Kumpi</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setHostedCheckoutUrl('')}
+              className="ml-3 shrink-0 rounded-lg bg-white/10 hover:bg-white/20 px-3 py-2 text-xs font-bold"
+              aria-label="Close payment browser"
+            >
+              Close
+            </button>
+          </div>
+          <iframe
+            title="JjumaPay hosted checkout"
+            src={hostedCheckoutUrl}
+            className="w-full flex-1 border-0 bg-white"
+            allow="payment *; clipboard-read; clipboard-write"
+            referrerPolicy="strict-origin-when-cross-origin"
+          />
+        </div>
+      )}
     </div>
   );
 };
