@@ -525,7 +525,7 @@ export const SubscriptionGateModal: React.FC = () => {
       onClick={(e) => {
         if (e.target === e.currentTarget) setSubscriptionGateOpen(false);
       }}
-      className={`fixed inset-0 z-[80] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto ${hostedCheckoutUrl ? 'hidden' : ''}`}
+      className="fixed inset-0 z-[80] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
     >
       <div
         onClick={(e) => e.stopPropagation()}
