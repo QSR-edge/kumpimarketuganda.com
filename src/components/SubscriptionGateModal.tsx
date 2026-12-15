@@ -485,7 +485,12 @@ export const SubscriptionGateModal: React.FC = () => {
       subscriptionPackageId: selectedPkg.id,
       subscriptionMode: checkoutMode
     });
-    window.location.href = hostedUrl;
+    setPayFlowInfo({
+      ...payFlowInfo,
+      referenceCode: payFlowInfo?.referenceCode || jjumaSession.reference,
+      message: 'Complete your payment in the secure checkout shown below. Kumpi will check the transaction automatically.',
+      checkoutUrl: hostedUrl
+    });
   };
 
   const handleVerifyPayment = async () => {
@@ -819,6 +824,21 @@ export const SubscriptionGateModal: React.FC = () => {
                 </p>
               </div>
 
+              {payFlowInfo?.checkoutUrl && (
+                <div className="rounded-xl border border-slate-300 bg-white overflow-hidden">
+                  <div className="px-3 py-2 bg-slate-900 text-white text-[11px] font-bold">
+                    Secure JJumaPay Checkout · Stay on Kumpi Market
+                  </div>
+                  <iframe
+                    title="JJumaPay secure payment checkout"
+                    src={payFlowInfo.checkoutUrl}
+                    className="w-full h-[430px] border-0 bg-white"
+                    allow="payment *"
+                    referrerPolicy="strict-origin-when-cross-origin"
+                  />
+                </div>
+              )}
+
               {payFlowInfo && (
                 <div className="rounded-xl border border-amber-300 bg-white overflow-hidden">
                   <div className="px-3.5 py-3 bg-amber-50 border-b border-amber-200">
@@ -896,9 +916,9 @@ export const SubscriptionGateModal: React.FC = () => {
                     : 'bg-emerald-700 hover:bg-emerald-800 text-white'
                 }`}
               >
-                <ExternalLink className="w-4 h-4" />
+                <CreditCard className="w-4 h-4" />
                 <span>
-                  {`Pay UGX ${(jjumaQuote?.totalToPay || jjumaSession.amountUgx).toLocaleString()} via Jjuma Hosted Checkout`}
+                  {payFlowInfo?.checkoutUrl ? "Checkout opened below · Complete payment here" : `Continue to secure checkout · UGX ${(jjumaQuote?.totalToPay || jjumaSession.amountUgx).toLocaleString()}`}
                 </span>
               </button>
             </div>
