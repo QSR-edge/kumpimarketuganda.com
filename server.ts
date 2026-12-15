@@ -2402,6 +2402,7 @@ async function startServer() {
     const clean = String(raw || '').replace(/[\s\-()]/g, '').trim();
     if (!clean) return '';
     if (clean.startsWith('0') && clean.length === 10) return `+256${clean.slice(1)}`;
+    if (/^[37]\d{8}$/.test(clean)) return `+256${clean}`;
     if (clean.startsWith('256') && clean.length >= 12) return `+${clean}`;
     return clean;
   }
@@ -3170,9 +3171,11 @@ async function startServer() {
     const payerPhone = rawPhone
       ? (rawPhone.startsWith('0') && rawPhone.length === 10
           ? `+256${rawPhone.slice(1)}`
-          : rawPhone.startsWith('256') && rawPhone.length >= 12
-          ? `+${rawPhone}`
-          : rawPhone)
+          : /^[37]\d{8}$/.test(rawPhone)
+            ? `+256${rawPhone}`
+            : rawPhone.startsWith('256') && rawPhone.length >= 12
+              ? `+${rawPhone}`
+              : rawPhone)
       : '+256700000000';
     const rawCustomerEmail = typeof customerEmail === 'string' ? customerEmail.trim() : '';
     const actorEmail = (actor.email && !actor.email.includes('guest@')) ? actor.email.trim() : '';
@@ -3215,9 +3218,10 @@ async function startServer() {
       const reqProto = req.get('x-forwarded-proto') || req.protocol || 'https';
       const candidateOrigin = (process.env.APP_URL || (reqHost ? `${reqProto}://${reqHost}` : '') || 'https://www.kumpimarketuganda.com').replace(/\/$/, '');
       const runtimeOrigin = candidateOrigin.startsWith('https://') ? candidateOrigin : 'https://www.kumpimarketuganda.com';
-      const payload = {
+      const payload: Record<string, any> = {
         amount: amountUgx,
         currency: 'UGX',
+        payment_method: 'mobile_money',
         description: isSubscriptionPayment
           ? `Kumpi Market ${resolvedPackageName} Subscription`
           : isBoost
@@ -3228,18 +3232,28 @@ async function startServer() {
         customer_name: payerName,
         customer_email: payerEmail,
         customer_phone: payerPhone,
+        redirect_url: `${runtimeOrigin}/?kmu_pay_return=1`,
+        cancel_redirect_url: `${runtimeOrigin}/?kmu_pay_return=1&status=cancelled`,
         webhook_url: `${runtimeOrigin}/api/webhooks/jjuma`
       };
 
-      const upstreamRes = await fetch(`${JJUMA_CONFIG.apiBase}/api/v1/payments/create`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          'Authorization': `Bearer ${JJUMA_CONFIG.secretKey}`
-        },
-        body: JSON.stringify(payload)
-      });
+      const callUpstreamCreate = (bodyObj: Record<string, any>) =>
+        fetch(`${JJUMA_CONFIG.apiBase}/api/v1/payments/create`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'Authorization': `Bearer ${JJUMA_CONFIG.secretKey}`
+          },
+          body: JSON.stringify(bodyObj)
+        });
+
+      let upstreamRes = await callUpstreamCreate(payload);
+      if (upstreamRes.status === 400 || upstreamRes.status === 422) {
+        const retryPayload = { ...payload };
+        delete retryPayload.payment_method;
+        upstreamRes = await callUpstreamCreate(retryPayload);
+      }
 
       const result: any = await upstreamRes.json().catch(() => ({}));
       const jjumaData = result?.data || result;
@@ -3260,12 +3274,16 @@ async function startServer() {
           pendingPaymentDrafts.set(jjumaRef, pendingPaymentDrafts.get(txn.id)!);
         }
 
+        const rawCheckoutUrl = String(jjumaData.checkout_url || jjumaData.payment_url || '');
+        const safeCheckoutUrl = rawCheckoutUrl.startsWith('https://') ? rawCheckoutUrl : '';
+
         res.status(201).json({
           success: true,
           transaction: txn,
           transactionId: jjumaTxnId,
           reference: jjumaRef,
-          amountUgx
+          amountUgx,
+          checkoutUrl: safeCheckoutUrl
         });
         return;
       }

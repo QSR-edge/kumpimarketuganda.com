@@ -1,7 +1,16 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Advertisement, User } from '../types';
 import { useApp } from '../context/AppContext';
-import { api, setActiveCheckoutContext } from '../lib/api';
+import {
+  api,
+  buildJjumaReturnUrl,
+  clearJjumaRequestId,
+  getOrCreateJjumaRequestId,
+  isTerminalPaymentFailure,
+  launchJjumaInlineCheckout,
+  navigateToJjumaCheckout,
+  setActiveCheckoutContext
+} from '../lib/api';
 import { normalizePackagesMap } from '../lib/packages';
 import {
   X,
@@ -153,7 +162,8 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
           customerName: contactName,
           customerEmail: contactEmail || undefined,
           customerPhone: contactPhone,
-          description: `Kumpi Market Boost (${durationDays} Days): ${listing.title.slice(0, 45)}`
+          description: `Kumpi Market Boost (${durationDays} Days): ${listing.title.slice(0, 45)}`,
+          redirectUrl: buildJjumaReturnUrl()
         });
         if (cancelled) return;
         const resolvedAmt = typeof res.amountUgx === 'number' && res.amountUgx > 0 ? res.amountUgx : effectiveFee;
@@ -257,11 +267,19 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
         });
         if (res?.verified && isMounted && !boostOnceRef.current) {
           clearInterval(interval);
+          clearJjumaRequestId(txSlug);
           void completeBoostRef.current(
             txSlug,
             res.referenceCode || payFlowInfo.referenceCode || txRef,
             payFlowInfo.clientRequestId
           );
+        } else if (isTerminalPaymentFailure(res?.status) && isMounted) {
+          clearInterval(interval);
+          clearJjumaRequestId(txSlug);
+          setPayFlowInfo(null);
+          const failMsg = res?.message || `Payment ${res?.status}. Please verify your phone number and try again.`;
+          setFormWarning(failMsg);
+          addToast(failMsg, 'error');
         }
       } catch {
         // silent polling
@@ -365,7 +383,8 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
         setSessionAmount(chargeAmount);
       }
 
-      const clientRequestId = `kmu-boost-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const clientRequestId = getOrCreateJjumaRequestId(activeSlug, 'kmu-boost');
+      const returnUrl = buildJjumaReturnUrl(activeSlug, activeRef);
       const res = await api.jjumaProxyPay({
         slug: activeSlug,
         senderPhone: cleanPhone,
@@ -373,7 +392,8 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
         senderEmail: cleanEmail,
         amount: chargeAmount,
         displayAmount: quote?.totalToPay || chargeAmount,
-        clientRequestId
+        clientRequestId,
+        redirectUrl: returnUrl
       });
 
       const resolvedRefCode = res?.referenceCode || activeRef;
@@ -399,13 +419,44 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
       });
 
       if (res?.verified) {
+        clearJjumaRequestId(activeSlug);
         await completeBoostActivation(activeSlug, resolvedRefCode, resolvedReqId);
+        return;
+      }
+
+      if (res?.action === 'inline' && res?.flutterwaveCheckout) {
+        const inlineOutcome = await launchJjumaInlineCheckout(res.flutterwaveCheckout, {
+          onComplete: () => {
+            void handleManualVerify();
+          },
+          onClose: () => {
+            addToast('Payment window closed. Tap "Confirm" if you completed authorization.', 'info');
+          }
+        });
+        if (inlineOutcome === 'opened') {
+          addToast(res?.message || 'Complete Mobile Money payment in the secure payment overlay.', 'info');
+          return;
+        }
+        if (res?.checkoutUrl && navigateToJjumaCheckout(res.checkoutUrl)) {
+          return;
+        }
+      }
+
+      if (res?.redirectRequired && res?.checkoutUrl) {
+        if (navigateToJjumaCheckout(res.checkoutUrl)) {
+          addToast('Redirecting to Jjuma Pay secure checkout...', 'info');
+          return;
+        }
+        addToast(res?.message || 'Tap "Open Secure Checkout" below to complete payment.', 'info');
         return;
       }
 
       addToast(res?.message || `USSD prompt sent to ${cleanPhone}. Please approve with your PIN.`, 'info');
     } catch (err: any) {
-      addToast(err?.message || 'Failed to initiate Mobile Money request', 'error');
+      if (txSlug) clearJjumaRequestId(txSlug);
+      const errMsg = err?.message || 'Failed to initiate Mobile Money request';
+      setFormWarning(errMsg);
+      addToast(errMsg, 'error');
     } finally {
       setIsSubmitting(false);
     }
@@ -430,11 +481,18 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
       });
 
       if (statusRes?.verified) {
+        clearJjumaRequestId(txSlug);
         await completeBoostActivation(
           txSlug || (refToUse.startsWith('TXN-') ? refToUse : undefined),
           statusRes.referenceCode || refToUse || undefined,
           payFlowInfo?.clientRequestId
         );
+      } else if (isTerminalPaymentFailure(statusRes?.status)) {
+        clearJjumaRequestId(txSlug);
+        setPayFlowInfo(null);
+        const failMsg = statusRes?.message || `Payment ${statusRes?.status}. Please tap Pay to retry.`;
+        setFormWarning(failMsg);
+        addToast(failMsg, 'error');
       } else {
         addToast(
           statusRes?.message ||
@@ -590,11 +648,11 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
                       {payFlowInfo.actionUrl && (
                         <a
                           href={payFlowInfo.actionUrl}
-                          target="_blank"
+                          target="_top"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-900 underline"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold"
                         >
-                          <span>Open Payment Gateway</span>
+                          <span>Continue to Jjuma Pay Secure Checkout</span>
                           <ExternalLink className="w-3.5 h-3.5" />
                         </a>
                       )}

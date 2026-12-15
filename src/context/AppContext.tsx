@@ -89,9 +89,9 @@ interface AppContextType {
 
   currentView: 'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard';
   setCurrentView: (view: 'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard') => void;
-  dashboardTab: 'overview' | 'subscription' | 'subscriptionHistory' | 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' | 'ambassador';
-  setDashboardTab: (tab: 'overview' | 'subscription' | 'subscriptionHistory' | 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' | 'ambassador') => void;
-  openDashboardTab: (tab?: 'overview' | 'subscription' | 'subscriptionHistory' | 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' | 'ambassador') => void;
+  dashboardTab: 'overview' | 'subscription' | 'subscriptionHistory' | 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' | 'ambassador' | 'wallet';
+  setDashboardTab: (tab: 'overview' | 'subscription' | 'subscriptionHistory' | 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' | 'ambassador' | 'wallet') => void;
+  openDashboardTab: (tab?: 'overview' | 'subscription' | 'subscriptionHistory' | 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' | 'ambassador' | 'wallet') => void;
 
   selectedListingId: string | null;
   setSelectedListingId: (id: string | null) => void;
@@ -486,8 +486,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [currentView, setCurrentView] = useState<
     'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard'
   >('home');
-  const [dashboardTab, setDashboardTab] = useState<'overview' | 'subscription' | 'subscriptionHistory' | 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' | 'ambassador'>('overview');
-  const openDashboardTab = (tab: 'overview' | 'subscription' | 'subscriptionHistory' | 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' | 'ambassador' = 'overview') => {
+  const [dashboardTab, setDashboardTab] = useState<'overview' | 'subscription' | 'subscriptionHistory' | 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' | 'ambassador' | 'wallet'>('overview');
+  const openDashboardTab = (tab: 'overview' | 'subscription' | 'subscriptionHistory' | 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' | 'ambassador' | 'wallet' = 'overview') => {
     setDashboardTab(tab);
     setCurrentView('my_dashboard');
   };

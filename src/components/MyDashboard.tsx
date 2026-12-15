@@ -1,7 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Advertisement, PaymentTransaction, Conversation } from '../types';
-import { api, getAlternateImageUrl, normalizeImageUrl, setActiveCheckoutContext } from '../lib/api';
+import {
+  api,
+  buildJjumaReturnUrl,
+  clearJjumaRequestId,
+  getAlternateImageUrl,
+  getOrCreateJjumaRequestId,
+  isTerminalPaymentFailure,
+  launchJjumaInlineCheckout,
+  navigateToJjumaCheckout,
+  normalizeImageUrl,
+  setActiveCheckoutContext
+} from '../lib/api';
 import { ProtectedKycImage } from './ProtectedKycImage';
 import { AmbassadorDashboard } from './AmbassadorDashboard';
 import { UGANDA_REGIONS, ALL_DISTRICTS } from '../data/districts';
@@ -594,12 +605,22 @@ export const MyDashboard: React.FC = () => {
         if (res?.verified) {
           if (!isMounted) return;
           clearInterval(interval);
-          await api.activateVerifiedRenewal(renewingAd, renewalFeeUgx);
+          clearJjumaRequestId(renewTxSlug);
+          await api.activateVerifiedRenewal(renewingAd, renewalFeeUgx, {
+            jjumaTransactionId: renewTxSlug || undefined,
+            jjumaReference: res.referenceCode || renewPayInfo?.referenceCode || renewTxRef || undefined,
+            clientRequestId: renewPayInfo?.clientRequestId
+          });
           setRenewingAd(null);
           loadDashboardData();
           triggerDataRefresh();
           addToast('Renewal payment verified! Ad is active for another 30 days.', 'success');
           return;
+        } else if (isTerminalPaymentFailure(res?.status) && isMounted) {
+          clearInterval(interval);
+          clearJjumaRequestId(renewTxSlug);
+          setRenewPayInfo(null);
+          addToast(res?.message || `Renewal payment ${res?.status}. Please try again.`, 'error');
         }
       } catch {
         // silent polling
@@ -1067,9 +1088,8 @@ export const MyDashboard: React.FC = () => {
         setRenewTxSlug(activeSlug);
         setRenewTxRef(activeRef);
       }
-      const clientRequestId = `kmu-ren-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.kumpimarketuganda.com';
-      const returnUrl = `${origin}/?kmu_pay_return=1&slug=${encodeURIComponent(activeSlug)}&ref=${encodeURIComponent(activeRef)}`;
+      const clientRequestId = getOrCreateJjumaRequestId(activeSlug, 'kmu-ren');
+      const returnUrl = buildJjumaReturnUrl(activeSlug, activeRef);
 
       const payRes = await api.jjumaProxyPay({
         slug: activeSlug,
@@ -1082,12 +1102,15 @@ export const MyDashboard: React.FC = () => {
         redirectUrl: returnUrl
       });
 
+      const resolvedRefCode = payRes.referenceCode || activeRef;
+      const resolvedReqId = payRes.clientRequestId || clientRequestId;
+
       setActiveCheckoutContext({
         type: 'renewal',
         slug: activeSlug,
         reference: activeRef,
-        referenceCode: payRes.referenceCode || activeRef,
-        clientRequestId: payRes.clientRequestId || clientRequestId,
+        referenceCode: resolvedRefCode,
+        clientRequestId: resolvedReqId,
         renewalListing: renewingAd,
         feePaidUgx: renewalFeeUgx,
         durationDays: 30
@@ -1097,16 +1120,17 @@ export const MyDashboard: React.FC = () => {
         action: payRes.action,
         redirectRequired: payRes.redirectRequired,
         checkoutUrl: payRes.checkoutUrl,
-        clientRequestId: payRes.clientRequestId || clientRequestId,
-        referenceCode: payRes.referenceCode,
+        clientRequestId: resolvedReqId,
+        referenceCode: resolvedRefCode,
         message: payRes.message
       });
 
       if (payRes.verified) {
+        clearJjumaRequestId(activeSlug);
         await api.activateVerifiedRenewal(renewingAd, renewalFeeUgx, {
           jjumaTransactionId: activeSlug,
-          jjumaReference: payRes.referenceCode || activeRef,
-          clientRequestId: payRes.clientRequestId || clientRequestId
+          jjumaReference: resolvedRefCode,
+          clientRequestId: resolvedReqId
         });
         addToast('Ad re-subscribed successfully via Jjuma Pay! Visible again for 30 days.', 'success');
         setRenewingAd(null);
@@ -1115,11 +1139,39 @@ export const MyDashboard: React.FC = () => {
         return;
       }
 
+      if (payRes.action === 'inline' && payRes.flutterwaveCheckout) {
+        const inlineOutcome = await launchJjumaInlineCheckout(payRes.flutterwaveCheckout, {
+          onComplete: () => {
+            void handleConfirmJjumaRenewal();
+          },
+          onClose: () => {
+            addToast('Payment window closed. Tap "Verify" if you completed authorization.', 'info');
+          }
+        });
+        if (inlineOutcome === 'opened') {
+          addToast(payRes.message || 'Complete Mobile Money payment in the secure payment overlay.', 'info');
+          return;
+        }
+        if (payRes.checkoutUrl && navigateToJjumaCheckout(payRes.checkoutUrl)) {
+          return;
+        }
+      }
+
+      if (payRes.redirectRequired && payRes.checkoutUrl) {
+        if (navigateToJjumaCheckout(payRes.checkoutUrl)) {
+          addToast('Redirecting to Jjuma Pay secure checkout...', 'info');
+          return;
+        }
+        addToast(payRes.message || 'Tap "Continue to Jjuma Pay Secure Checkout" below to complete payment.', 'info');
+        return;
+      }
+
       addToast(
         payRes.message || `Payment prompt sent to ${cleanPhone}! Approve with your Mobile Money PIN.`,
         'info'
       );
     } catch (err: any) {
+      if (renewTxSlug) clearJjumaRequestId(renewTxSlug);
       addToast(err?.message || 'Unable to initiate Mobile Money prompt. Please check your phone number and try again.', 'error');
     } finally {
       setIsInitiatingJjumaRenew(false);
@@ -1148,6 +1200,7 @@ export const MyDashboard: React.FC = () => {
       });
 
       if (statusRes?.verified) {
+        clearJjumaRequestId(renewTxSlug);
         await api.activateVerifiedRenewal(renewingAd, renewalFeeUgx, {
           jjumaTransactionId: renewTxSlug || undefined,
           jjumaReference: statusRes.referenceCode || refToUse || renewPayInfo?.referenceCode || renewTxRef || undefined,
@@ -1157,6 +1210,13 @@ export const MyDashboard: React.FC = () => {
         setRenewingAd(null);
         loadDashboardData();
         triggerDataRefresh();
+        return;
+      }
+
+      if (isTerminalPaymentFailure(statusRes?.status)) {
+        clearJjumaRequestId(renewTxSlug);
+        setRenewPayInfo(null);
+        addToast(statusRes?.message || `Renewal payment ${statusRes?.status}. Please try again.`, 'error');
         return;
       }
 
@@ -3307,12 +3367,27 @@ export const MyDashboard: React.FC = () => {
                 </div>
 
                 {renewPayInfo ? (
-                  <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-[11px] text-amber-900 space-y-1">
+                  <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-[11px] text-amber-900 space-y-1.5">
                     <div className="flex items-center gap-1.5 font-bold text-amber-950">
                       <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping shrink-0" />
-                      <span>Waiting for Mobile Money PIN Confirmation</span>
+                      <span>
+                        {renewPayInfo.redirectRequired
+                          ? 'Complete Jjuma Pay Authorization'
+                          : 'Waiting for Mobile Money PIN Confirmation'}
+                      </span>
                     </div>
                     <p>{renewPayInfo.message || `Check ${renewPhone} and enter your Mobile Money PIN. This modal auto-detects confirmation.`}</p>
+                    {renewPayInfo.redirectRequired && renewPayInfo.checkoutUrl && (
+                      <a
+                        href={renewPayInfo.checkoutUrl}
+                        target="_top"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold"
+                      >
+                        <span>Continue to Jjuma Pay Secure Checkout</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    )}
                   </div>
                 ) : null}
 

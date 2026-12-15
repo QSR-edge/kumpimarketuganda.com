@@ -199,6 +199,159 @@ export function clearActiveCheckoutContext(): void {
   setActiveCheckoutContext(null);
 }
 
+export function buildJjumaReturnUrl(slug?: string, ref?: string): string {
+  const origin =
+    typeof window !== 'undefined' && window.location?.origin?.startsWith('https://')
+      ? window.location.origin
+      : 'https://www.kumpimarketuganda.com';
+  const qs = new URLSearchParams({ kmu_pay_return: '1' });
+  if (slug) qs.set('slug', slug);
+  if (ref) qs.set('ref', ref);
+  return `${origin}/?${qs.toString()}`;
+}
+
+export function isTerminalPaymentFailure(status?: string): boolean {
+  const s = String(status || '').trim().toLowerCase();
+  return ['failed', 'expired', 'cancelled', 'canceled', 'rejected', 'terminal_unsuccessful'].includes(s);
+}
+
+export function getOrCreateJjumaRequestId(slug: string, prefix = 'kmu'): string {
+  const fallback = `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  if (typeof window === 'undefined' || !slug) return fallback;
+  const key = `kmu_jjuma_request_${slug}`;
+  try {
+    let existing = localStorage.getItem(key) || '';
+    if (!existing) {
+      existing = fallback;
+      localStorage.setItem(key, existing);
+    }
+    return existing;
+  } catch {
+    return fallback;
+  }
+}
+
+export function clearJjumaRequestId(slug?: string): void {
+  if (typeof window === 'undefined' || !slug) return;
+  try {
+    localStorage.removeItem(`kmu_jjuma_request_${slug}`);
+  } catch {}
+}
+
+let flutterwaveScriptPromise: Promise<boolean> | null = null;
+
+function ensureFlutterwaveInlineScript(): Promise<boolean> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return Promise.resolve(false);
+  }
+  if (typeof (window as any).FlutterwaveCheckout === 'function') {
+    return Promise.resolve(true);
+  }
+  if (flutterwaveScriptPromise) return flutterwaveScriptPromise;
+
+  flutterwaveScriptPromise = new Promise<boolean>((resolve) => {
+    const existing = document.querySelector('script[data-kmu-flw-inline="1"]') as HTMLScriptElement | null;
+    if (existing) {
+      if (typeof (window as any).FlutterwaveCheckout === 'function') {
+        resolve(true);
+        return;
+      }
+      const waitTimer = window.setTimeout(() => {
+        resolve(typeof (window as any).FlutterwaveCheckout === 'function');
+      }, 6000);
+      existing.addEventListener(
+        'load',
+        () => {
+          window.clearTimeout(waitTimer);
+          resolve(typeof (window as any).FlutterwaveCheckout === 'function');
+        },
+        { once: true }
+      );
+      existing.addEventListener(
+        'error',
+        () => {
+          window.clearTimeout(waitTimer);
+          flutterwaveScriptPromise = null;
+          resolve(false);
+        },
+        { once: true }
+      );
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = 'https://checkout.flutterwave.com/v3.js';
+    script.async = true;
+    script.setAttribute('data-kmu-flw-inline', '1');
+    const timeoutId = window.setTimeout(() => {
+      flutterwaveScriptPromise = null;
+      resolve(false);
+    }, 8000);
+    script.onload = () => {
+      window.clearTimeout(timeoutId);
+      const ok = typeof (window as any).FlutterwaveCheckout === 'function';
+      if (!ok) flutterwaveScriptPromise = null;
+      resolve(ok);
+    };
+    script.onerror = () => {
+      window.clearTimeout(timeoutId);
+      flutterwaveScriptPromise = null;
+      resolve(false);
+    };
+    document.head.appendChild(script);
+  });
+
+  return flutterwaveScriptPromise;
+}
+
+export async function launchJjumaInlineCheckout(
+  flutterwaveConfig: Record<string, any> | null | undefined,
+  callbacks?: {
+    onComplete?: (response: any) => void;
+    onClose?: () => void;
+  }
+): Promise<'opened' | 'unavailable'> {
+  if (!flutterwaveConfig || typeof flutterwaveConfig !== 'object' || typeof window === 'undefined') {
+    return 'unavailable';
+  }
+  const ready = await ensureFlutterwaveInlineScript();
+  const fn = (window as any).FlutterwaveCheckout;
+  if (!ready || typeof fn !== 'function') {
+    return 'unavailable';
+  }
+  try {
+    fn({
+      ...flutterwaveConfig,
+      callback: (resp: any) => {
+        try {
+          callbacks?.onComplete?.(resp);
+        } catch {}
+      },
+      onclose: () => {
+        try {
+          callbacks?.onClose?.();
+        } catch {}
+      }
+    });
+    return 'opened';
+  } catch {
+    return 'unavailable';
+  }
+}
+
+export function navigateToJjumaCheckout(checkoutUrl?: string): boolean {
+  if (typeof window === 'undefined' || !checkoutUrl || !checkoutUrl.startsWith('https://')) {
+    return false;
+  }
+  try {
+    if (window.self === window.top) {
+      window.location.assign(checkoutUrl);
+      return true;
+    }
+  } catch {}
+  return false;
+}
+
 export function isMockListingId(id?: string): boolean {
   if (!id) return false;
   return (
@@ -3181,6 +3334,7 @@ export const api = {
     customerPhone?: string;
     description?: string;
     reference?: string;
+    redirectUrl?: string;
   }): Promise<{
     success: boolean;
     transactionId: string;
@@ -3254,11 +3408,14 @@ export const api = {
     amount: number;
     displayAmount?: number;
     clientRequestId?: string;
+    redirectUrl?: string;
   }): Promise<{
     success: boolean;
     verified: boolean;
     status: string;
     action: string;
+    provider?: string;
+    flutterwaveCheckout?: Record<string, any> | null;
     redirectRequired: boolean;
     checkoutUrl?: string;
     referenceCode?: string;
@@ -3283,12 +3440,12 @@ export const api = {
         success: true,
         verified: false,
         action: data?.action || 'provider_flow',
-        redirectRequired: false,
-        checkoutUrl: '',
+        redirectRequired: Boolean(data?.redirectRequired && data?.checkoutUrl),
+        checkoutUrl: data?.checkoutUrl || '',
       };
     }
     if (!response.ok || !data?.success) {
-      throw new Error(data?.error || 'Payment initiation failed');
+      throw new Error(data?.error || data?.message || 'Payment initiation failed');
     }
     return data;
   },

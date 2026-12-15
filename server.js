@@ -480,18 +480,411 @@ var init_packages = __esm({
   }
 });
 
+// src/lib/withdrawalTariff.ts
+function cloneDefaultWithdrawalTariff() {
+  return DEFAULT_JJUMA_WITHDRAWAL_TARIFF.map((b) => ({ ...b }));
+}
+function formatTariffBandLabel(band) {
+  return `UGX ${Number(band.minUgx || 0).toLocaleString()} - ${Number(band.maxUgx || 0).toLocaleString()}`;
+}
+function normalizeMarkupPercent(rawMarkupPercent) {
+  if (rawMarkupPercent === void 0 || rawMarkupPercent === null || rawMarkupPercent === "") {
+    return DEFAULT_KUMPI_MARKUP_PERCENT;
+  }
+  const num = Number(rawMarkupPercent);
+  if (!Number.isFinite(num)) return DEFAULT_KUMPI_MARKUP_PERCENT;
+  return Math.max(0, Math.min(100, Math.round(num * 100) / 100));
+}
+function calculateWithdrawalBreakdown(rawAmountUgx, rawTariffBands, rawMarkupPercent) {
+  const bands = Array.isArray(rawTariffBands) && rawTariffBands.length > 0 ? [...rawTariffBands].map((b) => ({
+    minUgx: Math.floor(Number(b.minUgx || 0)),
+    maxUgx: Math.floor(Number(b.maxUgx || 0)),
+    baseFeeUgx: Math.max(0, Math.round(Number(b.baseFeeUgx || 0)))
+  })).filter((b) => b.minUgx >= 1 && b.maxUgx >= b.minUgx).sort((a, b) => a.minUgx - b.minUgx) : cloneDefaultWithdrawalTariff();
+  const markupPercent = normalizeMarkupPercent(rawMarkupPercent);
+  const minAllowedUgx = bands.length > 0 ? bands[0].minUgx : 1;
+  const maxAllowedUgx = bands.length > 0 ? bands[bands.length - 1].maxUgx : 5e6;
+  const numericAmount = Number(rawAmountUgx);
+  if (!Number.isFinite(numericAmount) || numericAmount <= 0 || !Number.isInteger(numericAmount)) {
+    return {
+      valid: false,
+      reason: "Enter a whole-number withdrawal amount in UGX.",
+      minAllowedUgx,
+      maxAllowedUgx,
+      band: null,
+      bandLabel: "",
+      amountUgx: Number.isFinite(numericAmount) && numericAmount > 0 ? Math.floor(numericAmount) : 0,
+      baseFeeUgx: 0,
+      markupPercent,
+      kumpiMarkupUgx: 0,
+      totalFeeUgx: 0,
+      netAmountUgx: 0
+    };
+  }
+  const amountUgx = Math.floor(numericAmount);
+  const matched = bands.find((b) => amountUgx >= b.minUgx && amountUgx <= b.maxUgx) || null;
+  if (!matched) {
+    return {
+      valid: false,
+      reason: amountUgx < minAllowedUgx || amountUgx > maxAllowedUgx ? `Withdrawal amount must be between UGX ${minAllowedUgx.toLocaleString()} and UGX ${maxAllowedUgx.toLocaleString()}.` : `No configured withdrawal tariff band covers UGX ${amountUgx.toLocaleString()}.`,
+      minAllowedUgx,
+      maxAllowedUgx,
+      band: null,
+      bandLabel: "",
+      amountUgx,
+      baseFeeUgx: 0,
+      markupPercent,
+      kumpiMarkupUgx: 0,
+      totalFeeUgx: 0,
+      netAmountUgx: 0
+    };
+  }
+  const baseFeeUgx = Math.max(0, Math.round(matched.baseFeeUgx));
+  const kumpiMarkupUgx = Math.max(0, Math.round(baseFeeUgx * markupPercent / 100));
+  const totalFeeUgx = baseFeeUgx + kumpiMarkupUgx;
+  const netAmountUgx = amountUgx - totalFeeUgx;
+  const bandLabel = formatTariffBandLabel(matched);
+  if (netAmountUgx <= 0) {
+    return {
+      valid: false,
+      reason: `Withdrawal amount (UGX ${amountUgx.toLocaleString()}) must exceed the total withdrawal fee of UGX ${totalFeeUgx.toLocaleString()}.`,
+      minAllowedUgx,
+      maxAllowedUgx,
+      band: matched,
+      bandLabel,
+      amountUgx,
+      baseFeeUgx,
+      markupPercent,
+      kumpiMarkupUgx,
+      totalFeeUgx,
+      netAmountUgx: 0
+    };
+  }
+  return {
+    valid: true,
+    minAllowedUgx,
+    maxAllowedUgx,
+    band: matched,
+    bandLabel,
+    amountUgx,
+    baseFeeUgx,
+    markupPercent,
+    kumpiMarkupUgx,
+    totalFeeUgx,
+    netAmountUgx
+  };
+}
+var DEFAULT_KUMPI_MARKUP_PERCENT, DEFAULT_JJUMA_WITHDRAWAL_TARIFF;
+var init_withdrawalTariff = __esm({
+  "src/lib/withdrawalTariff.ts"() {
+    DEFAULT_KUMPI_MARKUP_PERCENT = 20;
+    DEFAULT_JJUMA_WITHDRAWAL_TARIFF = [
+      { minUgx: 1, maxUgx: 19999, baseFeeUgx: 1e3 },
+      { minUgx: 2e4, maxUgx: 5e4, baseFeeUgx: 1500 },
+      { minUgx: 50001, maxUgx: 1e5, baseFeeUgx: 2e3 },
+      { minUgx: 100001, maxUgx: 125e3, baseFeeUgx: 2500 },
+      { minUgx: 125001, maxUgx: 2e5, baseFeeUgx: 3500 },
+      { minUgx: 200001, maxUgx: 3e5, baseFeeUgx: 5e3 },
+      { minUgx: 300001, maxUgx: 4e5, baseFeeUgx: 6500 },
+      { minUgx: 400001, maxUgx: 5e5, baseFeeUgx: 8e3 },
+      { minUgx: 500001, maxUgx: 6e5, baseFeeUgx: 9500 },
+      { minUgx: 600001, maxUgx: 7e5, baseFeeUgx: 11e3 },
+      { minUgx: 700001, maxUgx: 8e5, baseFeeUgx: 12500 },
+      { minUgx: 800001, maxUgx: 9e5, baseFeeUgx: 14e3 },
+      { minUgx: 900001, maxUgx: 1e6, baseFeeUgx: 16e3 },
+      { minUgx: 1000001, maxUgx: 125e4, baseFeeUgx: 2e4 },
+      { minUgx: 1250001, maxUgx: 15e5, baseFeeUgx: 24e3 },
+      { minUgx: 1500001, maxUgx: 175e4, baseFeeUgx: 28e3 },
+      { minUgx: 1750001, maxUgx: 2e6, baseFeeUgx: 32e3 },
+      { minUgx: 2000001, maxUgx: 25e5, baseFeeUgx: 4e4 },
+      { minUgx: 2500001, maxUgx: 3e6, baseFeeUgx: 48e3 },
+      { minUgx: 3000001, maxUgx: 35e5, baseFeeUgx: 56e3 },
+      { minUgx: 3500001, maxUgx: 4e6, baseFeeUgx: 64e3 },
+      { minUgx: 4000001, maxUgx: 45e5, baseFeeUgx: 72e3 },
+      { minUgx: 4500001, maxUgx: 5e6, baseFeeUgx: 8e4 }
+    ];
+  }
+});
+
+// server/firebaseJwt.ts
+import crypto from "crypto";
+function isAllowedGmailEmail(email) {
+  if (typeof email !== "string") return false;
+  const clean = email.trim().toLowerCase();
+  if (!clean || clean.length > 254) return false;
+  return GMAIL_ONLY_RE.test(clean);
+}
+function decodeBase64UrlToBuffer(segment) {
+  const padded = segment.replace(/-/g, "+").replace(/_/g, "/");
+  const padLen = (4 - padded.length % 4) % 4;
+  return Buffer.from(padded + "=".repeat(padLen), "base64");
+}
+async function loadFirebasePublicKeys(forceRefresh = false) {
+  const now = Date.now();
+  if (!forceRefresh && jwkCache && now < jwkCache.expiresAtMs && jwkCache.keys.size > 0) {
+    return jwkCache.keys;
+  }
+  let lastStatus = 0;
+  let lastErr = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    try {
+      const res = await fetch(GOOGLE_JWK_URL, {
+        headers: { Accept: "application/json" },
+        signal: controller.signal
+      });
+      if (res.ok) {
+        const cc = res.headers.get("cache-control") || "";
+        const maxAgeMatch = cc.match(/max-age=(\d+)/i);
+        const ttlMs = maxAgeMatch ? Math.max(60, Math.min(21600, Number(maxAgeMatch[1]))) * 1e3 : 3600 * 1e3;
+        const data = await res.json();
+        const map = /* @__PURE__ */ new Map();
+        for (const jwk of data.keys || []) {
+          if (jwk && typeof jwk.kid === "string") {
+            try {
+              const keyObj = crypto.createPublicKey({ key: jwk, format: "jwk" });
+              map.set(jwk.kid, keyObj);
+            } catch {
+            }
+          }
+        }
+        if (map.size > 0) {
+          jwkCache = { keys: map, expiresAtMs: now + ttlMs };
+          return map;
+        }
+      } else {
+        lastStatus = res.status;
+      }
+    } catch (err) {
+      lastErr = err;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (attempt === 0) {
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  }
+  if (!forceRefresh && jwkCache?.keys.size) return jwkCache.keys;
+  throw lastErr instanceof Error ? lastErr : new Error(`Failed to load Firebase public keys (${lastStatus || "network_error"})`);
+}
+function isAllowedBrowserOrigin(origin, extraAllowedOrigins) {
+  if (!origin) return false;
+  try {
+    const u = new URL(origin);
+    const host = u.hostname.toLowerCase();
+    if (u.protocol === "capacitor:" || u.protocol === "ionic:") return true;
+    if ((u.protocol === "http:" || u.protocol === "https:") && (host === "localhost" || host === "127.0.0.1")) {
+      return true;
+    }
+    if (u.protocol !== "https:") return false;
+    const rawExtra = extraAllowedOrigins ?? process.env.ALLOWED_ORIGINS ?? "";
+    if (rawExtra) {
+      const extra = String(rawExtra).split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
+      if (extra.includes(origin.toLowerCase()) || extra.includes(host)) return true;
+    }
+    return host === "kumpimarketuganda.com" || host === "www.kumpimarketuganda.com" || host.endsWith(".kumpimarketuganda.com") || host === "kumpimarketaccountworker.saviorquest3.workers.dev" || host.endsWith(".pages.dev") || host.endsWith(".run.app");
+  } catch {
+    return false;
+  }
+}
+function getCorsHeaders(originHeader, methods = "GET, POST, DELETE, OPTIONS", extraAllowedOrigins) {
+  const origin = (Array.isArray(originHeader) ? originHeader[0] : originHeader || "").trim();
+  const headers = {
+    "Access-Control-Allow-Methods": methods,
+    "Access-Control-Allow-Headers": "Content-Type, Accept, Authorization, Cache-Control, X-Admin-Passcode-Token",
+    "Access-Control-Max-Age": "86400",
+    Vary: "Origin"
+  };
+  if (origin && isAllowedBrowserOrigin(origin, extraAllowedOrigins)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+  }
+  return headers;
+}
+async function verifyFirebaseIdTokenDetailed(token) {
+  if (!token || typeof token !== "string") return { auth: null, jwkUnavailable: false };
+  const clean = token.trim();
+  if (!clean || clean.length > MAX_BEARER_TOKEN_CHARS) return { auth: null, jwkUnavailable: false };
+  const parts = clean.split(".");
+  if (parts.length !== 3) return { auth: null, jwkUnavailable: false };
+  try {
+    const header = JSON.parse(decodeBase64UrlToBuffer(parts[0]).toString("utf8"));
+    if (header.alg !== "RS256" || !header.kid) return { auth: null, jwkUnavailable: false };
+    if (header.typ && header.typ !== "JWT") return { auth: null, jwkUnavailable: false };
+    const payload = JSON.parse(decodeBase64UrlToBuffer(parts[1]).toString("utf8"));
+    const nowSec = Math.floor(Date.now() / 1e3);
+    const expectedIss = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
+    if (payload.aud !== FIREBASE_PROJECT_ID || payload.iss !== expectedIss) return { auth: null, jwkUnavailable: false };
+    if (typeof payload.sub !== "string" || !/^[A-Za-z0-9_.:-]{4,128}$/.test(payload.sub)) return { auth: null, jwkUnavailable: false };
+    if (payload.user_id !== void 0 && payload.user_id !== payload.sub) return { auth: null, jwkUnavailable: false };
+    if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp) || payload.exp <= nowSec) return { auth: null, jwkUnavailable: false };
+    if (typeof payload.iat !== "number" || !Number.isFinite(payload.iat) || payload.iat > nowSec + 300) return { auth: null, jwkUnavailable: false };
+    if (typeof payload.auth_time !== "number" || !Number.isFinite(payload.auth_time) || payload.auth_time <= 0 || payload.auth_time > nowSec + 300) {
+      return { auth: null, jwkUnavailable: false };
+    }
+    let keys;
+    try {
+      keys = await loadFirebasePublicKeys(false);
+    } catch {
+      return { auth: null, jwkUnavailable: true };
+    }
+    let pubKey = keys.get(header.kid);
+    if (!pubKey) {
+      try {
+        keys = await loadFirebasePublicKeys(true);
+      } catch {
+        return { auth: null, jwkUnavailable: true };
+      }
+      pubKey = keys.get(header.kid);
+    }
+    if (!pubKey) return { auth: null, jwkUnavailable: false };
+    const signedContent = Buffer.from(`${parts[0]}.${parts[1]}`, "utf8");
+    const signature = decodeBase64UrlToBuffer(parts[2]);
+    const valid = crypto.verify("RSA-SHA256", signedContent, pubKey, signature);
+    if (!valid) return { auth: null, jwkUnavailable: false };
+    return {
+      jwkUnavailable: false,
+      auth: {
+        uid: payload.sub,
+        email: typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "",
+        emailVerified: Boolean(payload.email_verified),
+        name: typeof payload.name === "string" ? payload.name.trim() : void 0,
+        picture: typeof payload.picture === "string" ? payload.picture.trim() : void 0,
+        signInProvider: typeof payload.firebase?.sign_in_provider === "string" ? payload.firebase.sign_in_provider : void 0
+      }
+    };
+  } catch {
+    return { auth: null, jwkUnavailable: false };
+  }
+}
+async function verifyFirebaseIdToken(token) {
+  const result = await verifyFirebaseIdTokenDetailed(token);
+  return result.auth;
+}
+function extractBearerToken(authHeader) {
+  if (!authHeader) return null;
+  const val = Array.isArray(authHeader) ? authHeader[0] : authHeader;
+  if (!val || typeof val !== "string") return null;
+  if (val.length > MAX_BEARER_TOKEN_CHARS + 16) return null;
+  const match = val.match(/^Bearer\s+([^\s]+)$/i);
+  return match && match[1].length <= MAX_BEARER_TOKEN_CHARS ? match[1].trim() : null;
+}
+function isAdminToken(auth) {
+  return Boolean(auth && auth.emailVerified && auth.email && auth.email.toLowerCase() === ADMIN_EMAIL);
+}
+function encodeBase64Url(buf) {
+  return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+function hashAdminPasscode(passcode) {
+  const saltBytes = crypto.randomBytes(16);
+  const saltHex = saltBytes.toString("hex");
+  const dk = crypto.pbkdf2Sync(passcode, saltBytes, ADMIN_PASSCODE_PBKDF2_ITERATIONS, 32, "sha256");
+  const hashHex = dk.toString("hex");
+  return {
+    salt: saltHex,
+    passcodeHash: `pbkdf2_sha256$${ADMIN_PASSCODE_PBKDF2_ITERATIONS}$${saltHex}$${hashHex}`
+  };
+}
+function verifyAdminPasscodeHash(passcode, storedHash) {
+  if (!passcode || !storedHash || typeof storedHash !== "string") return false;
+  const parts = storedHash.split("$");
+  if (parts.length !== 4 || parts[0] !== "pbkdf2_sha256") return false;
+  const iterations = Number(parts[1]);
+  const saltHex = parts[2];
+  const expectedHex = parts[3];
+  if (!Number.isFinite(iterations) || iterations < 1e4 || iterations > 5e5) return false;
+  if (!/^[0-9a-f]{32}$/i.test(saltHex) || !/^[0-9a-f]{64}$/i.test(expectedHex)) return false;
+  try {
+    const saltBytes = Buffer.from(saltHex, "hex");
+    const expectedBytes = Buffer.from(expectedHex, "hex");
+    const actualBytes = crypto.pbkdf2Sync(passcode, saltBytes, iterations, 32, "sha256");
+    if (actualBytes.length !== expectedBytes.length) return false;
+    return crypto.timingSafeEqual(actualBytes, expectedBytes);
+  } catch {
+    return false;
+  }
+}
+function verifyWalletPinHash(pin, storedHash) {
+  return verifyAdminPasscodeHash(pin, storedHash);
+}
+function constantTimeCompareStrings(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || !a || !b) return false;
+  const ha = crypto.createHash("sha256").update(a, "utf8").digest();
+  const hb = crypto.createHash("sha256").update(b, "utf8").digest();
+  return crypto.timingSafeEqual(ha, hb);
+}
+function signAdminUnlockToken(auth, hmacSecret, ttlSec = ADMIN_UNLOCK_TOKEN_TTL_SEC) {
+  const nowSec = Math.floor(Date.now() / 1e3);
+  const expSec = nowSec + Math.max(60, ttlSec);
+  const payload = {
+    uid: auth.uid,
+    email: auth.email.toLowerCase(),
+    scope: "admin_panel",
+    iat: nowSec,
+    exp: expSec
+  };
+  const encodedPayload = encodeBase64Url(Buffer.from(JSON.stringify(payload), "utf8"));
+  const sig = crypto.createHmac("sha256", hmacSecret).update(encodedPayload, "utf8").digest();
+  const unlockToken = `${encodedPayload}.${encodeBase64Url(sig)}`;
+  return {
+    unlockToken,
+    expiresAt: new Date(expSec * 1e3).toISOString()
+  };
+}
+function verifyAdminUnlockToken(tokenHeader, auth, hmacSecret) {
+  if (!auth || !isAdminToken(auth) || !hmacSecret || !tokenHeader) return false;
+  const raw = (Array.isArray(tokenHeader) ? tokenHeader[0] : tokenHeader).trim();
+  if (!raw || raw.length > 2048) return false;
+  const parts = raw.split(".");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) return false;
+  try {
+    const expectedSig = crypto.createHmac("sha256", hmacSecret).update(parts[0], "utf8").digest();
+    const actualSig = decodeBase64UrlToBuffer(parts[1]);
+    if (expectedSig.length !== actualSig.length || !crypto.timingSafeEqual(expectedSig, actualSig)) {
+      return false;
+    }
+    const payload = JSON.parse(decodeBase64UrlToBuffer(parts[0]).toString("utf8"));
+    const nowSec = Math.floor(Date.now() / 1e3);
+    if (payload.scope !== "admin_panel") return false;
+    if (payload.uid !== auth.uid) return false;
+    if (String(payload.email || "").toLowerCase() !== auth.email.toLowerCase()) return false;
+    if (typeof payload.exp !== "number" || payload.exp <= nowSec) return false;
+    if (typeof payload.iat !== "number" || payload.iat > nowSec + 60) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+var FIREBASE_PROJECT_ID, ADMIN_EMAIL, GMAIL_ONLY_RE, GMAIL_ONLY_ERROR, GOOGLE_JWK_URL, jwkCache, MAX_BEARER_TOKEN_CHARS, ADMIN_PASSCODE_PBKDF2_ITERATIONS, ADMIN_UNLOCK_TOKEN_TTL_SEC;
+var init_firebaseJwt = __esm({
+  "server/firebaseJwt.ts"() {
+    FIREBASE_PROJECT_ID = "kumpimarketuganda";
+    ADMIN_EMAIL = "saviorquest3@gmail.com";
+    GMAIL_ONLY_RE = /^[^\s@]+@gmail\.com$/i;
+    GMAIL_ONLY_ERROR = "Only @gmail.com email addresses are allowed.";
+    GOOGLE_JWK_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
+    jwkCache = null;
+    MAX_BEARER_TOKEN_CHARS = 16384;
+    ADMIN_PASSCODE_PBKDF2_ITERATIONS = 1e5;
+    ADMIN_UNLOCK_TOKEN_TTL_SEC = 12 * 60 * 60;
+  }
+});
+
 // server/db.ts
 var db_exports = {};
 __export(db_exports, {
+  Database: () => Database,
   db: () => db
 });
-import crypto from "crypto";
+import crypto2 from "crypto";
 import fs from "fs";
 import path from "path";
 var DATA_DIR, DB_FILE, defaultSettings, defaultUsers, defaultCategories, defaultListings, defaultPayments, defaultWantedRequests, defaultConversations, defaultReports, defaultAuditLogs, Database, db;
 var init_db = __esm({
   "server/db.ts"() {
     init_packages();
+    init_withdrawalTariff();
+    init_firebaseJwt();
     DATA_DIR = path.resolve(process.cwd(), "data");
     DB_FILE = path.join(DATA_DIR, "database.json");
     defaultSettings = {
@@ -514,7 +907,24 @@ var init_db = __esm({
       freeBoostEnabled: false,
       boostBannerDurationDays: 14,
       boostBannerRotationSeconds: 5,
-      packages: DEFAULT_LISTING_PACKAGES
+      packages: DEFAULT_LISTING_PACKAGES,
+      ambassadorCommissionPercent: 5,
+      ambassadorMinWithdrawalUgx: 1e4,
+      ambassadorWithdrawalFeeUgx: 500,
+      ambassadorQualifyingPackages: [
+        "standard",
+        "featured",
+        "boosted",
+        "urgent",
+        "agent",
+        "bronze",
+        "business_pro",
+        "business_golden",
+        "diamond",
+        "renew"
+      ],
+      ambassadorRequireManualApproval: true,
+      ambassadorProgramEnabled: true
     };
     defaultUsers = [
       {
@@ -785,20 +1195,22 @@ var init_db = __esm({
       }
     ];
     Database = class {
-      constructor() {
+      constructor(customDbFile) {
         this.persistTimeout = null;
         this.dataVersion = Date.now();
         this.pendingFirestorePurgeIds = /* @__PURE__ */ new Set();
+        this.dbFile = customDbFile ? path.resolve(customDbFile) : DB_FILE;
         this.data = this.loadData();
         this.purgeExpiredListings();
       }
       loadData() {
         try {
-          if (!fs.existsSync(DATA_DIR)) {
-            fs.mkdirSync(DATA_DIR, { recursive: true });
+          const targetDir = path.dirname(this.dbFile);
+          if (!fs.existsSync(targetDir)) {
+            fs.mkdirSync(targetDir, { recursive: true });
           }
-          if (fs.existsSync(DB_FILE)) {
-            const raw = JSON.parse(fs.readFileSync(DB_FILE, "utf-8"));
+          if (fs.existsSync(this.dbFile)) {
+            const raw = JSON.parse(fs.readFileSync(this.dbFile, "utf-8"));
             const existingIds = new Set((raw.listings || []).map((l) => l.id));
             let modified = false;
             const beforeCount = (raw.listings || []).length;
@@ -828,6 +1240,43 @@ var init_db = __esm({
             }
             if (!Array.isArray(raw.subscriptionAuditLogs)) {
               raw.subscriptionAuditLogs = [];
+              modified = true;
+            }
+            if (!Array.isArray(raw.ambassadorReferrals)) {
+              raw.ambassadorReferrals = [];
+              modified = true;
+            }
+            if (!Array.isArray(raw.ambassadorCommissions)) {
+              raw.ambassadorCommissions = [];
+              modified = true;
+            }
+            if (!raw.ambassadorCommissions.some((c) => c.id === "comm_admin_grant_10000")) {
+              raw.ambassadorCommissions.unshift({
+                id: "comm_admin_grant_10000",
+                referrerId: "bpzCx5PnIcQTJKRuq6GHl9mHCnN2",
+                referredUserId: "system_admin_grant",
+                referredUserName: "Admin Wallet Top-up",
+                paymentId: "pay_admin_wallet_grant_10000",
+                packageId: "diamond",
+                packageName: "Admin Wallet Credit (UGX 10,000)",
+                packageFeeUgx: 2e5,
+                commissionPercent: 5,
+                commissionUgx: 1e4,
+                status: "approved",
+                createdAt: "2026-12-12T02:00:00.000Z"
+              });
+              modified = true;
+            }
+            if (!Array.isArray(raw.ambassadorWithdrawals)) {
+              raw.ambassadorWithdrawals = [];
+              modified = true;
+            }
+            if (!Array.isArray(raw.ambassadorAuditLogs)) {
+              raw.ambassadorAuditLogs = [];
+              modified = true;
+            }
+            if (!Array.isArray(raw.processedWebhookEventIds)) {
+              raw.processedWebhookEventIds = [];
               modified = true;
             }
             if (Array.isArray(raw.users)) {
@@ -874,7 +1323,12 @@ var init_db = __esm({
           adminPasscodes: [],
           packageSubscriptions: [],
           subscriptionPaymentLocks: {},
-          subscriptionAuditLogs: []
+          subscriptionAuditLogs: [],
+          ambassadorReferrals: [],
+          ambassadorCommissions: [],
+          ambassadorWithdrawals: [],
+          ambassadorAuditLogs: [],
+          processedWebhookEventIds: []
         };
         this.saveData(initialData);
         return initialData;
@@ -885,10 +1339,11 @@ var init_db = __esm({
       saveData(data) {
         this.dataVersion += 1;
         try {
-          if (!fs.existsSync(DATA_DIR)) {
-            fs.mkdirSync(DATA_DIR, { recursive: true });
+          const targetDir = path.dirname(this.dbFile);
+          if (!fs.existsSync(targetDir)) {
+            fs.mkdirSync(targetDir, { recursive: true });
           }
-          fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), "utf-8");
+          fs.writeFileSync(this.dbFile, JSON.stringify(data, null, 2), "utf-8");
         } catch (e) {
           console.error("Failed to persist database file", e);
         }
@@ -899,10 +1354,11 @@ var init_db = __esm({
         this.persistTimeout = setTimeout(() => {
           this.persistTimeout = null;
           try {
-            if (!fs.existsSync(DATA_DIR)) {
-              fs.mkdirSync(DATA_DIR, { recursive: true });
+            const targetDir = path.dirname(this.dbFile);
+            if (!fs.existsSync(targetDir)) {
+              fs.mkdirSync(targetDir, { recursive: true });
             }
-            fs.promises.writeFile(DB_FILE, JSON.stringify(this.data, null, 2), "utf-8").catch((err) => {
+            fs.promises.writeFile(this.dbFile, JSON.stringify(this.data, null, 2), "utf-8").catch((err) => {
               console.error("Async persist error:", err);
             });
           } catch (e) {
@@ -987,11 +1443,22 @@ var init_db = __esm({
           (u) => u.id === user.id || cleanEmail && (u.email || "").trim().toLowerCase() === cleanEmail
         );
         if (index === -1) {
-          this.data.users.unshift(user);
+          const cleanedNew = { ...user };
+          if (cleanedNew.referredBy === cleanedNew.id) {
+            delete cleanedNew.referredBy;
+          }
+          this.data.users.unshift(cleanedNew);
           this.persist();
-          return user;
+          return cleanedNew;
         }
-        const merged = { ...this.data.users[index], ...user };
+        const prev = this.data.users[index];
+        const preservedReferredBy = prev.referredBy && String(prev.referredBy).trim() ? String(prev.referredBy).trim() : user.referredBy && String(user.referredBy).trim() !== prev.id ? String(user.referredBy).trim() : void 0;
+        const merged = {
+          ...prev,
+          ...user,
+          ...preservedReferredBy ? { referredBy: preservedReferredBy } : {}
+        };
+        if (!preservedReferredBy) delete merged.referredBy;
         this.data.users[index] = merged;
         this.persist();
         return merged;
@@ -1058,6 +1525,7 @@ var init_db = __esm({
       }
       // --- Listings ---
       getListings(filters) {
+        this.enforceSubscriptionExpiry();
         this.purgeExpiredListings();
         let results = [...this.data.listings];
         const now = /* @__PURE__ */ new Date();
@@ -1237,10 +1705,11 @@ var init_db = __esm({
         }
         if (changed) {
           try {
-            if (!fs.existsSync(DATA_DIR)) {
-              fs.mkdirSync(DATA_DIR, { recursive: true });
+            const targetDir = path.dirname(this.dbFile);
+            if (!fs.existsSync(targetDir)) {
+              fs.mkdirSync(targetDir, { recursive: true });
             }
-            fs.promises.writeFile(DB_FILE, JSON.stringify(this.data, null, 2), "utf-8").catch(() => {
+            fs.promises.writeFile(this.dbFile, JSON.stringify(this.data, null, 2), "utf-8").catch(() => {
             });
           } catch {
           }
@@ -1900,7 +2369,7 @@ var init_db = __esm({
       }
       getOrCreateAdminPanelHmacSecret() {
         if (!this.data.adminPanelHmacSecret || this.data.adminPanelHmacSecret.length < 32) {
-          this.data.adminPanelHmacSecret = crypto.randomBytes(32).toString("hex");
+          this.data.adminPanelHmacSecret = crypto2.randomBytes(32).toString("hex");
           this.persist();
         }
         return this.data.adminPanelHmacSecret;
@@ -1922,7 +2391,7 @@ var init_db = __esm({
         }
         const now = (/* @__PURE__ */ new Date()).toISOString();
         const record = {
-          id: input.id || `apc_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`,
+          id: input.id || `apc_${Date.now()}_${crypto2.randomBytes(4).toString("hex")}`,
           label: input.label,
           passcodeHash: input.passcodeHash,
           salt: input.salt,
@@ -1997,8 +2466,20 @@ var init_db = __esm({
           (a, b) => new Date(b.updatedAt || b.purchaseDate).getTime() - new Date(a.updatedAt || a.purchaseDate).getTime()
         );
       }
-      getUserPackageSubscriptions(userId) {
-        return this.getPackageSubscriptions().filter((s) => s.userId === userId);
+      getUserPackageSubscriptions(userIdOrIds) {
+        const idSet = new Set(
+          (Array.isArray(userIdOrIds) ? userIdOrIds : [userIdOrIds]).map((v) => String(v || "").trim()).filter(Boolean)
+        );
+        if (idSet.size === 0) return [];
+        const seen = /* @__PURE__ */ new Set();
+        const results = [];
+        for (const s of this.getPackageSubscriptions()) {
+          if (idSet.has(String(s.userId || "").trim()) && s.id && !seen.has(s.id)) {
+            seen.add(s.id);
+            results.push(s);
+          }
+        }
+        return results;
       }
       getSubscriptionAuditLogs() {
         if (!Array.isArray(this.data.subscriptionAuditLogs)) this.data.subscriptionAuditLogs = [];
@@ -2038,7 +2519,8 @@ var init_db = __esm({
           };
           for (const ad of this.data.listings) {
             if (ad.sellerId !== sub.userId) continue;
-            const covered = ad.subscriptionId === sub.id || Boolean(ad.coveredBySubscription) || resolveSubscriptionTierId(ad.packageId) !== null;
+            const adExpiryMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
+            const covered = ad.subscriptionId === sub.id || !ad.subscriptionId && Boolean(ad.coveredBySubscription) && Number.isFinite(adExpiryMs) && Number.isFinite(expMs) && Math.abs(adExpiryMs - expMs) < 1e3;
             if (!covered) continue;
             if (ad.status === "active" || ad.status === "pending_moderation") {
               ad.status = "expired";
@@ -2064,13 +2546,37 @@ var init_db = __esm({
         if (expiredCount > 0) this.persist();
         return expiredCount;
       }
-      computeUserSubscriptionSummary(userId) {
-        this.enforceSubscriptionExpiry(userId);
-        const historySubs = this.getUserPackageSubscriptions(userId);
+      computeUserSubscriptionSummary(userIdOrIds) {
+        const userIds = Array.from(
+          new Set(
+            (Array.isArray(userIdOrIds) ? userIdOrIds : [userIdOrIds]).map((v) => String(v || "").trim()).filter(Boolean)
+          )
+        );
+        if (userIds.length === 0) {
+          return {
+            hasSubscription: false,
+            subscription: null,
+            history: [],
+            isActive: false,
+            isExpired: false,
+            isExpiringSoon: false,
+            remainingDays: 0,
+            maxSlots: 0,
+            usedSlots: 0,
+            availableSlots: 0,
+            activeListingIds: [],
+            privileges: {}
+          };
+        }
+        for (const id of userIds) {
+          this.enforceSubscriptionExpiry(id);
+        }
+        const historySubs = this.getUserPackageSubscriptions(userIds);
         const nowMs = Date.now();
         const activeSub = historySubs.find((s) => s.status === "active" && new Date(s.expiresAt).getTime() > nowMs) || null;
         const currentSub = activeSub || historySubs[0] || null;
-        const activeListingIds = this.data.listings.filter((ad) => ad.sellerId === userId && isListingCountedAsActiveSlot(ad, nowMs)).map((ad) => ad.id);
+        const userIdSet = new Set(userIds);
+        const activeListingIds = this.data.listings.filter((ad) => userIdSet.has(String(ad.sellerId || "").trim()) && isListingCountedAsActiveSlot(ad, nowMs)).map((ad) => ad.id);
         const resolvedPkg = currentSub ? this.resolvePkgForSubscriptionTier(currentSub.packageId) : null;
         const tier = resolvedPkg?.tier || (currentSub ? resolveSubscriptionTierId(currentSub.packageId) : null);
         const defaultPriv = tier ? getDefaultPrivilegesForTier(tier) : {};
@@ -2269,9 +2775,14 @@ var init_db = __esm({
           };
           this.data.packageSubscriptions.unshift(targetSub);
         }
+        const migrationSourceSubscriptionIds = new Set(
+          [activeSub?.id, mode === "renewal" ? latestSameTier?.id : void 0].filter(Boolean).map(String)
+        );
         for (const ad of this.data.listings) {
           if (ad.sellerId !== params.userId) continue;
-          if ((ad.status === "active" || ad.status === "pending_moderation") && (ad.subscriptionId || ad.coveredBySubscription)) {
+          const belongsToRenewedSubscription = ad.subscriptionId === targetSub.id || migrationSourceSubscriptionIds.has(String(ad.subscriptionId || "")) || !ad.subscriptionId && Boolean(ad.coveredBySubscription);
+          if (belongsToRenewedSubscription && (ad.status === "active" || ad.status === "pending_moderation" || ad.status === "expired")) {
+            ad.status = ad.status === "pending_moderation" ? "pending_moderation" : "active";
             ad.subscriptionId = targetSub.id;
             ad.subscriptionPackageId = targetSub.packageId;
             ad.packageId = targetSub.packageId;
@@ -2482,6 +2993,545 @@ var init_db = __esm({
           auditLogs: this.getSubscriptionAuditLogs().slice(0, 120)
         };
       }
+      // --- Ambassador Program (Single-Level Direct Referral & Commission Engine) ---
+      canonicalAmbassadorPkg(rawPkgId) {
+        const clean = String(rawPkgId || "").trim().toLowerCase();
+        if (!clean) return "standard";
+        if (clean === "bronze" || clean === "agent_starter") return "agent";
+        if (clean === "business" || clean === "business_pro_pack") return "business_pro";
+        if (clean === "golden" || clean === "business_gold") return "business_golden";
+        return clean;
+      }
+      isAmbassadorPackageEligible(pkgId) {
+        const configured = Array.isArray(this.data.settings.ambassadorQualifyingPackages) ? this.data.settings.ambassadorQualifyingPackages : defaultSettings.ambassadorQualifyingPackages;
+        const canonicalTarget = this.canonicalAmbassadorPkg(pkgId);
+        const rawLower = String(pkgId || "").trim().toLowerCase();
+        const normalizedSet = new Set(configured.map((p) => this.canonicalAmbassadorPkg(p)));
+        const rawSet = new Set(configured.map((p) => String(p || "").trim().toLowerCase()));
+        if (normalizedSet.has(canonicalTarget) || rawSet.has(rawLower)) return true;
+        if (canonicalTarget === "agent" && (rawSet.has("bronze") || rawSet.has("agent"))) return true;
+        return false;
+      }
+      addAmbassadorAuditLog(entry) {
+        if (!Array.isArray(this.data.ambassadorAuditLogs)) this.data.ambassadorAuditLogs = [];
+        const rec = {
+          ...entry,
+          id: `amb_log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          timestamp: (/* @__PURE__ */ new Date()).toISOString()
+        };
+        this.data.ambassadorAuditLogs.unshift(rec);
+        if (this.data.ambassadorAuditLogs.length > 1e3) {
+          this.data.ambassadorAuditLogs = this.data.ambassadorAuditLogs.slice(0, 1e3);
+        }
+        this.persist();
+        return rec;
+      }
+      isAmbassadorSuspended(userId) {
+        if (!userId) return false;
+        const u = this.getUser(userId);
+        if (u) {
+          if (u.accountStatus === "suspended" || u.accountStatus === "banned") return true;
+          if (u.ambassadorSuspended === true) return true;
+        }
+        const logs = Array.isArray(this.data.ambassadorAuditLogs) ? this.data.ambassadorAuditLogs : [];
+        const latest = logs.find(
+          (l) => l.targetType === "ambassador" && l.targetId === userId && (l.action === "AMBASSADOR_SUSPENDED" || l.action === "AMBASSADOR_UNSUSPENDED")
+        );
+        return latest?.action === "AMBASSADOR_SUSPENDED";
+      }
+      ensureAmbassadorReferral(userObj) {
+        if (!userObj?.id || !userObj?.referredBy) return null;
+        if (!Array.isArray(this.data.ambassadorReferrals)) this.data.ambassadorReferrals = [];
+        const referredUserId = String(userObj.id).trim();
+        const referrerId = String(userObj.referredBy).trim();
+        if (!referredUserId || !referrerId || referredUserId === referrerId) return null;
+        const existing = this.data.ambassadorReferrals.find((r) => r.referredUserId === referredUserId);
+        if (existing) return existing;
+        const referrer = this.getUser(referrerId);
+        if (referrer) {
+          if (referrer.accountStatus === "banned") return null;
+          const refEmail = (referrer.email || "").trim().toLowerCase();
+          const uEmail = (userObj.email || "").trim().toLowerCase();
+          const refPhoneDigits = (referrer.phone || "").replace(/\D/g, "");
+          const uPhoneDigits = (userObj.phone || "").replace(/\D/g, "");
+          if (refEmail && uEmail && refEmail === uEmail || refPhoneDigits.length >= 9 && uPhoneDigits.length >= 9 && refPhoneDigits.slice(-9) === uPhoneDigits.slice(-9)) {
+            return null;
+          }
+        }
+        const rec = {
+          id: `ref_${referredUserId}`,
+          referrerId,
+          referredUserId,
+          referredUserName: String(userObj.name || "User").slice(0, 120),
+          referredUserEmail: String(userObj.email || "").trim().toLowerCase(),
+          referredUserPhone: String(userObj.phone || "").slice(0, 40),
+          joinedAt: userObj.joinedDate ? `${userObj.joinedDate}T00:00:00.000Z` : (/* @__PURE__ */ new Date()).toISOString()
+        };
+        this.data.ambassadorReferrals.unshift(rec);
+        this.addAmbassadorAuditLog({
+          actorId: referredUserId,
+          actorName: rec.referredUserName,
+          action: "REFERRAL_RECORDED",
+          targetType: "referral",
+          targetId: rec.id,
+          details: `Recorded permanent direct referral: ${rec.referredUserName} (${referredUserId}) referred by ${referrerId}.`
+        });
+        this.persist();
+        return rec;
+      }
+      recordAmbassadorCommission(params) {
+        const buyerId = String(params.buyerId || "").trim();
+        const paymentId = String(params.paymentId || "").trim();
+        const amountUgx = Number(params.amountUgx || 0);
+        if (!buyerId || !paymentId || !Number.isFinite(amountUgx) || amountUgx <= 0) {
+          return { recorded: false, skipped: "invalid_payment_or_zero_amount" };
+        }
+        if (this.data.settings.ambassadorProgramEnabled === false) {
+          return { recorded: false, skipped: "program_disabled" };
+        }
+        if (!this.isAmbassadorPackageEligible(params.packageId)) {
+          return { recorded: false, skipped: "package_not_qualifying" };
+        }
+        if (!Array.isArray(this.data.ambassadorCommissions)) this.data.ambassadorCommissions = [];
+        if (!Array.isArray(this.data.ambassadorReferrals)) this.data.ambassadorReferrals = [];
+        if (this.data.ambassadorCommissions.some((c) => c.paymentId === paymentId)) {
+          return { recorded: false, skipped: "duplicate_payment_commission" };
+        }
+        const buyerUser = params.buyerUser || this.getUser(buyerId);
+        const existingRef = this.data.ambassadorReferrals.find((r) => r.referredUserId === buyerId);
+        const referrerId = String(buyerUser?.referredBy || existingRef?.referrerId || "").trim();
+        if (!referrerId || referrerId === buyerId) {
+          return { recorded: false, skipped: "no_direct_referrer" };
+        }
+        if (this.isAmbassadorSuspended(referrerId)) {
+          return { recorded: false, skipped: "referrer_suspended" };
+        }
+        if (!existingRef) {
+          this.ensureAmbassadorReferral({
+            ...buyerUser || {},
+            id: buyerId,
+            name: params.buyerName || buyerUser?.name || "Seller",
+            referredBy: referrerId
+          });
+        }
+        const ratePercent = Math.max(0, Math.min(100, Number(this.data.settings.ambassadorCommissionPercent ?? 5)));
+        const commissionUgx = Math.round(amountUgx * ratePercent / 100);
+        if (commissionUgx <= 0) {
+          return { recorded: false, skipped: "zero_commission" };
+        }
+        const pkgMap = normalizePackagesMap(this.data.settings.packages, this.data.settings);
+        const canonicalPkg = this.canonicalAmbassadorPkg(params.packageId);
+        const pkgLabel = String(params.packageName || "").trim() || String(pkgMap[canonicalPkg]?.name || params.packageId || "Package");
+        const comm = {
+          id: `comm_${paymentId}`,
+          referrerId,
+          referredUserId: buyerId,
+          referredUserName: String(params.buyerName || buyerUser?.name || "Seller").slice(0, 120),
+          paymentId,
+          packageId: String(params.packageId || canonicalPkg),
+          packageName: pkgLabel,
+          packageFeeUgx: amountUgx,
+          commissionPercent: ratePercent,
+          commissionUgx,
+          status: "approved",
+          createdAt: (/* @__PURE__ */ new Date()).toISOString()
+        };
+        this.data.ambassadorCommissions.unshift(comm);
+        this.addAmbassadorAuditLog({
+          actorId: "system",
+          actorName: "Commission Engine",
+          action: "COMMISSION_RECORDED",
+          targetType: "commission",
+          targetId: comm.id,
+          details: `Credited UGX ${commissionUgx.toLocaleString()} (${ratePercent}% of UGX ${amountUgx.toLocaleString()}) to ${referrerId} from direct referral ${comm.referredUserName} (${buyerId}) on ${pkgLabel}.`
+        });
+        this.persist();
+        return { recorded: true, commission: comm };
+      }
+      getAmbassadorDashboard(userId) {
+        const user = this.getUser(userId) || (userId.includes("@") ? this.getUserByEmail(userId) : void 0);
+        const isUserAdmin = Boolean(
+          user && (user.role === "admin" || user.email?.toLowerCase() === ADMIN_EMAIL) || userId === "bpzCx5PnIcQTJKRuq6GHl9mHCnN2" || userId.toLowerCase() === ADMIN_EMAIL
+        );
+        const rawRefs = (this.data.ambassadorReferrals || []).filter(
+          (r) => r.referrerId === userId || isUserAdmin && r.referrerId === "bpzCx5PnIcQTJKRuq6GHl9mHCnN2"
+        );
+        const commMap = /* @__PURE__ */ new Map();
+        for (const c of this.data.ambassadorCommissions || []) {
+          if (c.referrerId === userId || isUserAdmin && (c.referrerId === "bpzCx5PnIcQTJKRuq6GHl9mHCnN2" || c.referrerId === ADMIN_EMAIL)) {
+            commMap.set(c.id, c);
+          }
+        }
+        const commissions = Array.from(commMap.values()).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+        const withMap = /* @__PURE__ */ new Map();
+        for (const w of this.data.ambassadorWithdrawals || []) {
+          if (w.userId === userId || isUserAdmin && (w.userId === "bpzCx5PnIcQTJKRuq6GHl9mHCnN2" || w.userId === ADMIN_EMAIL)) {
+            withMap.set(w.id, w);
+          }
+        }
+        const withdrawals = Array.from(withMap.values()).sort((a, b) => new Date(b.requestedAt).getTime() - new Date(a.requestedAt).getTime());
+        const referrals = rawRefs.map((ref) => {
+          const childComms = commissions.filter(
+            (c) => c.referredUserId === ref.referredUserId && c.status !== "cancelled"
+          );
+          return {
+            ...ref,
+            successfulPurchasesCount: childComms.length,
+            totalSpentUgx: childComms.reduce((s, c) => s + Number(c.packageFeeUgx || 0), 0),
+            totalCommissionGeneratedUgx: childComms.reduce((s, c) => s + Number(c.commissionUgx || 0), 0)
+          };
+        }).sort((a, b) => new Date(b.joinedAt).getTime() - new Date(a.joinedAt).getTime());
+        const nonCancelledComms = commissions.filter((c) => c.status !== "cancelled");
+        const approvedOrPaidComms = commissions.filter((c) => c.status === "approved" || c.status === "paid").reduce((s, c) => s + Number(c.commissionUgx || 0), 0);
+        const pendingCommsUgx = commissions.filter((c) => c.status === "pending").reduce((s, c) => s + Number(c.commissionUgx || 0), 0);
+        const totalEarnedUgx = nonCancelledComms.reduce((s, c) => s + Number(c.commissionUgx || 0), 0);
+        const committedWithdrawalsUgx = withdrawals.filter((w) => ["pending", "approved", "processing", "paid"].includes(w.status)).reduce((s, w) => s + Number(w.amountUgx || 0), 0);
+        const pendingWithdrawalsUgx = withdrawals.filter((w) => ["pending", "approved", "processing"].includes(w.status)).reduce((s, w) => s + Number(w.amountUgx || 0), 0);
+        const totalWithdrawnUgx = withdrawals.filter((w) => w.status === "paid").reduce((s, w) => s + Number(w.amountUgx || 0), 0);
+        const stats = {
+          totalReferrals: referrals.length,
+          successfulPurchasesCount: nonCancelledComms.length,
+          availableBalanceUgx: Math.max(0, approvedOrPaidComms - committedWithdrawalsUgx),
+          pendingBalanceUgx: pendingCommsUgx + pendingWithdrawalsUgx,
+          totalEarnedUgx,
+          totalWithdrawnUgx,
+          commissionRatePercent: Math.max(0, Math.min(100, Number(this.data.settings.ambassadorCommissionPercent ?? 5))),
+          minWithdrawalUgx: Math.max(500, Number(this.data.settings.ambassadorMinWithdrawalUgx ?? 1e4)),
+          withdrawalFeeUgx: Math.max(0, Number(this.data.settings.ambassadorWithdrawalFeeUgx ?? 500)),
+          programEnabled: this.data.settings.ambassadorProgramEnabled !== false,
+          requireManualApproval: this.data.settings.ambassadorRequireManualApproval !== false,
+          jjumaWithdrawalConfigured: Boolean(
+            String(process.env.JJUMA_PAYOUT_SECRET_KEY || process.env.JJUMA_SECRET_KEY || "").trim()
+          )
+        };
+        return {
+          stats,
+          referrals,
+          commissions,
+          withdrawals,
+          ambassadorSuspended: this.isAmbassadorSuspended(userId)
+        };
+      }
+      hasProcessedWebhookEvent(eventId) {
+        const clean = String(eventId || "").trim();
+        if (!clean) return false;
+        return Array.isArray(this.data.processedWebhookEventIds) && this.data.processedWebhookEventIds.includes(clean);
+      }
+      recordProcessedWebhookEvent(eventId) {
+        const clean = String(eventId || "").trim();
+        if (!clean) return;
+        if (!Array.isArray(this.data.processedWebhookEventIds)) this.data.processedWebhookEventIds = [];
+        if (!this.data.processedWebhookEventIds.includes(clean)) {
+          this.data.processedWebhookEventIds.unshift(clean);
+          if (this.data.processedWebhookEventIds.length > 2e3) {
+            this.data.processedWebhookEventIds = this.data.processedWebhookEventIds.slice(0, 2e3);
+          }
+          this.persist();
+        }
+      }
+      getAmbassadorWithdrawalById(withdrawalId) {
+        const clean = String(withdrawalId || "").trim();
+        if (!clean) return void 0;
+        return (this.data.ambassadorWithdrawals || []).find((w) => w.id === clean);
+      }
+      findAmbassadorWithdrawalByReference(lookup) {
+        const clean = String(lookup || "").trim();
+        if (!clean) return void 0;
+        return (this.data.ambassadorWithdrawals || []).find(
+          (w) => w.id === clean || w.jjumaReference === clean || w.transactionRef === clean
+        );
+      }
+      requestAmbassadorWithdrawal(params) {
+        if (!Array.isArray(this.data.ambassadorWithdrawals)) this.data.ambassadorWithdrawals = [];
+        if (this.data.settings.ambassadorProgramEnabled === false) {
+          return { ok: false, statusCode: 403, error: "The Ambassador Program is currently disabled by administrator." };
+        }
+        if (this.isAmbassadorSuspended(params.userId)) {
+          return { ok: false, statusCode: 403, error: "Your ambassador account has been suspended by an administrator." };
+        }
+        const user = this.getUser(params.userId);
+        if (user && user.walletPinHash) {
+          const pin = String(params.walletPin || "").trim();
+          if (!pin || !verifyWalletPinHash(pin, user.walletPinHash)) {
+            return { ok: false, statusCode: 403, error: "Incorrect or missing Wallet PIN." };
+          }
+        }
+        const breakdown = calculateWithdrawalBreakdown(
+          params.amountUgx,
+          this.data.settings.withdrawalTariffBands,
+          this.data.settings.withdrawalMarkupPercent
+        );
+        if (!breakdown.valid) {
+          return { ok: false, statusCode: 400, error: breakdown.reason || "Invalid withdrawal amount or tariff band." };
+        }
+        const amountUgx = breakdown.amountUgx;
+        const baseFeeUgx = breakdown.baseFeeUgx;
+        const markupPercent = breakdown.markupPercent;
+        const kumpiMarkupUgx = breakdown.kumpiMarkupUgx;
+        const feeUgx = breakdown.totalFeeUgx;
+        const netAmountUgx = breakdown.netAmountUgx;
+        const tariffBandLabel = breakdown.bandLabel;
+        if (this.data.ambassadorWithdrawals.some(
+          (w) => w.userId === params.userId && ["pending", "approved", "processing"].includes(w.status)
+        )) {
+          return {
+            ok: false,
+            statusCode: 409,
+            error: "You already have a pending withdrawal request. Please wait for it to finish processing."
+          };
+        }
+        const idem = String(params.idempotencyKey || "").trim();
+        if (idem && this.data.ambassadorWithdrawals.some((w) => w.transactionRef === idem)) {
+          return { ok: false, statusCode: 409, error: "Duplicate withdrawal request detected." };
+        }
+        const dash = this.getAmbassadorDashboard(params.userId);
+        if (amountUgx > dash.stats.availableBalanceUgx) {
+          return {
+            ok: false,
+            statusCode: 400,
+            error: `Insufficient available balance. Available: UGX ${dash.stats.availableBalanceUgx.toLocaleString()}.`
+          };
+        }
+        const now = (/* @__PURE__ */ new Date()).toISOString();
+        const status = params.status || "pending";
+        const rec = {
+          id: `amb_with_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          userId: params.userId,
+          userName: String(params.userName || "Ambassador").slice(0, 120),
+          userPhone: params.userPhone,
+          network: params.network,
+          amountUgx,
+          baseFeeUgx,
+          markupPercent,
+          kumpiMarkupUgx,
+          feeUgx,
+          netAmountUgx,
+          tariffBandLabel,
+          status,
+          payoutStatus: params.payoutStatus || "",
+          jjumaFeeUgx: params.jjumaFeeUgx,
+          jjumaTestMode: params.jjumaTestMode,
+          transactionRef: idem || `WDR-${Date.now().toString().slice(-8)}`,
+          jjumaReference: params.jjumaReference || "",
+          adminNote: params.adminNote || "",
+          requestedAt: now,
+          processedAt: status === "paid" ? now : ""
+        };
+        this.data.ambassadorWithdrawals.unshift(rec);
+        this.addAmbassadorAuditLog({
+          actorId: params.userId,
+          actorName: rec.userName,
+          action: "WITHDRAWAL_REQUESTED",
+          targetType: "withdrawal",
+          targetId: rec.id,
+          details: `Requested UGX ${amountUgx.toLocaleString()} (base fee UGX ${baseFeeUgx.toLocaleString()}, Kumpi markup UGX ${kumpiMarkupUgx.toLocaleString()}, total fee UGX ${feeUgx.toLocaleString()}, net UGX ${netAmountUgx.toLocaleString()}) to ${params.network} ${params.userPhone}. Status: ${rec.status}.${rec.jjumaReference ? ` Jjuma ID: ${rec.jjumaReference}.` : ""}`
+        });
+        this.persist();
+        return {
+          ok: true,
+          withdrawal: rec,
+          dashboard: this.getAmbassadorDashboard(params.userId)
+        };
+      }
+      reconcileAmbassadorWithdrawalFromJjuma(params) {
+        if (!Array.isArray(this.data.ambassadorWithdrawals)) this.data.ambassadorWithdrawals = [];
+        const idx = this.data.ambassadorWithdrawals.findIndex((w2) => w2.id === params.withdrawalId);
+        if (idx === -1) return { ok: false, statusCode: 404, error: "Withdrawal request not found." };
+        const w = this.data.ambassadorWithdrawals[idx];
+        const terminalRestored = /* @__PURE__ */ new Set(["rejected", "failed", "cancelled"]);
+        if (w.status === "paid") {
+          return { ok: true, ignored: true, withdrawal: w };
+        }
+        if (terminalRestored.has(w.status)) {
+          return { ok: true, ignored: true, withdrawal: w };
+        }
+        const now = (/* @__PURE__ */ new Date()).toISOString();
+        const isTerminalNow = params.nextStatus === "paid" || terminalRestored.has(params.nextStatus);
+        const updated = {
+          ...w,
+          status: params.nextStatus,
+          payoutStatus: params.payoutStatus !== void 0 ? params.payoutStatus : w.payoutStatus,
+          jjumaReference: params.jjumaReference || w.jjumaReference || "",
+          jjumaFailureReason: params.jjumaFailureReason !== void 0 ? params.jjumaFailureReason : w.jjumaFailureReason,
+          jjumaFeeUgx: params.jjumaFeeUgx !== void 0 ? params.jjumaFeeUgx : w.jjumaFeeUgx,
+          adminNote: params.adminNote !== void 0 ? params.adminNote : w.adminNote,
+          processedAt: isTerminalNow ? w.processedAt || now : w.processedAt || ""
+        };
+        this.data.ambassadorWithdrawals[idx] = updated;
+        const actionLabel = params.nextStatus === "paid" ? "WITHDRAWAL_PAID" : terminalRestored.has(params.nextStatus) ? "WITHDRAWAL_FAILED_FUNDS_RESTORED" : params.nextStatus === "processing" ? "WITHDRAWAL_PROCESSING" : "WITHDRAWAL_APPROVED";
+        const noteSuffix = terminalRestored.has(params.nextStatus) ? " Reserved funds automatically restored to ambassador available wallet." : "";
+        this.addAmbassadorAuditLog({
+          actorId: params.actorId || "system_jjuma",
+          actorName: params.actorName || "JjumaPay Payout Sync",
+          action: actionLabel,
+          targetType: "withdrawal",
+          targetId: w.id,
+          details: `${actionLabel} (${w.status} -> ${params.nextStatus}) for ${w.userName}: UGX ${Number(w.amountUgx || 0).toLocaleString()} (${w.userPhone}).${updated.jjumaReference ? ` Jjuma Ref: ${updated.jjumaReference}.` : ""}${params.jjumaFailureReason ? ` Reason: ${params.jjumaFailureReason}.` : ""}${noteSuffix}`
+        });
+        this.persist();
+        return { ok: true, withdrawal: updated };
+      }
+      adminManageAmbassador(params) {
+        const operation = String(params.operation || "").trim().toLowerCase();
+        if (!Array.isArray(this.data.ambassadorCommissions)) this.data.ambassadorCommissions = [];
+        if (!Array.isArray(this.data.ambassadorWithdrawals)) this.data.ambassadorWithdrawals = [];
+        if (operation === "suspend_ambassador" || operation === "unsuspend_ambassador") {
+          const userId = String(params.userId || "").trim();
+          if (!userId) return { ok: false, statusCode: 400, error: "userId is required." };
+          const suspended = operation === "suspend_ambassador";
+          const target = this.getUser(userId);
+          if (target && target.email?.toLowerCase() === "saviorquest3@gmail.com" && suspended) {
+            return { ok: false, statusCode: 403, error: "Protected administrator cannot be suspended." };
+          }
+          if (target) {
+            this.updateUser(userId, { ambassadorSuspended: suspended });
+          }
+          const reason = String(params.reason || params.adminNote || "").trim().slice(0, 300);
+          this.addAmbassadorAuditLog({
+            actorId: params.actorId,
+            actorName: params.actorName,
+            action: suspended ? "AMBASSADOR_SUSPENDED" : "AMBASSADOR_UNSUSPENDED",
+            targetType: "ambassador",
+            targetId: userId,
+            details: reason || (suspended ? `Suspended ambassador ${userId}` : `Re-activated ambassador ${userId}`)
+          });
+          this.persist();
+          return { ok: true, userId, ambassadorSuspended: suspended };
+        }
+        if (operation === "cancel_commission") {
+          const commissionId = String(params.commissionId || "").trim();
+          if (!commissionId) return { ok: false, statusCode: 400, error: "commissionId is required." };
+          const idx = this.data.ambassadorCommissions.findIndex((c) => c.id === commissionId);
+          if (idx === -1) return { ok: false, statusCode: 404, error: "Commission record not found." };
+          const comm = this.data.ambassadorCommissions[idx];
+          const updated = { ...comm, status: "cancelled" };
+          this.data.ambassadorCommissions[idx] = updated;
+          const reason = String(params.reason || params.adminNote || "Cancelled by administrator").trim().slice(0, 300);
+          this.addAmbassadorAuditLog({
+            actorId: params.actorId,
+            actorName: params.actorName,
+            action: "COMMISSION_CANCELLED",
+            targetType: "commission",
+            targetId: commissionId,
+            details: `Cancelled UGX ${Number(comm.commissionUgx || 0).toLocaleString()} commission for ${comm.referrerId}: ${reason}`
+          });
+          this.persist();
+          return { ok: true, commission: updated };
+        }
+        if (["approve_withdrawal", "reject_withdrawal", "mark_paid"].includes(operation)) {
+          const withdrawalId = String(params.withdrawalId || "").trim();
+          if (!withdrawalId) return { ok: false, statusCode: 400, error: "withdrawalId is required." };
+          const idx = this.data.ambassadorWithdrawals.findIndex((w2) => w2.id === withdrawalId);
+          if (idx === -1) return { ok: false, statusCode: 404, error: "Withdrawal request not found." };
+          const w = this.data.ambassadorWithdrawals[idx];
+          if (["rejected", "failed", "cancelled", "paid"].includes(w.status)) {
+            return { ok: false, statusCode: 409, error: `Withdrawal is already ${w.status} and cannot be modified.` };
+          }
+          const nextStatus = operation === "reject_withdrawal" ? "rejected" : operation === "mark_paid" ? "paid" : "approved";
+          const now = (/* @__PURE__ */ new Date()).toISOString();
+          const adminNote = String(params.adminNote || params.reason || w.adminNote || "").trim().slice(0, 300);
+          const jjumaReference = String(params.jjumaReference || w.jjumaReference || "").trim().slice(0, 120);
+          const updated = {
+            ...w,
+            status: nextStatus,
+            adminNote,
+            jjumaReference,
+            processedAt: nextStatus === "paid" || nextStatus === "rejected" ? now : w.processedAt || ""
+          };
+          this.data.ambassadorWithdrawals[idx] = updated;
+          const actionLabel = nextStatus === "rejected" ? "WITHDRAWAL_REJECTED" : nextStatus === "paid" ? "WITHDRAWAL_PAID" : "WITHDRAWAL_APPROVED";
+          const noteSuffix = nextStatus === "rejected" ? " Funds automatically restored to ambassador available balance." : "";
+          this.addAmbassadorAuditLog({
+            actorId: params.actorId,
+            actorName: params.actorName,
+            action: actionLabel,
+            targetType: "withdrawal",
+            targetId: withdrawalId,
+            details: `${actionLabel} for ${w.userName || w.userId}: UGX ${Number(w.amountUgx || 0).toLocaleString()} (${w.userPhone}).${jjumaReference ? ` Ref: ${jjumaReference}.` : ""}${adminNote ? ` Note: ${adminNote}` : ""}${noteSuffix}`
+          });
+          this.persist();
+          return { ok: true, withdrawal: updated };
+        }
+        return { ok: false, statusCode: 400, error: "Unsupported ambassador management operation." };
+      }
+      getAdminAmbassadorOverview() {
+        for (const u of this.data.users) {
+          if (u?.id && u?.referredBy) {
+            this.ensureAmbassadorReferral(u);
+          }
+        }
+        const rawRefs = Array.isArray(this.data.ambassadorReferrals) ? this.data.ambassadorReferrals : [];
+        const commissions = [...this.data.ambassadorCommissions || []].sort(
+          (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        );
+        const withdrawals = [...this.data.ambassadorWithdrawals || []].sort(
+          (a, b) => new Date(b.requestedAt).getTime() - new Date(a.requestedAt).getTime()
+        );
+        const auditLogs = [...this.data.ambassadorAuditLogs || []].slice(0, 250);
+        const referrals = rawRefs.map((ref) => {
+          const childComms = commissions.filter(
+            (c) => c.referredUserId === ref.referredUserId && c.status !== "cancelled"
+          );
+          return {
+            ...ref,
+            successfulPurchasesCount: childComms.length,
+            totalSpentUgx: childComms.reduce((s, c) => s + Number(c.packageFeeUgx || 0), 0),
+            totalCommissionGeneratedUgx: childComms.reduce((s, c) => s + Number(c.commissionUgx || 0), 0)
+          };
+        }).sort((a, b) => new Date(b.joinedAt).getTime() - new Date(a.joinedAt).getTime());
+        const ambassadorIds = /* @__PURE__ */ new Set();
+        for (const r of referrals) if (r.referrerId) ambassadorIds.add(r.referrerId);
+        for (const c of commissions) if (c.referrerId) ambassadorIds.add(c.referrerId);
+        for (const w of withdrawals) if (w.userId) ambassadorIds.add(w.userId);
+        for (const u of this.data.users) if (u.id) ambassadorIds.add(u.id);
+        const ambassadors = Array.from(ambassadorIds).map((uid) => {
+          const u = this.getUser(uid) || {
+            id: uid,
+            name: "Member",
+            email: "",
+            phone: "",
+            role: "seller",
+            district: "",
+            isVerified: false,
+            joinedDate: ""
+          };
+          const myRefs = referrals.filter((r) => r.referrerId === uid);
+          const myComms = commissions.filter((c) => c.referrerId === uid);
+          const myWithdrawals = withdrawals.filter((w) => w.userId === uid);
+          const approvedComms = myComms.filter((c) => c.status === "approved" || c.status === "paid").reduce((s, c) => s + Number(c.commissionUgx || 0), 0);
+          const pendingComms = myComms.filter((c) => c.status === "pending").reduce((s, c) => s + Number(c.commissionUgx || 0), 0);
+          const nonCancelled = myComms.filter((c) => c.status !== "cancelled");
+          const totalEarnedUgx = nonCancelled.reduce((s, c) => s + Number(c.commissionUgx || 0), 0);
+          const committedW = myWithdrawals.filter((w) => ["pending", "approved", "processing", "paid"].includes(w.status)).reduce((s, w) => s + Number(w.amountUgx || 0), 0);
+          const pendingW = myWithdrawals.filter((w) => ["pending", "approved", "processing"].includes(w.status)).reduce((s, w) => s + Number(w.amountUgx || 0), 0);
+          const suspended = this.isAmbassadorSuspended(uid);
+          return {
+            user: { ...u, ambassadorSuspended: suspended },
+            referralCount: myRefs.length,
+            successfulPurchasesCount: nonCancelled.length,
+            totalEarnedUgx,
+            currentBalanceUgx: Math.max(0, approvedComms - committedW),
+            pendingBalanceUgx: pendingComms + pendingW,
+            withdrawalsCount: myWithdrawals.length,
+            status: suspended ? "suspended" : "active"
+          };
+        }).sort((a, b) => b.referralCount - a.referralCount || b.totalEarnedUgx - a.totalEarnedUgx);
+        const pendingWithdrawals = withdrawals.filter((w) => ["pending", "approved", "processing"].includes(w.status));
+        const totalCommissionsPaidUgx = commissions.filter((c) => c.status !== "cancelled").reduce((s, c) => s + Number(c.commissionUgx || 0), 0);
+        return {
+          totalAmbassadors: ambassadors.filter((a) => a.referralCount > 0 || a.totalEarnedUgx > 0).length,
+          totalReferrals: referrals.length,
+          totalCommissionsPaidUgx,
+          totalSuccessfulPurchases: commissions.filter((c) => c.status !== "cancelled").length,
+          pendingWithdrawalsCount: pendingWithdrawals.length,
+          pendingWithdrawalsTotalUgx: pendingWithdrawals.reduce((s, w) => s + Number(w.amountUgx || 0), 0),
+          ambassadors,
+          referrals,
+          commissions,
+          withdrawals,
+          auditLogs
+        };
+      }
     };
     db = new Database();
   }
@@ -2489,6 +3539,7 @@ var init_db = __esm({
 
 // server.ts
 init_db();
+init_firebaseJwt();
 import "dotenv/config";
 import express from "express";
 import { createServer as createViteServer } from "vite";
@@ -2496,224 +3547,6 @@ import path3 from "path";
 import fs3 from "fs";
 import crypto5 from "crypto";
 import zlib from "node:zlib";
-
-// server/firebaseJwt.ts
-import crypto2 from "crypto";
-var FIREBASE_PROJECT_ID = "kumpimarketuganda";
-var ADMIN_EMAIL = "saviorquest3@gmail.com";
-var GMAIL_ONLY_RE = /^[^\s@]+@gmail\.com$/i;
-var GMAIL_ONLY_ERROR = "Only @gmail.com email addresses are allowed.";
-function isAllowedGmailEmail(email) {
-  if (typeof email !== "string") return false;
-  const clean = email.trim().toLowerCase();
-  if (!clean || clean.length > 254) return false;
-  return GMAIL_ONLY_RE.test(clean);
-}
-var GOOGLE_JWK_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
-var jwkCache = null;
-function decodeBase64UrlToBuffer(segment) {
-  const padded = segment.replace(/-/g, "+").replace(/_/g, "/");
-  const padLen = (4 - padded.length % 4) % 4;
-  return Buffer.from(padded + "=".repeat(padLen), "base64");
-}
-async function loadFirebasePublicKeys(forceRefresh = false) {
-  const now = Date.now();
-  if (!forceRefresh && jwkCache && now < jwkCache.expiresAtMs && jwkCache.keys.size > 0) {
-    return jwkCache.keys;
-  }
-  const res = await fetch(GOOGLE_JWK_URL, { headers: { Accept: "application/json" } });
-  if (!res.ok) {
-    if (jwkCache?.keys.size) return jwkCache.keys;
-    throw new Error(`Failed to load Firebase public keys (${res.status})`);
-  }
-  const cc = res.headers.get("cache-control") || "";
-  const maxAgeMatch = cc.match(/max-age=(\d+)/i);
-  const ttlMs = maxAgeMatch ? Math.max(60, Math.min(21600, Number(maxAgeMatch[1]))) * 1e3 : 3600 * 1e3;
-  const data = await res.json();
-  const map = /* @__PURE__ */ new Map();
-  for (const jwk of data.keys || []) {
-    if (jwk && typeof jwk.kid === "string") {
-      try {
-        const keyObj = crypto2.createPublicKey({ key: jwk, format: "jwk" });
-        map.set(jwk.kid, keyObj);
-      } catch {
-      }
-    }
-  }
-  jwkCache = { keys: map, expiresAtMs: now + ttlMs };
-  return map;
-}
-var MAX_BEARER_TOKEN_CHARS = 8192;
-function isAllowedBrowserOrigin(origin, extraAllowedOrigins) {
-  if (!origin) return false;
-  try {
-    const u = new URL(origin);
-    const host = u.hostname.toLowerCase();
-    if (u.protocol === "capacitor:" || u.protocol === "ionic:") return true;
-    if ((u.protocol === "http:" || u.protocol === "https:") && (host === "localhost" || host === "127.0.0.1")) {
-      return true;
-    }
-    if (u.protocol !== "https:") return false;
-    const rawExtra = extraAllowedOrigins ?? process.env.ALLOWED_ORIGINS ?? "";
-    if (rawExtra) {
-      const extra = String(rawExtra).split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
-      if (extra.includes(origin.toLowerCase()) || extra.includes(host)) return true;
-    }
-    return host === "kumpimarketuganda.com" || host === "www.kumpimarketuganda.com" || host.endsWith(".kumpimarketuganda.com") || host === "kumpimarketaccountworker.saviorquest3.workers.dev" || host.endsWith(".pages.dev") || host.endsWith(".run.app");
-  } catch {
-    return false;
-  }
-}
-function getCorsHeaders(originHeader, methods = "GET, POST, DELETE, OPTIONS", extraAllowedOrigins) {
-  const origin = (Array.isArray(originHeader) ? originHeader[0] : originHeader || "").trim();
-  const headers = {
-    "Access-Control-Allow-Methods": methods,
-    "Access-Control-Allow-Headers": "Content-Type, Accept, Authorization, Cache-Control, X-Admin-Passcode-Token",
-    "Access-Control-Max-Age": "86400",
-    Vary: "Origin"
-  };
-  if (origin && isAllowedBrowserOrigin(origin, extraAllowedOrigins)) {
-    headers["Access-Control-Allow-Origin"] = origin;
-  }
-  return headers;
-}
-async function verifyFirebaseIdToken(token) {
-  if (!token || typeof token !== "string") return null;
-  const clean = token.trim();
-  if (!clean || clean.length > MAX_BEARER_TOKEN_CHARS) return null;
-  const parts = clean.split(".");
-  if (parts.length !== 3) return null;
-  try {
-    const header = JSON.parse(decodeBase64UrlToBuffer(parts[0]).toString("utf8"));
-    if (header.alg !== "RS256" || !header.kid) return null;
-    if (header.typ && header.typ !== "JWT") return null;
-    const payload = JSON.parse(decodeBase64UrlToBuffer(parts[1]).toString("utf8"));
-    const nowSec = Math.floor(Date.now() / 1e3);
-    const expectedIss = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
-    if (payload.aud !== FIREBASE_PROJECT_ID || payload.iss !== expectedIss) return null;
-    if (typeof payload.sub !== "string" || !/^[A-Za-z0-9_.:-]{4,128}$/.test(payload.sub)) return null;
-    if (payload.user_id !== void 0 && payload.user_id !== payload.sub) return null;
-    if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp) || payload.exp <= nowSec) return null;
-    if (typeof payload.iat !== "number" || !Number.isFinite(payload.iat) || payload.iat > nowSec + 300) return null;
-    if (typeof payload.auth_time !== "number" || !Number.isFinite(payload.auth_time) || payload.auth_time <= 0 || payload.auth_time > nowSec + 60) {
-      return null;
-    }
-    let keys = await loadFirebasePublicKeys(false);
-    let pubKey = keys.get(header.kid);
-    if (!pubKey) {
-      keys = await loadFirebasePublicKeys(true);
-      pubKey = keys.get(header.kid);
-    }
-    if (!pubKey) return null;
-    const signedContent = Buffer.from(`${parts[0]}.${parts[1]}`, "utf8");
-    const signature = decodeBase64UrlToBuffer(parts[2]);
-    const valid = crypto2.verify("RSA-SHA256", signedContent, pubKey, signature);
-    if (!valid) return null;
-    return {
-      uid: payload.sub,
-      email: typeof payload.email === "string" ? payload.email.trim().toLowerCase() : "",
-      emailVerified: Boolean(payload.email_verified),
-      name: typeof payload.name === "string" ? payload.name.trim() : void 0,
-      picture: typeof payload.picture === "string" ? payload.picture.trim() : void 0,
-      signInProvider: typeof payload.firebase?.sign_in_provider === "string" ? payload.firebase.sign_in_provider : void 0
-    };
-  } catch {
-    return null;
-  }
-}
-function extractBearerToken(authHeader) {
-  if (!authHeader) return null;
-  const val = Array.isArray(authHeader) ? authHeader[0] : authHeader;
-  if (!val || typeof val !== "string") return null;
-  if (val.length > MAX_BEARER_TOKEN_CHARS + 16) return null;
-  const match = val.match(/^Bearer\s+([^\s]+)$/i);
-  return match && match[1].length <= MAX_BEARER_TOKEN_CHARS ? match[1].trim() : null;
-}
-function isAdminToken(auth) {
-  return Boolean(auth && auth.emailVerified && auth.email && auth.email.toLowerCase() === ADMIN_EMAIL);
-}
-var ADMIN_PASSCODE_PBKDF2_ITERATIONS = 1e5;
-var ADMIN_UNLOCK_TOKEN_TTL_SEC = 12 * 60 * 60;
-function encodeBase64Url(buf) {
-  return buf.toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-}
-function hashAdminPasscode(passcode) {
-  const saltBytes = crypto2.randomBytes(16);
-  const saltHex = saltBytes.toString("hex");
-  const dk = crypto2.pbkdf2Sync(passcode, saltBytes, ADMIN_PASSCODE_PBKDF2_ITERATIONS, 32, "sha256");
-  const hashHex = dk.toString("hex");
-  return {
-    salt: saltHex,
-    passcodeHash: `pbkdf2_sha256$${ADMIN_PASSCODE_PBKDF2_ITERATIONS}$${saltHex}$${hashHex}`
-  };
-}
-function verifyAdminPasscodeHash(passcode, storedHash) {
-  if (!passcode || !storedHash || typeof storedHash !== "string") return false;
-  const parts = storedHash.split("$");
-  if (parts.length !== 4 || parts[0] !== "pbkdf2_sha256") return false;
-  const iterations = Number(parts[1]);
-  const saltHex = parts[2];
-  const expectedHex = parts[3];
-  if (!Number.isFinite(iterations) || iterations < 1e4 || iterations > 5e5) return false;
-  if (!/^[0-9a-f]{32}$/i.test(saltHex) || !/^[0-9a-f]{64}$/i.test(expectedHex)) return false;
-  try {
-    const saltBytes = Buffer.from(saltHex, "hex");
-    const expectedBytes = Buffer.from(expectedHex, "hex");
-    const actualBytes = crypto2.pbkdf2Sync(passcode, saltBytes, iterations, 32, "sha256");
-    if (actualBytes.length !== expectedBytes.length) return false;
-    return crypto2.timingSafeEqual(actualBytes, expectedBytes);
-  } catch {
-    return false;
-  }
-}
-function constantTimeCompareStrings(a, b) {
-  if (typeof a !== "string" || typeof b !== "string" || !a || !b) return false;
-  const ha = crypto2.createHash("sha256").update(a, "utf8").digest();
-  const hb = crypto2.createHash("sha256").update(b, "utf8").digest();
-  return crypto2.timingSafeEqual(ha, hb);
-}
-function signAdminUnlockToken(auth, hmacSecret, ttlSec = ADMIN_UNLOCK_TOKEN_TTL_SEC) {
-  const nowSec = Math.floor(Date.now() / 1e3);
-  const expSec = nowSec + Math.max(60, ttlSec);
-  const payload = {
-    uid: auth.uid,
-    email: auth.email.toLowerCase(),
-    scope: "admin_panel",
-    iat: nowSec,
-    exp: expSec
-  };
-  const encodedPayload = encodeBase64Url(Buffer.from(JSON.stringify(payload), "utf8"));
-  const sig = crypto2.createHmac("sha256", hmacSecret).update(encodedPayload, "utf8").digest();
-  const unlockToken = `${encodedPayload}.${encodeBase64Url(sig)}`;
-  return {
-    unlockToken,
-    expiresAt: new Date(expSec * 1e3).toISOString()
-  };
-}
-function verifyAdminUnlockToken(tokenHeader, auth, hmacSecret) {
-  if (!auth || !isAdminToken(auth) || !hmacSecret || !tokenHeader) return false;
-  const raw = (Array.isArray(tokenHeader) ? tokenHeader[0] : tokenHeader).trim();
-  if (!raw || raw.length > 2048) return false;
-  const parts = raw.split(".");
-  if (parts.length !== 2 || !parts[0] || !parts[1]) return false;
-  try {
-    const expectedSig = crypto2.createHmac("sha256", hmacSecret).update(parts[0], "utf8").digest();
-    const actualSig = decodeBase64UrlToBuffer(parts[1]);
-    if (expectedSig.length !== actualSig.length || !crypto2.timingSafeEqual(expectedSig, actualSig)) {
-      return false;
-    }
-    const payload = JSON.parse(decodeBase64UrlToBuffer(parts[0]).toString("utf8"));
-    const nowSec = Math.floor(Date.now() / 1e3);
-    if (payload.scope !== "admin_panel") return false;
-    if (payload.uid !== auth.uid) return false;
-    if (String(payload.email || "").toLowerCase() !== auth.email.toLowerCase()) return false;
-    if (typeof payload.exp !== "number" || payload.exp <= nowSec) return false;
-    if (typeof payload.iat !== "number" || payload.iat > nowSec + 60) return false;
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 // server/r2Storage.ts
 import crypto3 from "crypto";
@@ -3296,7 +4129,69 @@ var D1_SCHEMA_STATEMENTS = [
     data_json TEXT NOT NULL,
     synced_at TEXT NOT NULL,
     PRIMARY KEY (collection_name, doc_id)
-  )`
+  )`,
+  `CREATE TABLE IF NOT EXISTS ambassador_referrals (
+    id TEXT PRIMARY KEY,
+    referrer_id TEXT NOT NULL,
+    referred_user_id TEXT NOT NULL UNIQUE,
+    referred_user_name TEXT DEFAULT '',
+    referred_user_email TEXT DEFAULT '',
+    referred_user_phone TEXT DEFAULT '',
+    joined_at TEXT NOT NULL,
+    raw_json TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS ambassador_commissions (
+    id TEXT PRIMARY KEY,
+    referrer_id TEXT NOT NULL,
+    referred_user_id TEXT NOT NULL,
+    referred_user_name TEXT DEFAULT '',
+    payment_id TEXT NOT NULL UNIQUE,
+    package_id TEXT DEFAULT '',
+    package_name TEXT DEFAULT '',
+    package_fee_ugx REAL NOT NULL DEFAULT 0,
+    commission_percent REAL NOT NULL DEFAULT 5,
+    commission_ugx REAL NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'approved',
+    created_at TEXT NOT NULL,
+    raw_json TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS ambassador_withdrawals (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    user_name TEXT DEFAULT '',
+    user_phone TEXT NOT NULL,
+    network TEXT NOT NULL DEFAULT 'mtn_momo',
+    amount_ugx REAL NOT NULL DEFAULT 0,
+    fee_ugx REAL NOT NULL DEFAULT 0,
+    net_amount_ugx REAL NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pending',
+    transaction_ref TEXT DEFAULT '',
+    jjuma_reference TEXT DEFAULT '',
+    admin_note TEXT DEFAULT '',
+    requested_at TEXT NOT NULL,
+    processed_at TEXT DEFAULT '',
+    raw_json TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS ambassador_audit_logs (
+    id TEXT PRIMARY KEY,
+    actor_id TEXT NOT NULL,
+    actor_name TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target_type TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    details TEXT DEFAULT '',
+    timestamp TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS webhook_events (
+    event_id TEXT PRIMARY KEY,
+    event_name TEXT DEFAULT '',
+    received_at TEXT DEFAULT ''
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_amb_referrals_referrer ON ambassador_referrals(referrer_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_amb_referrals_referred ON ambassador_referrals(referred_user_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_amb_commissions_referrer ON ambassador_commissions(referrer_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_amb_commissions_payment ON ambassador_commissions(payment_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_amb_withdrawals_user ON ambassador_withdrawals(user_id)`
 ];
 var LEGACY_PRIVATE_TABLES_IN_PUBLIC_D1 = [
   "admin_passcodes",
@@ -3329,7 +4224,8 @@ var USER_COLUMN_MIGRATIONS = [
   `ALTER TABLE users ADD COLUMN verification_note TEXT DEFAULT ''`,
   `ALTER TABLE users ADD COLUMN deletion_requested_at TEXT DEFAULT ''`,
   `ALTER TABLE users ADD COLUMN deletion_reason TEXT DEFAULT ''`,
-  `ALTER TABLE users ADD COLUMN permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true,"canContactSellers":true}'`
+  `ALTER TABLE users ADD COLUMN permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true,"canContactSellers":true}'`,
+  `ALTER TABLE users ADD COLUMN referred_by TEXT DEFAULT ''`
 ];
 var USERS_ONLY_SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS users (
@@ -3362,6 +4258,7 @@ var USERS_ONLY_SCHEMA_STATEMENTS = [
     deletion_requested_at TEXT DEFAULT '',
     deletion_reason TEXT DEFAULT '',
     permissions_json TEXT DEFAULT '{"canPostAds":true,"canMessage":true,"canPostWanted":true,"canContactSellers":true}',
+    referred_by TEXT DEFAULT '',
     raw_json TEXT NOT NULL,
     updated_at TEXT DEFAULT ''
   )`,
@@ -3480,7 +4377,20 @@ async function ensureUsersD1Schema(force = false) {
   return { ok: true };
 }
 function sanitizeUserRecord(u) {
-  const { password: _pw, ...safe } = u;
+  const {
+    password: _pw,
+    tokensValidAfterSec: _tva,
+    avatarR2Key: _ak,
+    nationalIdR2Key: _nk,
+    walletPinHash: wph,
+    walletPin: _wp,
+    pinHash: _ph,
+    walletPinSalt: _wps,
+    walletPinFailedAttempts: _wpfa,
+    walletPinLockedUntil: _wplu,
+    ...safe
+  } = u || {};
+  safe.hasWalletPin = Boolean(typeof wph === "string" && wph.length > 0 || u?.hasWalletPin === true);
   return safe;
 }
 function nowIso() {
@@ -3722,7 +4632,7 @@ function buildSettingsMutation(s, docId = "platform") {
   ];
 }
 function buildUserMutation(user) {
-  const safe = sanitizeUserRecord(user);
+  const { password: _pw, walletPin: _wp, hasWalletPin: _hwp, ...safe } = user || {};
   const raw = JSON.stringify(safe);
   const ts = nowIso();
   const permsJson = JSON.stringify(
@@ -3734,9 +4644,9 @@ function buildUserMutation(user) {
               id, email, name, role, phone, whatsapp, region, district, location_details, business_name, is_verified,
               joined_date, avatar_url, avatar_r2_key, account_type, owner_full_name, national_id_number, national_id_url, national_id_r2_key,
               onboarding_completed, documents_submitted_at, allow_document_update, account_status, suspension_reason, verification_status,
-              verification_note, deletion_requested_at, deletion_reason, permissions_json, raw_json, updated_at
+              verification_note, deletion_requested_at, deletion_reason, permissions_json, referred_by, raw_json, updated_at
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
               email = excluded.email,
               name = excluded.name,
@@ -3766,6 +4676,7 @@ function buildUserMutation(user) {
               deletion_requested_at = excluded.deletion_requested_at,
               deletion_reason = excluded.deletion_reason,
               permissions_json = excluded.permissions_json,
+              referred_by = CASE WHEN users.referred_by IS NOT NULL AND users.referred_by != '' THEN users.referred_by ELSE excluded.referred_by END,
               raw_json = excluded.raw_json,
               updated_at = excluded.updated_at`,
       params: [
@@ -3798,6 +4709,7 @@ function buildUserMutation(user) {
         String(safe.deletionRequestedAt || ""),
         String(safe.deletionReason || ""),
         permsJson,
+        String(safe.referredBy || ""),
         raw,
         ts
       ]
@@ -4892,8 +5804,10 @@ async function deleteAdminPasscodeFromD1(id) {
 
 // server.ts
 init_packages();
+init_withdrawalTariff();
 
 // server/jjumaHandler.ts
+init_firebaseJwt();
 var JJUMA_API_BASE = "https://api.jjuma.com";
 var DEFAULT_PACKAGE_FEES_UGX = {
   standard: 5e3,
@@ -5045,10 +5959,24 @@ function normalizeUgandaPhone(raw) {
   if (cleaned.startsWith("0") && cleaned.length === 10) {
     return `+256${cleaned.slice(1)}`;
   }
+  if (/^[37]\d{8}$/.test(cleaned)) {
+    return `+256${cleaned}`;
+  }
   if (cleaned.startsWith("256") && cleaned.length >= 12) {
     return `+${cleaned}`;
   }
   return cleaned;
+}
+function sanitizeJjumaCheckoutUrl(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return "";
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol === "https:") {
+      return u.toString();
+    }
+  } catch {
+  }
+  return "";
 }
 function parseJsonBody(body) {
   if (!body) return {};
@@ -5163,24 +6091,35 @@ async function jjumaHandler(req, res) {
       const reqProto = req.headers?.["x-forwarded-proto"] || "https";
       const candidateOrigin = (process.env.APP_URL || (reqHost ? `${reqProto}://${reqHost}` : "") || "https://www.kumpimarketuganda.com").replace(/\/$/, "");
       const runtimeOrigin = candidateOrigin.startsWith("https://") ? candidateOrigin : "https://www.kumpimarketuganda.com";
-      const upstreamRes = await fetch(`${JJUMA_API_BASE}/api/v1/payments/create`, {
+      const requestedRedirect = sanitizeRedirectUrl(body.redirectUrl);
+      const createPayload = {
+        amount: amountUgx,
+        currency: "UGX",
+        payment_method: "mobile_money",
+        customer_name: customerName,
+        customer_email: customerEmail,
+        customer_phone: customerPhone,
+        description,
+        reference,
+        redirect_url: requestedRedirect,
+        cancel_redirect_url: `${runtimeOrigin}/?kmu_pay_return=1&status=cancelled`,
+        webhook_url: `${runtimeOrigin}/api/webhooks/jjuma`
+      };
+      const callCreateUpstream = (payloadObj) => fetch(`${JJUMA_API_BASE}/api/v1/payments/create`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Accept: "application/json",
           Authorization: `Bearer ${secretKey}`
         },
-        body: JSON.stringify({
-          amount: amountUgx,
-          currency: "UGX",
-          customer_name: customerName,
-          customer_email: customerEmail,
-          customer_phone: customerPhone,
-          description,
-          reference,
-          webhook_url: `${runtimeOrigin}/api/webhooks/jjuma`
-        })
+        body: JSON.stringify(payloadObj)
       });
+      let upstreamRes = await callCreateUpstream(createPayload);
+      if (upstreamRes.status === 400 || upstreamRes.status === 422) {
+        const retryPayload = { ...createPayload };
+        delete retryPayload.payment_method;
+        upstreamRes = await callCreateUpstream(retryPayload);
+      }
       const upstreamJson = await upstreamRes.json().catch(() => ({}));
       const data = upstreamJson?.data || upstreamJson || {};
       if (!upstreamRes.ok || !data.transaction_id) {
@@ -5213,6 +6152,7 @@ async function jjumaHandler(req, res) {
         reference: String(data.reference || reference),
         amountUgx: Number(data.amount || amountUgx),
         currency: "UGX",
+        checkoutUrl: sanitizeJjumaCheckoutUrl(data.checkout_url || data.payment_url || ""),
         merchantName: "Kumpi Market Uganda"
       });
       return;
@@ -5337,38 +6277,164 @@ async function jjumaHandler(req, res) {
       };
       let quoteSnapshot = await fetchLiveQuote();
       let { upstreamRes, payData } = await submitPay(quoteSnapshot);
-      if (upstreamRes.status === 409) {
+      const getErrText = (payload) => sanitizeMessage(payload?.detail || payload?.message || payload?.error, "");
+      let upstreamMessage = getErrText(payData);
+      let isAlreadyInitializing = /payment initialization is already in progress|initiali[sz]ation.*already.*progress/i.test(upstreamMessage);
+      if (upstreamRes.status === 409 && !isAlreadyInitializing) {
         quoteSnapshot = await fetchLiveQuote();
         ({ upstreamRes, payData } = await submitPay(quoteSnapshot));
+        upstreamMessage = getErrText(payData);
+        isAlreadyInitializing = upstreamRes.status === 409 || /payment initialization is already in progress|initiali[sz]ation.*already.*progress/i.test(upstreamMessage);
+      }
+      if (isAlreadyInitializing) {
+        let recoveryData = {};
+        try {
+          const recoveryQs = new URLSearchParams({
+            recovery: "attempt",
+            client_request_id: clientRequestId
+          });
+          const recoveryRes = await fetch(
+            `${JJUMA_API_BASE}/api/pay/${encodeURIComponent(slug)}/callback?${recoveryQs.toString()}`,
+            { headers: { Accept: "application/json" } }
+          );
+          if (recoveryRes.ok) recoveryData = await recoveryRes.json().catch(() => ({}));
+        } catch {
+        }
+        const recoveredTxn = recoveryData?.transaction && typeof recoveryData.transaction === "object" ? recoveryData.transaction : {};
+        const recoveredStatuses = [
+          recoveryData?.status,
+          recoveryData?.payment_status,
+          recoveredTxn?.status,
+          recoveredTxn?.payment_status
+        ].filter((v) => typeof v === "string" && String(v).trim()).map((v) => String(v).trim().toLowerCase());
+        const recoveredPaid = recoveredStatuses.some(
+          (v) => ["success", "successful", "completed", "paid"].includes(v)
+        );
+        const recoveredFailed = recoveredStatuses.find(
+          (v) => ["failed", "expired", "cancelled", "canceled", "rejected", "terminal_unsuccessful"].includes(v)
+        );
+        const recoveredReference = String(
+          recoveredTxn?.reference_code || recoveryData?.reference_code || recoveryData?.transaction_reference || recoveryData?.reference || ""
+        );
+        const recoveredProviderVerified = Boolean(recoveryData?.provider_verified);
+        const recoveredCompletionVerified = Boolean(recoveryData?.completion_verified);
+        const recoveredIsVerified = recoveredPaid && (recoveredProviderVerified || recoveredCompletionVerified || recoveryData?.provider_verification_required === false);
+        if (recoveredFailed) {
+          res.status(400).json({
+            success: false,
+            verified: false,
+            status: recoveredFailed,
+            referenceCode: recoveredReference,
+            clientRequestId,
+            error: sanitizeMessage(recoveryData?.message, `Previous payment attempt ${recoveredFailed}. Please retry.`)
+          });
+          return;
+        }
+        res.status(200).json({
+          success: true,
+          verified: recoveredIsVerified,
+          status: recoveredIsVerified ? "successful" : "initializing",
+          action: "provider_flow",
+          existingRequest: true,
+          redirectRequired: false,
+          checkoutUrl: "",
+          referenceCode: recoveredReference,
+          clientRequestId,
+          providerVerified: recoveredProviderVerified,
+          completionVerified: recoveredCompletionVerified,
+          message: recoveredIsVerified ? "Your existing Mobile Money payment has been verified." : "Your existing payment request is active. Approve the Mobile Money PIN prompt on your phone or check payment status."
+        });
+        return;
       }
       if (!upstreamRes.ok) {
         res.status(upstreamRes.status || 400).json({
           success: false,
           verified: false,
-          error: sanitizeMessage(payData?.detail || payData?.message || payData?.error, "Payment initiation failed")
+          error: upstreamMessage || "Payment initiation failed"
         });
         return;
       }
       const status = String(payData?.status || "").trim().toLowerCase();
       const payAction = String(payData?.action || "").trim().toLowerCase();
-      const redirectRequired = Boolean(payData?.redirect_required);
-      if (payAction === "redirect" || redirectRequired) {
+      const provider = String(payData?.provider || "").trim().toLowerCase();
+      const flutterwaveCheckout = payData?.flutterwave_checkout && typeof payData.flutterwave_checkout === "object" ? payData.flutterwave_checkout : payData?.flutterwave && typeof payData.flutterwave === "object" ? payData.flutterwave : null;
+      const rawCheckoutUrl = sanitizeJjumaCheckoutUrl(
+        payData?.checkout_url || payData?.payment_url || payData?.authorization_url || payData?.url || ""
+      );
+      const hostedFallbackUrl = rawCheckoutUrl || `https://pay.jjuma.com/${encodeURIComponent(slug)}`;
+      const referenceCode = String(
+        payData?.transaction_reference || payData?.transaction?.reference_code || payData?.reference_code || payData?.reference || ""
+      );
+      if (["failed", "expired", "cancelled", "canceled", "rejected", "terminal_unsuccessful"].includes(status)) {
         res.status(400).json({
           success: false,
           verified: false,
-          error: "External payment redirects are disabled. Please use a valid Uganda MTN MoMo or Airtel Money phone number (e.g. 0772123456) to receive the direct PIN prompt on your phone."
+          status,
+          referenceCode,
+          clientRequestId,
+          error: sanitizeMessage(payData?.message || payData?.detail, `Payment ${status}. Please try again.`)
         });
         return;
       }
-      const referenceCode = String(
-        payData?.transaction_reference || payData?.transaction?.reference_code || payData?.reference_code || ""
-      );
-      const isVerified = ["success", "successful"].includes(status) && payData?.completion_verified === true && payData?.provider_verified === true;
+      const isVerified = ["success", "successful", "completed", "paid"].includes(status) && (payData?.completion_verified === true && payData?.provider_verified === true || payData?.paid === true);
+      if (isVerified) {
+        res.status(200).json({
+          success: true,
+          verified: true,
+          status: "successful",
+          action: payAction || "provider_flow",
+          provider: provider || void 0,
+          redirectRequired: false,
+          checkoutUrl: "",
+          referenceCode,
+          clientRequestId,
+          message: sanitizeMessage(payData?.message, "Payment verified successfully!")
+        });
+        return;
+      }
+      if ((payAction === "inline" || status === "inline") && provider !== "iotec" && flutterwaveCheckout) {
+        res.status(200).json({
+          success: true,
+          verified: false,
+          status: status || "pending",
+          action: "inline",
+          provider: provider || "flutterwave",
+          flutterwaveCheckout,
+          redirectRequired: false,
+          checkoutUrl: rawCheckoutUrl || hostedFallbackUrl,
+          referenceCode,
+          clientRequestId,
+          message: sanitizeMessage(
+            payData?.message,
+            "Complete your Mobile Money authorization in the secure payment overlay."
+          )
+        });
+        return;
+      }
+      if (payAction === "redirect" || Boolean(payData?.redirect_required) || (payAction === "inline" || status === "inline") && provider !== "iotec" && !flutterwaveCheckout && Boolean(rawCheckoutUrl)) {
+        res.status(200).json({
+          success: true,
+          verified: false,
+          status: status || "pending",
+          action: "redirect",
+          provider: provider || void 0,
+          redirectRequired: true,
+          checkoutUrl: hostedFallbackUrl,
+          referenceCode,
+          clientRequestId,
+          message: sanitizeMessage(
+            payData?.message,
+            "Continue to Jjuma Pay secure checkout to authorize your Mobile Money payment."
+          )
+        });
+        return;
+      }
       res.status(200).json({
         success: true,
-        verified: isVerified,
+        verified: false,
         status: status || "pending",
         action: payAction || "provider_flow",
+        provider: provider || void 0,
         redirectRequired: false,
         checkoutUrl: "",
         referenceCode,
@@ -5965,7 +7031,9 @@ async function startServer() {
       return;
     }
     const bearer = extractBearerToken(req.headers.authorization);
-    const auth = bearer ? await verifyFirebaseIdToken(bearer) : null;
+    const authRes = bearer ? await verifyFirebaseIdTokenDetailed(bearer) : { auth: null, jwkUnavailable: false };
+    const auth = authRes.auth;
+    req.firebaseAuthJwkUnavailable = authRes.jwkUnavailable;
     if (auth && !isAllowedGmailEmail(auth.email)) {
       res.status(403).json({
         success: false,
@@ -6634,7 +7702,12 @@ async function startServer() {
       return;
     }
     const sellerRestricted = isListingSellerRestricted(listing);
-    if ((listing.status !== "active" || sellerRestricted) && !callerIsAdmin && listing.sellerId !== actor.id && listing.sellerId !== auth?.uid) {
+    const listingExpiryMs = listing.expiresAt ? new Date(listing.expiresAt).getTime() : NaN;
+    const packageLinked = Boolean(
+      listing.subscriptionId || listing.coveredBySubscription || listing.paymentProvider === "package_subscription"
+    );
+    const packageExpired = packageLinked && Number.isFinite(listingExpiryMs) && listingExpiryMs <= Date.now();
+    if ((listing.status !== "active" || sellerRestricted || packageExpired) && !callerIsAdmin && listing.sellerId !== actor.id && listing.sellerId !== auth?.uid) {
       res.status(404).json({ error: "Advertisement not found" });
       return;
     }
@@ -6828,7 +7901,7 @@ async function startServer() {
     if (status === "active" && feePaidUgx > 0) {
       const refPrefix = body.paymentProvider === "airtel_money" ? "AIRTEL-UG" : "MOMO-UG";
       const reference = `${refPrefix}-${Math.floor(1e6 + Math.random() * 9e6)}`;
-      db.createPayment({
+      const payRec = db.createPayment({
         reference,
         listingId: newAd.id,
         listingTitle: newAd.title,
@@ -6844,6 +7917,16 @@ async function startServer() {
         idempotencyKey: body.idempotencyKey || `idem_${Date.now()}_${newAd.id}`,
         notes: `Paid publication fee of UGX ${feePaidUgx.toLocaleString()} for active visibility`
       });
+      if (!isSubLinked) {
+        db.recordAmbassadorCommission({
+          buyerId: newAd.sellerId,
+          buyerName: newAd.sellerName,
+          paymentId: payRec.id,
+          packageId: String(newAd.packageId || "standard"),
+          packageName: payRec.packageName,
+          amountUgx: feePaidUgx
+        });
+      }
     }
     db.addAuditLog({
       actorId: actor.id,
@@ -7361,6 +8444,14 @@ async function startServer() {
           });
           await syncPaymentToD1(pay).catch(() => false);
         }
+        db.recordAmbassadorCommission({
+          buyerId: listing.sellerId,
+          buyerName: listing.sellerName || actor.name,
+          paymentId: verifiedTxnId,
+          packageId: "boosted",
+          packageName: `Banner Boost (${durationDays} Days)`,
+          amountUgx: verifiedFeeUgx
+        });
       }
       db.addAuditLog({
         actorId: actor.id,
@@ -7425,8 +8516,10 @@ async function startServer() {
   });
   const JJUMA_CONFIG = {
     apiBase: (process.env.JJUMA_API_BASE || "https://api.jjuma.com").trim(),
+    payoutsApiBase: (process.env.JJUMA_PAYOUTS_API_BASE || process.env.JJUMA_API_BASE || "https://api.jjuma.com").trim().replace(/\/+$/, ""),
     publicKey: (process.env.JJUMA_PUBLIC_KEY || "").trim(),
     secretKey: (process.env.JJUMA_SECRET_KEY || "").trim(),
+    payoutSecretKey: (process.env.JJUMA_PAYOUT_SECRET_KEY || process.env.JJUMA_SECRET_KEY || "").trim(),
     secretSigningKey: (process.env.JJUMA_WEBHOOK_SECRET || "").trim()
   };
   function getJjumaFees() {
@@ -7434,6 +8527,153 @@ async function startServer() {
     const postingFeeUgx = typeof s.standardListingFeeUgx === "number" && s.standardListingFeeUgx > 0 ? s.standardListingFeeUgx : 5e3;
     const renewalFeeUgx = typeof s.renewalFeeUgx === "number" && s.renewalFeeUgx > 0 ? s.renewalFeeUgx : 2e3;
     return { postingFeeUgx, renewalFeeUgx };
+  }
+  function toExpressJjumaNetwork(network) {
+    return String(network || "").toLowerCase() === "airtel_money" ? "AIRTEL" : "MTN";
+  }
+  function sanitizeExpressIdempotencyKey(raw, fallbackId) {
+    const cleaned = String(raw || "").replace(/[^A-Za-z0-9._:-]/g, "_").slice(0, 100);
+    if (cleaned.length >= 8) return cleaned;
+    const fb = `kmu_wdr_${String(fallbackId || Date.now()).replace(/[^A-Za-z0-9._:-]/g, "_")}`.slice(0, 100);
+    return fb.length >= 8 ? fb : `kmu_wdr_${Date.now()}`;
+  }
+  function normalizeExpressUgPhone(raw) {
+    const clean = String(raw || "").replace(/[\s\-()]/g, "").trim();
+    if (!clean) return "";
+    if (clean.startsWith("0") && clean.length === 10) return `+256${clean.slice(1)}`;
+    if (/^[37]\d{8}$/.test(clean)) return `+256${clean}`;
+    if (clean.startsWith("256") && clean.length >= 12) return `+${clean}`;
+    return clean;
+  }
+  function mapExpressJjumaPayoutStatus(rawStatus, providerConfirmed, payoutStatus) {
+    const st = String(rawStatus || "").trim().toLowerCase();
+    const ps = String(payoutStatus || "").trim().toLowerCase();
+    if ((st === "paid" || st === "completed" || st === "successful" || st === "success") && providerConfirmed === true) {
+      return "paid";
+    }
+    if (st === "paid" || st === "completed") {
+      return providerConfirmed === false ? "processing" : "paid";
+    }
+    if (st === "failed") return "failed";
+    if (st === "rejected") return "rejected";
+    if (st === "cancelled" || st === "canceled") return "cancelled";
+    if (st === "processing" || ps === "processing" || ps === "outcome_unknown") return "processing";
+    if (st === "approved") return "approved";
+    return "pending";
+  }
+  async function fetchExpressJjumaMobileNetworks() {
+    if (!JJUMA_CONFIG.payoutSecretKey) return { ok: false, error: "JjumaPay payout secret key not configured" };
+    try {
+      const r = await fetch(`${JJUMA_CONFIG.payoutsApiBase}/api/v1/payouts/mobile-networks?country=UG`, {
+        headers: { Authorization: `Bearer ${JJUMA_CONFIG.payoutSecretKey}`, Accept: "application/json" }
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return { ok: false, error: String(j?.message || j?.error || `HTTP ${r.status}`) };
+      const items = Array.isArray(j?.data) ? j.data : Array.isArray(j?.networks) ? j.networks : [];
+      const networks = items.map((n) => String(typeof n === "string" ? n : n?.code || n?.network || "").toUpperCase()).filter(Boolean);
+      return { ok: true, networks };
+    } catch (err) {
+      return { ok: false, error: err?.message || "Network error" };
+    }
+  }
+  async function fetchExpressJjumaPayoutQuote(params) {
+    if (!JJUMA_CONFIG.payoutSecretKey) return { ok: false, statusCode: 503, error: "JjumaPay payout secret key not configured" };
+    try {
+      const r = await fetch(`${JJUMA_CONFIG.payoutsApiBase}/api/v1/payouts/quote`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${JJUMA_CONFIG.payoutSecretKey}`,
+          "Content-Type": "application/json",
+          Accept: "application/json"
+        },
+        body: JSON.stringify({
+          amount: Math.floor(params.amount),
+          currency: "UGX",
+          narration: "Kumpi Market Ambassador Commission Payout",
+          recipient: {
+            type: "mobile_money",
+            country: "UG",
+            network: params.network,
+            phone: params.phone,
+            name: params.name || "Kumpi Ambassador"
+          }
+        })
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return { ok: false, statusCode: r.status, error: String(j?.message || j?.error || `Quote failed (${r.status})`) };
+      return { ok: true, statusCode: r.status, data: j?.data || j };
+    } catch (err) {
+      return { ok: false, statusCode: 502, error: err?.message || "Unable to reach JjumaPay quote endpoint" };
+    }
+  }
+  async function createExpressJjumaPayout(params) {
+    if (!JJUMA_CONFIG.payoutSecretKey) {
+      return { ok: false, statusCode: 503, error: "JJUMA_SECRET_KEY / JJUMA_PAYOUT_SECRET_KEY is not configured on the server." };
+    }
+    try {
+      const r = await fetch(`${JJUMA_CONFIG.payoutsApiBase}/api/v1/payouts`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${JJUMA_CONFIG.payoutSecretKey}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          "Idempotency-Key": params.idempotencyKey
+        },
+        body: JSON.stringify({
+          amount: Math.floor(params.amount),
+          currency: "UGX",
+          merchant_reference: params.merchantReference,
+          narration: params.narration || "Kumpi Market Ambassador Commission Payout",
+          metadata: params.metadata || {},
+          recipient: {
+            type: "mobile_money",
+            country: "UG",
+            network: params.network,
+            phone: params.phone,
+            name: params.name || "Kumpi Ambassador"
+          }
+        })
+      });
+      const j = await r.json().catch(() => ({}));
+      const d = j?.data || j;
+      const isTestMode = Boolean(j?.test_mode === true || d?.test_mode === true || String(d?.status || j?.status || "").toLowerCase() === "validated");
+      const isUnknown = Boolean(
+        j?.request_unconfirmed === true || d?.request_unconfirmed === true || String(d?.payout_status || "").toLowerCase() === "outcome_unknown"
+      );
+      if (!r.ok) {
+        return {
+          ok: false,
+          statusCode: r.status,
+          outcomeUnknown: isUnknown,
+          code: String(j?.code || ""),
+          error: String(j?.message || j?.error || `JjumaPay payout failed (${r.status})`),
+          data: d,
+          raw: j
+        };
+      }
+      return { ok: true, statusCode: r.status, outcomeUnknown: isUnknown, testMode: isTestMode, data: d, raw: j };
+    } catch (err) {
+      return {
+        ok: false,
+        statusCode: 504,
+        outcomeUnknown: true,
+        error: err?.message || "Network timeout while contacting JjumaPay payouts API"
+      };
+    }
+  }
+  async function lookupExpressJjumaPayout(lookupId, kind = "payout") {
+    if (!JJUMA_CONFIG.payoutSecretKey || !lookupId) return { ok: false, statusCode: 400, error: "Missing secret key or lookup reference" };
+    const path4 = kind === "withdrawal" ? "withdrawals" : "payouts";
+    try {
+      const r = await fetch(`${JJUMA_CONFIG.payoutsApiBase}/api/v1/${path4}/${encodeURIComponent(lookupId)}`, {
+        headers: { Authorization: `Bearer ${JJUMA_CONFIG.payoutSecretKey}`, Accept: "application/json" }
+      });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return { ok: false, statusCode: r.status, error: String(j?.message || j?.error || `Lookup failed (${r.status})`) };
+      return { ok: true, statusCode: r.status, data: j?.data || j };
+    } catch (err) {
+      return { ok: false, statusCode: 502, error: err?.message || "Lookup network error" };
+    }
   }
   async function verifyJjumaUpstreamExpress(identifiers, minAmountUgx, sellerId, targetListingId, options) {
     const cleanIds = Array.from(new Set(identifiers.map((v) => String(v || "").trim()).filter(Boolean)));
@@ -7588,6 +8828,16 @@ async function startServer() {
         txn.amountUgx = draftRecord.amountUgx || txn.amountUgx || postingFeeUgx;
         db.confirmPayment(txn.id, effectiveActor);
       }
+      if (Number(createdAd.feePaidUgx || 0) > 0) {
+        db.recordAmbassadorCommission({
+          buyerId: createdAd.sellerId,
+          buyerName: createdAd.sellerName,
+          paymentId: String(txn?.id || txn?.reference || createdAd.id),
+          packageId: String(createdAd.packageId || "standard"),
+          packageName: txn?.packageName,
+          amountUgx: Number(createdAd.feePaidUgx)
+        });
+      }
       pendingPaymentDrafts.delete(identifier);
       if (txn) {
         pendingPaymentDrafts.delete(txn.id);
@@ -7610,6 +8860,16 @@ async function startServer() {
       });
       if (txn) {
         db.confirmPayment(txn.id, effectiveActor);
+      }
+      if (fee > 0) {
+        db.recordAmbassadorCommission({
+          buyerId: existingListing.sellerId,
+          buyerName: existingListing.sellerName,
+          paymentId: String(txn?.id || txn?.reference || `${existingListing.id}_${now.getTime()}`),
+          packageId: String(txn?.packageId || existingListing.packageId || "standard"),
+          packageName: txn?.packageName,
+          amountUgx: fee
+        });
       }
       if (updated) {
         pushListingToFirestore(updated).catch(() => {
@@ -7912,7 +9172,7 @@ async function startServer() {
     const reference = `JJPAY-${isSubscriptionPayment ? "SUB" : isBoost ? "BOOST" : isRenewal ? "REN" : "POST"}-${Date.now().toString().slice(-6)}-${Math.floor(1e3 + Math.random() * 9e3)}`;
     const payerName = (sellerName || "").trim() || "Kumpi Market Seller";
     const rawPhone = (sellerPhone || "").replace(/[\s\-()]/g, "").trim();
-    const payerPhone = rawPhone ? rawPhone.startsWith("0") && rawPhone.length === 10 ? `+256${rawPhone.slice(1)}` : rawPhone.startsWith("256") && rawPhone.length >= 12 ? `+${rawPhone}` : rawPhone : "+256700000000";
+    const payerPhone = rawPhone ? rawPhone.startsWith("0") && rawPhone.length === 10 ? `+256${rawPhone.slice(1)}` : /^[37]\d{8}$/.test(rawPhone) ? `+256${rawPhone}` : rawPhone.startsWith("256") && rawPhone.length >= 12 ? `+${rawPhone}` : rawPhone : "+256700000000";
     const rawCustomerEmail = typeof customerEmail === "string" ? customerEmail.trim() : "";
     const actorEmail = actor.email && !actor.email.includes("guest@") ? actor.email.trim() : "";
     const payerEmail = rawCustomerEmail || actorEmail || `seller_${payerPhone.replace(/[^0-9]/g, "") || Date.now()}@kumpimarketuganda.com`;
@@ -7951,21 +9211,30 @@ async function startServer() {
       const payload = {
         amount: amountUgx,
         currency: "UGX",
+        payment_method: "mobile_money",
         description: isSubscriptionPayment ? `Kumpi Market ${resolvedPackageName} Subscription` : isBoost ? `Kumpi Market Banner Boost: ${listingTitle.slice(0, 40)}` : isRenewal ? `Kumpi Market Ad Renewal (30 Days): ${listingTitle.slice(0, 40)}` : `Kumpi Market ${resolvedPackageName}: ${listingTitle.slice(0, 40)}`,
         customer_name: payerName,
         customer_email: payerEmail,
         customer_phone: payerPhone,
+        redirect_url: `${runtimeOrigin}/?kmu_pay_return=1`,
+        cancel_redirect_url: `${runtimeOrigin}/?kmu_pay_return=1&status=cancelled`,
         webhook_url: `${runtimeOrigin}/api/webhooks/jjuma`
       };
-      const upstreamRes = await fetch(`${JJUMA_CONFIG.apiBase}/api/v1/payments/create`, {
+      const callUpstreamCreate = (bodyObj) => fetch(`${JJUMA_CONFIG.apiBase}/api/v1/payments/create`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "Accept": "application/json",
           "Authorization": `Bearer ${JJUMA_CONFIG.secretKey}`
         },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(bodyObj)
       });
+      let upstreamRes = await callUpstreamCreate(payload);
+      if (upstreamRes.status === 400 || upstreamRes.status === 422) {
+        const retryPayload = { ...payload };
+        delete retryPayload.payment_method;
+        upstreamRes = await callUpstreamCreate(retryPayload);
+      }
       const result = await upstreamRes.json().catch(() => ({}));
       const jjumaData = result?.data || result;
       if (upstreamRes.ok && jjumaData?.transaction_id) {
@@ -7980,12 +9249,15 @@ async function startServer() {
           pendingPaymentDrafts.set(jjumaTxnId, pendingPaymentDrafts.get(txn.id));
           pendingPaymentDrafts.set(jjumaRef, pendingPaymentDrafts.get(txn.id));
         }
+        const rawCheckoutUrl = String(jjumaData.checkout_url || jjumaData.payment_url || "");
+        const safeCheckoutUrl = rawCheckoutUrl.startsWith("https://") ? rawCheckoutUrl : "";
         res.status(201).json({
           success: true,
           transaction: txn,
           transactionId: jjumaTxnId,
           reference: jjumaRef,
-          amountUgx
+          amountUgx,
+          checkoutUrl: safeCheckoutUrl
         });
         return;
       }
@@ -8097,6 +9369,17 @@ async function startServer() {
         txn.status = "successful";
         txn.completedAt = txn.completedAt || (/* @__PURE__ */ new Date()).toISOString();
         db.persist();
+        if (activated.ok && !activated.alreadyActivated && Number(txn.amountUgx || 0) > 0) {
+          db.recordAmbassadorCommission({
+            buyerUser: actor,
+            buyerId: txn.sellerId || actor.id,
+            buyerName: txn.sellerName || actor.name,
+            paymentId: checkUpstreamId || txn.id,
+            packageId: txn.packageId || "agent",
+            packageName: txn.packageName,
+            amountUgx: Number(txn.amountUgx)
+          });
+        }
         const subscriptionSummary = db.computeUserSubscriptionSummary(txn.sellerId || actor.id);
         res.json({
           success: activated.ok,
@@ -8258,7 +9541,7 @@ async function startServer() {
       configured: Boolean(JJUMA_CONFIG.secretSigningKey)
     });
   });
-  app.post("/api/webhooks/jjuma", (req, res) => {
+  app.post("/api/webhooks/jjuma", async (req, res) => {
     if (!JJUMA_CONFIG.secretSigningKey) {
       res.status(503).json({ error: "JJUMA_WEBHOOK_SECRET is not configured on the server." });
       return;
@@ -8268,8 +9551,17 @@ async function startServer() {
       res.status(401).json({ error: "Missing webhook signature" });
       return;
     }
+    const timestampHeader = String(req.headers["x-jjuma-timestamp"] || "").trim();
+    if (timestampHeader) {
+      const tsMs = Date.parse(timestampHeader);
+      if (Number.isNaN(tsMs) || Math.abs(Date.now() - tsMs) > 5 * 60 * 1e3) {
+        res.status(401).json({ error: "Stale or invalid webhook timestamp" });
+        return;
+      }
+    }
     const rawBuf = Buffer.isBuffer(req.rawBody) ? req.rawBody : Buffer.from(JSON.stringify(req.body || {}), "utf8");
-    const computedHex = crypto5.createHmac("sha256", JJUMA_CONFIG.secretSigningKey).update(rawBuf).digest("hex");
+    const signedPayload = timestampHeader ? `${timestampHeader}.${rawBuf.toString("utf8")}` : rawBuf;
+    const computedHex = crypto5.createHmac("sha256", JJUMA_CONFIG.secretSigningKey).update(signedPayload).digest("hex");
     const suppliedHex = sigRaw.replace(/^sha256=/i, "").trim().toLowerCase();
     const expectedBuf = Buffer.from(computedHex, "hex");
     const suppliedBuf = /^[0-9a-f]+$/.test(suppliedHex) && suppliedHex.length === computedHex.length ? Buffer.from(suppliedHex, "hex") : null;
@@ -8278,7 +9570,57 @@ async function startServer() {
       return;
     }
     const event = req.body;
+    const eventName = String(req.headers["x-jjuma-event"] || event?.event || "").trim().toLowerCase();
+    const eventId = String(event?.event_id || req.headers["x-jjuma-delivery-id"] || "").trim();
     const eventData = event?.data || event;
+    if (eventName === "webhook.test") {
+      res.status(200).json({ status: "ok", received: true, test: true, signatureVerified: true });
+      return;
+    }
+    if (eventId && db.hasProcessedWebhookEvent(eventId)) {
+      res.status(200).json({ status: "ok", duplicate: true, eventId });
+      return;
+    }
+    const dataType = String(eventData?.type || "").toLowerCase();
+    const isWithdrawalEvent = eventName.startsWith("withdrawal.") || eventName.startsWith("payout.") || dataType === "third_party_payout" || dataType === "withdrawal";
+    if (isWithdrawalEvent) {
+      const jjumaId = String(eventData?.id || "").trim();
+      const merchantRef = String(eventData?.merchant_reference || eventData?.reference || "").trim();
+      const idemKey = String(eventData?.idempotency_key || "").trim();
+      const matched = db.findAmbassadorWithdrawalByReference(jjumaId) || db.findAmbassadorWithdrawalByReference(merchantRef) || db.findAmbassadorWithdrawalByReference(idemKey);
+      if (matched) {
+        let authData = eventData;
+        const verifyTarget = jjumaId || merchantRef || idemKey || matched.jjumaReference || matched.transactionRef || matched.id;
+        if (JJUMA_CONFIG.payoutSecretKey && verifyTarget) {
+          const verified = await lookupExpressJjumaPayout(verifyTarget, dataType === "withdrawal" ? "withdrawal" : "payout");
+          if (verified.ok && verified.data) {
+            authData = verified.data;
+          }
+        }
+        const nextStatus = mapExpressJjumaPayoutStatus(
+          authData?.status || eventData?.status,
+          authData?.provider_confirmed ?? eventData?.provider_confirmed,
+          authData?.payout_status || eventData?.payout_status
+        );
+        db.reconcileAmbassadorWithdrawalFromJjuma({
+          withdrawalId: matched.id,
+          nextStatus,
+          payoutStatus: String(authData?.payout_status || eventData?.payout_status || ""),
+          jjumaReference: String(authData?.id || jjumaId || matched.jjumaReference || ""),
+          jjumaFailureReason: authData?.failure_reason ? sanitizeServerText(authData.failure_reason, 280) : eventData?.failure_reason ? sanitizeServerText(eventData.failure_reason, 280) : void 0,
+          jjumaFeeUgx: typeof authData?.total_fee === "number" ? authData.total_fee : matched.jjumaFeeUgx,
+          adminNote: sanitizeServerText(
+            authData?.failure_reason || eventData?.failure_reason || matched.adminNote || `Webhook ${eventName || "update"}: ${nextStatus}`,
+            280
+          ),
+          actorId: "webhook_jjuma",
+          actorName: `JjumaPay Webhook (${eventName || "payout"})`
+        });
+      }
+      if (eventId) db.recordProcessedWebhookEvent(eventId);
+      res.status(200).json({ status: "ok", received: true, signatureVerified: true, event: eventName });
+      return;
+    }
     const status = (eventData?.status || event?.status || "").toLowerCase();
     const txnId = eventData?.transaction_id || eventData?.id;
     const ref = eventData?.reference || event?.reference;
@@ -8291,7 +9633,7 @@ async function startServer() {
         if (String(match.listingId || "").startsWith("sub_intent_")) {
           const modeMatch = String(match.notes || "").match(/SubMode:(purchase|renewal|upgrade)/i);
           const subMode = modeMatch ? modeMatch[1].toLowerCase() : "purchase";
-          db.activateOrUpdateSubscription({
+          const actSub = db.activateOrUpdateSubscription({
             userId: match.sellerId,
             userName: match.sellerName,
             userPhone: match.accountOrPhone,
@@ -8301,6 +9643,16 @@ async function startServer() {
             transactionId: String(txnId || match.id),
             amountUgx: Number(match.amountUgx || 0)
           });
+          if (actSub.ok && !actSub.alreadyActivated && Number(match.amountUgx || 0) > 0) {
+            db.recordAmbassadorCommission({
+              buyerId: match.sellerId,
+              buyerName: match.sellerName,
+              paymentId: String(txnId || match.id),
+              packageId: match.packageId || "agent",
+              packageName: match.packageName,
+              amountUgx: Number(match.amountUgx)
+            });
+          }
           match.status = "successful";
           match.completedAt = match.completedAt || (/* @__PURE__ */ new Date()).toISOString();
           db.persist();
@@ -8314,7 +9666,7 @@ async function startServer() {
         if (pendingLock && pendingLock.subscriptionId.startsWith("pending_intent_")) {
           const lockUser = db.getUser(pendingLock.userId);
           const payAmt = Number(eventData?.source_amount ?? eventData?.amount ?? 0);
-          db.activateOrUpdateSubscription({
+          const actPendingSub = db.activateOrUpdateSubscription({
             userId: pendingLock.userId,
             userEmail: lockUser?.email,
             userName: lockUser?.businessName || lockUser?.name || "Subscriber",
@@ -8325,6 +9677,16 @@ async function startServer() {
             transactionId: String(txnId || ""),
             amountUgx: Number.isFinite(payAmt) && payAmt > 0 ? payAmt : 0
           });
+          if (actPendingSub.ok && !actPendingSub.alreadyActivated && Number.isFinite(payAmt) && payAmt > 0) {
+            db.recordAmbassadorCommission({
+              buyerUser: lockUser,
+              buyerId: pendingLock.userId,
+              buyerName: lockUser?.name || "Subscriber",
+              paymentId: String(txnId || ref || pendingLock.subscriptionId),
+              packageId: pendingLock.packageId || "agent",
+              amountUgx: payAmt
+            });
+          }
         } else if (txnId && getD1Config().configured) {
           const payAmt = Number(eventData?.source_amount ?? eventData?.amount ?? 0);
           void syncPaymentToD1({
@@ -8340,6 +9702,7 @@ async function startServer() {
         }
       }
     }
+    if (eventId) db.recordProcessedWebhookEvent(eventId);
     res.status(200).json({ status: "ok", received: true, signatureVerified: true });
   });
   app.get("/api/payments", async (req, res) => {
@@ -8570,17 +9933,42 @@ async function startServer() {
     await pushReportToFirestore(updated);
     res.json(updated);
   });
+  const resolveSubscriptionLookupIds = (auth, actor, reqUserId, callerIsAdmin) => {
+    if (callerIsAdmin && reqUserId) return [reqUserId];
+    const emailsToMatch = /* @__PURE__ */ new Set();
+    if ((auth.emailVerified || callerIsAdmin) && auth.email) {
+      emailsToMatch.add(auth.email.trim().toLowerCase());
+    }
+    if (actor.email) {
+      emailsToMatch.add(actor.email.trim().toLowerCase());
+    }
+    const emailMatchedIds = emailsToMatch.size > 0 ? db.getPackageSubscriptions().filter((s) => s.userEmail && emailsToMatch.has(String(s.userEmail).trim().toLowerCase())).map((s) => String(s.userId || "").trim()).filter(Boolean) : [];
+    return Array.from(
+      new Set([actor.id, auth.uid, ...emailMatchedIds].map((v) => String(v || "").trim()).filter(Boolean))
+    );
+  };
   app.get("/api/subscriptions/me", (req, res) => {
     const auth = req.firebaseAuth;
+    const authJwkUnavailable = Boolean(req.firebaseAuthJwkUnavailable);
     const actor = getActor(req);
     const callerIsAdmin = isAdminToken(auth);
+    if (authJwkUnavailable) {
+      res.status(503).json({
+        success: false,
+        configured: true,
+        code: "TOKEN_VERIFICATION_UNAVAILABLE",
+        error: "Authentication verification service is temporarily unavailable. Please retry."
+      });
+      return;
+    }
     if (!auth || actor.id === "usr_guest") {
       res.status(401).json({ success: false, error: "Authentication required" });
       return;
     }
     const reqUserId = String(req.query.userId || "").trim();
-    const targetUserId = callerIsAdmin && reqUserId ? reqUserId : actor.id;
-    const summary = db.computeUserSubscriptionSummary(targetUserId);
+    const targetIds = resolveSubscriptionLookupIds(auth, actor, reqUserId, callerIsAdmin);
+    const summary = db.computeUserSubscriptionSummary(targetIds);
+    res.setHeader("Cache-Control", "private, no-store, no-cache, max-age=0, must-revalidate");
     res.json({ success: true, configured: true, summary });
   });
   app.post("/api/subscriptions/activate", async (req, res) => {
@@ -9492,6 +10880,16 @@ async function startServer() {
       return;
     }
     if (action === "user-subscription") {
+      const authJwkUnavailable = Boolean(req.firebaseAuthJwkUnavailable);
+      if (authJwkUnavailable) {
+        res.status(503).json({
+          success: false,
+          configured: cfg.configured,
+          code: "TOKEN_VERIFICATION_UNAVAILABLE",
+          error: "Authentication verification service is temporarily unavailable. Please retry."
+        });
+        return;
+      }
       if (!auth || actor.id === "usr_guest") {
         res.status(401).json({ success: false, error: "Authentication required" });
         return;
@@ -9501,7 +10899,9 @@ async function startServer() {
         res.status(403).json({ success: false, error: "Access denied to another user subscription." });
         return;
       }
-      const summary = db.computeUserSubscriptionSummary(callerIsAdmin && reqUid ? reqUid : actor.id);
+      const targetIds = resolveSubscriptionLookupIds(auth, actor, reqUid, callerIsAdmin);
+      const summary = db.computeUserSubscriptionSummary(targetIds);
+      res.setHeader("Cache-Control", "private, no-store, no-cache, max-age=0, must-revalidate");
       res.json({ success: true, configured: cfg.configured, summary });
       return;
     }
@@ -9516,6 +10916,70 @@ async function startServer() {
       }
       const overview = db.getAdminSubscriptionOverview();
       res.json({ success: true, configured: cfg.configured, overview });
+      return;
+    }
+    if (action === "ambassador-dashboard") {
+      if (!auth) {
+        res.status(401).json({ success: false, error: "Authentication required" });
+        return;
+      }
+      const reqUid = String(req.query.userId || "").trim();
+      const targetUserId = callerIsAdmin && reqUid ? reqUid : actor.id;
+      if (actor.id === targetUserId && actor.referredBy) {
+        db.ensureAmbassadorReferral(actor);
+      }
+      const data = db.getAmbassadorDashboard(targetUserId);
+      res.json({
+        success: true,
+        configured: cfg.configured,
+        ...data
+      });
+      return;
+    }
+    if (action === "ambassador-payout-quote") {
+      if (!auth) {
+        res.status(401).json({ success: false, error: "Authentication required" });
+        return;
+      }
+      const netParam = toExpressJjumaNetwork(req.query.network);
+      const amtParam = Math.floor(Number(req.query.amountUgx || 0));
+      const phoneParam = normalizeExpressUgPhone(req.query.phone || actor.phone || "");
+      const networksRes = await fetchExpressJjumaMobileNetworks();
+      let quoteRes = null;
+      if (amtParam > 0 && phoneParam.replace(/\D/g, "").length >= 9) {
+        quoteRes = await fetchExpressJjumaPayoutQuote({
+          amount: amtParam,
+          network: netParam,
+          phone: phoneParam,
+          name: actor.name || auth.name || "Kumpi Ambassador"
+        });
+      }
+      res.json({
+        success: true,
+        configured: Boolean(JJUMA_CONFIG.payoutSecretKey),
+        supportedNetworks: networksRes.ok ? networksRes.networks : ["MTN", "AIRTEL"],
+        networksCheckedLive: Boolean(networksRes.ok),
+        quote: quoteRes?.ok ? quoteRes.data : null,
+        quoteError: quoteRes && !quoteRes.ok ? quoteRes.error : void 0
+      });
+      return;
+    }
+    if (action === "admin-ambassador-overview") {
+      if (!auth) {
+        res.status(401).json({ success: false, error: "Authentication required" });
+        return;
+      }
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: "Administrator permission required" });
+        return;
+      }
+      const overview = db.getAdminAmbassadorOverview();
+      res.json({
+        success: true,
+        configured: cfg.configured,
+        jjumaWithdrawalConfigured: Boolean(JJUMA_CONFIG.payoutSecretKey),
+        overview
+      });
       return;
     }
     if (action === "wanted") {
@@ -10006,6 +11470,18 @@ async function startServer() {
       }
       const now = (/* @__PURE__ */ new Date()).toISOString();
       const adminFlag = Boolean(auth.emailVerified && email === ADMIN_EMAIL);
+      const rawReferredBy = sanitizeServerText(body.referredBy || "", 128);
+      let validatedReferredBy = existing?.referredBy ? String(existing.referredBy).trim() : "";
+      if (!validatedReferredBy && rawReferredBy && rawReferredBy !== auth.uid && rawReferredBy !== existing?.id) {
+        const refUser = db.getUser(rawReferredBy) || (cfg.configured ? await getUserFromD1({ id: rawReferredBy }).catch(() => null) : null);
+        const refEmail = String(refUser?.email || "").trim().toLowerCase();
+        const refPhoneDigits = String(refUser?.phone || "").replace(/\D/g, "");
+        const userPhoneDigits = phone.replace(/\D/g, "");
+        const isSelfReferral = refEmail && refEmail === email || refPhoneDigits.length >= 9 && userPhoneDigits.length >= 9 && refPhoneDigits.slice(-9) === userPhoneDigits.slice(-9);
+        if (!isSelfReferral && refUser?.accountStatus !== "banned") {
+          validatedReferredBy = rawReferredBy;
+        }
+      }
       const newProfile = {
         id: existing?.id || auth.uid,
         email,
@@ -10038,9 +11514,14 @@ async function startServer() {
         appealDecisionNote: existing?.appealDecisionNote || "",
         appealReviewedAt: existing?.appealReviewedAt || "",
         verificationStatus: adminFlag ? "approved" : existing?.verificationStatus || "unsubmitted",
-        permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true, canContactSellers: true }
+        permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true, canContactSellers: true },
+        ...validatedReferredBy ? { referredBy: validatedReferredBy } : {},
+        ambassadorSuspended: Boolean(existing?.ambassadorSuspended)
       };
       db.upsertUserRecord(newProfile);
+      if (validatedReferredBy) {
+        db.ensureAmbassadorReferral(newProfile);
+      }
       await syncUserToD1(newProfile).catch(() => false);
       res.status(201).json({ success: true, configured: cfg.configured, user: sanitizeUserForResponse(newProfile) });
       return;
@@ -10343,6 +11824,9 @@ async function startServer() {
           canContactSellers: body.permissions.canContactSellers !== false
         };
       }
+      if (typeof body.ambassadorSuspended === "boolean" && (updated.email || "").toLowerCase() !== ADMIN_EMAIL) {
+        updated.ambassadorSuspended = body.ambassadorSuspended;
+      }
       const isUserHidden = updated.accountStatus === "suspended" || updated.accountStatus === "banned";
       db.upsertUserRecord(updated);
       db.updateSellerListingsVerified(updated.id, Boolean(updated.isVerified), isUserHidden);
@@ -10436,6 +11920,17 @@ async function startServer() {
         sellerName: String(p.sellerName || actor.name || "Seller")
       });
       await syncPaymentToD1(record).catch(() => false);
+      if (!existingPay && Number(record.amountUgx || 0) > 0 && record.status === "successful") {
+        db.recordAmbassadorCommission({
+          buyerUser: actor.id === sellerId ? actor : void 0,
+          buyerId: sellerId,
+          buyerName: record.sellerName,
+          paymentId: record.id,
+          packageId: String(record.packageId || "standard"),
+          packageName: record.packageName,
+          amountUgx: Number(record.amountUgx)
+        });
+      }
       res.json({ success: true, configured: cfg.configured, payment: record });
       return;
     }
@@ -10692,6 +12187,17 @@ async function startServer() {
           });
           await syncPaymentToD1(pay).catch(() => false);
         }
+        if (!usedActiveSubscriptionSlot) {
+          db.recordAmbassadorCommission({
+            buyerUser: actor.id === sellerId ? actor : void 0,
+            buyerId: sellerId,
+            buyerName: listing.sellerName || actor.name,
+            paymentId: String(listing.jjumaTransactionId || listing.jjumaReference || payId),
+            packageId: String(listing.packageId || "standard"),
+            packageName: chosenPkg?.name || listing.packageId || "Standard Ad",
+            amountUgx: Number(listing.feePaidUgx)
+          });
+        }
       }
       const ok = await syncListingToD1(listing);
       const subscriptionSummary = listing.coveredBySubscription ? db.computeUserSubscriptionSummary(sellerId) : void 0;
@@ -10881,6 +12387,12 @@ async function startServer() {
               nextPatch.jjumaTransactionId = payCheck.transactionId;
               nextPatch.jjumaReference = payCheck.reference;
               nextPatch.status = activatingDraft && liveSettings?.autoApprovePaidListings === false ? "pending_moderation" : "active";
+              nextPatch.__ambassadorPayInfo = {
+                paymentId: String(payCheck.transactionId || payCheck.reference || `${existing.id}_${Date.now()}`),
+                packageId: activatingDraft || changingPackage ? targetPkgId : "renew",
+                packageName: activatingDraft || changingPackage ? chosenPkg?.name || targetPkgId : "Listing Renewal (30 Days)",
+                amountUgx: Number(payCheck.amountUgx || requiredFee)
+              };
             }
           }
         } else {
@@ -10913,11 +12425,24 @@ async function startServer() {
         }
         nextPatch.images = up.urls;
       }
+      const updAmbPayInfo = nextPatch.__ambassadorPayInfo;
+      delete nextPatch.__ambassadorPayInfo;
       const updated = (cfg.configured ? await updateListingFieldsInD1(id, nextPatch) : null) || db.updateListing(id, nextPatch);
       if (updated) {
         db.upsertListingFromSync(updated);
         if (didSubEdit || didSubAct) {
           db.recordSubscriptionActivity(ownerSellerId, didSubAct ? "reposts" : "edits", updated.subscriptionId);
+        }
+        if (updAmbPayInfo && updAmbPayInfo.amountUgx > 0) {
+          db.recordAmbassadorCommission({
+            buyerUser: actor.id === ownerSellerId ? actor : void 0,
+            buyerId: ownerSellerId,
+            buyerName: updated.sellerName || actor.name,
+            paymentId: updAmbPayInfo.paymentId,
+            packageId: updAmbPayInfo.packageId,
+            packageName: updAmbPayInfo.packageName,
+            amountUgx: updAmbPayInfo.amountUgx
+          });
         }
       }
       res.json({ success: Boolean(updated), configured: cfg.configured, listing: updated });
@@ -10982,6 +12507,17 @@ async function startServer() {
       if (!result2.ok) {
         res.status(409).json({ success: false, error: result2.conflictError });
         return;
+      }
+      if (result2.ok && !result2.alreadyActivated && verifiedAmount > 0) {
+        db.recordAmbassadorCommission({
+          buyerUser: actor.id === targetUserId ? actor : void 0,
+          buyerId: targetUserId,
+          buyerName: String(body.userName || actor.name || "Subscriber"),
+          paymentId: verifiedTxnId || verifiedRef,
+          packageId: pkg.id,
+          packageName: pkg.name,
+          amountUgx: verifiedAmount
+        });
       }
       const summary = db.computeUserSubscriptionSummary(targetUserId);
       res.json({ success: true, configured: cfg.configured, subscription: result2.subscription, summary });
@@ -11255,6 +12791,14 @@ async function startServer() {
             });
             await syncPaymentToD1(pay).catch(() => false);
           }
+          db.recordAmbassadorCommission({
+            buyerId: existing.sellerId,
+            buyerName: existing.sellerName || actor.name,
+            paymentId: verifiedTxnId,
+            packageId: "boosted",
+            packageName: `Banner Boost (${durationDays} Days)`,
+            amountUgx: verifiedFeeUgx
+          });
         }
       }
       res.json({ success: Boolean(updated), configured: cfg.configured, listing: updated });
@@ -11365,7 +12909,14 @@ async function startServer() {
             "avatarR2Key",
             "nationalIdR2Key",
             "allowDocumentUpdate",
-            "accountType"
+            "accountType",
+            "referredBy",
+            "referred_by",
+            "ambassadorSuspended",
+            "ambassador_suspended",
+            "ambassadorBalance",
+            "ambassadorPendingBalance",
+            "ambassadorTotalEarned"
           ];
           const attemptedForbidden = forbiddenSelfKeys.find(
             (k) => data[k] !== void 0 && JSON.stringify(data[k]) !== JSON.stringify(existing?.[k])
@@ -11402,7 +12953,9 @@ async function startServer() {
           accountType: existing?.accountType || "regular",
           isVerified: existing ? Boolean(existing.isVerified) : false,
           accountStatus: existing?.accountStatus || "active",
-          permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true, canContactSellers: true }
+          permissions: existing?.permissions || { canPostAds: true, canMessage: true, canPostWanted: true, canContactSellers: true },
+          referredBy: existing?.referredBy,
+          ambassadorSuspended: existing?.ambassadorSuspended
         };
         db.upsertUserRecord(safeUser);
         ok = await syncUserToD1(safeUser);
@@ -11493,6 +13046,17 @@ async function startServer() {
             return;
           }
           ok = await syncPaymentToD1({ ...data, sellerId: actor.id, amountUgx: payCheck.amountUgx, status: "successful", reference: payCheck.reference });
+          if (payCheck.amountUgx > 0) {
+            db.recordAmbassadorCommission({
+              buyerUser: actor,
+              buyerId: actor.id,
+              buyerName: actor.name,
+              paymentId: payCheck.transactionId || String(data.id || payCheck.reference),
+              packageId: String(data.packageId || "standard"),
+              packageName: data.packageName,
+              amountUgx: payCheck.amountUgx
+            });
+          }
         } else {
           ok = await syncPaymentToD1(data);
         }
@@ -11859,6 +13423,338 @@ async function startServer() {
       }
       const result2 = await cleanupPrivateAdminTablesInPublicD1();
       res.status(result2.success || !result2.configured ? 200 : 502).json(result2);
+      return;
+    }
+    if (action === "ambassador-sync-referral") {
+      const userId = actor.id;
+      let refRec = null;
+      if (actor.referredBy) {
+        refRec = db.ensureAmbassadorReferral(actor);
+      }
+      res.json({
+        success: true,
+        configured: cfg.configured,
+        referred: Boolean(refRec || db.getAdminAmbassadorOverview().referrals.some((r) => r.referredUserId === userId))
+      });
+      return;
+    }
+    if (action === "ambassador-payout-quote") {
+      const amountUgx = Math.floor(Number(body.amountUgx || 0));
+      const network = toExpressJjumaNetwork(body.network);
+      const userPhone = normalizeExpressUgPhone(body.userPhone || body.phone || actor.phone || "");
+      const networksRes = await fetchExpressJjumaMobileNetworks();
+      let quoteRes = null;
+      if (amountUgx > 0 && userPhone.replace(/\D/g, "").length >= 9) {
+        quoteRes = await fetchExpressJjumaPayoutQuote({
+          amount: amountUgx,
+          network,
+          phone: userPhone,
+          name: actor.name || auth.name || "Kumpi Ambassador"
+        });
+      }
+      res.json({
+        success: true,
+        configured: Boolean(JJUMA_CONFIG.payoutSecretKey),
+        supportedNetworks: networksRes.ok ? networksRes.networks : ["MTN", "AIRTEL"],
+        networksCheckedLive: Boolean(networksRes.ok),
+        quote: quoteRes?.ok ? quoteRes.data : null,
+        quoteError: quoteRes && !quoteRes.ok ? quoteRes.error : void 0
+      });
+      return;
+    }
+    if (action === "ambassador-withdraw") {
+      if (!checkServerRateLimit(`amb_with:${actor.id}`, 5, 5 * 60 * 1e3)) {
+        res.status(429).json({ success: false, error: "Too many withdrawal attempts. Please wait a few minutes." });
+        return;
+      }
+      if (actor.accountStatus === "suspended" || actor.accountStatus === "banned") {
+        res.status(403).json({ success: false, error: "Suspended or banned accounts cannot request withdrawals." });
+        return;
+      }
+      const userPhone = normalizeExpressUgPhone(body.userPhone || body.phone || actor.phone || actor.whatsapp || "");
+      if (!userPhone || userPhone.replace(/\D/g, "").length < 9) {
+        res.status(400).json({ success: false, error: "Valid Ugandan Mobile Money phone number is required." });
+        return;
+      }
+      const amountUgx = Math.floor(Number(body.amountUgx || 0));
+      const network = body.network === "airtel_money" ? "airtel_money" : "mtn_momo";
+      const fallbackMerchantRef = `amb_with_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const idempotencyKey = sanitizeExpressIdempotencyKey(body.idempotencyKey, fallbackMerchantRef);
+      const settings = db.getSettings();
+      const actorPinHash = actor.walletPinHash;
+      if (actorPinHash) {
+        const pin = String(body.walletPin || "").trim();
+        if (!pin || !verifyWalletPinHash(pin, actorPinHash)) {
+          res.status(403).json({ success: false, error: "Incorrect or missing Wallet PIN." });
+          return;
+        }
+      }
+      const breakdown = calculateWithdrawalBreakdown(
+        amountUgx,
+        settings.withdrawalTariffBands,
+        settings.withdrawalMarkupPercent
+      );
+      if (!breakdown.valid) {
+        res.status(400).json({ success: false, error: breakdown.reason || "Invalid withdrawal amount or tariff band." });
+        return;
+      }
+      const feeUgx = breakdown.totalFeeUgx;
+      const netAmountUgx = breakdown.netAmountUgx;
+      const requireManualApproval = settings.ambassadorRequireManualApproval !== false;
+      const payoutSecretKey = JJUMA_CONFIG.payoutSecretKey;
+      let nextStatus = "pending";
+      let payoutStatus = "";
+      let jjumaReference = "";
+      let jjumaFeeUgx;
+      let jjumaTestMode = false;
+      let adminNote = "";
+      if (!payoutSecretKey) {
+        adminNote = requireManualApproval ? "Awaiting administrator approval. Configure JJUMA_SECRET_KEY / JJUMA_PAYOUT_SECRET_KEY to enable JjumaPay Third-Party Payouts." : "Queued as pending payout. Configure JJUMA_SECRET_KEY / JJUMA_PAYOUT_SECRET_KEY to enable JjumaPay Third-Party Payouts.";
+      } else if (requireManualApproval) {
+        adminNote = "Awaiting administrator approval before JjumaPay payout disbursement.";
+      } else {
+        const preCheck = db.getAmbassadorDashboard(actor.id);
+        if (settings.ambassadorProgramEnabled === false) {
+          res.status(403).json({ success: false, error: "The Ambassador Program is currently disabled by administrator." });
+          return;
+        }
+        if (preCheck.ambassadorSuspended) {
+          res.status(403).json({ success: false, error: "Your ambassador account has been suspended by an administrator." });
+          return;
+        }
+        const minW = Math.max(500, Number(settings.ambassadorMinWithdrawalUgx ?? 1e4));
+        if (breakdown.amountUgx >= minW && breakdown.netAmountUgx > 0 && breakdown.amountUgx <= preCheck.stats.availableBalanceUgx && !preCheck.withdrawals.some((w) => ["pending", "approved", "processing"].includes(w.status))) {
+          const payoutResult = await createExpressJjumaPayout({
+            idempotencyKey,
+            amount: netAmountUgx,
+            merchantReference: fallbackMerchantRef,
+            narration: "Kumpi Market Ambassador Commission Payout",
+            metadata: {
+              user_id: actor.id,
+              gross_amount_ugx: amountUgx,
+              platform_fee_ugx: feeUgx
+            },
+            network: toExpressJjumaNetwork(network),
+            phone: userPhone,
+            name: actor.name || auth.name || "Kumpi Ambassador"
+          });
+          if (payoutResult.outcomeUnknown) {
+            nextStatus = "processing";
+            payoutStatus = "outcome_unknown";
+            jjumaReference = String(payoutResult.data?.id || payoutResult.data?.reference || "");
+            adminNote = "JjumaPay payout outcome unconfirmed due to network/gateway timeout. Funds remain safely reserved \u2014 check status using the same reference before retrying.";
+          } else if (!payoutResult.ok) {
+            res.status(payoutResult.statusCode >= 400 && payoutResult.statusCode < 500 ? payoutResult.statusCode : 502).json({
+              success: false,
+              error: payoutResult.error || "JjumaPay declined the payout request. Your wallet balance was not changed.",
+              code: payoutResult.code
+            });
+            return;
+          } else if (payoutResult.testMode) {
+            nextStatus = "pending";
+            payoutStatus = "validated_test_mode";
+            jjumaTestMode = true;
+            const qFee = Number(payoutResult.raw?.quote?.total_fee ?? payoutResult.data?.total_fee);
+            if (Number.isFinite(qFee)) jjumaFeeUgx = qFee;
+            adminNote = "Validated with JjumaPay test key (test_mode=true). No live Mobile Money transfer was executed.";
+          } else {
+            const d = payoutResult.data || {};
+            const mapped = mapExpressJjumaPayoutStatus(d.status, d.provider_confirmed, d.payout_status);
+            jjumaReference = String(d.id || d.reference || d.merchant_reference || "");
+            payoutStatus = String(d.payout_status || "");
+            if (typeof d.total_fee === "number") jjumaFeeUgx = d.total_fee;
+            if (["failed", "rejected", "cancelled"].includes(mapped)) {
+              res.status(400).json({
+                success: false,
+                error: String(d.failure_reason || d.message || "JjumaPay rejected this payout. Wallet balance unchanged.")
+              });
+              return;
+            }
+            nextStatus = mapped;
+            if (nextStatus !== "paid") {
+              adminNote = sanitizeServerText(
+                d.message || payoutResult.raw?.message || `Submitted to JjumaPay (${d.status || "processing"}). Final confirmation follows by webhook.`,
+                280
+              );
+            }
+          }
+        }
+      }
+      const result2 = db.requestAmbassadorWithdrawal({
+        userId: actor.id,
+        userName: actor.name || auth.name || "Ambassador",
+        userPhone,
+        network,
+        amountUgx,
+        idempotencyKey,
+        walletPin: body.walletPin ? String(body.walletPin) : void 0,
+        status: nextStatus,
+        payoutStatus,
+        jjumaReference,
+        jjumaFeeUgx,
+        jjumaTestMode,
+        adminNote
+      });
+      if (!result2.ok) {
+        res.status(result2.statusCode || 400).json({ success: false, error: result2.error });
+        return;
+      }
+      res.status(201).json({
+        success: true,
+        configured: cfg.configured,
+        withdrawal: result2.withdrawal,
+        ...result2.dashboard || {}
+      });
+      return;
+    }
+    if (action === "admin-ambassador-manage") {
+      if (!callerIsAdmin) {
+        res.status(403).json({ success: false, error: "Administrator permission required." });
+        return;
+      }
+      const operation = String(body.operation || body.actionType || "").trim().toLowerCase();
+      if (operation === "disburse_jjuma") {
+        const withdrawalId = String(body.withdrawalId || "").trim();
+        if (!withdrawalId) {
+          res.status(400).json({ success: false, error: "withdrawalId is required." });
+          return;
+        }
+        const w = db.getAmbassadorWithdrawalById(withdrawalId);
+        if (!w) {
+          res.status(404).json({ success: false, error: "Withdrawal request not found." });
+          return;
+        }
+        if (!["pending", "approved"].includes(w.status)) {
+          res.status(409).json({ success: false, error: `Cannot initiate JjumaPay payout for withdrawal in "${w.status}" status.` });
+          return;
+        }
+        if (!JJUMA_CONFIG.payoutSecretKey) {
+          res.status(503).json({ success: false, error: "JJUMA_SECRET_KEY / JJUMA_PAYOUT_SECRET_KEY is not configured on the server." });
+          return;
+        }
+        const idempotencyKey = sanitizeExpressIdempotencyKey(w.transactionRef, w.id);
+        const netAmt = Math.max(0, Number(w.netAmountUgx ?? w.amountUgx - (w.feeUgx ?? 0)));
+        const payoutResult = await createExpressJjumaPayout({
+          idempotencyKey,
+          amount: netAmt,
+          merchantReference: w.id,
+          narration: sanitizeServerText(body.adminNote || "Kumpi Market Ambassador Commission Payout", 140),
+          metadata: { withdrawal_id: w.id, user_id: w.userId, approved_by: actor.id },
+          network: toExpressJjumaNetwork(w.network),
+          phone: normalizeExpressUgPhone(w.userPhone),
+          name: w.userName || "Kumpi Ambassador"
+        });
+        if (payoutResult.outcomeUnknown) {
+          const rec2 = db.reconcileAmbassadorWithdrawalFromJjuma({
+            withdrawalId: w.id,
+            nextStatus: "processing",
+            payoutStatus: "outcome_unknown",
+            jjumaReference: String(payoutResult.data?.id || payoutResult.data?.reference || w.jjumaReference || ""),
+            adminNote: 'JjumaPay payout outcome unconfirmed after dispatch. Click "Check Jjuma Status" to verify before taking further action.',
+            actorId: actor.id,
+            actorName: actor.name || auth.email || "Admin"
+          });
+          res.json({ success: rec2.ok, withdrawal: rec2.withdrawal, outcomeUnknown: true, configured: cfg.configured });
+          return;
+        }
+        if (!payoutResult.ok) {
+          res.status(payoutResult.statusCode >= 400 && payoutResult.statusCode < 500 ? payoutResult.statusCode : 502).json({
+            success: false,
+            error: payoutResult.error || "JjumaPay declined the payout disbursement.",
+            code: payoutResult.code
+          });
+          return;
+        }
+        if (payoutResult.testMode) {
+          const qFee = Number(payoutResult.raw?.quote?.total_fee ?? payoutResult.data?.total_fee);
+          const rec2 = db.reconcileAmbassadorWithdrawalFromJjuma({
+            withdrawalId: w.id,
+            nextStatus: "approved",
+            payoutStatus: "validated_test_mode",
+            jjumaFeeUgx: Number.isFinite(qFee) ? qFee : w.jjumaFeeUgx,
+            adminNote: "Validated with JjumaPay test key (test_mode=true). No live Mobile Money transfer was executed.",
+            actorId: actor.id,
+            actorName: actor.name || auth.email || "Admin"
+          });
+          res.json({ success: rec2.ok, withdrawal: rec2.withdrawal, testMode: true, configured: cfg.configured });
+          return;
+        }
+        const d = payoutResult.data || {};
+        const nextSt = mapExpressJjumaPayoutStatus(d.status, d.provider_confirmed, d.payout_status);
+        const rec = db.reconcileAmbassadorWithdrawalFromJjuma({
+          withdrawalId: w.id,
+          nextStatus: nextSt,
+          payoutStatus: String(d.payout_status || ""),
+          jjumaReference: String(d.id || d.reference || w.jjumaReference || ""),
+          jjumaFailureReason: d.failure_reason ? sanitizeServerText(d.failure_reason, 280) : void 0,
+          jjumaFeeUgx: typeof d.total_fee === "number" ? d.total_fee : w.jjumaFeeUgx,
+          adminNote: sanitizeServerText(body.adminNote || d.message || payoutResult.raw?.message || w.adminNote || "", 280),
+          actorId: actor.id,
+          actorName: actor.name || auth.email || "Admin"
+        });
+        res.json({ success: rec.ok, withdrawal: rec.withdrawal, configured: cfg.configured });
+        return;
+      }
+      if (operation === "sync_withdrawal_status") {
+        const withdrawalId = String(body.withdrawalId || "").trim();
+        if (!withdrawalId) {
+          res.status(400).json({ success: false, error: "withdrawalId is required." });
+          return;
+        }
+        const w = db.getAmbassadorWithdrawalById(withdrawalId);
+        if (!w) {
+          res.status(404).json({ success: false, error: "Withdrawal request not found." });
+          return;
+        }
+        if (!JJUMA_CONFIG.payoutSecretKey) {
+          res.status(503).json({ success: false, error: "JJUMA_SECRET_KEY / JJUMA_PAYOUT_SECRET_KEY is not configured." });
+          return;
+        }
+        const lookupId = String(w.jjumaReference || w.transactionRef || w.id).trim();
+        let lookup = await lookupExpressJjumaPayout(lookupId, "payout");
+        if (!lookup.ok && lookupId !== w.id) {
+          lookup = await lookupExpressJjumaPayout(w.id, "payout");
+        }
+        if (!lookup.ok) {
+          res.status(502).json({ success: false, error: lookup.error || "Could not retrieve payout status from JjumaPay." });
+          return;
+        }
+        const d = lookup.data || {};
+        const nextSt = mapExpressJjumaPayoutStatus(d.status, d.provider_confirmed, d.payout_status);
+        const rec = db.reconcileAmbassadorWithdrawalFromJjuma({
+          withdrawalId: w.id,
+          nextStatus: nextSt,
+          payoutStatus: String(d.payout_status || ""),
+          jjumaReference: String(d.id || d.reference || w.jjumaReference || ""),
+          jjumaFailureReason: d.failure_reason ? sanitizeServerText(d.failure_reason, 280) : void 0,
+          jjumaFeeUgx: typeof d.total_fee === "number" ? d.total_fee : w.jjumaFeeUgx,
+          adminNote: sanitizeServerText(d.failure_reason || d.message || w.adminNote || "", 280),
+          actorId: actor.id,
+          actorName: actor.name || auth.email || "Admin"
+        });
+        res.json({ success: rec.ok, withdrawal: rec.withdrawal, ignored: rec.ignored, configured: cfg.configured });
+        return;
+      }
+      const result2 = db.adminManageAmbassador({
+        operation,
+        actorId: actor.id,
+        actorName: actor.name || auth.email || "Admin",
+        userId: body.userId ? String(body.userId) : void 0,
+        commissionId: body.commissionId ? String(body.commissionId) : void 0,
+        withdrawalId: body.withdrawalId ? String(body.withdrawalId) : void 0,
+        reason: body.reason ? sanitizeServerText(body.reason, 300) : void 0,
+        adminNote: body.adminNote ? sanitizeServerText(body.adminNote, 300) : void 0,
+        jjumaReference: body.jjumaReference || body.transactionRef ? sanitizeServerText(body.jjumaReference || body.transactionRef, 120) : void 0
+      });
+      if (!result2.ok) {
+        res.status(result2.statusCode || 400).json({ success: false, error: result2.error });
+        return;
+      }
+      if (result2.userId && typeof result2.ambassadorSuspended === "boolean") {
+        const u = db.getUser(String(result2.userId));
+        if (u) await syncUserToD1(u).catch(() => false);
+      }
+      res.json({ ...result2, configured: cfg.configured });
       return;
     }
     if (!callerIsAdmin) {

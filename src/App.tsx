@@ -308,15 +308,15 @@ const AppContent: React.FC = () => {
       void import('./components/MyDashboard');
     };
     let idleId: number | undefined;
-    let timerId: number | undefined;
+    let timerId: any | undefined;
     if ('requestIdleCallback' in window) {
       idleId = (window as any).requestIdleCallback(prefetchIdle, { timeout: 8000 });
     } else {
-      timerId = window.setTimeout(prefetchIdle, 5000);
+      timerId = (window as any).setTimeout(prefetchIdle, 5000);
     }
     return () => {
       if (idleId !== undefined && 'cancelIdleCallback' in window) (window as any).cancelIdleCallback(idleId);
-      if (timerId !== undefined) window.clearTimeout(timerId);
+      if (timerId !== undefined) (window as any).clearTimeout(timerId);
     };
   }, []);
 

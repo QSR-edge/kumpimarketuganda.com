@@ -1531,12 +1531,26 @@ function sanitizeWorkerRedirectUrl(raw: unknown): string {
     const host = u.hostname.toLowerCase();
     if (
       u.protocol === 'https:' &&
-      (host === 'kumpimarketuganda.com' || host === 'www.kumpimarketuganda.com' || host.endsWith('.kumpimarketuganda.com'))
+      (host === 'kumpimarketuganda.com' ||
+        host === 'www.kumpimarketuganda.com' ||
+        host.endsWith('.kumpimarketuganda.com') ||
+        host.endsWith('.pages.dev'))
     ) {
       return u.toString();
     }
   } catch {}
   return fallback;
+}
+
+function sanitizeWorkerCheckoutUrl(raw: unknown): string {
+  if (typeof raw !== 'string' || !raw.trim()) return '';
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol === 'https:') {
+      return u.toString();
+    }
+  } catch {}
+  return '';
 }
 
 function normalizeUgandaPhone(raw: unknown): string {
@@ -1545,6 +1559,9 @@ function normalizeUgandaPhone(raw: unknown): string {
   if (!cleaned) return '';
   if (cleaned.startsWith('0') && cleaned.length === 10) {
     return `+256${cleaned.slice(1)}`;
+  }
+  if (/^[37]\d{8}$/.test(cleaned)) {
+    return `+256${cleaned}`;
   }
   if (cleaned.startsWith('256') && cleaned.length >= 12) {
     return `+${cleaned}`;
@@ -10032,24 +10049,38 @@ async function handleJjuma(request: Request, url: URL, env: Env): Promise<Respon
       );
       const runtimeOrigin = 'https://www.kumpimarketuganda.com';
 
-      const upstreamRes = await fetch(`${JJUMA_API_BASE}/api/v1/payments/create`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          Authorization: `Bearer ${secretKey}`,
-        },
-        body: JSON.stringify({
-          amount: amountUgx,
-          currency: 'UGX',
-          customer_name: customerName,
-          customer_email: customerEmail,
-          customer_phone: customerPhone,
-          description,
-          reference,
-          webhook_url: `${runtimeOrigin}/api/webhooks/jjuma`,
-        }),
-      });
+      const requestedRedirect = sanitizeWorkerRedirectUrl(body.redirectUrl);
+      const createPayload: Record<string, any> = {
+        amount: amountUgx,
+        currency: 'UGX',
+        payment_method: 'mobile_money',
+        customer_name: customerName,
+        customer_email: customerEmail,
+        customer_phone: customerPhone,
+        description,
+        reference,
+        redirect_url: requestedRedirect,
+        cancel_redirect_url: `${runtimeOrigin}/?kmu_pay_return=1&status=cancelled`,
+        webhook_url: `${runtimeOrigin}/api/webhooks/jjuma`,
+      };
+
+      const callCreateUpstream = (payloadObj: Record<string, any>) =>
+        fetch(`${JJUMA_API_BASE}/api/v1/payments/create`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            Authorization: `Bearer ${secretKey}`,
+          },
+          body: JSON.stringify(payloadObj),
+        });
+
+      let upstreamRes = await callCreateUpstream(createPayload);
+      if (upstreamRes.status === 400 || upstreamRes.status === 422) {
+        const retryPayload = { ...createPayload };
+        delete retryPayload.payment_method;
+        upstreamRes = await callCreateUpstream(retryPayload);
+      }
 
       const upstreamJson: any = await upstreamRes.json().catch(() => ({}));
       const data = upstreamJson?.data || upstreamJson || {};
@@ -10089,7 +10120,7 @@ async function handleJjuma(request: Request, url: URL, env: Env): Promise<Respon
         reference: String(data.reference || reference),
         amountUgx: Number(data.amount || amountUgx),
         currency: 'UGX',
-        checkoutUrl: '',
+        checkoutUrl: sanitizeWorkerCheckoutUrl(data.checkout_url || data.payment_url || ''),
         merchantName: 'Kumpi Market Uganda',
       });
     }
@@ -10167,6 +10198,7 @@ async function handleJjuma(request: Request, url: URL, env: Env): Promise<Respon
         body.clientRequestId || `kmu-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
         80
       );
+      const redirectUrl = sanitizeWorkerRedirectUrl(body.redirectUrl);
 
       if (!isValidWorkerJjumaSlug(slug) || !senderName || !senderPhone || !Number.isFinite(amount) || amount <= 0) {
         return jsonResponse({ error: 'Locked checkout details are incomplete. Go back to verify form details.' }, 400);
@@ -10209,6 +10241,7 @@ async function handleJjuma(request: Request, url: URL, env: Env): Promise<Respon
           source_currency: 'UGX',
           currency: 'UGX',
           display_amount: displayAmount,
+          redirect_url: redirectUrl,
           provider: 'auto',
           client_request_id: clientRequestId,
         };
@@ -10224,12 +10257,24 @@ async function handleJjuma(request: Request, url: URL, env: Env): Promise<Respon
         return { upstreamRes, payData };
       };
 
-      const quoteSnapshot = await fetchLiveQuote();
-      const { upstreamRes, payData } = await submitPay(quoteSnapshot);
-      const upstreamMessage = String(payData?.detail || payData?.message || payData?.error || '').trim();
-      const isAlreadyInitializing =
-        upstreamRes.status === 409 ||
+      let quoteSnapshot = await fetchLiveQuote();
+      let { upstreamRes, payData } = await submitPay(quoteSnapshot);
+      const getErrText = (payload: any) =>
+        sanitizeMessage(payload?.detail || payload?.message || payload?.error, '');
+      let upstreamMessage = getErrText(payData);
+      let isAlreadyInitializing =
         /payment initialization is already in progress|initiali[sz]ation.*already.*progress/i.test(upstreamMessage);
+
+      // When upstream returns HTTP 409 because the quote/total changed (not an active lock),
+      // refresh the live quote and retry once before attempting in-flight recovery.
+      if (upstreamRes.status === 409 && !isAlreadyInitializing) {
+        quoteSnapshot = await fetchLiveQuote();
+        ({ upstreamRes, payData } = await submitPay(quoteSnapshot));
+        upstreamMessage = getErrText(payData);
+        isAlreadyInitializing =
+          upstreamRes.status === 409 ||
+          /payment initialization is already in progress|initiali[sz]ation.*already.*progress/i.test(upstreamMessage);
+      }
 
       // A duplicate/in-flight response must never trigger a second collection request.
       // Recover the original request using its stable client request ID instead.
@@ -10279,10 +10324,24 @@ async function handleJjuma(request: Request, url: URL, env: Env): Promise<Respon
           recoveryData?.provider_verification_required === false
         );
 
+        if (recoveredFailed) {
+          return jsonResponse(
+            {
+              success: false,
+              verified: false,
+              status: recoveredFailed,
+              referenceCode: recoveredReference,
+              clientRequestId,
+              error: sanitizeMessage(recoveryData?.message, `The previous payment attempt ${recoveredFailed}. Please try again.`),
+            },
+            400
+          );
+        }
+
         return jsonResponse({
           success: true,
           verified: recoveredIsVerified,
-          status: recoveredIsVerified ? 'successful' : recoveredFailed || 'initializing',
+          status: recoveredIsVerified ? 'successful' : 'initializing',
           action: 'provider_flow',
           existingRequest: true,
           redirectRequired: false,
@@ -10293,9 +10352,7 @@ async function handleJjuma(request: Request, url: URL, env: Env): Promise<Respon
           completionVerified: recoveredCompletionVerified,
           message: recoveredIsVerified
             ? 'Your existing Mobile Money payment has been recovered and verified.'
-            : recoveredFailed
-              ? sanitizeMessage(recoveryData?.message, `The existing payment ${recoveredFailed}.`)
-              : 'Your existing payment request is being recovered. No duplicate charge was created. If a Mobile Money PIN prompt is already on your phone, approve it; otherwise check payment status again shortly.',
+            : 'Your existing payment request is being recovered. No duplicate charge was created. If a Mobile Money PIN prompt is already on your phone, approve it; otherwise check payment status again shortly.',
         });
       }
 
@@ -10304,7 +10361,7 @@ async function handleJjuma(request: Request, url: URL, env: Env): Promise<Respon
           {
             success: false,
             verified: false,
-            error: sanitizeMessage(payData?.detail || payData?.message || payData?.error, 'Payment initiation failed'),
+            error: upstreamMessage || 'Payment initiation failed',
           },
           upstreamRes.status || 400
         );
@@ -10312,31 +10369,104 @@ async function handleJjuma(request: Request, url: URL, env: Env): Promise<Respon
 
       const status = String(payData?.status || '').trim().toLowerCase();
       const payAction = String(payData?.action || '').trim().toLowerCase();
-      if (payAction === 'redirect' || Boolean(payData?.redirect_required)) {
+      const provider = String(payData?.provider || '').trim().toLowerCase();
+      const flutterwaveCheckout =
+        payData?.flutterwave_checkout && typeof payData.flutterwave_checkout === 'object'
+          ? payData.flutterwave_checkout
+          : payData?.flutterwave && typeof payData.flutterwave === 'object'
+            ? payData.flutterwave
+            : null;
+      const rawCheckoutUrl = sanitizeWorkerCheckoutUrl(
+        payData?.checkout_url || payData?.payment_url || payData?.authorization_url || payData?.url || ''
+      );
+      const hostedFallbackUrl = rawCheckoutUrl || `https://pay.jjuma.com/${encodeURIComponent(slug)}`;
+      const referenceCode = String(
+        payData?.transaction_reference || payData?.transaction?.reference_code || payData?.reference_code || payData?.reference || ''
+      );
+
+      if (['failed', 'expired', 'cancelled', 'canceled', 'rejected', 'terminal_unsuccessful'].includes(status)) {
         return jsonResponse(
           {
             success: false,
             verified: false,
-            error:
-              'External payment redirects are disabled. Please use a valid Uganda MTN MoMo or Airtel Money phone number (e.g. 0772123456) to receive the direct PIN prompt on your phone.',
+            status,
+            referenceCode,
+            clientRequestId,
+            error: sanitizeMessage(payData?.message || payData?.detail, `Payment ${status}. Please try again.`),
           },
           400
         );
       }
 
-      const referenceCode = String(
-        payData?.transaction_reference || payData?.transaction?.reference_code || payData?.reference_code || ''
-      );
       const isVerified =
-        ['success', 'successful'].includes(status) &&
-        payData?.completion_verified === true &&
-        payData?.provider_verified === true;
+        ['success', 'successful', 'completed', 'paid'].includes(status) &&
+        ((payData?.completion_verified === true && payData?.provider_verified === true) || payData?.paid === true);
 
+      if (isVerified) {
+        return jsonResponse({
+          success: true,
+          verified: true,
+          status: 'successful',
+          action: payAction || 'provider_flow',
+          provider: provider || undefined,
+          redirectRequired: false,
+          checkoutUrl: '',
+          referenceCode,
+          clientRequestId,
+          message: sanitizeMessage(payData?.message, 'Payment verified successfully!'),
+        });
+      }
+
+      // In-page Flutterwave inline checkout (zero full-page redirect)
+      if ((payAction === 'inline' || status === 'inline') && provider !== 'iotec' && flutterwaveCheckout) {
+        return jsonResponse({
+          success: true,
+          verified: false,
+          status: status || 'pending',
+          action: 'inline',
+          provider: provider || 'flutterwave',
+          flutterwaveCheckout,
+          redirectRequired: false,
+          checkoutUrl: rawCheckoutUrl || hostedFallbackUrl,
+          referenceCode,
+          clientRequestId,
+          message: sanitizeMessage(
+            payData?.message,
+            'Complete your Mobile Money authorization in the secure payment overlay.'
+          ),
+        });
+      }
+
+      // Hosted redirect fallback when JJuma gateway requires external authorization
+      if (
+        payAction === 'redirect' ||
+        Boolean(payData?.redirect_required) ||
+        ((payAction === 'inline' || status === 'inline') && provider !== 'iotec' && !flutterwaveCheckout && Boolean(rawCheckoutUrl))
+      ) {
+        return jsonResponse({
+          success: true,
+          verified: false,
+          status: status || 'pending',
+          action: 'redirect',
+          provider: provider || undefined,
+          redirectRequired: true,
+          checkoutUrl: hostedFallbackUrl,
+          referenceCode,
+          clientRequestId,
+          message: sanitizeMessage(
+            payData?.message,
+            'Continue to Jjuma Pay secure checkout to authorize your Mobile Money payment.'
+          ),
+        });
+      }
+
+      // Direct in-app Mobile Money STK/USSD PIN prompt (iotec / yopayments / provider_flow)
       return jsonResponse({
         success: true,
-        verified: isVerified,
+        verified: false,
         status: status || 'pending',
         action: payAction || 'provider_flow',
+        provider: provider || undefined,
         redirectRequired: false,
         checkoutUrl: '',
         referenceCode,
@@ -10557,27 +10687,40 @@ async function handleLegacyJjumaCreate(request: Request, url: URL, env: Env): Pr
   const reference = `JJPAY-${isSubscriptionPayment ? 'SUB' : isRenewal ? 'REN' : 'POST'}-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`;
   const runtimeOrigin = 'https://www.kumpimarketuganda.com';
 
-  const upstreamRes = await fetch(`${JJUMA_API_BASE}/api/v1/payments/create`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-      Authorization: `Bearer ${secretKey}`,
-    },
-    body: JSON.stringify({
-      amount: amountUgx,
-      currency: 'UGX',
-      description: isSubscriptionPayment
-        ? `Kumpi Market ${resolvedPackageName} Subscription`
-        : isRenewal
-          ? `Kumpi Market Ad Renewal: ${listingTitle.slice(0, 40)}`
-          : `Kumpi Market ${resolvedPackageName}: ${listingTitle.slice(0, 40)}`,
-      customer_name: payerName,
-      customer_email: payerEmail,
-      customer_phone: payerPhone,
-      webhook_url: `${runtimeOrigin}/api/webhooks/jjuma`,
-    }),
-  });
+  const legacyCreatePayload: Record<string, any> = {
+    amount: amountUgx,
+    currency: 'UGX',
+    payment_method: 'mobile_money',
+    description: isSubscriptionPayment
+      ? `Kumpi Market ${resolvedPackageName} Subscription`
+      : isRenewal
+        ? `Kumpi Market Ad Renewal: ${listingTitle.slice(0, 40)}`
+        : `Kumpi Market ${resolvedPackageName}: ${listingTitle.slice(0, 40)}`,
+    customer_name: payerName,
+    customer_email: payerEmail,
+    customer_phone: payerPhone,
+    redirect_url: `${runtimeOrigin}/?kmu_pay_return=1`,
+    cancel_redirect_url: `${runtimeOrigin}/?kmu_pay_return=1&status=cancelled`,
+    webhook_url: `${runtimeOrigin}/api/webhooks/jjuma`,
+  };
+
+  const callLegacyCreate = (payloadObj: Record<string, any>) =>
+    fetch(`${JJUMA_API_BASE}/api/v1/payments/create`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+        Authorization: `Bearer ${secretKey}`,
+      },
+      body: JSON.stringify(payloadObj),
+    });
+
+  let upstreamRes = await callLegacyCreate(legacyCreatePayload);
+  if (upstreamRes.status === 400 || upstreamRes.status === 422) {
+    const retryPayload = { ...legacyCreatePayload };
+    delete retryPayload.payment_method;
+    upstreamRes = await callLegacyCreate(retryPayload);
+  }
 
   const upstreamJson: any = await upstreamRes.json().catch(() => ({}));
   const jjumaData = upstreamJson?.data || upstreamJson;
@@ -10623,7 +10766,7 @@ async function handleLegacyJjumaCreate(request: Request, url: URL, env: Env): Pr
         transactionId: jjumaTxnId,
         reference: jjumaRef,
         amountUgx,
-        checkoutUrl: '',
+        checkoutUrl: sanitizeWorkerCheckoutUrl(jjumaData.checkout_url || jjumaData.payment_url || ''),
       },
       201
     );
