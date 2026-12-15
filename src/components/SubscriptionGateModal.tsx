@@ -24,7 +24,6 @@ import {
   Trash2,
   Sparkles,
   LogIn,
-  ExternalLink
 } from 'lucide-react';
 
 export const SubscriptionGateModal: React.FC = () => {
@@ -79,7 +78,6 @@ export const SubscriptionGateModal: React.FC = () => {
   } | null>(null);
   const [activatedPkgName, setActivatedPkgName] = useState<string>('');
   const [checkoutWarning, setCheckoutWarning] = useState<string>('');
-  const [hostedCheckoutUrl, setHostedCheckoutUrl] = useState<string>('');
 
   const currentSubTier = userSubscription?.subscription
     ? resolveSubscriptionTierId(userSubscription.subscription.packageId)
@@ -95,7 +93,6 @@ export const SubscriptionGateModal: React.FC = () => {
       setIsInitiatingPay(false);
       setIsVerifying(false);
       setCheckoutWarning('');
-      setHostedCheckoutUrl('');
       return;
     }
 
@@ -896,6 +893,11 @@ export const SubscriptionGateModal: React.FC = () => {
             </div>
 
             <div className="p-4 border-t border-slate-200 bg-white space-y-2 shrink-0">
+              {!settings?.jjumaDirectPayEnabled && (
+                <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">
+                  Mobile Money direct payment is currently disabled. Enable Direct API Payment in Kumpi admin settings to accept payments from this Kumpi checkout.
+                </p>
+              )}
               {Boolean(settings?.jjumaDirectPayEnabled) && (
                 <button
                   type="button"
@@ -913,21 +915,6 @@ export const SubscriptionGateModal: React.FC = () => {
                   </span>
                 </button>
               )}
-              <button
-                type="button"
-                onClick={handleOpenHostedCheckout}
-                disabled={isInitiatingPay}
-                className={`w-full min-h-[44px] py-2.5 px-4 disabled:opacity-60 font-bold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 cursor-pointer ${
-                  Boolean(settings?.jjumaDirectPayEnabled)
-                    ? 'bg-slate-900 hover:bg-slate-800 text-white'
-                    : 'bg-emerald-700 hover:bg-emerald-800 text-white'
-                }`}
-              >
-                <ExternalLink className="w-4 h-4" />
-                <span>
-                  {`Pay UGX ${(jjumaQuote?.totalToPay || jjumaSession.amountUgx).toLocaleString()} via Jjuma Hosted Checkout`}
-                </span>
-              </button>
             </div>
           </div>
         )}
@@ -970,7 +957,6 @@ export const SubscriptionGateModal: React.FC = () => {
           </div>
         )}
       </div>
-}
     </div>
   );
 };
