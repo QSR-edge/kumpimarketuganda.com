@@ -522,20 +522,7 @@ export async function ensureUsersD1Schema(force = false): Promise<{ ok: boolean;
 }
 
 function sanitizeUserRecord(u: User | Record<string, any>): Record<string, any> {
-  const {
-    password: _pw,
-    tokensValidAfterSec: _tva,
-    avatarR2Key: _ak,
-    nationalIdR2Key: _nk,
-    walletPinHash: wph,
-    walletPin: _wp,
-    pinHash: _ph,
-    walletPinSalt: _wps,
-    walletPinFailedAttempts: _wpfa,
-    walletPinLockedUntil: _wplu,
-    ...safe
-  } = (u || {}) as any;
-  safe.hasWalletPin = Boolean((typeof wph === 'string' && wph.length > 0) || (u as any)?.hasWalletPin === true);
+  const { password: _pw, ...safe } = u as any;
   return safe;
 }
 
@@ -697,7 +684,8 @@ function buildSettingsMutation(s: PlatformSettings | Record<string, any>, docId 
   const freePost = Boolean(s.freePostingEnabled ?? (s as any).free_posting_enabled ?? false);
   const freeRen = Boolean(s.freeRenewalEnabled ?? (s as any).free_renewal_enabled ?? false);
   const freeBoost = Boolean((s as any).freeBoostEnabled ?? (s as any).free_boost_enabled ?? false);
-  const hostedCheckout = Boolean((s as any).hostedCheckoutEnabled ?? (s as any).hosted_checkout_enabled ?? true);
+  const jjumaDirectPayEnabled = Boolean((s as any).jjumaDirectPayEnabled ?? (s as any).jjuma_direct_pay_enabled ?? false);
+  const jjumaHostedCheckoutUrl = String((s as any).jjumaHostedCheckoutUrl ?? (s as any).jjuma_hosted_checkout_url ?? '');
   const rawBoostPrice = (s as any).boostPriceUgx ?? (s as any).boost_price_ugx;
   const boostPriceUgx = typeof rawBoostPrice === 'number' && Number.isFinite(rawBoostPrice) ? Math.max(0, rawBoostPrice) : undefined;
   const heroNotice = String(s.heroNotice ?? (s as any).hero_notice ?? '');
@@ -728,8 +716,10 @@ function buildSettingsMutation(s: PlatformSettings | Record<string, any>, docId 
     free_renewal_enabled: freeRen,
     freeBoostEnabled: freeBoost,
     free_boost_enabled: freeBoost,
-    hostedCheckoutEnabled: hostedCheckout,
-    hosted_checkout_enabled: hostedCheckout,
+    jjumaDirectPayEnabled,
+    jjuma_direct_pay_enabled: jjumaDirectPayEnabled,
+    jjumaHostedCheckoutUrl,
+    jjuma_hosted_checkout_url: jjumaHostedCheckoutUrl,
     ...(boostPriceUgx !== undefined ? { boostPriceUgx, boost_price_ugx: boostPriceUgx } : {}),
     boostBannerDurationDays: Math.max(1, Number((s as any).boostBannerDurationDays ?? 14)),
     boostBannerRotationSeconds: Math.max(3, Number((s as any).boostBannerRotationSeconds ?? 5)),
@@ -787,7 +777,7 @@ function buildSettingsMutation(s: PlatformSettings | Record<string, any>, docId 
 }
 
 function buildUserMutation(user: User | Record<string, any>): { sql: string; params: unknown[] }[] {
-  const { password: _pw, walletPin: _wp, hasWalletPin: _hwp, ...safe } = (user || {}) as any;
+  const safe = sanitizeUserRecord(user);
   const raw = JSON.stringify(safe);
   const ts = nowIso();
   const permsJson = JSON.stringify(
@@ -1517,7 +1507,8 @@ export async function getSettingsFromD1(): Promise<PlatformSettings | null> {
     const freePost = Boolean(parsed.freePostingEnabled ?? parsed.free_posting_enabled ?? false);
     const freeRen = Boolean(parsed.freeRenewalEnabled ?? parsed.free_renewal_enabled ?? false);
     const freeBoost = Boolean(parsed.freeBoostEnabled ?? parsed.free_boost_enabled ?? false);
-    const hostedCheckout = Boolean(parsed.hostedCheckoutEnabled ?? parsed.hosted_checkout_enabled ?? true);
+    const jjumaDirectPayEnabled = Boolean(parsed.jjumaDirectPayEnabled ?? parsed.jjuma_direct_pay_enabled ?? false);
+    const jjumaHostedCheckoutUrl = String(parsed.jjumaHostedCheckoutUrl ?? parsed.jjuma_hosted_checkout_url ?? '');
     const rawBoostPrice = parsed.boostPriceUgx ?? parsed.boost_price_ugx;
     const boostPriceUgx = typeof rawBoostPrice === 'number' && Number.isFinite(rawBoostPrice) ? Math.max(0, rawBoostPrice) : undefined;
     const heroNotice = String(parsed.heroNotice ?? parsed.hero_notice ?? '');
@@ -1548,8 +1539,10 @@ export async function getSettingsFromD1(): Promise<PlatformSettings | null> {
       free_renewal_enabled: freeRen,
       freeBoostEnabled: freeBoost,
       free_boost_enabled: freeBoost,
-      hostedCheckoutEnabled: hostedCheckout,
-      hosted_checkout_enabled: hostedCheckout,
+      jjumaDirectPayEnabled,
+      jjuma_direct_pay_enabled: jjumaDirectPayEnabled,
+      jjumaHostedCheckoutUrl,
+      jjuma_hosted_checkout_url: jjumaHostedCheckoutUrl,
       ...(boostPriceUgx !== undefined ? { boostPriceUgx, boost_price_ugx: boostPriceUgx } : {}),
       boostBannerDurationDays: Math.max(1, Number(parsed.boostBannerDurationDays ?? 14)),
       boostBannerRotationSeconds: Math.max(3, Number(parsed.boostBannerRotationSeconds ?? 5)),

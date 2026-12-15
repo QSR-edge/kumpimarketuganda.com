@@ -199,198 +199,29 @@ export function clearActiveCheckoutContext(): void {
   setActiveCheckoutContext(null);
 }
 
-export function buildJjumaReturnUrl(slug?: string, ref?: string): string {
-  const origin =
-    typeof window !== 'undefined' && window.location?.origin?.startsWith('https://')
-      ? window.location.origin
-      : 'https://www.kumpimarketuganda.com';
-  const qs = new URLSearchParams({ kmu_pay_return: '1' });
-  if (slug) qs.set('slug', slug);
-  if (ref) qs.set('ref', ref);
-  return `${origin}/?${qs.toString()}`;
-}
-
-export function isTerminalPaymentFailure(status?: string): boolean {
-  const s = String(status || '').trim().toLowerCase();
-  return ['failed', 'expired', 'cancelled', 'canceled', 'rejected', 'terminal_unsuccessful'].includes(s);
-}
-
-export function getOrCreateJjumaRequestId(slug: string, prefix = 'kmu'): string {
-  const fallback = `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  if (typeof window === 'undefined' || !slug) return fallback;
-  const key = `kmu_jjuma_request_${slug}`;
-  try {
-    let existing = localStorage.getItem(key) || '';
-    if (!existing) {
-      existing = fallback;
-      localStorage.setItem(key, existing);
-    }
-    return existing;
-  } catch {
-    return fallback;
-  }
-}
-
-export function clearJjumaRequestId(slug?: string): void {
-  if (typeof window === 'undefined' || !slug) return;
-  try {
-    localStorage.removeItem(`kmu_jjuma_request_${slug}`);
-  } catch {}
-}
-
-let flutterwaveScriptPromise: Promise<boolean> | null = null;
-
-function ensureFlutterwaveInlineScript(): Promise<boolean> {
-  if (typeof window === 'undefined' || typeof document === 'undefined') {
-    return Promise.resolve(false);
-  }
-  if (typeof (window as any).FlutterwaveCheckout === 'function') {
-    return Promise.resolve(true);
-  }
-  if (flutterwaveScriptPromise) return flutterwaveScriptPromise;
-
-  flutterwaveScriptPromise = new Promise<boolean>((resolve) => {
-    const existing = document.querySelector('script[data-kmu-flw-inline="1"]') as HTMLScriptElement | null;
-    if (existing) {
-      if (typeof (window as any).FlutterwaveCheckout === 'function') {
-        resolve(true);
-        return;
+export function getSafeJjumaHostedUrl(rawUrl?: string, transactionId?: string): string {
+  const cleanTxn = String(transactionId || '').trim();
+  const fallback =
+    cleanTxn && /^[A-Za-z0-9_.-]{2,128}$/.test(cleanTxn)
+      ? `https://pay.jjuma.com/pay/${encodeURIComponent(cleanTxn)}`
+      : '';
+  if (typeof rawUrl === 'string' && rawUrl.trim()) {
+    try {
+      const u = new URL(rawUrl.trim());
+      const host = u.hostname.toLowerCase();
+      if (
+        u.protocol === 'https:' &&
+        (host === 'pay.jjuma.com' ||
+          (host.endsWith('.jjuma.com') && host !== 'dashboard.jjuma.com' && host !== 'api.jjuma.com')) &&
+        u.pathname &&
+        u.pathname !== '/' &&
+        !u.pathname.startsWith('/dashboard')
+      ) {
+        return u.toString();
       }
-      const waitTimer = window.setTimeout(() => {
-        resolve(typeof (window as any).FlutterwaveCheckout === 'function');
-      }, 6000);
-      existing.addEventListener(
-        'load',
-        () => {
-          window.clearTimeout(waitTimer);
-          resolve(typeof (window as any).FlutterwaveCheckout === 'function');
-        },
-        { once: true }
-      );
-      existing.addEventListener(
-        'error',
-        () => {
-          window.clearTimeout(waitTimer);
-          flutterwaveScriptPromise = null;
-          resolve(false);
-        },
-        { once: true }
-      );
-      return;
-    }
-
-    const script = document.createElement('script');
-    script.src = 'https://checkout.flutterwave.com/v3.js';
-    script.async = true;
-    script.setAttribute('data-kmu-flw-inline', '1');
-    const timeoutId = window.setTimeout(() => {
-      flutterwaveScriptPromise = null;
-      resolve(false);
-    }, 8000);
-    script.onload = () => {
-      window.clearTimeout(timeoutId);
-      const ok = typeof (window as any).FlutterwaveCheckout === 'function';
-      if (!ok) flutterwaveScriptPromise = null;
-      resolve(ok);
-    };
-    script.onerror = () => {
-      window.clearTimeout(timeoutId);
-      flutterwaveScriptPromise = null;
-      resolve(false);
-    };
-    document.head.appendChild(script);
-  });
-
-  return flutterwaveScriptPromise;
-}
-
-export async function launchJjumaInlineCheckout(
-  flutterwaveConfig: Record<string, any> | null | undefined,
-  callbacks?: {
-    onComplete?: (response: any) => void;
-    onClose?: () => void;
+    } catch {}
   }
-): Promise<'opened' | 'unavailable'> {
-  if (!flutterwaveConfig || typeof flutterwaveConfig !== 'object' || typeof window === 'undefined') {
-    return 'unavailable';
-  }
-  const ready = await ensureFlutterwaveInlineScript();
-  const fn = (window as any).FlutterwaveCheckout;
-  if (!ready || typeof fn !== 'function') {
-    return 'unavailable';
-  }
-  try {
-    const rawCustomer =
-      flutterwaveConfig.customer && typeof flutterwaveConfig.customer === 'object'
-        ? flutterwaveConfig.customer
-        : {};
-    const customerPhone =
-      rawCustomer.phone_number || rawCustomer.phone || rawCustomer.phonenumber || '';
-    const cleanedCustomizations =
-      flutterwaveConfig.customizations && typeof flutterwaveConfig.customizations === 'object'
-        ? Object.fromEntries(
-            Object.entries(flutterwaveConfig.customizations).filter(
-              ([, v]) => typeof v === 'string' && v.trim().length > 0
-            )
-          )
-        : undefined;
-    const {
-      redirect_url: _omitRedirectUrl,
-      redirectUrl: _omitCamelRedirectUrl,
-      ...restConfig
-    } = flutterwaveConfig;
-    const checkoutPayload: Record<string, any> = {
-      ...restConfig,
-      amount: Number(flutterwaveConfig.amount || 0),
-      currency: String(flutterwaveConfig.currency || 'UGX'),
-      payment_options:
-        flutterwaveConfig.payment_options ||
-        'mobilemoneyuganda,card,ussd,banktransfer',
-      customer: {
-        ...rawCustomer,
-        phone_number: customerPhone,
-      },
-      meta:
-        flutterwaveConfig.meta && typeof flutterwaveConfig.meta === 'object'
-          ? flutterwaveConfig.meta
-          : {},
-      subaccounts: Array.isArray(flutterwaveConfig.subaccounts)
-        ? flutterwaveConfig.subaccounts
-        : undefined,
-      callback: (resp: any) => {
-        try {
-          callbacks?.onComplete?.(resp);
-        } catch {}
-      },
-      onclose: () => {
-        try {
-          callbacks?.onClose?.();
-        } catch {}
-      },
-    };
-    if (cleanedCustomizations && Object.keys(cleanedCustomizations).length > 0) {
-      checkoutPayload.customizations = cleanedCustomizations;
-    } else {
-      delete checkoutPayload.customizations;
-    }
-    fn(checkoutPayload);
-    return 'opened';
-  } catch {
-    return 'unavailable';
-  }
-}
-
-export function navigateToJjumaCheckout(checkoutUrl?: string): boolean {
-  if (typeof window === 'undefined' || !checkoutUrl || !checkoutUrl.startsWith('https://')) {
-    return false;
-  }
-  try {
-    if (window.self === window.top) {
-      window.location.assign(checkoutUrl);
-      return true;
-    }
-  } catch {}
-  return false;
+  return fallback;
 }
 
 export function isMockListingId(id?: string): boolean {
@@ -444,37 +275,13 @@ if (typeof window !== 'undefined') {
   } catch {}
 }
 
-const KUMPI_CANONICAL_API_BASE = 'https://www.kumpimarketuganda.com/api';
-
-export const API_BASE = (() => {
-  if (typeof window === 'undefined') return '/api';
-  const protocol = window.location.protocol;
-  const host = window.location.hostname.toLowerCase();
-  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
-  if (
-    protocol === 'file:' ||
-    protocol === 'capacitor:' ||
-    protocol === 'ionic:' ||
-    ua.includes('KumpiMarketApp')
-  ) {
-    return KUMPI_CANONICAL_API_BASE;
-  }
-  // Use same-origin /api on both kumpimarketuganda.com and www.kumpimarketuganda.com
-  // to avoid cross-origin CORS preflights and extra TLS handshakes on mobile data.
-  if (host === 'kumpimarketuganda.com' || host === 'www.kumpimarketuganda.com') {
-    return '/api';
-  }
-  return '/api';
-})();
-
-function getAlternateApiBase(): string | null {
-  if (typeof window === 'undefined') return null;
-  const host = window.location.hostname.toLowerCase();
-  if (API_BASE !== '/api') return null;
-  if (host === 'kumpimarketuganda.com') return 'https://www.kumpimarketuganda.com/api';
-  if (host === 'www.kumpimarketuganda.com') return 'https://kumpimarketuganda.com/api';
-  return null;
-}
+export const API_BASE =
+  typeof window !== 'undefined' &&
+  (window.location.protocol === 'file:' ||
+    window.location.protocol === 'capacitor:' ||
+    window.location.protocol === 'ionic:')
+    ? 'https://kumpimarketuganda.com/api'
+    : '/api';
 
 export const isStaticHosting = (): boolean => {
   if (typeof window === 'undefined') return false;
@@ -487,26 +294,24 @@ export const isStaticHosting = (): boolean => {
 
 let isServerBackendAvailable = !isStaticHosting();
 
-export async function fetchApi<T>(path: string, options: RequestInit = {}, user?: User | null, timeoutMs = 18000): Promise<T> {
+export async function fetchApi<T>(path: string, options: RequestInit = {}, user?: User | null): Promise<T> {
   if (!isServerBackendAvailable || isStaticHosting()) {
     throw new Error(`Cloudflare D1 mode: ${path} handled via Cloudflare D1 & R2`);
   }
 
-  const isSafeRead = (options.method || 'GET').toUpperCase() === 'GET';
   const executeFetch = async (forceRefreshToken: boolean) => {
     const headers = new Headers(options.headers || {});
     headers.set('Content-Type', 'application/json');
-    headers.set('Accept', 'application/json');
     const idToken = await getFirebaseIdToken(forceRefreshToken);
-    if (idToken) headers.set('Authorization', `Bearer ${idToken}`);
-
+    if (idToken) {
+      headers.set('Authorization', `Bearer ${idToken}`);
+    }
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(), 6500);
     try {
       return await fetch(`${API_BASE}${path}`, {
         ...options,
         headers,
-        cache: 'no-store',
         signal: options.signal || controller.signal
       });
     } finally {
@@ -517,33 +322,17 @@ export async function fetchApi<T>(path: string, options: RequestInit = {}, user?
   let response: Response;
   try {
     response = await executeFetch(false);
-    if (response.status === 401) response = await executeFetch(true);
-
-    // Mobile connections can briefly drop or stall. Retry only idempotent GET
-    // requests; never replay a payment, upload, or other write operation.
-    if (isSafeRead && [408, 425, 429, 502, 503, 504].includes(response.status)) {
-      await new Promise(resolve => setTimeout(resolve, 700));
-      response = await executeFetch(false);
-      if (response.status === 401) response = await executeFetch(true);
+    if (response.status === 401) {
+      response = await executeFetch(true);
     }
   } catch {
-    if (!isSafeRead || options.signal?.aborted) {
-      throw new Error(`API endpoint ${path} unreachable (offline or timeout)`);
-    }
-    try {
-      await new Promise(resolve => setTimeout(resolve, 700));
-      response = await executeFetch(false);
-      if (response.status === 401) response = await executeFetch(true);
-    } catch {
-      throw new Error(`API endpoint ${path} unreachable (offline or timeout)`);
-    }
+    throw new Error(`API endpoint ${path} unreachable (offline or timeout)`);
   }
 
   const contentType = response.headers.get('content-type') || '';
   if (contentType.includes('text/html') || response.status === 405 || (response.status === 404 && !contentType.includes('application/json'))) {
-    // Do not permanently disable the API after one bad edge/network response.
-    // A transient response on mobile data must not break every later fetch.
-    throw new Error(`API endpoint ${path} returned ${response.status === 405 ? '405 Method Not Allowed' : 'HTML/404'}`);
+    isServerBackendAvailable = false;
+    throw new Error(`API endpoint ${path} returned ${response.status === 405 ? '405 Method Not Allowed' : 'HTML/404'} (static server mode)`);
   }
 
   if (!response.ok) {
@@ -562,6 +351,7 @@ export async function fetchApi<T>(path: string, options: RequestInit = {}, user?
       } catch {}
     }
     if (response.status === 404 && errorMsg.toLowerCase().includes('api endpoint not found')) {
+      isServerBackendAvailable = false;
       errorCode = errorCode || 'ENDPOINT_NOT_FOUND';
     }
     const err = new Error(errorMsg) as Error & { code?: string; status?: number };
@@ -570,12 +360,13 @@ export async function fetchApi<T>(path: string, options: RequestInit = {}, user?
     throw err;
   }
 
-  const responseText = await response.text();
-  if (!responseText || responseText.trim().startsWith('<')) {
+  const text = await response.text();
+  if (!text || text.trim().startsWith('<')) {
+    isServerBackendAvailable = false;
     throw new Error(`API endpoint ${path} returned invalid non-JSON content`);
   }
 
-  return JSON.parse(responseText) as T;
+  return JSON.parse(text) as T;
 }
 
 let cachedSettings: PlatformSettings | null = null;
@@ -585,7 +376,6 @@ let cachedCategoriesAt = 0;
 let cachedBoostedBanner: Advertisement[] | null = null;
 let cachedBoostedBannerAt = 0;
 const cachedListingsByQuery = new Map<string, { data: Advertisement[]; timestamp: number }>();
-const inFlightListingRequests = new Map<string, Promise<Advertisement[]>>();
 const cachedWantedByQuery = new Map<string, { data: WantedRequest[]; timestamp: number }>();
 let lastFirestoreListingsFetchMs = 0;
 
@@ -679,197 +469,114 @@ async function syncRecordToBackend(
   }
 }
 
-async function fetchAccountWorkerJson<T = any>(
-  pathAndQuery: string,
-  options: RequestInit = {},
-  timeoutMs = 12000,
-  retrySafeRead = true
-): Promise<T> {
-  const providedHeaders = new Headers(options.headers || {});
-  const hadExplicitAuth = providedHeaders.has('Authorization');
-  const isSafeRead = (options.method || 'GET').toUpperCase() === 'GET';
-  const allowRetry = retrySafeRead && isSafeRead;
+async function fetchAccountWorkerJson<T = any>(pathAndQuery: string, options: RequestInit = {}): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 11000);
+  try {
+    const providedHeaders = new Headers(options.headers || {});
+    const hadExplicitAuth = providedHeaders.has('Authorization');
 
-  const executeRequest = async (forceRefreshToken: boolean) => {
-    const headers = new Headers(options.headers || {});
-    headers.set('Content-Type', 'application/json');
-    headers.set('Accept', 'application/json');
-    if (!hadExplicitAuth || forceRefreshToken) {
-      const token = await getFirebaseIdToken(forceRefreshToken);
-      if (token) headers.set('Authorization', `Bearer ${token}`);
-    }
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      return await fetch(`${ACCOUNT_WORKER_BASE}/api/d1${pathAndQuery}`, {
+    const executeRequest = async (forceRefreshToken: boolean) => {
+      const headers = new Headers(options.headers || {});
+      headers.set('Content-Type', 'application/json');
+      headers.set('Accept', 'application/json');
+      if (!hadExplicitAuth || forceRefreshToken) {
+        const token = await getFirebaseIdToken(forceRefreshToken);
+        if (token) {
+          headers.set('Authorization', `Bearer ${token}`);
+        }
+      }
+      return fetch(`${ACCOUNT_WORKER_BASE}/api/d1${pathAndQuery}`, {
         ...options,
         headers,
         cache: 'no-store',
         signal: options.signal || controller.signal
       });
-    } finally {
-      clearTimeout(timer);
-    }
-  };
-
-  let res: Response;
-  try {
-    res = await executeRequest(false);
-    if (res.status === 401 && !hadExplicitAuth) res = await executeRequest(true);
-    if (allowRetry && [408, 425, 429, 502, 503, 504].includes(res.status)) {
-      await new Promise(resolve => setTimeout(resolve, 500));
-      res = await executeRequest(false);
-      if (res.status === 401 && !hadExplicitAuth) res = await executeRequest(true);
-    }
-  } catch (error) {
-    if (!allowRetry || options.signal?.aborted) throw error;
-    await new Promise(resolve => setTimeout(resolve, 500));
-    res = await executeRequest(false);
-    if (res.status === 401 && !hadExplicitAuth) res = await executeRequest(true);
-  }
-
-  const ct = res.headers.get('content-type') || '';
-  const json = ct.includes('application/json') ? await res.json().catch(() => null) : null;
-  if (!res.ok || !json) {
-    if (res.status === 403 && !pathAndQuery.includes('action=user') && typeof window !== 'undefined') {
-      try {
-        window.dispatchEvent(new CustomEvent('findit:enforcement-sync-needed'));
-      } catch {}
-    }
-    const err = new Error(json?.error || `Account service HTTP ${res.status}`) as Error & {
-      code?: string;
-      status?: number;
-      user?: User;
     };
-    err.status = res.status;
-    if (json?.code) err.code = json.code;
-    if (json?.user) err.user = json.user;
-    throw err;
+
+    let res = await executeRequest(false);
+    if (res.status === 401 && !hadExplicitAuth) {
+      res = await executeRequest(true);
+    }
+
+    const ct = res.headers.get('content-type') || '';
+    const json = ct.includes('application/json') ? await res.json().catch(() => null) : null;
+    if (!res.ok || !json) {
+      if (res.status === 403 && !pathAndQuery.includes('action=user') && typeof window !== 'undefined') {
+        try {
+          window.dispatchEvent(new CustomEvent('findit:enforcement-sync-needed'));
+        } catch {}
+      }
+      const err = new Error(json?.error || `Account service HTTP ${res.status}`) as Error & {
+        code?: string;
+        status?: number;
+        user?: User;
+      };
+      err.status = res.status;
+      if (json?.code) err.code = json.code;
+      if (json?.user) err.user = json.user;
+      throw err;
+    }
+    if (json && json.configured === false) {
+      throw new Error('Private user account database is not configured.');
+    }
+    return json as T;
+  } finally {
+    clearTimeout(timer);
   }
-  if (json && json.configured === false) {
-    throw new Error('Private user account database is not configured.');
-  }
-  return json as T;
 }
 
-async function fetchD1Json<T = any>(
-  pathAndQuery: string,
-  options: RequestInit = {},
-  timeoutMs = 15000,
-  retrySafeRead = true,
-  requireAuth = false
-): Promise<T> {
-  const providedHeaders = new Headers(options.headers || {});
-  const hadExplicitAuth = providedHeaders.has('Authorization');
+async function fetchD1Json<T = any>(pathAndQuery: string, options: RequestInit = {}): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 9000);
+  try {
+    const providedHeaders = new Headers(options.headers || {});
+    const hadExplicitAuth = providedHeaders.has('Authorization');
 
-  const executeD1Fetch = async (forceRefreshToken: boolean, baseUrl = API_BASE) => {
-    const headers = new Headers(options.headers || {});
-    headers.set('Content-Type', 'application/json');
-    headers.set('Accept', 'application/json');
-    if (!hadExplicitAuth || forceRefreshToken) {
-      const token = await getFirebaseIdToken(forceRefreshToken);
-      if (token) {
-        headers.set('Authorization', `Bearer ${token}`);
-      } else if (requireAuth) {
-        const authErr = new Error('Authentication token unavailable on current network.') as Error & {
-          code?: string;
-          status?: number;
-        };
-        authErr.status = 401;
-        authErr.code = 'AUTH_TOKEN_UNAVAILABLE';
-        throw authErr;
+    const executeD1Fetch = async (forceRefreshToken: boolean) => {
+      const headers = new Headers(options.headers || {});
+      headers.set('Content-Type', 'application/json');
+      headers.set('Accept', 'application/json');
+      if (!hadExplicitAuth || forceRefreshToken) {
+        const token = await getFirebaseIdToken(forceRefreshToken);
+        if (token) {
+          headers.set('Authorization', `Bearer ${token}`);
+        }
       }
-    }
-
-    // Give each retry its own timeout controller; a timed-out first attempt
-    // must not leave the retry attached to an already-aborted signal.
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      return await fetch(`${baseUrl}/d1${pathAndQuery}`, {
+      return fetch(`${API_BASE}/d1${pathAndQuery}`, {
         ...options,
         headers,
         cache: 'no-store',
         signal: options.signal || controller.signal
       });
-    } finally {
-      clearTimeout(timer);
-    }
-  };
-
-  const isSafeRead = (options.method || 'GET').toUpperCase() === 'GET';
-  const retryDelays = [500, 1100];
-  let res: Response | null = null;
-  let lastError: unknown = null;
-  const maxAttempts = retrySafeRead && isSafeRead ? 3 : 1;
-  const altBase = isSafeRead ? getAlternateApiBase() : null;
-
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const useAlt = attempt === maxAttempts - 1 && altBase && lastError !== null;
-    const base = useAlt ? altBase : API_BASE;
-    try {
-      res = await executeD1Fetch(false, base);
-      if (res.status === 401 && !hadExplicitAuth) {
-        res = await executeD1Fetch(true, base);
-      }
-      if (retrySafeRead && isSafeRead && [408, 425, 429, 502, 503, 504].includes(res.status) && attempt < maxAttempts - 1) {
-        await new Promise(resolve => setTimeout(resolve, retryDelays[attempt] ?? 800));
-        continue;
-      }
-      break;
-    } catch (error: any) {
-      lastError = error;
-      if (
-        error?.code === 'AUTH_TOKEN_UNAVAILABLE' ||
-        !isSafeRead ||
-        !retrySafeRead ||
-        options.signal?.aborted ||
-        attempt >= maxAttempts - 1
-      ) {
-        throw error;
-      }
-      await new Promise(resolve => setTimeout(resolve, retryDelays[attempt] ?? 800));
-    }
-  }
-
-  if (!res) {
-    throw lastError instanceof Error ? lastError : new Error('Database request failed.');
-  }
-
-  const ct = res.headers.get('content-type') || '';
-  const json = ct.includes('application/json') ? await res.json().catch(() => null) : null;
-  if (!res.ok || !json) {
-    if (res.status === 403 && typeof window !== 'undefined') {
-      try {
-        window.dispatchEvent(new CustomEvent('findit:enforcement-sync-needed'));
-      } catch {}
-    }
-    const err = new Error(json?.error || `Database HTTP ${res.status}`) as Error & {
-      code?: string;
-      status?: number;
-      user?: User;
-      withdrawal?: AmbassadorWithdrawal;
-      stats?: AmbassadorStats;
-      referrals?: AmbassadorReferral[];
-      commissions?: AmbassadorCommission[];
-      withdrawals?: AmbassadorWithdrawal[];
-      fundsRestored?: boolean;
     };
-    err.status = res.status;
-    if (json?.code) err.code = json.code;
-    if (json?.user) err.user = json.user;
-    if (json?.withdrawal) err.withdrawal = json.withdrawal;
-    if (json?.stats) err.stats = json.stats;
-    if (Array.isArray(json?.referrals)) err.referrals = json.referrals;
-    if (Array.isArray(json?.commissions)) err.commissions = json.commissions;
-    if (Array.isArray(json?.withdrawals)) err.withdrawals = json.withdrawals;
-    if (typeof json?.fundsRestored === 'boolean') err.fundsRestored = json.fundsRestored;
-    throw err;
+
+    let res = await executeD1Fetch(false);
+    if (res.status === 401 && !hadExplicitAuth) {
+      res = await executeD1Fetch(true);
+    }
+
+    const ct = res.headers.get('content-type') || '';
+    const json = ct.includes('application/json') ? await res.json().catch(() => null) : null;
+    if (!res.ok || !json) {
+      if (res.status === 403 && typeof window !== 'undefined') {
+        try {
+          window.dispatchEvent(new CustomEvent('findit:enforcement-sync-needed'));
+        } catch {}
+      }
+      const err = new Error(json?.error || `Database HTTP ${res.status}`) as Error & { code?: string; status?: number; user?: User };
+      err.status = res.status;
+      if (json?.code) err.code = json.code;
+      if (json?.user) err.user = json.user;
+      throw err;
+    }
+    if (json && json.configured === false && json.success === false) {
+      throw new Error(json?.error || 'Database service is unavailable.');
+    }
+    return json as T;
+  } finally {
+    clearTimeout(timer);
   }
-  if (json && json.configured === false && json.success === false) {
-    throw new Error(json?.error || 'Database service is unavailable.');
-  }
-  return json as T;
 }
 
 let inMemoryAdminUnlockToken: string | null = null;
@@ -1260,45 +967,25 @@ export const api = {
     if (!token) {
       token = await getFirebaseIdToken(true);
     }
-    if (!token) {
-      throw new Error('Authentication token unavailable on current network.');
-    }
-
-    let accountWorkerError: any = null;
+    if (!token) return null;
     try {
-      const res = await fetchAccountWorkerJson<{ success?: boolean; user?: User | null }>(
-        '?action=user',
-        { headers: { Authorization: `Bearer ${token}` } },
-        4500,
-        false
-      );
+      const res = await fetchAccountWorkerJson<{ success?: boolean; user?: User | null }>('?action=user');
       if (res?.success && res.user && res.user.id) {
         return res.user;
       }
-      return null;
-    } catch (err: any) {
-      if (err?.status === 404) return null;
-      accountWorkerError = err;
+    } catch {
+      try {
+        const refreshed = await getFirebaseIdToken(true);
+        if (!refreshed) return null;
+        const retryRes = await fetchAccountWorkerJson<{ success?: boolean; user?: User | null }>('?action=user', {
+          headers: { Authorization: `Bearer ${refreshed}` }
+        });
+        if (retryRes?.success && retryRes.user && retryRes.user.id) {
+          return retryRes.user;
+        }
+      } catch {}
     }
-
-    // Fallback through primary custom domain API (/api/d1?action=user), which proxies
-    // over Cloudflare's internal network when *.workers.dev stalls on mobile data.
-    try {
-      const fallbackRes = await fetchD1Json<{ success?: boolean; user?: User | null }>(
-        '?action=user',
-        { cache: 'no-store' },
-        12000,
-        true,
-        true
-      );
-      if (fallbackRes?.success && fallbackRes.user && fallbackRes.user.id) {
-        return fallbackRes.user;
-      }
-      return null;
-    } catch (fallbackErr: any) {
-      if (fallbackErr?.status === 404) return null;
-      throw fallbackErr || accountWorkerError || new Error('Unable to reach account service.');
-    }
+    return null;
   },
 
   registerCompleteProfile: async (payload: {
@@ -1546,35 +1233,16 @@ export const api = {
     return { success: true, request: reqObj };
   },
 
-  requestPhoneChange: async (newPhone: string, reason: string): Promise<any> => {
-    const res = await fetchAccountWorkerJson<{ success: boolean; request?: any }>('?action=request-phone-change', {
-      method: 'POST', body: JSON.stringify({ newPhone: sanitizePhoneInput(newPhone, 50), reason: sanitizePlainText(reason, 500) })
-    });
-    if (!res?.request) throw new Error('Could not submit phone-number change request.');
-    return res.request;
-  },
-
-  adminReviewPhoneChange: async (requestId: string, decision: 'approved' | 'rejected', adminReason: string): Promise<any> => {
-    const res = await fetchAccountWorkerJson<{ success: boolean; request?: any }>('?action=admin-review-phone-change', {
-      method: 'POST', body: JSON.stringify({ requestId, decision, adminReason: sanitizePlainText(adminReason, 500) })
-    });
-    if (!res?.success || !res.request) throw new Error('Could not save the phone-number change decision.');
-    return res.request;
-  },
-
   getPrivacyRequests: async (all = false): Promise<PrivacyRequest[]> => {
     try {
-      const [res, phoneRes] = await Promise.all([
-        fetchAccountWorkerJson<{ success?: boolean; requests?: PrivacyRequest[]; privacyRequests?: PrivacyRequest[] }>(`?action=privacy-requests${all ? '&all=1' : ''}`),
-        fetchAccountWorkerJson<{ success?: boolean; requests?: any[] }>(`?action=phone-change-requests${all ? '&all=1' : ''}`).catch(() => ({ requests: [] }))
-      ]);
-      const normal = Array.isArray(res?.requests) ? res.requests : Array.isArray(res?.privacyRequests) ? res.privacyRequests : [];
-      const phoneChanges = (phoneRes?.requests || []).map((r: any) => ({
-        ...r, name: r.name || r.userName || 'Kumpi user', phone: r.currentPhone || '',
-        type: 'phone_change', subject: r.subject || 'Registered phone number change',
-        message: r.reason || r.message || '', adminNotes: r.adminReason || ''
-      }));
-      return [...phoneChanges, ...normal].sort((a: any, b: any) => Date.parse(b.createdAt || '') - Date.parse(a.createdAt || ''));
+      const res = await fetchAccountWorkerJson<{
+        success?: boolean;
+        requests?: PrivacyRequest[];
+        privacyRequests?: PrivacyRequest[];
+      }>(`?action=privacy-requests${all ? '&all=1' : ''}`);
+      if (Array.isArray(res?.requests)) return res.requests;
+      if (Array.isArray(res?.privacyRequests)) return res.privacyRequests;
+      return [];
     } catch {
       return [];
     }
@@ -1716,31 +1384,6 @@ export const api = {
       if (Array.isArray(res?.users)) return res.users;
     } catch {}
     return [];
-  },
-
-  // Resolve a single registered account directly from the private account database.
-  // This avoids relying on the first page of the admin users list in the grant modal.
-  findAdminUserByEmail: async (email: string): Promise<User | null> => {
-    const normalizedEmail = String(email || '').trim().toLowerCase();
-    const atIndex = normalizedEmail.indexOf('@');
-    if (
-      atIndex <= 0 ||
-      atIndex !== normalizedEmail.lastIndexOf('@') ||
-      !normalizedEmail.slice(atIndex + 1).includes('.') ||
-      normalizedEmail.includes(' ') ||
-      normalizedEmail.includes(String.fromCharCode(9))
-    ) {
-      throw new Error('Enter a valid registered email address.');
-    }
-    try {
-      const res = await fetchAccountWorkerJson<{ success?: boolean; user?: User | null }>(
-        `?action=user&email=${encodeURIComponent(normalizedEmail)}`
-      );
-      return res?.success && res.user?.id ? res.user : null;
-    } catch (err: any) {
-      if (Number(err?.status) === 404) return null;
-      throw err;
-    }
   },
 
   updateUser: async (id: string, data: Partial<User>, user: User): Promise<User> => {
@@ -1909,20 +1552,11 @@ export const api = {
 
     let apiItems: Advertisement[] = [];
     let apiSuccess = false;
-    let listingRequest = inFlightListingRequests.get(cacheKey);
-    if (!listingRequest) {
-      listingRequest = fetchApi<Advertisement[]>(`/listings${qs}`, {}, user);
-      inFlightListingRequests.set(cacheKey, listingRequest);
-    }
     try {
-      apiItems = await listingRequest;
+      apiItems = await fetchApi<Advertisement[]>(`/listings${qs}`, {}, user);
       apiSuccess = true;
     } catch (err: any) {
       // Offline or static fallback
-    } finally {
-      if (inFlightListingRequests.get(cacheKey) === listingRequest) {
-        inFlightListingRequests.delete(cacheKey);
-      }
     }
 
     const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
@@ -2984,6 +2618,8 @@ export const api = {
       customerName?: string;
       customerEmail?: string;
       customerPhone?: string;
+      redirectUrl?: string;
+      cancelUrl?: string;
     },
     user?: User
   ) => {
@@ -3003,6 +2639,8 @@ export const api = {
         customerName: resolvedName || 'Kumpi Market Member',
         customerEmail: resolvedEmail || undefined,
         customerPhone: resolvedPhone,
+        redirectUrl: payload.redirectUrl,
+        cancelUrl: payload.cancelUrl,
         description:
           payload.type === 'boost'
             ? `Kumpi Market Banner Boost`
@@ -3048,7 +2686,8 @@ export const api = {
         transactionId: proxyRes.transactionId,
         reference: proxyRes.reference,
         amountUgx: txn.amountUgx,
-        checkoutUrl: proxyRes.checkoutUrl
+        paymentUrl: proxyRes.paymentUrl || proxyRes.checkoutUrl,
+        checkoutUrl: proxyRes.checkoutUrl || proxyRes.paymentUrl
       };
     } catch (proxyErr: any) {
       proxyErrorMsg = typeof proxyErr?.message === 'string' ? proxyErr.message.trim() : '';
@@ -3108,7 +2747,8 @@ export const api = {
       transactionId: String(res.transactionId),
       reference: String(res.reference),
       amountUgx: Number(finalAmount),
-      checkoutUrl: String(res.checkoutUrl || '')
+      paymentUrl: typeof res.paymentUrl === 'string' ? res.paymentUrl : typeof res.checkoutUrl === 'string' ? res.checkoutUrl : undefined,
+      checkoutUrl: typeof res.checkoutUrl === 'string' ? res.checkoutUrl : typeof res.paymentUrl === 'string' ? res.paymentUrl : undefined
     };
   },
 
@@ -3392,13 +3032,15 @@ export const api = {
     description?: string;
     reference?: string;
     redirectUrl?: string;
+    cancelUrl?: string;
   }): Promise<{
     success: boolean;
     transactionId: string;
     reference: string;
     amountUgx: number;
     currency: string;
-    checkoutUrl: string;
+    paymentUrl?: string;
+    checkoutUrl?: string;
     merchantName?: string;
   }> => {
     const executeProxyCreate = async (forceRefresh: boolean) => {
@@ -3471,45 +3113,24 @@ export const api = {
     verified: boolean;
     status: string;
     action: string;
-    provider?: string;
-    flutterwaveCheckout?: Record<string, any> | null;
     redirectRequired: boolean;
     checkoutUrl?: string;
     referenceCode?: string;
     clientRequestId?: string;
     message?: string;
   }> => {
-    const executeProxyPay = async (forceRefresh: boolean) => {
-      const idToken = await getFirebaseIdToken(forceRefresh);
-      const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
-      if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
-      return fetch(`${API_BASE}/jjuma?action=pay`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(payload)
-      });
-    };
-
-    let response = await executeProxyPay(false);
-    if (response.status === 401) {
-      response = await executeProxyPay(true);
-    }
+    const idToken = await getFirebaseIdToken();
+    const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
+    if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
+    const response = await fetch(`${API_BASE}/jjuma?action=pay`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload)
+    });
     const ct = response.headers.get('content-type') || '';
     const data = ct.includes('application/json') ? await response.json().catch(() => ({})) : {};
-    // A 409 with an existing in-flight request is recoverable, not a fresh
-    // payment failure. Keep the customer in the same checkout and reconcile it.
-    if (!response.ok && data?.existingRequest && ['initializing', 'pending'].includes(String(data?.status || '').toLowerCase())) {
-      return {
-        ...data,
-        success: true,
-        verified: false,
-        action: data?.action || 'provider_flow',
-        redirectRequired: Boolean(data?.redirectRequired && data?.checkoutUrl),
-        checkoutUrl: data?.checkoutUrl || '',
-      };
-    }
     if (!response.ok || !data?.success) {
-      throw new Error(data?.error || data?.message || 'Payment initiation failed');
+      throw new Error(data?.error || 'Payment initiation failed');
     }
     return data;
   },
@@ -4401,17 +4022,28 @@ export const api = {
   },
 
   // Admin
-  getAdminStats: async (_user: User): Promise<AdminStats> => {
-    const res = await fetchD1Json<{ success?: boolean; stats?: AdminStats; error?: string }>(
-      '?action=admin-stats',
-      { cache: 'no-store' },
-      18000,
-      true
-    );
-    if (!res?.success || !res.stats) {
-      throw new Error(res?.error || 'Could not load admin overview statistics.');
+  getAdminStats: async (user: User): Promise<AdminStats> => {
+    if (!isStaticHosting() && isServerBackendAvailable) {
+      try {
+        return await fetchApi<AdminStats>('/admin/stats', {}, user);
+      } catch {}
     }
-    return res.stats;
+    try {
+      const res = await fetchD1Json<{ success?: boolean; stats?: AdminStats }>('?action=admin-stats');
+      if (res?.stats) return res.stats;
+    } catch {}
+    return {
+      totalUsers: 0,
+      activeListingsCount: 0,
+      paidListingsCount: 0,
+      totalRevenueUgx: 0,
+      pendingReviewCount: 0,
+      reportedListingsCount: 0,
+      totalWantedCount: 0,
+      categoryDistribution: [],
+      revenueByPackage: [],
+      recentZeroResultSearches: []
+    };
   },
 
   getAuditLogs: async (user: User): Promise<AuditLog[]> => {
@@ -4579,72 +4211,26 @@ export const api = {
 
   // --- Premium Subscription Package Management ---
   fetchUserSubscription: async (user?: User | null): Promise<UserSubscriptionSummary | null> => {
-    const uid = user?.id ? String(user.id).trim() : '';
-    const emailLower = user?.email ? String(user.email).trim().toLowerCase() : '';
-    const cacheKey = uid ? `kmu_subscription_status_${encodeURIComponent(uid)}` : '';
-    const emailCacheKey = emailLower ? `kmu_subscription_email_${encodeURIComponent(emailLower)}` : '';
-
-    const readConfirmedCached = (): UserSubscriptionSummary | null => {
-      if (typeof window === 'undefined') return null;
-      for (const key of [cacheKey, emailCacheKey]) {
-        if (!key) continue;
-        try {
-          const raw = window.localStorage.getItem(key);
-          if (!raw) continue;
-          const parsed = JSON.parse(raw) as UserSubscriptionSummary | null;
-          // Never treat a stale negative cache (hasSubscription: false) as
-          // proof during a network failure — only preserve a confirmed package.
-          if (parsed && typeof parsed === 'object' && parsed.hasSubscription === true && parsed.subscription) {
-            return parsed;
-          }
-        } catch {}
-      }
-      return null;
-    };
-
-    const saveCached = (summary: UserSubscriptionSummary | null) => {
-      if (typeof window === 'undefined') return;
-      for (const key of [cacheKey, emailCacheKey]) {
-        if (!key) continue;
-        try {
-          if (summary && summary.hasSubscription) {
-            window.localStorage.setItem(key, JSON.stringify(summary));
-          } else {
-            window.localStorage.removeItem(key);
-          }
-        } catch {}
-      }
-    };
-
-    const confirmedCached = readConfirmedCached();
-    let result: { success?: boolean; summary?: UserSubscriptionSummary };
+    const token = await getFirebaseIdToken();
+    if (!token) return null;
+    if (!isStaticHosting() && isServerBackendAvailable) {
+      try {
+        const res = await fetchApi<{ success?: boolean; summary?: UserSubscriptionSummary }>(
+          '/subscriptions/me',
+          {},
+          user || undefined
+        );
+        if (res?.summary) return res.summary;
+      } catch {}
+    }
     try {
-      result = await fetchD1Json<{ success?: boolean; summary?: UserSubscriptionSummary }>(
-        '?action=user-subscription',
-        { cache: 'no-store' },
-        12000,
-        true,
-        true
-      );
-    } catch (error: any) {
-      // Attach any confirmed active/expired subscription so callers can keep
-      // displaying it while signaling a sync error rather than showing "No active package".
-      if (confirmedCached && error && typeof error === 'object') {
-        (error as any).fallbackSummary = confirmedCached;
-      }
-      throw error;
+      const res = await fetchD1Json<{ success?: boolean; summary?: UserSubscriptionSummary }>('?action=user-subscription');
+      return res?.summary || null;
+    } catch {
+      return null;
     }
-    if (result?.success !== true || !result.summary) {
-      const err = new Error('Could not verify subscription status.') as Error & {
-        fallbackSummary?: UserSubscriptionSummary;
-      };
-      if (confirmedCached) err.fallbackSummary = confirmedCached;
-      throw err;
-    }
-    const summary = result.summary;
-    saveCached(summary);
-    return summary;
   },
+
   activateSubscription: async (
     payload: {
       packageId: string;
@@ -4709,30 +4295,6 @@ export const api = {
     }
 
     clearActiveCheckoutContext();
-    const ownerId = user?.id || payload.userId;
-    const ownerEmail = (user?.email || payload.userEmail || '').trim().toLowerCase();
-    if (typeof window !== 'undefined' && (ownerId || ownerEmail)) {
-      try {
-        if (ownerId) {
-          window.localStorage.setItem(
-            `kmu_subscription_status_${encodeURIComponent(ownerId)}`,
-            JSON.stringify(res.summary)
-          );
-        }
-        if (ownerEmail) {
-          window.localStorage.setItem(
-            `kmu_subscription_email_${encodeURIComponent(ownerEmail)}`,
-            JSON.stringify(res.summary)
-          );
-        }
-        window.dispatchEvent(new CustomEvent('findit:subscription-sync-needed'));
-        if ('BroadcastChannel' in window) {
-          const channel = new BroadcastChannel('kumpi-subscription-sync');
-          channel.postMessage({ type: 'refresh', userId: ownerId });
-          channel.close();
-        }
-      } catch {}
-    }
     return res;
   },
 
@@ -4870,19 +4432,18 @@ export const api = {
       actionType: 'grant' | 'extend' | 'change_package' | 'update_limit' | 'set_status';
       subscriptionId?: string;
       userId?: string;
+      userEmail?: string;
+      userName?: string;
+      userPhone?: string;
       packageId?: string;
       extendDays?: number;
       listingLimit?: number;
       status?: 'active' | 'expired' | 'cancelled';
       note?: string;
-      userEmail?: string;
-      userName?: string;
-      userPhone?: string;
     },
     user?: User | null
   ): Promise<{ success: boolean; subscription: PackageSubscription }> => {
     invalidateListingsCache();
-    let result: { success: boolean; subscription: PackageSubscription } | null = null;
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
         const res = await fetchApi<{ success: boolean; subscription: PackageSubscription }>(
@@ -4890,32 +4451,19 @@ export const api = {
           { method: 'POST', body: JSON.stringify(payload) },
           user || undefined
         );
-        if (res?.subscription) result = res;
+        if (res?.subscription) return res;
       } catch (err: any) {
         if (isClientRejectableError(err)) throw err;
       }
     }
-    if (!result) {
-      const d1Res = await fetchD1Json<{ success?: boolean; subscription?: PackageSubscription; error?: string }>(
-        '?action=admin-manage-subscription',
-        { method: 'POST', body: JSON.stringify(payload) }
-      );
-      if (!d1Res?.subscription) {
-        throw new Error(d1Res?.error || 'Could not update subscription.');
-      }
-      result = { success: true, subscription: d1Res.subscription };
+    const d1Res = await fetchD1Json<{ success?: boolean; subscription?: PackageSubscription; error?: string }>(
+      '?action=admin-manage-subscription',
+      { method: 'POST', body: JSON.stringify(payload) }
+    );
+    if (!d1Res?.subscription) {
+      throw new Error(d1Res?.error || 'Could not update subscription.');
     }
-    if (typeof window !== 'undefined') {
-      try {
-        window.dispatchEvent(new CustomEvent('findit:subscription-sync-needed'));
-        if ('BroadcastChannel' in window) {
-          const channel = new BroadcastChannel('kumpi-subscription-sync');
-          channel.postMessage({ type: 'refresh', userId: result.subscription.userId });
-          channel.close();
-        }
-      } catch {}
-    }
-    return result;
+    return { success: true, subscription: d1Res.subscription };
   },
 
   // --- Ambassador Program APIs (Strictly server-side persistence & calculation) ---
@@ -4994,59 +4542,12 @@ export const api = {
     };
   },
 
-  setWalletPin: async (payload: { currentPin?: string; newPin: string; confirmPin?: string; recoveryAnswers?: Record<string, string> }): Promise<{ success: boolean; hasWalletPin: boolean; user?: User }> => {
-    const res = await fetchD1Json<{ success?: boolean; hasWalletPin?: boolean; user?: User; error?: string }>('?action=set-wallet-pin', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-    if (!res?.success) {
-      throw new Error(res?.error || 'Failed to set Wallet PIN.');
-    }
-    return { success: true, hasWalletPin: Boolean(res.hasWalletPin), user: res.user };
-  },
-
-  getWalletPinRecoveryQuestions: async (): Promise<{ questions: Array<{ id: string; label: string }> }> => {
-    const res = await fetchAccountWorkerJson<{ success?: boolean; questions?: Array<{ id: string; label: string }>; error?: string; code?: string }>('?action=get-wallet-pin-recovery-questions', { method: 'POST', body: JSON.stringify({}) });
-    if (!res?.success || !Array.isArray(res.questions) || res.questions.length !== 4) {
-      const error = new Error(res?.error || 'All four Wallet PIN recovery questions are not configured.') as Error & { code?: string };
-      error.code = res?.code;
-      throw error;
-    }
-    return { questions: res.questions };
-  },
-
-  setWalletPinRecovery: async (payload: { currentPin: string; recoveryAnswers: Record<string, string> }): Promise<void> => {
-    const res = await fetchAccountWorkerJson<{ success?: boolean; error?: string }>('?action=set-wallet-pin-recovery', { method: 'POST', body: JSON.stringify(payload) });
-    if (!res?.success) throw new Error(res?.error || 'Could not configure all four Wallet PIN recovery questions.');
-  },
-
-  resetWalletPin: async (payload: { recoveryAnswers: Record<string, string>; newPin: string; confirmPin: string }): Promise<void> => {
-    const res = await fetchAccountWorkerJson<{ success?: boolean; error?: string; code?: string }>('?action=reset-wallet-pin', { method: 'POST', body: JSON.stringify(payload) });
-    if (!res?.success) {
-      const error = new Error(res?.error || 'Wallet PIN reset failed.') as Error & { code?: string };
-      error.code = res?.code;
-      throw error;
-    }
-  },
-
-  verifyWalletPin: async (payload: { walletPin: string }): Promise<{ success: boolean; verified: boolean }> => {
-    const res = await fetchD1Json<{ success?: boolean; verified?: boolean; error?: string }>('?action=verify-wallet-pin', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-    if (!res?.success || !res?.verified) {
-      throw new Error(res?.error || 'Incorrect Wallet PIN.');
-    }
-    return { success: true, verified: true };
-  },
-
   requestAmbassadorWithdrawal: async (
     payload: {
       amountUgx: number;
       userPhone: string;
       network: 'mtn_momo' | 'airtel_money';
       idempotencyKey?: string;
-      walletPin?: string;
     },
     _user?: User | null
   ): Promise<{
@@ -5138,6 +4639,90 @@ export const api = {
       throw new Error(res?.error || 'Failed to update ambassador record.');
     }
     return { ...res, success: true };
+  },
+
+  findAdminUserByEmail: async (email: string, _user?: User | null): Promise<User | null> => {
+    const cleanEmail = email.trim().toLowerCase();
+    const usersStr = localStorage.getItem('findit_users');
+    if (usersStr) {
+      try {
+        const users: User[] = JSON.parse(usersStr);
+        const found = users.find(u => u.email?.toLowerCase().trim() === cleanEmail);
+        if (found) return found;
+      } catch (e) {}
+    }
+    try {
+      const res = await fetchD1Json<{ success?: boolean; user?: User }>(`?action=find-admin-user&email=${encodeURIComponent(cleanEmail)}`);
+      if (res?.user) return res.user;
+    } catch (e) {}
+    return null;
+  },
+
+  setWalletPin: async (payload: { newPin: string; confirmPin: string; recoveryAnswers: Record<string, string> | string[] }, _user?: User | null): Promise<{ success: boolean; hasWalletPin: boolean; stats: AmbassadorStats }> => {
+    const currentStatsStr = localStorage.getItem('findit_ambassador_stats');
+    let stats: AmbassadorStats = currentStatsStr ? JSON.parse(currentStatsStr) : {
+      totalReferrals: 0,
+      activeReferrals: 0,
+      pendingCommissionUgx: 0,
+      availableBalanceUgx: 0,
+      paidOutUgx: 0,
+      hasWalletPin: true,
+      ambassadorSuspended: false
+    };
+    stats.hasWalletPin = true;
+    localStorage.setItem('findit_ambassador_stats', JSON.stringify(stats));
+    localStorage.setItem('findit_wallet_pin', payload.newPin);
+    localStorage.setItem('findit_wallet_recovery', JSON.stringify(payload.recoveryAnswers));
+    return { success: true, hasWalletPin: true, stats };
+  },
+
+  verifyWalletPin: async (payload: { walletPin: string }, _user?: User | null): Promise<{ success: boolean }> => {
+    const savedPin = localStorage.getItem('findit_wallet_pin');
+    if (savedPin && savedPin !== payload.walletPin) {
+      throw new Error('Incorrect Wallet PIN. Please try again.');
+    }
+    return { success: true };
+  },
+
+  getWalletPinRecoveryQuestions: async (_user?: User | null): Promise<{ questions: string[]; hasPin: boolean }> => {
+    const savedPin = localStorage.getItem('findit_wallet_pin');
+    return {
+      questions: ['What is your first school?', 'What is your favourite food?', 'Who is your childhood friend?', 'What is your favourite colour?'],
+      hasPin: Boolean(savedPin)
+    };
+  },
+
+  setWalletPinRecovery: async (payload: { currentPin: string; recoveryAnswers: Record<string, string> | string[] }, _user?: User | null): Promise<{ success: boolean }> => {
+    const savedPin = localStorage.getItem('findit_wallet_pin');
+    if (savedPin && savedPin !== payload.currentPin) {
+      throw new Error('Current Wallet PIN is incorrect.');
+    }
+    localStorage.setItem('findit_wallet_recovery', JSON.stringify(payload.recoveryAnswers));
+    return { success: true };
+  },
+
+  resetWalletPin: async (payload: { recoveryAnswers: Record<string, string> | string[]; newPin: string; confirmPin: string }, _user?: User | null): Promise<{ success: boolean; hasWalletPin: boolean; stats: AmbassadorStats }> => {
+    if (payload.newPin !== payload.confirmPin) {
+      throw new Error('The new Wallet PIN entries do not match.');
+    }
+    if (!/^\d{4,6}$/.test(payload.newPin)) {
+      throw new Error('Wallet PIN must be 4 to 6 digits.');
+    }
+    localStorage.setItem('findit_wallet_pin', payload.newPin);
+    localStorage.setItem('findit_wallet_recovery', JSON.stringify(payload.recoveryAnswers));
+    const currentStatsStr = localStorage.getItem('findit_ambassador_stats');
+    let stats: AmbassadorStats = currentStatsStr ? JSON.parse(currentStatsStr) : {
+      totalReferrals: 0,
+      activeReferrals: 0,
+      pendingCommissionUgx: 0,
+      availableBalanceUgx: 0,
+      paidOutUgx: 0,
+      hasWalletPin: true,
+      ambassadorSuspended: false
+    };
+    stats.hasWalletPin = true;
+    localStorage.setItem('findit_ambassador_stats', JSON.stringify(stats));
+    return { success: true, hasWalletPin: true, stats };
   },
 
 };

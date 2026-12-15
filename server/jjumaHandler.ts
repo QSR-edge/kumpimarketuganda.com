@@ -181,8 +181,8 @@ function isValidJjumaSlug(slug: string): boolean {
   return Boolean(slug) && /^[A-Za-z0-9_.-]{2,120}$/.test(slug);
 }
 
-function sanitizeRedirectUrl(raw: unknown): string {
-  const fallback = 'https://www.kumpimarketuganda.com/';
+function sanitizeRedirectUrl(raw: unknown, defaultFallback = 'https://www.kumpimarketuganda.com/'): string {
+  const fallback = defaultFallback;
   if (typeof raw !== 'string' || !raw.trim()) return fallback;
   try {
     const u = new URL(raw.trim());
@@ -191,11 +191,37 @@ function sanitizeRedirectUrl(raw: unknown): string {
     if (
       host === 'kumpimarketuganda.com' ||
       host.endsWith('.kumpimarketuganda.com') ||
-      host.endsWith('.pages.dev')
+      host.endsWith('.pages.dev') ||
+      host.endsWith('.run.app')
     ) {
       return u.toString();
     }
   } catch {}
+  return fallback;
+}
+
+function sanitizeJjumaCheckoutUrl(rawUrl: unknown, transactionId: string): string {
+  const cleanTxn = String(transactionId || '').trim();
+  const fallback =
+    cleanTxn && isValidJjumaSlug(cleanTxn)
+      ? `https://pay.jjuma.com/pay/${encodeURIComponent(cleanTxn)}`
+      : '';
+  if (typeof rawUrl === 'string' && rawUrl.trim()) {
+    try {
+      const u = new URL(rawUrl.trim());
+      const host = u.hostname.toLowerCase();
+      if (
+        u.protocol === 'https:' &&
+        (host === 'pay.jjuma.com' ||
+          (host.endsWith('.jjuma.com') && host !== 'dashboard.jjuma.com' && host !== 'api.jjuma.com')) &&
+        u.pathname &&
+        u.pathname !== '/' &&
+        !u.pathname.startsWith('/dashboard')
+      ) {
+        return u.toString();
+      }
+    } catch {}
+  }
   return fallback;
 }
 
@@ -206,24 +232,10 @@ function normalizeUgandaPhone(raw: unknown): string {
   if (cleaned.startsWith('0') && cleaned.length === 10) {
     return `+256${cleaned.slice(1)}`;
   }
-  if (/^[37]\d{8}$/.test(cleaned)) {
-    return `+256${cleaned}`;
-  }
   if (cleaned.startsWith('256') && cleaned.length >= 12) {
     return `+${cleaned}`;
   }
   return cleaned;
-}
-
-function sanitizeJjumaCheckoutUrl(raw: unknown): string {
-  if (typeof raw !== 'string' || !raw.trim()) return '';
-  try {
-    const u = new URL(raw.trim());
-    if (u.protocol === 'https:') {
-      return u.toString();
-    }
-  } catch {}
-  return '';
 }
 
 function parseJsonBody(body: any): Record<string, any> {
@@ -354,38 +366,36 @@ export default async function jjumaHandler(req: any, res: any) {
         ? candidateOrigin
         : 'https://www.kumpimarketuganda.com';
 
-      const requestedRedirect = sanitizeRedirectUrl(body.redirectUrl);
-      const createPayload: Record<string, any> = {
-        amount: amountUgx,
-        currency: 'UGX',
-        payment_method: 'mobile_money',
-        customer_name: customerName,
-        customer_email: customerEmail,
-        customer_phone: customerPhone,
-        description,
-        reference,
-        redirect_url: requestedRedirect,
-        cancel_redirect_url: `${runtimeOrigin}/?kmu_pay_return=1&status=cancelled`,
-        webhook_url: `${runtimeOrigin}/api/webhooks/jjuma`
-      };
+      const safeReturnUrl = sanitizeRedirectUrl(
+        body.redirectUrl,
+        `${runtimeOrigin}/?kmu_pay_return=1&ref=${encodeURIComponent(reference)}`
+      );
+      const safeCancelUrl = sanitizeRedirectUrl(
+        body.cancelUrl,
+        `${runtimeOrigin}/?kmu_pay_return=1&status=cancelled&ref=${encodeURIComponent(reference)}`
+      );
 
-      const callCreateUpstream = (payloadObj: Record<string, any>) =>
-        fetch(`${JJUMA_API_BASE}/api/v1/payments/create`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-            Authorization: `Bearer ${secretKey}`
-          },
-          body: JSON.stringify(payloadObj)
-        });
-
-      let upstreamRes = await callCreateUpstream(createPayload);
-      if (upstreamRes.status === 400 || upstreamRes.status === 422) {
-        const retryPayload = { ...createPayload };
-        delete retryPayload.payment_method;
-        upstreamRes = await callCreateUpstream(retryPayload);
-      }
+      const upstreamRes = await fetch(`${JJUMA_API_BASE}/api/v1/payments/create`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Bearer ${secretKey}`
+        },
+        body: JSON.stringify({
+          amount: amountUgx,
+          currency: 'UGX',
+          customer_name: customerName,
+          customer_email: customerEmail,
+          customer_phone: customerPhone,
+          description,
+          reference,
+          redirect_url: safeReturnUrl,
+          cancel_redirect_url: safeCancelUrl,
+          cancel_url: safeCancelUrl,
+          webhook_url: `${runtimeOrigin}/api/webhooks/jjuma`
+        })
+      });
 
       const upstreamJson: any = await upstreamRes.json().catch(() => ({}));
       const data = upstreamJson?.data || upstreamJson || {};
@@ -400,6 +410,11 @@ export default async function jjumaHandler(req: any, res: any) {
         });
         return;
       }
+
+      const checkoutUrl = sanitizeJjumaCheckoutUrl(
+        data.payment_url || data.checkout_url || upstreamJson?.payment_url || upstreamJson?.checkout_url,
+        String(data.transaction_id)
+      );
 
       const reqTypeLower = String(body.type || '').toLowerCase();
       if (
@@ -426,9 +441,8 @@ export default async function jjumaHandler(req: any, res: any) {
         reference: String(data.reference || reference),
         amountUgx: Number(data.amount || amountUgx),
         currency: 'UGX',
-        checkoutUrl:
-          sanitizeJjumaCheckoutUrl(data.checkout_url || data.payment_url || '') ||
-          `https://pay.jjuma.com/${encodeURIComponent(String(data.transaction_id))}`,
+        paymentUrl: checkoutUrl,
+        checkoutUrl,
         merchantName: 'Kumpi Market Uganda'
       });
       return;
@@ -507,69 +521,6 @@ export default async function jjumaHandler(req: any, res: any) {
         return;
       }
 
-      const hostedUrl = `https://pay.jjuma.com/${encodeURIComponent(slug)}`;
-      let hostedCheckoutEnabled = true;
-      try {
-        const mod: any = await import('./db.ts').catch(() => import('./db.js'));
-        if (mod?.db && typeof mod.db.getSettings === 'function') {
-          const liveSettings = await Promise.resolve(mod.db.getSettings());
-          if (liveSettings) {
-            hostedCheckoutEnabled = Boolean(
-              liveSettings.hostedCheckoutEnabled ?? liveSettings.hosted_checkout_enabled ?? true
-            );
-          }
-        }
-      } catch {}
-
-      if (body.preferHosted === true || (hostedCheckoutEnabled && body.preferDirect !== true)) {
-        try {
-          const preCheck = await fetch(`${JJUMA_API_BASE}/api/pay/${encodeURIComponent(slug)}?_refresh=${Date.now()}`, {
-            headers: { Accept: 'application/json' }
-          });
-          if (preCheck.ok) {
-            const linkData: any = await preCheck.json().catch(() => ({}));
-            const txObj = linkData?.transaction || linkData?.link || linkData;
-            const stList = [linkData?.status, txObj?.status, txObj?.payment_status]
-              .filter((v) => typeof v === 'string' && v.trim())
-              .map((v) => String(v).trim().toLowerCase());
-            const alreadyPaid =
-              stList.some((s) => ['success', 'successful', 'completed', 'paid'].includes(s)) &&
-              (Boolean(linkData?.completion_verified || txObj?.completion_verified) ||
-                Boolean(linkData?.provider_verified || txObj?.provider_verified) ||
-                Boolean(linkData?.paid || txObj?.paid));
-            if (alreadyPaid) {
-              res.status(200).json({
-                success: true,
-                verified: true,
-                status: 'successful',
-                action: 'redirect',
-                provider: 'jjuma_hosted',
-                redirectRequired: false,
-                checkoutUrl: '',
-                referenceCode: String(txObj?.reference_code || ''),
-                clientRequestId,
-                message: 'Payment verified successfully!'
-              });
-              return;
-            }
-          }
-        } catch {}
-
-        res.status(200).json({
-          success: true,
-          verified: false,
-          status: 'pending',
-          action: 'redirect',
-          provider: 'jjuma_hosted',
-          redirectRequired: true,
-          checkoutUrl: hostedUrl,
-          referenceCode: '',
-          clientRequestId,
-          message: 'Opening Jjuma Pay hosted checkout to complete your payment.'
-        });
-        return;
-      }
-
       const fetchLiveQuote = async () => {
         const qParams = new URLSearchParams({
           amount: String(amount),
@@ -631,243 +582,60 @@ export default async function jjumaHandler(req: any, res: any) {
       let quoteSnapshot = await fetchLiveQuote();
       let { upstreamRes, payData } = await submitPay(quoteSnapshot);
 
-      const getErrText = (payload: any) =>
-        sanitizeMessage(payload?.detail || payload?.message || payload?.error, '');
-      let upstreamMessage = getErrText(payData);
-      let isAlreadyInitializing =
-        /payment initialization is already in progress|initiali[sz]ation.*already.*progress/i.test(upstreamMessage);
-
-      // On HTTP 409 quote/total mismatch (not an active initialization lock), refresh quote and retry once.
-      if (upstreamRes.status === 409 && !isAlreadyInitializing) {
+      if (upstreamRes.status === 409) {
         quoteSnapshot = await fetchLiveQuote();
         ({ upstreamRes, payData } = await submitPay(quoteSnapshot));
-        upstreamMessage = getErrText(payData);
-        isAlreadyInitializing =
-          upstreamRes.status === 409 ||
-          /payment initialization is already in progress|initiali[sz]ation.*already.*progress/i.test(upstreamMessage);
-      }
-
-      if (isAlreadyInitializing) {
-        let recoveryData: any = {};
-        try {
-          const recoveryQs = new URLSearchParams({
-            recovery: 'attempt',
-            client_request_id: clientRequestId
-          });
-          const recoveryRes = await fetch(
-            `${JJUMA_API_BASE}/api/pay/${encodeURIComponent(slug)}/callback?${recoveryQs.toString()}`,
-            { headers: { Accept: 'application/json' } }
-          );
-          if (recoveryRes.ok) recoveryData = await recoveryRes.json().catch(() => ({}));
-        } catch {}
-
-        const recoveredTxn =
-          recoveryData?.transaction && typeof recoveryData.transaction === 'object'
-            ? recoveryData.transaction
-            : {};
-        const recoveredStatuses = [
-          recoveryData?.status,
-          recoveryData?.payment_status,
-          recoveredTxn?.status,
-          recoveredTxn?.payment_status
-        ]
-          .filter((v: unknown) => typeof v === 'string' && String(v).trim())
-          .map((v: string) => String(v).trim().toLowerCase());
-        const recoveredPaid = recoveredStatuses.some((v: string) =>
-          ['success', 'successful', 'completed', 'paid'].includes(v)
-        );
-        const recoveredFailed = recoveredStatuses.find((v: string) =>
-          ['failed', 'expired', 'cancelled', 'canceled', 'rejected', 'terminal_unsuccessful'].includes(v)
-        );
-        const recoveredReference = String(
-          recoveredTxn?.reference_code ||
-            recoveryData?.reference_code ||
-            recoveryData?.transaction_reference ||
-            recoveryData?.reference ||
-            ''
-        );
-        const recoveredProviderVerified = Boolean(recoveryData?.provider_verified);
-        const recoveredCompletionVerified = Boolean(recoveryData?.completion_verified);
-        const recoveredIsVerified =
-          recoveredPaid &&
-          (recoveredProviderVerified ||
-            recoveredCompletionVerified ||
-            recoveryData?.provider_verification_required === false);
-
-        if (recoveredFailed) {
-          res.status(400).json({
-            success: false,
-            verified: false,
-            status: recoveredFailed,
-            referenceCode: recoveredReference,
-            clientRequestId,
-            error: sanitizeMessage(recoveryData?.message, `Previous payment attempt ${recoveredFailed}. Please retry.`)
-          });
-          return;
-        }
-
-        res.status(200).json({
-          success: true,
-          verified: recoveredIsVerified,
-          status: recoveredIsVerified ? 'successful' : 'initializing',
-          action: 'provider_flow',
-          existingRequest: true,
-          redirectRequired: false,
-          checkoutUrl: '',
-          referenceCode: recoveredReference,
-          clientRequestId,
-          providerVerified: recoveredProviderVerified,
-          completionVerified: recoveredCompletionVerified,
-          message: recoveredIsVerified
-            ? 'Your existing Mobile Money payment has been verified.'
-            : 'Your existing payment request is active. Approve the Mobile Money PIN prompt on your phone or check payment status.'
-        });
-        return;
       }
 
       if (!upstreamRes.ok) {
-        if (
-          upstreamRes.status >= 500 ||
-          /unavailable|disabled|temporarily|gateway|timeout|trouble|maintenance/i.test(upstreamMessage)
-        ) {
-          res.status(200).json({
-            success: true,
-            verified: false,
-            status: 'pending',
-            action: 'redirect',
-            provider: 'jjuma_hosted',
-            redirectRequired: true,
-            checkoutUrl: hostedUrl,
-            referenceCode: '',
-            clientRequestId,
-            message: 'Direct payment is temporarily unavailable. Continue to Jjuma Pay hosted checkout to complete payment.'
-          });
-          return;
-        }
         res.status(upstreamRes.status || 400).json({
           success: false,
           verified: false,
-          error: upstreamMessage || 'Payment initiation failed'
+          error: sanitizeMessage(payData?.detail || payData?.message || payData?.error, 'Payment initiation failed')
         });
         return;
       }
 
       const status = String(payData?.status || '').trim().toLowerCase();
       const payAction = String(payData?.action || '').trim().toLowerCase();
-      const rawProvider =
-        payData?.provider ||
-        payData?.selected_provider ||
-        payData?.transaction?.provider ||
-        payData?.transaction?.gateway ||
-        '';
-      const provider = String(rawProvider).trim().toLowerCase();
-      const isIotecProvider = provider.replace(/[-_\s]+/g, '') === 'iotec';
-      const flutterwaveCheckout =
-        payData?.flutterwave_checkout && typeof payData.flutterwave_checkout === 'object'
-          ? payData.flutterwave_checkout
-          : payData?.flutterwave && typeof payData.flutterwave === 'object'
-            ? payData.flutterwave
-            : null;
-      const rawCheckoutUrl = sanitizeJjumaCheckoutUrl(
-        payData?.checkout_url || payData?.payment_url || payData?.redirect_url || payData?.authorization_url || payData?.url || ''
-      );
-      const hostedFallbackUrl = rawCheckoutUrl || `https://pay.jjuma.com/${encodeURIComponent(slug)}`;
+      const redirectRequired = Boolean(payData?.redirect_required);
       const referenceCode = String(
         payData?.transaction_reference ||
         payData?.transaction?.reference_code ||
         payData?.reference_code ||
-        payData?.reference ||
         ''
       );
-
-      if (['failed', 'expired', 'cancelled', 'canceled', 'rejected', 'terminal_unsuccessful'].includes(status)) {
-        res.status(400).json({
-          success: false,
-          verified: false,
-          status,
-          referenceCode,
-          clientRequestId,
-          error: sanitizeMessage(payData?.message || payData?.detail, `Payment ${status}. Please try again.`)
-        });
-        return;
-      }
-
-      const isVerified =
-        ['success', 'successful', 'completed', 'paid'].includes(status) &&
-        ((payData?.completion_verified === true && payData?.provider_verified === true) || payData?.paid === true);
-
-      if (isVerified) {
-        res.status(200).json({
-          success: true,
-          verified: true,
-          status: 'successful',
-          action: payAction || 'provider_flow',
-          provider: provider || undefined,
-          redirectRequired: false,
-          checkoutUrl: '',
-          referenceCode,
-          clientRequestId,
-          message: sanitizeMessage(payData?.message, 'Payment verified successfully!')
-        });
-        return;
-      }
-
-      // In-page Flutterwave inline overlay (zero external page redirect)
-      if (
-        (payAction === 'inline' || status === 'inline' || (!payAction && Boolean(flutterwaveCheckout))) &&
-        !isIotecProvider &&
-        flutterwaveCheckout
-      ) {
-        res.status(200).json({
-          success: true,
-          verified: false,
-          status: status || 'pending',
-          action: 'inline',
-          provider: provider || 'flutterwave',
-          flutterwaveCheckout,
-          redirectRequired: false,
-          checkoutUrl: rawCheckoutUrl || hostedFallbackUrl,
-          referenceCode,
-          clientRequestId,
-          message: sanitizeMessage(
-            payData?.message,
-            'Complete your Mobile Money authorization in the secure payment overlay.'
-          )
-        });
-        return;
-      }
-
-      // Redirect fallback when JJuma gateway requires hosted authorization (Flutterwave/Pesapal)
-      if (
-        payAction === 'redirect' ||
-        Boolean(payData?.redirect_required) ||
-        ((payAction === 'inline' || status === 'inline') && !isIotecProvider && !flutterwaveCheckout && Boolean(rawCheckoutUrl))
-      ) {
+      if (payAction === 'redirect' || redirectRequired) {
+        const redirectCheckoutUrl = sanitizeJjumaCheckoutUrl(
+          payData?.checkout_url || payData?.payment_url || payData?.redirect_url,
+          slug
+        );
         res.status(200).json({
           success: true,
           verified: false,
           status: status || 'pending',
           action: 'redirect',
-          provider: provider || undefined,
           redirectRequired: true,
-          checkoutUrl: hostedFallbackUrl,
+          checkoutUrl: redirectCheckoutUrl,
           referenceCode,
           clientRequestId,
           message: sanitizeMessage(
             payData?.message,
-            'Continue to Jjuma Pay secure checkout to authorize your Mobile Money payment.'
+            'Continue to Jjuma Hosted Checkout to complete your payment.'
           )
         });
         return;
       }
+      const isVerified =
+        ['success', 'successful'].includes(status) &&
+        payData?.completion_verified === true &&
+        payData?.provider_verified === true;
 
-      // Direct in-app Mobile Money STK/USSD PIN flow (iotec / yopayments / provider_flow)
       res.status(200).json({
         success: true,
-        verified: false,
+        verified: isVerified,
         status: status || 'pending',
         action: payAction || 'provider_flow',
-        provider: provider || undefined,
         redirectRequired: false,
         checkoutUrl: '',
         referenceCode,
@@ -919,15 +687,7 @@ export default async function jjumaHandler(req: any, res: any) {
             } else if (d?.reference && !referenceCode) {
               referenceCode = String(d.reference);
             }
-            const rawStatuses = [
-              d?.status,
-              d?.payment_status,
-              d?.provider_status,
-              d?.raw_gateway_status,
-              d?.transaction?.status,
-              d?.transaction?.payment_status,
-              vData?.transaction?.status
-            ]
+            const rawStatuses = [d?.status, d?.payment_status, d?.provider_status, d?.raw_gateway_status]
               .filter((v) => typeof v === 'string' && v.trim())
               .map((v) => String(v).trim().toLowerCase());
             const isPaid =
@@ -951,38 +711,15 @@ export default async function jjumaHandler(req: any, res: any) {
         } catch {}
       }
 
-      const applyCallbackSnapshot = (cbData: any) => {
-        if (!cbData || typeof cbData !== 'object') return;
-        const cbStatuses = [
-          cbData?.status,
-          cbData?.transaction?.status,
-          cbData?.transaction?.payment_status
-        ]
-          .filter((v) => typeof v === 'string' && v.trim())
-          .map((v) => String(v).trim().toLowerCase());
-        providerVerified = providerVerified || Boolean(cbData?.provider_verified);
-        completionVerified = completionVerified || Boolean(cbData?.completion_verified);
-        if (cbData?.transaction?.reference_code) {
-          referenceCode = String(cbData.transaction.reference_code);
-        }
-        const cbPaid = cbStatuses.some((s) => ['success', 'successful', 'completed', 'paid'].includes(s));
-        const cbFailed = cbStatuses.find((s) =>
-          ['failed', 'expired', 'cancelled', 'canceled', 'rejected', 'terminal_unsuccessful'].includes(s)
-        );
-        if (cbPaid && (providerVerified || completionVerified || cbData?.provider_verification_required === false)) {
-          verified = true;
-          status = 'successful';
-          message = 'Payment verified successfully!';
-        } else if (!verified && cbFailed) {
-          status = cbFailed;
-          message = sanitizeMessage(cbData?.message, 'Payment was not completed.');
-        }
-      };
-
-      if (!verified && slug && (referenceCode || providerTxnId || orderTrackingId)) {
+      if (!verified && slug && (referenceCode || clientRequestId || providerTxnId || orderTrackingId)) {
         try {
           const cbQs = new URLSearchParams();
-          if (referenceCode) cbQs.set('ref', referenceCode);
+          if (referenceCode) {
+            cbQs.set('ref', referenceCode);
+          } else if (clientRequestId) {
+            cbQs.set('recovery', 'attempt');
+            cbQs.set('client_request_id', clientRequestId);
+          }
           if (providerTxnId) cbQs.set('transaction_id', providerTxnId);
           if (orderTrackingId) cbQs.set('OrderTrackingId', orderTrackingId);
 
@@ -990,52 +727,30 @@ export default async function jjumaHandler(req: any, res: any) {
             headers: { Accept: 'application/json' }
           });
           if (cbRes.ok) {
-            applyCallbackSnapshot(await cbRes.json().catch(() => ({})));
-          }
-        } catch {}
-      }
-
-      if (!verified && slug && clientRequestId) {
-        try {
-          const recQs = new URLSearchParams({
-            recovery: 'attempt',
-            client_request_id: clientRequestId
-          });
-          if (providerTxnId) recQs.set('transaction_id', providerTxnId);
-          if (orderTrackingId) recQs.set('OrderTrackingId', orderTrackingId);
-
-          const recRes = await fetch(`${JJUMA_API_BASE}/api/pay/${encodeURIComponent(slug)}/callback?${recQs.toString()}`, {
-            headers: { Accept: 'application/json' }
-          });
-          if (recRes.ok) {
-            applyCallbackSnapshot(await recRes.json().catch(() => ({})));
-          }
-        } catch {}
-      }
-
-      if (!verified && slug) {
-        try {
-          const linkRes = await fetch(`${JJUMA_API_BASE}/api/pay/${encodeURIComponent(slug)}?_refresh=${Date.now()}`, {
-            headers: { Accept: 'application/json' }
-          });
-          if (linkRes.ok) {
-            const linkData: any = await linkRes.json().catch(() => ({}));
-            const txObj = linkData?.transaction || linkData?.link || linkData;
-            if (txObj?.reference_code) referenceCode = String(txObj.reference_code);
-            const stList = [linkData?.status, txObj?.status, txObj?.payment_status]
+            const cbData: any = await cbRes.json().catch(() => ({}));
+            const cbStatuses = [
+              cbData?.status,
+              cbData?.transaction?.status,
+              cbData?.transaction?.payment_status
+            ]
               .filter((v) => typeof v === 'string' && v.trim())
               .map((v) => String(v).trim().toLowerCase());
-            const isPaid =
-              stList.some((s) => ['success', 'successful', 'completed', 'paid'].includes(s)) &&
-              (Boolean(linkData?.completion_verified || txObj?.completion_verified) ||
-                Boolean(linkData?.provider_verified || txObj?.provider_verified) ||
-                Boolean(linkData?.paid || txObj?.paid));
-            if (isPaid) {
+            providerVerified = Boolean(cbData?.provider_verified);
+            completionVerified = Boolean(cbData?.completion_verified);
+            if (cbData?.transaction?.reference_code) {
+              referenceCode = String(cbData.transaction.reference_code);
+            }
+            const cbPaid = cbStatuses.some((s) => ['success', 'successful', 'completed', 'paid'].includes(s));
+            const cbFailed = cbStatuses.find((s) =>
+              ['failed', 'expired', 'cancelled', 'canceled', 'rejected', 'terminal_unsuccessful'].includes(s)
+            );
+            if (cbPaid && (providerVerified || completionVerified || cbData?.provider_verification_required === false)) {
               verified = true;
-              providerVerified = true;
-              completionVerified = true;
               status = 'successful';
               message = 'Payment verified successfully!';
+            } else if (cbFailed) {
+              status = cbFailed;
+              message = sanitizeMessage(cbData?.message, 'Payment was not completed.');
             }
           }
         } catch {}

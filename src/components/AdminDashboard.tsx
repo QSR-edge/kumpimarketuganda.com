@@ -90,25 +90,12 @@ export const AdminDashboard: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [isNavDrawerOpen, setIsNavDrawerOpen] = useState(false);
-  const closeAdminDrawer = () => {
-    setIsNavDrawerOpen(false);
-    if (!(window as any).__kumpiBackIsDismissing) {
-      (window as any).__kumpiSkipNextPop = true;
-      window.history.back();
-    }
-  };
-
-  useEffect(() => {
-    if (isNavDrawerOpen) {
-      window.history.pushState({ kumpiAdminDrawer: true }, '', window.location.href);
-    }
-  }, [isNavDrawerOpen]);
   const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
     if (!isNavDrawerOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeAdminDrawer();
+      if (e.key === 'Escape') setIsNavDrawerOpen(false);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -150,15 +137,12 @@ export const AdminDashboard: React.FC = () => {
     standardDurationDays: settings?.standardDurationDays || 30,
     freePostingEnabled: Boolean(settings?.freePostingEnabled),
     freeBoostEnabled: Boolean(settings?.freeBoostEnabled),
-    sandboxMode: Boolean(settings?.sandboxMode),
-    hostedCheckoutEnabled: settings?.hostedCheckoutEnabled !== false,
+    jjumaDirectPayEnabled: Boolean(settings?.jjumaDirectPayEnabled),
     boostPriceUgx: settings?.boostPriceUgx || 3000,
     ambassadorCommissionPercent: settings?.ambassadorCommissionPercent || 5,
     ambassadorMinWithdrawalUgx: settings?.ambassadorMinWithdrawalUgx || 10000
   });
   const [isSavingPricing, setIsSavingPricing] = useState(false);
-  const [isTogglingSandbox, setIsTogglingSandbox] = useState(false);
-  const [isTogglingHosted, setIsTogglingHosted] = useState(false);
 
   // Payments Data
   const [payments, setPayments] = useState<PaymentTransaction[]>([]);
@@ -208,8 +192,7 @@ export const AdminDashboard: React.FC = () => {
         standardDurationDays: settings.standardDurationDays || 30,
         freePostingEnabled: Boolean(settings.freePostingEnabled),
         freeBoostEnabled: Boolean(settings.freeBoostEnabled),
-        sandboxMode: Boolean(settings.sandboxMode),
-        hostedCheckoutEnabled: settings.hostedCheckoutEnabled !== false,
+        jjumaDirectPayEnabled: Boolean(settings.jjumaDirectPayEnabled),
         boostPriceUgx: settings.boostPriceUgx || 3000,
         ambassadorCommissionPercent: settings.ambassadorCommissionPercent || 5,
         ambassadorMinWithdrawalUgx: settings.ambassadorMinWithdrawalUgx || 10000
@@ -442,8 +425,7 @@ export const AdminDashboard: React.FC = () => {
         standardDurationDays: Number(pricingForm.standardDurationDays) || 30,
         freePostingEnabled: Boolean(pricingForm.freePostingEnabled),
         freeBoostEnabled: Boolean(pricingForm.freeBoostEnabled),
-        sandboxMode: Boolean(pricingForm.sandboxMode),
-        hostedCheckoutEnabled: Boolean(pricingForm.hostedCheckoutEnabled),
+        jjumaDirectPayEnabled: Boolean(pricingForm.jjumaDirectPayEnabled),
         boostPriceUgx: Number(pricingForm.boostPriceUgx) || 3000,
         ambassadorCommissionPercent: Number(pricingForm.ambassadorCommissionPercent) || 5,
         ambassadorMinWithdrawalUgx: Number(pricingForm.ambassadorMinWithdrawalUgx) || 10000,
@@ -456,59 +438,6 @@ export const AdminDashboard: React.FC = () => {
       addToast(err.message || 'Failed to save settings', 'error');
     } finally {
       setIsSavingPricing(false);
-    }
-  };
-
-  const handleToggleSandboxMode = async () => {
-    if (!currentUser || isTogglingSandbox) return;
-    const nextSandboxMode = !Boolean(settings?.sandboxMode);
-    setIsTogglingSandbox(true);
-    try {
-      const updated = {
-        ...settings,
-        sandboxMode: nextSandboxMode,
-        packages: settings?.packages || {}
-      };
-      await api.updateSettings(updated, currentUser);
-      setPricingForm((prev) => ({ ...prev, sandboxMode: nextSandboxMode }));
-      await refreshSettings();
-      addToast(
-        nextSandboxMode
-          ? 'Sandbox mode enabled in platform settings.'
-          : 'Live payment mode enabled! Settings updated.',
-        'success'
-      );
-    } catch (err: any) {
-      addToast(err.message || 'Failed to update payment mode', 'error');
-    } finally {
-      setIsTogglingSandbox(false);
-    }
-  };
-
-  const handleToggleHostedCheckout = async () => {
-    if (!currentUser || isTogglingHosted) return;
-    const currentHosted = settings?.hostedCheckoutEnabled !== false;
-    const nextHosted = !currentHosted;
-    setIsTogglingHosted(true);
-    try {
-      const updated = {
-        ...settings,
-        hostedCheckoutEnabled: nextHosted,
-        packages: settings?.packages || {}
-      };
-      await api.updateSettings(updated, currentUser);
-      setPricingForm((prev) => ({ ...prev, hostedCheckoutEnabled: nextHosted }));
-      await refreshSettings();
-      addToast(
-        nextHosted
-          ? 'Jjuma Pay Hosted Checkout enabled across all payment flows.'
-          : 'Direct In-App Payment enabled (with automatic hosted fallback on gateway errors).',
-        'success'
-      );
-    } catch (err: any) {
-      addToast(err.message || 'Failed to update checkout mode', 'error');
-    } finally {
-      setIsTogglingHosted(false);
     }
   };
 
@@ -759,16 +688,14 @@ export const AdminDashboard: React.FC = () => {
 
       {/* Left-Hand Slider Drawer */}
       <div
-        data-kumpi-back-layer={isNavDrawerOpen ? 'admin-drawer' : undefined}
         className={`fixed inset-0 z-[75] transition-opacity duration-200 ${
           isNavDrawerOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
         }`}
         aria-hidden={!isNavDrawerOpen}
       >
         <div
-          data-kumpi-back-close
           className="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px]"
-          onClick={() => closeAdminDrawer()}
+          onClick={() => setIsNavDrawerOpen(false)}
         />
         <aside
           className={`fixed inset-y-0 left-0 z-[76] w-72 max-w-[85vw] bg-white border-r border-slate-200 shadow-2xl flex flex-col transform transition-transform duration-200 ease-out ${
@@ -787,7 +714,7 @@ export const AdminDashboard: React.FC = () => {
             </div>
             <button
               type="button"
-              onClick={() => closeAdminDrawer()}
+              onClick={() => setIsNavDrawerOpen(false)}
               aria-label="Close admin navigation drawer"
               className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer shrink-0"
             >
@@ -805,7 +732,7 @@ export const AdminDashboard: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setActiveTab(tab.id);
-                    closeAdminDrawer();
+                    setIsNavDrawerOpen(false);
                   }}
                   className={`w-full text-left px-3 py-2 min-h-[38px] rounded-lg text-xs font-semibold flex items-center gap-2.5 transition-colors cursor-pointer ${
                     isActive
@@ -834,7 +761,7 @@ export const AdminDashboard: React.FC = () => {
               type="button"
               onClick={() => {
                 loadAdminData();
-                closeAdminDrawer();
+                setIsNavDrawerOpen(false);
               }}
               disabled={isLoading}
               className="px-2.5 py-2 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold rounded-lg flex items-center justify-center gap-1.5 cursor-pointer"
@@ -845,7 +772,7 @@ export const AdminDashboard: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                closeAdminDrawer();
+                setIsNavDrawerOpen(false);
                 handleLockPanel();
               }}
               className="px-2.5 py-2 bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-semibold rounded-lg flex items-center justify-center gap-1.5 cursor-pointer"
@@ -949,100 +876,6 @@ export const AdminDashboard: React.FC = () => {
                 <ArrowUpRight className="w-3 h-3" />
               </button>
             </div>
-          </div>
-
-          {/* Payment Mode (Live vs Sandbox) */}
-          <div
-            className={`rounded-2xl border p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
-              settings?.sandboxMode
-                ? 'bg-amber-50 border-amber-200'
-                : 'bg-emerald-50 border-emerald-200'
-            }`}
-          >
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <CreditCard
-                  className={`w-4 h-4 ${settings?.sandboxMode ? 'text-amber-700' : 'text-emerald-700'}`}
-                />
-                <h3 className="text-sm font-bold text-slate-900">Payment Mode</h3>
-                <span
-                  className={`px-2 py-0.5 text-[10px] font-black uppercase tracking-wide rounded-md ${
-                    settings?.sandboxMode
-                      ? 'bg-amber-200/80 text-amber-900'
-                      : 'bg-emerald-200/80 text-emerald-900'
-                  }`}
-                >
-                  {settings?.sandboxMode ? 'Sandbox Mode ON' : 'Live Mode ON'}
-                </span>
-              </div>
-              <p className="text-xs text-slate-600">
-                {settings?.sandboxMode
-                  ? 'Sandbox Mode is currently enabled in platform settings. Turn it off for live payments.'
-                  : 'Live Mobile Money payment mode is active.'}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleToggleSandboxMode}
-              disabled={isTogglingSandbox}
-              className={`px-4 py-2 rounded-xl text-xs font-bold shadow-sm transition-colors shrink-0 cursor-pointer disabled:opacity-50 ${
-                settings?.sandboxMode
-                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                  : 'bg-amber-600 hover:bg-amber-700 text-white'
-              }`}
-            >
-              {isTogglingSandbox
-                ? 'Updating...'
-                : settings?.sandboxMode
-                  ? 'Turn Off Sandbox (Switch to Live)'
-                  : 'Enable Sandbox Mode'}
-            </button>
-          </div>
-
-          {/* Checkout Flow (Hosted Checkout vs Direct In-App) */}
-          <div
-            className={`rounded-2xl border p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
-              settings?.hostedCheckoutEnabled !== false
-                ? 'bg-blue-50 border-blue-200'
-                : 'bg-slate-50 border-slate-200'
-            }`}
-          >
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <ExternalLink
-                  className={`w-4 h-4 ${
-                    settings?.hostedCheckoutEnabled !== false ? 'text-blue-700' : 'text-slate-700'
-                  }`}
-                />
-                <h3 className="text-sm font-bold text-slate-900">Jjuma Pay Checkout Flow</h3>
-                <span
-                  className={`px-2 py-0.5 text-[10px] font-black uppercase tracking-wide rounded-md ${
-                    settings?.hostedCheckoutEnabled !== false
-                      ? 'bg-blue-200/80 text-blue-900'
-                      : 'bg-emerald-200/80 text-emerald-900'
-                  }`}
-                >
-                  {settings?.hostedCheckoutEnabled !== false ? 'Hosted Checkout ON' : 'Direct In-App ON'}
-                </span>
-              </div>
-              <p className="text-xs text-slate-600">
-                {settings?.hostedCheckoutEnabled !== false
-                  ? 'Sellers are sent to Jjuma Pay secure hosted checkout (pay.jjuma.com) and returned automatically after paying.'
-                  : 'Using direct in-app Mobile Money prompts (with automatic hosted fallback if direct pay fails).'}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleToggleHostedCheckout}
-              disabled={isTogglingHosted}
-              className="px-4 py-2 rounded-xl text-xs font-bold shadow-sm transition-colors shrink-0 cursor-pointer disabled:opacity-50 bg-slate-900 hover:bg-slate-800 text-white"
-            >
-              {isTogglingHosted
-                ? 'Updating...'
-                : settings?.hostedCheckoutEnabled !== false
-                  ? 'Switch to Direct In-App'
-                  : 'Use Hosted Checkout'}
-            </button>
           </div>
 
           {/* Quick Shortcuts */}
@@ -1714,29 +1547,18 @@ export const AdminDashboard: React.FC = () => {
               />
             </label>
 
-            <label className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between cursor-pointer">
+            <label className="sm:col-span-2 p-4 bg-emerald-50/70 border border-emerald-200 rounded-xl flex items-center justify-between gap-4 cursor-pointer">
               <div>
-                <div className="font-bold text-slate-900">Payment Sandbox Mode</div>
-                <div className="text-[11px] text-slate-500">Keep unchecked for live Mobile Money payments</div>
+                <div className="font-bold text-slate-900">Enable Jjuma Direct Mobile Money PIN Button</div>
+                <div className="text-[11px] text-slate-600">
+                  Off by default while using Jjuma Hosted Checkout. Switch this ON anytime when Jjuma restores direct in-app Mobile Money PIN prompts so both Hosted Checkout and Direct Payment buttons appear on checkout.
+                </div>
               </div>
               <input
                 type="checkbox"
-                checked={pricingForm.sandboxMode}
-                onChange={(e) => setPricingForm({ ...pricingForm, sandboxMode: e.target.checked })}
-                className="w-5 h-5 accent-amber-600 rounded"
-              />
-            </label>
-
-            <label className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between cursor-pointer">
-              <div>
-                <div className="font-bold text-slate-900">Use Jjuma Hosted Checkout</div>
-                <div className="text-[11px] text-slate-500">Send payers to pay.jjuma.com while direct pay is offline</div>
-              </div>
-              <input
-                type="checkbox"
-                checked={pricingForm.hostedCheckoutEnabled}
-                onChange={(e) => setPricingForm({ ...pricingForm, hostedCheckoutEnabled: e.target.checked })}
-                className="w-5 h-5 accent-blue-600 rounded"
+                checked={pricingForm.jjumaDirectPayEnabled}
+                onChange={(e) => setPricingForm({ ...pricingForm, jjumaDirectPayEnabled: e.target.checked })}
+                className="w-5 h-5 accent-emerald-600 rounded shrink-0"
               />
             </label>
           </div>
@@ -1949,35 +1771,6 @@ export const AdminDashboard: React.FC = () => {
                     {req.adminNotes && (
                       <div className="text-[11px] italic bg-white p-2 rounded-lg border border-slate-200 text-slate-600">
                         Admin Note: {req.adminNotes}
-                      </div>
-                    )}
-                    {req.type === 'phone_change' && req.status === 'pending' && (
-                      <div className="rounded-lg border border-indigo-200 bg-indigo-50 p-3 space-y-2">
-                        <div className="text-[11px] text-slate-700">
-                          <div>Current registered number: <strong>{(req as any).currentPhone || req.phone || 'Not available'}</strong></div>
-                          <div>Requested new number: <strong>{(req as any).requestedPhone || 'Not available'}</strong></div>
-                          <div>User's reason: {(req as any).reason || req.message}</div>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          <button type="button" onClick={async () => {
-                            const reason = window.prompt('Enter the reason for approving this phone-number change:');
-                            if (!reason?.trim()) return;
-                            try {
-                              await api.adminReviewPhoneChange(req.id, 'approved', reason.trim());
-                              addToast('Registered phone number updated after approval.', 'success');
-                              await loadAdminData();
-                            } catch (err: any) { addToast(err?.message || 'Could not approve request.', 'error'); }
-                          }} className="px-3 py-2 rounded-lg bg-emerald-600 text-white font-bold">Approve number change</button>
-                          <button type="button" onClick={async () => {
-                            const reason = window.prompt('Enter the reason for rejecting this phone-number change:');
-                            if (!reason?.trim()) return;
-                            try {
-                              await api.adminReviewPhoneChange(req.id, 'rejected', reason.trim());
-                              addToast('Phone-number change request rejected.', 'info');
-                              await loadAdminData();
-                            } catch (err: any) { addToast(err?.message || 'Could not reject request.', 'error'); }
-                          }} className="px-3 py-2 rounded-lg bg-rose-600 text-white font-bold">Reject request</button>
-                        </div>
                       </div>
                     )}
                   </div>

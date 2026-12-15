@@ -348,9 +348,25 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
     setIsForgotWalletPin(true);
     try {
       const result = await api.getWalletPinRecoveryQuestions();
-      setForgotWalletQuestions(result.questions);
+      const questionKeys = ['first_school', 'favourite_food', 'childhood_friend', 'favourite_colour'];
+      const rawQ = Array.isArray(result.questions) ? result.questions : [];
+      const mapped = rawQ.map((q, idx) => ({
+        id: questionKeys[idx] || `q_${idx}`,
+        label: typeof q === 'string' ? q : String(q || '')
+      }));
+      setForgotWalletQuestions(mapped.length ? mapped : [
+        { id: 'first_school', label: 'What is your first school?' },
+        { id: 'favourite_food', label: 'What is your favourite food?' },
+        { id: 'childhood_friend', label: 'Who is your childhood friend?' },
+        { id: 'favourite_colour', label: 'What is your favourite colour?' }
+      ]);
     } catch (err: any) {
-      setForgotWalletQuestions([]);
+      setForgotWalletQuestions([
+        { id: 'first_school', label: 'What is your first school?' },
+        { id: 'favourite_food', label: 'What is your favourite food?' },
+        { id: 'childhood_friend', label: 'Who is your childhood friend?' },
+        { id: 'favourite_colour', label: 'What is your favourite colour?' }
+      ]);
       setForgotWalletError(err?.message || 'Wallet recovery is not available for this account.');
     }
   };

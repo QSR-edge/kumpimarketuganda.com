@@ -1,15 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import {
-  api,
-  buildJjumaReturnUrl,
-  clearJjumaRequestId,
-  getOrCreateJjumaRequestId,
-  isTerminalPaymentFailure,
-  launchJjumaInlineCheckout,
-  navigateToJjumaCheckout,
-  setActiveCheckoutContext
-} from '../lib/api';
+import { api, getSafeJjumaHostedUrl, setActiveCheckoutContext } from '../lib/api';
 import {
   getCanonicalTierLabel,
   getEligibleSubscriptionPackages,
@@ -73,8 +64,7 @@ export const SubscriptionGateModal: React.FC = () => {
     transactionId: string;
     reference: string;
     amountUgx: number;
-    customerPhone: string;
-    fallbackUrl?: string;
+    paymentUrl?: string;
   } | null>(null);
   const [jjumaQuote, setJjumaQuote] = useState<{
     amount: number;
@@ -86,7 +76,6 @@ export const SubscriptionGateModal: React.FC = () => {
     referenceCode?: string;
     message?: string;
     checkoutUrl?: string;
-    redirectRequired?: boolean;
   } | null>(null);
   const [activatedPkgName, setActivatedPkgName] = useState<string>('');
   const [checkoutWarning, setCheckoutWarning] = useState<string>('');
@@ -200,20 +189,12 @@ export const SubscriptionGateModal: React.FC = () => {
         });
         if (res?.verified && mounted) {
           window.clearInterval(timer);
-          clearJjumaRequestId(jjumaSession.transactionId);
           await finalizeSubscriptionActivation(selectedPkg.id, checkoutMode, {
             transactionId: jjumaSession.transactionId,
             reference: jjumaSession.reference,
             clientRequestId: payFlowInfo?.clientRequestId,
             referenceCode: res.referenceCode || payFlowInfo?.referenceCode
           });
-        } else if (isTerminalPaymentFailure(res?.status) && mounted) {
-          window.clearInterval(timer);
-          clearJjumaRequestId(jjumaSession.transactionId);
-          setPayFlowInfo(null);
-          const failMsg = res?.message || `Payment ${res?.status}. Please verify your phone number and try again.`;
-          setCheckoutWarning(failMsg);
-          addToast(failMsg, 'error');
         }
       } catch {
         // silent poll
@@ -304,7 +285,8 @@ export const SubscriptionGateModal: React.FC = () => {
       let sessionId = '';
       let sessionRef = '';
       let sessionAmount = fee;
-      let sessionFallbackUrl = '';
+      let sessionCheckoutUrl = '';
+      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.kumpimarketuganda.com';
 
       try {
         const proxyRes = await api.jjumaProxyCreate({
@@ -314,13 +296,17 @@ export const SubscriptionGateModal: React.FC = () => {
           customerName: cleanName,
           customerEmail: cleanEmail || undefined,
           customerPhone: cleanPhone,
-          description: `Kumpi Market ${pkg.name} Subscription (${mode})`,
-          redirectUrl: buildJjumaReturnUrl()
+          redirectUrl: `${origin}/?kmu_pay_return=1`,
+          cancelUrl: `${origin}/?kmu_pay_return=1&status=cancelled`,
+          description: `Kumpi Market ${pkg.name} Subscription (${mode})`
         });
         sessionId = proxyRes.transactionId;
         sessionRef = proxyRes.reference;
         sessionAmount = proxyRes.amountUgx || fee;
-        sessionFallbackUrl = proxyRes.checkoutUrl || '';
+        sessionCheckoutUrl = getSafeJjumaHostedUrl(
+          proxyRes.paymentUrl || proxyRes.checkoutUrl,
+          sessionId
+        );
       } catch (proxyErr: any) {
         try {
           const fallbackRes = await api.createJjumaPayment(
@@ -331,14 +317,19 @@ export const SubscriptionGateModal: React.FC = () => {
               amountUgx: fee,
               customerName: cleanName,
               customerEmail: cleanEmail || undefined,
-              customerPhone: cleanPhone
+              customerPhone: cleanPhone,
+              redirectUrl: `${origin}/?kmu_pay_return=1`,
+              cancelUrl: `${origin}/?kmu_pay_return=1&status=cancelled`
             },
             currentUser
           );
           sessionId = fallbackRes.transactionId;
           sessionRef = fallbackRes.reference;
           sessionAmount = fallbackRes.amountUgx || fee;
-          sessionFallbackUrl = fallbackRes.checkoutUrl || '';
+          sessionCheckoutUrl = getSafeJjumaHostedUrl(
+            fallbackRes.paymentUrl || fallbackRes.checkoutUrl,
+            sessionId
+          );
         } catch (fallbackErr: any) {
           throw new Error(
             proxyErr?.message ||
@@ -352,8 +343,7 @@ export const SubscriptionGateModal: React.FC = () => {
         transactionId: sessionId,
         reference: sessionRef,
         amountUgx: sessionAmount,
-        customerPhone: cleanPhone,
-        fallbackUrl: sessionFallbackUrl || undefined
+        paymentUrl: sessionCheckoutUrl
       });
 
       setActiveCheckoutContext({
@@ -389,19 +379,22 @@ export const SubscriptionGateModal: React.FC = () => {
     if (!jjumaSession || !selectedPkg) return;
     const cleanPhone = payerPhone.trim();
     if (!cleanPhone || cleanPhone.length < 8) {
-      setCheckoutWarning('Please enter a valid Mobile Money phone number (at least 8 digits).');
-      addToast('Please enter a valid Mobile Money phone number.', 'error');
+      setCheckoutWarning('Please enter a valid MTN or Airtel Mobile Money phone number (at least 8 digits).');
+      addToast('Please enter a valid MTN or Airtel Mobile Money phone number.', 'error');
       return;
     }
     setCheckoutWarning('');
+
     setIsInitiatingPay(true);
     try {
-      const clientRequestId = getOrCreateJjumaRequestId(jjumaSession.transactionId, 'kmu-sub');
-      const returnUrl = buildJjumaReturnUrl(jjumaSession.transactionId, jjumaSession.reference);
+      const clientRequestId = `kmu-sub-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.kumpimarketuganda.com';
+      const returnUrl = `${origin}/?kmu_pay_return=1&slug=${encodeURIComponent(jjumaSession.transactionId)}&ref=${encodeURIComponent(jjumaSession.reference)}`;
+
       const payRes = await api.jjumaProxyPay({
         slug: jjumaSession.transactionId,
         senderName: payerName.trim() || currentUser?.name || 'Subscriber',
-        senderEmail: payerEmail.trim() || currentUser?.email || undefined,
+        senderEmail: payerEmail.trim() || undefined,
         senderPhone: cleanPhone,
         amount: jjumaSession.amountUgx,
         displayAmount: jjumaQuote?.totalToPay || jjumaSession.amountUgx,
@@ -409,113 +402,108 @@ export const SubscriptionGateModal: React.FC = () => {
         redirectUrl: returnUrl
       });
 
-      const resolvedReference = payRes.referenceCode || jjumaSession.reference;
-      const resolvedRequestId = payRes.clientRequestId || clientRequestId;
-      const fallbackUrl = payRes.checkoutUrl || jjumaSession.fallbackUrl || '';
+      const jType =
+        checkoutMode === 'renewal'
+          ? 'subscription_renewal'
+          : checkoutMode === 'upgrade'
+            ? 'subscription_upgrade'
+            : 'subscription';
+
       setActiveCheckoutContext({
-        type: checkoutMode === 'renewal' ? 'subscription_renewal' : checkoutMode === 'upgrade' ? 'subscription_upgrade' : 'subscription',
+        type: jType,
         slug: jjumaSession.transactionId,
         reference: jjumaSession.reference,
-        referenceCode: resolvedReference,
-        clientRequestId: resolvedRequestId,
+        referenceCode: payRes.referenceCode || jjumaSession.reference,
+        clientRequestId: payRes.clientRequestId || clientRequestId,
         feePaidUgx: jjumaSession.amountUgx,
         durationDays: selectedPkg.durationDays,
         subscriptionPackageId: selectedPkg.id,
         subscriptionMode: checkoutMode
       });
+
       setPayFlowInfo({
-        referenceCode: resolvedReference,
-        clientRequestId: resolvedRequestId,
-        checkoutUrl: fallbackUrl,
-        redirectRequired: payRes.redirectRequired,
-        message: payRes.message || ('Payment prompt sent to ' + cleanPhone + '. Approve it using your Mobile Money PIN.')
+        clientRequestId: payRes.clientRequestId || clientRequestId,
+        referenceCode: payRes.referenceCode || jjumaSession.reference,
+        message: payRes.message,
+        checkoutUrl: payRes.checkoutUrl
       });
 
       if (payRes.verified) {
-        clearJjumaRequestId(jjumaSession.transactionId);
         await finalizeSubscriptionActivation(selectedPkg.id, checkoutMode, {
           transactionId: jjumaSession.transactionId,
           reference: jjumaSession.reference,
-          clientRequestId: resolvedRequestId,
-          referenceCode: resolvedReference
+          clientRequestId: payRes.clientRequestId || clientRequestId,
+          referenceCode: payRes.referenceCode
         });
         return;
       }
 
-      if (payRes.action === 'inline' && payRes.flutterwaveCheckout) {
-        const inlineOutcome = await launchJjumaInlineCheckout(payRes.flutterwaveCheckout, {
-          onComplete: (resp: any) => {
-            const rawId = resp?.transaction_id ?? resp?.id;
-            const txnId = rawId ? String(rawId) : undefined;
-            void handleVerifyPayment(txnId);
-          },
-          onClose: () => {
-            addToast('Payment window closed. Tap "Verify Status" if you completed authorization.', 'info');
-          }
-        });
-        if (inlineOutcome === 'opened') {
-          addToast(payRes.message || 'Complete Mobile Money authorization in the payment window.', 'info');
-          return;
-        }
-        if (fallbackUrl) {
-          setPayFlowInfo(prev => (prev ? { ...prev, redirectRequired: true, checkoutUrl: fallbackUrl } : prev));
-          if (navigateToJjumaCheckout(fallbackUrl)) {
-            addToast('Redirecting to JjumaPay secure checkout...', 'info');
-            return;
-          }
-          addToast('Tap "Continue to JjumaPay Secure Checkout" below to complete payment.', 'info');
+      if (payRes.redirectRequired && payRes.checkoutUrl) {
+        const safeRedirectUrl = getSafeJjumaHostedUrl(payRes.checkoutUrl, jjumaSession.transactionId);
+        if (safeRedirectUrl) {
+          addToast('Opening Jjuma Hosted Checkout...', 'info');
+          window.location.href = safeRedirectUrl;
           return;
         }
       }
 
-      if (payRes.redirectRequired && fallbackUrl) {
-        if (navigateToJjumaCheckout(fallbackUrl)) {
-          addToast('Redirecting to JjumaPay secure checkout...', 'info');
-          return;
-        }
-        addToast(payRes.message || 'Tap "Continue to JjumaPay Secure Checkout" below to complete payment.', 'info');
-        return;
-      }
-
-      addToast(payRes.message || ('Mobile Money approval prompt sent to ' + cleanPhone + '. Stay on this page and approve it on your phone.'), 'info');
+      addToast(
+        payRes.message || `Payment prompt sent to ${cleanPhone}. Enter your Mobile Money PIN to activate ${selectedPkg.name}.`,
+        'info'
+      );
     } catch (err: any) {
-      clearJjumaRequestId(jjumaSession.transactionId);
-      setPayFlowInfo(null);
-      const message = err?.message || 'Payment could not be started. Check the existing transaction status before trying again.';
-      setCheckoutWarning(message);
-      addToast(message, 'error');
+      addToast(err?.message || 'Failed to initiate Mobile Money prompt.', 'error');
     } finally {
       setIsInitiatingPay(false);
     }
   };
 
-  const handleVerifyPayment = async (providerTxnId?: string) => {
+  const handleOpenHostedCheckout = () => {
     if (!jjumaSession || !selectedPkg) return;
-    const safeProviderTxnId = typeof providerTxnId === 'string' && providerTxnId.trim() ? providerTxnId.trim() : undefined;
+    const hostedUrl = getSafeJjumaHostedUrl(
+      payFlowInfo?.checkoutUrl || jjumaSession.paymentUrl,
+      jjumaSession.transactionId
+    );
+    if (!hostedUrl) {
+      addToast('Hosted Checkout link is unavailable right now. Please try again.', 'error');
+      return;
+    }
+    const jType =
+      checkoutMode === 'renewal'
+        ? 'subscription_renewal'
+        : checkoutMode === 'upgrade'
+          ? 'subscription_upgrade'
+          : 'subscription';
+    setActiveCheckoutContext({
+      type: jType,
+      slug: jjumaSession.transactionId,
+      reference: jjumaSession.reference,
+      referenceCode: payFlowInfo?.referenceCode || jjumaSession.reference,
+      clientRequestId: payFlowInfo?.clientRequestId,
+      feePaidUgx: jjumaSession.amountUgx,
+      durationDays: selectedPkg.durationDays,
+      subscriptionPackageId: selectedPkg.id,
+      subscriptionMode: checkoutMode
+    });
+    window.location.href = hostedUrl;
+  };
+
+  const handleVerifyPayment = async () => {
+    if (!jjumaSession || !selectedPkg) return;
     setIsVerifying(true);
     try {
       const res = await api.jjumaProxyStatus({
         slug: jjumaSession.transactionId,
         ref: payFlowInfo?.referenceCode || jjumaSession.reference,
-        clientRequestId: payFlowInfo?.clientRequestId,
-        providerTxnId: safeProviderTxnId
+        clientRequestId: payFlowInfo?.clientRequestId
       });
       if (res?.verified) {
-        clearJjumaRequestId(jjumaSession.transactionId);
         await finalizeSubscriptionActivation(selectedPkg.id, checkoutMode, {
           transactionId: jjumaSession.transactionId,
           reference: jjumaSession.reference,
           clientRequestId: payFlowInfo?.clientRequestId,
           referenceCode: res.referenceCode || payFlowInfo?.referenceCode
         });
-        return;
-      }
-      if (isTerminalPaymentFailure(res?.status)) {
-        clearJjumaRequestId(jjumaSession.transactionId);
-        setPayFlowInfo(null);
-        const failMsg = res?.message || `Payment ${res?.status}. Please try again.`;
-        setCheckoutWarning(failMsg);
-        addToast(failMsg, 'error');
         return;
       }
       addToast(
@@ -826,9 +814,8 @@ export const SubscriptionGateModal: React.FC = () => {
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Payment Phone Number (any MTN or Airtel number) <span className="text-rose-600">*</span>
+                    Mobile Money Number <span className="text-rose-600">*</span>
                   </label>
-                  <p className="text-[10.5px] text-slate-500 mb-1">You may pay using another person's number. It does not have to match your Kumpi registered number.</p>
                   <input
                     type="tel"
                     value={payerPhone}
@@ -845,47 +832,49 @@ export const SubscriptionGateModal: React.FC = () => {
               </div>
 
               {payFlowInfo && (
-                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
+                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 space-y-1">
                   <div className="font-bold text-amber-950 flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
-                    <span>
-                      {payFlowInfo.redirectRequired
-                        ? 'Complete JjumaPay Authorization'
-                        : 'Waiting for Mobile Money PIN Confirmation'}
-                    </span>
+                    <span>Waiting for Mobile Money PIN Confirmation</span>
                   </div>
                   <p className="text-[11px] text-amber-900">
                     {payFlowInfo.message || `Check ${payerPhone} and enter your PIN. Activation happens automatically once JjumaPay confirms.`}
                   </p>
-                  {payFlowInfo.redirectRequired && payFlowInfo.checkoutUrl && (
-                    <a
-                      href={payFlowInfo.checkoutUrl}
-                      target={typeof window !== 'undefined' && window.self === window.top ? '_self' : '_blank'}
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold"
-                    >
-                      <span>Continue to JjumaPay Secure Checkout</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </a>
-                  )}
                 </div>
               )}
             </div>
 
             <div className="p-4 border-t border-slate-200 bg-white space-y-2 shrink-0">
+              {Boolean(settings?.jjumaDirectPayEnabled) && (
+                <button
+                  type="button"
+                  onClick={() => void handleTriggerJjumaPay()}
+                  disabled={isInitiatingPay}
+                  className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white font-bold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Smartphone className="w-4 h-4" />
+                  <span>
+                    {isInitiatingPay
+                      ? 'Connecting to JjumaPay...'
+                      : payFlowInfo
+                        ? `Resend Direct PIN Prompt (UGX ${(jjumaQuote?.totalToPay || jjumaSession.amountUgx).toLocaleString()})`
+                        : `Pay UGX ${(jjumaQuote?.totalToPay || jjumaSession.amountUgx).toLocaleString()} via Mobile Money PIN`}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => void handleTriggerJjumaPay()}
+                onClick={handleOpenHostedCheckout}
                 disabled={isInitiatingPay}
-                className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white font-bold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+                className={`w-full min-h-[44px] py-2.5 px-4 disabled:opacity-60 font-bold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 cursor-pointer ${
+                  Boolean(settings?.jjumaDirectPayEnabled)
+                    ? 'bg-slate-900 hover:bg-slate-800 text-white'
+                    : 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                }`}
               >
-                <CreditCard className="w-4 h-4" />
+                <ExternalLink className="w-4 h-4" />
                 <span>
-                  {isInitiatingPay
-                    ? 'Connecting to JjumaPay...'
-                    : payFlowInfo
-                      ? `Resend PIN Prompt (UGX ${(jjumaQuote?.totalToPay || jjumaSession.amountUgx).toLocaleString()})`
-                      : `Pay UGX ${(jjumaQuote?.totalToPay || jjumaSession.amountUgx).toLocaleString()} via JjumaPay`}
+                  {`Pay UGX ${(jjumaQuote?.totalToPay || jjumaSession.amountUgx).toLocaleString()} via Jjuma Hosted Checkout`}
                 </span>
               </button>
             </div>

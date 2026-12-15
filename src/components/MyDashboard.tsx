@@ -1,18 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { Advertisement, PaymentTransaction, Conversation } from '../types';
-import {
-  api,
-  buildJjumaReturnUrl,
-  clearJjumaRequestId,
-  getAlternateImageUrl,
-  getOrCreateJjumaRequestId,
-  isTerminalPaymentFailure,
-  launchJjumaInlineCheckout,
-  navigateToJjumaCheckout,
-  normalizeImageUrl,
-  setActiveCheckoutContext
-} from '../lib/api';
+import { api, getAlternateImageUrl, getSafeJjumaHostedUrl, normalizeImageUrl, setActiveCheckoutContext } from '../lib/api';
 import { ProtectedKycImage } from './ProtectedKycImage';
 import { AmbassadorDashboard } from './AmbassadorDashboard';
 import { UGANDA_REGIONS, ALL_DISTRICTS } from '../data/districts';
@@ -26,8 +15,6 @@ import {
   Eye,
   Phone,
   MessageCircle,
-  ArrowLeft,
-  Search,
   TrendingUp,
   PlusCircle,
   Pause,
@@ -64,9 +51,7 @@ import {
   Edit3,
   RefreshCw,
   Menu,
-  Crown,
-  History,
-  Wallet
+  Crown
 } from 'lucide-react';
 import { BoostListingModal } from './BoostListingModal';
 import { RestrictionAppealBanner } from './RestrictionAppealBanner';
@@ -75,7 +60,6 @@ import { MySubscriptionPanel } from './MySubscriptionPanel';
 export const MyDashboard: React.FC = () => {
   const {
     currentUser,
-    setCurrentView,
     needsOnboarding,
     updateOwnProfile,
     submitSellerVerification,
@@ -114,164 +98,17 @@ export const MyDashboard: React.FC = () => {
   const SELLER_PAGE_SIZE = 8;
   const [listingFilter, setListingFilter] = useState<'all' | 'active' | 'pending' | 'expired'>('all');
   const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null);
-  const [conversationSeenAt, setConversationSeenAt] = useState<Record<string, string>>({});
-  const [conversationSearch, setConversationSearch] = useState('');
-
-  const seenStorageKey = currentUser?.id ? `kumpi_conversation_seen_${currentUser.id}` : '';
-
-  useEffect(() => {
-    if (!seenStorageKey) {
-      setConversationSeenAt({});
-      return;
-    }
-    try {
-      const saved = localStorage.getItem(seenStorageKey);
-      setConversationSeenAt(saved ? JSON.parse(saved) : {});
-    } catch {
-      setConversationSeenAt({});
-    }
-  }, [seenStorageKey]);
-
-  const markConversationSeen = (conversation: Conversation) => {
-    if (!seenStorageKey || !currentUser) return;
-    const latestIncoming = (conversation.messages || [])
-      .filter((message) => message.senderId !== currentUser.id)
-      .reduce((latest, message) => {
-        const timestamp = Date.parse(message.timestamp) || 0;
-        return timestamp > latest ? timestamp : latest;
-      }, 0);
-    const seenAt = new Date(Math.max(Date.now(), latestIncoming)).toISOString();
-    setConversationSeenAt((previous) => {
-      const next = { ...previous, [conversation.id]: seenAt };
-      try { localStorage.setItem(seenStorageKey, JSON.stringify(next)); } catch {}
-      return next;
-    });
-  };
-
-  // Messages arriving while a conversation is open are treated as seen.
-  useEffect(() => {
-    if (activeTab !== 'inquiries' || !selectedConversation || !currentUser) return;
-    markConversationSeen(selectedConversation);
-  }, [activeTab, selectedConversation?.id, selectedConversation?.messages?.length]);
-
-  // Establish a baseline for existing conversations so old messages are not
-  // incorrectly displayed as new the first time the inbox is opened.
-  useEffect(() => {
-    if (!currentUser || !seenStorageKey || conversations.length === 0) return;
-    setConversationSeenAt((previous) => {
-      const next = { ...previous };
-      let changed = false;
-      for (const conversation of conversations) {
-        if (next[conversation.id]) continue;
-        const latestIncoming = (conversation.messages || [])
-          .filter((message) => message.senderId !== currentUser.id)
-          .reduce((latest, message) => {
-            const timestamp = Date.parse(message.timestamp) || 0;
-            return timestamp > latest ? timestamp : latest;
-          }, 0);
-        next[conversation.id] = new Date(latestIncoming || Date.now()).toISOString();
-        changed = true;
-      }
-      if (changed) {
-        try { localStorage.setItem(seenStorageKey, JSON.stringify(next)); } catch {}
-      }
-      return changed ? next : previous;
-    });
-  }, [currentUser?.id, seenStorageKey, conversations]);
-  const [draggedConversationId, setDraggedConversationId] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (activeTab === 'inquiries' && selectedConversation) closeDashboardDrawer();
-  }, [activeTab, selectedConversation?.id]);
-
-  // Lock the page behind an open conversation on phones. Only the chat message
-  // pane should scroll; the dashboard must not move with touch gestures.
-  useEffect(() => {
-    const lockPage = activeTab === 'inquiries';
-    if (!lockPage) return;
-    const previousBodyOverflow = document.body.style.overflow;
-    const previousBodyPosition = document.body.style.position;
-    const previousBodyWidth = document.body.style.width;
-    const previousHtmlOverflow = document.documentElement.style.overflow;
-    document.body.style.overflow = 'hidden';
-    document.body.style.position = 'fixed';
-    document.body.style.width = '100%';
-    document.documentElement.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = previousBodyOverflow;
-      document.body.style.position = previousBodyPosition;
-      document.body.style.width = previousBodyWidth;
-      document.documentElement.style.overflow = previousHtmlOverflow;
-    };
-  }, [activeTab, selectedConversation?.id]);
   const [replyText, setReplyText] = useState('');
   const [isSendingReply, setIsSendingReply] = useState(false);
   const [selectedReceipt, setSelectedReceipt] = useState<PaymentTransaction | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isNavDrawerOpen, setIsNavDrawerOpen] = useState(false);
-  const closeDashboardDrawer = () => {
-    setIsNavDrawerOpen(false);
-    if (!(window as any).__kumpiBackIsDismissing) {
-      (window as any).__kumpiSkipNextPop = true;
-      window.history.back();
-    }
-  };
-
-  useEffect(() => {
-    if (isNavDrawerOpen) {
-      window.history.pushState({ kumpiDashboardDrawer: true }, '', window.location.href);
-    }
-  }, [isNavDrawerOpen]);
-
-  // Keep the phone's system/browser Back gesture inside dashboard navigation.
-  // The first dashboard page (Overview) remains the app's exit boundary.
-  const dashboardBackStack = React.useRef<Array<{ tab: string; conversationId: string | null }>>([
-    { tab: 'overview', conversationId: null }
-  ]);
-  const skipBackStackRecord = React.useRef(false);
-  const currentBackKey = `${activeTab}:${selectedConversation?.id || ''}`;
-
-  useEffect(() => {
-    const stack = dashboardBackStack.current;
-    const last = stack[stack.length - 1];
-    const lastKey = `${last?.tab || 'overview'}:${last?.conversationId || ''}`;
-    if (skipBackStackRecord.current) {
-      skipBackStackRecord.current = false;
-      return;
-    }
-    if (currentBackKey !== lastKey) {
-      stack.push({ tab: activeTab, conversationId: selectedConversation?.id || null });
-      window.history.pushState({ kumpiDashboard: true }, '', window.location.href);
-    }
-  }, [currentBackKey, activeTab, selectedConversation?.id]);
-
-  useEffect(() => {
-    const handlePhoneBack = () => {
-      const stack = dashboardBackStack.current;
-      if (stack.length <= 1) {
-        setCurrentView('home');
-        return;
-      }
-      stack.pop();
-      const previous = stack[stack.length - 1];
-      skipBackStackRecord.current = true;
-      setActiveTab((previous?.tab || 'overview') as any);
-      setSelectedConversation(
-        previous?.conversationId
-          ? conversations.find((item) => item.id === previous.conversationId) || null
-          : null
-      );
-      window.history.pushState({ kumpiDashboard: true }, '', window.location.href);
-    };
-    window.addEventListener('popstate', handlePhoneBack);
-    return () => window.removeEventListener('popstate', handlePhoneBack);
-  }, [conversations, setActiveTab]);
   const chatScrollRef = React.useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!isNavDrawerOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeDashboardDrawer();
+      if (e.key === 'Escape') setIsNavDrawerOpen(false);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -344,6 +181,7 @@ export const MyDashboard: React.FC = () => {
   const [isInitiatingJjumaRenew, setIsInitiatingJjumaRenew] = useState<boolean>(false);
   const [renewTxSlug, setRenewTxSlug] = useState<string>('');
   const [renewTxRef, setRenewTxRef] = useState<string>('');
+  const [renewCheckoutUrl, setRenewCheckoutUrl] = useState<string>('');
   const [renewQuote, setRenewQuote] = useState<{ amount: number; processingFee: number; totalToPay: number } | null>(null);
   const [renewPayInfo, setRenewPayInfo] = useState<{
     action?: string;
@@ -390,99 +228,68 @@ export const MyDashboard: React.FC = () => {
       return;
     }
 
-    // Subscription screens have their own single-purpose D1 sync in AppContext.
-    // Do not load dashboard listings, receipts, messages or promo data there.
-    if (activeTab === 'subscription' || activeTab === 'subscriptionHistory') return;
+    setIsLoading(true);
+    try {
+      const [allListingsRaw, allPaymentsRaw, allConvs, freeElig] = await Promise.all([
+        api.getListings({ sellerId: currentUser.id }, currentUser),
+        api.getPayments({}, currentUser).catch(() => []),
+        api.getConversations(currentUser).catch(() => []),
+        api.getFreeRenewalEligibility({ sellerId: currentUser.id, phone: currentUser.phone }, currentUser).catch(() => null)
+      ]);
 
-    const userId = currentUser.id;
-    const cacheKey = `kmu_dashboard_listings_${encodeURIComponent(userId)}`;
+      const allListings = (allListingsRaw || []).filter(l => l.sellerId === currentUser.id);
+      const allPayments = (allPaymentsRaw || []).filter(p => p.sellerId === currentUser.id);
 
-    // Render this seller's last known listings immediately, then reconcile with D1.
-    // The cache is user-scoped and never used as proof of subscription/payment status.
-    if (listings.length === 0) {
+      if (freeElig) {
+        setFreeRenewalEligibility(freeElig);
+      } else {
+        setFreeRenewalEligibility({
+          enabled: Boolean(settings?.freeRenewalEnabled),
+          promoId: settings?.freeRenewalPromoId || 'promo_1',
+          limit: Number(settings?.freeRenewalLimitPerUser ?? 1),
+          used: 0,
+          remaining: settings?.freeRenewalEnabled ? Number(settings?.freeRenewalLimitPerUser ?? 1) : 0,
+          claimedListingIds: []
+        });
+      }
+
+      // Strictly filter pending drafts by the authenticated user ID so accounts never mix
+      let pendingDrafts: Advertisement[] = [];
       try {
-        const rawCache = localStorage.getItem(cacheKey);
-        if (rawCache) {
-          const cached = JSON.parse(rawCache);
-          if (Array.isArray(cached?.items)) {
-            const safeItems = cached.items.filter((item: any) => item?.sellerId === userId);
-            if (safeItems.length) {
-              setListings(safeItems);
-              setIsLoading(false);
-            }
+        const storedDraftsStr = localStorage.getItem('findit_pending_drafts');
+        if (storedDraftsStr) {
+          const parsed = JSON.parse(storedDraftsStr);
+          if (Array.isArray(parsed)) {
+            pendingDrafts = parsed
+              .filter((d: any) => d && d.sellerId === currentUser.id)
+              .map((d: any) => ({
+                ...d,
+                status: 'awaiting_payment' as const
+              }));
           }
         }
       } catch {}
+
+      const activeIds = new Set(allListings.map(l => l.id));
+      const activeTitles = new Set(allListings.map(l => l.title));
+      const filteredPendingDrafts = pendingDrafts.filter(d => !activeIds.has(d.id) && !activeTitles.has(d.title));
+
+      setListings([...filteredPendingDrafts, ...allListings]);
+      setPayments(allPayments);
+      setConversations(allConvs);
+      if (allConvs.length > 0 && !selectedConversation) {
+        setSelectedConversation(allConvs[0]);
+      }
+    } catch {
+      // Silent error handling
+    } finally {
+      setIsLoading(false);
     }
-
-    if (listings.length === 0) setIsLoading(true);
-
-    const listingsRequest = api.getListings({ sellerId: userId }, currentUser)
-      .then((allListingsRaw) => {
-        if (currentUser?.id !== userId) return;
-        const allListings = (allListingsRaw || []).filter(l => l.sellerId === userId);
-
-        let pendingDrafts: Advertisement[] = [];
-        try {
-          const storedDraftsStr = localStorage.getItem('findit_pending_drafts');
-          if (storedDraftsStr) {
-            const parsed = JSON.parse(storedDraftsStr);
-            if (Array.isArray(parsed)) {
-              pendingDrafts = parsed
-                .filter((d: any) => d && d.sellerId === userId)
-                .map((d: any) => ({ ...d, status: 'awaiting_payment' as const }));
-            }
-          }
-        } catch {}
-
-        const activeIds = new Set(allListings.map(l => l.id));
-        const activeTitles = new Set(allListings.map(l => l.title));
-        const filteredPendingDrafts = pendingDrafts.filter(d => !activeIds.has(d.id) && !activeTitles.has(d.title));
-        const nextListings = [...filteredPendingDrafts, ...allListings];
-        setListings(nextListings);
-        try {
-          localStorage.setItem(cacheKey, JSON.stringify({ savedAt: Date.now(), items: allListings }));
-        } catch {}
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (currentUser?.id === userId) setIsLoading(false);
-      });
-
-    // Only fetch receipts when the user opens Receipts. This removes a full
-    // authenticated D1 request from the critical Overview load on slow data.
-    const paymentsRequest = activeTab === 'receipts'
-      ? api.getPayments({}, currentUser)
-          .then((items) => {
-            if (currentUser?.id === userId) setPayments((items || []).filter(p => p.sellerId === userId));
-          }).catch(() => {})
-      : Promise.resolve();
-
-    // Keep the unread/messages badge current on Overview; load full conversations
-    // when the inbox is opened. Never let this request block the listings render.
-    const conversationsRequest = (activeTab === 'overview' || activeTab === 'inquiries')
-      ? api.getConversations(currentUser)
-          .then((items) => {
-            if (currentUser?.id === userId) setConversations(items || []);
-          }).catch(() => {})
-      : Promise.resolve();
-
-    // Promotion eligibility is only needed on the seller's Listings screen.
-    const eligibilityRequest = activeTab === 'listings'
-      ? api.getFreeRenewalEligibility(
-          { sellerId: userId, phone: currentUser.phone }, currentUser
-        ).then((freeElig) => {
-          if (currentUser?.id !== userId) return;
-          if (freeElig) setFreeRenewalEligibility(freeElig);
-        }).catch(() => {})
-      : Promise.resolve();
-
-    await Promise.allSettled([listingsRequest, paymentsRequest, conversationsRequest, eligibilityRequest]);
   };
 
   useEffect(() => {
     void loadDashboardData();
-  }, [currentUser?.id, activeTab, refreshDataCounter, settings?.freeRenewalEnabled, settings?.freeRenewalLimitPerUser, settings?.freeRenewalPromoId]);
+  }, [currentUser?.id, refreshDataCounter, settings?.freeRenewalEnabled, settings?.freeRenewalLimitPerUser, settings?.freeRenewalPromoId]);
 
   useEffect(() => {
     if (chatScrollRef.current) {
@@ -605,22 +412,12 @@ export const MyDashboard: React.FC = () => {
         if (res?.verified) {
           if (!isMounted) return;
           clearInterval(interval);
-          clearJjumaRequestId(renewTxSlug);
-          await api.activateVerifiedRenewal(renewingAd, renewalFeeUgx, {
-            jjumaTransactionId: renewTxSlug || undefined,
-            jjumaReference: res.referenceCode || renewPayInfo?.referenceCode || renewTxRef || undefined,
-            clientRequestId: renewPayInfo?.clientRequestId
-          });
+          await api.activateVerifiedRenewal(renewingAd, renewalFeeUgx);
           setRenewingAd(null);
           loadDashboardData();
           triggerDataRefresh();
           addToast('Renewal payment verified! Ad is active for another 30 days.', 'success');
           return;
-        } else if (isTerminalPaymentFailure(res?.status) && isMounted) {
-          clearInterval(interval);
-          clearJjumaRequestId(renewTxSlug);
-          setRenewPayInfo(null);
-          addToast(res?.message || `Renewal payment ${res?.status}. Please try again.`, 'error');
         }
       } catch {
         // silent polling
@@ -661,10 +458,8 @@ export const MyDashboard: React.FC = () => {
   const handleSaveProfileChanges = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentUser) return;
-    const cleanPhone = editPhone.trim();
-    const phoneDigits = cleanPhone.replace(/\D/g, '');
-    if (phoneDigits.length < 9 || phoneDigits.length > 15) {
-      addToast('Please enter a valid registered phone number (at least 9 digits).', 'error');
+    if (!editPhone.trim() || editPhone.replace(/[^0-9]/g, '').length < 9) {
+      addToast('Please enter a valid Uganda phone number.', 'error');
       return;
     }
     setIsSavingProfile(true);
@@ -674,7 +469,7 @@ export const MyDashboard: React.FC = () => {
       const effectiveAccountType = isAdmin ? editAccountType : (currentUser.accountType || 'regular');
       await updateOwnProfile({
         ...(isAdmin ? { accountType: editAccountType } : {}),
-        phone: cleanPhone,
+        phone: editPhone.trim(),
         whatsapp: editWhatsapp.trim(),
         region: resolvedRegion,
         district: editDistrict,
@@ -691,7 +486,6 @@ export const MyDashboard: React.FC = () => {
       setIsSavingProfile(false);
     }
   };
-
 
   const handleKycPhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -998,8 +792,10 @@ export const MyDashboard: React.FC = () => {
     setRenewRefInput('');
     setRenewTxSlug('');
     setRenewTxRef('');
+    setRenewCheckoutUrl('');
     setRenewQuote(null);
     setRenewPayInfo(null);
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.kumpimarketuganda.com';
 
     api
       .jjumaProxyCreate({
@@ -1009,12 +805,14 @@ export const MyDashboard: React.FC = () => {
         customerName: payerName,
         customerEmail: payerEmail,
         customerPhone: phone || currentUser?.phone,
-        description: `Kumpi Market Ad Renewal (30 Days): ${ad.title.slice(0, 45)}`,
-        redirectUrl: buildJjumaReturnUrl()
+        redirectUrl: `${origin}/?kmu_pay_return=1`,
+        cancelUrl: `${origin}/?kmu_pay_return=1&status=cancelled`,
+        description: `Kumpi Market Ad Renewal (30 Days): ${ad.title.slice(0, 45)}`
       })
       .then((res) => {
         setRenewTxSlug(res.transactionId);
         setRenewTxRef(res.reference);
+        setRenewCheckoutUrl(getSafeJjumaHostedUrl(res.paymentUrl || res.checkoutUrl, res.transactionId));
         setActiveCheckoutContext({
           type: 'renewal',
           slug: res.transactionId,
@@ -1039,16 +837,22 @@ export const MyDashboard: React.FC = () => {
               amountUgx: renewalFeeUgx,
               customerName: payerName,
               customerEmail: payerEmail,
-              customerPhone: phone || currentUser?.phone
+              customerPhone: phone || currentUser?.phone,
+              redirectUrl: `${origin}/?kmu_pay_return=1`,
+              cancelUrl: `${origin}/?kmu_pay_return=1&status=cancelled`
             },
             currentUser || undefined
           )
           .then((res) => {
+            const resolvedSlug = res?.transactionId || res?.reference || ad.id;
             if (res?.transactionId) setRenewTxSlug(res.transactionId);
             if (res?.reference) setRenewTxRef(res.reference);
+            setRenewCheckoutUrl(
+              getSafeJjumaHostedUrl(res?.paymentUrl || res?.checkoutUrl, res?.transactionId || res?.reference)
+            );
             setActiveCheckoutContext({
               type: 'renewal',
-              slug: res?.transactionId || res?.reference || ad.id,
+              slug: resolvedSlug,
               reference: res?.reference || '',
               renewalListing: ad,
               feePaidUgx: renewalFeeUgx,
@@ -1088,16 +892,16 @@ export const MyDashboard: React.FC = () => {
           customerName: renewName.trim() || renewingAd.sellerName || 'Kumpi Market Seller',
           customerEmail: renewEmail.trim() || undefined,
           customerPhone: cleanPhone,
-          description: `Kumpi Market Ad Renewal (30 Days): ${renewingAd.title.slice(0, 45)}`,
-          redirectUrl: buildJjumaReturnUrl()
+          description: `Kumpi Market Ad Renewal (30 Days): ${renewingAd.title.slice(0, 45)}`
         });
         activeSlug = created.transactionId;
         activeRef = created.reference;
         setRenewTxSlug(activeSlug);
         setRenewTxRef(activeRef);
       }
-      const clientRequestId = getOrCreateJjumaRequestId(activeSlug, 'kmu-ren');
-      const returnUrl = buildJjumaReturnUrl(activeSlug, activeRef);
+      const clientRequestId = `kmu-ren-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.kumpimarketuganda.com';
+      const returnUrl = `${origin}/?kmu_pay_return=1&slug=${encodeURIComponent(activeSlug)}&ref=${encodeURIComponent(activeRef)}`;
 
       const payRes = await api.jjumaProxyPay({
         slug: activeSlug,
@@ -1110,15 +914,12 @@ export const MyDashboard: React.FC = () => {
         redirectUrl: returnUrl
       });
 
-      const resolvedRefCode = payRes.referenceCode || activeRef;
-      const resolvedReqId = payRes.clientRequestId || clientRequestId;
-
       setActiveCheckoutContext({
         type: 'renewal',
         slug: activeSlug,
         reference: activeRef,
-        referenceCode: resolvedRefCode,
-        clientRequestId: resolvedReqId,
+        referenceCode: payRes.referenceCode || activeRef,
+        clientRequestId: payRes.clientRequestId || clientRequestId,
         renewalListing: renewingAd,
         feePaidUgx: renewalFeeUgx,
         durationDays: 30
@@ -1128,17 +929,16 @@ export const MyDashboard: React.FC = () => {
         action: payRes.action,
         redirectRequired: payRes.redirectRequired,
         checkoutUrl: payRes.checkoutUrl,
-        clientRequestId: resolvedReqId,
-        referenceCode: resolvedRefCode,
+        clientRequestId: payRes.clientRequestId || clientRequestId,
+        referenceCode: payRes.referenceCode,
         message: payRes.message
       });
 
       if (payRes.verified) {
-        clearJjumaRequestId(activeSlug);
         await api.activateVerifiedRenewal(renewingAd, renewalFeeUgx, {
           jjumaTransactionId: activeSlug,
-          jjumaReference: resolvedRefCode,
-          clientRequestId: resolvedReqId
+          jjumaReference: payRes.referenceCode || activeRef,
+          clientRequestId: payRes.clientRequestId || clientRequestId
         });
         addToast('Ad re-subscribed successfully via Jjuma Pay! Visible again for 30 days.', 'success');
         setRenewingAd(null);
@@ -1147,39 +947,13 @@ export const MyDashboard: React.FC = () => {
         return;
       }
 
-      if (payRes.action === 'inline' && payRes.flutterwaveCheckout) {
-        const inlineOutcome = await launchJjumaInlineCheckout(payRes.flutterwaveCheckout, {
-          onComplete: (resp: any) => {
-            const rawId = resp?.transaction_id ?? resp?.id;
-            const txnId = rawId ? String(rawId) : undefined;
-            void handleConfirmJjumaRenewal(undefined, txnId);
-          },
-          onClose: () => {
-            addToast('Payment window closed. Tap "Verify" if you completed authorization.', 'info');
-          }
-        });
-        if (inlineOutcome === 'opened') {
-          addToast(payRes.message || 'Complete Mobile Money payment in the secure payment overlay.', 'info');
-          return;
-        }
-        if (payRes.checkoutUrl) {
-          setRenewPayInfo(prev => (prev ? { ...prev, action: 'redirect', redirectRequired: true, checkoutUrl: payRes.checkoutUrl } : prev));
-          if (navigateToJjumaCheckout(payRes.checkoutUrl)) {
-            addToast('Redirecting to Jjuma Pay secure checkout...', 'info');
-            return;
-          }
-          addToast('Tap "Continue to Jjuma Pay Secure Checkout" below to complete payment.', 'info');
-          return;
-        }
-      }
-
       if (payRes.redirectRequired && payRes.checkoutUrl) {
-        if (navigateToJjumaCheckout(payRes.checkoutUrl)) {
-          addToast('Redirecting to Jjuma Pay secure checkout...', 'info');
+        const safeRedirectUrl = getSafeJjumaHostedUrl(payRes.checkoutUrl, activeSlug);
+        if (safeRedirectUrl) {
+          addToast('Opening Jjuma Hosted Checkout...', 'info');
+          window.location.href = safeRedirectUrl;
           return;
         }
-        addToast(payRes.message || 'Tap "Continue to Jjuma Pay Secure Checkout" below to complete payment.', 'info');
-        return;
       }
 
       addToast(
@@ -1187,14 +961,13 @@ export const MyDashboard: React.FC = () => {
         'info'
       );
     } catch (err: any) {
-      if (renewTxSlug) clearJjumaRequestId(renewTxSlug);
       addToast(err?.message || 'Unable to initiate Mobile Money prompt. Please check your phone number and try again.', 'error');
     } finally {
       setIsInitiatingJjumaRenew(false);
     }
   };
 
-  const handleConfirmJjumaRenewal = async (referenceParam?: string, providerTxnId?: string) => {
+  const handleOpenHostedRenewalCheckout = async () => {
     if (!renewingAd) return;
     if (
       currentUser &&
@@ -1206,19 +979,75 @@ export const MyDashboard: React.FC = () => {
       addToast('Ad renewal is restricted on your account.', 'error');
       return;
     }
-    const refToUse = (typeof referenceParam === 'string' ? referenceParam : renewRefInput).trim();
-    const safeProviderTxnId = typeof providerTxnId === 'string' && providerTxnId.trim() ? providerTxnId.trim() : undefined;
+    const cleanPhone = (renewPhone.trim() || currentUser?.phone || currentUser?.whatsapp || renewingAd.sellerPhone || '').trim();
+    setIsInitiatingJjumaRenew(true);
+    try {
+      let activeSlug = renewTxSlug;
+      let activeRef = renewTxRef;
+      let hostedUrl = getSafeJjumaHostedUrl(renewPayInfo?.checkoutUrl || renewCheckoutUrl, activeSlug);
+      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.kumpimarketuganda.com';
+      if (!activeSlug || !hostedUrl) {
+        const created = await api.jjumaProxyCreate({
+          packageId: 'renew',
+          type: 'renewal',
+          amountUgx: renewalFeeUgx,
+          customerName: renewName.trim() || renewingAd.sellerName || 'Kumpi Market Seller',
+          customerEmail: renewEmail.trim() || undefined,
+          customerPhone: cleanPhone || undefined,
+          redirectUrl: `${origin}/?kmu_pay_return=1`,
+          cancelUrl: `${origin}/?kmu_pay_return=1&status=cancelled`,
+          description: `Kumpi Market Ad Renewal (30 Days): ${renewingAd.title.slice(0, 45)}`
+        });
+        activeSlug = created.transactionId;
+        activeRef = created.reference;
+        hostedUrl = getSafeJjumaHostedUrl(created.paymentUrl || created.checkoutUrl, activeSlug);
+        setRenewTxSlug(activeSlug);
+        setRenewTxRef(activeRef);
+        setRenewCheckoutUrl(hostedUrl);
+      }
+      if (!hostedUrl) {
+        throw new Error('Unable to build Jjuma Hosted Checkout link.');
+      }
+      setActiveCheckoutContext({
+        type: 'renewal',
+        slug: activeSlug,
+        reference: activeRef,
+        referenceCode: renewPayInfo?.referenceCode || activeRef,
+        clientRequestId: renewPayInfo?.clientRequestId,
+        renewalListing: renewingAd,
+        feePaidUgx: renewalFeeUgx,
+        durationDays: 30
+      });
+      window.location.href = hostedUrl;
+    } catch (err: any) {
+      addToast(err?.message || 'Unable to open Jjuma Hosted Checkout.', 'error');
+    } finally {
+      setIsInitiatingJjumaRenew(false);
+    }
+  };
+
+  const handleConfirmJjumaRenewal = async (referenceParam?: string) => {
+    if (!renewingAd) return;
+    if (
+      currentUser &&
+      currentUser.role !== 'admin' &&
+      (currentUser.accountStatus === 'banned' ||
+        currentUser.accountStatus === 'suspended' ||
+        currentUser.permissions?.canPostAds === false)
+    ) {
+      addToast('Ad renewal is restricted on your account.', 'error');
+      return;
+    }
+    const refToUse = (referenceParam || renewRefInput).trim();
     setIsVerifyingJjumaRenew(true);
     try {
       const statusRes = await api.jjumaProxyStatus({
         slug: renewTxSlug || undefined,
         ref: refToUse || renewPayInfo?.referenceCode || renewTxRef || undefined,
-        clientRequestId: renewPayInfo?.clientRequestId,
-        providerTxnId: safeProviderTxnId
+        clientRequestId: renewPayInfo?.clientRequestId
       });
 
       if (statusRes?.verified) {
-        clearJjumaRequestId(renewTxSlug);
         await api.activateVerifiedRenewal(renewingAd, renewalFeeUgx, {
           jjumaTransactionId: renewTxSlug || undefined,
           jjumaReference: statusRes.referenceCode || refToUse || renewPayInfo?.referenceCode || renewTxRef || undefined,
@@ -1228,13 +1057,6 @@ export const MyDashboard: React.FC = () => {
         setRenewingAd(null);
         loadDashboardData();
         triggerDataRefresh();
-        return;
-      }
-
-      if (isTerminalPaymentFailure(statusRes?.status)) {
-        clearJjumaRequestId(renewTxSlug);
-        setRenewPayInfo(null);
-        addToast(statusRes?.message || `Renewal payment ${statusRes?.status}. Please try again.`, 'error');
         return;
       }
 
@@ -1375,8 +1197,290 @@ export const MyDashboard: React.FC = () => {
   );
 
   return (
-    <div className="w-full min-w-0 px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-6">
+    <div className="w-full min-w-0 px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-5">
+      {/* 1. TOP NAVIGATION BAR: Menu Trigger on Top of Everything */}
+      <div className="bg-white rounded-xl border border-slate-200 px-3 py-2.5 flex items-center justify-between gap-3 shadow-2xs">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => setIsNavDrawerOpen(true)}
+            aria-label="Open dashboard navigation menu"
+            aria-expanded={isNavDrawerOpen}
+            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+          >
+            <Menu className="w-4 h-4 shrink-0" />
+            <span>Menu</span>
+            <span className="text-slate-400" aria-hidden="true">·</span>
+            <span className="text-emerald-400 font-bold">
+              {activeTab === 'overview'
+                ? 'Overview & Stats'
+                : activeTab === 'subscription'
+                  ? 'My Subscription & Slots'
+                  : activeTab === 'listings'
+                    ? 'My Advertisements'
+                    : activeTab === 'inquiries'
+                      ? 'Messages'
+                      : activeTab === 'receipts'
+                        ? 'Payment Receipts'
+                        : activeTab === 'analytics'
+                          ? 'Analytics & Leads'
+                          : activeTab === 'profile'
+                            ? 'Profile & Verification'
+                            : 'Ambassador Program'}
+            </span>
+          </button>
+        </div>
 
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              void openUploadFlow();
+            }}
+            className={`px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs ${
+              canPostAds
+                ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                : 'bg-slate-200 text-slate-600 border border-slate-300'
+            }`}
+          >
+            {canPostAds ? <PlusCircle className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5 text-rose-500" />}
+            <span className="hidden sm:inline">
+              {!canPostAds
+                ? 'Posting Restricted'
+                : userSubscription?.isActive && userSubscription.availableSlots > 0
+                  ? `Upload Product (${userSubscription.availableSlots} Slots)`
+                  : `Post New Ad (UGX ${publishingFeeUgx.toLocaleString()})`}
+            </span>
+            <span className="sm:hidden font-bold">Post Ad</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={loadDashboardData}
+            title="Refresh Dashboard"
+            className="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <RotateCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-emerald-600' : ''}`} />
+            <span className="hidden md:inline">Refresh</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Left-Hand Slider Drawer */}
+      <div
+        className={`fixed inset-0 z-[75] transition-opacity duration-200 ${
+          isNavDrawerOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        }`}
+        aria-hidden={!isNavDrawerOpen}
+      >
+        <div
+          className="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px]"
+          onClick={() => setIsNavDrawerOpen(false)}
+        />
+        <aside
+          className={`fixed inset-y-0 left-0 z-[76] w-72 max-w-[85vw] bg-white border-r border-slate-200 shadow-2xl flex flex-col transform transition-transform duration-200 ease-out ${
+            isNavDrawerOpen ? 'translate-x-0' : '-translate-x-full'
+          }`}
+        >
+          <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-xs font-extrabold text-slate-900 truncate">Account Navigation</div>
+              <div className="text-[11px] text-slate-500 truncate">
+                {currentUser.businessName || currentUser.name}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsNavDrawerOpen(false)}
+              aria-label="Close navigation drawer"
+              className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <nav className="flex-1 overflow-y-auto p-3 space-y-1">
+            {/* Overview & Stats - ON TOP OF DRAWER */}
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('overview');
+                setIsNavDrawerOpen(false);
+              }}
+              className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
+                activeTab === 'overview'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <TrendingUp className="w-4 h-4 shrink-0" />
+              <span className="flex-1 truncate">Overview &amp; Stats</span>
+            </button>
+
+            {/* My Subscription & Slots - ON TOP OF DRAWER */}
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('subscription');
+                setIsNavDrawerOpen(false);
+              }}
+              className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
+                activeTab === 'subscription'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <Crown className={`w-4 h-4 shrink-0 ${activeTab === 'subscription' ? 'text-amber-400' : 'text-amber-600'}`} />
+              <span className="flex-1 truncate">My Subscription &amp; Slots</span>
+              {userSubscription && (
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">
+                  {userSubscription.availableSlots} left
+                </span>
+              )}
+            </button>
+
+            <div className="pt-2 pb-1 border-t border-slate-100 px-3 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+              Management
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('listings');
+                setIsNavDrawerOpen(false);
+              }}
+              className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
+                activeTab === 'listings'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <ShoppingBag className="w-4 h-4 shrink-0" />
+              <span className="flex-1 truncate">My Advertisements</span>
+              <span
+                className={`text-[11px] font-bold tabular-nums ${
+                  activeTab === 'listings' ? 'text-emerald-400' : 'text-slate-500'
+                }`}
+              >
+                {listings.length}
+              </span>
+            </button>
+
+            {currentUser && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('inquiries');
+                  setIsNavDrawerOpen(false);
+                }}
+                className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
+                  activeTab === 'inquiries'
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <MessageCircle className="w-4 h-4 shrink-0" />
+                <span className="flex-1 truncate">Messages</span>
+                {conversations.length > 0 && (
+                  <span
+                    className={`text-[11px] font-bold tabular-nums ${
+                      activeTab === 'inquiries' ? 'text-emerald-400' : 'text-slate-500'
+                    }`}
+                  >
+                    {conversations.length}
+                  </span>
+                )}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('receipts');
+                setIsNavDrawerOpen(false);
+              }}
+              className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
+                activeTab === 'receipts'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <Receipt className="w-4 h-4 shrink-0" />
+              <span className="flex-1 truncate">Payment Receipts</span>
+              <span
+                className={`text-[11px] font-bold tabular-nums ${
+                  activeTab === 'receipts' ? 'text-emerald-400' : 'text-slate-500'
+                }`}
+              >
+                {payments.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('analytics');
+                setIsNavDrawerOpen(false);
+              }}
+              className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
+                activeTab === 'analytics'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <TrendingUp className="w-4 h-4 shrink-0" />
+              <span className="flex-1 truncate">Analytics &amp; Leads</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('profile');
+                setIsNavDrawerOpen(false);
+              }}
+              className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
+                activeTab === 'profile'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <IdCard className="w-4 h-4 shrink-0" />
+              <span className="flex-1 truncate">Profile &amp; Verification</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('ambassador');
+                setIsNavDrawerOpen(false);
+              }}
+              className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
+                activeTab === 'ambassador'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <Award className={`w-4 h-4 shrink-0 ${activeTab === 'ambassador' ? 'text-emerald-400' : 'text-emerald-600'}`} />
+              <span className="flex-1 truncate">Ambassador Program</span>
+            </button>
+          </nav>
+
+          <div className="p-3 border-t border-slate-200">
+            <button
+              type="button"
+              onClick={() => {
+                loadDashboardData();
+                setIsNavDrawerOpen(false);
+              }}
+              title="Refresh Dashboard"
+              className="w-full px-3 py-2 text-xs font-semibold rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 transition-colors flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <RotateCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin text-emerald-600' : ''}`} />
+              <span>Refresh Data</span>
+            </button>
+          </div>
+        </aside>
+      </div>
 
       {/* Onboarding Banner if user skipped modal */}
       {needsOnboarding && (
@@ -1403,107 +1507,96 @@ export const MyDashboard: React.FC = () => {
         </div>
       )}
 
-        {/* Compact Drawer Trigger & Active View Bar */}
-        <div className={`bg-white rounded-xl border border-slate-200 px-3 py-2 flex items-center justify-between gap-3 ${activeTab === 'inquiries' && selectedConversation ? 'hidden' : ''}`}>
+      {/* Main Active Page Content Container */}
+      <div className="w-full min-w-0 space-y-4">
+        <section className="w-full min-w-0 space-y-5">
+          {/* VIEW 1: OVERVIEW & STATS */}
+          {activeTab === 'overview' && (
+            <div className="space-y-4">
+              {/* 1. Header Banner */}
+              <div className="bg-white rounded-xl border border-slate-300 p-3.5 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3.5">
+        <div className="flex items-center gap-3 min-w-0">
+          <ProtectedKycImage
+            src={currentUser.avatarUrl}
+            alt={currentUser.name}
+            className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl object-cover border border-slate-300 shrink-0 bg-slate-100"
+            fallback={
+              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-emerald-700 text-white font-black text-lg sm:text-xl flex items-center justify-center shrink-0">
+                {currentUser.name ? currentUser.name.charAt(0).toUpperCase() : 'M'}
+              </div>
+            }
+          />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-base sm:text-xl font-extrabold text-slate-900 tracking-tight truncate">
+                {currentUser.accountType === 'business' && currentUser.businessName
+                  ? currentUser.businessName
+                  : currentUser.name}
+              </h1>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                {currentUser.accountType === 'business' ? 'Business Account' : 'Regular Account'}
+              </span>
+              {currentUser.isVerified && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-black bg-blue-50 text-blue-900 border border-blue-200">
+                  <img src="/assets/aistudio/image_4af1c5f2.png" alt="Verified" className="w-3.5 h-3.5 object-contain" />
+                  <span>Verified Badge</span>
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5 truncate">
+              <strong className="text-slate-800">{currentUser.email}</strong>
+              {currentUser.phone && ` · ${currentUser.phone}`}
+              {currentUser.district && ` · ${currentUser.district}`}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
-            type="button"
-            onClick={() => setIsNavDrawerOpen(true)}
-            aria-label="Open dashboard navigation menu"
-            aria-expanded={isNavDrawerOpen}
-            className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+            onClick={() => {
+              void openUploadFlow();
+            }}
+            className={`px-4 py-2 min-h-[40px] rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer ${
+              canPostAds
+                ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                : 'bg-slate-200 text-slate-600 border border-slate-300'
+            }`}
           >
-            <Menu className="w-4 h-4 shrink-0" />
-            <span>Menu</span>
-            <span className="text-slate-400" aria-hidden="true">·</span>
-            <span className="text-emerald-400 font-bold">
-              {activeTab === 'overview'
-                ? 'Overview & Stats'
-                : activeTab === 'subscription'
-                  ? 'My Subscription & Slots'
-                  : activeTab === 'subscriptionHistory'
-                    ? 'Payment & Renewal History'
-                  : activeTab === 'listings'
-                    ? 'My Advertisements'
-                : activeTab === 'inquiries'
-                      ? 'Messages'
-                      : activeTab === 'receipts'
-                        ? 'Payment Receipts'
-                        : activeTab === 'analytics'
-                          ? 'Analytics & Leads'
-                          : activeTab === 'profile'
-                            ? 'Profile & Verification'
-                            : activeTab === 'wallet'
-                              ? 'My Wallet'
-                              : 'Ambassador Program'}
+            {canPostAds ? <PlusCircle className="w-4 h-4" /> : <Lock className="w-4 h-4 text-rose-500" />}
+            <span>
+              {!canPostAds
+                ? 'Posting Restricted'
+                : userSubscription?.isActive && userSubscription.availableSlots > 0
+                  ? `Upload Product (${userSubscription.availableSlots} Slots Left)`
+                  : `Post New Ad (UGX ${publishingFeeUgx.toLocaleString()})`}
             </span>
           </button>
-
-
         </div>
+      </div>
 
-
-      {activeTab === 'overview' && (
-        <div className="w-full min-w-0 space-y-4">
-      {/* Quick Menu: direct shortcuts to the dashboard navigation items */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-extrabold text-slate-900">Quick Menu</h3>
-            <p className="text-[11px] text-slate-500">Jump directly to any dashboard section.</p>
-          </div>
-          <Menu className="w-5 h-5 text-emerald-700" />
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-          {[
-            { label: 'My Subscription', tab: 'subscription', icon: Crown, tone: 'text-amber-700 bg-amber-50' },
-            { label: 'Payment History', tab: 'subscriptionHistory', icon: History, tone: 'text-emerald-700 bg-emerald-50' },
-            { label: 'My Advertisements', tab: 'listings', icon: ShoppingBag, tone: 'text-blue-700 bg-blue-50' },
-            { label: 'Messages', tab: 'inquiries', icon: MessageCircle, tone: 'text-violet-700 bg-violet-50' },
-            { label: 'Payment Receipts', tab: 'receipts', icon: Receipt, tone: 'text-cyan-700 bg-cyan-50' },
-            { label: 'Analytics & Leads', tab: 'analytics', icon: TrendingUp, tone: 'text-indigo-700 bg-indigo-50' },
-            { label: 'Profile & Verification', tab: 'profile', icon: IdCard, tone: 'text-slate-700 bg-slate-100' },
-            { label: 'My Wallet', tab: 'wallet', icon: Wallet, tone: 'text-emerald-700 bg-emerald-50' },
-            { label: 'Ambassador Program', tab: 'ambassador', icon: Award, tone: 'text-rose-700 bg-rose-50' }
-          ].filter((item) => item.tab !== 'inquiries' || Boolean(currentUser))
-            .map(({ label, tab, icon: Icon, tone }) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => setActiveTab(tab as any)}
-                className="min-w-0 min-h-[64px] flex items-center gap-2.5 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left hover:border-emerald-300 hover:bg-emerald-50/50 active:scale-[0.99] transition-all cursor-pointer"
-              >
-                <span className={`w-9 h-9 shrink-0 rounded-lg flex items-center justify-center ${tone}`}>
-                  <Icon className="w-4 h-4" />
-                </span>
-                <span className="min-w-0 text-[11px] sm:text-xs font-bold leading-snug text-slate-800">{label}</span>
-                <ChevronRight className="w-3.5 h-3.5 ml-auto shrink-0 text-slate-400" />
-              </button>
-            ))}
-        </div>
-      </section>
       {/* 2. KPI Performance Strip */}
-      <div className="grid w-full min-w-0 grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3">
-        <div className="min-w-0 min-h-[92px] bg-white p-3 rounded-xl border border-slate-300">
-          <span className="text-[10px] sm:text-[10.5px] leading-tight font-bold text-slate-500 uppercase tracking-wider block break-words">Active Ads</span>
-          <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 mt-1">
-            <span className="text-lg sm:text-xl font-black text-slate-900 tabular-nums">{activeCount}</span>
+      <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
+        <div className="bg-white p-3 rounded-xl border border-slate-300">
+          <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">Active Ads</span>
+          <div className="flex items-baseline gap-1.5 mt-1">
+            <span className="text-xl font-black text-slate-900 tabular-nums">{activeCount}</span>
             <span className="text-[10.5px] text-emerald-700 font-semibold">30-day live</span>
           </div>
         </div>
 
         {/* Pending Payment Status Indicator */}
-        <div className={`min-w-0 min-h-[92px] p-3 rounded-xl border ${
+        <div className={`p-3 rounded-xl border ${
           pendingPaymentCount > 0
             ? 'bg-amber-50 border-amber-400'
             : 'bg-white border-slate-300'
         }`}>
-          <span className={`text-[10px] sm:text-[10.5px] leading-tight font-bold uppercase tracking-wider block break-words ${
+          <span className={`text-[10.5px] font-bold uppercase tracking-wider block ${
             pendingPaymentCount > 0 ? 'text-amber-900 font-extrabold' : 'text-slate-500'
           }`}>
             Pending Payment
           </span>
           <div className="flex items-baseline gap-1.5 mt-1">
-            <span className={`text-lg sm:text-xl font-black tabular-nums ${
+            <span className={`text-xl font-black tabular-nums ${
               pendingPaymentCount > 0 ? 'text-amber-800' : 'text-slate-900'
             }`}>
               {pendingPaymentCount}
@@ -1516,287 +1609,43 @@ export const MyDashboard: React.FC = () => {
           </div>
         </div>
 
-        <div className="min-w-0 min-h-[92px] bg-white p-3 rounded-xl border border-slate-300">
-          <span className="text-[10px] sm:text-[10.5px] leading-tight font-bold text-slate-500 uppercase tracking-wider block break-words">Expired Ads</span>
+        <div className="bg-white p-3 rounded-xl border border-slate-300">
+          <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">Expired Ads</span>
           <div className="flex items-baseline gap-1.5 mt-1">
-            <span className="text-lg sm:text-xl font-black text-rose-600 tabular-nums">{expiredCount}</span>
+            <span className="text-xl font-black text-rose-600 tabular-nums">{expiredCount}</span>
             {expiredCount > 0 && (
               <span className="text-[10px] text-rose-600 font-semibold">Renew UGX 2k</span>
             )}
           </div>
         </div>
 
-        <div className="min-w-0 min-h-[92px] bg-white p-3 rounded-xl border border-slate-300">
-          <span className="text-[10px] sm:text-[10.5px] leading-tight font-bold text-slate-500 uppercase tracking-wider block break-words">Total Views</span>
-          <span className="text-lg sm:text-xl font-black text-slate-900 tabular-nums mt-1 block">{totalViews}</span>
+        <div className="bg-white p-3 rounded-xl border border-slate-300">
+          <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">Total Views</span>
+          <span className="text-xl font-black text-slate-900 tabular-nums mt-1 block">{totalViews}</span>
         </div>
 
-        <div className="min-w-0 min-h-[92px] bg-white p-3 rounded-xl border border-slate-300">
-          <span className="text-[10px] sm:text-[10.5px] leading-tight font-bold text-slate-500 uppercase tracking-wider block break-words">Phone Clicks</span>
-          <span className="text-lg sm:text-xl font-black text-emerald-700 tabular-nums mt-1 block">{totalPhoneClicks}</span>
+        <div className="bg-white p-3 rounded-xl border border-slate-300">
+          <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">Phone Clicks</span>
+          <span className="text-xl font-black text-emerald-700 tabular-nums mt-1 block">{totalPhoneClicks}</span>
         </div>
 
-        <div className="min-w-0 min-h-[92px] bg-white p-3 rounded-xl border border-slate-300">
-          <span className="text-[10px] sm:text-[10.5px] leading-tight font-bold text-slate-500 uppercase tracking-wider block break-words">WhatsApp Clicks</span>
-          <span className="text-lg sm:text-xl font-black text-emerald-700 tabular-nums mt-1 block">{totalWhatsAppClicks}</span>
+        <div className="bg-white p-3 rounded-xl border border-slate-300 col-span-2 sm:col-span-1">
+          <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">WhatsApp Clicks</span>
+          <span className="text-xl font-black text-emerald-700 tabular-nums mt-1 block">{totalWhatsAppClicks}</span>
         </div>
       </div>
-        </div>
-      )}
-
-      {activeTab === 'subscription' && (
-        <div className="w-full min-w-0">
-          <MySubscriptionPanel compact onManageProductsClick={() => setActiveTab('listings')} />
-        </div>
-      )}
-
-      {activeTab === 'subscriptionHistory' && (
-        <div className="w-full min-w-0">
-          <MySubscriptionPanel compact historyOnly />
-        </div>
-      )}
-
-      {/* 3. Main Dashboard Layout: Left-Hand Slider Drawer Navigation + Full-Width Active Page Content */}
-      <div className="w-full min-w-0 space-y-4">
-        {/* Left-Hand Slider Drawer */}
-        <div
-          data-kumpi-back-layer={isNavDrawerOpen ? 'dashboard-drawer' : undefined}
-          className={`fixed inset-0 z-[75] transition-opacity duration-200 ${
-            isNavDrawerOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
-          }`}
-          aria-hidden={!isNavDrawerOpen}
-        >
-          <div
-            data-kumpi-back-close
-            className="fixed inset-0 bg-slate-950/50 backdrop-blur-[1px]"
-            onClick={() => closeDashboardDrawer()}
-          />
-          <aside
-            className={`fixed inset-y-0 left-0 z-[76] w-72 max-w-[85vw] bg-white border-r border-slate-200 shadow-2xl flex flex-col transform transition-transform duration-200 ease-out ${
-              isNavDrawerOpen ? 'translate-x-0' : '-translate-x-full'
-            }`}
-          >
-            <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-xs font-extrabold text-slate-900 truncate">Account Navigation</div>
-                <div className="text-[11px] text-slate-500 truncate">
-                  {currentUser.businessName || currentUser.name}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => closeDashboardDrawer()}
-                aria-label="Close navigation drawer"
-                className="p-1.5 text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded-lg cursor-pointer shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
             </div>
+          )}
 
-            <nav className="flex-1 overflow-y-auto p-3 space-y-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('overview' as any);
-                  closeDashboardDrawer();
-                }}
-                className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
-                  activeTab === 'overview'
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <TrendingUp className="w-4 h-4 shrink-0" />
-                <span className="flex-1 truncate">Overview &amp; Stats</span>
-              </button>
+          {/* VIEW 2: MY SUBSCRIPTION & SLOTS */}
+          {activeTab === 'subscription' && (
+            <div className="space-y-4">
+              <MySubscriptionPanel compact={false} onManageProductsClick={() => setActiveTab('listings')} />
+            </div>
+          )}
 
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('subscription' as any);
-                  closeDashboardDrawer();
-                }}
-                className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
-                  activeTab === 'subscription'
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <Crown className={`w-4 h-4 shrink-0 ${activeTab === 'subscription' ? 'text-amber-400' : 'text-amber-600'}`} />
-                <span className="flex-1 truncate">My Subscription &amp; Slots</span>
-                {userSubscription?.hasSubscription && (
-                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">
-                    {userSubscription.isActive ? `${userSubscription.availableSlots} left` : 'Expired'}
-                  </span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('subscriptionHistory' as any);
-                  closeDashboardDrawer();
-                }}
-                className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
-                  activeTab === 'subscriptionHistory' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <History className={`w-4 h-4 shrink-0 ${activeTab === 'subscriptionHistory' ? 'text-emerald-400' : 'text-emerald-600'}`} />
-                <span className="flex-1 truncate">Payment &amp; Renewal History</span>
-              </button>
-
-              <div className="pt-2 pb-1 border-t border-slate-100 px-3 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                Management
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('listings');
-                  closeDashboardDrawer();
-                }}
-                className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
-                  activeTab === 'listings'
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <ShoppingBag className="w-4 h-4 shrink-0" />
-                <span className="flex-1 truncate">My Advertisements</span>
-                <span
-                  className={`text-[11px] font-bold tabular-nums ${
-                    activeTab === 'listings' ? 'text-emerald-400' : 'text-slate-500'
-                  }`}
-                >
-                  {listings.length}
-                </span>
-              </button>
-
-              {currentUser && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('inquiries');
-                    closeDashboardDrawer();
-                  }}
-                  className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
-                    activeTab === 'inquiries'
-                      ? 'bg-slate-900 text-white'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <MessageCircle className="w-4 h-4 shrink-0" />
-                  <span className="flex-1 truncate">Messages</span>
-                  {conversations.length > 0 && (
-                    <span
-                      className={`text-[11px] font-bold tabular-nums ${
-                        activeTab === 'inquiries' ? 'text-emerald-400' : 'text-emerald-700'
-                      }`}
-                    >
-                      {conversations.reduce((total, conv) => total + (conv.messages || []).filter((message) => message.senderId !== currentUser?.id && (Date.parse(message.timestamp) || 0) > (Date.parse(conversationSeenAt[conv.id] || '') || 0)).length, 0)}
-                    </span>
-                  )}
-                </button>
-              )}
-
-              {currentUser && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveTab('receipts');
-                    closeDashboardDrawer();
-                  }}
-                  className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
-                    activeTab === 'receipts'
-                      ? 'bg-slate-900 text-white'
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  <Receipt className="w-4 h-4 shrink-0" />
-                  <span className="flex-1 truncate">Payment Receipts</span>
-                  <span
-                    className={`text-[11px] font-bold tabular-nums ${
-                      activeTab === 'receipts' ? 'text-emerald-400' : 'text-slate-500'
-                    }`}
-                  >
-                    {payments.length}
-                  </span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('analytics');
-                  closeDashboardDrawer();
-                }}
-                className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
-                  activeTab === 'analytics'
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <TrendingUp className="w-4 h-4 shrink-0" />
-                <span className="flex-1 truncate">Analytics &amp; Leads</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('profile');
-                  closeDashboardDrawer();
-                }}
-                className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
-                  activeTab === 'profile'
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <IdCard className="w-4 h-4 shrink-0" />
-                <span className="flex-1 truncate">Profile &amp; Verification</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('wallet' as any);
-                  closeDashboardDrawer();
-                }}
-                className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
-                  activeTab === 'wallet' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <Wallet className={`w-4 h-4 shrink-0 ${activeTab === 'wallet' ? 'text-emerald-400' : 'text-emerald-600'}`} />
-                <span className="flex-1 truncate">My Wallet</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('ambassador');
-                  closeDashboardDrawer();
-                }}
-                className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
-                  activeTab === 'ambassador'
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <Award className={`w-4 h-4 shrink-0 ${activeTab === 'ambassador' ? 'text-emerald-400' : 'text-emerald-600'}`} />
-                <span className="flex-1 truncate">Ambassador Program</span>
-              </button>
-            </nav>
-
-
-          </aside>
-        </div>
-
-        {/* Active Page Content */}
-        <section className="w-full min-w-0 space-y-5">
-
-      {/* Tab Content: Ambassador Program */}
-      {activeTab === 'ambassador' && <AmbassadorDashboard view="ambassador" />}
-      {activeTab === 'wallet' && <AmbassadorDashboard view="wallet" />}
+          {/* Tab Content: Ambassador Program */}
+          {activeTab === 'ambassador' && <AmbassadorDashboard />}
 
       {/* 4. Tab Content: My Advertisements */}
       {activeTab === 'listings' && (
@@ -1852,7 +1701,7 @@ export const MyDashboard: React.FC = () => {
               </div>
             </div>
           ) : (
-            <div className="w-full min-w-0 space-y-3 sm:space-y-4">
+            <div className="space-y-4">
               {/* Listings Sub-Filter Pills */}
               <div className="flex items-center gap-2 overflow-x-auto pb-1">
                 <button
@@ -1939,7 +1788,7 @@ export const MyDashboard: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:gap-4 min-w-0">
+              <div className="grid grid-cols-1 gap-4">
                 {(() => {
                   const currentFilteredListings = listings.filter((ad) => {
                     const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : 0;
@@ -1975,7 +1824,7 @@ export const MyDashboard: React.FC = () => {
                 return (
                   <div
                     key={ad.id}
-                    className={`w-full min-w-0 rounded-xl sm:rounded-2xl border p-3 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4 shadow-2xs transition-all ${
+                    className={`rounded-2xl border p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-2xs transition-all ${
                       isPending
                         ? 'bg-amber-50/30 border-amber-300 ring-1 ring-amber-300/40'
                         : 'bg-white border-slate-200 hover:border-slate-300'
@@ -1984,9 +1833,9 @@ export const MyDashboard: React.FC = () => {
                     {/* Item info */}
                     <div
                       onClick={() => setSelectedListingId(ad.id)}
-                      className="flex items-start gap-2.5 sm:gap-4 flex-1 min-w-0 cursor-pointer group"
+                      className="flex items-start gap-4 flex-1 min-w-0 cursor-pointer group"
                     >
-                      <div className="w-16 h-16 sm:w-24 sm:h-24 rounded-lg sm:rounded-xl bg-slate-50 overflow-hidden shrink-0 border border-slate-200 relative flex items-center justify-center group-hover:border-emerald-400 transition-colors">
+                      <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-xl bg-slate-50 overflow-hidden shrink-0 border border-slate-200 relative flex items-center justify-center group-hover:border-emerald-400 transition-colors">
                         {ad.images && ad.images.length > 0 ? (
                           <img
                             src={normalizeImageUrl(ad.images[0])}
@@ -2019,7 +1868,7 @@ export const MyDashboard: React.FC = () => {
                       </div>
 
                       <div className="space-y-1.5 flex-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
                           {/* Pending Payment Status Indicator */}
                           {isPending && (
                             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1 shadow-2xs">
@@ -2081,7 +1930,7 @@ export const MyDashboard: React.FC = () => {
                           {ad.title}
                         </h3>
 
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+                        <div className="flex items-center gap-3">
                           <span className="text-sm font-black text-emerald-800 tabular-nums">
                             UGX {ad.price ? Number(ad.price).toLocaleString() : 'Negotiable'}
                           </span>
@@ -2107,7 +1956,7 @@ export const MyDashboard: React.FC = () => {
 
                         {/* Engagement stats (only for active/live listings) */}
                         {!isPending && (
-                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-[10px] sm:text-[11px] text-slate-500 tabular-nums">
+                          <div className="flex items-center gap-3 pt-1 text-[11px] text-slate-500 tabular-nums">
                             <span className="flex items-center gap-1">
                               <Eye className="w-3.5 h-3.5 text-slate-400" />
                               {ad.viewsCount || 0} views
@@ -2126,7 +1975,7 @@ export const MyDashboard: React.FC = () => {
                     </div>
 
                     {/* Action buttons */}
-                    <div className="w-full md:w-auto grid grid-cols-2 sm:flex sm:flex-wrap md:flex-col items-stretch md:items-end gap-2 min-w-0 border-t md:border-t-0 pt-2.5 md:pt-0 border-slate-100">
+                    <div className="flex flex-wrap md:flex-col items-center md:items-end gap-2 shrink-0 border-t md:border-t-0 pt-3 md:pt-0 border-slate-100">
                       {/* If pending: Publish for Free when Free Posting enabled, or Enter PIN / Complete Payment */}
                       {isPending && (
                         isFreePosting ? (
@@ -2170,7 +2019,7 @@ export const MyDashboard: React.FC = () => {
                                 addToast(err?.message || 'Could not publish free listing', 'error');
                               }
                             }}
-                            className={`w-full min-w-0 justify-center px-2 sm:px-4 py-2 min-h-[38px] text-[10px] sm:text-xs font-black rounded-lg sm:rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer ${
+                            className={`px-4 py-2 min-h-[40px] text-xs font-black rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer ${
                               canPostAds
                                 ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
                                 : 'bg-slate-200 text-slate-500 border border-slate-300'
@@ -2188,7 +2037,7 @@ export const MyDashboard: React.FC = () => {
                               }
                               setVerifyingPendingAd(ad);
                             }}
-                            className={`w-full min-w-0 justify-center px-2 sm:px-4 py-2 min-h-[38px] text-[10px] sm:text-xs font-black rounded-lg sm:rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer ${
+                            className={`px-4 py-2 min-h-[40px] text-xs font-black rounded-xl transition-all shadow-xs flex items-center gap-1.5 cursor-pointer ${
                               canPostAds
                                 ? 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white'
                                 : 'bg-slate-200 text-slate-500 border border-slate-300'
@@ -2429,169 +2278,111 @@ export const MyDashboard: React.FC = () => {
 
       {/* 5. Tab Content: Fast In-App Messages */}
       {activeTab === 'inquiries' && currentUser && (
-        <div className={`fixed inset-0 z-[90] !w-screen !h-[100dvh] !min-h-0 !max-h-none !rounded-none !border-0 bg-white overflow-hidden shadow-xs grid grid-cols-1 md:static md:!w-full md:!rounded-2xl md:!border md:grid-cols-[minmax(250px,340px)_minmax(0,1fr)] ${selectedConversation ? "md:!h-[calc(100dvh-210px)] md:!min-h-[440px] md:!max-h-[780px]" : "md:!h-[calc(100dvh-300px)] md:!min-h-[320px] md:!max-h-[560px]"}`}>
-          {/* Conversation list: sidebar on desktop, first screen on mobile */}
-          <aside className={`min-h-0 min-w-0 flex flex-col border-r border-slate-200 bg-white ${selectedConversation ? 'hidden md:flex' : 'flex'}`}>
-            <div className="bg-emerald-800 text-white px-3 sm:px-4 py-3 sm:py-4 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <button
-                  type="button"
-                  onClick={() => { setActiveTab('overview' as any); closeDashboardDrawer(); }}
-                  aria-label="Back to dashboard"
-                  className="md:hidden w-9 h-9 shrink-0 rounded-full hover:bg-white/10 flex items-center justify-center text-white cursor-pointer"
-                >
-                  <ArrowLeft className="w-5 h-5" />
-                </button>
-                <div className="min-w-0">
-                <h3 className="text-sm sm:text-base font-bold">Kumpi <span className="text-emerald-200">Market</span></h3>
-                <p className="text-[10px] sm:text-xs text-emerald-100 mt-0.5">Your marketplace conversations</p>
-                </div>
-              </div>
+        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs grid grid-cols-1 md:grid-cols-3 min-h-[460px]">
+          {/* Sidebar */}
+          <div className="border-b md:border-b-0 md:border-r border-slate-200 p-4 space-y-2 max-h-[460px] overflow-y-auto">
+            <div className="flex items-center justify-between mb-2">
+              <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                Conversations ({conversations.length})
+              </h3>
               <button
                 type="button"
-                onClick={() => api.getConversations(currentUser).then(setConversations).catch(() => {})}
-                className="shrink-0 text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                onClick={() => {
+                  api.getConversations(currentUser).then(setConversations).catch(() => {});
+                }}
+                className="text-[11px] font-bold text-emerald-700 hover:text-emerald-800 cursor-pointer"
               >
                 Refresh
               </button>
             </div>
-            <div className="p-2.5 border-b border-slate-100">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                <input
-                  type="search"
-                  value={conversationSearch}
-                  onChange={(e) => setConversationSearch(e.target.value)}
-                  placeholder="Search conversations..."
-                  className="w-full h-9 pl-9 pr-3 rounded-full bg-slate-100 border border-transparent focus:border-emerald-500 focus:outline-none text-xs"
-                />
-              </div>
-            </div>
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2 space-y-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {conversations.length === 0 ? (
-                <p className="text-xs text-slate-400 py-8 text-center">No messages yet.</p>
-              ) : (
-                conversations
-                  .filter((conv) => {
-                    const isBuyer = conv.buyerId === currentUser.id;
-                    const otherName = isBuyer ? (conv.sellerName || 'Seller') : (conv.buyerName || 'Buyer');
-                    const q = conversationSearch.trim().toLowerCase();
-                    return !q || `${otherName} ${conv.listingTitle || ''} ${conv.messages?.[conv.messages.length - 1]?.text || ''}`.toLowerCase().includes(q);
-                  })
-                  .map((conv) => {
-                    const isBuyer = conv.buyerId === currentUser.id;
-                    const otherName = isBuyer ? (conv.sellerName || 'Seller') : (conv.buyerName || 'Buyer');
-                    const lastMsg = conv.messages[conv.messages.length - 1];
-                    const lastSeenAt = Date.parse(conversationSeenAt[conv.id] || '') || 0;
-                    const incomingMessageCount = (conv.messages || []).filter((message) =>
-                      message.senderId !== currentUser.id && (Date.parse(message.timestamp) || 0) > lastSeenAt
-                    ).length;
-                    return (
-                      <button
-                        key={conv.id}
-                        data-conversation-id={conv.id}
-                        onClick={() => { markConversationSeen(conv); setSelectedConversation(conv); }}
-                        onDragOver={(e) => { if (draggedConversationId) e.preventDefault(); }}
-                        onDrop={(e) => {
-                          e.preventDefault();
-                          if (!draggedConversationId || draggedConversationId === conv.id) return;
-                          setConversations((prev) => {
-                            const from = prev.findIndex((item) => item.id === draggedConversationId);
-                            const to = prev.findIndex((item) => item.id === conv.id);
-                            if (from < 0 || to < 0) return prev;
-                            const reordered = [...prev];
-                            const [moved] = reordered.splice(from, 1);
-                            reordered.splice(to, 0, moved);
-                            return reordered;
-                          });
-                          setDraggedConversationId(null);
-                        }}
-                        className={`w-full min-w-0 text-left p-3 rounded-xl transition-colors cursor-pointer border ${draggedConversationId === conv.id ? 'opacity-50' : ''} ${selectedConversation?.id === conv.id ? 'bg-emerald-50 border-emerald-200' : 'border-transparent hover:bg-slate-50'}`}
-                      >
-                        <div className="flex items-center gap-3 min-w-0">
-                          <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-xs shrink-0">
-                            {(otherName || '?').slice(0, 2).toUpperCase()}
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center justify-between gap-2 min-w-0">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <p draggable onDragStart={(e) => { e.stopPropagation(); setDraggedConversationId(conv.id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', conv.id); }} onDragEnd={() => setDraggedConversationId(null)} onClick={(e) => e.stopPropagation()} className="font-bold text-xs text-slate-900 truncate cursor-grab active:cursor-grabbing select-none touch-none min-w-0" title="Drag this account name to reorder conversations">{otherName}</p>
-                                {incomingMessageCount > 0 && <span aria-label={`${incomingMessageCount} new messages`} className="ml-auto min-w-[19px] h-[19px] px-1 rounded-full bg-emerald-600 text-white text-[10px] font-extrabold flex items-center justify-center shrink-0 tabular-nums">{incomingMessageCount > 99 ? '99+' : incomingMessageCount}</span>}
-                              </div>
-                              <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">{isBuyer ? 'Seller' : 'Buyer'}</span>
-                            </div>
-                            <p className="text-[10px] text-emerald-700 font-semibold truncate">{conv.listingTitle}</p>
-                            <p className="text-[11px] text-slate-500 truncate mt-0.5">{lastMsg?.text || 'No message yet'}</p>
-                          </div>
-                        </div>
-                      </button>
-                    );
-                  })
-              )}
-            </div>
-          </aside>
+            {conversations.length === 0 ? (
+              <p className="text-xs text-slate-400 py-6 text-center">No messages yet.</p>
+            ) : (
+              conversations.map((conv) => {
+                const isBuyer = conv.buyerId === currentUser.id;
+                const otherName = isBuyer ? (conv.sellerName || 'Seller') : (conv.buyerName || 'Buyer');
+                const lastMsg = conv.messages[conv.messages.length - 1];
+                return (
+                  <button
+                    key={conv.id}
+                    onClick={() => setSelectedConversation(conv)}
+                    className={`w-full text-left p-3 rounded-xl transition-colors cursor-pointer ${
+                      selectedConversation?.id === conv.id ? 'bg-emerald-50 border border-emerald-200' : 'hover:bg-slate-50 border border-transparent'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-bold text-xs text-slate-900 truncate">{otherName}</p>
+                      <span className="text-[9.5px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">
+                        {isBuyer ? 'Seller' : 'Buyer'}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-emerald-700 font-semibold truncate">{conv.listingTitle}</p>
+                    <p className="text-[10px] text-slate-500 truncate mt-1">
+                      {lastMsg?.text || 'No message yet'}
+                    </p>
+                  </button>
+                );
+              })
+            )}
+          </div>
 
-          {/* Chat panel: beside the list on desktop, full-screen on mobile */}
-          <section className={`min-h-0 min-w-0 h-full w-full flex-col bg-[#f7faf8] ${selectedConversation ? 'flex' : 'hidden md:flex'}`}>
+          {/* Conversation view */}
+          <div className="md:col-span-2 flex flex-col justify-between p-4 sm:p-5">
             {selectedConversation ? (
               <>
-                <header className="shrink-0 px-3 sm:px-5 py-3 border-b border-slate-200 bg-white flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedConversation(null)}
-                    aria-label="Back to conversations"
-                    className="w-9 h-9 shrink-0 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-700 text-2xl cursor-pointer"
-                  >
-                    <ArrowLeft className="w-5 h-5" />
-                  </button>
-                  <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center font-bold text-xs shrink-0">
-                    {((selectedConversation.buyerId === currentUser.id ? selectedConversation.sellerName : selectedConversation.buyerName) || '?').slice(0, 2).toUpperCase()}
-                  </div>
-                  <div className="min-w-0 flex-1">
+                <div className="border-b border-slate-100 pb-3 mb-3 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
                     <h4 className="font-bold text-sm text-slate-900 truncate">
                       {selectedConversation.buyerId === currentUser.id
                         ? (selectedConversation.sellerName || 'Seller')
                         : (selectedConversation.buyerName || 'Buyer')}
                     </h4>
-                    <p className="text-[10px] sm:text-xs text-slate-500 truncate">Regarding: {selectedConversation.listingTitle}</p>
+                    <p className="text-xs text-slate-500 truncate">Regarding: {selectedConversation.listingTitle}</p>
                   </div>
                   <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-1 rounded-full shrink-0">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" /> Live
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    <span>Live</span>
                   </span>
-                </header>
-                <div ref={chatScrollRef} className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain space-y-3 p-3 sm:p-5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                </div>
+
+                <div ref={chatScrollRef} className="flex-1 overflow-y-auto space-y-3 pr-2 mb-4 max-h-[300px]">
                   {selectedConversation.messages.map((m) => {
                     const isMe = m.senderId === currentUser.id;
                     return (
                       <div key={m.id} className={`flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
-                        <div className={`max-w-[88%] sm:max-w-[78%] rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm break-words shadow-xs ${isMe ? 'bg-emerald-700 text-white rounded-br-sm' : 'bg-white text-slate-900 rounded-bl-sm border border-slate-100'}`}>
-                          <p className="whitespace-pre-wrap break-words">{m.text}</p>
+                        <div
+                          className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-xs ${
+                            isMe ? 'bg-emerald-600 text-white rounded-br-none' : 'bg-slate-100 text-slate-900 rounded-bl-none'
+                          }`}
+                        >
+                          <p>{m.text}</p>
                         </div>
-                        <span className="text-[10px] text-slate-400 mt-1">
+                        <span className="text-[10px] text-slate-400 mt-0.5">
                           {new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                         </span>
                       </div>
                     );
                   })}
                 </div>
+
                 {!canMessage ? (
-                  <div className="shrink-0 p-3 bg-rose-50 border-t border-rose-200 text-xs text-rose-900 flex items-center gap-2 font-semibold">
+                  <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-900 flex items-center gap-2 font-semibold">
                     <Lock className="w-4 h-4 text-rose-600 shrink-0" />
                     <span>Messaging is restricted on your account. Use the restriction banner at the top of your dashboard to appeal.</span>
                   </div>
                 ) : (
-                  <form onSubmit={handleSendReply} className="shrink-0 flex gap-2 p-2.5 sm:p-3 border-t border-slate-200 bg-white">
+                  <form onSubmit={handleSendReply} className="flex gap-2 pt-3 border-t border-slate-100">
                     <input
                       type="text"
                       value={replyText}
                       onChange={(e) => setReplyText(e.target.value)}
                       placeholder="Type a message..."
-                      className="flex-1 min-w-0 h-10 sm:h-11 px-4 text-xs sm:text-sm border border-slate-200 rounded-full focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      className="flex-1 min-h-[42px] px-4 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     />
                     <button
                       type="submit"
-                      disabled={!replyText.trim() || isSendingReply}
-                      className="shrink-0 h-10 sm:h-11 px-4 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white rounded-full text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+                      disabled={!replyText.trim()}
+                      className="px-4 py-2 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
                     >
                       <Send className="w-3.5 h-3.5" />
                       <span>{isSendingReply ? 'Sending' : 'Send'}</span>
@@ -2600,19 +2391,11 @@ export const MyDashboard: React.FC = () => {
                 )}
               </>
             ) : (
-              <div className="hidden md:flex flex-1 min-h-0 w-full h-full items-center justify-center p-4 text-center">
-                <div className="w-full max-w-xs flex flex-col items-center justify-center gap-2">
-                  <div className="w-12 h-12 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center">
-                    <MessageCircle className="w-6 h-6" />
-                  </div>
-                  <div className="space-y-1">
-                    <h3 className="text-xs font-bold text-slate-700">Your messages</h3>
-                    <p className="text-[11px] leading-4 text-slate-400">Select an account from the list to open the conversation and start chatting.</p>
-                  </div>
-                </div>
+              <div className="flex-1 flex items-center justify-center text-xs text-slate-400">
+                Select a conversation from the left to read and reply.
               </div>
             )}
-          </section>
+          </div>
         </div>
       )}
 
@@ -2781,7 +2564,6 @@ export const MyDashboard: React.FC = () => {
                         key={conv.id}
                         type="button"
                         onClick={() => {
-                          markConversationSeen(conv);
                           setSelectedConversation(conv);
                           setActiveTab('inquiries');
                         }}
@@ -2802,50 +2584,13 @@ export const MyDashboard: React.FC = () => {
               )}
             </div>
 
-            <div className="bg-white rounded-xl border border-slate-300 p-4 sm:p-5">
-              <div className="flex items-center gap-3 min-w-0">
-                        <ProtectedKycImage
-                          src={currentUser.avatarUrl}
-                          alt={currentUser.name}
-                          className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl object-cover border border-slate-300 shrink-0 bg-slate-100"
-                          fallback={
-                            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-emerald-700 text-white font-black text-lg sm:text-xl flex items-center justify-center shrink-0">
-                              {currentUser.name ? currentUser.name.charAt(0).toUpperCase() : 'M'}
-                            </div>
-                          }
-                        />
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
-                            <h1 className="text-base sm:text-xl font-extrabold text-slate-900 tracking-tight truncate">
-                              {currentUser.accountType === 'business' && currentUser.businessName
-                                ? currentUser.businessName
-                                : currentUser.name}
-                            </h1>
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
-                              {currentUser.accountType === 'business' ? 'Business Account' : 'Regular Account'}
-                            </span>
-                            {currentUser.isVerified && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-black bg-blue-50 text-blue-900 border border-blue-200">
-                                <img src="/assets/aistudio/image_4af1c5f2.png" alt="Verified" className="w-3.5 h-3.5 object-contain" />
-                                <span>Verified Badge</span>
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-xs text-slate-500 mt-0.5 truncate">
-                            <strong className="text-slate-800">{currentUser.email}</strong>
-                            {currentUser.phone && ` · ${currentUser.phone}`}
-                            {currentUser.district && ` · ${currentUser.district}`}
-                          </p>
-                        </div>
-                      </div>
-            </div>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               {/* Changeable Account Details */}
               <form onSubmit={handleSaveProfileChanges} className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
                 <div>
                   <h3 className="text-sm font-black text-slate-900">Update My Information</h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Update your phone number, WhatsApp, location, and profile photo directly. Your profile phone number is also used as your fixed withdrawal number.
+                    Update your account type, phone, WhatsApp, region, district, or profile photo anytime without creating another account.
                   </p>
                 </div>
 
@@ -2941,7 +2686,6 @@ export const MyDashboard: React.FC = () => {
                       required
                       value={editPhone}
                       onChange={e => setEditPhone(e.target.value)}
-                      placeholder="Enter your MTN or Airtel number"
                       className="w-full min-h-[42px] px-3.5 py-2 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
                     />
                   </div>
@@ -3385,50 +3129,55 @@ export const MyDashboard: React.FC = () => {
                 </div>
 
                 {renewPayInfo ? (
-                  <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-[11px] text-amber-900 space-y-1.5">
+                  <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-[11px] text-amber-900 space-y-1">
                     <div className="flex items-center gap-1.5 font-bold text-amber-950">
                       <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping shrink-0" />
-                      <span>
-                        {renewPayInfo.redirectRequired
-                          ? 'Complete Jjuma Pay Authorization'
-                          : 'Waiting for Mobile Money PIN Confirmation'}
-                      </span>
+                      <span>Waiting for Mobile Money PIN Confirmation</span>
                     </div>
                     <p>{renewPayInfo.message || `Check ${renewPhone} and enter your Mobile Money PIN. This modal auto-detects confirmation.`}</p>
-                    {renewPayInfo.redirectRequired && renewPayInfo.checkoutUrl && (
-                      <a
-                        href={renewPayInfo.checkoutUrl}
-                        target={typeof window !== 'undefined' && window.self === window.top ? '_self' : '_blank'}
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold"
-                      >
-                        <span>Continue to Jjuma Pay Secure Checkout</span>
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
-                    )}
                   </div>
                 ) : null}
 
-                <button
-                  type="button"
-                  disabled={isInitiatingJjumaRenew}
-                  onClick={handleStartJjumaRenewalPay}
-                  className="w-full py-2.5 px-4 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-sm cursor-pointer"
-                >
-                  {isInitiatingJjumaRenew ? (
-                    <>
-                      <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      <span>Connecting to Jjuma Pay...</span>
-                    </>
-                  ) : (
-                    <>
-                      <CreditCard className="w-4 h-4" />
-                      <span>
-                        Pay UGX {(renewQuote?.totalToPay || renewalFeeUgx).toLocaleString()} Now
-                      </span>
-                    </>
+                <div className="space-y-2">
+                  {Boolean(settings?.jjumaDirectPayEnabled) && (
+                    <button
+                      type="button"
+                      disabled={isInitiatingJjumaRenew}
+                      onClick={handleStartJjumaRenewalPay}
+                      className="w-full py-2.5 px-4 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+                    >
+                      {isInitiatingJjumaRenew ? (
+                        <>
+                          <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                          <span>Connecting to Jjuma Pay...</span>
+                        </>
+                      ) : (
+                        <>
+                          <CreditCard className="w-4 h-4" />
+                          <span>
+                            Pay UGX {(renewQuote?.totalToPay || renewalFeeUgx).toLocaleString()} via Mobile Money PIN
+                          </span>
+                        </>
+                      )}
+                    </button>
                   )}
-                </button>
+
+                  <button
+                    type="button"
+                    disabled={isInitiatingJjumaRenew}
+                    onClick={handleOpenHostedRenewalCheckout}
+                    className={`w-full py-2.5 px-4 min-h-[42px] disabled:opacity-60 font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-sm cursor-pointer ${
+                      Boolean(settings?.jjumaDirectPayEnabled)
+                        ? 'bg-slate-900 hover:bg-slate-800 text-white'
+                        : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                    }`}
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                    <span>
+                      Pay UGX {(renewQuote?.totalToPay || renewalFeeUgx).toLocaleString()} via Jjuma Hosted Checkout
+                    </span>
+                  </button>
+                </div>
 
                 <div className="space-y-1.5 pt-2 border-t border-slate-100">
                   <label className="text-[11px] font-bold text-slate-700 block">

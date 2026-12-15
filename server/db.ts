@@ -123,6 +123,8 @@ const defaultSettings: PlatformSettings = {
   freeRenewalPromoId: 'promo_1',
   heroNotice: 'Notice: Platform requires small publication fee to stop spam & fraud. Buyers contact sellers directly with zero middleman fees.',
   freeBoostEnabled: false,
+  jjumaDirectPayEnabled: false,
+  jjumaHostedCheckoutUrl: '',
   boostBannerDurationDays: 14,
   boostBannerRotationSeconds: 5,
   packages: DEFAULT_LISTING_PACKAGES,

@@ -493,6 +493,8 @@ export interface PlatformSettings {
   freeRenewalPromoId?: string;
   heroNotice: string;
   freeBoostEnabled?: boolean;
+  jjumaDirectPayEnabled?: boolean;
+  jjumaHostedCheckoutUrl?: string;
   boostPriceUgx?: number;
   boostBannerDurationDays?: number;
   boostBannerRotationSeconds?: number;

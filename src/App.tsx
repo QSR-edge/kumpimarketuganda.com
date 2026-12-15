@@ -1,13 +1,6 @@
 import React, { Component, ErrorInfo, ReactNode, useEffect, useRef, useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
-import {
-  ACCOUNT_WORKER_BASE,
-  api,
-  clearActiveCheckoutContext,
-  getActiveCheckoutContext,
-  isTerminalPaymentFailure,
-  saveUserToD1
-} from './lib/api';
+import { ACCOUNT_WORKER_BASE, api, clearActiveCheckoutContext, getActiveCheckoutContext, saveUserToD1 } from './lib/api';
 import {
   auth,
   googleProvider,
@@ -17,6 +10,7 @@ import {
   firebaseSignOut,
   onFirebaseAuthChanged,
   ensureAuthPersistence,
+  waitForFirebaseAuthReady,
   FirebaseUser
 } from './lib/firebase';
 import { GMAIL_ONLY_ERROR, isAllowedGmailEmail } from './lib/sanitize';
@@ -42,7 +36,7 @@ const InstallAppModal = React.lazy(() => import('./components/InstallAppModal').
 const ContactSupportModal = React.lazy(() => import('./components/ContactSupportModal').then(m => ({ default: m.ContactSupportModal })));
 const PrivacySafetyModal = React.lazy(() => import('./components/PrivacySafetyModal').then(m => ({ default: m.PrivacySafetyModal })));
 const SubscriptionGateModal = React.lazy(() => import('./components/SubscriptionGateModal').then(m => ({ default: m.SubscriptionGateModal })));
-import { inferRegionFromDistrict, isEligibleSubscriptionPackage } from './lib/packages';
+import { inferRegionFromDistrict } from './lib/packages';
 import { Home, Compass, PlusCircle, Bell, LayoutDashboard } from 'lucide-react';
 
 interface ErrorBoundaryProps {
@@ -51,48 +45,70 @@ interface ErrorBoundaryProps {
 
 interface ErrorBoundaryState {
   hasError: boolean;
-  retryCount: number;
-  errorMessage: string;
 }
 
 class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   constructor(props: ErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false, retryCount: 0, errorMessage: '' };
+    this.state = { hasError: false };
   }
 
-  static getDerivedStateFromError(): ErrorBoundaryState {
-    return { hasError: true, retryCount: 0, errorMessage: '' };
+  static getDerivedStateFromError(_error: Error): ErrorBoundaryState {
+    return { hasError: true };
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    // Keep technical details private on this device so the cause can be diagnosed
-    // without exposing stack traces or account information to marketplace visitors.
-    console.error('Kumpi Market screen recovery:', error, errorInfo);
-    this.setState({ errorMessage: String(error?.message || error?.name || 'Unknown startup error').slice(0, 180) });
-    try {
-      sessionStorage.setItem('kmu_last_render_failure', JSON.stringify({
-        name: String(error?.name || 'Error').slice(0, 100),
-        message: String(error?.message || 'Unknown render failure').slice(0, 500),
-        componentStack: String(errorInfo?.componentStack || '').slice(0, 3000),
-        capturedAt: new Date().toISOString(),
-      }));
-    } catch {}
+    console.error('ErrorBoundary caught:', error, errorInfo);
   }
 
-  handleRetry = () => {
-    // Re-mount the failed React subtree in place. This avoids a full page reload,
-    // preserves the Firebase session and cached marketplace data, and can recover
-    // from a transient render/initialization failure on weak mobile connections.
-    this.setState((state) => ({
-      hasError: false,
-      retryCount: state.retryCount + 1,
-    }));
+  handleReload = async () => {
+    try {
+      this.setState({ hasError: false });
+      if (typeof window !== 'undefined') {
+        if ('caches' in window) {
+          try {
+            const keys = await window.caches.keys();
+            await Promise.all(keys.map(k => window.caches.delete(k)));
+          } catch {}
+        }
+        if ('serviceWorker' in navigator) {
+          try {
+            const regs = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(regs.map(r => r.unregister()));
+          } catch {}
+        }
+        window.location.reload();
+      }
+    } catch {
+      window.location.reload();
+    }
   };
 
   render() {
-    if (this.state.hasError) return null;
-    return <React.Fragment key={this.state.retryCount}>{this.props.children}</React.Fragment>;
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-6 text-center">
+          <div className="max-w-md w-full bg-white rounded-2xl shadow-xl border border-slate-200 p-6 flex flex-col items-center">
+            <img
+              src="/assets/aistudio/Gradient_Circular_Commerce_Emblem_8bbda444.png"
+              alt="Kumpi Market Uganda"
+              className="w-16 h-16 rounded-full object-contain mb-4 shadow-xs"
+            />
+            <h2 className="text-base font-black text-slate-900 mb-1">Kumpi Market Uganda</h2>
+            <p className="text-xs text-slate-600 mb-4">
+              Tap reload to refresh the marketplace.
+            </p>
+            <button
+              onClick={this.handleReload}
+              className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition-all cursor-pointer"
+            >
+              Reload Application
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
   }
 }
 
@@ -116,86 +132,6 @@ const AppContent: React.FC = () => {
     setAuthModalMode,
     setIsAuthModalOpen
   } = useApp();
-
-  // App-wide phone/browser Back navigation for every top-level page.
-  // Dashboard sub-pages and conversations keep their more specific Back stack.
-  const appViewBackStack = useRef<Array<typeof currentView>>(['home']);
-  const skipAppBackRecord = useRef(false);
-  const backHistoryInitialized = useRef(false);
-
-  // Install an in-app history entry immediately. Without this entry, the first
-  // Android/browser Back gesture can leave the WebView or close the app.
-  useEffect(() => {
-    if (backHistoryInitialized.current) return;
-    backHistoryInitialized.current = true;
-    // Two same-document entries are required on a cold website visit.
-    // With only one entry, Back can leave the document without firing popstate.
-    window.history.pushState({ kumpiAppRoot: true, level: 1 }, '', window.location.href);
-    window.history.pushState({ kumpiAppRoot: true, level: 2 }, '', window.location.href);
-  }, []);
-
-  useEffect(() => {
-    if (currentView === 'my_dashboard' || currentView === 'seller_dashboard') return;
-    const stack = appViewBackStack.current;
-    if (skipAppBackRecord.current) {
-      skipAppBackRecord.current = false;
-      return;
-    }
-    if (stack[stack.length - 1] !== currentView) {
-      stack.push(currentView);
-      window.history.pushState({ kumpiAppView: currentView }, '', window.location.href);
-    }
-  }, [currentView]);
-
-  useEffect(() => {
-    const handleAppBack = (event: PopStateEvent) => {
-      const backWindow = window as any;
-      if (backWindow.__kumpiSkipNextPop) {
-        backWindow.__kumpiSkipNextPop = false;
-        event.stopImmediatePropagation();
-        return;
-      }
-      // Dismiss the topmost modal first, then menus/drawers, before navigating pages.
-      // This covers dialogs opened by marketplace components as well as dashboard overlays.
-      const modalCloseControls = Array.from(
-        document.querySelectorAll<HTMLElement>(
-          '[role="dialog"] button[aria-label*="close" i], [aria-modal="true"] button[aria-label*="close" i], [class*="fixed"][class*="inset-0"] button[aria-label*="close" i]'
-        )
-      );
-      const visibleModalClose = modalCloseControls.reverse().find((control) => {
-        const rect = control.getBoundingClientRect();
-        const style = window.getComputedStyle(control);
-        return rect.width > 0 && rect.height > 0 && style.visibility !== 'hidden' && style.display !== 'none';
-      });
-      const closeControl =
-        visibleModalClose ||
-        document.querySelector<HTMLElement>(
-          '[data-kumpi-back-layer][data-kumpi-back-close], [data-kumpi-back-layer] [data-kumpi-back-close]'
-        );
-      if (closeControl) {
-        event.stopImmediatePropagation();
-        (window as any).__kumpiBackIsDismissing = true;
-        closeControl.click();
-        (window as any).__kumpiBackIsDismissing = false;
-        return;
-      }
-      if (currentView === 'my_dashboard' || currentView === 'seller_dashboard') return;
-      const stack = appViewBackStack.current;
-      if (stack.length <= 1) {
-        // Keep the user inside Kumpi at the root screen. The next Back gesture
-        // must not fall through to the browser history or Android app exit.
-        window.history.pushState({ kumpiAppRoot: true }, '', window.location.href);
-        return;
-      }
-      stack.pop();
-      const previousView = stack[stack.length - 1] || 'home';
-      skipAppBackRecord.current = true;
-      setCurrentView(previousView);
-      window.history.pushState({ kumpiAppView: previousView }, '', window.location.href);
-    };
-    window.addEventListener('popstate', handleAppBack, true);
-    return () => window.removeEventListener('popstate', handleAppBack, true);
-  }, [currentView, setCurrentView]);
 
   const isAccountLocked = Boolean(
     currentUser &&
@@ -298,33 +234,21 @@ const AppContent: React.FC = () => {
     } catch {}
   }, []);
 
-  // Keep first visits light on mobile data. Only warm secondary screens
-  // on a fast, non-metered connection when the device is idle.
+  // Silently preload secondary chunks in idle background
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const connection = (navigator as any).connection;
-    const effectiveType = String(connection?.effectiveType || '').toLowerCase();
-    const isConstrained = Boolean(connection?.saveData) || effectiveType.includes('2g') || effectiveType.includes('3g');
-    const isSmallScreen = window.matchMedia?.('(max-width: 767px)').matches;
-    if (isConstrained || (isSmallScreen && effectiveType !== '4g')) return;
-
     const prefetchIdle = () => {
-      void import('./components/SearchResultsView');
-      void import('./components/PostAdWizardModal');
-      void import('./components/AuthModal');
-      void import('./components/MyDashboard');
+      import('./components/SearchResultsView');
+      import('./components/PostAdWizardModal');
+      import('./components/AuthModal');
+      import('./components/MyDashboard');
     };
-    let idleId: number | undefined;
-    let timerId: any | undefined;
-    if ('requestIdleCallback' in window) {
-      idleId = (window as any).requestIdleCallback(prefetchIdle, { timeout: 8000 });
-    } else {
-      timerId = (window as any).setTimeout(prefetchIdle, 5000);
+    if (typeof window !== 'undefined') {
+      if ('requestIdleCallback' in window) {
+        (window as any).requestIdleCallback(prefetchIdle);
+      } else {
+        setTimeout(prefetchIdle, 1200);
+      }
     }
-    return () => {
-      if (idleId !== undefined && 'cancelIdleCallback' in window) (window as any).cancelIdleCallback(idleId);
-      if (timerId !== undefined) (window as any).clearTimeout(timerId);
-    };
   }, []);
 
   // Auto-detect redirect from Jjuma, Flutterwave, or PesaPal and strictly verify before instant posting
@@ -367,22 +291,14 @@ const AppContent: React.FC = () => {
 
         if (slug || ref || providerTxnId || orderTrackingId) {
           addToast('Verifying payment with Jjuma Pay...', 'info');
-          let statusRes: Awaited<ReturnType<typeof api.jjumaProxyStatus>> | null = null;
-          for (let attempt = 0; attempt < 3; attempt++) {
-            statusRes = await api.jjumaProxyStatus({
-              slug: slug || undefined,
-              ref: ref || undefined,
-              clientRequestId: activeCtx?.clientRequestId,
-              providerTxnId: providerTxnId || undefined,
-              orderTrackingId: orderTrackingId || undefined
-            }).catch(() => null);
-            if (statusRes?.verified || isTerminalPaymentFailure(statusRes?.status)) {
-              break;
-            }
-            if (attempt < 2) {
-              await new Promise((r) => setTimeout(r, 2000));
-            }
-          }
+          await waitForFirebaseAuthReady().catch(() => {});
+          const statusRes = await api.jjumaProxyStatus({
+            slug: slug || undefined,
+            ref: ref || undefined,
+            clientRequestId: activeCtx?.clientRequestId,
+            providerTxnId: providerTxnId || undefined,
+            orderTrackingId: orderTrackingId || undefined
+          }).catch(() => null);
 
           if (statusRes?.verified) {
             if (
@@ -470,21 +386,6 @@ const AppContent: React.FC = () => {
                 activeCtx.feePaidUgx || 5000,
                 activeCtx.durationDays || 30
               );
-              if (isEligibleSubscriptionPackage(activeCtx.draftAd.packageId)) {
-                await api.activateSubscription(
-                  {
-                    packageId: activeCtx.draftAd.packageId,
-                    mode: 'purchase',
-                    transactionId: slug || undefined,
-                    jjumaTransactionId: slug || undefined,
-                    paymentReference: statusRes.referenceCode || ref || undefined,
-                    jjumaReference: statusRes.referenceCode || ref || undefined,
-                    clientRequestId: activeCtx.clientRequestId
-                  },
-                  currentUser
-                ).catch(() => {});
-                await refreshUserSubscription().catch(() => {});
-              }
               clearActiveCheckoutContext();
               setIsPostingAd(false);
               setCurrentView('my_dashboard');
@@ -513,12 +414,6 @@ const AppContent: React.FC = () => {
               addToast('Payment verified! Advertisement is now live.', 'success');
               return;
             }
-          }
-
-          if (isTerminalPaymentFailure(statusRes?.status)) {
-            clearActiveCheckoutContext();
-            addToast(statusRes?.message || `Payment ${statusRes?.status}. Your draft remains saved for retry.`, 'error');
-            return;
           }
 
           if (isPayReturn || ['success', 'successful', 'completed'].includes(urlStatus)) {
@@ -577,17 +472,15 @@ const AppContent: React.FC = () => {
 
       {/* Main Page Content by Active View */}
       <main className="flex-1 pb-24 md:pb-0 w-full max-w-full min-w-0 kmu-main-scroll">
-        <ErrorBoundary>
-          <React.Suspense fallback={null}>
-            {currentView === 'home' && <HomeView />}
-            {currentView === 'recent_ads' && <RecentAdsView />}
-            {currentView === 'search' && <SearchResultsView />}
-            {currentView === 'wanted' && <WantedRequestsView />}
-            {(currentView === 'my_dashboard' || currentView === 'seller_dashboard') && <MyDashboard />}
-            {currentView === 'buyer_dashboard' && <BuyerDashboard />}
-            {currentView === 'admin_dashboard' && <AdminDashboard />}
-          </React.Suspense>
-        </ErrorBoundary>
+        <React.Suspense fallback={null}>
+          {currentView === 'home' && <HomeView />}
+          {currentView === 'recent_ads' && <RecentAdsView />}
+          {currentView === 'search' && <SearchResultsView />}
+          {currentView === 'wanted' && <WantedRequestsView />}
+          {(currentView === 'my_dashboard' || currentView === 'seller_dashboard') && <MyDashboard />}
+          {currentView === 'buyer_dashboard' && <BuyerDashboard />}
+          {currentView === 'admin_dashboard' && <AdminDashboard />}
+        </React.Suspense>
       </main>
 
       {/* Mobile Bottom Navigation Bar */}

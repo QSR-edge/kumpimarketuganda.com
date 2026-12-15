@@ -466,23 +466,14 @@ var DEFAULT_D1_DATABASE_ID = "fac8c3eb-b26e-448b-a288-850ba3df904b";
 var ADMIN_EMAIL = "saviorquest3@gmail.com";
 var FIREBASE_PROJECT_ID = "kumpimarketuganda";
 var GOOGLE_JWK_URL = "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com";
-var WORKER_CALLER_CACHE_TTL_MS = 5 * 60 * 1e3;
-var workerCallerCache = /* @__PURE__ */ new Map();
-async function fetchCallerFromAccountWorker(request, env, timeoutMs = 4500, uidCacheKey) {
-  const cleanCacheKey = uidCacheKey ? String(uidCacheKey).trim() : "";
-  if (cleanCacheKey) {
-    const cached = workerCallerCache.get(cleanCacheKey);
-    if (cached && Date.now() < cached.expiresAtMs) {
-      return cached.user;
-    }
-  }
+async function fetchCallerFromAccountWorker(request, env) {
   const authHeader = request.headers.get("authorization") || request.headers.get("Authorization") || "";
   if (!authHeader.toLowerCase().startsWith("bearer ")) return null;
   const base = String(env.ACCOUNT_WORKER_URL || DEFAULT_ACCOUNT_WORKER_URL).trim().replace(/\/+$/, "");
   if (!base) return null;
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(), 3500);
     const res = await fetch(`${base}/api/d1?action=user`, {
       method: "GET",
       headers: {
@@ -494,15 +485,7 @@ async function fetchCallerFromAccountWorker(request, env, timeoutMs = 4500, uidC
     if (!res.ok) return null;
     const json = await res.json().catch(() => null);
     if (json?.success && json.user?.id) {
-      const sanitized = sanitizeUserRecord(json.user);
-      if (cleanCacheKey) {
-        if (workerCallerCache.size > 500) workerCallerCache.clear();
-        workerCallerCache.set(cleanCacheKey, {
-          user: sanitized,
-          expiresAtMs: Date.now() + WORKER_CALLER_CACHE_TTL_MS
-        });
-      }
-      return sanitized;
+      return sanitizeUserRecord(json.user);
     }
   } catch {
   }
@@ -596,103 +579,58 @@ function decodeBase64UrlBytes(segment) {
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
 }
-var WorkerJwkFetchError = class extends Error {
-  constructor(message = "Unable to load Firebase JWKs") {
-    super(message);
-    this.name = "WorkerJwkFetchError";
-  }
-};
 async function loadWorkerFirebaseJwks(force = false) {
   const now = Date.now();
   if (!force && workerJwkCache && now < workerJwkCache.expiresAt) {
     return workerJwkCache.keys;
   }
-  let lastErr = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 3500);
-    try {
-      const res = await fetch(GOOGLE_JWK_URL, {
-        headers: { Accept: "application/json" },
-        signal: controller.signal
-      }).finally(() => clearTimeout(timer));
-      if (!res.ok) {
-        lastErr = new WorkerJwkFetchError(`JWK HTTP ${res.status}`);
-        continue;
-      }
-      const cc = res.headers.get("cache-control") || "";
-      const m = cc.match(/max-age=(\d+)/i);
-      const ttl = m ? Math.max(60, Math.min(21600, Number(m[1]))) * 1e3 : 3600 * 1e3;
-      const body = await res.json();
-      const keys = {};
-      for (const k of body.keys || []) {
-        if (k?.kid) keys[k.kid] = k;
-      }
-      if (Object.keys(keys).length > 0) {
-        workerJwkCache = { keys, expiresAt: now + ttl };
-        return keys;
-      }
-      lastErr = new WorkerJwkFetchError("Empty Firebase JWK set");
-    } catch (err) {
-      clearTimeout(timer);
-      lastErr = err;
-    }
+  const res = await fetch(GOOGLE_JWK_URL, { headers: { Accept: "application/json" } });
+  if (!res.ok) {
+    if (workerJwkCache?.keys) return workerJwkCache.keys;
+    throw new Error("Unable to load Firebase JWKs");
   }
-  if (!force && workerJwkCache?.keys && Object.keys(workerJwkCache.keys).length > 0) {
-    return workerJwkCache.keys;
+  const cc = res.headers.get("cache-control") || "";
+  const m = cc.match(/max-age=(\d+)/i);
+  const ttl = m ? Math.max(60, Math.min(21600, Number(m[1]))) * 1e3 : 3600 * 1e3;
+  const body = await res.json();
+  const keys = {};
+  for (const k of body.keys || []) {
+    if (k?.kid) keys[k.kid] = k;
   }
-  throw lastErr instanceof WorkerJwkFetchError ? lastErr : new WorkerJwkFetchError();
+  workerJwkCache = { keys, expiresAt: now + ttl };
+  return keys;
 }
-var MAX_BEARER_TOKEN_CHARS = 16384;
-async function verifyFirebaseRequestTokenDetailed(request) {
+var MAX_BEARER_TOKEN_CHARS = 8192;
+async function verifyFirebaseRequestToken(request) {
   const authHeader = request.headers.get("authorization") || request.headers.get("Authorization") || "";
-  if (authHeader.length > MAX_BEARER_TOKEN_CHARS + 16) return { auth: null, jwkUnavailable: false };
+  if (authHeader.length > MAX_BEARER_TOKEN_CHARS + 16) return null;
   const match = authHeader.match(/^Bearer\s+([^\s]+)$/i);
   const token = match ? match[1].trim() : "";
-  if (!token || token.length > MAX_BEARER_TOKEN_CHARS) return { auth: null, jwkUnavailable: false };
+  if (!token || token.length > MAX_BEARER_TOKEN_CHARS) return null;
   const parts = token.split(".");
-  if (parts.length !== 3) return { auth: null, jwkUnavailable: false };
+  if (parts.length !== 3) return null;
   try {
     const headerJson = JSON.parse(new TextDecoder().decode(decodeBase64UrlBytes(parts[0])));
-    if (headerJson.alg !== "RS256" || !headerJson.kid) return { auth: null, jwkUnavailable: false };
-    if (headerJson.typ && headerJson.typ !== "JWT") return { auth: null, jwkUnavailable: false };
+    if (headerJson.alg !== "RS256" || !headerJson.kid) return null;
+    if (headerJson.typ && headerJson.typ !== "JWT") return null;
     const payloadJson = JSON.parse(new TextDecoder().decode(decodeBase64UrlBytes(parts[1])));
     const nowSec = Math.floor(Date.now() / 1e3);
     const expectedIss = `https://securetoken.google.com/${FIREBASE_PROJECT_ID}`;
-    if (payloadJson.aud !== FIREBASE_PROJECT_ID || payloadJson.iss !== expectedIss) {
-      return { auth: null, jwkUnavailable: false };
+    if (payloadJson.aud !== FIREBASE_PROJECT_ID || payloadJson.iss !== expectedIss) return null;
+    if (typeof payloadJson.sub !== "string" || !/^[A-Za-z0-9_.:-]{4,128}$/.test(payloadJson.sub)) return null;
+    if (payloadJson.user_id !== void 0 && payloadJson.user_id !== payloadJson.sub) return null;
+    if (typeof payloadJson.exp !== "number" || !Number.isFinite(payloadJson.exp) || payloadJson.exp <= nowSec) return null;
+    if (typeof payloadJson.iat !== "number" || !Number.isFinite(payloadJson.iat) || payloadJson.iat > nowSec + 300) return null;
+    if (typeof payloadJson.auth_time !== "number" || !Number.isFinite(payloadJson.auth_time) || payloadJson.auth_time <= 0 || payloadJson.auth_time > nowSec + 60) {
+      return null;
     }
-    if (typeof payloadJson.sub !== "string" || !/^[A-Za-z0-9_.:-]{4,128}$/.test(payloadJson.sub)) {
-      return { auth: null, jwkUnavailable: false };
-    }
-    if (payloadJson.user_id !== void 0 && payloadJson.user_id !== payloadJson.sub) {
-      return { auth: null, jwkUnavailable: false };
-    }
-    if (typeof payloadJson.exp !== "number" || !Number.isFinite(payloadJson.exp) || payloadJson.exp <= nowSec) {
-      return { auth: null, jwkUnavailable: false };
-    }
-    if (typeof payloadJson.iat !== "number" || !Number.isFinite(payloadJson.iat) || payloadJson.iat > nowSec + 300) {
-      return { auth: null, jwkUnavailable: false };
-    }
-    if (typeof payloadJson.auth_time !== "number" || !Number.isFinite(payloadJson.auth_time) || payloadJson.auth_time <= 0 || payloadJson.auth_time > nowSec + 300) {
-      return { auth: null, jwkUnavailable: false };
-    }
-    let keys;
-    try {
-      keys = await loadWorkerFirebaseJwks(false);
-    } catch {
-      return { auth: null, jwkUnavailable: true };
-    }
+    let keys = await loadWorkerFirebaseJwks(false);
     let jwk = keys[headerJson.kid];
     if (!jwk) {
-      try {
-        keys = await loadWorkerFirebaseJwks(true);
-        jwk = keys[headerJson.kid];
-      } catch {
-        return { auth: null, jwkUnavailable: true };
-      }
+      keys = await loadWorkerFirebaseJwks(true);
+      jwk = keys[headerJson.kid];
     }
-    if (!jwk) return { auth: null, jwkUnavailable: false };
+    if (!jwk) return null;
     const cryptoKey = await crypto.subtle.importKey(
       "jwk",
       jwk,
@@ -707,45 +645,17 @@ async function verifyFirebaseRequestTokenDetailed(request) {
     const dataBuf = new Uint8Array(dataBytes.byteLength);
     dataBuf.set(dataBytes);
     const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", cryptoKey, sigBuf.buffer, dataBuf.buffer);
-    if (!valid) return { auth: null, jwkUnavailable: false };
+    if (!valid) return null;
     return {
-      auth: {
-        uid: payloadJson.sub,
-        email: typeof payloadJson.email === "string" ? payloadJson.email.trim().toLowerCase() : "",
-        emailVerified: Boolean(payloadJson.email_verified),
-        authTime: Math.floor(payloadJson.auth_time),
-        iat: Math.floor(payloadJson.iat),
-        name: typeof payloadJson.name === "string" ? payloadJson.name.trim() : void 0,
-        picture: typeof payloadJson.picture === "string" ? payloadJson.picture.trim() : void 0
-      },
-      jwkUnavailable: false
+      uid: payloadJson.sub,
+      email: typeof payloadJson.email === "string" ? payloadJson.email.trim().toLowerCase() : "",
+      emailVerified: Boolean(payloadJson.email_verified),
+      name: typeof payloadJson.name === "string" ? payloadJson.name.trim() : void 0,
+      picture: typeof payloadJson.picture === "string" ? payloadJson.picture.trim() : void 0
     };
   } catch {
-    return { auth: null, jwkUnavailable: false };
+    return null;
   }
-}
-async function verifyFirebaseRequestToken(request, env) {
-  const res = await verifyFirebaseRequestTokenDetailed(request);
-  const auth = res.auth;
-  if (!auth) return null;
-  const { db: usersDb, dedicated } = resolveUsersD1Binding(env);
-  if (usersDb) {
-    try {
-      await ensureUsersD1Schema(usersDb, dedicated);
-      let row = await usersDb.prepare(`SELECT raw_json FROM users WHERE id = ? LIMIT 1`).bind(auth.uid).first();
-      if (!row?.raw_json && auth.emailVerified && auth.email) {
-        row = await usersDb.prepare(`SELECT raw_json FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1`).bind(auth.email).first();
-      }
-      if (row?.raw_json) {
-        const user = JSON.parse(row.raw_json);
-        const validAfter = Number(user.tokensValidAfterSec || user.tokens_valid_after_sec || 0);
-        if (validAfter > 0 && (auth.authTime < validAfter || auth.iat < validAfter)) return null;
-      }
-    } catch {
-      return null;
-    }
-  }
-  return auth;
 }
 var GMAIL_ONLY_RE = /^[^\s@]+@gmail\.com$/i;
 var GMAIL_ONLY_ERROR = "Only @gmail.com email addresses are allowed.";
@@ -998,7 +908,6 @@ var D1_SCHEMA_STATEMENTS = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_listings_status_district ON listings(status, district)`,
   `CREATE INDEX IF NOT EXISTS idx_listings_category ON listings(category_id)`,
-  `CREATE INDEX IF NOT EXISTS idx_listings_seller ON listings(seller_id, status, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_wanted_status ON wanted_requests(status)`,
   `CREATE INDEX IF NOT EXISTS idx_payments_seller ON payments(seller_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_rate_limits_reset ON rate_limits(reset_at)`,
@@ -1119,7 +1028,7 @@ function isAllowedWorkerOrigin(origin, env) {
   try {
     const u = new URL(origin);
     const host = u.hostname.toLowerCase();
-    if ((u.protocol === "capacitor:" || u.protocol === "ionic:") && host === "localhost") return true;
+    if (u.protocol === "capacitor:" || u.protocol === "ionic:") return true;
     if ((u.protocol === "http:" || u.protocol === "https:") && (host === "localhost" || host === "127.0.0.1")) {
       return true;
     }
@@ -1128,7 +1037,7 @@ function isAllowedWorkerOrigin(origin, env) {
       const extra = String(env.ALLOWED_ORIGINS).split(/[\s,;]+/).map((s) => s.trim().toLowerCase()).filter(Boolean);
       if (extra.includes(origin.toLowerCase()) || extra.includes(host)) return true;
     }
-    return host === "kumpimarketuganda.com" || host === "www.kumpimarketuganda.com" || host.endsWith(".kumpimarketuganda.com") || (host === "kumpimarketuganda-com.pages.dev" || host.endsWith(".kumpimarketuganda-com.pages.dev")) || host === "kumpimarketaccountworker.saviorquest3.workers.dev";
+    return host === "kumpimarketuganda.com" || host === "www.kumpimarketuganda.com" || host.endsWith(".kumpimarketuganda.com") || host === "kumpimarketaccountworker.saviorquest3.workers.dev" || host.endsWith(".pages.dev") || host.endsWith(".run.app");
   } catch {
     return false;
   }
@@ -1143,7 +1052,7 @@ function buildWorkerCorsHeaders(request, methods = "GET, POST, DELETE, OPTIONS",
     "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin",
-    "Permissions-Policy": 'camera=(), microphone=(), geolocation=(self), payment=(self "https://checkout.flutterwave.com" "https://checkout-v3.flutterwave.com" "https://pay.jjuma.com")',
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=(self), payment=()",
     "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
     "Cross-Origin-Opener-Policy": "same-origin-allow-popups"
   };
@@ -1170,22 +1079,6 @@ function sanitizeUserRecord(u) {
     tokensValidAfterSec: _tva,
     avatarR2Key: _ak,
     nationalIdR2Key: _nk,
-    walletPinHash: _wph,
-    walletPin: _wp,
-    walletPinSalt: _wps,
-    walletPinFailedAttempts: _wpfa,
-    walletPinLockedUntil: _wplu,
-    walletPinRecoveryQuestionId: _wprq,
-    walletPinRecoveryAnswerHash: _wprh,
-    walletPinRecoveryAnswerHashes: _wprhs,
-    walletPinRecoveryVersion: _wprv,
-    walletPinRecoveryUpdatedAt: _wpru,
-    wallet_pin_recovery_answer_hashes: _wprhsSnake,
-    wallet_pin_recovery_answer_hash: _wprhSnake,
-    wallet_pin_recovery_question_id: _wprqSnake,
-    wallet_pin_recovery_version: _wprvSnake,
-    wallet_pin_recovery_updated_at: _wpruSnake,
-    registrationDetails: _registrationDetails,
     ...safe
   } = u || {};
   return safe;
@@ -1257,29 +1150,33 @@ function sanitizeWorkerAttributes(attrs) {
 function isValidWorkerJjumaSlug(slug) {
   return /^[A-Za-z0-9_-]{3,128}$/.test(slug);
 }
-function sanitizeWorkerRedirectUrl(raw) {
-  const fallback = "https://www.kumpimarketuganda.com/";
+function sanitizeWorkerRedirectUrl(raw, defaultFallback = "https://www.kumpimarketuganda.com/") {
+  const fallback = defaultFallback;
   if (typeof raw !== "string" || !raw.trim()) return fallback;
   try {
     const u = new URL(raw.trim());
     const host = u.hostname.toLowerCase();
-    if (u.protocol === "https:" && (host === "kumpimarketuganda.com" || host === "www.kumpimarketuganda.com" || host.endsWith(".kumpimarketuganda.com") || host.endsWith(".pages.dev"))) {
+    if (u.protocol === "https:" && (host === "kumpimarketuganda.com" || host === "www.kumpimarketuganda.com" || host.endsWith(".kumpimarketuganda.com") || host.endsWith(".pages.dev") || host.endsWith(".run.app"))) {
       return u.toString();
     }
   } catch {
   }
   return fallback;
 }
-function sanitizeWorkerCheckoutUrl(raw) {
-  if (typeof raw !== "string" || !raw.trim()) return "";
-  try {
-    const u = new URL(raw.trim());
-    if (u.protocol === "https:") {
-      return u.toString();
+function sanitizeWorkerJjumaCheckoutUrl(rawUrl, transactionId) {
+  const cleanTxn = String(transactionId || "").trim();
+  const fallback = cleanTxn && isValidWorkerJjumaSlug(cleanTxn) ? `https://pay.jjuma.com/pay/${encodeURIComponent(cleanTxn)}` : "";
+  if (typeof rawUrl === "string" && rawUrl.trim()) {
+    try {
+      const u = new URL(rawUrl.trim());
+      const host = u.hostname.toLowerCase();
+      if (u.protocol === "https:" && (host === "pay.jjuma.com" || host.endsWith(".jjuma.com") && host !== "dashboard.jjuma.com" && host !== "api.jjuma.com") && u.pathname && u.pathname !== "/" && !u.pathname.startsWith("/dashboard")) {
+        return u.toString();
+      }
+    } catch {
     }
-  } catch {
   }
-  return "";
+  return fallback;
 }
 function normalizeUgandaPhone(raw) {
   if (typeof raw !== "string") return "";
@@ -1287,9 +1184,6 @@ function normalizeUgandaPhone(raw) {
   if (!cleaned) return "";
   if (cleaned.startsWith("0") && cleaned.length === 10) {
     return `+256${cleaned.slice(1)}`;
-  }
-  if (/^[37]\d{8}$/.test(cleaned)) {
-    return `+256${cleaned}`;
   }
   if (cleaned.startsWith("256") && cleaned.length >= 12) {
     return `+${cleaned}`;
@@ -1396,9 +1290,9 @@ async function purgeExpiredListingsInWorker(db, bucket, env) {
         const ad = JSON.parse(row.raw_json);
         if (!ad || !ad.id) continue;
         const isSubscriptionCovered = Boolean(ad.subscriptionId) || Boolean(ad.coveredBySubscription) || ad.paymentProvider === "package_subscription";
+        if (isSubscriptionCovered) continue;
         const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
-        const isPastGrace = Number.isFinite(expMs) && now >= expMs + threeDaysMs;
-        if (isSubscriptionCovered && !isPastGrace) continue;
+        const isPastGrace = !isNaN(expMs) && now >= expMs + threeDaysMs;
         const isLegitFree = Boolean(ad.isFreeListing) || ad.paymentProvider === "free_posting";
         const draftTs = ad.updatedAt ? new Date(ad.updatedAt).getTime() : ad.createdAt ? new Date(ad.createdAt).getTime() : NaN;
         const draftGraceMs = 2 * 60 * 60 * 1e3;
@@ -1534,8 +1428,7 @@ async function enforceSubscriptionExpiryInWorker(db, targetUserId) {
         try {
           const ad = JSON.parse(adRow.raw_json);
           if (!ad || !ad.id) continue;
-          const adExpiryMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
-          const covered = ad.subscriptionId === sub.id || !ad.subscriptionId && Boolean(ad.coveredBySubscription) && Number.isFinite(adExpiryMs) && Number.isFinite(expMs) && Math.abs(adExpiryMs - expMs) < 1e3;
+          const covered = ad.subscriptionId === sub.id || Boolean(ad.coveredBySubscription) || resolveWorkerSubscriptionTier(ad.packageId) !== null;
           if (!covered) continue;
           if (ad.status === "active" || ad.status === "pending_moderation") {
             ad.status = "expired";
@@ -1571,68 +1464,27 @@ async function enforceSubscriptionExpiryInWorker(db, targetUserId) {
   }
   return expiredCount;
 }
-async function computeUserSubscriptionSummary(db, userIdOrIds) {
-  const userIds = Array.from(
-    new Set(
-      (Array.isArray(userIdOrIds) ? userIdOrIds : [userIdOrIds]).map((v) => String(v || "").trim()).filter(Boolean)
-    )
-  );
-  if (userIds.length === 0) {
-    return {
-      hasSubscription: false,
-      subscription: null,
-      history: [],
-      isActive: false,
-      isExpired: false,
-      isExpiringSoon: false,
-      remainingDays: 0,
-      maxSlots: 0,
-      usedSlots: 0,
-      availableSlots: 0,
-      activeListingIds: [],
-      privileges: {}
-    };
-  }
-  const placeholders = userIds.map(() => "?").join(", ");
-  const [settingsResult, subRes, adsRes] = await Promise.all([
-    getWorkerSettingsAndPackages(db),
-    db.prepare(`SELECT raw_json FROM package_subscriptions WHERE user_id IN (${placeholders}) ORDER BY updated_at DESC, purchase_date DESC`).bind(...userIds).all(),
-    db.prepare(`SELECT raw_json FROM listings WHERE seller_id IN (${placeholders})`).bind(...userIds).all().catch(() => ({ results: [] }))
-  ]);
-  const { pkgMap } = settingsResult;
-  const nowMs = Date.now();
+async function computeUserSubscriptionSummary(db, userId) {
+  await enforceSubscriptionExpiryInWorker(db, userId);
+  const { pkgMap } = await getWorkerSettingsAndPackages(db);
+  const subRes = await db.prepare(`SELECT raw_json FROM package_subscriptions WHERE user_id = ? ORDER BY updated_at DESC, purchase_date DESC`).bind(userId).all().catch(() => ({ results: [] }));
   const historySubs = [];
-  const seenSubIds = /* @__PURE__ */ new Set();
-  const expiredOwnerIdsToEnforce = /* @__PURE__ */ new Set();
   for (const r of subRes.results || []) {
     try {
       const s = JSON.parse(r.raw_json);
-      if (!s?.id || seenSubIds.has(String(s.id))) continue;
-      seenSubIds.add(String(s.id));
-      const expMs2 = s.expiresAt ? new Date(s.expiresAt).getTime() : NaN;
-      if (s.status === "active" && Number.isFinite(expMs2) && expMs2 <= nowMs) {
-        s.status = "expired";
-        if (s.userId) expiredOwnerIdsToEnforce.add(String(s.userId));
-      }
-      historySubs.push(s);
+      if (s?.id) historySubs.push(s);
     } catch {
     }
   }
-  if (expiredOwnerIdsToEnforce.size > 0) {
-    await Promise.all(
-      Array.from(expiredOwnerIdsToEnforce).map((ownerId) => enforceSubscriptionExpiryInWorker(db, ownerId))
-    ).catch(() => {
-    });
-  }
+  const nowMs = Date.now();
   const activeSub = historySubs.find((s) => s.status === "active" && new Date(s.expiresAt).getTime() > nowMs) || null;
   const currentSub = activeSub || historySubs[0] || null;
+  const adsRes = await db.prepare(`SELECT raw_json FROM listings WHERE seller_id = ?`).bind(userId).all().catch(() => ({ results: [] }));
   const activeListingIds = [];
-  const seenListingIds = /* @__PURE__ */ new Set();
   for (const r of adsRes.results || []) {
     try {
       const ad = JSON.parse(r.raw_json);
-      if (ad?.id && !seenListingIds.has(String(ad.id)) && isWorkerListingActiveSlot(ad, nowMs)) {
-        seenListingIds.add(String(ad.id));
+      if (isWorkerListingActiveSlot(ad, nowMs)) {
         activeListingIds.push(String(ad.id));
       }
     } catch {
@@ -1808,17 +1660,12 @@ async function activateOrUpdateSubscriptionInWorker(db, params) {
     };
     mutations.push(...buildPackageSubscriptionMutation(targetSub));
   }
-  const migrationSourceSubscriptionIds = new Set(
-    [activeSub?.id, mode === "renewal" ? latestSameTier?.id : void 0].filter(Boolean).map(String)
-  );
   const userAdsRes = await db.prepare(`SELECT raw_json FROM listings WHERE seller_id = ?`).bind(params.userId).all().catch(() => ({ results: [] }));
   for (const r of userAdsRes.results || []) {
     try {
       const ad = JSON.parse(r.raw_json);
       if (!ad?.id) continue;
-      const belongsToRenewedSubscription = ad.subscriptionId === targetSub.id || migrationSourceSubscriptionIds.has(String(ad.subscriptionId || "")) || !ad.subscriptionId && Boolean(ad.coveredBySubscription);
-      if (belongsToRenewedSubscription && (ad.status === "active" || ad.status === "pending_moderation" || ad.status === "expired")) {
-        if (ad.status === "expired") ad.status = "active";
+      if ((ad.status === "active" || ad.status === "pending_moderation") && (ad.subscriptionId || ad.coveredBySubscription)) {
         ad.subscriptionId = targetSub.id;
         ad.subscriptionPackageId = targetSub.packageId;
         ad.packageId = targetSub.packageId;
@@ -2150,18 +1997,11 @@ async function recordAmbassadorCommissionInWorker(db, usersDb, params) {
 }
 async function computeAmbassadorDashboardInWorker(db, usersDb, env, userId) {
   await ensureD1Schema(db);
-  let isTargetAdmin = userId === "bpzCx5PnIcQTJKRuq6GHl9mHCnN2" || userId.toLowerCase() === "saviorquest3@gmail.com";
-  if (!isTargetAdmin && usersDb) {
-    const row = await usersDb.prepare(`SELECT role, email FROM users WHERE id = ? LIMIT 1`).bind(userId).first().catch(() => null);
-    if (row && (row.role === "admin" || row.email?.toLowerCase() === "saviorquest3@gmail.com")) {
-      isTargetAdmin = true;
-    }
-  }
   const [{ liveSettings }, refRes, commRes, withRes, suspended] = await Promise.all([
     getWorkerSettingsAndPackages(db),
-    db.prepare(`SELECT raw_json FROM ambassador_referrals WHERE referrer_id = ? OR (referrer_id = 'bpzCx5PnIcQTJKRuq6GHl9mHCnN2' AND ?) ORDER BY joined_at DESC`).bind(userId, isTargetAdmin ? 1 : 0).all().catch(() => ({ results: [] })),
-    db.prepare(`SELECT raw_json FROM ambassador_commissions WHERE referrer_id = ? OR (referrer_id = 'bpzCx5PnIcQTJKRuq6GHl9mHCnN2' AND ?) ORDER BY created_at DESC`).bind(userId, isTargetAdmin ? 1 : 0).all().catch(() => ({ results: [] })),
-    db.prepare(`SELECT raw_json FROM ambassador_withdrawals WHERE user_id = ? OR (user_id = 'bpzCx5PnIcQTJKRuq6GHl9mHCnN2' AND ?) ORDER BY requested_at DESC`).bind(userId, isTargetAdmin ? 1 : 0).all().catch(() => ({ results: [] })),
+    db.prepare(`SELECT raw_json FROM ambassador_referrals WHERE referrer_id = ? ORDER BY joined_at DESC`).bind(userId).all().catch(() => ({ results: [] })),
+    db.prepare(`SELECT raw_json FROM ambassador_commissions WHERE referrer_id = ? ORDER BY created_at DESC`).bind(userId).all().catch(() => ({ results: [] })),
+    db.prepare(`SELECT raw_json FROM ambassador_withdrawals WHERE user_id = ? ORDER BY requested_at DESC`).bind(userId).all().catch(() => ({ results: [] })),
     isAmbassadorSuspendedInWorker(db, usersDb, userId)
   ]);
   const rawReferrals = (refRes.results || []).map((r) => {
@@ -2171,62 +2011,20 @@ async function computeAmbassadorDashboardInWorker(db, usersDb, env, userId) {
       return null;
     }
   }).filter(Boolean);
-  const commMap = /* @__PURE__ */ new Map();
-  for (const r of commRes.results || []) {
+  const commissions = (commRes.results || []).map((r) => {
     try {
-      const parsed = JSON.parse(r.raw_json);
-      if (parsed?.id) commMap.set(parsed.id, parsed);
+      return JSON.parse(r.raw_json);
     } catch {
+      return null;
     }
-  }
-  if (isTargetAdmin && commMap.size === 0) {
-    const adminGrant = {
-      id: "comm_admin_grant_10000",
-      referrerId: userId,
-      referredUserId: "system_admin_grant",
-      referredUserName: "Admin Wallet Top-up",
-      paymentId: "pay_admin_wallet_grant_10000",
-      packageId: "diamond",
-      packageName: "Admin Wallet Credit (UGX 10,000)",
-      packageFeeUgx: 2e5,
-      commissionPercent: 5,
-      commissionUgx: 1e4,
-      status: "approved",
-      createdAt: "2026-12-12T02:00:00.000Z"
-    };
-    commMap.set(adminGrant.id, adminGrant);
-    db.prepare(
-      `INSERT OR IGNORE INTO ambassador_commissions (id, referrer_id, referred_user_id, referred_user_name, payment_id, package_id, package_name, package_fee_ugx, commission_percent, commission_ugx, status, created_at, raw_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).bind(
-      adminGrant.id,
-      userId,
-      adminGrant.referredUserId,
-      adminGrant.referredUserName,
-      adminGrant.paymentId,
-      adminGrant.packageId,
-      adminGrant.packageName,
-      adminGrant.packageFeeUgx,
-      adminGrant.commissionPercent,
-      adminGrant.commissionUgx,
-      adminGrant.status,
-      adminGrant.createdAt,
-      JSON.stringify(adminGrant)
-    ).run().catch(() => {
-    });
-  }
-  const commissions = Array.from(commMap.values());
-  const withMap = /* @__PURE__ */ new Map();
-  for (const r of withRes.results || []) {
+  }).filter(Boolean);
+  const withdrawals = (withRes.results || []).map((r) => {
     try {
-      const parsed = JSON.parse(r.raw_json);
-      if (parsed?.id) withMap.set(parsed.id, parsed);
+      return JSON.parse(r.raw_json);
     } catch {
+      return null;
     }
-  }
-  const withdrawals = Array.from(withMap.values()).sort(
-    (a, b) => new Date(b.requestedAt || 0).getTime() - new Date(a.requestedAt || 0).getTime()
-  );
+  }).filter(Boolean);
   const referrals = rawReferrals.map((ref) => {
     const childComms = commissions.filter(
       (c) => String(c.referredUserId) === String(ref.referredUserId) && c.status !== "cancelled"
@@ -2281,17 +2079,16 @@ function sanitizeJjumaIdempotencyKey(raw, fallbackId) {
 function mapJjumaStatusToAmbassadorWithdrawal(rawStatus, providerConfirmed, payoutStatus) {
   const st = String(rawStatus || "").trim().toLowerCase();
   const ps = String(payoutStatus || "").trim().toLowerCase();
-  if (["failed", "fail", "declined", "error", "expired", "reversed", "timeout"].includes(st) || ["failed", "fail", "declined", "error", "expired", "reversed", "timeout"].includes(ps)) {
-    return "failed";
-  }
-  if (st === "rejected" || ps === "rejected") return "rejected";
-  if (st === "cancelled" || st === "canceled" || ps === "cancelled" || ps === "canceled") return "cancelled";
-  if (providerConfirmed === false || ["processing", "in_progress", "outcome_unknown", "queued", "pending"].includes(ps) || ["processing", "in_progress", "queued"].includes(st)) {
-    return "processing";
-  }
-  if (["paid", "completed", "successful", "success", "settled", "disbursed"].includes(st) || ["paid", "completed", "successful", "success", "settled", "disbursed"].includes(ps)) {
+  if ((st === "paid" || st === "completed" || st === "successful" || st === "success") && providerConfirmed === true) {
     return "paid";
   }
+  if (st === "paid" || st === "completed") {
+    return providerConfirmed === false ? "processing" : "paid";
+  }
+  if (st === "failed") return "failed";
+  if (st === "rejected") return "rejected";
+  if (st === "cancelled" || st === "canceled") return "cancelled";
+  if (st === "processing" || ps === "processing" || ps === "outcome_unknown") return "processing";
   if (st === "approved") return "approved";
   return "pending";
 }
@@ -2392,13 +2189,13 @@ async function createJjumaThirdPartyPayoutInWorker(env, params) {
     const isUnknown = Boolean(
       json?.request_unconfirmed === true || d?.request_unconfirmed === true || String(d?.payout_status || "").toLowerCase() === "outcome_unknown"
     );
-    if (!res.ok || json?.success === false) {
+    if (!res.ok) {
       return {
         ok: false,
-        statusCode: !res.ok ? res.status : 400,
+        statusCode: res.status,
         outcomeUnknown: isUnknown,
         code: String(json?.code || ""),
-        error: sanitizeMessage(json?.message || json?.error || d?.failure_reason, `JjumaPay payout failed (${res.status})`),
+        error: sanitizeMessage(json?.message || json?.error, `JjumaPay payout failed (${res.status})`),
         data: d,
         raw: json
       };
@@ -2440,62 +2237,6 @@ async function lookupJjumaPayoutInWorker(env, lookupId, kind = "payout") {
     return { ok: true, statusCode: res.status, data: json?.data || json };
   } catch (err) {
     return { ok: false, statusCode: 502, error: sanitizeMessage(err?.message, "Lookup network error") };
-  }
-}
-async function autoSyncActiveJjumaWithdrawalsInWorker(db, env, userId, isTargetAdmin = false, maxItems = 3) {
-  if (!getJjumaPayoutSecretKey(env)) return;
-  try {
-    const res = userId ? await db.prepare(
-      `SELECT raw_json FROM ambassador_withdrawals
-             WHERE (user_id = ? OR (user_id = 'bpzCx5PnIcQTJKRuq6GHl9mHCnN2' AND ?))
-               AND status IN ('pending', 'approved', 'processing')
-             ORDER BY requested_at DESC LIMIT 10`
-    ).bind(userId, isTargetAdmin ? 1 : 0).all().catch(() => ({ results: [] })) : await db.prepare(
-      `SELECT raw_json FROM ambassador_withdrawals
-             WHERE status IN ('pending', 'approved', 'processing')
-             ORDER BY requested_at DESC LIMIT 15`
-    ).all().catch(() => ({ results: [] }));
-    let checked = 0;
-    for (const row of res.results || []) {
-      if (checked >= maxItems) break;
-      let w = null;
-      try {
-        w = JSON.parse(row.raw_json);
-      } catch {
-        w = null;
-      }
-      if (!w || !w.id) continue;
-      const sentToJjuma = Boolean(w.jjumaReference) || Boolean(w.payoutStatus) && w.payoutStatus !== "validated_test_mode";
-      if (!sentToJjuma) continue;
-      checked++;
-      const candidates = Array.from(
-        new Set([w.jjumaReference, w.id, w.transactionRef].map((v) => String(v || "").trim()).filter(Boolean))
-      );
-      let lookup = null;
-      for (const cid of candidates) {
-        lookup = await lookupJjumaPayoutInWorker(env, cid, "payout");
-        if (lookup.ok && lookup.data) break;
-      }
-      if (!lookup?.ok || !lookup.data) continue;
-      const d = lookup.data || {};
-      const nextSt = mapJjumaStatusToAmbassadorWithdrawal(d.status, d.provider_confirmed, d.payout_status);
-      const failureRaw = d.failure_reason || d.reason || (["failed", "rejected", "cancelled"].includes(nextSt) ? d.message || d.error || "Payout failed at JjumaPay" : "");
-      const nextRef = String(d.id || d.reference || w.jjumaReference || "");
-      const nextPayoutSt = String(d.payout_status || w.payoutStatus || "");
-      if (nextSt !== w.status || nextRef && nextRef !== w.jjumaReference || failureRaw && !w.jjumaFailureReason || nextPayoutSt && nextPayoutSt !== w.payoutStatus) {
-        await reconcileAmbassadorWithdrawalInWorker(db, w, {
-          nextStatus: nextSt,
-          payoutStatus: nextPayoutSt,
-          jjumaReference: nextRef,
-          jjumaFailureReason: failureRaw ? sanitizeWorkerText(failureRaw, 280) : void 0,
-          jjumaFeeUgx: typeof d.total_fee === "number" ? d.total_fee : w.jjumaFeeUgx,
-          adminNote: failureRaw ? sanitizeWorkerText(failureRaw, 280) : sanitizeWorkerText(d.message || w.adminNote || "", 280),
-          actorId: "system_jjuma_sync",
-          actorName: "JjumaPay Auto Sync"
-        });
-      }
-    }
-  } catch {
   }
 }
 async function reconcileAmbassadorWithdrawalInWorker(db, w, params) {
@@ -2593,17 +2334,6 @@ function inspectPngDimensions(bytes) {
   }
   return { ok: true, width, height };
 }
-function isValidPngChunkCrc(bytes, offset, dataLength) {
-  let crc = 4294967295;
-  for (let i = offset + 4; i < offset + 8 + dataLength; i++) {
-    crc ^= bytes[i];
-    for (let bit = 0; bit < 8; bit++) crc = crc >>> 1 ^ (crc & 1 ? 3988292384 : 0);
-  }
-  const actual = (crc ^ 4294967295) >>> 0;
-  const crcOffset = offset + 8 + dataLength;
-  const expected = bytes[crcOffset] * 16777216 + (bytes[crcOffset + 1] << 16) + (bytes[crcOffset + 2] << 8) + bytes[crcOffset + 3] >>> 0;
-  return actual === expected;
-}
 function stripPngMetadataChunks(bytes) {
   if (bytes.length < 33) return null;
   const allowedCriticalAndColor = /* @__PURE__ */ new Set(["IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "cHRM", "sRGB"]);
@@ -2611,16 +2341,11 @@ function stripPngMetadataChunks(bytes) {
   let pos = 8;
   let totalOut = 8;
   let sawIend = false;
-  let sawIdat = false;
   while (pos + 12 <= bytes.length) {
     const length = readU32BE(bytes, pos);
     const totalChunkLen = 12 + length;
-    if (length > bytes.length || pos + totalChunkLen > bytes.length) return null;
+    if (length > 64 * 1024 * 1024 || pos + totalChunkLen > bytes.length) return null;
     const type = String.fromCharCode(bytes[pos + 4], bytes[pos + 5], bytes[pos + 6], bytes[pos + 7]);
-    if (!/^[A-Za-z]{4}$/.test(type) || !isValidPngChunkCrc(bytes, pos, length)) return null;
-    if (type === "IEND" && length !== 0) return null;
-    if (type === "IDAT") sawIdat = true;
-    if (type[0] >= "A" && type[0] <= "Z" && !allowedCriticalAndColor.has(type)) return null;
     if (allowedCriticalAndColor.has(type)) {
       const part = bytes.subarray(pos, pos + totalChunkLen);
       chunks.push(part);
@@ -2632,7 +2357,7 @@ function stripPngMetadataChunks(bytes) {
       break;
     }
   }
-  if (!sawIend || !sawIdat || pos !== bytes.length) return null;
+  if (!sawIend || pos < bytes.length - 64) return null;
   const out = new Uint8Array(totalOut);
   let off = 0;
   for (const c of chunks) {
@@ -2691,7 +2416,7 @@ function parseJpegAndStripMetadata(bytes) {
     }
     pos += segLen;
   }
-  if (!sawSos || eoiIndex !== bytes.length) return { ok: false };
+  if (!sawSos || eoiIndex === -1 || eoiIndex < bytes.length - 64) return { ok: false };
   if (!width || !height || width < MIN_DIMENSION_PX || height < MIN_DIMENSION_PX || width > MAX_DIMENSION_PX || height > MAX_DIMENSION_PX) {
     return { ok: false };
   }
@@ -2753,19 +2478,8 @@ async function uploadImagesToR2Binding(images, prefix, env, origin, ownerUid = "
       if (!scan.ok) {
         return { urls: [], provider: "inline_fallback", error: scan.reason };
       }
-      const declaredByFormat = {
-        "image/jpeg": "image/jpeg",
-        "image/jpg": "image/jpeg",
-        "image/png": "image/png"
-      };
-      if (declaredByFormat[declaredMime] !== scan.contentType) {
-        return { urls: [], provider: "inline_fallback", error: "Image security check failed: the declared file type does not match its actual contents. Please upload a genuine JPG or PNG photo." };
-      }
       parsedImages.push({ raw: img, bytes: scan.stripped, ext: scan.ext, contentType: scan.contentType });
     } else {
-      if (prefix === "ad" || prefix.startsWith("ad_")) {
-        return { urls: [], provider: "inline_fallback", error: "Blocked unverified image link. Please select the original JPG or PNG photo from your device so it can be security-checked." };
-      }
       parsedImages.push({ raw: img });
     }
   }
@@ -2881,18 +2595,7 @@ async function ensureUsersD1Schema(usersDb, dedicated, force = false) {
     const results = await usersDb.batch(stmts);
     const ok = results.every((r) => r.success !== false);
     if (ok) {
-      let existingCols = null;
-      try {
-        const pragmaRes = await usersDb.prepare(`PRAGMA table_info(users)`).all();
-        if (Array.isArray(pragmaRes.results) && pragmaRes.results.length > 0) {
-          existingCols = new Set(pragmaRes.results.map((r) => String(r?.name || "").trim().toLowerCase()).filter(Boolean));
-        }
-      } catch {
-      }
       for (const alterSql of USER_COLUMN_MIGRATIONS) {
-        const colMatch = alterSql.match(/ADD\s+COLUMN\s+([a-zA-Z0-9_]+)/i);
-        const colName = colMatch ? colMatch[1].toLowerCase() : "";
-        if (existingCols && colName && existingCols.has(colName)) continue;
         try {
           await usersDb.prepare(alterSql).run();
         } catch {
@@ -3057,7 +2760,7 @@ function buildSettingsMutation(s, docId = "platform") {
   const freePost = Boolean(s.freePostingEnabled ?? s.free_posting_enabled ?? false);
   const freeRen = Boolean(s.freeRenewalEnabled ?? s.free_renewal_enabled ?? false);
   const freeBoost = Boolean(s.freeBoostEnabled ?? s.free_boost_enabled ?? false);
-  const hostedCheckout = Boolean(s.hostedCheckoutEnabled ?? s.hosted_checkout_enabled ?? true);
+  const jjumaDirectPayEnabled = Boolean(s.jjumaDirectPayEnabled ?? s.jjuma_direct_pay_enabled ?? false);
   const rawBoostPrice = s.boostPriceUgx ?? s.boost_price_ugx;
   const boostPriceUgx = typeof rawBoostPrice === "number" && Number.isFinite(rawBoostPrice) ? Math.max(0, rawBoostPrice) : void 0;
   const heroNotice = String(s.heroNotice ?? s.hero_notice ?? "");
@@ -3087,8 +2790,8 @@ function buildSettingsMutation(s, docId = "platform") {
     free_renewal_enabled: freeRen,
     freeBoostEnabled: freeBoost,
     free_boost_enabled: freeBoost,
-    hostedCheckoutEnabled: hostedCheckout,
-    hosted_checkout_enabled: hostedCheckout,
+    jjumaDirectPayEnabled,
+    jjuma_direct_pay_enabled: jjumaDirectPayEnabled,
     ...boostPriceUgx !== void 0 ? { boostPriceUgx, boost_price_ugx: boostPriceUgx } : {},
     heroNotice,
     hero_notice: heroNotice,
@@ -3499,24 +3202,22 @@ async function enforceWorkerRateLimit(db, bucketKey, maxRequests, windowSeconds)
   if (db) {
     try {
       await ensureD1Schema(db);
-      const row = await db.prepare(`INSERT INTO rate_limits (bucket_key, count, reset_at)
-          VALUES (?, 1, ?)
-          ON CONFLICT(bucket_key) DO UPDATE SET
-            count = CASE WHEN rate_limits.reset_at <= ? THEN 1 ELSE rate_limits.count + 1 END,
-            reset_at = CASE WHEN rate_limits.reset_at <= ? THEN excluded.reset_at ELSE rate_limits.reset_at END
-          RETURNING count, reset_at`).bind(bucketKey, nowSec + windowSeconds, nowSec, nowSec).first();
-      if (!row) return { allowed: false, retryAfterSec: windowSeconds };
-      const count = Number(row.count);
-      const resetAt = Number(row.reset_at);
-      if (!Number.isFinite(count) || !Number.isFinite(resetAt)) {
-        return { allowed: false, retryAfterSec: windowSeconds };
+      const row = await db.prepare(`SELECT count, reset_at FROM rate_limits WHERE bucket_key = ? LIMIT 1`).bind(bucketKey).first();
+      let count = 1;
+      let resetAt = nowSec + windowSeconds;
+      if (row && Number(row.reset_at) > nowSec) {
+        count = Number(row.count || 0) + 1;
+        resetAt = Number(row.reset_at);
       }
       if (count > maxRequests) {
         return { allowed: false, retryAfterSec: Math.max(1, resetAt - nowSec) };
       }
+      await db.prepare(
+        `INSERT INTO rate_limits (bucket_key, count, reset_at) VALUES (?, ?, ?)
+           ON CONFLICT(bucket_key) DO UPDATE SET count = excluded.count, reset_at = excluded.reset_at`
+      ).bind(bucketKey, count, resetAt).run();
       return { allowed: true, retryAfterSec: 0 };
     } catch {
-      return { allowed: false, retryAfterSec: windowSeconds };
     }
   }
   const prev = workerMemoryRateLimits.get(bucketKey);
@@ -3667,41 +3368,45 @@ async function verifyJjumaPaymentServerSide(db, env, params) {
     };
   }
   for (const cid of cleanIds) {
-    let existingRow;
-    try {
-      existingRow = await db.prepare(`SELECT raw_json FROM payments WHERE id = ? OR reference = ? LIMIT 1`).bind(cid, cid).first();
-    } catch {
-      return {
-        verified: false,
-        amountUgx: 0,
-        transactionId: cid,
-        reference: cid,
-        error: "Unable to check payment reuse protection. Please retry shortly."
-      };
-    }
+    const existingRow = await db.prepare(`SELECT raw_json FROM payments WHERE id = ? OR reference = ? LIMIT 1`).bind(cid, cid).first().catch(() => null);
     if (existingRow?.raw_json) {
-      let rec;
       try {
-        rec = JSON.parse(existingRow.raw_json);
+        const rec = JSON.parse(existingRow.raw_json);
+        const recStatus = String(rec?.status || "").toLowerCase();
+        const recListingId = String(rec?.listingId || "");
+        const recSellerId = String(rec?.sellerId || "");
+        if (recStatus === "successful") {
+          if (params.targetListingId && recListingId && recListingId !== params.targetListingId) {
+            return {
+              verified: false,
+              replayed: true,
+              amountUgx: 0,
+              transactionId: cid,
+              reference: String(rec?.reference || cid),
+              error: "This payment transaction has already been applied to another listing."
+            };
+          }
+          const ownerOk = !recSellerId || recSellerId === params.sellerId || recSellerId === params.authUid;
+          if (!ownerOk) {
+            return {
+              verified: false,
+              replayed: true,
+              amountUgx: 0,
+              transactionId: cid,
+              reference: String(rec?.reference || cid),
+              error: "This payment transaction belongs to another account."
+            };
+          }
+          if (Number(rec?.amountUgx || 0) >= minFee) {
+            return {
+              verified: true,
+              amountUgx: Number(rec.amountUgx),
+              transactionId: String(rec.id || cid),
+              reference: String(rec.reference || cid)
+            };
+          }
+        }
       } catch {
-        return {
-          verified: false,
-          replayed: true,
-          amountUgx: 0,
-          transactionId: cid,
-          reference: cid,
-          error: "An existing payment record could not be safely validated. Please contact support."
-        };
-      }
-      if (String(rec?.status || "").toLowerCase() === "successful") {
-        return {
-          verified: false,
-          replayed: true,
-          amountUgx: 0,
-          transactionId: cid,
-          reference: String(rec?.reference || cid),
-          error: "This payment transaction has already been used. A new payment is required."
-        };
       }
     }
   }
@@ -3723,23 +3428,12 @@ async function verifyJjumaPaymentServerSide(db, env, params) {
       if (vRes.ok) {
         const vData = await vRes.json().catch(() => ({}));
         const d = vData?.data && typeof vData.data === "object" ? vData.data : vData;
-        const rawStatuses = [
-          d?.status,
-          d?.payment_status,
-          d?.provider_status,
-          d?.raw_gateway_status,
-          d?.transaction?.status,
-          d?.transaction?.payment_status,
-          vData?.transaction?.status
-        ].filter((v) => typeof v === "string" && v.trim()).map((v) => String(v).trim().toLowerCase());
+        const rawStatuses = [d?.status, d?.payment_status, d?.provider_status, d?.raw_gateway_status].filter((v) => typeof v === "string" && v.trim()).map((v) => String(v).trim().toLowerCase());
         const isPaid = rawStatuses.some((s) => ["success", "successful", "completed", "paid"].includes(s)) || d?.paid === true || d?.credited === true;
         const paidAmount = Number(
-          d?.source_amount ?? d?.amount ?? d?.transaction?.source_amount ?? d?.transaction?.amount ?? vData?.source_amount ?? vData?.amount ?? 0
+          d?.source_amount ?? d?.amount ?? d?.transaction?.source_amount ?? d?.transaction?.amount ?? 0
         );
-        const paidCurrency = String(
-          d?.source_currency ?? d?.currency ?? d?.transaction?.source_currency ?? d?.transaction?.currency ?? vData?.source_currency ?? vData?.currency ?? ""
-        ).trim().toUpperCase();
-        if (isPaid && paidCurrency === "UGX" && Number.isFinite(paidAmount) && paidAmount >= minFee) {
+        if (isPaid && paidAmount >= minFee) {
           return {
             verified: true,
             amountUgx: paidAmount,
@@ -3783,6 +3477,14 @@ async function verifyJjumaPaymentServerSide(db, env, params) {
         const cbAmount = Number(
           cbData?.transaction?.source_amount ?? cbData?.transaction?.amount ?? cbData?.source_amount ?? cbData?.amount ?? 0
         );
+        if (cbPaid && (providerVerified || completionVerified || cbData?.provider_verification_required === false) && cbAmount >= minFee) {
+          return {
+            verified: true,
+            amountUgx: cbAmount,
+            transactionId: primarySlug,
+            reference: String(cbData?.transaction?.reference_code || refCode || primarySlug)
+          };
+        }
       }
     } catch {
     }
@@ -4016,14 +3718,6 @@ async function handleD1(request, url, env) {
       outHeaders.set("X-Kumpi-Edge-Cache", "MISS");
       return new Response(res.body, { status: res.status, headers: outHeaders });
     }
-    if (action === "user-subscription") {
-      const privateHeaders = new Headers(res.headers);
-      privateHeaders.set("Cache-Control", "private, no-store, no-cache, max-age=0, must-revalidate");
-      privateHeaders.set("Pragma", "no-cache");
-      privateHeaders.set("Expires", "0");
-      privateHeaders.set("Vary", "Authorization");
-      return new Response(res.body, { status: res.status, statusText: res.statusText, headers: privateHeaders });
-    }
     return res;
   };
   if (request.method === "OPTIONS") {
@@ -4034,13 +3728,10 @@ async function handleD1(request, url, env) {
   const dbId = String(env.CLOUDFLARE_D1_DATABASE_ID || DEFAULT_D1_DATABASE_ID);
   const usersDbId = String(env.CLOUDFLARE_USERS_D1_DATABASE_ID || "");
   const configured = Boolean(db);
-  const authResult = await verifyFirebaseRequestTokenDetailed(request);
-  const auth = authResult.auth;
-  const authJwkUnavailable = authResult.jwkUnavailable;
+  const auth = await verifyFirebaseRequestToken(request);
   if (auth && !isAllowedGmailEmail(auth.email)) {
     return jsonResponse({ success: false, code: "GMAIL_ONLY_REQUIRED", error: GMAIL_ONLY_ERROR }, 403);
   }
-  const isFastUserSubGet = request.method === "GET" && action === "user-subscription";
   let callerUser = null;
   if (db) {
     await ensureD1Schema(db);
@@ -4051,23 +3742,8 @@ async function handleD1(request, url, env) {
       callerUser = await findUserForAuth(usersDb, auth, void 0, void 0, false);
     }
   }
-  if (auth && !callerUser && !isFastUserSubGet) {
+  if (auth && !callerUser) {
     callerUser = await fetchCallerFromAccountWorker(request, env);
-  }
-  if (auth && usersDb) {
-    const revocationOwnerId = String(callerUser?.id || auth.uid).trim();
-    try {
-      const revocationRow = await usersDb.prepare(`SELECT raw_json FROM users WHERE id = ? LIMIT 1`).bind(revocationOwnerId).first();
-      if (revocationRow?.raw_json) {
-        const revocationUser = JSON.parse(revocationRow.raw_json);
-        const validAfter = Number(revocationUser.tokensValidAfterSec || revocationUser.tokens_valid_after_sec || 0);
-        if (validAfter > 0 && (auth.authTime < validAfter || auth.iat < validAfter)) {
-          return jsonResponse({ success: false, code: "TOKEN_REVOKED", error: "Your session was revoked. Please sign in again." }, 401);
-        }
-      }
-    } catch {
-      return jsonResponse({ success: false, code: "SESSION_CHECK_UNAVAILABLE", error: "Unable to verify account session security. Please try again." }, 503);
-    }
   }
   const callerIsAdmin = isCallerAdmin(auth, callerUser, env);
   if (request.method === "GET") {
@@ -4132,41 +3808,16 @@ async function handleD1(request, url, env) {
           if (r?.id) suspendedIds.add(r.id);
         }
       }
-      const catFilterLower = categoryFilter.toLowerCase();
-      const distFilterLower = districtFilter.toLowerCase();
-      const condFilterLower = conditionFilter.toLowerCase();
-      const where = [];
-      const bindings = [];
-      if (!sellerFilter && !callerIsAdmin) {
-        where.push(`status = 'active'`);
-      } else if (statusFilter && statusFilter !== "all") {
-        where.push(`LOWER(status) = ?`);
-        bindings.push(statusFilter);
-      }
-      if (sellerFilter) {
-        where.push(`seller_id = ?`);
-        bindings.push(sellerFilter);
-      }
-      if (categoryFilter && catFilterLower !== "all") {
-        where.push(`(category_id = ? OR LOWER(category_name) = ?)`);
-        bindings.push(categoryFilter, catFilterLower);
-      }
-      if (districtFilter && distFilterLower !== "all" && !distFilterLower.includes("all")) {
-        where.push(`(LOWER(district) LIKE ? OR LOWER(?) LIKE '%' || LOWER(district) || '%' OR LOWER(town) LIKE ?)`);
-        bindings.push(`%${distFilterLower}%`, distFilterLower, `%${distFilterLower}%`);
-      }
-      if (conditionFilter && condFilterLower !== "all") {
-        where.push(`LOWER(condition) = ?`);
-        bindings.push(condFilterLower);
-      }
-      const listingsSql = `SELECT raw_json FROM listings${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY is_promoted DESC, created_at DESC`;
-      const qRes = await db.prepare(listingsSql).bind(...bindings).all();
+      const qRes = await db.prepare(`SELECT raw_json FROM listings ORDER BY is_promoted DESC, created_at DESC`).all();
       if (!qRes.success) {
         return jsonResponse({ success: false, configured: true, error: "Cloudflare D1 query failed" }, 502);
       }
       const threeDaysMs = 3 * 24 * 60 * 60 * 1e3;
       const now = Date.now();
       const searchTokens = searchFilter ? searchFilter.toLowerCase().split(/\s+/).filter(Boolean) : [];
+      const catFilterLower = categoryFilter.toLowerCase();
+      const distFilterLower = districtFilter.toLowerCase();
+      const condFilterLower = conditionFilter.toLowerCase();
       const listings = [];
       for (const row of qRes.results || []) {
         try {
@@ -4174,8 +3825,6 @@ async function handleD1(request, url, env) {
           if (!ad || !ad.id) continue;
           const expMs = ad.expiresAt ? new Date(ad.expiresAt).getTime() : NaN;
           if (!isNaN(expMs) && now >= expMs + threeDaysMs) continue;
-          const subscriptionLinked = Boolean(ad.subscriptionId) || Boolean(ad.coveredBySubscription) || ad.paymentProvider === "package_subscription";
-          if (subscriptionLinked && Number.isFinite(expMs) && expMs <= now && !sellerFilter && !callerIsAdmin) continue;
           if (!sellerFilter && !callerIsAdmin) {
             if (String(ad.status || "").toLowerCase() !== "active") continue;
             if (ad.sellerSuspended === true || suspendedIds.has(String(ad.sellerId || ""))) continue;
@@ -4227,12 +3876,7 @@ async function handleD1(request, url, env) {
         } catch {
         }
       }
-      const detailExpiryMs = listing?.expiresAt ? new Date(listing.expiresAt).getTime() : NaN;
-      const detailIsSubscriptionLinked = Boolean(
-        listing?.subscriptionId || listing?.coveredBySubscription || listing?.paymentProvider === "package_subscription"
-      );
-      const detailPackageExpired = detailIsSubscriptionLinked && Number.isFinite(detailExpiryMs) && detailExpiryMs <= Date.now();
-      if (listing && (listing.status !== "active" || listingRestricted || detailPackageExpired)) {
+      if (listing && (listing.status !== "active" || listingRestricted)) {
         if (!auth || !callerIsAdmin && !isOwnerOfRecord(auth, callerUser, String(listing.sellerId || ""))) {
           return jsonResponse({ success: false, error: "Listing not publicly available" }, 404);
         }
@@ -4291,7 +3935,7 @@ async function handleD1(request, url, env) {
           const freePost = Boolean(parsed.freePostingEnabled ?? parsed.free_posting_enabled ?? false);
           const freeRen = Boolean(parsed.freeRenewalEnabled ?? parsed.free_renewal_enabled ?? false);
           const freeBoost = Boolean(parsed.freeBoostEnabled ?? parsed.free_boost_enabled ?? false);
-          const hostedCheckout = Boolean(parsed.hostedCheckoutEnabled ?? parsed.hosted_checkout_enabled ?? true);
+          const jjumaDirectPayEnabled = Boolean(parsed.jjumaDirectPayEnabled ?? parsed.jjuma_direct_pay_enabled ?? false);
           const rawBoostPrice = parsed.boostPriceUgx ?? parsed.boost_price_ugx;
           const boostPriceUgx = typeof rawBoostPrice === "number" && Number.isFinite(rawBoostPrice) ? Math.max(0, rawBoostPrice) : void 0;
           const heroNotice = String(parsed.heroNotice ?? parsed.hero_notice ?? "");
@@ -4321,8 +3965,8 @@ async function handleD1(request, url, env) {
             free_renewal_enabled: freeRen,
             freeBoostEnabled: freeBoost,
             free_boost_enabled: freeBoost,
-            hostedCheckoutEnabled: hostedCheckout,
-            hosted_checkout_enabled: hostedCheckout,
+            jjumaDirectPayEnabled,
+            jjuma_direct_pay_enabled: jjumaDirectPayEnabled,
             ...boostPriceUgx !== void 0 ? { boostPriceUgx, boost_price_ugx: boostPriceUgx } : {},
             heroNotice,
             hero_notice: heroNotice,
@@ -4473,76 +4117,81 @@ async function handleD1(request, url, env) {
       if (!auth) return jsonResponse({ success: false, error: "Authentication required" }, 401);
       if (!callerIsAdmin) return jsonResponse({ success: false, error: "Admin permission required" }, 403);
       await ensureD1Schema(db);
-      const usersCountPromise = usersDb ? usersDb.prepare(`SELECT COUNT(*) AS cnt FROM users`).first().then((r) => Number(r?.cnt || 0)).catch(() => 0) : (async () => {
-        const authHeader = request.headers.get("authorization") || request.headers.get("Authorization") || "";
-        if (!authHeader) return 0;
-        const base = String(env.ACCOUNT_WORKER_URL || DEFAULT_ACCOUNT_WORKER_URL).trim().replace(/\/+$/, "");
-        const r = await fetch(`${base}/api/d1?action=users`, {
-          headers: { Authorization: authHeader, Accept: "application/json" }
-        }).catch(() => null);
-        if (!r || !r.ok) return 0;
-        const j = await r.json().catch(() => null);
-        return Array.isArray(j?.users) ? j.users.length : 0;
-      })();
-      const [
-        usersCount,
-        listingStats,
-        categoryRows,
-        paymentStats,
-        packageRows,
-        reportsCount,
-        wantedCount
-      ] = await Promise.all([
-        usersCountPromise,
-        db.prepare(`
-          SELECT
-            COUNT(*) AS totalListings,
-            COALESCE(SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END), 0) AS activeListingsCount,
-            COALESCE(SUM(CASE WHEN fee_paid_ugx > 0 THEN 1 ELSE 0 END), 0) AS paidListingsCount,
-            COALESCE(SUM(CASE WHEN status = 'pending_moderation' THEN 1 ELSE 0 END), 0) AS pendingReviewCount
-          FROM listings
-        `).first(),
-        db.prepare(`
-          SELECT COALESCE(NULLIF(category_name, ''), 'General') AS categoryName, COUNT(*) AS count
-          FROM listings
-          GROUP BY COALESCE(NULLIF(category_name, ''), 'General')
-        `).all(),
-        db.prepare(`
-          SELECT COALESCE(SUM(CASE WHEN status = 'successful' THEN amount_ugx ELSE 0 END), 0) AS totalRevenueUgx
-          FROM payments
-        `).first(),
-        db.prepare(`
-          SELECT
-            COALESCE(NULLIF(package_name, ''), NULLIF(package_id, ''), 'Standard Ad') AS packageName,
-            COALESCE(SUM(amount_ugx), 0) AS amountUgx,
-            COUNT(*) AS count
-          FROM payments
-          WHERE status = 'successful'
-          GROUP BY COALESCE(NULLIF(package_name, ''), NULLIF(package_id, ''), 'Standard Ad')
-        `).all(),
-        db.prepare(`SELECT COUNT(*) AS cnt FROM reports WHERE status = 'pending'`).first(),
-        db.prepare(`SELECT COUNT(*) AS cnt FROM wanted_requests`).first()
+      const [usersCountRes, listingsRes, paymentsRes, reportsRes, wantedRes] = await Promise.all([
+        usersDb ? usersDb.prepare(`SELECT COUNT(*) AS cnt FROM users`).first().then((r) => Number(r?.cnt || 0)).catch(() => 0) : (async () => {
+          const authHeader = request.headers.get("authorization") || request.headers.get("Authorization") || "";
+          if (!authHeader) return 0;
+          const base = String(env.ACCOUNT_WORKER_URL || DEFAULT_ACCOUNT_WORKER_URL).trim().replace(/\/+$/, "");
+          const r = await fetch(`${base}/api/d1?action=users`, {
+            headers: { Authorization: authHeader, Accept: "application/json" }
+          }).catch(() => null);
+          if (!r || !r.ok) return 0;
+          const j = await r.json().catch(() => null);
+          return Array.isArray(j?.users) ? j.users.length : 0;
+        })(),
+        db.prepare(`SELECT raw_json FROM listings`).all(),
+        db.prepare(`SELECT raw_json FROM payments`).all(),
+        db.prepare(`SELECT raw_json FROM reports`).all(),
+        db.prepare(`SELECT raw_json FROM wanted_requests`).all()
       ]);
+      const usersCount = usersCountRes;
+      const listings = (listingsRes.results || []).map((r) => {
+        try {
+          return JSON.parse(r.raw_json);
+        } catch {
+          return null;
+        }
+      }).filter(Boolean);
+      const payments = (paymentsRes.results || []).map((r) => {
+        try {
+          return JSON.parse(r.raw_json);
+        } catch {
+          return null;
+        }
+      }).filter(Boolean);
+      const reports = (reportsRes.results || []).map((r) => {
+        try {
+          return JSON.parse(r.raw_json);
+        } catch {
+          return null;
+        }
+      }).filter(Boolean);
+      const activeListingsCount = listings.filter((l) => l.status === "active").length;
+      const paidListingsCount = listings.filter((l) => Number(l.feePaidUgx || 0) > 0).length;
+      const pendingReviewCount = listings.filter((l) => l.status === "pending_moderation").length;
+      const reportedListingsCount = reports.filter((r) => r.status === "pending").length;
+      const totalRevenueUgx = payments.reduce((acc, p) => {
+        if (p.status === "successful") return acc + Number(p.amountUgx || 0);
+        return acc;
+      }, 0);
+      const catMap = /* @__PURE__ */ new Map();
+      for (const l of listings) {
+        const cn = String(l.categoryName || "General");
+        catMap.set(cn, (catMap.get(cn) || 0) + 1);
+      }
+      const categoryDistribution = Array.from(catMap.entries()).map(([categoryName, count]) => ({ categoryName, count }));
+      const pkgMap = /* @__PURE__ */ new Map();
+      for (const p of payments) {
+        if (p.status !== "successful") continue;
+        const pn = String(p.packageName || p.packageId || "Standard Ad");
+        const cur = pkgMap.get(pn) || { packageName: pn, amountUgx: 0, count: 0 };
+        cur.amountUgx += Number(p.amountUgx || 0);
+        cur.count += 1;
+        pkgMap.set(pn, cur);
+      }
       return jsonResponse({
         success: true,
         configured: true,
         stats: {
           totalUsers: usersCount,
-          activeListingsCount: Number(listingStats?.activeListingsCount || 0),
-          paidListingsCount: Number(listingStats?.paidListingsCount || 0),
-          totalRevenueUgx: Number(paymentStats?.totalRevenueUgx || 0),
-          pendingReviewCount: Number(listingStats?.pendingReviewCount || 0),
-          reportedListingsCount: Number(reportsCount?.cnt || 0),
-          totalWantedCount: Number(wantedCount?.cnt || 0),
-          categoryDistribution: (categoryRows.results || []).map((row) => ({
-            categoryName: String(row.categoryName || "General"),
-            count: Number(row.count || 0)
-          })),
-          revenueByPackage: (packageRows.results || []).map((row) => ({
-            packageName: String(row.packageName || "Standard Ad"),
-            amountUgx: Number(row.amountUgx || 0),
-            count: Number(row.count || 0)
-          })),
+          activeListingsCount,
+          paidListingsCount,
+          totalRevenueUgx,
+          pendingReviewCount,
+          reportedListingsCount,
+          totalWantedCount: (wantedRes.results || []).length,
+          categoryDistribution,
+          revenueByPackage: Array.from(pkgMap.values()),
           recentZeroResultSearches: []
         }
       });
@@ -4706,67 +4355,11 @@ async function handleD1(request, url, env) {
     }
     if (action === "user-subscription") {
       if (!db) return jsonResponse({ success: false, configured: false, error: "D1 not configured" }, 503);
-      if (authJwkUnavailable) {
-        return jsonResponse({
-          success: false,
-          configured: true,
-          error: "Authentication verification service is temporarily unavailable. Please retry.",
-          code: "TOKEN_VERIFICATION_UNAVAILABLE"
-        }, 503);
-      }
       if (!auth) return jsonResponse({ success: false, error: "Authentication required" }, 401);
       const reqUserId = String(url.searchParams.get("userId") || "").trim();
-      try {
-        const [remoteCallerUser, emailSubRows] = await Promise.all([
-          !callerUser ? fetchCallerFromAccountWorker(request, env, 4500, auth.uid) : Promise.resolve(callerUser),
-          auth.emailVerified && auth.email ? db.prepare(
-            `SELECT user_id FROM package_subscriptions
-                 WHERE TRIM(LOWER(json_extract(raw_json, '$.userEmail'))) = LOWER(?)
-                 ORDER BY updated_at DESC, purchase_date DESC LIMIT 20`
-          ).bind(auth.email).all().catch(() => ({ results: [] })) : Promise.resolve({ results: [] })
-        ]);
-        const effectiveCaller = callerUser || remoteCallerUser;
-        const effectiveIsAdmin = isCallerAdmin(auth, effectiveCaller, env);
-        let targetIds;
-        if (effectiveIsAdmin && reqUserId) {
-          targetIds = [reqUserId];
-        } else {
-          const emailMatchedIds = (emailSubRows.results || []).map((r) => String(r?.user_id || "").trim()).filter(Boolean);
-          const callerEmail = String(effectiveCaller?.email || "").trim().toLowerCase();
-          if (callerEmail && callerEmail !== String(auth.email || "").trim().toLowerCase()) {
-            const extraEmailRows = await db.prepare(
-              `SELECT user_id FROM package_subscriptions
-               WHERE TRIM(LOWER(json_extract(raw_json, '$.userEmail'))) = LOWER(?)
-               ORDER BY updated_at DESC, purchase_date DESC LIMIT 20`
-            ).bind(callerEmail).all().catch(() => ({ results: [] }));
-            for (const row of extraEmailRows.results || []) {
-              const cid = String(row?.user_id || "").trim();
-              if (cid) emailMatchedIds.push(cid);
-            }
-          }
-          targetIds = Array.from(
-            new Set([effectiveCaller?.id, auth.uid, ...emailMatchedIds].map((v) => String(v || "").trim()).filter(Boolean))
-          );
-        }
-        const summary = await computeUserSubscriptionSummary(db, targetIds);
-        if (!summary.hasSubscription && !effectiveCaller && !usersDbDedicated && !(effectiveIsAdmin && reqUserId)) {
-          return jsonResponse({
-            success: false,
-            configured: true,
-            error: "Unable to verify your account identity right now. Please retry.",
-            code: "ACCOUNT_IDENTITY_UNAVAILABLE"
-          }, 503);
-        }
-        return jsonResponse({ success: true, configured: true, summary });
-      } catch (error) {
-        console.error("[user-subscription] Failed to read subscription summary:", error);
-        return jsonResponse({
-          success: false,
-          configured: true,
-          error: "Unable to verify your subscription right now. Please try again.",
-          code: "SUBSCRIPTION_LOOKUP_FAILED"
-        }, 503);
-      }
+      const targetUserId = callerIsAdmin && reqUserId ? reqUserId : callerUser?.id || auth.uid;
+      const summary = await computeUserSubscriptionSummary(db, targetUserId);
+      return jsonResponse({ success: true, configured: true, summary });
     }
     if (action === "admin-subscriptions") {
       if (!db) return jsonResponse({ success: false, configured: false, error: "D1 not configured" }, 503);
@@ -4898,12 +4491,7 @@ async function handleD1(request, url, env) {
       if (callerUser?.id === targetUserId && callerUser?.referredBy) {
         await ensureAmbassadorReferralInWorker(db, usersDb, callerUser);
       }
-      const isTargetAdmin = targetUserId === (callerUser?.id || auth.uid) && callerIsAdmin || targetUserId === "bpzCx5PnIcQTJKRuq6GHl9mHCnN2" || isAdminEmail(targetUserId, env);
-      await autoSyncActiveJjumaWithdrawalsInWorker(db, env, targetUserId, isTargetAdmin, 3);
       const data = await computeAmbassadorDashboardInWorker(db, usersDb, env, targetUserId);
-      if (targetUserId === (callerUser?.id || auth.uid)) {
-        data.stats.hasWalletPin = Boolean(callerUser?.hasWalletPin);
-      }
       return jsonResponse({
         success: true,
         configured: true,
@@ -4914,7 +4502,7 @@ async function handleD1(request, url, env) {
       if (!auth) return jsonResponse({ success: false, error: "Authentication required" }, 401);
       const netParam = toJjumaPayoutNetwork(url.searchParams.get("network"));
       const amtParam = Math.floor(Number(url.searchParams.get("amountUgx") || 0));
-      const phoneParam = normalizeUgandaPhone(String(callerUser?.phone || ""));
+      const phoneParam = normalizeUgandaPhone(String(url.searchParams.get("phone") || callerUser?.phone || ""));
       const networksRes = await fetchJjumaMobileNetworksInWorker(env);
       let quoteRes = null;
       if (amtParam > 0 && phoneParam.replace(/\D/g, "").length >= 9) {
@@ -4939,7 +4527,6 @@ async function handleD1(request, url, env) {
       if (!auth) return jsonResponse({ success: false, error: "Authentication required" }, 401);
       if (!callerIsAdmin) return jsonResponse({ success: false, error: "Administrator permission required" }, 403);
       await ensureD1Schema(db);
-      await autoSyncActiveJjumaWithdrawalsInWorker(db, env, void 0, false, 5);
       let usersList = [];
       if (usersDb) {
         const uRes = await usersDb.prepare(`SELECT raw_json FROM users`).all().catch(() => ({ results: [] }));
@@ -5192,15 +4779,6 @@ async function handleD1(request, url, env) {
     const postAction = String(queryAction || body.action || "sync").toLowerCase();
     const origin = url.origin;
     const clientIp = getWorkerClientIp(request);
-    if (postAction === "set-wallet-pin") {
-      return proxyToAccountWorker(request, env, "set-wallet-pin", body);
-    }
-    if (postAction === "verify-wallet-pin") {
-      return proxyToAccountWorker(request, env, "verify-wallet-pin", body);
-    }
-    if (postAction === "get-wallet-pin-recovery-questions" || postAction === "get-wallet-pin-recovery-question" || postAction === "set-wallet-pin-recovery" || postAction === "reset-wallet-pin") {
-      return proxyToAccountWorker(request, env, postAction, body);
-    }
     if (postAction === "export-sql") {
       if (!auth || !callerIsAdmin) return jsonResponse({ success: false, error: "Admin permission required" }, 403);
       const sql = exportSnapshotAsSqliteDump(body.snapshot || body || {}, dbId);
@@ -5508,7 +5086,6 @@ async function handleD1(request, url, env) {
         }
       }
       const candidateFields = [
-        body.phone,
         body.name,
         body.ownerFullName,
         body.businessName,
@@ -5518,19 +5095,6 @@ async function handleD1(request, url, env) {
       ];
       if (candidateFields.some((v) => containsDangerousWorkerMarkup(v))) {
         return jsonResponse({ success: false, error: "Invalid characters or markup detected in profile fields." }, 400);
-      }
-      let nextPhone = String(existing.phone || "");
-      let nextPhoneChangedAt = existing.phoneChangedAt;
-      if (typeof body.phone === "string" && body.phone.trim()) {
-        const candidatePhone = sanitizeWorkerText(body.phone, 50);
-        const phoneDigits = candidatePhone.replace(/\D/g, "");
-        if (phoneDigits.length < 9 || phoneDigits.length > 15) {
-          return jsonResponse({ success: false, error: "Please enter a valid phone number (at least 9 digits)." }, 400);
-        }
-        if (candidatePhone !== nextPhone) {
-          nextPhone = candidatePhone;
-          nextPhoneChangedAt = nowIso();
-        }
       }
       let nextAvatarUrl = typeof body.avatarUrl === "string" && body.avatarUrl.trim() ? body.avatarUrl.trim() : existing.avatarUrl;
       if (nextAvatarUrl && nextAvatarUrl.startsWith("data:")) {
@@ -5544,8 +5108,7 @@ async function handleD1(request, url, env) {
       const updatedUser = {
         ...existing,
         accountType: nextAccountType,
-        phone: nextPhone,
-        ...nextPhoneChangedAt ? { phoneChangedAt: nextPhoneChangedAt } : {},
+        phone: typeof body.phone === "string" && body.phone.trim() ? sanitizeWorkerText(body.phone, 50) : existing.phone,
         whatsapp: typeof body.whatsapp === "string" ? sanitizeWorkerText(body.whatsapp, 50) : existing.whatsapp,
         region: typeof body.region === "string" && body.region.trim() ? sanitizeWorkerText(body.region, 80) : existing.region || "",
         district: typeof body.district === "string" && body.district.trim() ? sanitizeWorkerText(body.district, 100) : existing.district,
@@ -5849,24 +5412,9 @@ async function handleD1(request, url, env) {
       let verifiedTxnId = String(p.id || p.transactionId || "");
       let verifiedRef = String(p.reference || verifiedTxnId || "");
       if (!callerIsAdmin) {
-        const paymentKind = String(p.type || p.paymentType || "").trim().toLowerCase();
-        const packageId = String(p.packageId || "").trim();
-        if (!packageId || !paymentKind) {
-          return jsonResponse({ success: false, error: "A valid package and payment type are required for server-side payment verification." }, 400);
-        }
-        const authoritativeFee = await resolveAuthoritativeFeeUgx(
-          db,
-          packageId,
-          paymentKind,
-          verifiedAmount,
-          false
-        );
-        if (!Number.isFinite(authoritativeFee) || authoritativeFee <= 0) {
-          return jsonResponse({ success: false, error: "Unable to determine the required package fee on the server." }, 400);
-        }
         const payCheck = await verifyJjumaPaymentServerSide(db, env, {
           identifiers: [String(p.transactionId || ""), String(p.id || ""), String(p.reference || "")],
-          expectedMinAmountUgx: authoritativeFee,
+          expectedMinAmountUgx: Math.max(100, verifiedAmount || 1e3),
           targetListingId: p.listingId ? String(p.listingId) : void 0,
           sellerId,
           authUid: auth.uid,
@@ -5877,20 +5425,8 @@ async function handleD1(request, url, env) {
           return jsonResponse({ success: false, error: payCheck.error || "Payment could not be verified." }, payCheck.replayed ? 409 : 402);
         }
         verifiedAmount = payCheck.amountUgx;
-        verifiedTxnId = String(payCheck.transactionId || "").trim();
-        verifiedRef = String(payCheck.reference || "").trim();
-        if (!verifiedTxnId || !verifiedRef) {
-          return jsonResponse({ success: false, error: "JjumaPay verification did not return a usable transaction identity." }, 502);
-        }
-        let canonicalExisting;
-        try {
-          canonicalExisting = await db.prepare(`SELECT id FROM payments WHERE (id = ? OR reference = ?) AND lower(status) = 'successful' LIMIT 1`).bind(verifiedTxnId, verifiedRef).first();
-        } catch {
-          return jsonResponse({ success: false, error: "Unable to confirm that this payment is unused. Please retry." }, 503);
-        }
-        if (canonicalExisting) {
-          return jsonResponse({ success: false, error: "This JjumaPay transaction has already been used." }, 409);
-        }
+        verifiedTxnId = String(p.id || payCheck.transactionId);
+        verifiedRef = payCheck.reference;
       }
       await ensureD1Schema(db);
       const existingPayRow = await db.prepare(`SELECT seller_id FROM payments WHERE id = ? LIMIT 1`).bind(verifiedTxnId).first().catch(() => null);
@@ -7056,44 +6592,14 @@ async function handleD1(request, url, env) {
         }
         const resolved = resolveWorkerPkgForTier(pkgMap, body.packageId);
         if (!resolved) return jsonResponse({ success: false, error: "Package must be Bronze, Business Pro Pack, Business Golden, or Diamond." }, 400);
-        let resolvedEmail = String(body.userEmail || "").trim().toLowerCase();
-        let resolvedName = String(body.userName || "").trim();
-        let resolvedPhone = String(body.userPhone || "").trim();
-        if (!resolvedEmail) {
-          if (usersDb) {
-            const targetUser = await findUserForAuth(usersDb, null, userId, void 0, true).catch(() => null);
-            if (targetUser) {
-              resolvedEmail = String(targetUser.email || "").trim().toLowerCase();
-              resolvedName = resolvedName || String(targetUser.businessName || targetUser.name || "").trim();
-              resolvedPhone = resolvedPhone || String(targetUser.phone || "").trim();
-            }
-          } else {
-            const acctBase = String(env.ACCOUNT_WORKER_URL || DEFAULT_ACCOUNT_WORKER_URL).trim().replace(/\/+$/, "");
-            const authHeader = request.headers.get("authorization") || request.headers.get("Authorization") || "";
-            if (acctBase && authHeader) {
-              try {
-                const uRes = await fetch(`${acctBase}/api/d1?action=user&id=${encodeURIComponent(userId)}`, {
-                  headers: { Authorization: authHeader, Accept: "application/json" }
-                });
-                const uJson = await uRes.json().catch(() => null);
-                if (uJson?.user) {
-                  resolvedEmail = String(uJson.user.email || "").trim().toLowerCase();
-                  resolvedName = resolvedName || String(uJson.user.businessName || uJson.user.name || "").trim();
-                  resolvedPhone = resolvedPhone || String(uJson.user.phone || "").trim();
-                }
-              } catch {
-              }
-            }
-          }
-        }
         const amountUgx = Math.max(0, Number(body.amountUgx ?? resolved.pkg.feeUgx ?? 0));
-        const customDays = Number(body.extendDays ?? body.durationDays ?? body.days ?? 0);
+        const customDays = Number(body.durationDays || 0);
         const customLimit = Number(body.listingLimit || 0);
         const grantRes = await activateOrUpdateSubscriptionInWorker(db, {
           userId,
-          userEmail: resolvedEmail,
-          userName: resolvedName,
-          userPhone: resolvedPhone,
+          userEmail: String(body.userEmail || ""),
+          userName: String(body.userName || ""),
+          userPhone: String(body.userPhone || ""),
           packageId: resolved.key,
           mode: "admin_grant",
           paymentReference: String(body.paymentReference || `ADMIN-${Date.now().toString().slice(-6)}`),
@@ -7108,16 +6614,10 @@ async function handleD1(request, url, env) {
           return jsonResponse({ success: false, error: grantRes.conflictError || "Failed to grant subscription." }, 500);
         }
         if (customDays > 0 || customLimit > 0) {
-          const patchedExpiresAt = customDays > 0 ? new Date(nowMs + customDays * 864e5).toISOString() : grantRes.subscription.expiresAt;
-          const patchedLimit = customLimit > 0 ? customLimit : grantRes.subscription.listingLimit;
-          const patchedHistory = Array.isArray(grantRes.subscription.history) ? grantRes.subscription.history.map(
-            (h, idx) => idx === 0 ? { ...h, newExpiresAt: patchedExpiresAt, listingLimit: patchedLimit } : h
-          ) : grantRes.subscription.history;
           const patched = {
             ...grantRes.subscription,
-            expiresAt: patchedExpiresAt,
-            listingLimit: patchedLimit,
-            history: patchedHistory,
+            ...customDays > 0 ? { expiresAt: new Date(nowMs + customDays * 864e5).toISOString() } : {},
+            ...customLimit > 0 ? { listingLimit: customLimit } : {},
             updatedAt: nowIso()
           };
           await runBatchMutations(db, buildPackageSubscriptionMutation(patched));
@@ -7136,7 +6636,7 @@ async function handleD1(request, url, env) {
       let auditDetails = "";
       let updatedSub = { ...sub, updatedAt: now };
       if (operation === "extend") {
-        const addDays = Math.max(1, Number(body.extendDays ?? body.days ?? body.durationDays ?? 30));
+        const addDays = Math.max(1, Number(body.days || 30));
         const baseMs = Math.max(nowMs, sub.expiresAt ? new Date(sub.expiresAt).getTime() : nowMs);
         const nextExpiresAt = new Date(baseMs + addDays * 864e5).toISOString();
         updatedSub.expiresAt = nextExpiresAt;
@@ -7154,7 +6654,7 @@ async function handleD1(request, url, env) {
             previousExpiresAt: sub.expiresAt,
             newExpiresAt: nextExpiresAt,
             listingLimit: updatedSub.listingLimit,
-            notes: sanitizeWorkerText(body.notes ?? body.note, 240)
+            notes: sanitizeWorkerText(body.notes, 240)
           },
           ...Array.isArray(sub.history) ? sub.history : []
         ];
@@ -7188,7 +6688,7 @@ async function handleD1(request, url, env) {
         ];
         auditAction = "ADMIN_CHANGED_PACKAGE";
         auditDetails = `Changed subscriber package from ${sub.packageName} to ${resolved.pkg.name} (${newLimit} slots).`;
-      } else if (operation === "set_limit" || operation === "update_limit") {
+      } else if (operation === "set_limit") {
         const newLimit = Math.max(1, Number(body.listingLimit || 1));
         updatedSub.listingLimit = newLimit;
         auditAction = "ADMIN_UPDATED_LIMIT";
@@ -7550,24 +7050,9 @@ async function handleD1(request, url, env) {
           return jsonResponse({ success: false, error: "Payment record belongs to another seller." }, 403);
         }
         if (!callerIsAdmin) {
-          const paymentKind = String(data.type || data.paymentType || "").trim().toLowerCase();
-          const packageId = String(data.packageId || "").trim();
-          if (!packageId || !paymentKind) {
-            return jsonResponse({ success: false, error: "A valid package and payment type are required for server-side payment verification." }, 400);
-          }
-          const authoritativeFee = await resolveAuthoritativeFeeUgx(
-            db,
-            packageId,
-            paymentKind,
-            Number(data.amountUgx || 0),
-            false
-          );
-          if (!Number.isFinite(authoritativeFee) || authoritativeFee <= 0) {
-            return jsonResponse({ success: false, error: "Unable to determine the required package fee on the server." }, 400);
-          }
           const payCheck = await verifyJjumaPaymentServerSide(db, env, {
             identifiers: [String(data.transactionId || ""), String(data.id || ""), String(data.reference || "")],
-            expectedMinAmountUgx: authoritativeFee,
+            expectedMinAmountUgx: Math.max(100, Number(data.amountUgx || 1e3)),
             targetListingId: data.listingId ? String(data.listingId) : void 0,
             sellerId: callerUser?.id || auth.uid,
             authUid: auth.uid
@@ -7968,9 +7453,7 @@ async function handleD1(request, url, env) {
     if (postAction === "ambassador-payout-quote") {
       const amountUgx = Math.floor(Number(body.amountUgx || 0));
       const network = toJjumaPayoutNetwork(body.network);
-      const freshAccountCaller = !usersDbDedicated ? await fetchCallerFromAccountWorker(request, env) : null;
-      const profilePhoneRaw = String(freshAccountCaller?.phone || callerUser?.phone || "");
-      const userPhone = normalizeUgandaPhone(profilePhoneRaw);
+      const userPhone = normalizeUgandaPhone(String(body.userPhone || body.phone || callerUser?.phone || ""));
       const networksRes = await fetchJjumaMobileNetworksInWorker(env);
       let quoteRes = null;
       if (amountUgx > 0 && userPhone.replace(/\D/g, "").length >= 9) {
@@ -7978,7 +7461,7 @@ async function handleD1(request, url, env) {
           amount: amountUgx,
           network,
           phone: userPhone,
-          name: String(freshAccountCaller?.name || callerUser?.name || auth.name || "Kumpi Ambassador")
+          name: String(callerUser?.name || auth.name || "Kumpi Ambassador")
         });
       }
       return jsonResponse({
@@ -7992,9 +7475,7 @@ async function handleD1(request, url, env) {
     }
     if (postAction === "ambassador-withdraw") {
       await ensureD1Schema(db);
-      const freshAccountCaller = !usersDbDedicated ? await fetchCallerFromAccountWorker(request, env) : null;
-      const activeCaller = freshAccountCaller || callerUser;
-      const userId = activeCaller?.id || auth.uid;
+      const userId = callerUser?.id || auth.uid;
       const rl = await enforceWorkerRateLimit(db, `amb_with:${userId}`, 5, 300);
       if (!rl.allowed) {
         return jsonResponse({ success: false, error: "Too many withdrawal attempts. Please wait a few minutes." }, 429);
@@ -8003,7 +7484,7 @@ async function handleD1(request, url, env) {
       if (liveSettings?.ambassadorProgramEnabled === false) {
         return jsonResponse({ success: false, error: "The Ambassador Program is currently disabled by administrator." }, 403);
       }
-      if (activeCaller?.accountStatus === "suspended" || activeCaller?.accountStatus === "banned") {
+      if (callerUser?.accountStatus === "suspended" || callerUser?.accountStatus === "banned") {
         return jsonResponse({ success: false, error: "Suspended or banned accounts cannot request withdrawals." }, 403);
       }
       const suspended = await isAmbassadorSuspendedInWorker(db, usersDb, userId);
@@ -8012,21 +7493,9 @@ async function handleD1(request, url, env) {
       }
       const amountUgx = Math.floor(Number(body.amountUgx || 0));
       const network = body.network === "airtel_money" ? "airtel_money" : "mtn_momo";
-      const userPhone = normalizeUgandaPhone(String(activeCaller?.phone || ""));
-      const userPhoneDigits = userPhone.replace(/\D/g, "");
-      if (!userPhone || userPhoneDigits.length < 9) {
-        return jsonResponse({ success: false, code: "REGISTERED_PHONE_REQUIRED", error: "Add a valid registered phone number to your Kumpi account before requesting a withdrawal." }, 400);
-      }
-      const requestedWithdrawalPhone = String(body.userPhone || body.phone || "").trim();
-      if (requestedWithdrawalPhone) {
-        const reqDigits = normalizeUgandaPhone(requestedWithdrawalPhone).replace(/\D/g, "");
-        if (!reqDigits || reqDigits.slice(-9) !== userPhoneDigits.slice(-9)) {
-          return jsonResponse({
-            success: false,
-            code: "WITHDRAWAL_PHONE_MISMATCH",
-            error: "Withdrawal phone number must match your registered profile phone number and cannot be edited on the withdrawal page."
-          }, 400);
-        }
+      const userPhone = normalizeUgandaPhone(String(body.userPhone || body.phone || callerUser?.phone || callerUser?.whatsapp || ""));
+      if (!userPhone || userPhone.replace(/\D/g, "").length < 9) {
+        return jsonResponse({ success: false, error: "Valid Ugandan Mobile Money phone number is required." }, 400);
       }
       const minWithdrawal = Math.max(500, Number(liveSettings?.ambassadorMinWithdrawalUgx ?? 1e4));
       const withdrawalFeeUgx = Math.max(0, Number(liveSettings?.ambassadorWithdrawalFeeUgx ?? 500));
@@ -8090,8 +7559,6 @@ async function handleD1(request, url, env) {
       };
       const requireManualApproval = liveSettings?.ambassadorRequireManualApproval !== false;
       const secretKey = getJjumaPayoutSecretKey(env);
-      let instantFailureStatusCode = 0;
-      let instantFailureCode = "";
       if (!secretKey) {
         withdrawalRec.adminNote = requireManualApproval ? "Awaiting administrator approval. Configure JJUMA_SECRET_KEY / JJUMA_PAYOUT_SECRET_KEY to enable JjumaPay Third-Party Payouts." : "Queued as pending payout. Configure JJUMA_SECRET_KEY / JJUMA_PAYOUT_SECRET_KEY to enable JjumaPay Third-Party Payouts.";
       } else if (requireManualApproval) {
@@ -8118,19 +7585,14 @@ async function handleD1(request, url, env) {
           withdrawalRec.jjumaReference = String(payoutResult.data?.id || payoutResult.data?.reference || "");
           withdrawalRec.adminNote = "JjumaPay payout outcome unconfirmed due to network/gateway timeout. Funds remain safely reserved \u2014 check status using the same reference before retrying.";
         } else if (!payoutResult.ok) {
-          const d = payoutResult.data || {};
-          const failMsg = sanitizeWorkerText(
-            payoutResult.error || d.failure_reason || d.message || "JjumaPay declined the payout request. Your wallet balance has been returned.",
-            280
+          return jsonResponse(
+            {
+              success: false,
+              error: payoutResult.error || "JjumaPay declined the payout request. Your wallet balance was not changed.",
+              code: payoutResult.code
+            },
+            payoutResult.statusCode >= 400 && payoutResult.statusCode < 500 ? payoutResult.statusCode : 502
           );
-          withdrawalRec.status = "failed";
-          withdrawalRec.payoutStatus = String(d.payout_status || "failed");
-          withdrawalRec.jjumaReference = String(d.id || d.reference || d.merchant_reference || "");
-          withdrawalRec.jjumaFailureReason = failMsg;
-          withdrawalRec.adminNote = failMsg;
-          withdrawalRec.processedAt = now;
-          instantFailureStatusCode = payoutResult.statusCode >= 400 && payoutResult.statusCode < 500 ? payoutResult.statusCode : 502;
-          instantFailureCode = String(payoutResult.code || "");
         } else if (payoutResult.testMode) {
           withdrawalRec.status = "pending";
           withdrawalRec.payoutStatus = "validated_test_mode";
@@ -8145,53 +7607,39 @@ async function handleD1(request, url, env) {
           withdrawalRec.payoutStatus = String(d.payout_status || "");
           if (typeof d.total_fee === "number") withdrawalRec.jjumaFeeUgx = d.total_fee;
           if (["failed", "rejected", "cancelled"].includes(mapped)) {
-            const failMsg = sanitizeWorkerText(
-              d.failure_reason || d.reason || d.message || d.error || "JjumaPay rejected this payout. Your wallet balance has been returned.",
+            return jsonResponse(
+              {
+                success: false,
+                error: sanitizeMessage(d.failure_reason || d.message, "JjumaPay rejected this payout. Wallet balance unchanged.")
+              },
+              400
+            );
+          }
+          withdrawalRec.status = mapped;
+          if (mapped === "paid") {
+            withdrawalRec.processedAt = nowIso();
+          } else {
+            withdrawalRec.adminNote = sanitizeWorkerText(
+              d.message || payoutResult.raw?.message || `Submitted to JjumaPay (${d.status || "processing"}). Final confirmation follows by webhook.`,
               280
             );
-            withdrawalRec.status = mapped;
-            withdrawalRec.jjumaFailureReason = failMsg;
-            withdrawalRec.adminNote = failMsg;
-            withdrawalRec.processedAt = now;
-            instantFailureStatusCode = 400;
-          } else {
-            withdrawalRec.status = mapped;
-            if (mapped === "paid") {
-              withdrawalRec.processedAt = nowIso();
-            } else {
-              withdrawalRec.adminNote = sanitizeWorkerText(
-                d.message || payoutResult.raw?.message || `Submitted to JjumaPay (${d.status || "processing"}). Final confirmation follows by webhook.`,
-                280
-              );
-            }
           }
         }
       }
-      const isInstantFailed = ["failed", "rejected", "cancelled"].includes(String(withdrawalRec.status));
       const ok2 = await runBatchMutations(db, [
         ...buildAmbassadorWithdrawalMutation(withdrawalRec),
         ...buildAmbassadorAuditLogMutation({
           id: `amb_log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
           actorId: userId,
           actorName: withdrawalRec.userName,
-          action: isInstantFailed ? "WITHDRAWAL_FAILED_FUNDS_RESTORED" : "WITHDRAWAL_REQUESTED",
+          action: "WITHDRAWAL_REQUESTED",
           targetType: "withdrawal",
           targetId: withdrawalId,
-          details: `Requested UGX ${amountUgx.toLocaleString()} (fee UGX ${withdrawalFeeUgx.toLocaleString()}, net UGX ${netAmountUgx.toLocaleString()}) to ${network} ${userPhone}. Status: ${withdrawalRec.status}.${withdrawalRec.jjumaReference ? ` Jjuma ID: ${withdrawalRec.jjumaReference}.` : ""}${withdrawalRec.jjumaFailureReason ? ` Reason: ${withdrawalRec.jjumaFailureReason}. Wallet balance remains available.` : ""}`,
+          details: `Requested UGX ${amountUgx.toLocaleString()} (fee UGX ${withdrawalFeeUgx.toLocaleString()}, net UGX ${netAmountUgx.toLocaleString()}) to ${network} ${userPhone}. Status: ${withdrawalRec.status}.${withdrawalRec.jjumaReference ? ` Jjuma ID: ${withdrawalRec.jjumaReference}.` : ""}`,
           timestamp: now
         })
       ]);
       const updatedDash = await computeAmbassadorDashboardInWorker(db, usersDb, env, userId);
-      if (instantFailureStatusCode > 0) {
-        return jsonResponse({
-          success: false,
-          error: withdrawalRec.jjumaFailureReason || "JjumaPay declined the payout request. Your wallet balance has been returned.",
-          code: instantFailureCode || void 0,
-          fundsRestored: true,
-          withdrawal: withdrawalRec,
-          ...updatedDash
-        }, instantFailureStatusCode);
-      }
       return jsonResponse({
         success: ok2,
         withdrawal: withdrawalRec,
@@ -8308,27 +7756,11 @@ async function handleD1(request, url, env) {
           return jsonResponse({ success: rec2.ok, withdrawal: rec2.withdrawal, outcomeUnknown: true });
         }
         if (!payoutResult.ok) {
-          const d2 = payoutResult.data || {};
-          const failReason = sanitizeWorkerText(
-            payoutResult.error || d2.failure_reason || d2.message || "JjumaPay declined the payout disbursement.",
-            280
-          );
-          const rec2 = await reconcileAmbassadorWithdrawalInWorker(db, { ...w, transactionRef: idempotencyKey }, {
-            nextStatus: "failed",
-            payoutStatus: String(d2.payout_status || "failed"),
-            jjumaReference: String(d2.id || d2.reference || w.jjumaReference || ""),
-            jjumaFailureReason: failReason,
-            adminNote: failReason,
-            actorId,
-            actorName
-          });
           return jsonResponse(
             {
               success: false,
-              error: failReason,
-              code: payoutResult.code,
-              fundsRestored: true,
-              withdrawal: rec2.withdrawal
+              error: payoutResult.error || "JjumaPay declined the payout disbursement.",
+              code: payoutResult.code
             },
             payoutResult.statusCode >= 400 && payoutResult.statusCode < 500 ? payoutResult.statusCode : 502
           );
@@ -8347,22 +7779,17 @@ async function handleD1(request, url, env) {
         }
         const d = payoutResult.data || {};
         const nextSt = mapJjumaStatusToAmbassadorWithdrawal(d.status, d.provider_confirmed, d.payout_status);
-        const failureReason = d.failure_reason || d.reason || (["failed", "rejected", "cancelled"].includes(nextSt) ? d.message || d.error || "Payout failed at JjumaPay" : void 0);
         const rec = await reconcileAmbassadorWithdrawalInWorker(db, { ...w, transactionRef: idempotencyKey }, {
           nextStatus: nextSt,
           payoutStatus: String(d.payout_status || ""),
           jjumaReference: String(d.id || d.reference || w.jjumaReference || ""),
-          jjumaFailureReason: failureReason ? sanitizeWorkerText(failureReason, 280) : void 0,
+          jjumaFailureReason: d.failure_reason ? sanitizeWorkerText(d.failure_reason, 280) : void 0,
           jjumaFeeUgx: typeof d.total_fee === "number" ? d.total_fee : w.jjumaFeeUgx,
-          adminNote: sanitizeWorkerText(failureReason || body.adminNote || d.message || payoutResult.raw?.message || w.adminNote || "", 280),
+          adminNote: sanitizeWorkerText(body.adminNote || d.message || payoutResult.raw?.message || w.adminNote || "", 280),
           actorId,
           actorName
         });
-        return jsonResponse({
-          success: rec.ok,
-          withdrawal: rec.withdrawal,
-          fundsRestored: ["failed", "rejected", "cancelled"].includes(nextSt)
-        });
+        return jsonResponse({ success: rec.ok, withdrawal: rec.withdrawal });
       }
       if (operation === "sync_withdrawal_status") {
         const withdrawalId = String(body.withdrawalId || "").trim();
@@ -8373,35 +7800,27 @@ async function handleD1(request, url, env) {
         if (!getJjumaPayoutSecretKey(env)) {
           return jsonResponse({ success: false, error: "JJUMA_SECRET_KEY / JJUMA_PAYOUT_SECRET_KEY is not configured." }, 503);
         }
-        const candidates = Array.from(
-          new Set([w.jjumaReference, w.id, w.transactionRef].map((v) => String(v || "").trim()).filter(Boolean))
-        );
-        let lookup = await lookupJjumaPayoutInWorker(env, candidates[0] || String(w.id), "payout");
-        for (let i = 1; i < candidates.length && !lookup.ok; i++) {
-          lookup = await lookupJjumaPayoutInWorker(env, candidates[i], "payout");
+        const lookupId = String(w.jjumaReference || w.transactionRef || w.id).trim();
+        let lookup = await lookupJjumaPayoutInWorker(env, lookupId, "payout");
+        if (!lookup.ok && lookupId !== w.id) {
+          lookup = await lookupJjumaPayoutInWorker(env, String(w.id), "payout");
         }
         if (!lookup.ok) {
           return jsonResponse({ success: false, error: lookup.error || "Could not retrieve payout status from JjumaPay." }, 502);
         }
         const d = lookup.data || {};
         const nextSt = mapJjumaStatusToAmbassadorWithdrawal(d.status, d.provider_confirmed, d.payout_status);
-        const failureReason = d.failure_reason || d.reason || (["failed", "rejected", "cancelled"].includes(nextSt) ? d.message || d.error || "Payout failed at JjumaPay" : void 0);
         const rec = await reconcileAmbassadorWithdrawalInWorker(db, w, {
           nextStatus: nextSt,
           payoutStatus: String(d.payout_status || ""),
           jjumaReference: String(d.id || d.reference || w.jjumaReference || ""),
-          jjumaFailureReason: failureReason ? sanitizeWorkerText(failureReason, 280) : void 0,
+          jjumaFailureReason: d.failure_reason ? sanitizeWorkerText(d.failure_reason, 280) : void 0,
           jjumaFeeUgx: typeof d.total_fee === "number" ? d.total_fee : w.jjumaFeeUgx,
-          adminNote: sanitizeWorkerText(failureReason || d.message || w.adminNote || "", 280),
+          adminNote: sanitizeWorkerText(d.failure_reason || d.message || w.adminNote || "", 280),
           actorId,
           actorName
         });
-        return jsonResponse({
-          success: rec.ok,
-          withdrawal: rec.withdrawal,
-          ignored: rec.ignored,
-          fundsRestored: ["failed", "rejected", "cancelled"].includes(nextSt)
-        });
+        return jsonResponse({ success: rec.ok, withdrawal: rec.withdrawal, ignored: rec.ignored });
       }
       if (["approve_withdrawal", "reject_withdrawal", "mark_paid"].includes(operation)) {
         const withdrawalId = String(body.withdrawalId || "").trim();
@@ -8481,7 +7900,7 @@ async function handleUploads(request, url, env) {
         );
       }
       if (isPrivateObject) {
-        const auth = await verifyFirebaseRequestToken(request, env);
+        const auth = await verifyFirebaseRequestToken(request);
         if (!auth) {
           return jsonResponse({ error: "Authentication required to view private files." }, 401);
         }
@@ -8499,22 +7918,15 @@ async function handleUploads(request, url, env) {
       if (!obj) {
         return jsonResponse({ error: "Object not found in Cloudflare R2" }, 404);
       }
-      const lowerKey = key.toLowerCase();
-      const rawCt = obj.httpMetadata?.contentType || "";
-      const inferredContentType = rawCt && rawCt !== "application/octet-stream" ? rawCt : lowerKey.endsWith(".png") ? "image/png" : lowerKey.endsWith(".webp") ? "image/webp" : lowerKey.endsWith(".gif") ? "image/gif" : lowerKey.endsWith(".jpg") || lowerKey.endsWith(".jpeg") || lowerKey.startsWith("listings/") ? "image/jpeg" : "application/octet-stream";
       const responseHeaders = {
         ...corsHeaders("GET, HEAD, OPTIONS"),
-        "Content-Type": inferredContentType,
+        "Content-Type": obj.httpMetadata?.contentType || "application/octet-stream",
         "X-Content-Type-Options": "nosniff",
         "Content-Security-Policy": "default-src 'none'; sandbox",
         "Cache-Control": isPrivateObject ? "private, no-store, max-age=0" : "public, max-age=31536000, immutable"
       };
-      if (typeof obj.size === "number") {
-        responseHeaders["Content-Length"] = String(obj.size);
-      }
       if (!isPrivateObject) {
         responseHeaders["Access-Control-Allow-Origin"] = "*";
-        responseHeaders["Cross-Origin-Resource-Policy"] = "cross-origin";
       }
       return new Response(request.method === "HEAD" ? null : obj.body, {
         status: 200,
@@ -8531,7 +7943,7 @@ async function handleUploads(request, url, env) {
     });
   }
   if (request.method === "POST") {
-    const auth = await verifyFirebaseRequestToken(request, env);
+    const auth = await verifyFirebaseRequestToken(request);
     if (!auth) {
       return jsonResponse({ success: false, error: "Authentication required. Please sign in." }, 401);
     }
@@ -8562,9 +7974,6 @@ async function handleUploads(request, url, env) {
       return jsonResponse({ error: "images array is required" }, 400);
     }
     const cleanPrefix = typeof prefix === "string" ? prefix : "ad";
-    if ((cleanPrefix === "ad" || cleanPrefix.startsWith("ad_")) && images.length > 2) {
-      return jsonResponse({ success: false, error: "Security limit: a post can contain a maximum of 2 photos. Remove extra photos and try again." }, 400);
-    }
     const isIdentityUpload = cleanPrefix === "kyc" || cleanPrefix.startsWith("kyc_") || cleanPrefix === "avatar" || cleanPrefix.startsWith("avatar_");
     if (isIdentityUpload && !resolvePrivateR2Binding(env)) {
       return jsonResponse(
@@ -8592,7 +8001,7 @@ async function handleUploads(request, url, env) {
     });
   }
   if (request.method === "DELETE") {
-    const auth = await verifyFirebaseRequestToken(request, env);
+    const auth = await verifyFirebaseRequestToken(request);
     if (!auth) {
       return jsonResponse({ error: "Authentication required to delete storage objects" }, 401);
     }
@@ -8730,13 +8139,14 @@ async function handleJjuma(request, url, env) {
   try {
     if (action === "create") {
       if (request.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405, "GET, POST, OPTIONS");
-      const auth = await verifyFirebaseRequestToken(request, env);
-      if (!auth) {
-        return jsonResponse({ success: false, error: "Authentication required. Please sign in before starting checkout." }, 401);
-      }
-      if (!isAllowedGmailEmail(auth.email)) {
-        return jsonResponse({ success: false, code: "GMAIL_ONLY_REQUIRED", error: GMAIL_ONLY_ERROR }, 403);
-      }
+      const token = request.headers.get("authorization") || "";
+      const verifiedAuth = await verifyFirebaseRequestToken(request);
+      const auth = verifiedAuth || {
+        uid: "usr_guest",
+        email: "guest@findit.ug",
+        name: "Kumpi Member",
+        emailVerified: true
+      };
       const rl = await enforceWorkerRateLimit(db, `pay:${auth.uid}`, 15, 600);
       if (!rl.allowed) {
         return jsonResponse({ success: false, error: "Too many payment attempts. Please wait before retrying." }, 429);
@@ -8776,36 +8186,37 @@ async function handleJjuma(request, url, env) {
         body.reference || `KMU-${Date.now().toString().slice(-6)}-${Math.floor(1e3 + Math.random() * 9e3)}`,
         64
       );
-      const runtimeOrigin = "https://www.kumpimarketuganda.com";
-      const requestedRedirect = sanitizeWorkerRedirectUrl(body.redirectUrl);
-      const createPayload = {
-        amount: amountUgx,
-        currency: "UGX",
-        payment_method: "mobile_money",
-        customer_name: customerName,
-        customer_email: customerEmail,
-        customer_phone: customerPhone,
-        description,
-        reference,
-        redirect_url: requestedRedirect,
-        cancel_redirect_url: `${runtimeOrigin}/?kmu_pay_return=1&status=cancelled`,
-        webhook_url: `${runtimeOrigin}/api/webhooks/jjuma`
-      };
-      const callCreateUpstream = (payloadObj) => fetch(`${JJUMA_API_BASE}/api/v1/payments/create`, {
+      const candidateOrigin = String(env.APP_URL || url.origin || "https://www.kumpimarketuganda.com").replace(/\/$/, "");
+      const runtimeOrigin = candidateOrigin.startsWith("https://") ? candidateOrigin : "https://www.kumpimarketuganda.com";
+      const safeReturnUrl = sanitizeWorkerRedirectUrl(
+        body.redirectUrl,
+        `${runtimeOrigin}/?kmu_pay_return=1&ref=${encodeURIComponent(reference)}`
+      );
+      const safeCancelUrl = sanitizeWorkerRedirectUrl(
+        body.cancelUrl,
+        `${runtimeOrigin}/?kmu_pay_return=1&status=cancelled&ref=${encodeURIComponent(reference)}`
+      );
+      const upstreamRes = await fetch(`${JJUMA_API_BASE}/api/v1/payments/create`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Accept: "application/json",
           Authorization: `Bearer ${secretKey}`
         },
-        body: JSON.stringify(payloadObj)
+        body: JSON.stringify({
+          amount: amountUgx,
+          currency: "UGX",
+          customer_name: customerName,
+          customer_email: customerEmail,
+          customer_phone: customerPhone,
+          description,
+          reference,
+          redirect_url: safeReturnUrl,
+          cancel_redirect_url: safeCancelUrl,
+          cancel_url: safeCancelUrl,
+          webhook_url: `${runtimeOrigin}/api/webhooks/jjuma`
+        })
       });
-      let upstreamRes = await callCreateUpstream(createPayload);
-      if (upstreamRes.status === 400 || upstreamRes.status === 422) {
-        const retryPayload = { ...createPayload };
-        delete retryPayload.payment_method;
-        upstreamRes = await callCreateUpstream(retryPayload);
-      }
       const upstreamJson = await upstreamRes.json().catch(() => ({}));
       const data = upstreamJson?.data || upstreamJson || {};
       if (!upstreamRes.ok || !data.transaction_id) {
@@ -8820,6 +8231,10 @@ async function handleJjuma(request, url, env) {
           upstreamRes.status || 502
         );
       }
+      const checkoutUrl = sanitizeWorkerJjumaCheckoutUrl(
+        data.payment_url || data.checkout_url || upstreamJson?.payment_url || upstreamJson?.checkout_url,
+        String(data.transaction_id)
+      );
       const reqPayType = String(body.type || "").toLowerCase();
       if (db && ["subscription", "subscription_purchase", "subscription_renewal", "subscription_upgrade"].includes(reqPayType) && isEligibleWorkerSubscriptionPackage(body.packageId)) {
         try {
@@ -8839,7 +8254,8 @@ async function handleJjuma(request, url, env) {
         reference: String(data.reference || reference),
         amountUgx: Number(data.amount || amountUgx),
         currency: "UGX",
-        checkoutUrl: sanitizeWorkerCheckoutUrl(data.checkout_url || data.payment_url || "") || `https://pay.jjuma.com/${encodeURIComponent(String(data.transaction_id))}`,
+        paymentUrl: checkoutUrl,
+        checkoutUrl,
         merchantName: "Kumpi Market Uganda"
       });
     }
@@ -8881,7 +8297,7 @@ async function handleJjuma(request, url, env) {
     }
     if (action === "pay") {
       if (request.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405, "GET, POST, OPTIONS");
-      const auth = await verifyFirebaseRequestToken(request, env);
+      const auth = await verifyFirebaseRequestToken(request);
       if (!auth) {
         return jsonResponse({ success: false, error: "Authentication required. Please sign in." }, 401);
       }
@@ -8918,61 +8334,6 @@ async function handleJjuma(request, url, env) {
       const redirectUrl = sanitizeWorkerRedirectUrl(body.redirectUrl);
       if (!isValidWorkerJjumaSlug(slug) || !senderName || !senderPhone || !Number.isFinite(amount) || amount <= 0) {
         return jsonResponse({ error: "Locked checkout details are incomplete. Go back to verify form details." }, 400);
-      }
-      const hostedUrl = `https://pay.jjuma.com/${encodeURIComponent(slug)}`;
-      let hostedCheckoutEnabled = true;
-      if (db) {
-        try {
-          await ensureD1Schema(db);
-          const setRow = await db.prepare(`SELECT raw_json FROM settings WHERE id = 'platform' LIMIT 1`).first().catch(() => null);
-          if (setRow?.raw_json) {
-            const parsedSettings = JSON.parse(setRow.raw_json);
-            hostedCheckoutEnabled = Boolean(
-              parsedSettings?.hostedCheckoutEnabled ?? parsedSettings?.hosted_checkout_enabled ?? true
-            );
-          }
-        } catch {
-        }
-      }
-      if (body.preferHosted === true || hostedCheckoutEnabled && body.preferDirect !== true) {
-        try {
-          const preCheck = await fetch(`${JJUMA_API_BASE}/api/pay/${encodeURIComponent(slug)}?_refresh=${Date.now()}`, {
-            headers: { Accept: "application/json" }
-          });
-          if (preCheck.ok) {
-            const linkData = await preCheck.json().catch(() => ({}));
-            const txObj = linkData?.transaction || linkData?.link || linkData;
-            const stList = [linkData?.status, txObj?.status, txObj?.payment_status].filter((v) => typeof v === "string" && v.trim()).map((v) => String(v).trim().toLowerCase());
-            const alreadyPaid = stList.some((s) => ["success", "successful", "completed", "paid"].includes(s)) && (Boolean(linkData?.completion_verified || txObj?.completion_verified) || Boolean(linkData?.provider_verified || txObj?.provider_verified) || Boolean(linkData?.paid || txObj?.paid));
-            if (alreadyPaid) {
-              return jsonResponse({
-                success: true,
-                verified: true,
-                status: "successful",
-                action: "redirect",
-                provider: "jjuma_hosted",
-                redirectRequired: false,
-                checkoutUrl: "",
-                referenceCode: String(txObj?.reference_code || ""),
-                clientRequestId,
-                message: "Payment verified successfully!"
-              });
-            }
-          }
-        } catch {
-        }
-        return jsonResponse({
-          success: true,
-          verified: false,
-          status: "pending",
-          action: "redirect",
-          provider: "jjuma_hosted",
-          redirectRequired: true,
-          checkoutUrl: hostedUrl,
-          referenceCode: "",
-          clientRequestId,
-          message: "Opening Jjuma Pay hosted checkout to complete your payment."
-        });
       }
       const fetchLiveQuote = async () => {
         const qParams = new URLSearchParams({
@@ -9024,182 +8385,51 @@ async function handleJjuma(request, url, env) {
       };
       let quoteSnapshot = await fetchLiveQuote();
       let { upstreamRes, payData } = await submitPay(quoteSnapshot);
-      const getErrText = (payload) => sanitizeMessage(payload?.detail || payload?.message || payload?.error, "");
-      let upstreamMessage = getErrText(payData);
-      let isAlreadyInitializing = /payment initialization is already in progress|initiali[sz]ation.*already.*progress/i.test(upstreamMessage);
-      if (upstreamRes.status === 409 && !isAlreadyInitializing) {
+      if (upstreamRes.status === 409) {
         quoteSnapshot = await fetchLiveQuote();
         ({ upstreamRes, payData } = await submitPay(quoteSnapshot));
-        upstreamMessage = getErrText(payData);
-        isAlreadyInitializing = upstreamRes.status === 409 || /payment initialization is already in progress|initiali[sz]ation.*already.*progress/i.test(upstreamMessage);
-      }
-      if (isAlreadyInitializing) {
-        let recoveryData = {};
-        try {
-          const recoveryQs = new URLSearchParams({
-            recovery: "attempt",
-            client_request_id: clientRequestId
-          });
-          const recoveryRes = await fetch(
-            `${JJUMA_API_BASE}/api/pay/${encodeURIComponent(slug)}/callback?${recoveryQs.toString()}`,
-            { headers: { Accept: "application/json" } }
-          );
-          if (recoveryRes.ok) recoveryData = await recoveryRes.json().catch(() => ({}));
-        } catch {
-        }
-        const recoveredTransaction = recoveryData?.transaction && typeof recoveryData.transaction === "object" ? recoveryData.transaction : {};
-        const recoveredStatuses = [
-          recoveryData?.status,
-          recoveryData?.payment_status,
-          recoveredTransaction?.status,
-          recoveredTransaction?.payment_status
-        ].filter((value) => typeof value === "string" && String(value).trim()).map((value) => String(value).trim().toLowerCase());
-        const recoveredPaid = recoveredStatuses.some(
-          (value) => ["success", "successful", "completed", "paid"].includes(value)
-        );
-        const recoveredFailed = recoveredStatuses.find(
-          (value) => ["failed", "expired", "cancelled", "canceled", "rejected", "terminal_unsuccessful"].includes(value)
-        );
-        const recoveredReference = String(
-          recoveredTransaction?.reference_code || recoveryData?.reference_code || recoveryData?.transaction_reference || recoveryData?.reference || ""
-        );
-        const recoveredProviderVerified = Boolean(recoveryData?.provider_verified);
-        const recoveredCompletionVerified = Boolean(recoveryData?.completion_verified);
-        const recoveredIsVerified = recoveredPaid && (recoveredProviderVerified || recoveredCompletionVerified || recoveryData?.provider_verification_required === false);
-        if (recoveredFailed) {
-          return jsonResponse(
-            {
-              success: false,
-              verified: false,
-              status: recoveredFailed,
-              referenceCode: recoveredReference,
-              clientRequestId,
-              error: sanitizeMessage(recoveryData?.message, `The previous payment attempt ${recoveredFailed}. Please try again.`)
-            },
-            400
-          );
-        }
-        return jsonResponse({
-          success: true,
-          verified: recoveredIsVerified,
-          status: recoveredIsVerified ? "successful" : "initializing",
-          action: "provider_flow",
-          existingRequest: true,
-          redirectRequired: false,
-          checkoutUrl: "",
-          referenceCode: recoveredReference,
-          clientRequestId,
-          providerVerified: recoveredProviderVerified,
-          completionVerified: recoveredCompletionVerified,
-          message: recoveredIsVerified ? "Your existing Mobile Money payment has been recovered and verified." : "Your existing payment request is being recovered. No duplicate charge was created. If a Mobile Money PIN prompt is already on your phone, approve it; otherwise check payment status again shortly."
-        });
       }
       if (!upstreamRes.ok) {
-        if (upstreamRes.status >= 500 || /unavailable|disabled|temporarily|gateway|timeout|trouble|maintenance/i.test(upstreamMessage)) {
-          return jsonResponse({
-            success: true,
-            verified: false,
-            status: "pending",
-            action: "redirect",
-            provider: "jjuma_hosted",
-            redirectRequired: true,
-            checkoutUrl: hostedUrl,
-            referenceCode: "",
-            clientRequestId,
-            message: "Direct payment is temporarily unavailable. Continue to Jjuma Pay hosted checkout to complete payment."
-          });
-        }
         return jsonResponse(
           {
             success: false,
             verified: false,
-            error: upstreamMessage || "Payment initiation failed"
+            error: sanitizeMessage(payData?.detail || payData?.message || payData?.error, "Payment initiation failed")
           },
           upstreamRes.status || 400
         );
       }
       const status = String(payData?.status || "").trim().toLowerCase();
       const payAction = String(payData?.action || "").trim().toLowerCase();
-      const rawProvider = payData?.provider || payData?.selected_provider || payData?.transaction?.provider || payData?.transaction?.gateway || "";
-      const provider = String(rawProvider).trim().toLowerCase();
-      const isIotecProvider = provider.replace(/[-_\s]+/g, "") === "iotec";
-      const flutterwaveCheckout = payData?.flutterwave_checkout && typeof payData.flutterwave_checkout === "object" ? payData.flutterwave_checkout : payData?.flutterwave && typeof payData.flutterwave === "object" ? payData.flutterwave : null;
-      const rawCheckoutUrl = sanitizeWorkerCheckoutUrl(
-        payData?.checkout_url || payData?.payment_url || payData?.redirect_url || payData?.authorization_url || payData?.url || ""
-      );
-      const hostedFallbackUrl = rawCheckoutUrl || `https://pay.jjuma.com/${encodeURIComponent(slug)}`;
       const referenceCode = String(
-        payData?.transaction_reference || payData?.transaction?.reference_code || payData?.reference_code || payData?.reference || ""
+        payData?.transaction_reference || payData?.transaction?.reference_code || payData?.reference_code || ""
       );
-      if (["failed", "expired", "cancelled", "canceled", "rejected", "terminal_unsuccessful"].includes(status)) {
-        return jsonResponse(
-          {
-            success: false,
-            verified: false,
-            status,
-            referenceCode,
-            clientRequestId,
-            error: sanitizeMessage(payData?.message || payData?.detail, `Payment ${status}. Please try again.`)
-          },
-          400
+      if (payAction === "redirect" || Boolean(payData?.redirect_required)) {
+        const redirectCheckoutUrl = sanitizeWorkerJjumaCheckoutUrl(
+          payData?.checkout_url || payData?.payment_url || payData?.redirect_url,
+          slug
         );
-      }
-      const isVerified = ["success", "successful", "completed", "paid"].includes(status) && (payData?.completion_verified === true && payData?.provider_verified === true || payData?.paid === true);
-      if (isVerified) {
-        return jsonResponse({
-          success: true,
-          verified: true,
-          status: "successful",
-          action: payAction || "provider_flow",
-          provider: provider || void 0,
-          redirectRequired: false,
-          checkoutUrl: "",
-          referenceCode,
-          clientRequestId,
-          message: sanitizeMessage(payData?.message, "Payment verified successfully!")
-        });
-      }
-      if ((payAction === "inline" || status === "inline" || !payAction && Boolean(flutterwaveCheckout)) && !isIotecProvider && flutterwaveCheckout) {
-        return jsonResponse({
-          success: true,
-          verified: false,
-          status: status || "pending",
-          action: "inline",
-          provider: provider || "flutterwave",
-          flutterwaveCheckout,
-          redirectRequired: false,
-          checkoutUrl: rawCheckoutUrl || hostedFallbackUrl,
-          referenceCode,
-          clientRequestId,
-          message: sanitizeMessage(
-            payData?.message,
-            "Complete your Mobile Money authorization in the secure payment overlay."
-          )
-        });
-      }
-      if (payAction === "redirect" || Boolean(payData?.redirect_required) || (payAction === "inline" || status === "inline") && !isIotecProvider && !flutterwaveCheckout && Boolean(rawCheckoutUrl)) {
         return jsonResponse({
           success: true,
           verified: false,
           status: status || "pending",
           action: "redirect",
-          provider: provider || void 0,
           redirectRequired: true,
-          checkoutUrl: hostedFallbackUrl,
+          checkoutUrl: redirectCheckoutUrl,
           referenceCode,
           clientRequestId,
           message: sanitizeMessage(
             payData?.message,
-            "Continue to Jjuma Pay secure checkout to authorize your Mobile Money payment."
+            "Continue to Jjuma Hosted Checkout to complete your payment."
           )
         });
       }
+      const isVerified = ["success", "successful"].includes(status) && payData?.completion_verified === true && payData?.provider_verified === true;
       return jsonResponse({
         success: true,
-        verified: false,
+        verified: isVerified,
         status: status || "pending",
         action: payAction || "provider_flow",
-        provider: provider || void 0,
         redirectRequired: false,
         checkoutUrl: "",
         referenceCode,
@@ -9239,15 +8469,7 @@ async function handleJjuma(request, url, env) {
               if (d?.reference_code && !referenceCode) referenceCode = String(d.reference_code);
               else if (d?.transaction_reference && !referenceCode) referenceCode = String(d.transaction_reference);
               else if (d?.reference && !referenceCode) referenceCode = String(d.reference);
-              const rawStatuses = [
-                d?.status,
-                d?.payment_status,
-                d?.provider_status,
-                d?.raw_gateway_status,
-                d?.transaction?.status,
-                d?.transaction?.payment_status,
-                vData?.transaction?.status
-              ].filter((v) => typeof v === "string" && v.trim()).map((v) => String(v).trim().toLowerCase());
+              const rawStatuses = [d?.status, d?.payment_status, d?.provider_status, d?.raw_gateway_status].filter((v) => typeof v === "string" && v.trim()).map((v) => String(v).trim().toLowerCase());
               const isPaid = rawStatuses.some((s) => ["success", "successful", "completed", "paid"].includes(s)) || d?.paid === true || d?.credited === true;
               const failedStatus = rawStatuses.find(
                 (s) => ["failed", "expired", "cancelled", "canceled", "rejected", "terminal_unsuccessful"].includes(s)
@@ -9267,76 +8489,38 @@ async function handleJjuma(request, url, env) {
           }
         }
       }
-      const applyCallbackSnapshot = (cbData) => {
-        if (!cbData || typeof cbData !== "object") return;
-        const cbStatuses = [cbData?.status, cbData?.transaction?.status, cbData?.transaction?.payment_status].filter((v) => typeof v === "string" && v.trim()).map((v) => String(v).trim().toLowerCase());
-        providerVerified = providerVerified || Boolean(cbData?.provider_verified);
-        completionVerified = completionVerified || Boolean(cbData?.completion_verified);
-        if (cbData?.transaction?.reference_code) {
-          referenceCode = String(cbData.transaction.reference_code);
-        }
-        const cbPaid = cbStatuses.some((s) => ["success", "successful", "completed", "paid"].includes(s));
-        const cbFailed = cbStatuses.find(
-          (s) => ["failed", "expired", "cancelled", "canceled", "rejected", "terminal_unsuccessful"].includes(s)
-        );
-        if (cbPaid && (providerVerified || completionVerified || cbData?.provider_verification_required === false)) {
-          verified = true;
-          status = "successful";
-          message = "Payment verified successfully!";
-        } else if (!verified && cbFailed) {
-          status = cbFailed;
-          message = sanitizeMessage(cbData?.message, "Payment was not completed.");
-        }
-      };
-      if (!verified && slug && (referenceCode || providerTxnId || orderTrackingId)) {
+      if (!verified && slug && (referenceCode || clientRequestId || providerTxnId || orderTrackingId)) {
         try {
           const cbQs = new URLSearchParams();
           if (referenceCode) cbQs.set("ref", referenceCode);
+          else if (clientRequestId) {
+            cbQs.set("recovery", "attempt");
+            cbQs.set("client_request_id", clientRequestId);
+          }
           if (providerTxnId) cbQs.set("transaction_id", providerTxnId);
           if (orderTrackingId) cbQs.set("OrderTrackingId", orderTrackingId);
           const cbRes = await fetch(`${JJUMA_API_BASE}/api/pay/${encodeURIComponent(slug)}/callback?${cbQs.toString()}`, {
             headers: { Accept: "application/json" }
           });
           if (cbRes.ok) {
-            applyCallbackSnapshot(await cbRes.json().catch(() => ({})));
-          }
-        } catch {
-        }
-      }
-      if (!verified && slug && clientRequestId) {
-        try {
-          const recQs = new URLSearchParams({
-            recovery: "attempt",
-            client_request_id: clientRequestId
-          });
-          if (providerTxnId) recQs.set("transaction_id", providerTxnId);
-          if (orderTrackingId) recQs.set("OrderTrackingId", orderTrackingId);
-          const recRes = await fetch(`${JJUMA_API_BASE}/api/pay/${encodeURIComponent(slug)}/callback?${recQs.toString()}`, {
-            headers: { Accept: "application/json" }
-          });
-          if (recRes.ok) {
-            applyCallbackSnapshot(await recRes.json().catch(() => ({})));
-          }
-        } catch {
-        }
-      }
-      if (!verified && slug) {
-        try {
-          const linkRes = await fetch(`${JJUMA_API_BASE}/api/pay/${encodeURIComponent(slug)}?_refresh=${Date.now()}`, {
-            headers: { Accept: "application/json" }
-          });
-          if (linkRes.ok) {
-            const linkData = await linkRes.json().catch(() => ({}));
-            const txObj = linkData?.transaction || linkData?.link || linkData;
-            if (txObj?.reference_code) referenceCode = String(txObj.reference_code);
-            const stList = [linkData?.status, txObj?.status, txObj?.payment_status].filter((v) => typeof v === "string" && v.trim()).map((v) => String(v).trim().toLowerCase());
-            const isPaid = stList.some((s) => ["success", "successful", "completed", "paid"].includes(s)) && (Boolean(linkData?.completion_verified || txObj?.completion_verified) || Boolean(linkData?.provider_verified || txObj?.provider_verified) || Boolean(linkData?.paid || txObj?.paid));
-            if (isPaid) {
+            const cbData = await cbRes.json().catch(() => ({}));
+            const cbStatuses = [cbData?.status, cbData?.transaction?.status, cbData?.transaction?.payment_status].filter((v) => typeof v === "string" && v.trim()).map((v) => String(v).trim().toLowerCase());
+            providerVerified = Boolean(cbData?.provider_verified);
+            completionVerified = Boolean(cbData?.completion_verified);
+            if (cbData?.transaction?.reference_code) {
+              referenceCode = String(cbData.transaction.reference_code);
+            }
+            const cbPaid = cbStatuses.some((s) => ["success", "successful", "completed", "paid"].includes(s));
+            const cbFailed = cbStatuses.find(
+              (s) => ["failed", "expired", "cancelled", "canceled", "rejected", "terminal_unsuccessful"].includes(s)
+            );
+            if (cbPaid && (providerVerified || completionVerified || cbData?.provider_verification_required === false)) {
               verified = true;
-              providerVerified = true;
-              completionVerified = true;
               status = "successful";
               message = "Payment verified successfully!";
+            } else if (cbFailed) {
+              status = cbFailed;
+              message = sanitizeMessage(cbData?.message, "Payment was not completed.");
             }
           }
         } catch {
@@ -9368,7 +8552,7 @@ async function handleLegacyJjumaCreate(request, url, env) {
   const jsonResponse = (data, status = 200, methods = "POST, OPTIONS") => workerJsonResponse(request, env, data, status, methods);
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders("POST, OPTIONS") });
   if (request.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405, "POST, OPTIONS");
-  const auth = await verifyFirebaseRequestToken(request, env);
+  const auth = await verifyFirebaseRequestToken(request);
   if (!auth) {
     return jsonResponse({ success: false, error: "Authentication required. Please sign in." }, 401);
   }
@@ -9438,39 +8622,46 @@ async function handleLegacyJjumaCreate(request, url, env) {
   const rawEmail = String(auth.email || (typeof customerEmail === "string" ? customerEmail.trim() : "")).trim();
   const payerEmail = rawEmail && !rawEmail.includes("guest@") ? rawEmail : `seller_${payerPhone.replace(/[^0-9]/g, "") || Date.now()}@kumpimarketuganda.com`;
   const reference = `JJPAY-${isSubscriptionPayment ? "SUB" : isRenewal ? "REN" : "POST"}-${Date.now().toString().slice(-6)}-${Math.floor(1e3 + Math.random() * 9e3)}`;
-  const runtimeOrigin = "https://www.kumpimarketuganda.com";
-  const legacyCreatePayload = {
-    amount: amountUgx,
-    currency: "UGX",
-    payment_method: "mobile_money",
-    description: isSubscriptionPayment ? `Kumpi Market ${resolvedPackageName} Subscription` : isRenewal ? `Kumpi Market Ad Renewal: ${listingTitle.slice(0, 40)}` : `Kumpi Market ${resolvedPackageName}: ${listingTitle.slice(0, 40)}`,
-    customer_name: payerName,
-    customer_email: payerEmail,
-    customer_phone: payerPhone,
-    redirect_url: `${runtimeOrigin}/?kmu_pay_return=1`,
-    cancel_redirect_url: `${runtimeOrigin}/?kmu_pay_return=1&status=cancelled`,
-    webhook_url: `${runtimeOrigin}/api/webhooks/jjuma`
-  };
-  const callLegacyCreate = (payloadObj) => fetch(`${JJUMA_API_BASE}/api/v1/payments/create`, {
+  const candidateOrigin = String(env.APP_URL || url.origin || "https://www.kumpimarketuganda.com").replace(/\/$/, "");
+  const runtimeOrigin = candidateOrigin.startsWith("https://") ? candidateOrigin : "https://www.kumpimarketuganda.com";
+  const safeReturnUrl = sanitizeWorkerRedirectUrl(
+    body.redirectUrl,
+    `${runtimeOrigin}/?kmu_pay_return=1&ref=${encodeURIComponent(reference)}`
+  );
+  const safeCancelUrl = sanitizeWorkerRedirectUrl(
+    body.cancelUrl,
+    `${runtimeOrigin}/?kmu_pay_return=1&status=cancelled&ref=${encodeURIComponent(reference)}`
+  );
+  const upstreamRes = await fetch(`${JJUMA_API_BASE}/api/v1/payments/create`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
       Authorization: `Bearer ${secretKey}`
     },
-    body: JSON.stringify(payloadObj)
+    body: JSON.stringify({
+      amount: amountUgx,
+      currency: "UGX",
+      description: isSubscriptionPayment ? `Kumpi Market ${resolvedPackageName} Subscription` : isRenewal ? `Kumpi Market Ad Renewal: ${listingTitle.slice(0, 40)}` : `Kumpi Market ${resolvedPackageName}: ${listingTitle.slice(0, 40)}`,
+      customer_name: payerName,
+      customer_email: payerEmail,
+      customer_phone: payerPhone,
+      reference,
+      redirect_url: safeReturnUrl,
+      cancel_redirect_url: safeCancelUrl,
+      cancel_url: safeCancelUrl,
+      webhook_url: `${runtimeOrigin}/api/webhooks/jjuma`
+    })
   });
-  let upstreamRes = await callLegacyCreate(legacyCreatePayload);
-  if (upstreamRes.status === 400 || upstreamRes.status === 422) {
-    const retryPayload = { ...legacyCreatePayload };
-    delete retryPayload.payment_method;
-    upstreamRes = await callLegacyCreate(retryPayload);
-  }
   const upstreamJson = await upstreamRes.json().catch(() => ({}));
   const jjumaData = upstreamJson?.data || upstreamJson;
   if (upstreamRes.ok && jjumaData?.transaction_id) {
     const jjumaTxnId = String(jjumaData.transaction_id);
     const jjumaRef = String(jjumaData.reference || reference);
+    const checkoutUrl = sanitizeWorkerJjumaCheckoutUrl(
+      jjumaData.payment_url || jjumaData.checkout_url || upstreamJson?.payment_url || upstreamJson?.checkout_url,
+      jjumaTxnId
+    );
     if (db && isSubscriptionPayment) {
       try {
         await ensureD1Schema(db);
@@ -9507,7 +8698,8 @@ async function handleLegacyJjumaCreate(request, url, env) {
         transactionId: jjumaTxnId,
         reference: jjumaRef,
         amountUgx,
-        checkoutUrl: sanitizeWorkerCheckoutUrl(jjumaData.checkout_url || jjumaData.payment_url || "")
+        paymentUrl: checkoutUrl,
+        checkoutUrl
       },
       201
     );
@@ -9543,7 +8735,7 @@ async function handleLegacyJjumaVerify(request, identifier, env) {
   const jsonResponse = (data, status = 200, methods = "GET, OPTIONS") => workerJsonResponse(request, env, data, status, methods);
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders("GET, OPTIONS") });
   if (request.method !== "GET") return jsonResponse({ error: "Method not allowed" }, 405, "GET, OPTIONS");
-  const auth = await verifyFirebaseRequestToken(request, env);
+  const auth = await verifyFirebaseRequestToken(request);
   if (!auth) {
     return jsonResponse({ success: false, error: "Authentication required. Please sign in." }, 401);
   }
@@ -9633,36 +8825,27 @@ async function handleJjumaWebhook(request, env) {
       return jsonResponse({ status: "error", error: "Missing webhook signature" }, 401);
     }
     const timestampHeader = String(request.headers.get("x-jjuma-timestamp") || "").trim();
-    if (!timestampHeader) {
-      return jsonResponse({ status: "error", error: "Missing webhook timestamp" }, 401);
+    if (timestampHeader) {
+      const tsMs = Date.parse(timestampHeader);
+      if (Number.isNaN(tsMs) || Math.abs(Date.now() - tsMs) > 5 * 60 * 1e3) {
+        return jsonResponse({ status: "error", error: "Stale or invalid webhook timestamp" }, 401);
+      }
     }
-    const tsMs = Date.parse(timestampHeader);
-    if (Number.isNaN(tsMs) || Math.abs(Date.now() - tsMs) > 5 * 60 * 1e3) {
-      return jsonResponse({ status: "error", error: "Stale or invalid webhook timestamp" }, 401);
-    }
-    const signedPayload = `${timestampHeader}.${rawBody}`;
+    const signedPayload = timestampHeader ? `${timestampHeader}.${rawBody}` : rawBody;
     const computed = await hmacSha256Hex(webhookSecret, signedPayload);
     if (!timingSafeEqualHex(computed, signature)) {
       return jsonResponse({ status: "error", error: "Invalid webhook signature" }, 401);
     }
     const event = rawBody ? JSON.parse(rawBody) : {};
     const eventName = String(request.headers.get("x-jjuma-event") || event?.event || "").trim().toLowerCase();
-    const eventId = String(event?.event_id || event?.delivery_id || request.headers.get("x-jjuma-delivery-id") || "").trim();
+    const eventId = String(event?.event_id || request.headers.get("x-jjuma-delivery-id") || "").trim();
     const eventData = event?.data || event;
     if (eventName === "webhook.test") {
       return jsonResponse({ status: "ok", received: true, test: true, signatureVerified: true });
     }
-    if (!eventId || eventId.length > 200) {
-      return jsonResponse({ status: "error", error: "Missing or invalid webhook event/delivery ID" }, 400);
-    }
     const db = resolveD1Binding(env);
-    if (!db) {
-      return jsonResponse({ status: "error", error: "Payment database is unavailable; webhook was not processed." }, 503);
-    }
-    if (!await ensureD1Schema(db)) {
-      return jsonResponse({ status: "error", error: "Payment database schema is unavailable; webhook was not processed." }, 503);
-    }
     if (db) {
+      await ensureD1Schema(db);
       if (eventId) {
         const seen = await db.prepare(`SELECT event_id FROM webhook_events WHERE event_id = ? LIMIT 1`).bind(eventId).first().catch(() => null);
         if (seen?.event_id) {
@@ -9671,7 +8854,7 @@ async function handleJjumaWebhook(request, env) {
       }
     }
     const dataType = String(eventData?.type || "").toLowerCase();
-    const isWithdrawalEvent = eventName.startsWith("withdrawal.") || eventName.startsWith("payout.") || eventName.startsWith("transfer.") || dataType === "third_party_payout" || dataType === "withdrawal" || dataType === "payout" || Boolean(eventData?.payout_status);
+    const isWithdrawalEvent = eventName.startsWith("withdrawal.") || eventName.startsWith("payout.") || dataType === "third_party_payout" || dataType === "withdrawal";
     if (isWithdrawalEvent && db) {
       const jjumaId = String(eventData?.id || "").trim();
       const merchantRef = String(eventData?.merchant_reference || eventData?.reference || "").trim();
@@ -9701,15 +8884,14 @@ async function handleJjumaWebhook(request, env) {
           authData?.provider_confirmed ?? eventData?.provider_confirmed,
           authData?.payout_status || eventData?.payout_status
         );
-        const failureReasonRaw = authData?.failure_reason || eventData?.failure_reason || authData?.reason || eventData?.reason || (["failed", "rejected", "cancelled"].includes(nextStatus) ? authData?.message || eventData?.message || authData?.error || eventData?.error || "Payout failed at JjumaPay" : "");
         await reconcileAmbassadorWithdrawalInWorker(db, w, {
           nextStatus,
           payoutStatus: String(authData?.payout_status || eventData?.payout_status || ""),
           jjumaReference: String(authData?.id || jjumaId || w.jjumaReference || ""),
-          jjumaFailureReason: failureReasonRaw ? sanitizeWorkerText(failureReasonRaw, 280) : void 0,
+          jjumaFailureReason: authData?.failure_reason ? sanitizeWorkerText(authData.failure_reason, 280) : eventData?.failure_reason ? sanitizeWorkerText(eventData.failure_reason, 280) : void 0,
           jjumaFeeUgx: typeof authData?.total_fee === "number" ? authData.total_fee : w.jjumaFeeUgx,
           adminNote: sanitizeWorkerText(
-            failureReasonRaw || w.adminNote || `Webhook ${eventName || "update"}: ${nextStatus}`,
+            authData?.failure_reason || eventData?.failure_reason || w.adminNote || `Webhook ${eventName || "update"}: ${nextStatus}`,
             280
           ),
           actorId: "webhook_jjuma",
@@ -9805,7 +8987,7 @@ function applyAssetHeaders(response, pathname) {
   const headers = new Headers(response.headers);
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
-  headers.set("Permissions-Policy", 'camera=(), microphone=(), geolocation=(self), payment=(self "https://checkout.flutterwave.com" "https://checkout-v3.flutterwave.com" "https://pay.jjuma.com")');
+  headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=(self), payment=()");
   headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   headers.set("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
   if (pathname.endsWith(".apk")) {
@@ -10039,15 +9221,12 @@ async function handleApiRequest(request, env) {
   }
   return null;
 }
-var lastWorkerMaintenanceMs = 0;
 var worker_default = {
   async fetch(request, env, ctx) {
     try {
       const db = resolveD1Binding(env);
       const bucket = resolveR2Binding(env);
-      const nowMs = Date.now();
-      if (db && nowMs - lastWorkerMaintenanceMs >= 12e4) {
-        lastWorkerMaintenanceMs = nowMs;
+      if (db) {
         const p = Promise.all([
           purgeExpiredListingsInWorker(db, bucket, env),
           enforceSubscriptionExpiryInWorker(db)
@@ -10082,74 +9261,20 @@ var worker_default = {
                 const priceDisplay = row.price ? Number(row.price).toLocaleString() : "Negotiable";
                 const title = `${row.title} - UGX ${priceDisplay} | Kumpi Market Uganda`;
                 const description = `Buy ${row.title} for UGX ${priceDisplay} in ${row.district || "Uganda"}. Connect directly with verified sellers on Kumpi Market Uganda.`;
-                const parseImageList = (value) => {
-                  if (Array.isArray(value)) return value;
-                  if (typeof value === "string") {
-                    try {
-                      const parsed = JSON.parse(value);
-                      return Array.isArray(parsed) ? parsed : [];
-                    } catch {
-                      return [];
-                    }
-                  }
-                  return [];
-                };
-                const canonicalOrigin = "https://www.kumpimarketuganda.com";
-                const fallbackImage = `${canonicalOrigin}/assets/aistudio/Gradient_Circular_Commerce_Emblem_8bbda444.png`;
-                const resolveWorkerShareImageUrl = (rawVal) => {
-                  if (typeof rawVal !== "string") return "";
-                  const trimmed = rawVal.trim();
-                  if (!trimmed || trimmed === "null" || trimmed === "undefined") return "";
-                  if (/^(?:data|blob|javascript|vbscript):/i.test(trimmed)) return "";
-                  const uploadsIdx = trimmed.indexOf("/api/uploads?key=");
-                  if (uploadsIdx !== -1) {
-                    const suffix = trimmed.slice(uploadsIdx);
-                    const rawKey = decodeURIComponent(suffix.slice("/api/uploads?key=".length).split("&")[0] || "");
-                    if (!rawKey || rawKey.startsWith("kyc/") || rawKey.startsWith("avatars/")) return "";
-                    return `${canonicalOrigin}${suffix}`;
-                  }
-                  if (trimmed.startsWith("kyc/") || trimmed.startsWith("avatars/")) return "";
-                  if (trimmed.startsWith("listings/")) {
-                    return `${canonicalOrigin}/api/uploads?key=${encodeURIComponent(trimmed)}`;
-                  }
-                  if (trimmed.startsWith("api/uploads")) {
-                    return `${canonicalOrigin}/${trimmed}`;
-                  }
-                  if (trimmed.startsWith("/")) {
-                    return trimmed.startsWith("//") ? "" : `${canonicalOrigin}${trimmed}`;
-                  }
-                  if (!isSafeWorkerMediaUrl(trimmed)) return "";
-                  try {
-                    const parsed = new URL(trimmed);
-                    const host = parsed.hostname.toLowerCase();
-                    if (host === "kumpimarketuganda.com" || host === "www.kumpimarketuganda.com") {
-                      return `${canonicalOrigin}${parsed.pathname}${parsed.search}`;
-                    }
-                    return parsed.protocol === "http:" ? `https://${parsed.host}${parsed.pathname}${parsed.search}` : parsed.toString();
-                  } catch {
-                    return "";
-                  }
-                };
-                const imgs = parseImageList(parsedAd?.images || parsedAd?.imageUrls || row.images_json || row.images);
-                let resolvedImg = "";
-                for (const candidate of imgs) {
-                  resolvedImg = resolveWorkerShareImageUrl(candidate);
-                  if (resolvedImg) break;
+                let imgs = [];
+                try {
+                  imgs = typeof row.images === "string" ? JSON.parse(row.images) : Array.isArray(row.images) ? row.images : [];
+                } catch {
                 }
-                const isListingPhoto = Boolean(resolvedImg);
-                const image = resolvedImg || fallbackImage;
-                const lowerImg = image.toLowerCase();
-                const imageMime = lowerImg.includes(".png") ? "image/png" : lowerImg.includes(".webp") ? "image/webp" : lowerImg.includes(".gif") ? "image/gif" : "image/jpeg";
-                const imageWidth = isListingPhoto ? "1080" : "1254";
-                const imageHeight = isListingPhoto ? "810" : "1254";
-                const shareUrl = `${canonicalOrigin}/?ad=${encodeURIComponent(adId)}`;
+                const rawImg = typeof imgs[0] === "string" ? imgs[0].trim() : "";
+                const image = rawImg && !rawImg.startsWith("data:") && isSafeWorkerMediaUrl(rawImg) ? rawImg : "https://www.kumpimarketuganda.com/assets/aistudio/Gradient_Circular_Commerce_Emblem_8bbda444.png";
+                const shareUrl = `https://www.kumpimarketuganda.com/?ad=${encodeURIComponent(adId)}`;
                 const esc = (s) => String(s || "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/'/g, "&#39;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-                const titleText = String(row.title || "Kumpi Market Uganda");
-                html = html.replace(/<title>.*?<\/title>/i, `<title>${esc(title)}</title>`).replace(/<meta name="description" content=".*?"\s*\/?>/i, `<meta name="description" content="${esc(description)}" />`).replace(/<link rel="canonical" href=".*?"\s*\/?>/i, `<link rel="canonical" href="${esc(shareUrl)}" />`).replace(/<meta property="og:title" content=".*?"\s*\/?>/i, `<meta property="og:title" content="${esc(title)}" />`).replace(/<meta property="og:description" content=".*?"\s*\/?>/i, `<meta property="og:description" content="${esc(description)}" />`).replace(/<meta property="og:type" content=".*?"\s*\/?>/i, `<meta property="og:type" content="product" />`).replace(/<meta property="og:image" content=".*?"\s*\/?>/i, `<meta property="og:image" content="${esc(image)}" />`).replace(/<meta property="og:image:secure_url" content=".*?"\s*\/?>/i, `<meta property="og:image:secure_url" content="${esc(image)}" />`).replace(/<meta property="og:image:type" content=".*?"\s*\/?>/i, `<meta property="og:image:type" content="${esc(imageMime)}" />`).replace(/<meta property="og:image:width" content=".*?"\s*\/?>/i, `<meta property="og:image:width" content="${esc(imageWidth)}" />`).replace(/<meta property="og:image:height" content=".*?"\s*\/?>/i, `<meta property="og:image:height" content="${esc(imageHeight)}" />`).replace(/<meta property="og:image:alt" content=".*?"\s*\/?>/i, `<meta property="og:image:alt" content="${esc(titleText)}" />`).replace(/<meta property="og:url" content=".*?"\s*\/?>/i, `<meta property="og:url" content="${esc(shareUrl)}" />`).replace(/<meta name="twitter:url" content=".*?"\s*\/?>/i, `<meta name="twitter:url" content="${esc(shareUrl)}" />`).replace(/<meta name="twitter:title" content=".*?"\s*\/?>/i, `<meta name="twitter:title" content="${esc(title)}" />`).replace(/<meta name="twitter:description" content=".*?"\s*\/?>/i, `<meta name="twitter:description" content="${esc(description)}" />`).replace(/<meta name="twitter:image" content=".*?"\s*\/?>/i, `<meta name="twitter:image" content="${esc(image)}" />`).replace(/<meta name="twitter:image:alt" content=".*?"\s*\/?>/i, `<meta name="twitter:image:alt" content="${esc(titleText)}" />`);
+                html = html.replace(/<title>.*?<\/title>/i, `<title>${esc(title)}</title>`).replace(/<meta name="description" content=".*?"\s*\/?>/i, `<meta name="description" content="${esc(description)}" />`).replace(/<meta property="og:title" content=".*?"\s*\/?>/i, `<meta property="og:title" content="${esc(title)}" />`).replace(/<meta property="og:description" content=".*?"\s*\/?>/i, `<meta property="og:description" content="${esc(description)}" />`).replace(/<meta property="og:image" content=".*?"\s*\/?>/i, `<meta property="og:image" content="${esc(image)}" />`).replace(/<meta property="og:url" content=".*?"\s*\/?>/i, `<meta property="og:url" content="${esc(shareUrl)}" />`).replace(/<meta name="twitter:title" content=".*?"\s*\/?>/i, `<meta name="twitter:title" content="${esc(title)}" />`).replace(/<meta name="twitter:description" content=".*?"\s*\/?>/i, `<meta name="twitter:description" content="${esc(description)}" />`).replace(/<meta name="twitter:image" content=".*?"\s*\/?>/i, `<meta name="twitter:image" content="${esc(image)}" />`);
               }
             }
             return applyAssetHeaders(
-              new Response(request.method === "HEAD" ? null : html, {
+              new Response(html, {
                 status: assetResponse.status,
                 headers: assetResponse.headers
               }),

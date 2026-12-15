@@ -24,6 +24,8 @@ export const INITIAL_SETTINGS: PlatformSettings = {
   freeRenewalPromoId: 'promo_1',
   heroNotice: 'Notice: Platform requires small publication fee (UGX 5,000) to stop spam & fraud. Ads stay visible for 30 days. Buyers contact sellers directly with zero middleman fees.',
   freeBoostEnabled: false,
+  jjumaDirectPayEnabled: false,
+  jjumaHostedCheckoutUrl: '',
   boostBannerDurationDays: 14,
   boostBannerRotationSeconds: 5,
   packages: DEFAULT_LISTING_PACKAGES,

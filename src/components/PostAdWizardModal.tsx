@@ -1,16 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { Advertisement, PriceType, ItemCondition, User } from '../types';
-import {
-  api,
-  buildJjumaReturnUrl,
-  clearJjumaRequestId,
-  getOrCreateJjumaRequestId,
-  isTerminalPaymentFailure,
-  launchJjumaInlineCheckout,
-  navigateToJjumaCheckout,
-  setActiveCheckoutContext
-} from '../lib/api';
+import { api, getSafeJjumaHostedUrl, setActiveCheckoutContext } from '../lib/api';
 import {
   scanAndStandardizeImageFile,
   scanAndValidateImageUrl,
@@ -107,7 +98,7 @@ export const PostAdWizardModal: React.FC = () => {
         setSellerWhatsapp(accountWhatsapp || editingListing.sellerWhatsapp || accountPhone || '');
         setPaymentPhone(prev => prev || accountPhone || editingListing.sellerPhone || '');
         setDescription(editingListing.description || '');
-        setUploadedImages(Array.isArray(editingListing.images) ? editingListing.images.slice(0, 2) : []);
+        setUploadedImages(Array.isArray(editingListing.images) ? editingListing.images : []);
         setSelectedPackageId(editingListing.packageId || selectedPackageForPost || 'standard');
         setFormPage(2);
       } else if (replacingListing) {
@@ -364,19 +355,11 @@ export const PostAdWizardModal: React.FC = () => {
               clientRequestId: payFlowInfo?.clientRequestId
             }, currentUser).catch(() => {});
           }
-          clearJjumaRequestId(slug);
           await refreshUserSubscription();
           setCreatedListing(liveAd);
           triggerDataRefresh();
           setStep('success');
           addToast(`Payment verified! Advertisement "${liveAd.title}" is now live for ${VISIBILITY_DAYS} days.`, 'success');
-        } else if (isTerminalPaymentFailure(res?.status) && isMounted) {
-          clearInterval(interval);
-          clearJjumaRequestId(slug);
-          setPayFlowInfo(null);
-          const failMsg = res?.message || `Payment ${res?.status}. Please verify your Mobile Money number and try again.`;
-          setValidationBanner(failMsg);
-          addToast(failMsg, 'error');
         }
       } catch {
         // silent check during active polling
@@ -477,9 +460,9 @@ export const PostAdWizardModal: React.FC = () => {
     try {
       const newImages: string[] = [];
       const currentCount = uploadedImages.length;
-      const limit = Math.max(0, 2 - currentCount);
+      const limit = Math.max(0, 4 - currentCount);
       if (limit === 0) {
-        addToast('Maximum 2 photos are allowed per post. Remove a photo before adding another.', 'error');
+        addToast('Maximum 4 photos already attached', 'info');
         return;
       }
 
@@ -496,7 +479,7 @@ export const PostAdWizardModal: React.FC = () => {
       }
 
       if (newImages.length > 0) {
-        setUploadedImages(prev => [...prev, ...newImages].slice(0, 2));
+        setUploadedImages(prev => [...prev, ...newImages].slice(0, 4));
         clearFieldError('images');
         addToast(
           `Scanned & standardized ${newImages.length} photo(s) to ${STANDARD_IMAGE_WIDTH}×${STANDARD_IMAGE_HEIGHT} JPEG!`,
@@ -924,7 +907,8 @@ export const PostAdWizardModal: React.FC = () => {
       let sessionRef = '';
       let sessionRefCode = '';
       let sessionAmount = PUBLISHING_FEE_UGX;
-      let sessionFallbackUrl = '';
+      let sessionCheckoutUrl = '';
+      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.kumpimarketuganda.com';
 
       try {
         const proxyCreated = await api.jjumaProxyCreate({
@@ -934,14 +918,18 @@ export const PostAdWizardModal: React.FC = () => {
           customerName: resolvedCustomerName,
           customerEmail: resolvedCustomerEmail || undefined,
           customerPhone: effectivePaymentPhone,
-          description: `Kumpi Market ${currentPkg.name}: ${title.trim().slice(0, 45)}`,
-          redirectUrl: buildJjumaReturnUrl()
+          redirectUrl: `${origin}/?kmu_pay_return=1`,
+          cancelUrl: `${origin}/?kmu_pay_return=1&status=cancelled`,
+          description: `Kumpi Market ${currentPkg.name}: ${title.trim().slice(0, 45)}`
         });
 
         sessionRef = proxyCreated.transactionId;
         sessionRefCode = proxyCreated.reference;
         sessionAmount = proxyCreated.amountUgx || PUBLISHING_FEE_UGX;
-        sessionFallbackUrl = proxyCreated.checkoutUrl || '';
+        sessionCheckoutUrl = getSafeJjumaHostedUrl(
+          proxyCreated.paymentUrl || proxyCreated.checkoutUrl,
+          sessionRef
+        );
 
         // Fetch live processing fee quote in parallel (non-blocking)
         api
@@ -966,13 +954,18 @@ export const PostAdWizardModal: React.FC = () => {
             amountUgx: PUBLISHING_FEE_UGX,
             customerName: resolvedCustomerName,
             customerEmail: resolvedCustomerEmail || undefined,
-            customerPhone: effectivePaymentPhone
+            customerPhone: effectivePaymentPhone,
+            redirectUrl: `${origin}/?kmu_pay_return=1`,
+            cancelUrl: `${origin}/?kmu_pay_return=1&status=cancelled`
           }, effectiveUser);
 
           sessionRef = jjumaRes.transactionId || jjumaRes.reference;
           sessionRefCode = jjumaRes.reference;
           sessionAmount = jjumaRes.amountUgx || PUBLISHING_FEE_UGX;
-          sessionFallbackUrl = jjumaRes.checkoutUrl || '';
+          sessionCheckoutUrl = getSafeJjumaHostedUrl(
+            jjumaRes.paymentUrl || jjumaRes.checkoutUrl,
+            sessionRef
+          );
         } catch (createErr: any) {
           throw new Error(
             proxyErr?.message ||
@@ -992,9 +985,9 @@ export const PostAdWizardModal: React.FC = () => {
       setDraftAd(draftWithSession);
       setCreatedListing(draftWithSession as any);
       setJjumaSession({
+        paymentUrl: sessionCheckoutUrl,
         transactionId: sessionRef,
         reference: sessionRefCode,
-        fallbackUrl: sessionFallbackUrl || undefined,
         amountUgx: sessionAmount
       });
 
@@ -1053,9 +1046,10 @@ export const PostAdWizardModal: React.FC = () => {
     setIsInitiatingPay(true);
     try {
       const amountToCharge = jjumaSession.amountUgx || PUBLISHING_FEE_UGX;
-      // Reuse the same id for this checkout session after timeouts/retries.
-      const clientRequestId = getOrCreateJjumaRequestId(jjumaSession.transactionId, 'kmu');
-      const returnUrl = buildJjumaReturnUrl(jjumaSession.transactionId, jjumaSession.reference);
+      const clientRequestId = `kmu-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.kumpimarketuganda.com';
+      const returnUrl = `${origin}/?kmu_pay_return=1&slug=${encodeURIComponent(jjumaSession.transactionId)}&ref=${encodeURIComponent(jjumaSession.reference)}`;
+
       const payRes = await api.jjumaProxyPay({
         slug: jjumaSession.transactionId,
         senderName: cleanName,
@@ -1067,13 +1061,11 @@ export const PostAdWizardModal: React.FC = () => {
         redirectUrl: returnUrl
       });
 
-      const resolvedReqId = payRes.clientRequestId || clientRequestId;
-      const resolvedRefCode = payRes.referenceCode || jjumaSession.reference;
       const draftWithPayInfo = {
         ...(draftAd || createdListing),
         jjumaTransactionId: jjumaSession.transactionId,
-        jjumaReference: resolvedRefCode,
-        clientRequestId: resolvedReqId
+        jjumaReference: payRes.referenceCode || jjumaSession.reference,
+        clientRequestId: payRes.clientRequestId || clientRequestId
       };
       setDraftAd(draftWithPayInfo);
 
@@ -1081,25 +1073,23 @@ export const PostAdWizardModal: React.FC = () => {
         type: 'posting',
         slug: jjumaSession.transactionId,
         reference: jjumaSession.reference,
-        referenceCode: resolvedRefCode,
-        clientRequestId: resolvedReqId,
+        referenceCode: payRes.referenceCode || jjumaSession.reference,
+        clientRequestId: payRes.clientRequestId || clientRequestId,
         draftAd: draftWithPayInfo,
         feePaidUgx: amountToCharge,
         durationDays: VISIBILITY_DAYS
       });
 
-      const fallbackUrl = payRes.checkoutUrl || jjumaSession.fallbackUrl || '';
       setPayFlowInfo({
         action: payRes.action,
         redirectRequired: payRes.redirectRequired,
-        checkoutUrl: fallbackUrl,
-        clientRequestId: resolvedReqId,
-        referenceCode: resolvedRefCode,
+        checkoutUrl: payRes.checkoutUrl,
+        clientRequestId: payRes.clientRequestId || clientRequestId,
+        referenceCode: payRes.referenceCode,
         message: payRes.message
       });
 
       if (payRes.verified) {
-        clearJjumaRequestId(jjumaSession.transactionId);
         const liveAd = await api.activateVerifiedDraftListing(
           draftWithPayInfo,
           amountToCharge,
@@ -1111,9 +1101,9 @@ export const PostAdWizardModal: React.FC = () => {
             mode: userSubscription?.hasSubscription ? 'upgrade' : 'purchase',
             transactionId: jjumaSession.transactionId,
             jjumaTransactionId: jjumaSession.transactionId,
-            paymentReference: resolvedRefCode,
-            jjumaReference: resolvedRefCode,
-            clientRequestId: resolvedReqId
+            paymentReference: payRes.referenceCode || jjumaSession.reference,
+            jjumaReference: payRes.referenceCode || jjumaSession.reference,
+            clientRequestId: payRes.clientRequestId || clientRequestId
           }, currentUser).catch(() => {});
         }
         await refreshUserSubscription();
@@ -1124,39 +1114,13 @@ export const PostAdWizardModal: React.FC = () => {
         return;
       }
 
-      if (payRes.action === 'inline' && payRes.flutterwaveCheckout) {
-        const inlineOutcome = await launchJjumaInlineCheckout(payRes.flutterwaveCheckout, {
-          onComplete: (resp: any) => {
-            const rawId = resp?.transaction_id ?? resp?.id;
-            const txnId = rawId ? String(rawId) : undefined;
-            void handleVerifyJjuma(txnId);
-          },
-          onClose: () => {
-            addToast('Payment window closed. Tap "Verify Payment" if you completed authorization.', 'info');
-          }
-        });
-        if (inlineOutcome === 'opened') {
-          addToast(payRes.message || 'Complete Mobile Money payment in the secure payment overlay.', 'info');
+      if (payRes.redirectRequired && payRes.checkoutUrl) {
+        const safeRedirectUrl = getSafeJjumaHostedUrl(payRes.checkoutUrl, jjumaSession.transactionId);
+        if (safeRedirectUrl) {
+          addToast('Opening Jjuma Hosted Checkout...', 'info');
+          window.location.href = safeRedirectUrl;
           return;
         }
-        if (fallbackUrl) {
-          setPayFlowInfo(prev => (prev ? { ...prev, action: 'redirect', redirectRequired: true, checkoutUrl: fallbackUrl } : prev));
-          if (navigateToJjumaCheckout(fallbackUrl)) {
-            addToast('Redirecting to Jjuma Pay secure checkout...', 'info');
-            return;
-          }
-          addToast('Tap "Continue to Secure Checkout" below to complete payment.', 'info');
-          return;
-        }
-      }
-
-      if (payRes.redirectRequired && fallbackUrl) {
-        if (navigateToJjumaCheckout(fallbackUrl)) {
-          addToast('Redirecting to Jjuma Pay secure checkout...', 'info');
-          return;
-        }
-        addToast(payRes.message || 'Tap "Continue to Secure Checkout" below to complete payment.', 'info');
-        return;
       }
 
       addToast(
@@ -1164,21 +1128,45 @@ export const PostAdWizardModal: React.FC = () => {
         'info'
       );
     } catch (err: any) {
-      clearJjumaRequestId(jjumaSession.transactionId);
-      const errMsg = err?.message || 'Unable to start Jjuma Pay API checkout. Please verify your phone number and try again.';
-      setValidationBanner(errMsg);
-      addToast(errMsg, 'error');
+      addToast(err?.message || 'Unable to start Jjuma Pay API checkout. Please verify your phone number and try again.', 'error');
     } finally {
       setIsInitiatingPay(false);
     }
   };
 
-  const handleVerifyJjuma = async (providerTxnId?: string) => {
+  const handleOpenHostedCheckout = () => {
+    if (!jjumaSession?.transactionId) {
+      setValidationBanner('Checkout session is not ready yet. Please go back and try again.');
+      scrollCheckoutTop();
+      return;
+    }
+    const hostedUrl = getSafeJjumaHostedUrl(
+      payFlowInfo?.checkoutUrl || jjumaSession.paymentUrl,
+      jjumaSession.transactionId
+    );
+    if (!hostedUrl) {
+      addToast('Hosted Checkout link is unavailable right now. Please try again.', 'error');
+      return;
+    }
+    const amountToCharge = jjumaSession.amountUgx || PUBLISHING_FEE_UGX;
+    setActiveCheckoutContext({
+      type: 'posting',
+      slug: jjumaSession.transactionId,
+      reference: jjumaSession.reference,
+      referenceCode: payFlowInfo?.referenceCode || jjumaSession.reference,
+      clientRequestId: payFlowInfo?.clientRequestId,
+      draftAd: draftAd || createdListing,
+      feePaidUgx: amountToCharge,
+      durationDays: VISIBILITY_DAYS
+    });
+    window.location.href = hostedUrl;
+  };
+
+  const handleVerifyJjuma = async () => {
     setIsVerifyingJjuma(true);
     try {
       const slug = jjumaSession?.transactionId || (createdListing as any)?.jjumaTransactionId || '';
       const ref = payFlowInfo?.referenceCode || jjumaSession?.reference || (createdListing as any)?.jjumaReference || '';
-      const safeProviderTxnId = typeof providerTxnId === 'string' && providerTxnId.trim() ? providerTxnId.trim() : undefined;
       if (!slug && !ref) {
         addToast('No active checkout session found to verify.', 'error');
         return;
@@ -1187,12 +1175,10 @@ export const PostAdWizardModal: React.FC = () => {
       const res = await api.jjumaProxyStatus({
         slug: slug || undefined,
         ref: ref || undefined,
-        clientRequestId: payFlowInfo?.clientRequestId,
-        providerTxnId: safeProviderTxnId
+        clientRequestId: payFlowInfo?.clientRequestId
       });
 
       if (res?.verified) {
-        clearJjumaRequestId(slug);
         const baseDraft = draftAd || createdListing;
         const liveAd =
           res.listing ||
@@ -1223,12 +1209,6 @@ export const PostAdWizardModal: React.FC = () => {
         setStep('success');
         addToast(`Payment verified! Advertisement "${liveAd.title}" is now active and live for ${VISIBILITY_DAYS} days.`, 'success');
         return;
-      } else if (isTerminalPaymentFailure(res?.status)) {
-        clearJjumaRequestId(slug);
-        setPayFlowInfo(null);
-        const failMsg = res?.message || `Payment ${res?.status}. Please tap Pay Now to try again.`;
-        setValidationBanner(failMsg);
-        addToast(failMsg, 'error');
       } else {
         addToast(res?.message || 'Payment is still awaiting confirmation. Complete payment or enter your PIN on your phone, then check again.', 'info');
       }
@@ -1675,15 +1655,15 @@ export const PostAdWizardModal: React.FC = () => {
                       <span>{isProcessingImage ? 'Processing Photo...' : 'Select Photos from Device'}</span>
                       <input
                         type="file"
-                        accept="image/jpeg,image/png,.jpg,.jpeg,.png"
+                        accept="image/jpeg,image/png,image/webp,image/gif"
                         multiple
-                        disabled={uploadedImages.length >= 2 || isProcessingImage}
+                        disabled={uploadedImages.length >= 4 || isProcessingImage}
                         onChange={handleFileUpload}
                         className="hidden"
                       />
                     </label>
                     <p className="text-[10.5px] text-slate-500">
-                      Maximum 2 photos. Files are security-checked and auto-standardized to {STANDARD_IMAGE_WIDTH}×{STANDARD_IMAGE_HEIGHT} JPEG.
+                      Auto-standardized to {STANDARD_IMAGE_WIDTH}×{STANDARD_IMAGE_HEIGHT} JPEG.
                     </p>
                   </div>
 
@@ -1934,7 +1914,7 @@ export const PostAdWizardModal: React.FC = () => {
                   {isSubmitting ? (
                     <>
                       <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      <span>Posting...</span>
+                      <span>Processing...</span>
                     </>
                   ) : (
                     <>
@@ -1987,7 +1967,7 @@ export const PostAdWizardModal: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => void handleVerifyJjuma()}
+                onClick={handleVerifyJjuma}
                 disabled={isVerifyingJjuma}
                 className="px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg cursor-pointer flex items-center gap-1.5 shadow-xs transition-all disabled:opacity-60"
               >
@@ -2077,62 +2057,67 @@ export const PostAdWizardModal: React.FC = () => {
                 </div>
               </div>
 
-              {/* Active API Mobile Money PIN / Gateway Authorization Status */}
+              {/* Active API Mobile Money PIN Prompt Status */}
               {payFlowInfo && (
-                <div className="p-2.5 bg-amber-50 border border-amber-300 rounded-xl space-y-1.5">
+                <div className="p-2.5 bg-amber-50 border border-amber-300 rounded-xl space-y-1">
                   <div className="flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
-                    <span className="text-[11px] font-bold text-amber-950">
-                      {payFlowInfo.redirectRequired ? 'Complete Payment Authorization' : 'Waiting for PIN Confirmation'}
-                    </span>
+                    <span className="text-[11px] font-bold text-amber-950">Waiting for PIN Confirmation</span>
                   </div>
                   <p className="text-[11px] text-amber-900 leading-snug">
                     {payFlowInfo.message || `Check ${paymentPhone} and enter your Mobile Money PIN.`}
                   </p>
-                  {payFlowInfo.redirectRequired && payFlowInfo.checkoutUrl && (
-                    <a
-                      href={payFlowInfo.checkoutUrl}
-                      target={typeof window !== 'undefined' && window.self === window.top ? '_self' : '_blank'}
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold"
-                    >
-                      <span>Continue to Jjuma Pay Secure Checkout</span>
-                      <ExternalLink className="w-3 h-3" />
-                    </a>
-                  )}
                 </div>
               )}
             </div>
 
             {/* Sticky Always-Visible Payment Footer */}
-            <div className="shrink-0 border-t border-slate-200 bg-white px-3 py-2 space-y-1">
+            <div className="shrink-0 border-t border-slate-200 bg-white px-3 py-2 space-y-1.5">
+              {Boolean(settings?.jjumaDirectPayEnabled) && (
+                <button
+                  type="button"
+                  onClick={handleTriggerJjumaPay}
+                  disabled={isInitiatingPay}
+                  className="w-full min-h-[38px] py-2 px-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                >
+                  {isInitiatingPay ? (
+                    <>
+                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                      <span>Connecting to Jjuma Pay...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Smartphone className="w-4 h-4" />
+                      <span>
+                        {payFlowInfo
+                          ? `Resend Direct PIN Prompt (UGX ${(jjumaQuote?.totalToPay || jjumaSession?.amountUgx || PUBLISHING_FEE_UGX).toLocaleString()})`
+                          : `Pay UGX ${(jjumaQuote?.totalToPay || jjumaSession?.amountUgx || PUBLISHING_FEE_UGX).toLocaleString()} via Mobile Money PIN`}
+                      </span>
+                    </>
+                  )}
+                </button>
+              )}
+
               <button
                 type="button"
-                onClick={handleTriggerJjumaPay}
+                onClick={handleOpenHostedCheckout}
                 disabled={isInitiatingPay}
-                className="w-full min-h-[38px] py-2 px-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer"
+                className={`w-full min-h-[38px] py-2 px-3 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-60 ${
+                  Boolean(settings?.jjumaDirectPayEnabled)
+                    ? 'bg-slate-900 hover:bg-slate-800 text-white'
+                    : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm'
+                }`}
               >
-                {isInitiatingPay ? (
-                  <>
-                    <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    <span>Connecting to Jjuma Pay...</span>
-                  </>
-                ) : (
-                  <>
-                    <CreditCard className="w-4 h-4" />
-                    <span>
-                      {payFlowInfo
-                        ? `Resend Prompt (UGX ${(jjumaQuote?.totalToPay || jjumaSession?.amountUgx || PUBLISHING_FEE_UGX).toLocaleString()})`
-                        : `Pay UGX ${(jjumaQuote?.totalToPay || jjumaSession?.amountUgx || PUBLISHING_FEE_UGX).toLocaleString()} Now`}
-                    </span>
-                  </>
-                )}
+                <ExternalLink className="w-4 h-4" />
+                <span>
+                  {`Pay UGX ${(jjumaQuote?.totalToPay || jjumaSession?.amountUgx || PUBLISHING_FEE_UGX).toLocaleString()} via Jjuma Hosted Checkout`}
+                </span>
               </button>
 
               <div className="flex items-center justify-center text-[11px]">
                 <button
                   type="button"
-                  onClick={() => void handleVerifyJjuma()}
+                  onClick={handleVerifyJjuma}
                   disabled={isVerifyingJjuma}
                   className="text-slate-700 hover:text-emerald-700 font-bold cursor-pointer flex items-center gap-1.5 py-1"
                 >
