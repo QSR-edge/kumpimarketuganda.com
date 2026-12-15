@@ -201,18 +201,29 @@ function sanitizeRedirectUrl(raw: unknown, defaultFallback = 'https://www.kumpim
 }
 
 function sanitizeJjumaCheckoutUrl(rawUrl: unknown, transactionId: string): string {
-  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return '';
-  try {
-    const u = new URL(rawUrl.trim());
-    if (
-      u.protocol === 'https:' &&
-      u.hostname.toLowerCase() === 'pay.jjuma.com' &&
-      u.pathname === `/pay/${encodeURIComponent(String(transactionId || '').trim())}`
-    ) {
-      return u.toString();
-    }
-  } catch {}
-  return '';
+  const id = String(transactionId || '').trim();
+  if (!id || !/^[A-Za-z0-9_.-]{2,160}$/.test(id)) return '';
+  const canonicalUrl = `https://pay.jjuma.com/pay/${encodeURIComponent(id)}`;
+
+  // Trust only JJuma's customer checkout host and exact transaction path.
+  // Never forward a merchant dashboard/login URL to the customer.
+  if (typeof rawUrl === 'string' && rawUrl.trim()) {
+    try {
+      const u = new URL(rawUrl.trim());
+      if (
+        u.protocol === 'https:' &&
+        u.hostname.toLowerCase() === 'pay.jjuma.com' &&
+        u.pathname === `/pay/${encodeURIComponent(id)}`
+      ) {
+        return u.toString();
+      }
+    } catch {}
+  }
+
+  // JJuma's documented hosted checkout route is deterministic from transaction_id.
+  // If the API returns a missing or unsafe URL (including dashboard.jjuma.com),
+  // use the documented customer checkout route rather than redirecting to merchant login.
+  return canonicalUrl;
 }
 
 function normalizeUgandaPhone(raw: unknown): string {
