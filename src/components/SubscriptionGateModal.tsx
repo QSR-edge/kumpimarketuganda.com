@@ -443,7 +443,7 @@ export const SubscriptionGateModal: React.FC = () => {
       if (payRes.redirectRequired && payRes.checkoutUrl) {
         const safeRedirectUrl = getSafeJjumaHostedUrl(payRes.checkoutUrl, jjumaSession.transactionId);
         if (safeRedirectUrl) {
-          setHostedCheckoutUrl(safeRedirectUrl);
+          addToast('This payment requires the provider-hosted checkout page. To keep merchant identity and verification details hidden, use the Kumpi Mobile Money payment prompt instead.', 'warning');
           return;
         }
       }
@@ -486,7 +486,7 @@ export const SubscriptionGateModal: React.FC = () => {
       subscriptionPackageId: selectedPkg.id,
       subscriptionMode: checkoutMode
     });
-    setHostedCheckoutUrl(hostedUrl);
+    addToast('Provider-hosted checkout is not opened because its page displays provider-controlled merchant and verification details. Use the Kumpi payment prompt instead.', 'warning');
   };
 
   const handleVerifyPayment = async () => {
@@ -525,7 +525,7 @@ export const SubscriptionGateModal: React.FC = () => {
       onClick={(e) => {
         if (e.target === e.currentTarget) setSubscriptionGateOpen(false);
       }}
-      className="fixed inset-0 z-[80] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-[80] bg-slate-950/20 flex items-center justify-center p-2 sm:p-4 overflow-y-auto pointer-events-auto"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -807,6 +807,32 @@ export const SubscriptionGateModal: React.FC = () => {
                 </div>
               </div>
 
+              <section aria-label="Payment summary" className="p-3.5 rounded-xl border border-slate-200 bg-white space-y-3">
+                <h3 className="text-xs font-black uppercase tracking-wide text-slate-900">Payment Summary</h3>
+                <div className="flex items-center justify-between gap-3 text-xs">
+                  <span className="text-slate-600">Currency</span>
+                  <strong className="text-slate-900">UGX - Ugandan Shilling</strong>
+                </div>
+                <div className="flex items-center justify-between gap-3 text-xs">
+                  <span className="text-slate-600">Amount</span>
+                  <strong className="text-slate-900 tabular-nums">UGX {(jjumaQuote?.amount || jjumaSession.amountUgx).toLocaleString()}</strong>
+                </div>
+                <div className="border-t border-slate-100 pt-2 space-y-2">
+                  <div className="flex items-center justify-between gap-3 text-xs">
+                    <span className="text-slate-600">Payment amount</span>
+                    <strong className="text-slate-900 tabular-nums">UGX {(jjumaQuote?.amount || jjumaSession.amountUgx).toLocaleString()}</strong>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 text-xs">
+                    <span className="text-slate-600">Transaction fee</span>
+                    <strong className="text-slate-900 tabular-nums">{jjumaQuote ? `UGX ${jjumaQuote.processingFee.toLocaleString()}` : '—'}</strong>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 border-t border-slate-200 pt-2">
+                    <span className="font-extrabold text-slate-900">Total to pay</span>
+                    <strong className="text-base font-black text-emerald-800 tabular-nums">UGX {(jjumaQuote?.totalToPay || jjumaSession.amountUgx).toLocaleString()}</strong>
+                  </div>
+                </div>
+              </section>
+
               <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
                 <div className="font-bold text-slate-800 flex items-center gap-1.5">
                   <Smartphone className="w-4 h-4 text-emerald-700" />
@@ -944,33 +970,7 @@ export const SubscriptionGateModal: React.FC = () => {
           </div>
         )}
       </div>
-      {hostedCheckoutUrl && (
-        <div className="fixed inset-0 z-[110] bg-white flex flex-col overflow-hidden overscroll-none" role="dialog" aria-modal="true" aria-label="JjumaPay secure checkout">
-          <div className="h-14 shrink-0 bg-slate-950 text-white flex items-center justify-between px-3 shadow-md">
-            <div className="min-w-0">
-              <div className="text-sm font-extrabold">Kumpi Market · Secure Payment</div>
-              <div className="text-[10px] text-slate-300 truncate">JjumaPay hosted checkout · stays inside Kumpi</div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setHostedCheckoutUrl('')}
-              className="ml-3 shrink-0 rounded-lg bg-white/10 hover:bg-white/20 px-3 py-2 text-xs font-bold"
-              aria-label="Close payment browser"
-            >
-              Close
-            </button>
-          </div>
-          <iframe
-            title="JjumaPay hosted checkout"
-            src={hostedCheckoutUrl}
-            className="w-full flex-1 border-0 bg-white overflow-hidden"
-            scrolling="no"
-            style={{ overflow: 'hidden', touchAction: 'none', overscrollBehavior: 'none' }}
-            allow="payment *; clipboard-read; clipboard-write"
-            referrerPolicy="strict-origin-when-cross-origin"
-          />
-        </div>
-      )}
+}
     </div>
   );
 };
