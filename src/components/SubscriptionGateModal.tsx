@@ -361,14 +361,20 @@ export const SubscriptionGateModal: React.FC = () => {
       // Calculate and retain the payment summary as soon as a package is tapped.
       // This quote is for displaying the breakdown; JJuma hosted checkout remains
       // authoritative for the amount it actually collects.
-      const quote = await api.jjumaProxyQuote(sessionId, sessionAmount);
-      setJjumaQuote({
-        amount: quote.amount,
-        processingFee: quote.processingFee,
-        totalToPay: quote.totalToPay
-      });
+      try {
+        const quote = await api.jjumaProxyQuote(sessionId, sessionAmount);
+        setJjumaQuote({
+          amount: quote.amount,
+          processingFee: quote.processingFee,
+          totalToPay: quote.totalToPay
+        });
+      } catch (quoteErr) {
+        // A quote-service issue must not block a valid hosted checkout session.
+        console.warn('Kumpi payment quote unavailable; continuing to JJuma checkout.', quoteErr);
+        setJjumaQuote(null);
+      }
 
-      // Continue automatically after calculation: no second Kumpi Pay tap.
+      // Continue automatically after the quote attempt: no second Kumpi Pay tap.
       if (sessionCheckoutUrl && !settings?.jjumaDirectPayEnabled) {
         setHostedCheckoutUrl(sessionCheckoutUrl);
       } else {
