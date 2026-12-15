@@ -358,18 +358,22 @@ export const SubscriptionGateModal: React.FC = () => {
         subscriptionMode: mode
       });
 
-      api
-        .jjumaProxyQuote(sessionId, sessionAmount)
-        .then((q) => {
-          setJjumaQuote({
-            amount: q.amount,
-            processingFee: q.processingFee,
-            totalToPay: q.totalToPay
-          });
-        })
-        .catch(() => {});
+      // Calculate the final checkout amount before opening the hosted payment browser.
+      const quote = await api.jjumaProxyQuote(sessionId, sessionAmount);
+      const calculatedQuote = {
+        amount: quote.amount,
+        processingFee: quote.processingFee,
+        totalToPay: quote.totalToPay
+      };
+      setJjumaQuote(calculatedQuote);
 
-      setStep('checkout');
+      if (sessionCheckoutUrl) {
+        // Open hosted checkout directly from the selected package; skip the extra checkout-details page.
+        setHostedCheckoutUrl(sessionCheckoutUrl);
+      } else {
+        // Keep the existing in-app checkout as a safe fallback if no hosted URL was returned.
+        setStep('checkout');
+      }
     } catch (err: any) {
       addToast(err?.message || 'Unable to initialize JjumaPay checkout session.', 'error');
     } finally {
@@ -945,7 +949,7 @@ export const SubscriptionGateModal: React.FC = () => {
         )}
       </div>
       {hostedCheckoutUrl && (
-        <div className="fixed top-[56px] sm:top-[60px] bottom-[58px] left-0 right-0 z-[35] bg-white flex flex-col overflow-hidden overscroll-none" role="dialog" aria-modal="true" aria-label="JjumaPay secure checkout">
+        <div className="fixed top-[64px] sm:top-[68px] bottom-[66px] left-2 right-2 z-[35] bg-white rounded-xl shadow-xl flex flex-col overflow-hidden overscroll-none" role="dialog" aria-modal="true" aria-label="JjumaPay secure checkout">
           <div className="h-14 shrink-0 bg-slate-950 text-white flex items-center justify-between px-3 shadow-md">
             <div className="min-w-0">
               <div className="text-sm font-extrabold">Kumpi Market · Secure Payment</div>
