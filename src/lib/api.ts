@@ -199,9 +199,29 @@ export function clearActiveCheckoutContext(): void {
   setActiveCheckoutContext(null);
 }
 
-export function getSafeJjumaHostedUrl(_rawUrl?: string, transactionId?: string): string {
-  // Build the payer checkout URL ourselves; never follow a gateway URL that
-  // could send a customer to the merchant dashboard/login.
+export function getSafeJjumaHostedUrl(rawUrl?: string, transactionId?: string): string {
+  // JJuma's create-payment API returns the exact payer checkout URL.
+  // Preserve that URL, but only allow the official hosted-checkout origin;
+  // never send a customer to the merchant dashboard or an arbitrary domain.
+  const candidate = String(rawUrl || '').trim();
+  if (candidate) {
+    try {
+      const parsed = new URL(candidate);
+      if (
+        parsed.protocol === 'https:' &&
+        parsed.hostname === 'pay.jjuma.com' &&
+        !parsed.username &&
+        !parsed.password
+      ) {
+        return parsed.toString();
+      }
+    } catch {
+      return '';
+    }
+    return '';
+  }
+
+  // Compatibility fallback for older sessions that stored only a transaction ID.
   const id = String(transactionId || '').trim();
   if (!id || !/^[A-Za-z0-9_.-]{2,160}$/.test(id)) return '';
   return `https://pay.jjuma.com/pay/${encodeURIComponent(id)}`;
