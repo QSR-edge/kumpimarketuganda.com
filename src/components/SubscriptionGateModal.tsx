@@ -945,7 +945,7 @@ export const SubscriptionGateModal: React.FC = () => {
         )}
       </div>
       {hostedCheckoutUrl && (
-        <div className="fixed inset-0 z-[110] bg-white flex flex-col" role="dialog" aria-modal="true" aria-label="JjumaPay secure checkout">
+        <div className="fixed inset-0 z-[110] bg-white flex flex-col overflow-hidden overscroll-none" role="dialog" aria-modal="true" aria-label="JjumaPay secure checkout">
           <div className="h-14 shrink-0 bg-slate-950 text-white flex items-center justify-between px-3 shadow-md">
             <div className="min-w-0">
               <div className="text-sm font-extrabold">Kumpi Market · Secure Payment</div>
@@ -963,7 +963,9 @@ export const SubscriptionGateModal: React.FC = () => {
           <iframe
             title="JjumaPay hosted checkout"
             src={hostedCheckoutUrl}
-            className="w-full flex-1 border-0 bg-white"
+            className="w-full flex-1 border-0 bg-white overflow-hidden"
+            scrolling="no"
+            style={{ overflow: 'hidden', touchAction: 'pan-x' }}
             allow="payment *; clipboard-read; clipboard-write"
             referrerPolicy="strict-origin-when-cross-origin"
           />
