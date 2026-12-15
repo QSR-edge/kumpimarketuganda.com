@@ -199,15 +199,14 @@ export function clearActiveCheckoutContext(): void {
   setActiveCheckoutContext(null);
 }
 
-export function getSafeJjumaHostedUrl(rawUrl?: string, _transactionId?: string): string {
+export function getSafeJjumaHostedUrl(rawUrl?: string, transactionId?: string): string {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) return '';
   try {
     const u = new URL(rawUrl.trim());
     if (
       u.protocol === 'https:' &&
       u.hostname.toLowerCase() === 'pay.jjuma.com' &&
-      u.pathname.startsWith('/pay/') &&
-      u.pathname.length > '/pay/'.length
+      u.pathname === `/pay/${encodeURIComponent(String(transactionId || '').trim())}`
     ) {
       return u.toString();
     }
