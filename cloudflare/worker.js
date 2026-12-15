@@ -1166,17 +1166,15 @@ function sanitizeWorkerRedirectUrl(raw, defaultFallback = "https://www.kumpimark
 function sanitizeWorkerJjumaCheckoutUrl(rawUrl, transactionId) {
   const id = String(transactionId || "").trim();
   if (!id || !/^[A-Za-z0-9_.-]{2,160}$/.test(id)) return "";
-  const canonicalUrl = `https://pay.jjuma.com/pay/${encodeURIComponent(id)}`;
-  if (typeof rawUrl === "string" && rawUrl.trim()) {
-    try {
-      const u = new URL(rawUrl.trim());
-      if (u.protocol === "https:" && u.hostname.toLowerCase() === "pay.jjuma.com" && u.pathname === `/pay/${encodeURIComponent(id)}`) {
-        return u.toString();
-      }
-    } catch {
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) return "";
+  try {
+    const u = new URL(rawUrl.trim());
+    if (u.protocol === "https:" && u.hostname.toLowerCase() === "pay.jjuma.com" && u.pathname === `/pay/${encodeURIComponent(id)}`) {
+      return u.toString();
     }
+  } catch {
   }
-  return canonicalUrl;
+  return "";
 }
 function normalizeUgandaPhone(raw) {
   if (typeof raw !== "string") return "";
