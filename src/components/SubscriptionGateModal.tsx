@@ -367,11 +367,11 @@ export const SubscriptionGateModal: React.FC = () => {
       };
       setJjumaQuote(calculatedQuote);
 
-      if (sessionCheckoutUrl) {
-        // Open hosted checkout directly from the selected package; skip the extra checkout-details page.
+      if (sessionCheckoutUrl && !settings?.jjumaDirectPayEnabled) {
+        // Hosted mode: open payment browser directly and skip the extra checkout-details page.
         setHostedCheckoutUrl(sessionCheckoutUrl);
       } else {
-        // Keep the existing in-app checkout as a safe fallback if no hosted URL was returned.
+        // Direct API mode remains available through the existing in-app payment controls.
         setStep('checkout');
       }
     } catch (err: any) {
