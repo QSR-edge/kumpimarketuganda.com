@@ -486,6 +486,7 @@ export interface PlatformSettings {
   airtelMoneyEnabled: boolean;
   cardPaymentsEnabled: boolean;
   sandboxMode: boolean;
+  hostedCheckoutEnabled?: boolean;
   freePostingEnabled?: boolean;
   freeRenewalEnabled?: boolean;
   freeRenewalLimitPerUser?: number;

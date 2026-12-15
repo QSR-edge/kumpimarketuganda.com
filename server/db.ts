@@ -116,6 +116,7 @@ const defaultSettings: PlatformSettings = {
   airtelMoneyEnabled: true,
   cardPaymentsEnabled: true,
   sandboxMode: true,
+  hostedCheckoutEnabled: true,
   freePostingEnabled: false,
   freeRenewalEnabled: false,
   freeRenewalLimitPerUser: 1,
@@ -2877,6 +2878,28 @@ export class Database {
     );
   }
 
+  getActiveJjumaWithdrawals(userId?: string): AmbassadorWithdrawal[] {
+    const cleanUid = String(userId || '').trim();
+    return (this.data.ambassadorWithdrawals || []).filter((w) => {
+      if (!['pending', 'approved', 'processing'].includes(w.status)) return false;
+      const sentToJjuma =
+        Boolean(w.jjumaReference) ||
+        (Boolean(w.payoutStatus) && w.payoutStatus !== 'validated_test_mode');
+      if (!sentToJjuma) return false;
+      if (!cleanUid) return true;
+      const user = this.getUser(cleanUid) || (cleanUid.includes('@') ? this.getUserByEmail(cleanUid) : undefined);
+      const isUserAdmin = Boolean(
+        (user && (user.role === 'admin' || user.email?.toLowerCase() === ADMIN_EMAIL)) ||
+        cleanUid === 'bpzCx5PnIcQTJKRuq6GHl9mHCnN2' ||
+        cleanUid.toLowerCase() === ADMIN_EMAIL
+      );
+      return (
+        w.userId === cleanUid ||
+        (isUserAdmin && (w.userId === 'bpzCx5PnIcQTJKRuq6GHl9mHCnN2' || w.userId === ADMIN_EMAIL))
+      );
+    });
+  }
+
   requestAmbassadorWithdrawal(params: {
     userId: string;
     userName: string;
@@ -2888,6 +2911,7 @@ export class Database {
     status?: AmbassadorWithdrawal['status'];
     payoutStatus?: string;
     jjumaReference?: string;
+    jjumaFailureReason?: string;
     jjumaFeeUgx?: number;
     jjumaTestMode?: boolean;
     adminNote?: string;
@@ -2958,6 +2982,7 @@ export class Database {
 
     const now = new Date().toISOString();
     const status = params.status || 'pending';
+    const isTerminalRestored = ['failed', 'rejected', 'cancelled'].includes(status);
     const rec: AmbassadorWithdrawal = {
       id: `amb_with_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
       userId: params.userId,
@@ -2973,22 +2998,23 @@ export class Database {
       tariffBandLabel,
       status,
       payoutStatus: params.payoutStatus || '',
+      jjumaFailureReason: params.jjumaFailureReason || '',
       jjumaFeeUgx: params.jjumaFeeUgx,
       jjumaTestMode: params.jjumaTestMode,
       transactionRef: idem || `WDR-${Date.now().toString().slice(-8)}`,
       jjumaReference: params.jjumaReference || '',
       adminNote: params.adminNote || '',
       requestedAt: now,
-      processedAt: status === 'paid' ? now : '',
+      processedAt: status === 'paid' || isTerminalRestored ? now : '',
     };
     this.data.ambassadorWithdrawals.unshift(rec);
     this.addAmbassadorAuditLog({
       actorId: params.userId,
       actorName: rec.userName,
-      action: 'WITHDRAWAL_REQUESTED',
+      action: isTerminalRestored ? 'WITHDRAWAL_FAILED_FUNDS_RESTORED' : 'WITHDRAWAL_REQUESTED',
       targetType: 'withdrawal',
       targetId: rec.id,
-      details: `Requested UGX ${amountUgx.toLocaleString()} (base fee UGX ${baseFeeUgx.toLocaleString()}, Kumpi markup UGX ${kumpiMarkupUgx.toLocaleString()}, total fee UGX ${feeUgx.toLocaleString()}, net UGX ${netAmountUgx.toLocaleString()}) to ${params.network} ${params.userPhone}. Status: ${rec.status}.${rec.jjumaReference ? ` Jjuma ID: ${rec.jjumaReference}.` : ''}`,
+      details: `Requested UGX ${amountUgx.toLocaleString()} (base fee UGX ${baseFeeUgx.toLocaleString()}, Kumpi markup UGX ${kumpiMarkupUgx.toLocaleString()}, total fee UGX ${feeUgx.toLocaleString()}, net UGX ${netAmountUgx.toLocaleString()}) to ${params.network} ${params.userPhone}. Status: ${rec.status}.${rec.jjumaReference ? ` Jjuma ID: ${rec.jjumaReference}.` : ''}${rec.jjumaFailureReason ? ` Reason: ${rec.jjumaFailureReason}. Wallet balance remains available.` : ''}`,
     });
     this.persist();
     return {

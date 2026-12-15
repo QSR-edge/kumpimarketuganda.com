@@ -320,8 +320,43 @@ export async function launchJjumaInlineCheckout(
     return 'unavailable';
   }
   try {
-    fn({
-      ...flutterwaveConfig,
+    const rawCustomer =
+      flutterwaveConfig.customer && typeof flutterwaveConfig.customer === 'object'
+        ? flutterwaveConfig.customer
+        : {};
+    const customerPhone =
+      rawCustomer.phone_number || rawCustomer.phone || rawCustomer.phonenumber || '';
+    const cleanedCustomizations =
+      flutterwaveConfig.customizations && typeof flutterwaveConfig.customizations === 'object'
+        ? Object.fromEntries(
+            Object.entries(flutterwaveConfig.customizations).filter(
+              ([, v]) => typeof v === 'string' && v.trim().length > 0
+            )
+          )
+        : undefined;
+    const {
+      redirect_url: _omitRedirectUrl,
+      redirectUrl: _omitCamelRedirectUrl,
+      ...restConfig
+    } = flutterwaveConfig;
+    const checkoutPayload: Record<string, any> = {
+      ...restConfig,
+      amount: Number(flutterwaveConfig.amount || 0),
+      currency: String(flutterwaveConfig.currency || 'UGX'),
+      payment_options:
+        flutterwaveConfig.payment_options ||
+        'mobilemoneyuganda,card,ussd,banktransfer',
+      customer: {
+        ...rawCustomer,
+        phone_number: customerPhone,
+      },
+      meta:
+        flutterwaveConfig.meta && typeof flutterwaveConfig.meta === 'object'
+          ? flutterwaveConfig.meta
+          : {},
+      subaccounts: Array.isArray(flutterwaveConfig.subaccounts)
+        ? flutterwaveConfig.subaccounts
+        : undefined,
       callback: (resp: any) => {
         try {
           callbacks?.onComplete?.(resp);
@@ -331,8 +366,14 @@ export async function launchJjumaInlineCheckout(
         try {
           callbacks?.onClose?.();
         } catch {}
-      }
-    });
+      },
+    };
+    if (cleanedCustomizations && Object.keys(cleanedCustomizations).length > 0) {
+      checkoutPayload.customizations = cleanedCustomizations;
+    } else {
+      delete checkoutPayload.customizations;
+    }
+    fn(checkoutPayload);
     return 'opened';
   } catch {
     return 'unavailable';
@@ -803,10 +844,26 @@ async function fetchD1Json<T = any>(
         window.dispatchEvent(new CustomEvent('findit:enforcement-sync-needed'));
       } catch {}
     }
-    const err = new Error(json?.error || `Database HTTP ${res.status}`) as Error & { code?: string; status?: number; user?: User };
+    const err = new Error(json?.error || `Database HTTP ${res.status}`) as Error & {
+      code?: string;
+      status?: number;
+      user?: User;
+      withdrawal?: AmbassadorWithdrawal;
+      stats?: AmbassadorStats;
+      referrals?: AmbassadorReferral[];
+      commissions?: AmbassadorCommission[];
+      withdrawals?: AmbassadorWithdrawal[];
+      fundsRestored?: boolean;
+    };
     err.status = res.status;
     if (json?.code) err.code = json.code;
     if (json?.user) err.user = json.user;
+    if (json?.withdrawal) err.withdrawal = json.withdrawal;
+    if (json?.stats) err.stats = json.stats;
+    if (Array.isArray(json?.referrals)) err.referrals = json.referrals;
+    if (Array.isArray(json?.commissions)) err.commissions = json.commissions;
+    if (Array.isArray(json?.withdrawals)) err.withdrawals = json.withdrawals;
+    if (typeof json?.fundsRestored === 'boolean') err.fundsRestored = json.fundsRestored;
     throw err;
   }
   if (json && json.configured === false && json.success === false) {
@@ -3422,14 +3479,21 @@ export const api = {
     clientRequestId?: string;
     message?: string;
   }> => {
-    const idToken = await getFirebaseIdToken();
-    const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
-    if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
-    const response = await fetch(`${API_BASE}/jjuma?action=pay`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload)
-    });
+    const executeProxyPay = async (forceRefresh: boolean) => {
+      const idToken = await getFirebaseIdToken(forceRefresh);
+      const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
+      if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
+      return fetch(`${API_BASE}/jjuma?action=pay`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload)
+      });
+    };
+
+    let response = await executeProxyPay(false);
+    if (response.status === 401) {
+      response = await executeProxyPay(true);
+    }
     const ct = response.headers.get('content-type') || '';
     const data = ct.includes('application/json') ? await response.json().catch(() => ({})) : {};
     // A 409 with an existing in-flight request is recoverable, not a fresh

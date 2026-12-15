@@ -17,6 +17,7 @@ export const INITIAL_SETTINGS: PlatformSettings = {
   airtelMoneyEnabled: true,
   cardPaymentsEnabled: true,
   sandboxMode: true,
+  hostedCheckoutEnabled: true,
   freePostingEnabled: false,
   freeRenewalEnabled: false,
   freeRenewalLimitPerUser: 1,

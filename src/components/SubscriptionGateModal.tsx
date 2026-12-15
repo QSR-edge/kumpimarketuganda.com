@@ -445,7 +445,8 @@ export const SubscriptionGateModal: React.FC = () => {
       if (payRes.action === 'inline' && payRes.flutterwaveCheckout) {
         const inlineOutcome = await launchJjumaInlineCheckout(payRes.flutterwaveCheckout, {
           onComplete: (resp: any) => {
-            const txnId = resp?.transaction_id ? String(resp.transaction_id) : undefined;
+            const rawId = resp?.transaction_id ?? resp?.id;
+            const txnId = rawId ? String(rawId) : undefined;
             void handleVerifyPayment(txnId);
           },
           onClose: () => {
@@ -458,7 +459,12 @@ export const SubscriptionGateModal: React.FC = () => {
         }
         if (fallbackUrl) {
           setPayFlowInfo(prev => (prev ? { ...prev, redirectRequired: true, checkoutUrl: fallbackUrl } : prev));
-          if (navigateToJjumaCheckout(fallbackUrl)) return;
+          if (navigateToJjumaCheckout(fallbackUrl)) {
+            addToast('Redirecting to JjumaPay secure checkout...', 'info');
+            return;
+          }
+          addToast('Tap "Continue to JjumaPay Secure Checkout" below to complete payment.', 'info');
+          return;
         }
       }
 
@@ -854,7 +860,7 @@ export const SubscriptionGateModal: React.FC = () => {
                   {payFlowInfo.redirectRequired && payFlowInfo.checkoutUrl && (
                     <a
                       href={payFlowInfo.checkoutUrl}
-                      target="_top"
+                      target={typeof window !== 'undefined' && window.self === window.top ? '_self' : '_blank'}
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold"
                     >

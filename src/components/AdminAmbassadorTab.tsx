@@ -229,14 +229,34 @@ export const AdminAmbassadorTab: React.FC = () => {
     if (!currentUser) return;
     setBusyKey(busyId);
     try {
-      await api.adminManageAmbassador(payload, currentUser);
-      addToast('Ambassador record updated successfully.', 'success');
+      const res = await api.adminManageAmbassador(payload, currentUser);
+      const wStatus = String(res?.withdrawal?.status || '').toLowerCase();
+      if (['failed', 'rejected', 'cancelled'].includes(wStatus)) {
+        addToast(
+          res?.withdrawal?.jjumaFailureReason ||
+            'Payout failed at JjumaPay. Reserved funds have been returned to the user wallet.',
+          'error'
+        );
+      } else if (wStatus === 'paid') {
+        addToast('Withdrawal disbursed and confirmed Paid!', 'success');
+      } else if (wStatus === 'processing') {
+        addToast('Payout submitted to JjumaPay and is currently processing.', 'info');
+      } else {
+        addToast('Ambassador record updated successfully.', 'success');
+      }
       setActiveActionModal(null);
       setActionNote('');
       setActionRef('');
       await loadAdminAmbassadorData();
     } catch (err: any) {
       addToast(err?.message || 'Failed to execute action.', 'error');
+      if (
+        payload.operation === 'disburse_jjuma' ||
+        payload.operation === 'sync_withdrawal_status' ||
+        err?.fundsRestored
+      ) {
+        await loadAdminAmbassadorData();
+      }
     } finally {
       setBusyKey(null);
     }

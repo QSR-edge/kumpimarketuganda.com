@@ -1,6 +1,8 @@
 import { initializeApp, getApps, setLogLevel as setAppLogLevel } from 'firebase/app';
 import {
   getAuth,
+  initializeAuth,
+  browserPopupRedirectResolver,
   createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
   signInWithPopup,
@@ -15,7 +17,8 @@ import {
   onAuthStateChanged as onFirebaseAuthChanged,
   setPersistence,
   browserLocalPersistence,
-  indexedDBLocalPersistence,
+  browserSessionPersistence,
+  inMemoryPersistence,
   User as FirebaseUser
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -29,21 +32,33 @@ try {
 // Initialize Firebase App
 const app = getApps().find((a) => a.name === '[DEFAULT]') || initializeApp(firebaseConfig);
 
-export const auth = getAuth(app);
-// Always use durable browser storage. Do not continue authentication setup until
-// Firebase confirms persistence; a timeout here could leave the SDK on session-only
-// persistence and sign users out when the browser/app is closed.
+// Prioritize localStorage/session persistence ahead of IndexedDB so mobile browsers,
+// embedded iframes, and locked tabs do not hit DB_TIMEOUT (auth/internal-error).
+export const auth = (() => {
+  if (typeof window === 'undefined') return getAuth(app);
+  try {
+    return initializeAuth(app, {
+      persistence: [browserLocalPersistence, browserSessionPersistence, inMemoryPersistence],
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+  } catch {
+    return getAuth(app);
+  }
+})();
+
 let authPersistencePromise: Promise<void> | null = null;
 
 export function ensureAuthPersistence(): Promise<void> {
   if (typeof window === 'undefined') return Promise.resolve();
   if (!authPersistencePromise) {
-    authPersistencePromise = setPersistence(auth, browserLocalPersistence).catch(async () => {
-      await setPersistence(auth, indexedDBLocalPersistence);
-    }).catch((error) => {
-      authPersistencePromise = null;
-      throw error;
-    });
+    authPersistencePromise = setPersistence(auth, browserLocalPersistence)
+      .catch(async () => {
+        await setPersistence(auth, browserSessionPersistence);
+      })
+      .catch((error) => {
+        authPersistencePromise = null;
+        throw error;
+      });
   }
   return authPersistencePromise;
 }

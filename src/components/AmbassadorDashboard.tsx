@@ -158,6 +158,21 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
   }, [loadAmbassadorData]);
 
   useEffect(() => {
+    if (!isWalletView || !walletAccessVerified || !hasActiveWithdrawal || !currentUser?.id) return;
+    const timer = window.setInterval(async () => {
+      try {
+        const data = await api.getAmbassadorDashboard(currentUser);
+        setStats(data.stats);
+        setReferrals(data.referrals);
+        setCommissions(data.commissions);
+        setWithdrawals(data.withdrawals);
+        setAmbassadorSuspended(Boolean(data.ambassadorSuspended));
+      } catch {}
+    }, 12000);
+    return () => window.clearInterval(timer);
+  }, [isWalletView, walletAccessVerified, hasActiveWithdrawal, currentUser]);
+
+  useEffect(() => {
     if (!mtnEnabled && airtelEnabled) {
       setWithdrawNetwork('airtel_money');
     } else if (mtnEnabled) {
@@ -461,6 +476,17 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
     } catch (err: any) {
       const msg = err?.message || 'Failed to submit withdrawal request.';
       setWithdrawError(msg);
+      if (err?.stats) setStats(err.stats);
+      if (Array.isArray(err?.referrals)) setReferrals(err.referrals);
+      if (Array.isArray(err?.commissions)) setCommissions(err.commissions);
+      if (Array.isArray(err?.withdrawals)) {
+        setWithdrawals(err.withdrawals);
+      } else {
+        void loadAmbassadorData();
+      }
+      if (err?.fundsRestored || ['failed', 'rejected', 'cancelled'].includes(err?.withdrawal?.status)) {
+        addToast('Withdrawal failed at JjumaPay. Your wallet balance has been returned and recorded in Withdrawal History.', 'error');
+      }
       if (err?.status !== 409) {
         const safeUid = String(currentUser?.id || 'usr').replace(/[^A-Za-z0-9._:-]/g, '_').slice(0, 24);
         idempotencyKeyRef.current = `kmu_wdr_${safeUid}_${Date.now()}_${Math.random()
@@ -694,10 +720,17 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
         </div>
 
         <div className="mt-[22px] flex flex-wrap items-center justify-between gap-3 border-t border-white/15 pt-4">
-          <span className="flex items-center text-xs text-[#d1e7dd]">
-            <span className="mr-1.5 inline-block h-[7px] w-[7px] rounded-full bg-green-400" />
-            {hasActiveWithdrawal ? 'Withdrawal processing' : 'Available balance'}
-          </span>
+          <div className="space-y-0.5">
+            <span className="flex items-center text-xs text-[#d1e7dd]">
+              <span className={`mr-1.5 inline-block h-[7px] w-[7px] rounded-full ${hasActiveWithdrawal ? 'bg-amber-400' : 'bg-green-400'}`} />
+              {hasActiveWithdrawal ? 'Withdrawal pending / processing' : 'Available balance'}
+            </span>
+            {pendingBalance > 0 && (
+              <div className="text-[11px] text-[#b7d8ca] tabular-nums">
+                Pending payout reserved: UGX {pendingBalance.toLocaleString()}
+              </div>
+            )}
+          </div>
           <button
             type="button"
             onClick={handleOpenWithdrawModal}
@@ -1044,58 +1077,85 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
           </div>
         ) : (
           <div className="space-y-1.5">
-            {withdrawals.map((w) => (
-              <div
-                key={w.id}
-                className="px-3 py-2.5 bg-slate-50 border border-slate-200/80 rounded-lg space-y-1 text-xs"              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                    <span className="font-bold text-slate-900 tabular-nums">
-                      UGX {Number(w.amountUgx || 0).toLocaleString()}
-                    </span>
-                    <span className="text-[11px] text-slate-500">
-                      {w.network === 'airtel_money' ? 'Airtel Money' : 'MTN MoMo'} · {w.userPhone}
+            {withdrawals.map((w) => {
+              const isPaid = w.status === 'paid';
+              const isFailed = w.status === 'failed' || w.status === 'rejected' || w.status === 'cancelled';
+              const isPendingState = !isPaid && !isFailed;
+              return (
+                <div
+                  key={w.id}
+                  className="px-3 py-2.5 bg-slate-50 border border-slate-200/80 rounded-lg space-y-1 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                      <span className="font-bold text-slate-900 tabular-nums">
+                        UGX {Number(w.amountUgx || 0).toLocaleString()}
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        {w.network === 'airtel_money' ? 'Airtel Money' : 'MTN MoMo'} · {w.userPhone}
+                      </span>
+                    </div>
+                    <span className={`inline-flex items-center gap-1 text-[11px] font-bold capitalize shrink-0 ${getStatusTextClass(w.status)}`}>
+                      {isPaid ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                      ) : isFailed ? (
+                        <XCircle className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <Clock className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span>{w.status}</span>
                     </span>
                   </div>
-                  <span className={`text-[11px] font-bold capitalize shrink-0 ${getStatusTextClass(w.status)}`}>
-                    {w.status}
-                  </span>
-                </div>
 
-                <div className="text-[10.5px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                  {typeof w.feeUgx === 'number' && (
-                    <span className="tabular-nums">
-                      Fee UGX {w.feeUgx.toLocaleString()} · Net{' '}
-                      <strong className="text-emerald-700">
-                        UGX {(w.netAmountUgx ?? Math.max(0, w.amountUgx - w.feeUgx)).toLocaleString()}
-                      </strong>
-                    </span>
-                  )}
-                  <span>
-                    Ref: <code className="font-mono">{w.transactionRef || w.id}</code>
-                  </span>
-                  {w.jjumaReference && <span>Jjuma: {w.jjumaReference}</span>}
-                  <span>{new Date(w.requestedAt).toLocaleString()}</span>
-                </div>
-
-                {w.jjumaTestMode && (
-                  <div className="text-[10.5px] font-semibold text-amber-700">
-                    Test mode validation (no live transfer sent)
-                  </div>
-                )}
-
-                {(w.jjumaFailureReason || w.adminNote) && (
-                  <div className="text-[11px] text-slate-600 bg-white px-2.5 py-1.5 rounded border border-slate-200 flex items-start gap-1.5">
-                    {w.status === 'rejected' || w.status === 'failed' || w.status === 'cancelled' ? (
-                      <XCircle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
-                    ) : (
-                      <Info className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                  <div className="text-[10.5px] text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                    {typeof w.feeUgx === 'number' && (
+                      <span className="tabular-nums">
+                        Fee UGX {w.feeUgx.toLocaleString()} · Net{' '}
+                        <strong className="text-emerald-700">
+                          UGX {(w.netAmountUgx ?? Math.max(0, w.amountUgx - w.feeUgx)).toLocaleString()}
+                        </strong>
+                      </span>
                     )}
-                    <span className="min-w-0 break-words">{w.jjumaFailureReason || w.adminNote}</span>
+                    <span>
+                      Ref: <code className="font-mono">{w.transactionRef || w.id}</code>
+                    </span>
+                    {w.jjumaReference && <span>Jjuma: {w.jjumaReference}</span>}
+                    <span>{new Date(w.requestedAt).toLocaleString()}</span>
                   </div>
-                )}
-              </div>
-            ))}
+
+                  <div
+                    className={`text-[10.5px] font-semibold ${
+                      isPaid ? 'text-emerald-700' : isFailed ? 'text-rose-700' : 'text-amber-700'
+                    }`}
+                  >
+                    {isPaid
+                      ? 'Deducted from wallet balance'
+                      : isFailed
+                        ? 'Withdrawal failed — balance returned to your wallet'
+                        : isPendingState
+                          ? 'Pending payout — balance temporarily reserved'
+                          : ''}
+                  </div>
+
+                  {w.jjumaTestMode && (
+                    <div className="text-[10.5px] font-semibold text-amber-700">
+                      Test mode validation (no live transfer sent)
+                    </div>
+                  )}
+
+                  {(w.jjumaFailureReason || w.adminNote) && (
+                    <div className="text-[11px] text-slate-600 bg-white px-2.5 py-1.5 rounded border border-slate-200 flex items-start gap-1.5">
+                      {isFailed ? (
+                        <XCircle className="w-3.5 h-3.5 text-rose-600 shrink-0 mt-0.5" />
+                      ) : (
+                        <Info className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
+                      )}
+                      <span className="min-w-0 break-words">{w.jjumaFailureReason || w.adminNote}</span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
       </div>

@@ -1150,7 +1150,8 @@ export const MyDashboard: React.FC = () => {
       if (payRes.action === 'inline' && payRes.flutterwaveCheckout) {
         const inlineOutcome = await launchJjumaInlineCheckout(payRes.flutterwaveCheckout, {
           onComplete: (resp: any) => {
-            const txnId = resp?.transaction_id ? String(resp.transaction_id) : undefined;
+            const rawId = resp?.transaction_id ?? resp?.id;
+            const txnId = rawId ? String(rawId) : undefined;
             void handleConfirmJjumaRenewal(undefined, txnId);
           },
           onClose: () => {
@@ -1161,7 +1162,13 @@ export const MyDashboard: React.FC = () => {
           addToast(payRes.message || 'Complete Mobile Money payment in the secure payment overlay.', 'info');
           return;
         }
-        if (payRes.checkoutUrl && navigateToJjumaCheckout(payRes.checkoutUrl)) {
+        if (payRes.checkoutUrl) {
+          setRenewPayInfo(prev => (prev ? { ...prev, action: 'redirect', redirectRequired: true, checkoutUrl: payRes.checkoutUrl } : prev));
+          if (navigateToJjumaCheckout(payRes.checkoutUrl)) {
+            addToast('Redirecting to Jjuma Pay secure checkout...', 'info');
+            return;
+          }
+          addToast('Tap "Continue to Jjuma Pay Secure Checkout" below to complete payment.', 'info');
           return;
         }
       }
@@ -3391,7 +3398,7 @@ export const MyDashboard: React.FC = () => {
                     {renewPayInfo.redirectRequired && renewPayInfo.checkoutUrl && (
                       <a
                         href={renewPayInfo.checkoutUrl}
-                        target="_top"
+                        target={typeof window !== 'undefined' && window.self === window.top ? '_self' : '_blank'}
                         rel="noopener noreferrer"
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold"
                       >

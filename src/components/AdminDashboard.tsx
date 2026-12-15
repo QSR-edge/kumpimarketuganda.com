@@ -150,11 +150,15 @@ export const AdminDashboard: React.FC = () => {
     standardDurationDays: settings?.standardDurationDays || 30,
     freePostingEnabled: Boolean(settings?.freePostingEnabled),
     freeBoostEnabled: Boolean(settings?.freeBoostEnabled),
+    sandboxMode: Boolean(settings?.sandboxMode),
+    hostedCheckoutEnabled: settings?.hostedCheckoutEnabled !== false,
     boostPriceUgx: settings?.boostPriceUgx || 3000,
     ambassadorCommissionPercent: settings?.ambassadorCommissionPercent || 5,
     ambassadorMinWithdrawalUgx: settings?.ambassadorMinWithdrawalUgx || 10000
   });
   const [isSavingPricing, setIsSavingPricing] = useState(false);
+  const [isTogglingSandbox, setIsTogglingSandbox] = useState(false);
+  const [isTogglingHosted, setIsTogglingHosted] = useState(false);
 
   // Payments Data
   const [payments, setPayments] = useState<PaymentTransaction[]>([]);
@@ -204,6 +208,8 @@ export const AdminDashboard: React.FC = () => {
         standardDurationDays: settings.standardDurationDays || 30,
         freePostingEnabled: Boolean(settings.freePostingEnabled),
         freeBoostEnabled: Boolean(settings.freeBoostEnabled),
+        sandboxMode: Boolean(settings.sandboxMode),
+        hostedCheckoutEnabled: settings.hostedCheckoutEnabled !== false,
         boostPriceUgx: settings.boostPriceUgx || 3000,
         ambassadorCommissionPercent: settings.ambassadorCommissionPercent || 5,
         ambassadorMinWithdrawalUgx: settings.ambassadorMinWithdrawalUgx || 10000
@@ -436,6 +442,8 @@ export const AdminDashboard: React.FC = () => {
         standardDurationDays: Number(pricingForm.standardDurationDays) || 30,
         freePostingEnabled: Boolean(pricingForm.freePostingEnabled),
         freeBoostEnabled: Boolean(pricingForm.freeBoostEnabled),
+        sandboxMode: Boolean(pricingForm.sandboxMode),
+        hostedCheckoutEnabled: Boolean(pricingForm.hostedCheckoutEnabled),
         boostPriceUgx: Number(pricingForm.boostPriceUgx) || 3000,
         ambassadorCommissionPercent: Number(pricingForm.ambassadorCommissionPercent) || 5,
         ambassadorMinWithdrawalUgx: Number(pricingForm.ambassadorMinWithdrawalUgx) || 10000,
@@ -448,6 +456,59 @@ export const AdminDashboard: React.FC = () => {
       addToast(err.message || 'Failed to save settings', 'error');
     } finally {
       setIsSavingPricing(false);
+    }
+  };
+
+  const handleToggleSandboxMode = async () => {
+    if (!currentUser || isTogglingSandbox) return;
+    const nextSandboxMode = !Boolean(settings?.sandboxMode);
+    setIsTogglingSandbox(true);
+    try {
+      const updated = {
+        ...settings,
+        sandboxMode: nextSandboxMode,
+        packages: settings?.packages || {}
+      };
+      await api.updateSettings(updated, currentUser);
+      setPricingForm((prev) => ({ ...prev, sandboxMode: nextSandboxMode }));
+      await refreshSettings();
+      addToast(
+        nextSandboxMode
+          ? 'Sandbox mode enabled in platform settings.'
+          : 'Live payment mode enabled! Settings updated.',
+        'success'
+      );
+    } catch (err: any) {
+      addToast(err.message || 'Failed to update payment mode', 'error');
+    } finally {
+      setIsTogglingSandbox(false);
+    }
+  };
+
+  const handleToggleHostedCheckout = async () => {
+    if (!currentUser || isTogglingHosted) return;
+    const currentHosted = settings?.hostedCheckoutEnabled !== false;
+    const nextHosted = !currentHosted;
+    setIsTogglingHosted(true);
+    try {
+      const updated = {
+        ...settings,
+        hostedCheckoutEnabled: nextHosted,
+        packages: settings?.packages || {}
+      };
+      await api.updateSettings(updated, currentUser);
+      setPricingForm((prev) => ({ ...prev, hostedCheckoutEnabled: nextHosted }));
+      await refreshSettings();
+      addToast(
+        nextHosted
+          ? 'Jjuma Pay Hosted Checkout enabled across all payment flows.'
+          : 'Direct In-App Payment enabled (with automatic hosted fallback on gateway errors).',
+        'success'
+      );
+    } catch (err: any) {
+      addToast(err.message || 'Failed to update checkout mode', 'error');
+    } finally {
+      setIsTogglingHosted(false);
     }
   };
 
@@ -888,6 +949,100 @@ export const AdminDashboard: React.FC = () => {
                 <ArrowUpRight className="w-3 h-3" />
               </button>
             </div>
+          </div>
+
+          {/* Payment Mode (Live vs Sandbox) */}
+          <div
+            className={`rounded-2xl border p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+              settings?.sandboxMode
+                ? 'bg-amber-50 border-amber-200'
+                : 'bg-emerald-50 border-emerald-200'
+            }`}
+          >
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <CreditCard
+                  className={`w-4 h-4 ${settings?.sandboxMode ? 'text-amber-700' : 'text-emerald-700'}`}
+                />
+                <h3 className="text-sm font-bold text-slate-900">Payment Mode</h3>
+                <span
+                  className={`px-2 py-0.5 text-[10px] font-black uppercase tracking-wide rounded-md ${
+                    settings?.sandboxMode
+                      ? 'bg-amber-200/80 text-amber-900'
+                      : 'bg-emerald-200/80 text-emerald-900'
+                  }`}
+                >
+                  {settings?.sandboxMode ? 'Sandbox Mode ON' : 'Live Mode ON'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-600">
+                {settings?.sandboxMode
+                  ? 'Sandbox Mode is currently enabled in platform settings. Turn it off for live payments.'
+                  : 'Live Mobile Money payment mode is active.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleToggleSandboxMode}
+              disabled={isTogglingSandbox}
+              className={`px-4 py-2 rounded-xl text-xs font-bold shadow-sm transition-colors shrink-0 cursor-pointer disabled:opacity-50 ${
+                settings?.sandboxMode
+                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                  : 'bg-amber-600 hover:bg-amber-700 text-white'
+              }`}
+            >
+              {isTogglingSandbox
+                ? 'Updating...'
+                : settings?.sandboxMode
+                  ? 'Turn Off Sandbox (Switch to Live)'
+                  : 'Enable Sandbox Mode'}
+            </button>
+          </div>
+
+          {/* Checkout Flow (Hosted Checkout vs Direct In-App) */}
+          <div
+            className={`rounded-2xl border p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+              settings?.hostedCheckoutEnabled !== false
+                ? 'bg-blue-50 border-blue-200'
+                : 'bg-slate-50 border-slate-200'
+            }`}
+          >
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <ExternalLink
+                  className={`w-4 h-4 ${
+                    settings?.hostedCheckoutEnabled !== false ? 'text-blue-700' : 'text-slate-700'
+                  }`}
+                />
+                <h3 className="text-sm font-bold text-slate-900">Jjuma Pay Checkout Flow</h3>
+                <span
+                  className={`px-2 py-0.5 text-[10px] font-black uppercase tracking-wide rounded-md ${
+                    settings?.hostedCheckoutEnabled !== false
+                      ? 'bg-blue-200/80 text-blue-900'
+                      : 'bg-emerald-200/80 text-emerald-900'
+                  }`}
+                >
+                  {settings?.hostedCheckoutEnabled !== false ? 'Hosted Checkout ON' : 'Direct In-App ON'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-600">
+                {settings?.hostedCheckoutEnabled !== false
+                  ? 'Sellers are sent to Jjuma Pay secure hosted checkout (pay.jjuma.com) and returned automatically after paying.'
+                  : 'Using direct in-app Mobile Money prompts (with automatic hosted fallback if direct pay fails).'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleToggleHostedCheckout}
+              disabled={isTogglingHosted}
+              className="px-4 py-2 rounded-xl text-xs font-bold shadow-sm transition-colors shrink-0 cursor-pointer disabled:opacity-50 bg-slate-900 hover:bg-slate-800 text-white"
+            >
+              {isTogglingHosted
+                ? 'Updating...'
+                : settings?.hostedCheckoutEnabled !== false
+                  ? 'Switch to Direct In-App'
+                  : 'Use Hosted Checkout'}
+            </button>
           </div>
 
           {/* Quick Shortcuts */}
@@ -1556,6 +1711,32 @@ export const AdminDashboard: React.FC = () => {
                 checked={pricingForm.freeBoostEnabled}
                 onChange={(e) => setPricingForm({ ...pricingForm, freeBoostEnabled: e.target.checked })}
                 className="w-5 h-5 accent-emerald-600 rounded"
+              />
+            </label>
+
+            <label className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between cursor-pointer">
+              <div>
+                <div className="font-bold text-slate-900">Payment Sandbox Mode</div>
+                <div className="text-[11px] text-slate-500">Keep unchecked for live Mobile Money payments</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={pricingForm.sandboxMode}
+                onChange={(e) => setPricingForm({ ...pricingForm, sandboxMode: e.target.checked })}
+                className="w-5 h-5 accent-amber-600 rounded"
+              />
+            </label>
+
+            <label className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between cursor-pointer">
+              <div>
+                <div className="font-bold text-slate-900">Use Jjuma Hosted Checkout</div>
+                <div className="text-[11px] text-slate-500">Send payers to pay.jjuma.com while direct pay is offline</div>
+              </div>
+              <input
+                type="checkbox"
+                checked={pricingForm.hostedCheckoutEnabled}
+                onChange={(e) => setPricingForm({ ...pricingForm, hostedCheckoutEnabled: e.target.checked })}
+                className="w-5 h-5 accent-blue-600 rounded"
               />
             </label>
           </div>

@@ -631,7 +631,7 @@ async function startServer() {
   app.use((_req: Request, res: Response, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self), payment=()');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self), payment=(self "https://checkout.flutterwave.com" "https://checkout-v3.flutterwave.com" "https://pay.jjuma.com")');
     res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
     if (process.env.NODE_ENV === 'production') {
       res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
@@ -2418,16 +2418,27 @@ async function startServer() {
   ): 'pending' | 'approved' | 'processing' | 'paid' | 'rejected' | 'failed' | 'cancelled' {
     const st = String(rawStatus || '').trim().toLowerCase();
     const ps = String(payoutStatus || '').trim().toLowerCase();
-    if ((st === 'paid' || st === 'completed' || st === 'successful' || st === 'success') && providerConfirmed === true) {
+    if (
+      ['failed', 'fail', 'declined', 'error', 'expired', 'reversed', 'timeout'].includes(st) ||
+      ['failed', 'fail', 'declined', 'error', 'expired', 'reversed', 'timeout'].includes(ps)
+    ) {
+      return 'failed';
+    }
+    if (st === 'rejected' || ps === 'rejected') return 'rejected';
+    if (st === 'cancelled' || st === 'canceled' || ps === 'cancelled' || ps === 'canceled') return 'cancelled';
+    if (
+      providerConfirmed === false ||
+      ['processing', 'in_progress', 'outcome_unknown', 'queued', 'pending'].includes(ps) ||
+      ['processing', 'in_progress', 'queued'].includes(st)
+    ) {
+      return 'processing';
+    }
+    if (
+      ['paid', 'completed', 'successful', 'success', 'settled', 'disbursed'].includes(st) ||
+      ['paid', 'completed', 'successful', 'success', 'settled', 'disbursed'].includes(ps)
+    ) {
       return 'paid';
     }
-    if (st === 'paid' || st === 'completed') {
-      return providerConfirmed === false ? 'processing' : 'paid';
-    }
-    if (st === 'failed') return 'failed';
-    if (st === 'rejected') return 'rejected';
-    if (st === 'cancelled' || st === 'canceled') return 'cancelled';
-    if (st === 'processing' || ps === 'processing' || ps === 'outcome_unknown') return 'processing';
     if (st === 'approved') return 'approved';
     return 'pending';
   }
@@ -2524,13 +2535,13 @@ async function startServer() {
         d?.request_unconfirmed === true ||
         String(d?.payout_status || '').toLowerCase() === 'outcome_unknown'
       );
-      if (!r.ok) {
+      if (!r.ok || j?.success === false) {
         return {
           ok: false,
-          statusCode: r.status,
+          statusCode: !r.ok ? r.status : 400,
           outcomeUnknown: isUnknown,
           code: String(j?.code || ''),
-          error: String(j?.message || j?.error || `JjumaPay payout failed (${r.status})`),
+          error: String(j?.message || j?.error || d?.failure_reason || `JjumaPay payout failed (${r.status})`),
           data: d,
           raw: j,
         };
@@ -2559,6 +2570,52 @@ async function startServer() {
     } catch (err: any) {
       return { ok: false, statusCode: 502, error: err?.message || 'Lookup network error' };
     }
+  }
+
+  async function autoSyncActiveExpressJjumaWithdrawals(userId?: string, maxItems = 3) {
+    if (!JJUMA_CONFIG.payoutSecretKey) return;
+    try {
+      const active = db.getActiveJjumaWithdrawals(userId).slice(0, maxItems);
+      for (const w of active) {
+        const candidates = Array.from(
+          new Set([w.jjumaReference, w.id, w.transactionRef].map((v) => String(v || '').trim()).filter(Boolean))
+        );
+        let lookup: Awaited<ReturnType<typeof lookupExpressJjumaPayout>> | null = null;
+        for (const cid of candidates) {
+          lookup = await lookupExpressJjumaPayout(cid, 'payout');
+          if (lookup.ok && lookup.data) break;
+        }
+        if (!lookup?.ok || !lookup.data) continue;
+        const d = lookup.data || {};
+        const nextSt = mapExpressJjumaPayoutStatus(d.status, d.provider_confirmed, d.payout_status);
+        const failureRaw =
+          d.failure_reason ||
+          d.reason ||
+          (['failed', 'rejected', 'cancelled'].includes(nextSt) ? (d.message || d.error || 'Payout failed at JjumaPay') : '');
+        const nextRef = String(d.id || d.reference || w.jjumaReference || '');
+        const nextPayoutSt = String(d.payout_status || w.payoutStatus || '');
+        if (
+          nextSt !== w.status ||
+          (nextRef && nextRef !== w.jjumaReference) ||
+          (failureRaw && !w.jjumaFailureReason) ||
+          (nextPayoutSt && nextPayoutSt !== w.payoutStatus)
+        ) {
+          db.reconcileAmbassadorWithdrawalFromJjuma({
+            withdrawalId: w.id,
+            nextStatus: nextSt,
+            payoutStatus: nextPayoutSt,
+            jjumaReference: nextRef,
+            jjumaFailureReason: failureRaw ? sanitizeServerText(failureRaw, 280) : undefined,
+            jjumaFeeUgx: typeof d.total_fee === 'number' ? d.total_fee : w.jjumaFeeUgx,
+            adminNote: failureRaw
+              ? sanitizeServerText(failureRaw, 280)
+              : sanitizeServerText(d.message || w.adminNote || '', 280),
+            actorId: 'system_jjuma_sync',
+            actorName: 'JjumaPay Auto Sync',
+          });
+        }
+      }
+    } catch {}
   }
 
   async function verifyJjumaUpstreamExpress(
@@ -3683,8 +3740,11 @@ async function startServer() {
     const isWithdrawalEvent =
       eventName.startsWith('withdrawal.') ||
       eventName.startsWith('payout.') ||
+      eventName.startsWith('transfer.') ||
       dataType === 'third_party_payout' ||
-      dataType === 'withdrawal';
+      dataType === 'withdrawal' ||
+      dataType === 'payout' ||
+      Boolean(eventData?.payout_status);
 
     if (isWithdrawalEvent) {
       const jjumaId = String(eventData?.id || '').trim();
@@ -3709,19 +3769,23 @@ async function startServer() {
           authData?.provider_confirmed ?? eventData?.provider_confirmed,
           authData?.payout_status || eventData?.payout_status
         );
+        const failureReasonRaw =
+          authData?.failure_reason ||
+          eventData?.failure_reason ||
+          authData?.reason ||
+          eventData?.reason ||
+          (['failed', 'rejected', 'cancelled'].includes(nextStatus)
+            ? (authData?.message || eventData?.message || authData?.error || eventData?.error || 'Payout failed at JjumaPay')
+            : '');
         db.reconcileAmbassadorWithdrawalFromJjuma({
           withdrawalId: matched.id,
           nextStatus,
           payoutStatus: String(authData?.payout_status || eventData?.payout_status || ''),
           jjumaReference: String(authData?.id || jjumaId || matched.jjumaReference || ''),
-          jjumaFailureReason: authData?.failure_reason
-            ? sanitizeServerText(authData.failure_reason, 280)
-            : eventData?.failure_reason
-              ? sanitizeServerText(eventData.failure_reason, 280)
-              : undefined,
+          jjumaFailureReason: failureReasonRaw ? sanitizeServerText(failureReasonRaw, 280) : undefined,
           jjumaFeeUgx: typeof authData?.total_fee === 'number' ? authData.total_fee : matched.jjumaFeeUgx,
           adminNote: sanitizeServerText(
-            authData?.failure_reason || eventData?.failure_reason || matched.adminNote || `Webhook ${eventName || 'update'}: ${nextStatus}`,
+            failureReasonRaw || matched.adminNote || `Webhook ${eventName || 'update'}: ${nextStatus}`,
             280
           ),
           actorId: 'webhook_jjuma',
@@ -5156,6 +5220,7 @@ async function startServer() {
       if (actor.id === targetUserId && actor.referredBy) {
         db.ensureAmbassadorReferral(actor);
       }
+      await autoSyncActiveExpressJjumaWithdrawals(targetUserId, 3);
       const data = db.getAmbassadorDashboard(targetUserId);
       res.json({
         success: true,
@@ -5203,6 +5268,7 @@ async function startServer() {
         res.status(403).json({ success: false, error: 'Administrator permission required' });
         return;
       }
+      await autoSyncActiveExpressJjumaWithdrawals(undefined, 5);
       const overview = db.getAdminAmbassadorOverview();
       res.json({
         success: true,
@@ -7972,12 +8038,15 @@ async function startServer() {
       const requireManualApproval = settings.ambassadorRequireManualApproval !== false;
       const payoutSecretKey = JJUMA_CONFIG.payoutSecretKey;
 
-      let nextStatus: 'pending' | 'approved' | 'processing' | 'paid' = 'pending';
+      let nextStatus: 'pending' | 'approved' | 'processing' | 'paid' | 'rejected' | 'failed' | 'cancelled' = 'pending';
       let payoutStatus = '';
       let jjumaReference = '';
+      let jjumaFailureReason = '';
       let jjumaFeeUgx: number | undefined;
       let jjumaTestMode = false;
       let adminNote = '';
+      let instantFailureStatusCode = 0;
+      let instantFailureCode = '';
 
       if (!payoutSecretKey) {
         adminNote = requireManualApproval
@@ -8000,7 +8069,8 @@ async function startServer() {
           breakdown.amountUgx >= minW &&
           breakdown.netAmountUgx > 0 &&
           breakdown.amountUgx <= preCheck.stats.availableBalanceUgx &&
-          !preCheck.withdrawals.some((w) => ['pending', 'approved', 'processing'].includes(w.status))
+          !preCheck.withdrawals.some((w) => ['pending', 'approved', 'processing'].includes(w.status)) &&
+          !preCheck.withdrawals.some((w) => w.transactionRef === idempotencyKey)
         ) {
           const payoutResult = await createExpressJjumaPayout({
             idempotencyKey,
@@ -8024,12 +8094,18 @@ async function startServer() {
             adminNote =
               'JjumaPay payout outcome unconfirmed due to network/gateway timeout. Funds remain safely reserved — check status using the same reference before retrying.';
           } else if (!payoutResult.ok) {
-            res.status(payoutResult.statusCode >= 400 && payoutResult.statusCode < 500 ? payoutResult.statusCode : 502).json({
-              success: false,
-              error: payoutResult.error || 'JjumaPay declined the payout request. Your wallet balance was not changed.',
-              code: payoutResult.code,
-            });
-            return;
+            const d = payoutResult.data || {};
+            nextStatus = 'failed';
+            payoutStatus = String(d.payout_status || 'failed');
+            jjumaReference = String(d.id || d.reference || d.merchant_reference || '');
+            jjumaFailureReason = sanitizeServerText(
+              payoutResult.error || d.failure_reason || d.message || 'JjumaPay declined the payout request. Your wallet balance has been returned.',
+              280
+            );
+            adminNote = jjumaFailureReason;
+            instantFailureStatusCode =
+              payoutResult.statusCode >= 400 && payoutResult.statusCode < 500 ? payoutResult.statusCode : 502;
+            instantFailureCode = String(payoutResult.code || '');
           } else if (payoutResult.testMode) {
             nextStatus = 'pending';
             payoutStatus = 'validated_test_mode';
@@ -8044,18 +8120,21 @@ async function startServer() {
             payoutStatus = String(d.payout_status || '');
             if (typeof d.total_fee === 'number') jjumaFeeUgx = d.total_fee;
             if (['failed', 'rejected', 'cancelled'].includes(mapped)) {
-              res.status(400).json({
-                success: false,
-                error: String(d.failure_reason || d.message || 'JjumaPay rejected this payout. Wallet balance unchanged.'),
-              });
-              return;
-            }
-            nextStatus = mapped as 'pending' | 'approved' | 'processing' | 'paid';
-            if (nextStatus !== 'paid') {
-              adminNote = sanitizeServerText(
-                d.message || payoutResult.raw?.message || `Submitted to JjumaPay (${d.status || 'processing'}). Final confirmation follows by webhook.`,
+              nextStatus = mapped;
+              jjumaFailureReason = sanitizeServerText(
+                d.failure_reason || d.reason || d.message || d.error || 'JjumaPay rejected this payout. Your wallet balance has been returned.',
                 280
               );
+              adminNote = jjumaFailureReason;
+              instantFailureStatusCode = 400;
+            } else {
+              nextStatus = mapped;
+              if (nextStatus !== 'paid') {
+                adminNote = sanitizeServerText(
+                  d.message || payoutResult.raw?.message || `Submitted to JjumaPay (${d.status || 'processing'}). Final confirmation follows by webhook.`,
+                  280
+                );
+              }
             }
           }
         }
@@ -8072,12 +8151,24 @@ async function startServer() {
         status: nextStatus,
         payoutStatus,
         jjumaReference,
+        jjumaFailureReason,
         jjumaFeeUgx,
         jjumaTestMode,
         adminNote,
       });
       if (!result.ok) {
         res.status(result.statusCode || 400).json({ success: false, error: result.error });
+        return;
+      }
+      if (instantFailureStatusCode > 0) {
+        res.status(instantFailureStatusCode).json({
+          success: false,
+          error: jjumaFailureReason || 'JjumaPay declined the payout request. Your wallet balance has been returned.',
+          code: instantFailureCode || undefined,
+          fundsRestored: true,
+          withdrawal: result.withdrawal,
+          ...(result.dashboard || {}),
+        });
         return;
       }
       res.status(201).json({
@@ -8142,10 +8233,27 @@ async function startServer() {
           return;
         }
         if (!payoutResult.ok) {
+          const d = payoutResult.data || {};
+          const failReason = sanitizeServerText(
+            payoutResult.error || d.failure_reason || d.message || 'JjumaPay declined the payout disbursement.',
+            280
+          );
+          const rec = db.reconcileAmbassadorWithdrawalFromJjuma({
+            withdrawalId: w.id,
+            nextStatus: 'failed',
+            payoutStatus: String(d.payout_status || 'failed'),
+            jjumaReference: String(d.id || d.reference || w.jjumaReference || ''),
+            jjumaFailureReason: failReason,
+            adminNote: failReason,
+            actorId: actor.id,
+            actorName: actor.name || auth.email || 'Admin',
+          });
           res.status(payoutResult.statusCode >= 400 && payoutResult.statusCode < 500 ? payoutResult.statusCode : 502).json({
             success: false,
-            error: payoutResult.error || 'JjumaPay declined the payout disbursement.',
+            error: failReason,
             code: payoutResult.code,
+            fundsRestored: true,
+            withdrawal: rec.withdrawal,
           });
           return;
         }
@@ -8165,18 +8273,27 @@ async function startServer() {
         }
         const d = payoutResult.data || {};
         const nextSt = mapExpressJjumaPayoutStatus(d.status, d.provider_confirmed, d.payout_status);
+        const failureReason =
+          d.failure_reason ||
+          d.reason ||
+          (['failed', 'rejected', 'cancelled'].includes(nextSt) ? (d.message || d.error || 'Payout failed at JjumaPay') : undefined);
         const rec = db.reconcileAmbassadorWithdrawalFromJjuma({
           withdrawalId: w.id,
           nextStatus: nextSt,
           payoutStatus: String(d.payout_status || ''),
           jjumaReference: String(d.id || d.reference || w.jjumaReference || ''),
-          jjumaFailureReason: d.failure_reason ? sanitizeServerText(d.failure_reason, 280) : undefined,
+          jjumaFailureReason: failureReason ? sanitizeServerText(failureReason, 280) : undefined,
           jjumaFeeUgx: typeof d.total_fee === 'number' ? d.total_fee : w.jjumaFeeUgx,
-          adminNote: sanitizeServerText(body.adminNote || d.message || payoutResult.raw?.message || w.adminNote || '', 280),
+          adminNote: sanitizeServerText(failureReason || body.adminNote || d.message || payoutResult.raw?.message || w.adminNote || '', 280),
           actorId: actor.id,
           actorName: actor.name || auth.email || 'Admin',
         });
-        res.json({ success: rec.ok, withdrawal: rec.withdrawal, configured: cfg.configured });
+        res.json({
+          success: rec.ok,
+          withdrawal: rec.withdrawal,
+          fundsRestored: ['failed', 'rejected', 'cancelled'].includes(nextSt),
+          configured: cfg.configured,
+        });
         return;
       }
 
@@ -8195,10 +8312,12 @@ async function startServer() {
           res.status(503).json({ success: false, error: 'JJUMA_SECRET_KEY / JJUMA_PAYOUT_SECRET_KEY is not configured.' });
           return;
         }
-        const lookupId = String(w.jjumaReference || w.transactionRef || w.id).trim();
-        let lookup = await lookupExpressJjumaPayout(lookupId, 'payout');
-        if (!lookup.ok && lookupId !== w.id) {
-          lookup = await lookupExpressJjumaPayout(w.id, 'payout');
+        const candidates = Array.from(
+          new Set([w.jjumaReference, w.id, w.transactionRef].map((v) => String(v || '').trim()).filter(Boolean))
+        );
+        let lookup = await lookupExpressJjumaPayout(candidates[0] || w.id, 'payout');
+        for (let i = 1; i < candidates.length && !lookup.ok; i++) {
+          lookup = await lookupExpressJjumaPayout(candidates[i], 'payout');
         }
         if (!lookup.ok) {
           res.status(502).json({ success: false, error: lookup.error || 'Could not retrieve payout status from JjumaPay.' });
@@ -8206,18 +8325,28 @@ async function startServer() {
         }
         const d = lookup.data || {};
         const nextSt = mapExpressJjumaPayoutStatus(d.status, d.provider_confirmed, d.payout_status);
+        const failureReason =
+          d.failure_reason ||
+          d.reason ||
+          (['failed', 'rejected', 'cancelled'].includes(nextSt) ? (d.message || d.error || 'Payout failed at JjumaPay') : undefined);
         const rec = db.reconcileAmbassadorWithdrawalFromJjuma({
           withdrawalId: w.id,
           nextStatus: nextSt,
           payoutStatus: String(d.payout_status || ''),
           jjumaReference: String(d.id || d.reference || w.jjumaReference || ''),
-          jjumaFailureReason: d.failure_reason ? sanitizeServerText(d.failure_reason, 280) : undefined,
+          jjumaFailureReason: failureReason ? sanitizeServerText(failureReason, 280) : undefined,
           jjumaFeeUgx: typeof d.total_fee === 'number' ? d.total_fee : w.jjumaFeeUgx,
-          adminNote: sanitizeServerText(d.failure_reason || d.message || w.adminNote || '', 280),
+          adminNote: sanitizeServerText(failureReason || d.message || w.adminNote || '', 280),
           actorId: actor.id,
           actorName: actor.name || auth.email || 'Admin',
         });
-        res.json({ success: rec.ok, withdrawal: rec.withdrawal, ignored: rec.ignored, configured: cfg.configured });
+        res.json({
+          success: rec.ok,
+          withdrawal: rec.withdrawal,
+          ignored: rec.ignored,
+          fundsRestored: ['failed', 'rejected', 'cancelled'].includes(nextSt),
+          configured: cfg.configured,
+        });
         return;
       }
 

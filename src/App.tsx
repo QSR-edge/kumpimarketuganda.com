@@ -1,6 +1,13 @@
 import React, { Component, ErrorInfo, ReactNode, useEffect, useRef, useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
-import { ACCOUNT_WORKER_BASE, api, getActiveCheckoutContext, saveUserToD1 } from './lib/api';
+import {
+  ACCOUNT_WORKER_BASE,
+  api,
+  clearActiveCheckoutContext,
+  getActiveCheckoutContext,
+  isTerminalPaymentFailure,
+  saveUserToD1
+} from './lib/api';
 import {
   auth,
   googleProvider,
@@ -35,7 +42,7 @@ const InstallAppModal = React.lazy(() => import('./components/InstallAppModal').
 const ContactSupportModal = React.lazy(() => import('./components/ContactSupportModal').then(m => ({ default: m.ContactSupportModal })));
 const PrivacySafetyModal = React.lazy(() => import('./components/PrivacySafetyModal').then(m => ({ default: m.PrivacySafetyModal })));
 const SubscriptionGateModal = React.lazy(() => import('./components/SubscriptionGateModal').then(m => ({ default: m.SubscriptionGateModal })));
-import { inferRegionFromDistrict } from './lib/packages';
+import { inferRegionFromDistrict, isEligibleSubscriptionPackage } from './lib/packages';
 import { Home, Compass, PlusCircle, Bell, LayoutDashboard } from 'lucide-react';
 
 interface ErrorBoundaryProps {
@@ -360,13 +367,22 @@ const AppContent: React.FC = () => {
 
         if (slug || ref || providerTxnId || orderTrackingId) {
           addToast('Verifying payment with Jjuma Pay...', 'info');
-          const statusRes = await api.jjumaProxyStatus({
-            slug: slug || undefined,
-            ref: ref || undefined,
-            clientRequestId: activeCtx?.clientRequestId,
-            providerTxnId: providerTxnId || undefined,
-            orderTrackingId: orderTrackingId || undefined
-          }).catch(() => null);
+          let statusRes: Awaited<ReturnType<typeof api.jjumaProxyStatus>> | null = null;
+          for (let attempt = 0; attempt < 3; attempt++) {
+            statusRes = await api.jjumaProxyStatus({
+              slug: slug || undefined,
+              ref: ref || undefined,
+              clientRequestId: activeCtx?.clientRequestId,
+              providerTxnId: providerTxnId || undefined,
+              orderTrackingId: orderTrackingId || undefined
+            }).catch(() => null);
+            if (statusRes?.verified || isTerminalPaymentFailure(statusRes?.status)) {
+              break;
+            }
+            if (attempt < 2) {
+              await new Promise((r) => setTimeout(r, 2000));
+            }
+          }
 
           if (statusRes?.verified) {
             if (
@@ -387,6 +403,7 @@ const AppContent: React.FC = () => {
                 },
                 currentUser
               );
+              clearActiveCheckoutContext();
               await refreshUserSubscription();
               setCurrentView('my_dashboard');
               triggerDataRefresh();
@@ -410,6 +427,7 @@ const AppContent: React.FC = () => {
                     role: 'seller'
                   } as any)
               );
+              clearActiveCheckoutContext();
               setIsPostingAd(false);
               setCurrentView('my_dashboard');
               triggerDataRefresh();
@@ -426,6 +444,7 @@ const AppContent: React.FC = () => {
                   clientRequestId: activeCtx.clientRequestId
                 }
               );
+              clearActiveCheckoutContext();
               setIsPostingAd(false);
               setCurrentView('my_dashboard');
               triggerDataRefresh();
@@ -433,6 +452,7 @@ const AppContent: React.FC = () => {
               return;
             }
             if (statusRes.listing) {
+              clearActiveCheckoutContext();
               setIsPostingAd(false);
               setCurrentView('my_dashboard');
               triggerDataRefresh();
@@ -450,6 +470,22 @@ const AppContent: React.FC = () => {
                 activeCtx.feePaidUgx || 5000,
                 activeCtx.durationDays || 30
               );
+              if (isEligibleSubscriptionPackage(activeCtx.draftAd.packageId)) {
+                await api.activateSubscription(
+                  {
+                    packageId: activeCtx.draftAd.packageId,
+                    mode: 'purchase',
+                    transactionId: slug || undefined,
+                    jjumaTransactionId: slug || undefined,
+                    paymentReference: statusRes.referenceCode || ref || undefined,
+                    jjumaReference: statusRes.referenceCode || ref || undefined,
+                    clientRequestId: activeCtx.clientRequestId
+                  },
+                  currentUser
+                ).catch(() => {});
+                await refreshUserSubscription().catch(() => {});
+              }
+              clearActiveCheckoutContext();
               setIsPostingAd(false);
               setCurrentView('my_dashboard');
               triggerDataRefresh();
@@ -458,6 +494,7 @@ const AppContent: React.FC = () => {
             }
             const fallbackVerify = await api.verifyJjumaPayment(slug || ref).catch(() => null);
             if (fallbackVerify?.verified) {
+              clearActiveCheckoutContext();
               setIsPostingAd(false);
               setCurrentView('my_dashboard');
               triggerDataRefresh();
@@ -469,12 +506,19 @@ const AppContent: React.FC = () => {
           if (slug) {
             const legacyVerify = await api.verifyJjumaPayment(slug).catch(() => null);
             if (legacyVerify?.verified) {
+              clearActiveCheckoutContext();
               setIsPostingAd(false);
               setCurrentView('my_dashboard');
               triggerDataRefresh();
               addToast('Payment verified! Advertisement is now live.', 'success');
               return;
             }
+          }
+
+          if (isTerminalPaymentFailure(statusRes?.status)) {
+            clearActiveCheckoutContext();
+            addToast(statusRes?.message || `Payment ${statusRes?.status}. Your draft remains saved for retry.`, 'error');
+            return;
           }
 
           if (isPayReturn || ['success', 'successful', 'completed'].includes(urlStatus)) {

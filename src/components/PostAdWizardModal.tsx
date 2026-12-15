@@ -1127,7 +1127,8 @@ export const PostAdWizardModal: React.FC = () => {
       if (payRes.action === 'inline' && payRes.flutterwaveCheckout) {
         const inlineOutcome = await launchJjumaInlineCheckout(payRes.flutterwaveCheckout, {
           onComplete: (resp: any) => {
-            const txnId = resp?.transaction_id ? String(resp.transaction_id) : undefined;
+            const rawId = resp?.transaction_id ?? resp?.id;
+            const txnId = rawId ? String(rawId) : undefined;
             void handleVerifyJjuma(txnId);
           },
           onClose: () => {
@@ -1140,7 +1141,12 @@ export const PostAdWizardModal: React.FC = () => {
         }
         if (fallbackUrl) {
           setPayFlowInfo(prev => (prev ? { ...prev, action: 'redirect', redirectRequired: true, checkoutUrl: fallbackUrl } : prev));
-          if (navigateToJjumaCheckout(fallbackUrl)) return;
+          if (navigateToJjumaCheckout(fallbackUrl)) {
+            addToast('Redirecting to Jjuma Pay secure checkout...', 'info');
+            return;
+          }
+          addToast('Tap "Continue to Secure Checkout" below to complete payment.', 'info');
+          return;
         }
       }
 
@@ -2086,9 +2092,9 @@ export const PostAdWizardModal: React.FC = () => {
                   {payFlowInfo.redirectRequired && payFlowInfo.checkoutUrl && (
                     <a
                       href={payFlowInfo.checkoutUrl}
-                      target="_top"
+                      target={typeof window !== 'undefined' && window.self === window.top ? '_self' : '_blank'}
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold shadow-xs"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold"
                     >
                       <span>Continue to Jjuma Pay Secure Checkout</span>
                       <ExternalLink className="w-3 h-3" />

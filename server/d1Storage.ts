@@ -697,6 +697,7 @@ function buildSettingsMutation(s: PlatformSettings | Record<string, any>, docId 
   const freePost = Boolean(s.freePostingEnabled ?? (s as any).free_posting_enabled ?? false);
   const freeRen = Boolean(s.freeRenewalEnabled ?? (s as any).free_renewal_enabled ?? false);
   const freeBoost = Boolean((s as any).freeBoostEnabled ?? (s as any).free_boost_enabled ?? false);
+  const hostedCheckout = Boolean((s as any).hostedCheckoutEnabled ?? (s as any).hosted_checkout_enabled ?? true);
   const rawBoostPrice = (s as any).boostPriceUgx ?? (s as any).boost_price_ugx;
   const boostPriceUgx = typeof rawBoostPrice === 'number' && Number.isFinite(rawBoostPrice) ? Math.max(0, rawBoostPrice) : undefined;
   const heroNotice = String(s.heroNotice ?? (s as any).hero_notice ?? '');
@@ -727,6 +728,8 @@ function buildSettingsMutation(s: PlatformSettings | Record<string, any>, docId 
     free_renewal_enabled: freeRen,
     freeBoostEnabled: freeBoost,
     free_boost_enabled: freeBoost,
+    hostedCheckoutEnabled: hostedCheckout,
+    hosted_checkout_enabled: hostedCheckout,
     ...(boostPriceUgx !== undefined ? { boostPriceUgx, boost_price_ugx: boostPriceUgx } : {}),
     boostBannerDurationDays: Math.max(1, Number((s as any).boostBannerDurationDays ?? 14)),
     boostBannerRotationSeconds: Math.max(3, Number((s as any).boostBannerRotationSeconds ?? 5)),
@@ -1514,6 +1517,7 @@ export async function getSettingsFromD1(): Promise<PlatformSettings | null> {
     const freePost = Boolean(parsed.freePostingEnabled ?? parsed.free_posting_enabled ?? false);
     const freeRen = Boolean(parsed.freeRenewalEnabled ?? parsed.free_renewal_enabled ?? false);
     const freeBoost = Boolean(parsed.freeBoostEnabled ?? parsed.free_boost_enabled ?? false);
+    const hostedCheckout = Boolean(parsed.hostedCheckoutEnabled ?? parsed.hosted_checkout_enabled ?? true);
     const rawBoostPrice = parsed.boostPriceUgx ?? parsed.boost_price_ugx;
     const boostPriceUgx = typeof rawBoostPrice === 'number' && Number.isFinite(rawBoostPrice) ? Math.max(0, rawBoostPrice) : undefined;
     const heroNotice = String(parsed.heroNotice ?? parsed.hero_notice ?? '');
@@ -1544,6 +1548,8 @@ export async function getSettingsFromD1(): Promise<PlatformSettings | null> {
       free_renewal_enabled: freeRen,
       freeBoostEnabled: freeBoost,
       free_boost_enabled: freeBoost,
+      hostedCheckoutEnabled: hostedCheckout,
+      hosted_checkout_enabled: hostedCheckout,
       ...(boostPriceUgx !== undefined ? { boostPriceUgx, boost_price_ugx: boostPriceUgx } : {}),
       boostBannerDurationDays: Math.max(1, Number(parsed.boostBannerDurationDays ?? 14)),
       boostBannerRotationSeconds: Math.max(3, Number(parsed.boostBannerRotationSeconds ?? 5)),

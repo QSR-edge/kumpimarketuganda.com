@@ -428,7 +428,8 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
       if (res?.action === 'inline' && res?.flutterwaveCheckout) {
         const inlineOutcome = await launchJjumaInlineCheckout(res.flutterwaveCheckout, {
           onComplete: (resp: any) => {
-            const txnId = resp?.transaction_id ? String(resp.transaction_id) : undefined;
+            const rawId = resp?.transaction_id ?? resp?.id;
+            const txnId = rawId ? String(rawId) : undefined;
             void handleManualVerify(txnId);
           },
           onClose: () => {
@@ -439,7 +440,12 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
           addToast(res?.message || 'Complete Mobile Money payment in the secure payment overlay.', 'info');
           return;
         }
-        if (res?.checkoutUrl && navigateToJjumaCheckout(res.checkoutUrl)) {
+        if (res?.checkoutUrl) {
+          if (navigateToJjumaCheckout(res.checkoutUrl)) {
+            addToast('Redirecting to Jjuma Pay secure checkout...', 'info');
+            return;
+          }
+          addToast('Tap "Open Secure Checkout" below to complete payment.', 'info');
           return;
         }
       }
@@ -652,7 +658,7 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
                       {payFlowInfo.actionUrl && (
                         <a
                           href={payFlowInfo.actionUrl}
-                          target="_top"
+                          target={typeof window !== 'undefined' && window.self === window.top ? '_self' : '_blank'}
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold"
                         >
