@@ -199,29 +199,20 @@ export function clearActiveCheckoutContext(): void {
   setActiveCheckoutContext(null);
 }
 
-export function getSafeJjumaHostedUrl(rawUrl?: string, transactionId?: string): string {
-  const cleanTxn = String(transactionId || '').trim();
-  const fallback =
-    cleanTxn && /^[A-Za-z0-9_.-]{2,128}$/.test(cleanTxn)
-      ? `https://pay.jjuma.com/pay/${encodeURIComponent(cleanTxn)}`
-      : '';
-  if (typeof rawUrl === 'string' && rawUrl.trim()) {
-    try {
-      const u = new URL(rawUrl.trim());
-      const host = u.hostname.toLowerCase();
-      if (
-        u.protocol === 'https:' &&
-        (host === 'pay.jjuma.com' ||
-          (host.endsWith('.jjuma.com') && host !== 'dashboard.jjuma.com' && host !== 'api.jjuma.com')) &&
-        u.pathname &&
-        u.pathname !== '/' &&
-        !u.pathname.startsWith('/dashboard')
-      ) {
-        return u.toString();
-      }
-    } catch {}
-  }
-  return fallback;
+export function getSafeJjumaHostedUrl(rawUrl?: string, _transactionId?: string): string {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return '';
+  try {
+    const u = new URL(rawUrl.trim());
+    if (
+      u.protocol === 'https:' &&
+      u.hostname.toLowerCase() === 'pay.jjuma.com' &&
+      u.pathname.startsWith('/pay/') &&
+      u.pathname.length > '/pay/'.length
+    ) {
+      return u.toString();
+    }
+  } catch {}
+  return '';
 }
 
 export function isMockListingId(id?: string): boolean {
