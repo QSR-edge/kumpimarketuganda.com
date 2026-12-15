@@ -907,7 +907,13 @@ export const SubscriptionGateModal: React.FC = () => {
               )}
             </div>
 
-            <div className={`border-t border-slate-200 bg-white shrink-0 ${payFlowInfo ? 'p-2 space-y-1.5' : 'p-4 space-y-2'}`}>
+            <div className={`border-t border-slate-200 bg-white shrink-0 ${payFlowInfo ? 'p-2' : 'p-4 space-y-2'}`}>
+              {payFlowInfo ? (
+                <div className="text-center text-[11px] font-semibold text-emerald-800 py-1">
+                  Payment request sent. Approve it on your phone; Kumpi is checking the status automatically.
+                </div>
+              ) : (
+                <>
               {Boolean(settings?.jjumaDirectPayEnabled) && (
                 <button
                   type="button"
@@ -940,6 +946,8 @@ export const SubscriptionGateModal: React.FC = () => {
                   {`Pay UGX ${(jjumaQuote?.totalToPay || jjumaSession.amountUgx).toLocaleString()} via Jjuma Hosted Checkout`}
                 </span>
               </button>
+                </>
+              )}
             </div>
           </div>
         )}
