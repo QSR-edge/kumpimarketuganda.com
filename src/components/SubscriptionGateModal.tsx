@@ -529,7 +529,7 @@ export const SubscriptionGateModal: React.FC = () => {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full ${step === 'checkout' ? 'max-w-[360px] sm:max-w-[385px]' : 'max-w-2xl'} bg-white rounded-2xl border border-slate-300 shadow-2xl overflow-hidden my-auto max-h-[76dvh] flex flex-col text-slate-900`}
+        className={`w-full ${step === 'checkout' ? 'max-w-[360px] sm:max-w-[385px]' : 'max-w-2xl'} bg-white rounded-2xl border border-slate-300 shadow-2xl overflow-hidden my-auto ${step === 'checkout' && payFlowInfo ? 'max-h-[calc(100dvh-132px)]' : 'max-h-[76dvh]'} flex flex-col text-slate-900`}
       >
         {/* Top Modal Header */}
         <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-3 shrink-0">
@@ -787,14 +787,14 @@ export const SubscriptionGateModal: React.FC = () => {
               </button>
             </div>
 
-            <div className="overflow-y-auto p-3.5 space-y-3 text-xs flex-1 min-h-0">
+            <div className={`text-xs flex-1 min-h-0 ${payFlowInfo ? 'overflow-hidden p-2 space-y-2' : 'overflow-y-auto p-3.5 space-y-3'}`}>
               {checkoutWarning && (
                 <div role="alert" className="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-950 text-[11px] flex items-start gap-2">
                   <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                   <span className="font-semibold">{checkoutWarning}</span>
                 </div>
               )}
-              <div className="p-3 rounded-xl bg-emerald-950 text-white flex items-center justify-between gap-2">
+              <div className={`rounded-xl bg-emerald-950 text-white flex items-center justify-between gap-2 ${payFlowInfo ? 'p-2' : 'p-3'}`}>
                 <div>
                   <div className="font-black text-sm">{selectedPkg.name}</div>
                   <div className="text-[11px] text-emerald-200">
@@ -807,7 +807,7 @@ export const SubscriptionGateModal: React.FC = () => {
                 </div>
               </div>
 
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
+              <div className={`bg-slate-50 border border-slate-200 rounded-xl ${payFlowInfo ? 'p-2 space-y-0.5' : 'p-3 space-y-1.5'}`}>
                 <div className="font-bold text-slate-800 flex items-center gap-1.5">
                   <Smartphone className="w-4 h-4 text-emerald-700" />
                   <span>Registered Mobile Money Number</span>
@@ -821,25 +821,25 @@ export const SubscriptionGateModal: React.FC = () => {
               </div>
 
               {payFlowInfo && (
-                <div className="rounded-xl border border-amber-300 bg-white overflow-hidden">
-                  <div className="px-3.5 py-3 bg-amber-50 border-b border-amber-200">
+                <div className="rounded-lg border border-amber-300 bg-white overflow-hidden">
+                  <div className="px-2.5 py-1.5 bg-amber-50 border-b border-amber-200">
                     <div className="inline-flex items-center rounded-full border border-amber-300 bg-white px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wide text-amber-800">
                       Pending Confirmation
                     </div>
-                    <h3 className="mt-2 text-base font-black text-slate-950">
+                    <h3 className="mt-1 text-sm font-black leading-tight text-slate-950">
                       Approve payment on your phone
                     </h3>
-                    <p className="mt-1 text-[11px] text-slate-700">
+                    <p className="mt-0.5 text-[10px] leading-tight text-slate-700">
                       {payFlowInfo.message || `A payment request has been sent to ${payerPhone}. Enter your Mobile Money PIN on your phone to approve it.`}
                     </p>
-                    <p className="mt-2 text-[10px] font-bold text-slate-800">
+                    <p className="mt-1 text-[9px] leading-tight font-bold text-slate-800">
                       Never share your PIN. JjumaPay will never ask for it on this page.
                     </p>
                   </div>
-                  <div className="p-3.5 space-y-0 divide-y divide-slate-100">
-                    <div className="flex items-center justify-between gap-3 py-2">
+                  <div className="px-2.5 py-1 space-y-0 divide-y divide-slate-100">
+                    <div className="flex items-center justify-between gap-3 py-1">
                       <span className="text-slate-500">Amount</span>
-                      <strong className="text-sm tabular-nums text-slate-950">UGX {(jjumaQuote?.totalToPay || jjumaSession.amountUgx).toLocaleString()}</strong>
+                      <strong className="text-xs tabular-nums text-slate-950">UGX {(jjumaQuote?.totalToPay || jjumaSession.amountUgx).toLocaleString()}</strong>
                     </div>
                     <div className="flex items-center justify-between gap-3 py-2">
                       <span className="text-slate-500">Reference</span>
@@ -858,7 +858,7 @@ export const SubscriptionGateModal: React.FC = () => {
                       <strong className="text-amber-700">Pending</strong>
                     </div>
                   </div>
-                  <div className="px-3.5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+                  <div className="px-2.5 py-1.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
                     <span className="text-[11px] text-slate-600 flex items-center gap-2">
                       <span className="w-2.5 h-2.5 rounded-full border-2 border-amber-500 border-t-transparent animate-spin" />
                       Checking payment automatically
@@ -869,7 +869,7 @@ export const SubscriptionGateModal: React.FC = () => {
               )}
             </div>
 
-            <div className="p-4 border-t border-slate-200 bg-white space-y-2 shrink-0">
+            <div className={`border-t border-slate-200 bg-white shrink-0 ${payFlowInfo ? 'p-2 space-y-1.5' : 'p-4 space-y-2'}`}>
               {Boolean(settings?.jjumaDirectPayEnabled) && (
                 <button
                   type="button"
