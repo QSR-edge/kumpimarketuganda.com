@@ -2072,40 +2072,11 @@ export const PostAdWizardModal: React.FC = () => {
 
             {/* Sticky Always-Visible Payment Footer */}
             <div className="shrink-0 border-t border-slate-200 bg-white px-3 py-2 space-y-1.5">
-              {Boolean(settings?.jjumaDirectPayEnabled) && (
-                <button
-                  type="button"
-                  onClick={handleTriggerJjumaPay}
-                  disabled={isInitiatingPay}
-                  className="w-full min-h-[38px] py-2 px-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer"
-                >
-                  {isInitiatingPay ? (
-                    <>
-                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      <span>Connecting to Jjuma Pay...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Smartphone className="w-4 h-4" />
-                      <span>
-                        {payFlowInfo
-                          ? `Resend Direct PIN Prompt (UGX ${(jjumaQuote?.totalToPay || jjumaSession?.amountUgx || PUBLISHING_FEE_UGX).toLocaleString()})`
-                          : `Pay UGX ${(jjumaQuote?.totalToPay || jjumaSession?.amountUgx || PUBLISHING_FEE_UGX).toLocaleString()} via Mobile Money PIN`}
-                      </span>
-                    </>
-                  )}
-                </button>
-              )}
-
               <button
                 type="button"
                 onClick={handleOpenHostedCheckout}
                 disabled={isInitiatingPay}
-                className={`w-full min-h-[38px] py-2 px-3 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-60 ${
-                  Boolean(settings?.jjumaDirectPayEnabled)
-                    ? 'bg-slate-900 hover:bg-slate-800 text-white'
-                    : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm'
-                }`}
+                className="w-full min-h-[38px] py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer disabled:opacity-60"
               >
                 <ExternalLink className="w-4 h-4" />
                 <span>
