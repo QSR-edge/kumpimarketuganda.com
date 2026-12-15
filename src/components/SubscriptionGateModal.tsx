@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { api, getSafeJjumaHostedUrl, setActiveCheckoutContext } from '../lib/api';
 import {
@@ -462,6 +462,40 @@ export const SubscriptionGateModal: React.FC = () => {
       setIsInitiatingPay(false);
     }
   };
+
+  // Direct API mode: package selection automatically sends the Mobile Money request
+  // once the session and fee quote are ready. The ref prevents duplicate prompts
+  // if React re-runs effects while the checkout is mounted.
+  const autoInitiatedDirectSessionRef = useRef<string>('');
+  useEffect(() => {
+    if (
+      !subscriptionGateOpen ||
+      step !== 'checkout' ||
+      !settings?.jjumaDirectPayEnabled ||
+      !jjumaSession ||
+      !selectedPkg ||
+      isCreatingSession ||
+      isInitiatingPay ||
+      payFlowInfo
+    ) return;
+
+    const phone = payerPhone.trim();
+    if (!phone || phone.length < 8) return;
+    if (autoInitiatedDirectSessionRef.current === jjumaSession.transactionId) return;
+
+    autoInitiatedDirectSessionRef.current = jjumaSession.transactionId;
+    void handleTriggerJjumaPay();
+  }, [
+    subscriptionGateOpen,
+    step,
+    settings?.jjumaDirectPayEnabled,
+    jjumaSession,
+    selectedPkg,
+    isCreatingSession,
+    isInitiatingPay,
+    payFlowInfo,
+    payerPhone
+  ]);
 
   const handleOpenHostedCheckout = () => {
     if (!jjumaSession || !selectedPkg) return;
