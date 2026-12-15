@@ -965,7 +965,7 @@ export const SubscriptionGateModal: React.FC = () => {
             src={hostedCheckoutUrl}
             className="w-full flex-1 border-0 bg-white overflow-hidden"
             scrolling="no"
-            style={{ overflow: 'hidden', touchAction: 'pan-x' }}
+            style={{ overflow: 'hidden', touchAction: 'none', overscrollBehavior: 'none' }}
             allow="payment *; clipboard-read; clipboard-write"
             referrerPolicy="strict-origin-when-cross-origin"
           />
