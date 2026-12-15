@@ -1163,20 +1163,16 @@ function sanitizeWorkerRedirectUrl(raw, defaultFallback = "https://www.kumpimark
   }
   return fallback;
 }
-function sanitizeWorkerJjumaCheckoutUrl(rawUrl, transactionId) {
-  const cleanTxn = String(transactionId || "").trim();
-  const fallback = cleanTxn && isValidWorkerJjumaSlug(cleanTxn) ? `https://pay.jjuma.com/pay/${encodeURIComponent(cleanTxn)}` : "";
-  if (typeof rawUrl === "string" && rawUrl.trim()) {
-    try {
-      const u = new URL(rawUrl.trim());
-      const host = u.hostname.toLowerCase();
-      if (u.protocol === "https:" && (host === "pay.jjuma.com" || host.endsWith(".jjuma.com") && host !== "dashboard.jjuma.com" && host !== "api.jjuma.com") && u.pathname && u.pathname !== "/" && !u.pathname.startsWith("/dashboard")) {
-        return u.toString();
-      }
-    } catch {
+function sanitizeWorkerJjumaCheckoutUrl(rawUrl, _transactionId) {
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) return "";
+  try {
+    const u = new URL(rawUrl.trim());
+    if (u.protocol === "https:" && u.hostname.toLowerCase() === "pay.jjuma.com" && u.pathname.startsWith("/pay/") && u.pathname.length > "/pay/".length) {
+      return u.toString();
     }
+  } catch {
   }
-  return fallback;
+  return "";
 }
 function normalizeUgandaPhone(raw) {
   if (typeof raw !== "string") return "";
@@ -8235,6 +8231,12 @@ async function handleJjuma(request, url, env) {
         data.payment_url || data.checkout_url || upstreamJson?.payment_url || upstreamJson?.checkout_url,
         String(data.transaction_id)
       );
+      if (!checkoutUrl) {
+        return jsonResponse(
+          { success: false, error: "JJuma did not return a valid hosted checkout URL. No payment redirect was started." },
+          502
+        );
+      }
       const reqPayType = String(body.type || "").toLowerCase();
       if (db && ["subscription", "subscription_purchase", "subscription_renewal", "subscription_upgrade"].includes(reqPayType) && isEligibleWorkerSubscriptionPackage(body.packageId)) {
         try {
@@ -8662,6 +8664,12 @@ async function handleLegacyJjumaCreate(request, url, env) {
       jjumaData.payment_url || jjumaData.checkout_url || upstreamJson?.payment_url || upstreamJson?.checkout_url,
       jjumaTxnId
     );
+    if (!checkoutUrl) {
+      return jsonResponse(
+        { success: false, error: "JJuma did not return a valid hosted checkout URL. No payment redirect was started." },
+        502
+      );
+    }
     if (db && isSubscriptionPayment) {
       try {
         await ensureD1Schema(db);
