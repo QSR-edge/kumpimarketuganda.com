@@ -3089,42 +3089,6 @@ export const api = {
     return data;
   },
 
-  jjumaProxyPay: async (payload: {
-    slug: string;
-    senderName: string;
-    senderEmail?: string;
-    senderPhone: string;
-    amount: number;
-    displayAmount?: number;
-    clientRequestId?: string;
-    redirectUrl?: string;
-  }): Promise<{
-    success: boolean;
-    verified: boolean;
-    status: string;
-    action: string;
-    redirectRequired: boolean;
-    checkoutUrl?: string;
-    referenceCode?: string;
-    clientRequestId?: string;
-    message?: string;
-  }> => {
-    const idToken = await getFirebaseIdToken();
-    const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' };
-    if (idToken) headers['Authorization'] = `Bearer ${idToken}`;
-    const response = await fetch(`${API_BASE}/jjuma?action=pay`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload)
-    });
-    const ct = response.headers.get('content-type') || '';
-    const data = ct.includes('application/json') ? await response.json().catch(() => ({})) : {};
-    if (!response.ok || !data?.success) {
-      throw new Error(data?.error || 'Payment initiation failed');
-    }
-    return data;
-  },
-
   jjumaProxyStatus: async (params: {
     slug?: string;
     ref?: string;
