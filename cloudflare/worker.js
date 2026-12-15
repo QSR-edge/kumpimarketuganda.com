@@ -1167,8 +1167,6 @@ function sanitizeWorkerJjumaCheckoutUrl(rawUrl, transactionId) {
   const id = String(transactionId || "").trim();
   if (!id || !/^[A-Za-z0-9_.-]{2,160}$/.test(id)) return "";
   const canonicalUrl = `https://pay.jjuma.com/pay/${encodeURIComponent(id)}`;
-  // Trust only JJuma's customer checkout host and exact transaction path.
-  // Never forward a merchant dashboard/login URL to the customer.
   if (typeof rawUrl === "string" && rawUrl.trim()) {
     try {
       const u = new URL(rawUrl.trim());
@@ -1178,8 +1176,6 @@ function sanitizeWorkerJjumaCheckoutUrl(rawUrl, transactionId) {
     } catch {
     }
   }
-  // JJuma's documented hosted checkout route is deterministic from transaction_id.
-  // If the API returns a missing or unsafe URL, use the customer checkout route.
   return canonicalUrl;
 }
 function normalizeUgandaPhone(raw) {
