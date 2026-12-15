@@ -806,40 +806,64 @@ export const SubscriptionGateModal: React.FC = () => {
                 </div>
               </div>
 
-              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+              <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-1.5">
                 <div className="font-bold text-slate-800 flex items-center gap-1.5">
                   <Smartphone className="w-4 h-4 text-emerald-700" />
-                  <span>MTN MoMo / Airtel Money Number</span>
+                  <span>Registered Mobile Money Number</span>
                 </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Mobile Money Number <span className="text-rose-600">*</span>
-                  </label>
-                  <input
-                    type="tel"
-                    value={payerPhone}
-                    onChange={(e) => {
-                      setPayerPhone(e.target.value);
-                      if (checkoutWarning) setCheckoutWarning('');
-                    }}
-                    placeholder="e.g. 0772123456"
-                    className={`w-full min-h-[42px] px-3 py-2 bg-white border rounded-xl text-sm font-semibold ${
-                      checkoutWarning ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
-                    }`}
-                  />
+                <div className="text-sm font-bold text-slate-900">
+                  {payerPhone || 'No phone number saved'}
                 </div>
+                <p className="text-[10px] text-slate-600">
+                  This is the phone number saved in your Kumpi account. Update your profile if it is incorrect.
+                </p>
               </div>
 
               {payFlowInfo && (
-                <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 space-y-1">
-                  <div className="font-bold text-amber-950 flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping" />
-                    <span>Waiting for Mobile Money PIN Confirmation</span>
+                <div className="rounded-xl border border-amber-300 bg-white overflow-hidden">
+                  <div className="px-3.5 py-3 bg-amber-50 border-b border-amber-200">
+                    <div className="inline-flex items-center rounded-full border border-amber-300 bg-white px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wide text-amber-800">
+                      Pending Confirmation
+                    </div>
+                    <h3 className="mt-2 text-base font-black text-slate-950">
+                      Approve payment on your phone
+                    </h3>
+                    <p className="mt-1 text-[11px] text-slate-700">
+                      {payFlowInfo.message || `A payment request has been sent to ${payerPhone}. Enter your Mobile Money PIN on your phone to approve it.`}
+                    </p>
+                    <p className="mt-2 text-[10px] font-bold text-slate-800">
+                      Never share your PIN. JjumaPay will never ask for it on this page.
+                    </p>
                   </div>
-                  <p className="text-[11px] text-amber-900">
-                    {payFlowInfo.message || `Check ${payerPhone} and enter your PIN. Activation happens automatically once JjumaPay confirms.`}
-                  </p>
+                  <div className="p-3.5 space-y-0 divide-y divide-slate-100">
+                    <div className="flex items-center justify-between gap-3 py-2">
+                      <span className="text-slate-500">Amount</span>
+                      <strong className="text-sm tabular-nums text-slate-950">UGX {(jjumaQuote?.totalToPay || jjumaSession.amountUgx).toLocaleString()}</strong>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 py-2">
+                      <span className="text-slate-500">Reference</span>
+                      <strong className="text-[11px] font-mono text-slate-950">{payFlowInfo.referenceCode || jjumaSession.reference}</strong>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 py-2">
+                      <span className="text-slate-500">Payment method</span>
+                      <strong className="text-slate-950">Mobile Money</strong>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 py-2">
+                      <span className="text-slate-500">Phone</span>
+                      <strong className="text-slate-950">{payerPhone ? `${payerPhone.slice(0, 5)}•••${payerPhone.slice(-3)}` : 'Not available'}</strong>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 py-2">
+                      <span className="text-slate-500">Status</span>
+                      <strong className="text-amber-700">Pending</strong>
+                    </div>
+                  </div>
+                  <div className="px-3.5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-600 flex items-center gap-2">
+                      <span className="w-2.5 h-2.5 rounded-full border-2 border-amber-500 border-t-transparent animate-spin" />
+                      Checking payment automatically
+                    </span>
+                    <span className="text-[10px] font-semibold text-slate-500">Keep this page open</span>
+                  </div>
                 </div>
               )}
             </div>
@@ -849,16 +873,16 @@ export const SubscriptionGateModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void handleTriggerJjumaPay()}
-                  disabled={isInitiatingPay}
+                  disabled={isInitiatingPay || !payerPhone}
                   className="w-full min-h-[44px] py-2.5 px-4 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white font-bold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Smartphone className="w-4 h-4" />
                   <span>
                     {isInitiatingPay
-                      ? 'Connecting to JjumaPay...'
+                      ? 'Sending payment request...'
                       : payFlowInfo
-                        ? `Resend Direct PIN Prompt (UGX ${(jjumaQuote?.totalToPay || jjumaSession.amountUgx).toLocaleString()})`
-                        : `Pay UGX ${(jjumaQuote?.totalToPay || jjumaSession.amountUgx).toLocaleString()} via Mobile Money PIN`}
+                        ? `Resend payment prompt (UGX ${(jjumaQuote?.totalToPay || jjumaSession.amountUgx).toLocaleString()})`
+                        : `Pay UGX ${(jjumaQuote?.totalToPay || jjumaSession.amountUgx).toLocaleString()}`}
                   </span>
                 </button>
               )}
