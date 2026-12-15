@@ -78,6 +78,7 @@ export const SubscriptionGateModal: React.FC = () => {
   } | null>(null);
   const [activatedPkgName, setActivatedPkgName] = useState<string>('');
   const [checkoutWarning, setCheckoutWarning] = useState<string>('');
+  const [hostedCheckoutUrl, setHostedCheckoutUrl] = useState<string | null>(null);
 
   const currentSubTier = userSubscription?.subscription
     ? resolveSubscriptionTierId(userSubscription.subscription.packageId)
@@ -93,6 +94,7 @@ export const SubscriptionGateModal: React.FC = () => {
       setIsInitiatingPay(false);
       setIsVerifying(false);
       setCheckoutWarning('');
+      setHostedCheckoutUrl(null);
       return;
     }
 
@@ -374,6 +376,12 @@ export const SubscriptionGateModal: React.FC = () => {
     }
   };
 
+  const handleOpenHostedCheckout = () => {
+    const safeUrl = getSafeJjumaHostedUrl(jjumaSession?.paymentUrl || payFlowInfo?.checkoutUrl, jjumaSession?.transactionId || '');
+    if (safeUrl) setHostedCheckoutUrl(safeUrl);
+    else addToast('Hosted checkout link is not available for this payment session.', 'error');
+  };
+
   const handleTriggerJjumaPay = async () => {
     if (!jjumaSession || !selectedPkg) return;
     const cleanPhone = payerPhone.trim();
@@ -440,7 +448,7 @@ export const SubscriptionGateModal: React.FC = () => {
       if (payRes.redirectRequired && payRes.checkoutUrl) {
         const safeRedirectUrl = getSafeJjumaHostedUrl(payRes.checkoutUrl, jjumaSession.transactionId);
         if (safeRedirectUrl) {
-          addToast('This payment requires the provider-hosted checkout page. To keep merchant identity and verification details hidden, use the Kumpi Mobile Money payment prompt instead.', 'warning');
+          setHostedCheckoutUrl(safeRedirectUrl);
           return;
         }
       }
@@ -885,6 +893,16 @@ export const SubscriptionGateModal: React.FC = () => {
                   </span>
                 </button>
               )}
+              {jjumaSession.paymentUrl && (
+                <button
+                  type="button"
+                  onClick={handleOpenHostedCheckout}
+                  className="w-full min-h-[44px] py-2.5 px-4 bg-slate-900 hover:bg-black text-white font-bold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <CreditCard className="w-4 h-4" />
+                  <span>Continue to Hosted Checkout</span>
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -927,6 +945,31 @@ export const SubscriptionGateModal: React.FC = () => {
           </div>
         )}
       </div>
+      {hostedCheckoutUrl && (
+        <div
+          className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/20 p-2 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="JjumaPay hosted checkout"
+          onClick={(e) => { if (e.target === e.currentTarget) setHostedCheckoutUrl(null); }}
+        >
+          <div className="relative flex h-[72dvh] max-h-[720px] min-h-[360px] w-[94vw] max-w-[430px] flex-col overflow-hidden rounded-2xl border border-slate-300 bg-white shadow-2xl">
+            <div className="flex h-11 shrink-0 items-center justify-between bg-slate-900 px-3 text-white">
+              <span className="text-xs font-bold">Secure payment</span>
+              <button type="button" onClick={() => setHostedCheckoutUrl(null)} className="rounded-lg p-1.5 text-slate-200 hover:bg-slate-800 hover:text-white" aria-label="Close checkout">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <iframe
+              title="JjumaPay hosted checkout"
+              src={hostedCheckoutUrl}
+              className="min-h-0 w-full flex-1 border-0 bg-white"
+              allow="payment *; clipboard-read; clipboard-write"
+              referrerPolicy="strict-origin-when-cross-origin"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };
