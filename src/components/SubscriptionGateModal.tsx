@@ -439,15 +439,10 @@ export const SubscriptionGateModal: React.FC = () => {
       }
 
       if (payRes.redirectRequired && payRes.checkoutUrl) {
-        const safeCheckoutUrl = getSafeJjumaHostedUrl(payRes.checkoutUrl, jjumaSession.transactionId);
-        if (safeCheckoutUrl) {
-          setPayFlowInfo((current) => ({
-            ...current,
-            referenceCode: current?.referenceCode || jjumaSession.reference,
-            message: 'Complete your payment in the secure checkout shown below. Kumpi will check the transaction automatically.',
-            checkoutUrl: safeCheckoutUrl
-          }));
-          addToast('Secure checkout is ready below. You will stay on Kumpi Market.', 'info');
+        const safeRedirectUrl = getSafeJjumaHostedUrl(payRes.checkoutUrl, jjumaSession.transactionId);
+        if (safeRedirectUrl) {
+          addToast('Opening Jjuma Hosted Checkout...', 'info');
+          window.location.href = safeRedirectUrl;
           return;
         }
       }
@@ -490,12 +485,7 @@ export const SubscriptionGateModal: React.FC = () => {
       subscriptionPackageId: selectedPkg.id,
       subscriptionMode: checkoutMode
     });
-    setPayFlowInfo({
-      ...payFlowInfo,
-      referenceCode: payFlowInfo?.referenceCode || jjumaSession.reference,
-      message: 'Complete your payment in the secure checkout shown below. Kumpi will check the transaction automatically.',
-      checkoutUrl: hostedUrl
-    });
+    window.location.href = hostedUrl;
   };
 
   const handleVerifyPayment = async () => {
@@ -829,21 +819,6 @@ export const SubscriptionGateModal: React.FC = () => {
                 </p>
               </div>
 
-              {payFlowInfo?.checkoutUrl && (
-                <div className="rounded-xl border border-slate-300 bg-white overflow-hidden">
-                  <div className="px-3 py-2 bg-slate-900 text-white text-[11px] font-bold">
-                    Secure JJumaPay Checkout · Stay on Kumpi Market
-                  </div>
-                  <iframe
-                    title="JJumaPay secure payment checkout"
-                    src={payFlowInfo.checkoutUrl}
-                    className="w-full h-[430px] border-0 bg-white"
-                    allow="payment *"
-                    referrerPolicy="strict-origin-when-cross-origin"
-                  />
-                </div>
-              )}
-
               {payFlowInfo && (
                 <div className="rounded-xl border border-amber-300 bg-white overflow-hidden">
                   <div className="px-3.5 py-3 bg-amber-50 border-b border-amber-200">
@@ -851,7 +826,7 @@ export const SubscriptionGateModal: React.FC = () => {
                       Pending Confirmation
                     </div>
                     <h3 className="mt-2 text-base font-black text-slate-950">
-                      {payFlowInfo.checkoutUrl ? 'Complete payment in the checkout below' : 'Approve payment on your phone'}
+                      Approve payment on your phone
                     </h3>
                     <p className="mt-1 text-[11px] text-slate-700">
                       {payFlowInfo.message || `A payment request has been sent to ${payerPhone}. Enter your Mobile Money PIN on your phone to approve it.`}
@@ -921,9 +896,9 @@ export const SubscriptionGateModal: React.FC = () => {
                     : 'bg-emerald-700 hover:bg-emerald-800 text-white'
                 }`}
               >
-                <CreditCard className="w-4 h-4" />
+                <ExternalLink className="w-4 h-4" />
                 <span>
-                  {payFlowInfo?.checkoutUrl ? "Checkout opened below · Complete payment here" : `Continue to secure checkout · UGX ${(jjumaQuote?.totalToPay || jjumaSession.amountUgx).toLocaleString()}`}
+                  {`Pay UGX ${(jjumaQuote?.totalToPay || jjumaSession.amountUgx).toLocaleString()} via Jjuma Hosted Checkout`}
                 </span>
               </button>
             </div>
