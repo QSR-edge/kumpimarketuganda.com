@@ -525,7 +525,7 @@ export const SubscriptionGateModal: React.FC = () => {
       onClick={(e) => {
         if (e.target === e.currentTarget) setSubscriptionGateOpen(false);
       }}
-      className="fixed inset-0 z-[80] bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+      className={`fixed inset-0 ${hostedCheckoutUrl ? "z-[30]" : "z-[80]"} bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -945,7 +945,7 @@ export const SubscriptionGateModal: React.FC = () => {
         )}
       </div>
       {hostedCheckoutUrl && (
-        <div className="fixed inset-0 z-[110] bg-white flex flex-col overflow-hidden overscroll-none" role="dialog" aria-modal="true" aria-label="JjumaPay secure checkout">
+        <div className="fixed top-[56px] sm:top-[60px] bottom-[58px] left-0 right-0 z-[35] bg-white flex flex-col overflow-hidden overscroll-none" role="dialog" aria-modal="true" aria-label="JjumaPay secure checkout">
           <div className="h-14 shrink-0 bg-slate-950 text-white flex items-center justify-between px-3 shadow-md">
             <div className="min-w-0">
               <div className="text-sm font-extrabold">Kumpi Market · Secure Payment</div>
@@ -960,15 +960,17 @@ export const SubscriptionGateModal: React.FC = () => {
               Close
             </button>
           </div>
-          <iframe
-            title="JjumaPay hosted checkout"
-            src={hostedCheckoutUrl}
-            className="w-full flex-1 border-0 bg-white overflow-hidden"
-            scrolling="no"
-            style={{ overflow: 'hidden', touchAction: 'none', overscrollBehavior: 'none' }}
+          <div className="relative flex-1 min-h-0 overflow-hidden bg-white">
+            <iframe
+              title="JjumaPay hosted checkout"
+              src={hostedCheckoutUrl}
+              className="absolute left-0 top-[-104px] w-full border-0 bg-white"
+              scrolling="no"
+              style={{ height: 'calc(100% + 104px)', overflow: 'hidden', touchAction: 'none', overscrollBehavior: 'none' }}
             allow="payment *; clipboard-read; clipboard-write"
-            referrerPolicy="strict-origin-when-cross-origin"
-          />
+              referrerPolicy="strict-origin-when-cross-origin"
+            />
+          </div>
         </div>
       )}
     </div>
