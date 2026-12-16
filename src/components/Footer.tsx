@@ -44,10 +44,10 @@ export const Footer: React.FC = () => {
       style={{ backgroundColor: '#0f172a', color: '#e2e8f0' }}
     >
       {currentView === 'home' ? (
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-20 md:py-8 w-full min-w-0">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-5 md:gap-6 pb-5 border-b border-slate-800">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 pb-24 md:py-10 w-full min-w-0">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-6 md:gap-8 pb-6 border-b border-slate-800">
             {/* Brand & Overview */}
-            <div className="col-span-2 md:col-span-1 space-y-2.5">
+            <div className="col-span-2 md:col-span-1 space-y-3">
               <div className="flex items-center gap-2.5">
                 <img
                   src="/brand-emblem.png"
@@ -69,11 +69,11 @@ export const Footer: React.FC = () => {
               </div>
 
               {/* Official Social Media Links */}
-              <div className="pt-1 space-y-1.5">
+              <div className="pt-1 space-y-2">
                 <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block">
                   Follow Us
                 </span>
-                <div className="flex items-center gap-2 flex-wrap">
+                <div className="flex items-center gap-2.5 flex-wrap">
                   <a
                     href={SOCIAL_FACEBOOK_URL}
                     target="_blank"
@@ -92,16 +92,16 @@ export const Footer: React.FC = () => {
                     className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-bold text-xs transition-colors"
                   >
                     <TwitterXBrandIcon className="w-3.5 h-3.5 shrink-0" />
-                    <span className="hidden">@KMUgandacom</span>
+                    <span>@KMUgandacom</span>
                   </a>
                 </div>
               </div>
             </div>
 
             {/* Quick Categories */}
-            <div className="space-y-2 min-w-0">
+            <div className="space-y-2.5 min-w-0">
               <h4 className="text-xs font-bold text-white uppercase tracking-wider">Top Categories</h4>
-              <ul className="space-y-1.5 text-xs">
+              <ul className="space-y-2 text-xs">
                 <li>
                   <button
                     onClick={() => handleCategoryLink('cat_electronics')}
@@ -282,12 +282,12 @@ export const Footer: React.FC = () => {
           </div>
 
           {/* Android App Download Bar */}
-          <div className="py-4 border-b border-slate-800">
+          <div className="py-5 border-b border-slate-800">
             <DownloadAndroidSection />
           </div>
 
           {/* Bottom copyright line */}
-          <div className="pt-3 flex flex-col sm:flex-row items-center justify-between text-[11px] text-slate-300 gap-1.5 text-center sm:text-left">
+          <div className="pt-4 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-300 gap-2 text-center sm:text-left">
             <p>© {new Date().getFullYear()} Kumpi Market Uganda. All rights reserved.</p>
             <p>MTN (*165#) · Airtel (*185#) · Connecting verified sellers nationwide.</p>
           </div>

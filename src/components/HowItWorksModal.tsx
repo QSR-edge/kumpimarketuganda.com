@@ -10,8 +10,8 @@ export const HowItWorksModal: React.FC = () => {
   const publishingFee = settings?.standardListingFeeUgx || settings?.packages?.standard?.feeUgx || 5000;
 
   return (
-    <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl max-w-md w-full p-4 sm:p-5 shadow-xl border border-slate-200 overflow-y-auto relative text-slate-800 my-auto max-h-[78dvh]">
+    <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+      <div className="bg-white rounded-2xl max-w-lg w-full p-5 sm:p-6 shadow-xl border border-slate-200 overflow-y-auto relative text-slate-800 my-auto max-h-[88dvh]">
         <button
           onClick={() => setIsHowItWorksOpen(false)}
           className="absolute top-3.5 right-3.5 p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg cursor-pointer"

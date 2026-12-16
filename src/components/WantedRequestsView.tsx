@@ -239,13 +239,11 @@ export const WantedRequestsView: React.FC = () => {
   };
 
   return (
-    <div className="max-w-6xl mx-auto px-3 sm:px-5 lg:px-8 py-4 sm:py-5 w-full min-w-0">
-      <div className="mb-4">
-        <RestrictionAppealBanner />
-      </div>
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 space-y-5 w-full min-w-0">
+      <RestrictionAppealBanner />
 
-      {/* Compact Header Banner */}
-      <div className="bg-slate-900 text-white rounded-xl p-4 sm:p-5 mb-4 flex flex-col md:flex-row items-start md:items-center justify-between gap-3.5 border border-slate-800">
+      {/* Header Banner */}
+      <div className="bg-slate-900 text-white rounded-2xl p-5 sm:p-6 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border border-slate-800">
         <div>
           <span className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider block mb-0.5">
             Buyer Intent · Direct Leads
@@ -253,14 +251,14 @@ export const WantedRequestsView: React.FC = () => {
           <h1 className="text-lg sm:text-2xl font-extrabold text-white">
             Buyer Wanted Requests
           </h1>
-          <p className="text-xs text-slate-300 max-w-xl mt-1 leading-relaxed">
+          <p className="text-xs sm:text-sm text-slate-300 max-w-xl mt-1 leading-relaxed">
             Post what you need with your budget and district. Verified sellers and suppliers contact you directly.
           </p>
         </div>
 
         <button
           onClick={handleOpenWantedModal}
-          className={`min-h-[40px] px-4 py-2.5 rounded-lg text-xs sm:text-sm font-bold transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer ${
+          className={`min-h-[42px] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-colors flex items-center gap-1.5 shrink-0 cursor-pointer ${
             isRestrictedFromWanted
               ? 'bg-slate-700 text-slate-300 border border-slate-600'
               : 'bg-emerald-700 hover:bg-emerald-800 text-white'
@@ -273,7 +271,7 @@ export const WantedRequestsView: React.FC = () => {
       </div>
 
       {/* Filter Row */}
-      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3 mb-4 bg-white p-3 sm:p-3.5 rounded-xl border border-slate-300 w-full min-w-0">
+      <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3 bg-white p-3.5 sm:p-4 rounded-xl border border-slate-300 w-full min-w-0">
         <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 w-full sm:w-auto min-w-0">
           <select
             value={selectedDistrict}
@@ -410,14 +408,14 @@ export const WantedRequestsView: React.FC = () => {
       {isModalOpen && (
         <div
           onClick={() => setIsModalOpen(false)}
-          className="fixed inset-0 z-[80] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          className="fixed inset-0 z-[80] bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white rounded-2xl max-w-[348px] sm:max-w-[368px] w-full shadow-2xl border border-slate-200 my-auto max-h-[74dvh] flex flex-col overflow-hidden"
+            className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 my-auto max-h-[88dvh] flex flex-col overflow-hidden"
           >
-            <div className="shrink-0 bg-slate-900 text-white px-3.5 py-2.5 flex items-center justify-between gap-2">
-              <h3 className="text-xs sm:text-sm font-bold text-white">Post a Buyer Wanted Request</h3>
+            <div className="shrink-0 bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between gap-2">
+              <h3 className="text-sm sm:text-base font-bold text-white">Post a Buyer Wanted Request</h3>
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
@@ -429,27 +427,27 @@ export const WantedRequestsView: React.FC = () => {
             </div>
 
             {isRestrictedFromWanted ? (
-              <div className="p-4 bg-rose-50 text-center space-y-2.5 overflow-y-auto">
-                <Lock className="w-7 h-7 text-rose-600 mx-auto" />
-                <p className="text-xs sm:text-sm font-black text-rose-950">Posting Wanted Requests Restricted</p>
-                <p className="text-[11px] text-rose-800 leading-snug">
+              <div className="p-5 sm:p-6 bg-rose-50 text-center space-y-3 overflow-y-auto">
+                <Lock className="w-8 h-8 text-rose-600 mx-auto" />
+                <p className="text-sm font-black text-rose-950">Posting Wanted Requests Restricted</p>
+                <p className="text-xs text-rose-800 leading-relaxed">
                   Your account permission to post Wanted Requests was disabled by an administrator. Submit an appeal from the restriction banner to request restoration.
                 </p>
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="min-h-[38px] px-4 py-2 bg-slate-900 text-white rounded-lg text-xs font-bold cursor-pointer"
+                  className="min-h-[40px] px-4 py-2 bg-slate-900 text-white rounded-xl text-xs font-bold cursor-pointer"
                 >
                   Close
                 </button>
               </div>
             ) : (
             <form onSubmit={handleCreateWanted} noValidate className="flex flex-col flex-1 min-h-0 overflow-hidden">
-              <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-2.5 text-xs">
+              <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-3.5 text-xs sm:text-sm">
                 {formWarningBanner && (
                   <div
                     role="alert"
-                    className="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-950 text-[11px] flex items-start gap-2"
+                    className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-950 text-xs flex items-start gap-2.5"
                   >
                     <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                     <div className="min-w-0">
@@ -460,7 +458,7 @@ export const WantedRequestsView: React.FC = () => {
                 )}
 
                 <div>
-                  <label className="text-[11px] font-bold text-slate-800 block mb-1">
+                  <label className="text-xs font-bold text-slate-800 block mb-1.5">
                     What are you looking for? <span className="text-rose-600">*</span>
                   </label>
                   <input
@@ -471,21 +469,21 @@ export const WantedRequestsView: React.FC = () => {
                       clearWantedFieldError('title');
                     }}
                     placeholder="e.g. 40 bags dry maize or Dell Core i7"
-                    className={`w-full min-h-[38px] bg-slate-50 border rounded-xl px-3 py-1.5 text-xs font-medium text-slate-900 focus:outline-none focus:border-emerald-600 ${
+                    className={`w-full min-h-[42px] bg-slate-50 border rounded-xl px-3.5 py-2 text-xs sm:text-sm font-medium text-slate-900 focus:outline-none focus:border-emerald-600 ${
                       formErrors.title ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
                     }`}
                   />
                   {formErrors.title && (
-                    <p className="mt-1 text-[10.5px] font-semibold text-rose-700 flex items-center gap-1">
-                      <AlertCircle className="w-3 h-3 shrink-0" />
+                    <p className="mt-1 text-[11px] font-semibold text-rose-700 flex items-center gap-1">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                       <span>{formErrors.title}</span>
                     </p>
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="text-[11px] font-bold text-slate-800 block mb-1">
+                    <label className="text-xs font-bold text-slate-800 block mb-1.5">
                       Category <span className="text-rose-600">*</span>
                     </label>
                     <select
@@ -494,7 +492,7 @@ export const WantedRequestsView: React.FC = () => {
                         setFormCategory(e.target.value);
                         clearWantedFieldError('formCategory');
                       }}
-                      className={`w-full min-h-[38px] bg-slate-50 border rounded-xl px-2.5 py-1.5 text-xs font-medium ${
+                      className={`w-full min-h-[42px] bg-slate-50 border rounded-xl px-3 py-2 text-xs sm:text-sm font-medium ${
                         formErrors.formCategory ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
                       }`}
                     >
@@ -504,15 +502,15 @@ export const WantedRequestsView: React.FC = () => {
                       ))}
                     </select>
                     {formErrors.formCategory && (
-                      <p className="mt-1 text-[10.5px] font-semibold text-rose-700 flex items-center gap-1">
-                        <AlertCircle className="w-3 h-3 shrink-0" />
+                      <p className="mt-1 text-[11px] font-semibold text-rose-700 flex items-center gap-1">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                         <span>{formErrors.formCategory}</span>
                       </p>
                     )}
                   </div>
 
                   <div>
-                    <label className="text-[11px] font-bold text-slate-800 block mb-1">
+                    <label className="text-xs font-bold text-slate-800 block mb-1.5">
                       District <span className="text-rose-600">*</span>
                     </label>
                     <select
@@ -521,7 +519,7 @@ export const WantedRequestsView: React.FC = () => {
                         setFormDistrict(e.target.value);
                         clearWantedFieldError('formDistrict');
                       }}
-                      className={`w-full min-h-[38px] bg-slate-50 border rounded-xl px-2.5 py-1.5 text-xs font-medium cursor-pointer ${
+                      className={`w-full min-h-[42px] bg-slate-50 border rounded-xl px-3 py-2 text-xs sm:text-sm font-medium cursor-pointer ${
                         formErrors.formDistrict ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
                       }`}
                     >
@@ -536,9 +534,9 @@ export const WantedRequestsView: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="text-[11px] font-bold text-slate-800 block mb-1">
+                    <label className="text-xs font-bold text-slate-800 block mb-1.5">
                       Phone / WhatsApp <span className="text-rose-600">*</span>
                     </label>
                     <input
@@ -549,20 +547,20 @@ export const WantedRequestsView: React.FC = () => {
                         clearWantedFieldError('contactPhone');
                       }}
                       placeholder="0772 123 456"
-                      className={`w-full min-h-[38px] bg-slate-50 border rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-emerald-600 ${
+                      className={`w-full min-h-[42px] bg-slate-50 border rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none focus:border-emerald-600 ${
                         formErrors.contactPhone ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
                       }`}
                     />
                     {formErrors.contactPhone && (
-                      <p className="mt-1 text-[10.5px] font-semibold text-rose-700 flex items-center gap-1">
-                        <AlertCircle className="w-3 h-3 shrink-0" />
+                      <p className="mt-1 text-[11px] font-semibold text-rose-700 flex items-center gap-1">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                         <span>{formErrors.contactPhone}</span>
                       </p>
                     )}
                   </div>
 
                   <div>
-                    <label className="text-[11px] font-bold text-slate-800 block mb-1">
+                    <label className="text-xs font-bold text-slate-800 block mb-1.5">
                       Budget (UGX, Opt.)
                     </label>
                     <input
@@ -570,13 +568,13 @@ export const WantedRequestsView: React.FC = () => {
                       value={budgetUgx}
                       onChange={(e) => setBudgetUgx(e.target.value)}
                       placeholder="e.g. 1500000"
-                      className="w-full min-h-[38px] bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-bold tabular-nums"
+                      className="w-full min-h-[42px] bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs sm:text-sm font-bold tabular-nums"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-bold text-slate-800 block mb-1">
+                  <label className="text-xs font-bold text-slate-800 block mb-1.5">
                     Requirements &amp; Details <span className="text-rose-600">*</span>
                   </label>
                   <textarea
@@ -587,30 +585,30 @@ export const WantedRequestsView: React.FC = () => {
                       clearWantedFieldError('description');
                     }}
                     placeholder="Specifications, delivery terms, preferred condition..."
-                    className={`w-full bg-slate-50 border rounded-xl p-2.5 text-xs font-medium resize-none ${
+                    className={`w-full bg-slate-50 border rounded-xl p-3 text-xs sm:text-sm font-medium resize-none ${
                       formErrors.description ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
                     }`}
                   />
                   {formErrors.description && (
-                    <p className="mt-1 text-[10.5px] font-semibold text-rose-700 flex items-center gap-1">
-                      <AlertCircle className="w-3 h-3 shrink-0" />
+                    <p className="mt-1 text-[11px] font-semibold text-rose-700 flex items-center gap-1">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                       <span>{formErrors.description}</span>
                     </p>
                   )}
                 </div>
               </div>
 
-              <div className="shrink-0 px-3.5 py-2.5 border-t border-slate-200 bg-white flex justify-between items-center gap-2">
+              <div className="shrink-0 px-5 py-3.5 border-t border-slate-200 bg-white flex justify-between items-center gap-2.5">
                 <button
                   type="button"
                   onClick={() => setIsModalOpen(false)}
-                  className="min-h-[40px] px-3.5 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
+                  className="min-h-[42px] px-4 py-2 text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 rounded-xl cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[40px] px-4 py-2 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-xs cursor-pointer"
+                  className="min-h-[42px] px-5 py-2 text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-xs cursor-pointer"
                 >
                   Publish Wanted Request
                 </button>

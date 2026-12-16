@@ -460,23 +460,25 @@ const AppContent: React.FC = () => {
 
       {/* Subtle Pre-Expiry Notification Strip when Subscription is <= 7 days remaining */}
       {userSubscription?.isActive && userSubscription.isExpiringSoon && userSubscription.subscription && (
-        <div className="bg-amber-100 border-b border-amber-300 text-amber-950 px-3 py-2 text-xs font-semibold flex flex-wrap items-center justify-center gap-2">
-          <span>
-            Your <strong>{userSubscription.subscription.packageName}</strong> subscription expires in{' '}
-            <strong>{userSubscription.remainingDays} day{userSubscription.remainingDays === 1 ? '' : 's'}</strong>.
-          </span>
-          <button
-            type="button"
-            onClick={() => openSubscriptionCheckout(userSubscription.subscription?.packageId, 'renewal')}
-            className="px-2.5 py-1 rounded-md bg-amber-900 hover:bg-black text-white font-bold text-[11px] cursor-pointer"
-          >
-            Renew Now
-          </button>
+        <div className="bg-amber-100 border-b border-amber-300 text-amber-950">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 text-xs font-semibold flex flex-wrap items-center justify-center gap-2.5">
+            <span>
+              Your <strong>{userSubscription.subscription.packageName}</strong> subscription expires in{' '}
+              <strong>{userSubscription.remainingDays} day{userSubscription.remainingDays === 1 ? '' : 's'}</strong>.
+            </span>
+            <button
+              type="button"
+              onClick={() => openSubscriptionCheckout(userSubscription.subscription?.packageId, 'renewal')}
+              className="px-3 py-1.5 rounded-lg bg-amber-900 hover:bg-black text-white font-bold text-xs cursor-pointer transition-colors"
+            >
+              Renew Now
+            </button>
+          </div>
         </div>
       )}
 
       {/* Main Page Content by Active View */}
-      <main className="flex-1 pb-24 md:pb-0 w-full max-w-full min-w-0 kmu-main-scroll">
+      <main className={`flex-1 ${currentView === 'home' ? 'pb-0' : 'pb-24 md:pb-0'} w-full max-w-full min-w-0 kmu-main-scroll`}>
         <React.Suspense fallback={null}>
           {currentView === 'home' && <HomeView />}
           {currentView === 'recent_ads' && <RecentAdsView />}
@@ -490,7 +492,7 @@ const AppContent: React.FC = () => {
 
       {/* Mobile Bottom Navigation Bar */}
       <nav
-        className="md:hidden kmu-bottom-nav px-1.5 pt-1 pb-1.5 grid grid-cols-5 items-end max-w-full"
+        className="md:hidden kmu-bottom-nav px-2 pt-1.5 pb-1.5 grid grid-cols-5 items-end max-w-full"
         style={{
           backgroundColor: '#ffffff',
           borderTop: '1px solid #cbd5e1',
@@ -499,23 +501,23 @@ const AppContent: React.FC = () => {
       >
         <button
           onClick={() => { resetSearch(); setCurrentView('home'); }}
-          className={`flex flex-col items-center justify-center py-1 px-1 rounded-lg text-[10.5px] font-bold transition-colors cursor-pointer min-w-0 ${
+          className={`flex flex-col items-center justify-center py-1 px-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer min-w-0 ${
             currentView === 'home' ? 'text-orange-600' : 'text-slate-900 hover:text-slate-950'
           }`}
           style={{ color: currentView === 'home' ? '#ea580c' : '#0f172a' }}
         >
-          <Home className="w-4.5 h-4.5 mb-0.5 shrink-0" />
+          <Home className="w-5 h-5 mb-1 shrink-0" />
           <span className="truncate max-w-full leading-none">Home</span>
         </button>
 
         <button
           onClick={() => { resetSearch(); setCurrentView('search'); }}
-          className={`flex flex-col items-center justify-center py-1 px-1 rounded-lg text-[10.5px] font-bold transition-colors cursor-pointer min-w-0 ${
+          className={`flex flex-col items-center justify-center py-1 px-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer min-w-0 ${
             currentView === 'search' ? 'text-orange-600' : 'text-slate-900 hover:text-slate-950'
           }`}
           style={{ color: currentView === 'search' ? '#ea580c' : '#0f172a' }}
         >
-          <Compass className="w-4.5 h-4.5 mb-0.5 shrink-0" />
+          <Compass className="w-5 h-5 mb-1 shrink-0" />
           <span className="truncate max-w-full leading-none">Browse</span>
         </button>
 
@@ -530,19 +532,19 @@ const AppContent: React.FC = () => {
           title={canPostAds ? 'Post an Ad' : 'Ad posting is restricted on your account'}
         >
           <span
-            className="w-10 h-10 rounded-full flex items-center justify-center shrink-0"
+            className="w-11 h-11 rounded-full flex items-center justify-center shrink-0"
             style={{
               backgroundColor: canPostAds ? '#047857' : '#64748b',
               color: '#ffffff',
-              marginTop: '-16px',
+              marginTop: '-18px',
               border: '2px solid #ffffff',
               boxShadow: '0 2px 8px rgba(4, 120, 87, 0.35)'
             }}
           >
-            <PlusCircle className="w-4.5 h-4.5 text-white stroke-[2.2]" style={{ color: '#ffffff' }} />
+            <PlusCircle className="w-5 h-5 text-white stroke-[2.2]" style={{ color: '#ffffff' }} />
           </span>
           <span
-            className="text-[10.5px] font-extrabold leading-none mt-0.5 tracking-tight"
+            className="text-[11px] font-extrabold leading-none mt-1 tracking-tight"
             style={{ color: canPostAds ? '#047857' : '#64748b' }}
           >
             Post
@@ -551,23 +553,23 @@ const AppContent: React.FC = () => {
 
         <button
           onClick={() => setCurrentView('wanted')}
-          className={`flex flex-col items-center justify-center py-1 px-1 rounded-lg text-[10.5px] font-bold transition-colors cursor-pointer min-w-0 ${
+          className={`flex flex-col items-center justify-center py-1 px-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer min-w-0 ${
             currentView === 'wanted' ? 'text-orange-600' : 'text-slate-900 hover:text-slate-950'
           }`}
           style={{ color: currentView === 'wanted' ? '#ea580c' : '#0f172a' }}
         >
-          <Bell className="w-4.5 h-4.5 mb-0.5 shrink-0" />
+          <Bell className="w-5 h-5 mb-1 shrink-0" />
           <span className="truncate max-w-full leading-none">Wanted</span>
         </button>
 
         <button
           onClick={() => setCurrentView('my_dashboard')}
-          className={`flex flex-col items-center justify-center py-1 px-1 rounded-lg text-[10.5px] font-bold transition-colors cursor-pointer min-w-0 ${
+          className={`flex flex-col items-center justify-center py-1 px-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer min-w-0 ${
             currentView === 'my_dashboard' || currentView === 'seller_dashboard' ? 'text-orange-600' : 'text-slate-900 hover:text-slate-950'
           }`}
           style={{ color: currentView === 'my_dashboard' || currentView === 'seller_dashboard' ? '#ea580c' : '#0f172a' }}
         >
-          <LayoutDashboard className="w-4.5 h-4.5 mb-0.5 shrink-0" />
+          <LayoutDashboard className="w-5 h-5 mb-1 shrink-0" />
           <span className="truncate max-w-full leading-none">Dashboard</span>
         </button>
       </nav>

@@ -166,9 +166,9 @@ export const PrivacySafetyModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
       <div
-        className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[80dvh] flex flex-col text-slate-800"
+        className="bg-white rounded-2xl max-w-3xl w-full shadow-2xl border border-slate-200 overflow-hidden my-auto max-h-[88dvh] flex flex-col text-slate-800"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

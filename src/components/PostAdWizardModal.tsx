@@ -423,11 +423,11 @@ export const PostAdWizardModal: React.FC = () => {
   if (isPostingRestricted) {
     return (
       <div
-        className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-sm overflow-y-auto"
+        className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm overflow-y-auto"
         onClick={handleClose}
       >
         <div
-          className="w-full max-w-[350px] bg-white rounded-2xl border border-rose-200 shadow-2xl p-4 text-center space-y-3 my-auto"
+          className="w-full max-w-md bg-white rounded-2xl border border-rose-200 shadow-2xl p-5 text-center space-y-4 my-auto"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center mx-auto">
@@ -1157,21 +1157,21 @@ export const PostAdWizardModal: React.FC = () => {
           handleClose();
         }
       }}
-      className="fixed inset-0 z-[80] overflow-y-auto bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-[80] overflow-y-auto bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
         className={`relative bg-white w-full ${
-          step === 'jjuma_checkout' ? 'max-w-[356px] sm:max-w-[380px]' : 'max-w-[344px] sm:max-w-[368px]'
-        } rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[72dvh] my-auto text-slate-800`}
+          step === 'jjuma_checkout' ? 'max-w-md' : 'max-w-lg'
+        } rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[88dvh] my-auto text-slate-800`}
       >
         {/* Compact Modal Header */}
-        <div className="shrink-0 bg-slate-900 text-white px-3 py-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-6 h-6 rounded-md bg-emerald-600 flex items-center justify-center text-white font-black text-[10px] shrink-0">
+        <div className="shrink-0 bg-slate-900 text-white px-4 sm:px-5 py-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-7 h-7 rounded-lg bg-emerald-600 flex items-center justify-center text-white font-black text-[10px] shrink-0">
               UGX
             </div>
-            <h3 className="text-xs sm:text-sm font-bold text-white truncate">
+            <h3 className="text-sm font-bold text-white truncate">
               {editingListing
                 ? 'Edit Product'
                 : replacingListing
@@ -1182,7 +1182,7 @@ export const PostAdWizardModal: React.FC = () => {
           <button
             type="button"
             onClick={handleClose}
-            className="p-1 text-slate-300 hover:text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+            className="p-1.5 text-slate-300 hover:text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
             aria-label="Close modal"
           >
             <X className="w-4 h-4" />
@@ -1190,7 +1190,7 @@ export const PostAdWizardModal: React.FC = () => {
         </div>
 
         {(replacingListing || editingListing || isCoveredByActiveSubscription) && step === 'form' && (
-          <div className="shrink-0 px-3 py-1 bg-emerald-50 border-b border-emerald-200 text-emerald-950 text-[10.5px] font-bold flex items-center justify-between gap-2">
+          <div className="shrink-0 px-4 sm:px-5 py-1.5 bg-emerald-50 border-b border-emerald-200 text-emerald-950 text-[11px] font-bold flex items-center justify-between gap-2">
             <span className="truncate">
               {replacingListing
                 ? `Replacing "${replacingListing.title}" — UGX 0 (${activeSub?.packageName || 'Subscription'})`

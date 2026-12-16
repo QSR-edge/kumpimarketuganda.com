@@ -252,7 +252,7 @@ export const BuyerDashboard: React.FC = () => {
   };
 
   return (
-    <div className="max-w-7xl xl:max-w-[1400px] 2xl:max-w-[1600px] mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-5 sm:space-y-6 w-full min-w-0">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 space-y-5 sm:space-y-6 w-full min-w-0">
       {/* Buyer Header */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm">
         <div className="flex items-center gap-3 sm:gap-4 min-w-0">
@@ -776,8 +776,8 @@ export const BuyerDashboard: React.FC = () => {
 
       {/* Delete Product Confirmation Modal */}
       {productToDelete && (
-        <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-4 sm:p-5 shadow-2xl border border-rose-200 space-y-4 text-slate-800 max-h-[76dvh] overflow-y-auto my-auto">
+        <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-rose-200 space-y-4 text-slate-800 max-h-[88dvh] overflow-y-auto my-auto">
             <div className="flex items-center gap-2.5 text-rose-600 font-bold text-sm">
               <div className="w-8 h-8 rounded-full bg-rose-100 flex items-center justify-center shrink-0">
                 <Trash2 className="w-4 h-4 text-rose-600" />

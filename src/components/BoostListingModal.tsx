@@ -545,24 +545,24 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200"
+      className="fixed inset-0 z-[80] flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm overflow-y-auto animate-in fade-in duration-200"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-[350px] sm:max-w-[372px] bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[74dvh] my-auto"
+        className="relative w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[88dvh] my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="shrink-0 bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 px-3 py-2 text-white flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-white/20 backdrop-blur-sm flex items-center justify-center shrink-0">
-              <Flame className="w-3.5 h-3.5 text-amber-200" />
+        <div className="shrink-0 bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 px-4 sm:px-5 py-3 text-white flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-white/20 backdrop-blur-sm flex items-center justify-center shrink-0">
+              <Flame className="w-4 h-4 text-amber-200" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-xs sm:text-sm font-black tracking-tight truncate">
+              <h3 className="text-sm font-black tracking-tight truncate">
                 {isCurrentlyBoosted ? 'Extend Banner Boost' : 'Boost to Homepage Banner'}
               </h3>
-              <p className="text-[10.5px] text-amber-100/90 font-medium truncate">
+              <p className="text-[11px] text-amber-100/90 font-medium truncate">
                 {durationDays} days on the homepage banner
               </p>
             </div>
@@ -570,14 +570,14 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+            className="p-1.5 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Scrollable Content */}
-        <div className="flex-1 min-h-0 p-3 space-y-2 overflow-y-auto">
+        <div className="flex-1 min-h-0 p-4 sm:p-5 space-y-3 overflow-y-auto">
           {formWarning && (
             <div role="alert" className="p-2.5 bg-rose-50 border border-rose-300 rounded-xl flex items-start gap-2 text-[11px] text-rose-900">
               <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />

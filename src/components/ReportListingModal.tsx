@@ -32,8 +32,8 @@ export const ReportListingModal: React.FC = () => {
   };
 
   return (
-    <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl max-w-[370px] w-full p-4 shadow-xl border border-slate-200 text-slate-800 max-h-[76dvh] overflow-y-auto my-auto">
+    <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+      <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl border border-slate-200 text-slate-800 max-h-[88dvh] overflow-y-auto my-auto">
         <div className="flex items-center justify-between pb-3 border-b border-slate-100">
           <div className="flex items-center gap-2 text-rose-600">
             <Flag className="w-4 h-4" />

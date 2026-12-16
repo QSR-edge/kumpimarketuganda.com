@@ -569,19 +569,19 @@ export const SubscriptionGateModal: React.FC = () => {
       onClick={(e) => {
         if (e.target === e.currentTarget) setSubscriptionGateOpen(false);
       }}
-      className={`fixed inset-0 ${hostedCheckoutUrl ? "z-[30] bg-transparent overflow-hidden" : "z-[80] bg-slate-950/70 backdrop-blur-xs overflow-y-auto"} flex items-center justify-center p-3 sm:p-4`}
+      className={`fixed inset-0 ${hostedCheckoutUrl ? "z-[30] bg-transparent overflow-hidden" : "z-[80] bg-slate-950/70 backdrop-blur-xs overflow-y-auto"} flex items-center justify-center p-4`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`${hostedCheckoutUrl ? 'hidden' : 'w-full'} ${step === 'checkout' ? 'max-w-[360px] sm:max-w-[385px]' : 'max-w-2xl'} bg-white rounded-2xl border border-slate-300 shadow-2xl overflow-hidden my-auto ${step === 'checkout' && payFlowInfo ? 'max-h-[calc(100dvh-132px)]' : 'max-h-[76dvh]'} flex flex-col text-slate-900`}
+        className={`${hostedCheckoutUrl ? 'hidden' : 'w-full'} ${step === 'checkout' ? 'max-w-md' : 'max-w-4xl'} bg-white rounded-2xl border border-slate-300 shadow-2xl overflow-hidden my-auto ${step === 'checkout' && payFlowInfo ? 'max-h-[calc(100dvh-132px)]' : 'max-h-[88dvh]'} flex flex-col text-slate-900`}
       >
         {/* Top Modal Header */}
-        <div className="bg-slate-900 text-white px-4 py-3 flex items-center justify-between gap-3 shrink-0">
+        <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+            <div className="text-[10.5px] font-bold uppercase tracking-wider text-amber-300">
               Kumpi Market Uganda · Premium Packages
             </div>
-            <h2 className="text-xs sm:text-sm font-black text-white truncate">
+            <h2 className="text-sm sm:text-base font-black text-white truncate">
               {step === 'plans' &&
                 (subscriptionGateReason === 'unauthenticated'
                   ? 'Sign In to Upload & Manage Products'
@@ -606,7 +606,7 @@ export const SubscriptionGateModal: React.FC = () => {
 
         {/* Body */}
         {step === 'plans' && (
-          <div className="overflow-y-auto p-3.5 sm:p-4 space-y-3 flex-1 min-h-0">
+          <div className="overflow-y-auto p-4 sm:p-5 space-y-4 flex-1 min-h-0">
             {/* Contextual Status Banner */}
             {subscriptionGateReason === 'unauthenticated' && (
               <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3">

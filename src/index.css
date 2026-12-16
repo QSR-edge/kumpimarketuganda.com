@@ -330,7 +330,7 @@
   left: 0;
   right: 0;
   z-index: 40;
-  min-height: 58px;
+  min-height: 60px;
   background-color: #ffffff;
   border-top: 1px solid #cbd5e1;
   box-shadow: 0 -2px 10px rgba(15, 23, 42, 0.06);
@@ -349,14 +349,14 @@
 }
 
 /* Advertisement listing grid:
-   Small screen (phone screen): 2 across, tight compact gap
-   Medium screen (tablet/laptop): 4 across
-   Big screen (desktop/large screen): 6 across
+   Phone (< 640px): 2 columns
+   Small tablet (>= 640px): 3 columns
+   Desktop (>= 1024px): 4 columns for well-proportioned cards
 */
 .listing-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  gap: 12px;
   width: 100%;
   min-width: 0;
   max-width: 100%;
@@ -364,23 +364,14 @@
 
 @media (min-width: 640px) {
   .listing-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
   }
 }
 
-/* Medium screen: 4 across */
-@media (min-width: 768px) {
+@media (min-width: 1024px) {
   .listing-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 14px;
-  }
-}
-
-/* Big screen: 6 across */
-@media (min-width: 1200px) {
-  .listing-grid {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    gap: 14px;
+    gap: 20px;
   }
 }

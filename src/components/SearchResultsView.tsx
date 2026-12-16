@@ -93,8 +93,8 @@ export const SearchResultsView: React.FC = () => {
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  // 4 rows downward: 6 on big screen (24), 4 on medium screen (16), 2 on phone screen (8)
-  const itemsPerPage = windowWidth >= 1200 ? 24 : windowWidth >= 768 ? 16 : 8;
+  // 4 rows downward: 4 on desktop (16), 3 on tablet (12), 2 on mobile (8)
+  const itemsPerPage = windowWidth >= 1024 ? 16 : windowWidth >= 640 ? 12 : 8;
 
   useEffect(() => {
     setCurrentPage(1);
@@ -165,15 +165,15 @@ export const SearchResultsView: React.FC = () => {
   };
 
   return (
-    <div className="w-full bg-[#e9eef4] min-h-[calc(100vh-60px)] pb-10">
-      <div className="max-w-7xl mx-auto px-3 sm:px-5 lg:px-6 py-3 sm:py-4 w-full min-w-0">
+    <div className="w-full bg-[#e9eef4] min-h-[calc(100vh-60px)] pb-12">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-7 w-full min-w-0">
         {/* Top Search & Filter Bar */}
-        <div className="bg-white rounded-lg sm:rounded-xl border border-slate-300 p-1.5 sm:p-3 mb-3 sm:mb-4">
-          <div className="grid grid-cols-2 lg:grid-cols-12 gap-1.5 sm:gap-2.5 items-center w-full min-w-0">
+        <div className="bg-white rounded-xl border border-slate-300 p-3 sm:p-4 mb-5">
+          <div className="grid grid-cols-2 lg:grid-cols-12 gap-2.5 sm:gap-3 items-center w-full min-w-0">
             {/* Main search text + responsive Search button */}
-            <div className="col-span-2 lg:col-span-5 flex flex-row items-center gap-1 sm:gap-2 min-w-0">
+            <div className="col-span-2 lg:col-span-5 flex flex-row items-center gap-2 min-w-0">
               <div className="relative flex-1 min-w-0">
-                <Search className="absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 sm:w-4 sm:h-4 text-orange-600 pointer-events-none" />
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-orange-600 pointer-events-none" />
                 <input
                   type="text"
                   value={searchState.query}
@@ -186,7 +186,7 @@ export const SearchResultsView: React.FC = () => {
                     }
                   }}
                   placeholder="Search by keywords, brand, model..."
-                  className="w-full min-w-0 h-[34px] sm:h-[40px] bg-white border border-orange-300 rounded-md sm:rounded-xl pl-8 sm:pl-9 pr-7 sm:pr-8 py-1.5 sm:py-2 text-[11px] sm:text-sm font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-orange-500 focus:bg-white"
+                  className="w-full min-w-0 min-h-[42px] bg-white border border-orange-300 rounded-xl pl-9 pr-8 py-2 text-xs sm:text-sm font-semibold text-slate-900 placeholder:text-slate-500 focus:outline-none focus:border-orange-500 focus:bg-white"
                 />
                 {searchState.query && (
                   <button
@@ -205,10 +205,10 @@ export const SearchResultsView: React.FC = () => {
                   setCurrentPage(1);
                   void fetchResults();
                 }}
-                className="h-[34px] sm:h-[40px] px-2 sm:px-3 py-1.5 sm:py-2 rounded-md sm:rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[10px] sm:text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors whitespace-nowrap shadow-2xs"
+                className="min-h-[42px] px-3.5 sm:px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors whitespace-nowrap shadow-2xs"
                 style={{ backgroundColor: '#047857', color: '#ffffff' }}
               >
-                <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                <Search className="w-4 h-4 shrink-0" />
                 <span>Search</span>
               </button>
             </div>
@@ -219,7 +219,7 @@ export const SearchResultsView: React.FC = () => {
               value={searchState.category}
               onChange={(e) => setSearchState(prev => ({ ...prev, category: e.target.value }))}
               aria-label="Filter listings by category"
-              className="w-full min-w-0 h-[34px] sm:h-[40px] bg-white border border-slate-300 rounded-md sm:rounded-xl px-1.5 sm:px-3 py-1 sm:py-2 text-[10px] sm:text-xs font-bold text-slate-900 focus:outline-none focus:border-emerald-600 cursor-pointer"
+              className="w-full min-w-0 min-h-[42px] bg-white border border-slate-300 rounded-xl px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:border-emerald-600 cursor-pointer"
             >
               <option value="">All Categories</option>
               {categories
@@ -238,7 +238,7 @@ export const SearchResultsView: React.FC = () => {
               value={searchState.district}
               onChange={(e) => setSearchState(prev => ({ ...prev, district: e.target.value }))}
               aria-label="Filter listings by district"
-              className="w-full min-w-0 h-[34px] sm:h-[40px] bg-white border border-slate-300 rounded-md sm:rounded-xl px-1.5 sm:px-3 py-1 sm:py-2 text-[10px] sm:text-xs font-bold text-slate-900 focus:outline-none focus:border-emerald-600 cursor-pointer"
+              className="w-full min-w-0 min-h-[42px] bg-white border border-slate-300 rounded-xl px-2.5 sm:px-3 py-2 text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:border-emerald-600 cursor-pointer"
             >
               <option value="all">All Uganda / Districts</option>
               {UGANDA_REGIONS.map((group) => (
@@ -257,7 +257,7 @@ export const SearchResultsView: React.FC = () => {
           <div className="col-span-2 lg:col-span-2 flex items-center gap-2 min-w-0">
             <button
               onClick={() => setIsFilterDrawerOpen(!isFilterDrawerOpen)}
-              className={`flex-1 h-[34px] sm:h-[40px] flex items-center justify-center gap-1.5 py-1.5 sm:py-2 px-2 sm:px-3 rounded-md sm:rounded-xl border text-[10px] sm:text-xs font-bold transition-colors cursor-pointer ${
+              className={`flex-1 min-h-[42px] flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
                 isFilterDrawerOpen || searchState.minPrice || searchState.maxPrice || searchState.verifiedOnly
                   ? 'border-emerald-700 bg-emerald-100 text-emerald-950 font-black'
                   : 'border-slate-300 text-slate-900 bg-white hover:bg-slate-50'
@@ -270,7 +270,7 @@ export const SearchResultsView: React.FC = () => {
             <button
               onClick={handleSaveSearch}
               title="Save this search alert"
-              className="h-[34px] w-[34px] sm:h-[40px] sm:w-[40px] flex items-center justify-center p-1.5 sm:p-2 border border-slate-300 bg-white hover:border-emerald-600 hover:text-emerald-700 rounded-xl text-slate-700 transition-colors cursor-pointer"
+              className="h-[42px] w-[42px] flex items-center justify-center p-2 border border-slate-300 bg-white hover:border-emerald-600 hover:text-emerald-700 rounded-xl text-slate-700 transition-colors cursor-pointer shrink-0"
             >
               <BookmarkPlus className="w-4 h-4" />
             </button>
@@ -430,20 +430,20 @@ export const SearchResultsView: React.FC = () => {
                 Showing <strong className="text-slate-950 font-black">{(currentPage - 1) * itemsPerPage + 1}</strong>–<strong className="text-slate-950 font-black">{Math.min(currentPage * itemsPerPage, listings.length)}</strong> of <strong className="text-slate-950 font-black">{listings.length}</strong> listings
               </span>
 
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-2">
                 <button
                   onClick={() => {
                     setCurrentPage(p => Math.max(1, p - 1));
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
                   disabled={currentPage <= 1}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-slate-900 flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-slate-900 flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
                 >
-                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <ChevronLeft className="w-4 h-4" />
                   <span>Previous</span>
                 </button>
 
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1.5">
                   {Array.from({ length: Math.ceil(listings.length / itemsPerPage) }, (_, i) => i + 1).map((pg) => {
                     const total = Math.ceil(listings.length / itemsPerPage);
                     if (pg === 1 || pg === total || Math.abs(pg - currentPage) <= 1) {
@@ -454,7 +454,7 @@ export const SearchResultsView: React.FC = () => {
                             setCurrentPage(pg);
                             window.scrollTo({ top: 0, behavior: 'smooth' });
                           }}
-                          className={`w-8 h-8 rounded-lg font-black text-xs transition-all cursor-pointer flex items-center justify-center ${
+                          className={`w-9 h-9 rounded-lg font-black text-xs transition-all cursor-pointer flex items-center justify-center tabular-nums ${
                             pg === currentPage
                               ? 'bg-emerald-600 text-white shadow-xs'
                               : 'bg-white border border-slate-300 text-slate-900 hover:bg-slate-50'
@@ -480,10 +480,10 @@ export const SearchResultsView: React.FC = () => {
                     window.scrollTo({ top: 0, behavior: 'smooth' });
                   }}
                   disabled={currentPage >= Math.ceil(listings.length / itemsPerPage)}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-slate-900 flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-slate-900 flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
                 >
                   <span>Next Page</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
+                  <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
             </div>

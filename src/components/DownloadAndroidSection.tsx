@@ -20,27 +20,27 @@ export const DownloadAndroidSection: React.FC = () => {
       aria-label="Download Android App"
       className="w-full min-w-0"
     >
-      <div className="rounded-lg border border-slate-700/80 bg-slate-800/70 text-white px-3 py-2 sm:px-3.5 sm:py-2.5">
-        <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5">
+      <div className="rounded-xl border border-slate-700/80 bg-slate-800/70 text-white px-4 py-3 sm:px-5 sm:py-4">
+        <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3">
           {/* Left: App Icon & Direct Download */}
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
             <img
               src="/brand-emblem.png"
               alt="Kumpi Market Uganda Android App Icon"
-              className="w-8 h-8 sm:w-9 sm:h-9 aspect-square rounded-full object-contain bg-transparent shrink-0"
+              className="w-10 h-10 aspect-square rounded-full object-contain bg-transparent shrink-0"
               style={{ imageRendering: '-webkit-optimize-contrast' }}
             />
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0">
-                <h2 className="text-xs font-extrabold text-white tracking-tight">
+            <div className="min-w-0 flex-1 space-y-0.5">
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0">
+                <h2 className="text-sm font-extrabold text-white tracking-tight">
                   Kumpi Market Android App
                 </h2>
-                <span className="text-[10px] font-bold text-emerald-400">
+                <span className="text-[11px] font-bold text-emerald-400">
                   Native APK · v{APK_VERSION}
                 </span>
               </div>
 
-              <p className="text-[10px] text-slate-300 leading-tight">
+              <p className="text-xs text-slate-300 leading-snug">
                 1. Tap Download APK · 2. Open file in Downloads · 3. Tap Install
               </p>
             </div>
@@ -52,9 +52,9 @@ export const DownloadAndroidSection: React.FC = () => {
               href={`/KumpiMarketUganda.apk?v=${APK_VERSION}`}
               download="KumpiMarketUganda.apk"
               onClick={handleDownloadClick}
-              className="min-h-[30px] inline-flex items-center justify-center gap-1.5 px-2.5 py-1 rounded-md font-extrabold text-[11px] text-slate-950 bg-amber-400 hover:bg-amber-300 cursor-pointer whitespace-nowrap transition-colors"
+              className="min-h-[40px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg font-extrabold text-xs text-slate-950 bg-amber-400 hover:bg-amber-300 cursor-pointer whitespace-nowrap transition-colors"
             >
-              <Download className="w-3 h-3 stroke-[2.2]" />
+              <Download className="w-4 h-4 stroke-[2.2]" />
               <span>Download Android APK</span>
             </a>
           </div>

@@ -1151,7 +1151,7 @@ export const MyDashboard: React.FC = () => {
 
   if (!currentUser?.id) {
     return (
-      <div className="max-w-xl mx-auto px-4 py-14">
+      <div className="max-w-xl mx-auto px-4 py-12 sm:py-16">
         <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 text-center space-y-4 shadow-sm">
           <div className="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center mx-auto border border-emerald-200">
             <Lock className="w-7 h-7" />
@@ -1197,9 +1197,9 @@ export const MyDashboard: React.FC = () => {
   );
 
   return (
-    <div className="w-full min-w-0 px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-5">
+    <div className="max-w-7xl mx-auto w-full min-w-0 px-4 sm:px-6 lg:px-8 py-5 sm:py-7 space-y-5">
       {/* 1. TOP NAVIGATION BAR: Menu Trigger on Top of Everything */}
-      <div className="bg-white rounded-xl border border-slate-200 px-3 py-2.5 flex items-center justify-between gap-3 shadow-2xs">
+      <div className="bg-white rounded-xl border border-slate-200 px-4 py-3 flex items-center justify-between gap-3 shadow-2xs">
         <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
@@ -1575,8 +1575,8 @@ export const MyDashboard: React.FC = () => {
       </div>
 
       {/* 2. KPI Performance Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5">
-        <div className="bg-white p-3 rounded-xl border border-slate-300">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-300">
           <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">Active Ads</span>
           <div className="flex items-baseline gap-1.5 mt-1">
             <span className="text-xl font-black text-slate-900 tabular-nums">{activeCount}</span>
@@ -1585,7 +1585,7 @@ export const MyDashboard: React.FC = () => {
         </div>
 
         {/* Pending Payment Status Indicator */}
-        <div className={`p-3 rounded-xl border ${
+        <div className={`p-3.5 sm:p-4 rounded-xl border ${
           pendingPaymentCount > 0
             ? 'bg-amber-50 border-amber-400'
             : 'bg-white border-slate-300'
@@ -1601,7 +1601,7 @@ export const MyDashboard: React.FC = () => {
             }`}>
               {pendingPaymentCount}
             </span>
-            <span className={`text-[10px] font-bold ${
+            <span className={`text-[10.5px] font-bold ${
               pendingPaymentCount > 0 ? 'text-amber-700' : 'text-slate-400'
             }`}>
               {pendingPaymentCount > 0 ? 'Awaiting PIN' : 'All Paid'}
@@ -1609,27 +1609,27 @@ export const MyDashboard: React.FC = () => {
           </div>
         </div>
 
-        <div className="bg-white p-3 rounded-xl border border-slate-300">
+        <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-300">
           <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">Expired Ads</span>
           <div className="flex items-baseline gap-1.5 mt-1">
             <span className="text-xl font-black text-rose-600 tabular-nums">{expiredCount}</span>
             {expiredCount > 0 && (
-              <span className="text-[10px] text-rose-600 font-semibold">Renew UGX 2k</span>
+              <span className="text-[10.5px] text-rose-600 font-semibold">Renew UGX 2k</span>
             )}
           </div>
         </div>
 
-        <div className="bg-white p-3 rounded-xl border border-slate-300">
+        <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-300">
           <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">Total Views</span>
           <span className="text-xl font-black text-slate-900 tabular-nums mt-1 block">{totalViews}</span>
         </div>
 
-        <div className="bg-white p-3 rounded-xl border border-slate-300">
+        <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-300">
           <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">Phone Clicks</span>
           <span className="text-xl font-black text-emerald-700 tabular-nums mt-1 block">{totalPhoneClicks}</span>
         </div>
 
-        <div className="bg-white p-3 rounded-xl border border-slate-300 col-span-2 sm:col-span-1">
+        <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-300">
           <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">WhatsApp Clicks</span>
           <span className="text-xl font-black text-emerald-700 tabular-nums mt-1 block">{totalWhatsAppClicks}</span>
         </div>
@@ -3031,8 +3031,8 @@ export const MyDashboard: React.FC = () => {
 
       {/* Renewal / Re-subscription Modal (UGX 2,000 for 30 days) */}
       {renewingAd && (
-        <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-fade-in">
-          <div className="bg-white rounded-2xl max-w-[365px] sm:max-w-[390px] w-full p-3.5 sm:p-4 shadow-2xl border border-slate-200 space-y-3 animate-scale-up max-h-[76dvh] overflow-y-auto my-auto">
+        <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-fade-in">
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-4 animate-scale-up max-h-[88dvh] overflow-y-auto my-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-800 flex items-center justify-center">
@@ -3257,8 +3257,8 @@ export const MyDashboard: React.FC = () => {
 
       {/* Official Payment Receipt Modal */}
       {selectedReceipt && (
-        <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl max-w-[360px] sm:max-w-[385px] w-full p-4 shadow-2xl border border-slate-200 space-y-3 max-h-[76dvh] overflow-y-auto my-auto">
+        <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-4 max-h-[88dvh] overflow-y-auto my-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <Receipt className="w-5 h-5 text-emerald-700" />
@@ -3319,8 +3319,8 @@ export const MyDashboard: React.FC = () => {
 
       {/* 8. Pending Payment & PIN Auto-Detection Modal */}
       {verifyingPendingAd && (
-        <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto animate-fade-in">
-          <div className="bg-white rounded-2xl max-w-[365px] sm:max-w-[390px] w-full p-4 shadow-2xl border border-slate-200 space-y-3 animate-scale-up text-slate-800 max-h-[76dvh] overflow-y-auto my-auto">
+        <div className="fixed inset-0 z-[80] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-fade-in">
+          <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-200 space-y-4 animate-scale-up text-slate-800 max-h-[88dvh] overflow-y-auto my-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <div className="w-9 h-9 rounded-xl bg-amber-100 text-amber-900 flex items-center justify-center font-bold">

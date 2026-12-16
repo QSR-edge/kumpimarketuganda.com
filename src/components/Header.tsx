@@ -97,27 +97,27 @@ export const Header: React.FC = () => {
       }}
     >
       <div
-        className={`max-w-7xl mx-auto px-3 sm:px-4 lg:px-8 transition-colors ${
+        className={`max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 transition-colors ${
           isProductsPage ? 'bg-[#f97316] text-white' : 'bg-[#ea580c] text-white'
         }`}
         style={{ backgroundColor: isProductsPage ? '#f97316' : '#ea580c', color: '#ffffff' }}
       >
-        <div className="h-14 sm:h-[60px] flex items-center justify-between gap-x-2 sm:gap-x-3">
+        <div className="h-14 sm:h-16 flex items-center justify-between gap-x-2.5 sm:gap-x-4">
           {/* Zone 1: Brand Wordmark & Official Logo */}
-          <div className="flex items-center gap-2 flex-1 sm:flex-initial shrink min-w-0">
+          <div className="flex items-center gap-2.5 flex-1 sm:flex-initial shrink min-w-0">
             <button
               onClick={() => handleNav('home')}
-              className="flex items-center gap-2 text-left focus:outline-none group cursor-pointer min-w-0 max-w-full"
+              className="flex items-center gap-2.5 text-left focus:outline-none group cursor-pointer min-w-0 max-w-full"
             >
               <img
                 src="/brand-emblem.png"
                 alt="Kumpi Market Uganda"
-                width={36}
-                height={36}
+                width={38}
+                height={38}
                 loading="eager"
                 fetchPriority="high"
                 decoding="async"
-                className="w-8 h-8 sm:w-9 sm:h-9 aspect-square object-contain shrink-0 rounded-full bg-transparent animate-spin"
+                className="w-9 h-9 sm:w-10 sm:h-10 aspect-square object-contain shrink-0 rounded-full bg-transparent animate-spin"
                 style={{
                   animationDuration: '5s',
                   imageRendering: '-webkit-optimize-contrast'
@@ -125,12 +125,12 @@ export const Header: React.FC = () => {
               />
               <div className="flex flex-col min-w-0 justify-center">
                 <span
-                  className="text-sm sm:text-[15px] font-extrabold tracking-tight text-white group-hover:text-orange-100 transition-colors truncate"
+                  className="text-sm sm:text-base font-extrabold tracking-tight text-white group-hover:text-orange-100 transition-colors truncate"
                   style={{ color: '#ffffff' }}
                 >
                   Kumpi Market Uganda
                 </span>
-                <span className="text-[10px] text-orange-100 font-medium tracking-normal -mt-0.5 truncate hidden xl:inline">
+                <span className="text-[11px] text-orange-100 font-medium tracking-normal -mt-0.5 truncate hidden xl:inline">
                   Buy &amp; Sell. Connect. Grow.
                 </span>
               </div>
@@ -138,65 +138,65 @@ export const Header: React.FC = () => {
           </div>
 
           {/* Zone 2: Clean Nav Links - Shown on desktop/tablet, mobile drawer handles phone */}
-          <nav className="hidden lg:flex items-center gap-1.5 xl:gap-2 text-xs font-semibold text-white/90 shrink">
+          <nav className="hidden lg:flex items-center gap-1.5 xl:gap-2.5 text-[13px] font-semibold text-white/90 shrink">
             <button
               onClick={() => handleNav('search')}
-              className={`px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap flex items-center gap-1.5 shrink-0 text-xs font-bold cursor-pointer ${
+              className={`px-3 py-2 rounded-lg transition-colors whitespace-nowrap flex items-center gap-1.5 shrink-0 text-[13px] font-bold cursor-pointer ${
                 currentView === 'search'
                   ? 'bg-orange-950/80 text-white font-bold border border-orange-400/50 shadow-xs'
                   : 'hover:bg-white/15 text-white/95 hover:text-white'
               }`}
             >
-              <Compass className="w-3.5 h-3.5 shrink-0 text-orange-200" />
+              <Compass className="w-4 h-4 shrink-0 text-orange-200" />
               <span>Browse<span className="hidden xl:inline"> Listings</span></span>
             </button>
 
             <button
               onClick={() => handleNav('recent_ads')}
-              className={`px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap flex items-center gap-1.5 shrink-0 text-xs font-bold cursor-pointer ${
+              className={`px-3 py-2 rounded-lg transition-colors whitespace-nowrap flex items-center gap-1.5 shrink-0 text-[13px] font-bold cursor-pointer ${
                 currentView === 'recent_ads'
                   ? 'bg-orange-950/80 text-white font-bold border border-orange-400/50 shadow-xs'
                   : 'hover:bg-white/15 text-white/95 hover:text-white'
               }`}
             >
-              <Clock className="w-3.5 h-3.5 shrink-0 text-orange-200" />
+              <Clock className="w-4 h-4 shrink-0 text-orange-200" />
               <span>Recent Ads</span>
             </button>
 
             <button
               onClick={() => handleNav('wanted')}
-              className={`px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap flex items-center gap-1.5 shrink-0 text-xs font-bold cursor-pointer ${
+              className={`px-3 py-2 rounded-lg transition-colors whitespace-nowrap flex items-center gap-1.5 shrink-0 text-[13px] font-bold cursor-pointer ${
                 currentView === 'wanted'
                   ? 'bg-orange-950/80 text-white font-bold border border-orange-400/50 shadow-xs'
                   : 'hover:bg-white/15 text-white/95 hover:text-white'
               }`}
             >
-              <Bell className="w-3.5 h-3.5 shrink-0 text-orange-200" />
+              <Bell className="w-4 h-4 shrink-0 text-orange-200" />
               <span><span className="hidden xl:inline">Buyer </span>Wanted</span>
             </button>
 
             <button
               onClick={() => setIsHowItWorksOpen(true)}
-              className="px-2.5 py-1.5 rounded-lg hover:bg-white/15 text-white/95 hover:text-white transition-colors whitespace-nowrap flex items-center gap-1.5 shrink-0 text-xs font-bold cursor-pointer"
+              className="px-3 py-2 rounded-lg hover:bg-white/15 text-white/95 hover:text-white transition-colors whitespace-nowrap flex items-center gap-1.5 shrink-0 text-[13px] font-bold cursor-pointer"
             >
-              <HelpCircle className="w-3.5 h-3.5 text-orange-200 shrink-0" />
+              <HelpCircle className="w-4 h-4 text-orange-200 shrink-0" />
               <span>How It Works</span>
             </button>
           </nav>
 
           {/* Zone 3: Primary Action & Role Switcher */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             {/* Direct My Dashboard Button (visible on md+ screens, mobile has it in bottom nav) */}
             <button
               onClick={() => handleNav('my_dashboard')}
-              className={`hidden md:flex items-center gap-1.5 h-9 px-2.5 text-xs font-bold rounded-lg border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              className={`hidden md:flex items-center gap-1.5 h-9 sm:h-10 px-3 text-xs font-bold rounded-lg border transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                 currentView === 'my_dashboard' || currentView === 'seller_dashboard'
                   ? 'bg-slate-950 text-white border-slate-900'
                   : 'bg-white hover:bg-orange-50 text-orange-950 border-white/80'
               }`}
               title="My Dashboard: Manage your ads & renewals"
             >
-              <LayoutDashboard className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+              <LayoutDashboard className="w-4 h-4 text-orange-600 shrink-0" />
               <span>My Dashboard</span>
             </button>
 
@@ -207,11 +207,11 @@ export const Header: React.FC = () => {
               onClick={() => handleNav('buyer_dashboard')}
               aria-label="Saved Favorites"
               title="Saved Favorites"
-              className="hidden md:flex relative h-9 w-9 items-center justify-center text-white/90 hover:text-white hover:bg-white/15 rounded-lg transition-colors cursor-pointer shrink-0"
+              className="hidden md:flex relative h-9 w-9 sm:h-10 sm:w-10 items-center justify-center text-white/90 hover:text-white hover:bg-white/15 rounded-lg transition-colors cursor-pointer shrink-0"
             >
-              <Bookmark className="w-4 h-4" />
+              <Bookmark className="w-4 h-4 sm:w-[18px] sm:h-[18px]" />
               {favorites.length > 0 && (
-                <span className="absolute top-1 right-1 min-w-[15px] h-[15px] px-1 text-[9px] font-extrabold bg-white text-orange-700 rounded flex items-center justify-center tabular-nums">
+                <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 text-[10px] font-extrabold bg-white text-orange-700 rounded flex items-center justify-center tabular-nums">
                   {favorites.length}
                 </span>
               )}
@@ -222,12 +222,12 @@ export const Header: React.FC = () => {
               <div className="relative shrink-0" data-kumpi-back-layer={isUserMenuOpen ? 'profile-menu' : undefined}>
                 <button
                   onClick={() => isUserMenuOpen ? closeUserMenu() : setIsUserMenuOpen(true)}
-                  className="h-9 w-9 flex items-center justify-center text-white/95 hover:text-white hover:bg-white/15 active:bg-white/25 rounded-lg transition-colors shrink-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-white/40"
+                  className="h-9 w-9 sm:h-10 sm:w-10 flex items-center justify-center text-white/95 hover:text-white hover:bg-white/15 active:bg-white/25 rounded-lg transition-colors shrink-0 cursor-pointer focus:outline-none focus:ring-2 focus:ring-white/40"
                   aria-expanded={isUserMenuOpen}
                   aria-label="User profile menu"
                   title={`${currentUser.name} (${isAdminUser ? 'Admin' : currentUser.accountType === 'business' ? 'Business Account' : 'Regular Account'})`}
                 >
-                  <User className="w-4.5 h-4.5 stroke-[2.2]" />
+                  <User className="w-5 h-5 stroke-[2.2]" />
                 </button>
 
                 {/* Click outside dismiss backdrop */}
@@ -390,22 +390,22 @@ export const Header: React.FC = () => {
               </div>
             ) : (
               /* Unauthenticated Guest Actions */
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   onClick={openLoginModal}
-                  className="h-9 flex items-center gap-1 px-2.5 text-xs font-bold text-white hover:bg-white/15 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="h-9 sm:h-10 flex items-center gap-1.5 px-3 text-xs font-bold text-white hover:bg-white/15 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   style={{ color: '#ffffff' }}
                 >
-                  <LogIn className="w-3.5 h-3.5 shrink-0 text-orange-100" style={{ color: '#ffedd5' }} />
+                  <LogIn className="w-4 h-4 shrink-0 text-orange-100" style={{ color: '#ffedd5' }} />
                   <span>Log In</span>
                 </button>
 
                 <button
                   onClick={openRegisterModal}
-                  className="hidden sm:flex h-9 items-center gap-1 px-2.5 text-xs font-bold text-orange-950 bg-white hover:bg-orange-50 border border-white/90 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="hidden sm:flex h-9 sm:h-10 items-center gap-1.5 px-3 text-xs font-bold text-orange-950 bg-white hover:bg-orange-50 border border-white/90 rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0"
                   style={{ backgroundColor: '#ffffff', color: '#431407' }}
                 >
-                  <UserPlus className="w-3.5 h-3.5 text-orange-700 shrink-0" />
+                  <UserPlus className="w-4 h-4 text-orange-700 shrink-0" />
                   <span>Register</span>
                 </button>
               </div>
@@ -415,12 +415,12 @@ export const Header: React.FC = () => {
             <button
               onClick={() => void openUploadFlow()}
               title={canPostAds ? 'Post an Ad' : 'Ad posting is restricted on your account'}
-              className={`hidden sm:flex h-9 items-center gap-1.5 px-3 text-xs font-bold text-white rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer border border-white/20 ${
+              className={`hidden sm:flex h-9 sm:h-10 items-center gap-1.5 px-3.5 text-xs font-bold text-white rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer border border-white/20 ${
                 canPostAds ? 'bg-slate-950 hover:bg-black' : 'bg-slate-700/80 opacity-75'
               }`}
               style={{ backgroundColor: canPostAds ? '#020617' : '#334155', color: '#ffffff' }}
             >
-              <PlusCircle className="w-3.5 h-3.5 shrink-0 stroke-[2.5] text-amber-400" />
+              <PlusCircle className="w-4 h-4 shrink-0 stroke-[2.5] text-amber-400" />
               <span>{canPostAds ? 'Post an Ad' : 'Posting Restricted'}</span>
             </button>
 
@@ -428,7 +428,7 @@ export const Header: React.FC = () => {
             <button
               onClick={() => isMobileMenuOpen ? closeMobileMenu() : setIsMobileMenuOpen(true)}
               data-kumpi-back-close={isMobileMenuOpen ? true : undefined}
-              className="lg:hidden h-9 w-9 flex items-center justify-center text-white focus:outline-none rounded-lg shrink-0 cursor-pointer"
+              className="lg:hidden h-9 w-9 sm:h-10 sm:w-10 flex items-center justify-center text-white focus:outline-none rounded-lg shrink-0 cursor-pointer"
               style={{
                 color: '#ffffff',
                 backgroundColor: 'rgba(255, 255, 255, 0.1)',
