@@ -2,7 +2,7 @@
   "projectId": "kumpimarketuganda",
   "appId": "1:216493231386:web:029762adad9f6a4e1630a3",
   "apiKey": "AIzaSyDfD8WleHLoTm4tmxGlLxhvBW4jRghCeIU",
-  "authDomain": "kumpimarketuganda.firebaseapp.com",
+  "authDomain": "auth.kumpimarketuganda.com",
   "firestoreDatabaseId": "(default)",
   "storageBucket": "kumpimarketuganda.firebasestorage.app",
   "messagingSenderId": "216493231386",
