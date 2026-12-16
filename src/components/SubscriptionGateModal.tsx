@@ -798,7 +798,7 @@ export const SubscriptionGateModal: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => void openUploadFlow({ bypassGateToSingleAd: true, preselectPackageId: 'standard' })}
-                  className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-900 font-bold text-xs cursor-pointer flex items-center gap-1.5"
+                  className="w-full sm:w-auto min-h-[50px] px-5 py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 active:bg-emerald-900 text-white font-extrabold text-sm sm:text-base shadow-md hover:shadow-lg border-2 border-emerald-800 cursor-pointer flex items-center justify-center gap-2 transition-all"
                 >
                   <Layers className="w-3.5 h-3.5 text-slate-700" />
                   <span>Post Single Paid Ad (Standard / Featured)</span>
