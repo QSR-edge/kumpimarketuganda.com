@@ -83,20 +83,26 @@ interface ErrorBoundaryProps {
 
 interface ErrorBoundaryState {
   hasError: boolean;
+  errorMessage: string;
+  componentStack: string;
 }
 
 class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   constructor(props: ErrorBoundaryProps) {
     super(props);
-    this.state = { hasError: false };
+    this.state = { hasError: false, errorMessage: '', componentStack: '' };
   }
 
-  static getDerivedStateFromError(_error: Error): ErrorBoundaryState {
-    return { hasError: true };
+  static getDerivedStateFromError(error: Error): Partial<ErrorBoundaryState> {
+    return {
+      hasError: true,
+      errorMessage: error?.stack || error?.message || String(error)
+    };
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('ErrorBoundary caught:', error, errorInfo);
+    this.setState({ componentStack: errorInfo?.componentStack || '' });
   }
 
   handleReload = async () => {
@@ -136,6 +142,10 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
             <p className="text-xs text-slate-600 mb-4">
               Tap reload to refresh the marketplace.
             </p>
+            <details className="w-full mb-4 text-left rounded-lg border border-rose-200 bg-rose-50 p-3">
+              <summary className="text-xs font-bold text-rose-800 cursor-pointer">Technical error details</summary>
+              <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-words text-[10px] leading-relaxed text-rose-950">{[this.state.errorMessage, this.state.componentStack].filter(Boolean).join('\n\nComponent stack:\n')}</pre>
+            </details>
             <button
               onClick={this.handleReload}
               className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition-all cursor-pointer"
