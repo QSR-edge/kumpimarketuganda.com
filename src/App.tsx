@@ -129,7 +129,28 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   };
 
   render() {
-    if (this.state.hasError) return null;
+    if (this.state.hasError) {
+      return (
+        <main className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+          <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-xl">
+            <img
+              src="/assets/aistudio/Gradient_Circular_Commerce_Emblem_8bbda444.png"
+              alt="Kumpi Market Uganda"
+              className="mx-auto mb-4 h-16 w-16 rounded-full object-contain"
+            />
+            <h1 className="mb-2 text-base font-black text-slate-900">Kumpi Market Uganda</h1>
+            <p className="mb-5 text-sm text-slate-600">The marketplace could not load. Please try again.</p>
+            <button
+              type="button"
+              onClick={this.handleReload}
+              className="w-full rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-md"
+            >
+              Reload Application
+            </button>
+          </section>
+        </main>
+      );
+    }
     return this.props.children;
   }
 }
