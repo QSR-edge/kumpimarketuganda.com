@@ -1424,74 +1424,52 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   ): Promise<AuthActionResult> => {
     const detectedLoc = preferredDistrict?.trim() || userLocationRef.current || 'Kampala Capital City';
     isVerifyingAuthRef.current = true;
+
     try {
-      // CRITICAL: Call signInWithPopup synchronously with ZERO awaits before it so the browser's
-      // transient user activation (click gesture) is never dropped across Chrome/Safari/Firefox.
-      const userCredential = await signInWithPopup(auth, googleProvider);
+      // Use the full-page redirect flow as the primary Google sign-in method.
+      // This avoids popup-close / popup-blocked failures on Android and mobile browsers.
+      // Persist the user's intent before leaving the app so the callback can finish onboarding.
+      await ensureAuthPersistence();
       try {
         localStorage.removeItem(EXPLICIT_LOGOUT_KEY);
-      } catch {}
-      void ensureAuthPersistence();
-      return await finalizeGoogleFirebaseUser(userCredential.user, detectedLoc);
+        sessionStorage.setItem(
+          'kmu_google_redirect_pending',
+          JSON.stringify({ district: detectedLoc, mode, ts: Date.now() })
+        );
+      } catch (storageErr: any) {
+        throw new Error(
+          'Your browser is blocking the storage required for secure Google sign-in. Enable site storage and try again.'
+        );
+      }
+
+      addToast('Opening Google sign-in...', 'info');
+      await signInWithRedirect(auth, googleProvider);
+      return { success: true };
     } catch (err: any) {
-      if (err?.code === 'auth/popup-closed-by-user' || err?.code === 'auth/cancelled-popup-request') {
-        addToast('Google sign-in was cancelled.', 'info');
-        return { success: false, error: 'Google sign-in was cancelled.' };
-      }
-      if (
-        err?.code === 'auth/popup-blocked' ||
-        err?.code === 'auth/operation-not-supported-in-this-environment'
-      ) {
-        const isEmbedded = (() => {
-          try {
-            return typeof window !== 'undefined' && window.self !== window.top;
-          } catch {
-            return true;
-          }
-        })();
-        if (isEmbedded) {
-          const msg =
-            'Google sign-in popup was blocked inside the embedded frame. Please allow popups for this site or open the preview URL in a new browser tab.';
-          addToast(msg, 'error');
-          return { success: false, error: msg };
-        }
-        try {
-          localStorage.removeItem(EXPLICIT_LOGOUT_KEY);
-          sessionStorage.setItem(
-            'kmu_google_redirect_pending',
-            JSON.stringify({ district: detectedLoc, mode, ts: Date.now() })
-          );
-          addToast('Redirecting to Google account selector...', 'info');
-          await signInWithRedirect(auth, googleProvider);
-          return { success: true };
-        } catch (redirErr: any) {
-          try {
-            sessionStorage.removeItem('kmu_google_redirect_pending');
-          } catch {}
-          const msg =
-            redirErr?.message ||
-            'Your browser blocked Google sign-in. Please allow popups or sign in with Email & Password below.';
-          addToast(msg, 'error');
-          return { success: false, error: msg };
-        }
-      }
-      if (err?.code === 'auth/account-exists-with-different-credential') {
-        const msg =
-          'An account already exists with this email using Email & Password. Sign in with your Email & Password below.';
-        addToast(msg, 'error');
-        return { success: false, error: msg };
-      }
+      try {
+        sessionStorage.removeItem('kmu_google_redirect_pending');
+      } catch {}
+      isVerifyingAuthRef.current = false;
+
       if (err?.code === 'auth/unauthorized-domain') {
         const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
-        const msg = `Google sign-in is not yet authorized on ${host}. Add it in Firebase Console -> Authentication -> Settings -> Authorized domains, or sign in with Email & Password below.`;
+        const msg = `Google sign-in is not yet authorized on ${host}. Check Firebase Authentication -> Settings -> Authorized domains.`;
         addToast(msg, 'error');
         return { success: false, error: msg };
       }
-      const msg = err?.message || 'Google sign-in failed. Please try Email & Password or try again.';
+
+      if (
+        err?.code === 'auth/web-storage-unsupported' ||
+        err?.code === 'auth/unsupported-persistence-type'
+      ) {
+        const msg = 'This browser is blocking the storage required for Google sign-in. Open Kumpi Market in Chrome and allow site storage.';
+        addToast(msg, 'error');
+        return { success: false, error: msg };
+      }
+
+      const msg = err?.message || 'Google sign-in could not start. Please try again.';
       addToast(msg, 'error');
       return { success: false, error: msg };
-    } finally {
-      isVerifyingAuthRef.current = false;
     }
   };
 
