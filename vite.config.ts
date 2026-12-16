@@ -267,7 +267,7 @@ export default defineConfig(() => {
           skipWaiting: true,
           clientsClaim: true,
           cleanupOutdatedCaches: true,
-          maximumFileSizeToCacheInBytes: 1.5 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,ico,woff,woff2}', 'brand-emblem.png', 'pwa-*.png', 'apple-touch-icon.png'],
           globIgnores: ['**/KumpiMarketUganda.apk', '**/kumpi-market.apk', '**/*.apk', '**/assets/aistudio/**', '**/assets/images/**'],
           navigateFallback: undefined,

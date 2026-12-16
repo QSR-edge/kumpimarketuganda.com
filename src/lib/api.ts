@@ -3084,6 +3084,40 @@ export const api = {
     return { ...data, paymentUrl: safeCheckoutUrl, checkoutUrl: safeCheckoutUrl };
   },
 
+  jjumaProxyPay: async (payload: {
+    slug?: string;
+    senderName?: string;
+    senderEmail?: string;
+    senderPhone?: string;
+    amount?: number;
+    displayAmount?: number;
+    clientRequestId?: string;
+    redirectUrl?: string;
+    cancelUrl?: string;
+    packageId?: string;
+    type?: string;
+  }): Promise<Record<string, any>> => {
+    const res = await api.jjumaProxyCreate({
+      reference: payload.slug,
+      customerName: payload.senderName,
+      customerEmail: payload.senderEmail,
+      customerPhone: payload.senderPhone,
+      amountUgx: payload.amount || payload.displayAmount,
+      redirectUrl: payload.redirectUrl,
+      cancelUrl: payload.cancelUrl,
+      packageId: payload.packageId,
+      type: payload.type as any
+    });
+    return {
+      ...res,
+      success: res.success,
+      referenceCode: res.transactionId || res.reference,
+      clientRequestId: payload.clientRequestId,
+      paymentUrl: res.paymentUrl,
+      checkoutUrl: res.checkoutUrl
+    };
+  },
+
   jjumaProxyQuote: async (
     slug: string,
     amount: number

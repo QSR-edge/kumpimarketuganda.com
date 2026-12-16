@@ -20,60 +20,22 @@ import { ToastContainer } from './components/ToastContainer';
 import { Footer } from './components/Footer';
 import { PostAdWizardModal } from './components/PostAdWizardModal';
 
-// Recover automatically when a route/modal chunk is missing after a deployment.
-// This is especially important on mobile browsers that may keep an older app shell cached.
-const loadLazyChunk = async <T,>(loader: () => Promise<T>): Promise<T> => {
-  try {
-    return await loader();
-  } catch (error: any) {
-    const message = String(error?.message || error || '');
-    const isChunkLoadFailure =
-      /failed to fetch dynamically imported module|importing a module script failed|chunkloaderror|loading chunk .* failed|error loading dynamically imported module/i.test(message);
-    if (isChunkLoadFailure && typeof window !== 'undefined') {
-      const recoveryKey = 'kmu_lazy_chunk_recovery_v1';
-      let alreadyRetried = false;
-      try {
-        alreadyRetried = sessionStorage.getItem(recoveryKey) === '1';
-        if (!alreadyRetried) sessionStorage.setItem(recoveryKey, '1');
-      } catch {
-        alreadyRetried = true;
-      }
-      if (!alreadyRetried) {
-        try {
-          if ('caches' in window) {
-            const keys = await window.caches.keys();
-            await Promise.all(keys.map(key => window.caches.delete(key)));
-          }
-        } catch {}
-        try {
-          if ('serviceWorker' in navigator) {
-            const registrations = await navigator.serviceWorker.getRegistrations();
-            await Promise.all(registrations.map(registration => registration.unregister()));
-          }
-        } catch {}
-        window.location.reload();
-      }
-    }
-    throw error;
-  }
-};
-
-const ListingDetailModal = React.lazy(() => loadLazyChunk(() => import('./components/ListingDetailModal').then(m => ({ default: m.ListingDetailModal }))));
-const BannedAccountGate = React.lazy(() => loadLazyChunk(() => import('./components/BannedAccountGate').then(m => ({ default: m.BannedAccountGate }))));
-const RecentAdsView = React.lazy(() => loadLazyChunk(() => import('./components/RecentAdsView').then(m => ({ default: m.RecentAdsView }))));
-const SearchResultsView = React.lazy(() => loadLazyChunk(() => import('./components/SearchResultsView').then(m => ({ default: m.SearchResultsView }))));
-const WantedRequestsView = React.lazy(() => loadLazyChunk(() => import('./components/WantedRequestsView').then(m => ({ default: m.WantedRequestsView }))));
-const MyDashboard = React.lazy(() => loadLazyChunk(() => import('./components/MyDashboard').then(m => ({ default: m.MyDashboard }))));
-const BuyerDashboard = React.lazy(() => loadLazyChunk(() => import('./components/BuyerDashboard').then(m => ({ default: m.BuyerDashboard }))));
-const AdminDashboard = React.lazy(() => loadLazyChunk(() => import('./components/AdminDashboard').then(m => ({ default: m.AdminDashboard }))));
-const HowItWorksModal = React.lazy(() => loadLazyChunk(() => import('./components/HowItWorksModal').then(m => ({ default: m.HowItWorksModal }))));
-const PricingPackagesModal = React.lazy(() => loadLazyChunk(() => import('./components/PricingPackagesModal').then(m => ({ default: m.PricingPackagesModal }))));
-const ReportListingModal = React.lazy(() => loadLazyChunk(() => import('./components/ReportListingModal').then(m => ({ default: m.ReportListingModal }))));
-const AuthModal = React.lazy(() => loadLazyChunk(() => import('./components/AuthModal').then(m => ({ default: m.AuthModal }))));
-const InstallAppModal = React.lazy(() => loadLazyChunk(() => import('./components/InstallAppModal').then(m => ({ default: m.InstallAppModal }))));
-const ContactSupportModal = React.lazy(() => loadLazyChunk(() => import('./components/ContactSupportModal').then(m => ({ default: m.ContactSupportModal }))));
-const PrivacySafetyModal = React.lazy(() => loadLazyChunk(() => import('./components/PrivacySafetyModal').then(m => ({ default: m.PrivacySafetyModal }))));
-const SubscriptionGateModal = React.lazy(() => loadLazyChunk(() => import('./components/SubscriptionGateModal').then(m => ({ default: m.SubscriptionGateModal }))));
+import { ListingDetailModal } from './components/ListingDetailModal';
+import { BannedAccountGate } from './components/BannedAccountGate';
+import { RecentAdsView } from './components/RecentAdsView';
+import { SearchResultsView } from './components/SearchResultsView';
+import { WantedRequestsView } from './components/WantedRequestsView';
+import { MyDashboard } from './components/MyDashboard';
+import { BuyerDashboard } from './components/BuyerDashboard';
+import { AdminDashboard } from './components/AdminDashboard';
+import { HowItWorksModal } from './components/HowItWorksModal';
+import { PricingPackagesModal } from './components/PricingPackagesModal';
+import { ReportListingModal } from './components/ReportListingModal';
+import { AuthModal } from './components/AuthModal';
+import { InstallAppModal } from './components/InstallAppModal';
+import { ContactSupportModal } from './components/ContactSupportModal';
+import { PrivacySafetyModal } from './components/PrivacySafetyModal';
+import { SubscriptionGateModal } from './components/SubscriptionGateModal';
 import { inferRegionFromDistrict } from './lib/packages';
 import { Home, Compass, PlusCircle, Bell, LayoutDashboard } from 'lucide-react';
 
