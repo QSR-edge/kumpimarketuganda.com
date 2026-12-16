@@ -18,6 +18,7 @@ import { Header } from './components/Header';
 import { HomeView } from './components/HomeView';
 import { ToastContainer } from './components/ToastContainer';
 import { Footer } from './components/Footer';
+import { PostAdWizardModal } from './components/PostAdWizardModal';
 
 // Recover automatically when a route/modal chunk is missing after a deployment.
 // This is especially important on mobile browsers that may keep an older app shell cached.
@@ -65,7 +66,6 @@ const WantedRequestsView = React.lazy(() => loadLazyChunk(() => import('./compon
 const MyDashboard = React.lazy(() => loadLazyChunk(() => import('./components/MyDashboard').then(m => ({ default: m.MyDashboard }))));
 const BuyerDashboard = React.lazy(() => loadLazyChunk(() => import('./components/BuyerDashboard').then(m => ({ default: m.BuyerDashboard }))));
 const AdminDashboard = React.lazy(() => loadLazyChunk(() => import('./components/AdminDashboard').then(m => ({ default: m.AdminDashboard }))));
-const PostAdWizardModal = React.lazy(() => loadLazyChunk(() => import('./components/PostAdWizardModal').then(m => ({ default: m.PostAdWizardModal }))));
 const HowItWorksModal = React.lazy(() => loadLazyChunk(() => import('./components/HowItWorksModal').then(m => ({ default: m.HowItWorksModal }))));
 const PricingPackagesModal = React.lazy(() => loadLazyChunk(() => import('./components/PricingPackagesModal').then(m => ({ default: m.PricingPackagesModal }))));
 const ReportListingModal = React.lazy(() => loadLazyChunk(() => import('./components/ReportListingModal').then(m => ({ default: m.ReportListingModal }))));
@@ -142,10 +142,6 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
             <p className="text-xs text-slate-600 mb-4">
               Tap reload to refresh the marketplace.
             </p>
-            <details className="w-full mb-4 text-left rounded-lg border border-rose-200 bg-rose-50 p-3">
-              <summary className="text-xs font-bold text-rose-800 cursor-pointer">Technical error details</summary>
-              <pre className="mt-2 max-h-56 overflow-auto whitespace-pre-wrap break-words text-[10px] leading-relaxed text-rose-950">{[this.state.errorMessage, this.state.componentStack].filter(Boolean).join('\n\nComponent stack:\n')}</pre>
-            </details>
             <button
               onClick={this.handleReload}
               className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition-all cursor-pointer"
