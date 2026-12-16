@@ -208,6 +208,122 @@ export const SubscriptionGateModal: React.FC = () => {
     };
   }, [subscriptionGateOpen, step, jjumaSession, payFlowInfo, selectedPkg?.id, checkoutMode]);
 
+  const handleTriggerJjumaPay = async () => {
+    if (!jjumaSession || !selectedPkg) return;
+    const cleanPhone = payerPhone.trim();
+    if (!cleanPhone || cleanPhone.length < 8) {
+      setCheckoutWarning('Please enter a valid MTN or Airtel Mobile Money phone number (at least 8 digits).');
+      addToast('Please enter a valid MTN or Airtel Mobile Money phone number.', 'error');
+      return;
+    }
+    setCheckoutWarning('');
+
+    setIsInitiatingPay(true);
+    try {
+      const clientRequestId = `kmu-sub-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.kumpimarketuganda.com';
+      const returnUrl = `${origin}/?kmu_pay_return=1&slug=${encodeURIComponent(jjumaSession.transactionId)}&ref=${encodeURIComponent(jjumaSession.reference)}`;
+
+      const payRes = await api.jjumaProxyPay({
+        slug: jjumaSession.transactionId,
+        senderName: payerName.trim() || currentUser?.name || 'Subscriber',
+        senderEmail: payerEmail.trim() || undefined,
+        senderPhone: cleanPhone,
+        amount: jjumaSession.amountUgx,
+        displayAmount: jjumaQuote?.totalToPay || jjumaSession.amountUgx,
+        clientRequestId,
+        redirectUrl: returnUrl
+      });
+
+      const jType =
+        checkoutMode === 'renewal'
+          ? 'subscription_renewal'
+          : checkoutMode === 'upgrade'
+            ? 'subscription_upgrade'
+            : 'subscription';
+
+      setActiveCheckoutContext({
+        type: jType,
+        slug: jjumaSession.transactionId,
+        reference: jjumaSession.reference,
+        referenceCode: payRes.referenceCode || jjumaSession.reference,
+        clientRequestId: payRes.clientRequestId || clientRequestId,
+        feePaidUgx: jjumaSession.amountUgx,
+        durationDays: selectedPkg.durationDays,
+        subscriptionPackageId: selectedPkg.id,
+        subscriptionMode: checkoutMode
+      });
+
+      setPayFlowInfo({
+        clientRequestId: payRes.clientRequestId || clientRequestId,
+        referenceCode: payRes.referenceCode || jjumaSession.reference,
+        message: payRes.message,
+        checkoutUrl: payRes.checkoutUrl
+      });
+
+      if (payRes.verified) {
+        await finalizeSubscriptionActivation(selectedPkg.id, checkoutMode, {
+          transactionId: jjumaSession.transactionId,
+          reference: jjumaSession.reference,
+          clientRequestId: payRes.clientRequestId || clientRequestId,
+          referenceCode: payRes.referenceCode
+        });
+        return;
+      }
+
+      if (payRes.redirectRequired && payRes.checkoutUrl) {
+        const safeRedirectUrl = getSafeJjumaHostedUrl(payRes.checkoutUrl, jjumaSession.transactionId);
+        if (safeRedirectUrl) {
+          setHostedCheckoutUrl(safeRedirectUrl);
+          return;
+        }
+      }
+
+      addToast(
+        payRes.message || `Payment prompt sent to ${cleanPhone}. Enter your Mobile Money PIN to activate ${selectedPkg.name}.`,
+        'info'
+      );
+    } catch (err: any) {
+      addToast(err?.message || 'Failed to initiate Mobile Money prompt.', 'error');
+    } finally {
+      setIsInitiatingPay(false);
+    }
+  };
+
+  // Direct API mode: package selection automatically sends the Mobile Money request
+  // once the session and fee quote are ready. The ref prevents duplicate prompts
+  // if React re-runs effects while the checkout is mounted.
+  const autoInitiatedDirectSessionRef = useRef<string>('');
+  useEffect(() => {
+    if (
+      !subscriptionGateOpen ||
+      step !== 'checkout' ||
+      !settings?.jjumaDirectPayEnabled ||
+      !jjumaSession ||
+      !selectedPkg ||
+      isCreatingSession ||
+      isInitiatingPay ||
+      payFlowInfo
+    ) return;
+
+    const phone = payerPhone.trim();
+    if (!phone || phone.length < 8) return;
+    if (autoInitiatedDirectSessionRef.current === jjumaSession.transactionId) return;
+
+    autoInitiatedDirectSessionRef.current = jjumaSession.transactionId;
+    void handleTriggerJjumaPay();
+  }, [
+    subscriptionGateOpen,
+    step,
+    settings?.jjumaDirectPayEnabled,
+    jjumaSession,
+    selectedPkg,
+    isCreatingSession,
+    isInitiatingPay,
+    payFlowInfo,
+    payerPhone
+  ]);
+
   if (!subscriptionGateOpen) return null;
 
   const getTierStyle = (tierId: string) => {
@@ -386,122 +502,6 @@ export const SubscriptionGateModal: React.FC = () => {
       setIsCreatingSession(false);
     }
   };
-
-  const handleTriggerJjumaPay = async () => {
-    if (!jjumaSession || !selectedPkg) return;
-    const cleanPhone = payerPhone.trim();
-    if (!cleanPhone || cleanPhone.length < 8) {
-      setCheckoutWarning('Please enter a valid MTN or Airtel Mobile Money phone number (at least 8 digits).');
-      addToast('Please enter a valid MTN or Airtel Mobile Money phone number.', 'error');
-      return;
-    }
-    setCheckoutWarning('');
-
-    setIsInitiatingPay(true);
-    try {
-      const clientRequestId = `kmu-sub-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.kumpimarketuganda.com';
-      const returnUrl = `${origin}/?kmu_pay_return=1&slug=${encodeURIComponent(jjumaSession.transactionId)}&ref=${encodeURIComponent(jjumaSession.reference)}`;
-
-      const payRes = await api.jjumaProxyPay({
-        slug: jjumaSession.transactionId,
-        senderName: payerName.trim() || currentUser?.name || 'Subscriber',
-        senderEmail: payerEmail.trim() || undefined,
-        senderPhone: cleanPhone,
-        amount: jjumaSession.amountUgx,
-        displayAmount: jjumaQuote?.totalToPay || jjumaSession.amountUgx,
-        clientRequestId,
-        redirectUrl: returnUrl
-      });
-
-      const jType =
-        checkoutMode === 'renewal'
-          ? 'subscription_renewal'
-          : checkoutMode === 'upgrade'
-            ? 'subscription_upgrade'
-            : 'subscription';
-
-      setActiveCheckoutContext({
-        type: jType,
-        slug: jjumaSession.transactionId,
-        reference: jjumaSession.reference,
-        referenceCode: payRes.referenceCode || jjumaSession.reference,
-        clientRequestId: payRes.clientRequestId || clientRequestId,
-        feePaidUgx: jjumaSession.amountUgx,
-        durationDays: selectedPkg.durationDays,
-        subscriptionPackageId: selectedPkg.id,
-        subscriptionMode: checkoutMode
-      });
-
-      setPayFlowInfo({
-        clientRequestId: payRes.clientRequestId || clientRequestId,
-        referenceCode: payRes.referenceCode || jjumaSession.reference,
-        message: payRes.message,
-        checkoutUrl: payRes.checkoutUrl
-      });
-
-      if (payRes.verified) {
-        await finalizeSubscriptionActivation(selectedPkg.id, checkoutMode, {
-          transactionId: jjumaSession.transactionId,
-          reference: jjumaSession.reference,
-          clientRequestId: payRes.clientRequestId || clientRequestId,
-          referenceCode: payRes.referenceCode
-        });
-        return;
-      }
-
-      if (payRes.redirectRequired && payRes.checkoutUrl) {
-        const safeRedirectUrl = getSafeJjumaHostedUrl(payRes.checkoutUrl, jjumaSession.transactionId);
-        if (safeRedirectUrl) {
-          setHostedCheckoutUrl(safeRedirectUrl);
-          return;
-        }
-      }
-
-      addToast(
-        payRes.message || `Payment prompt sent to ${cleanPhone}. Enter your Mobile Money PIN to activate ${selectedPkg.name}.`,
-        'info'
-      );
-    } catch (err: any) {
-      addToast(err?.message || 'Failed to initiate Mobile Money prompt.', 'error');
-    } finally {
-      setIsInitiatingPay(false);
-    }
-  };
-
-  // Direct API mode: package selection automatically sends the Mobile Money request
-  // once the session and fee quote are ready. The ref prevents duplicate prompts
-  // if React re-runs effects while the checkout is mounted.
-  const autoInitiatedDirectSessionRef = useRef<string>('');
-  useEffect(() => {
-    if (
-      !subscriptionGateOpen ||
-      step !== 'checkout' ||
-      !settings?.jjumaDirectPayEnabled ||
-      !jjumaSession ||
-      !selectedPkg ||
-      isCreatingSession ||
-      isInitiatingPay ||
-      payFlowInfo
-    ) return;
-
-    const phone = payerPhone.trim();
-    if (!phone || phone.length < 8) return;
-    if (autoInitiatedDirectSessionRef.current === jjumaSession.transactionId) return;
-
-    autoInitiatedDirectSessionRef.current = jjumaSession.transactionId;
-    void handleTriggerJjumaPay();
-  }, [
-    subscriptionGateOpen,
-    step,
-    settings?.jjumaDirectPayEnabled,
-    jjumaSession,
-    selectedPkg,
-    isCreatingSession,
-    isInitiatingPay,
-    payFlowInfo,
-    payerPhone
-  ]);
 
   const handleOpenHostedCheckout = () => {
     if (!jjumaSession || !selectedPkg) return;

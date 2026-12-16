@@ -117,6 +117,23 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
   }
 }
 
+class SafeBoundary extends Component<{ children: ReactNode }, { hasError: boolean }> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+  componentDidCatch(error: Error, errorInfo: ErrorInfo) {
+    console.error('SafeBoundary caught:', error, errorInfo);
+  }
+  render() {
+    if (this.state.hasError) return null;
+    return this.props.children;
+  }
+}
+
 const AppContent: React.FC = () => {
   const {
     currentUser,
@@ -237,23 +254,6 @@ const AppContent: React.FC = () => {
         localStorage.setItem('kmu_referral_code', refCode.trim());
       }
     } catch {}
-  }, []);
-
-  // Silently preload secondary chunks in idle background
-  useEffect(() => {
-    const prefetchIdle = () => {
-      import('./components/SearchResultsView');
-      import('./components/PostAdWizardModal');
-      import('./components/AuthModal');
-      import('./components/MyDashboard');
-    };
-    if (typeof window !== 'undefined') {
-      if ('requestIdleCallback' in window) {
-        (window as any).requestIdleCallback(prefetchIdle);
-      } else {
-        setTimeout(prefetchIdle, 1200);
-      }
-    }
   }, []);
 
   // Auto-detect redirect from Jjuma, Flutterwave, or PesaPal and strictly verify before instant posting
@@ -574,18 +574,16 @@ const AppContent: React.FC = () => {
 
       {/* Modals & Overlays */}
       <ToastContainer />
-      <React.Suspense fallback={null}>
-        <ListingDetailModal />
-        {isPostingAd && <PostAdWizardModal />}
-        <SubscriptionGateModal />
-        <HowItWorksModal />
-        <PricingPackagesModal />
-        <ReportListingModal />
-        <AuthModal />
-        <InstallAppModal isOpen={isInstallModalOpen} onClose={() => setIsInstallModalOpen(false)} />
-        <ContactSupportModal />
-        <PrivacySafetyModal />
-      </React.Suspense>
+      <SafeBoundary><ListingDetailModal /></SafeBoundary>
+      {isPostingAd && <SafeBoundary><PostAdWizardModal /></SafeBoundary>}
+      <SafeBoundary><SubscriptionGateModal /></SafeBoundary>
+      <SafeBoundary><HowItWorksModal /></SafeBoundary>
+      <SafeBoundary><PricingPackagesModal /></SafeBoundary>
+      <SafeBoundary><ReportListingModal /></SafeBoundary>
+      <SafeBoundary><AuthModal /></SafeBoundary>
+      <SafeBoundary><InstallAppModal isOpen={isInstallModalOpen} onClose={() => setIsInstallModalOpen(false)} /></SafeBoundary>
+      <SafeBoundary><ContactSupportModal /></SafeBoundary>
+      <SafeBoundary><PrivacySafetyModal /></SafeBoundary>
 
       {/* Footer */}
       <Footer />

@@ -21,6 +21,7 @@ export const ContactSupportModal: React.FC = () => {
   const [senderContact, setSenderContact] = useState(currentUser?.phone || currentUser?.whatsapp || currentUser?.email || '');
   const [isSending, setIsSending] = useState(false);
   const [isSent, setIsSent] = useState(false);
+  const [phoneCopied, setPhoneCopied] = useState(false);
 
   useEffect(() => {
     if (isContactSupportOpen && currentUser) {
@@ -36,7 +37,6 @@ export const ContactSupportModal: React.FC = () => {
   const SUPPORT_EMAIL = 'support@kumpimarketuganda.com';
   const SUPPORT_PHONE = '+256 794364548';
   const SUPPORT_TEL = 'tel:+256794364548';
-  const [phoneCopied, setPhoneCopied] = useState(false);
 
   const handleCopyPhone = () => {
     try {

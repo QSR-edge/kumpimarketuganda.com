@@ -27,9 +27,16 @@ export function usePWAInstall() {
     const isIOSDevice = /iphone|ipad|ipod/.test(ua) && !(window as any).MSStream;
     const isAndroidDevice = /android/.test(ua);
     const isMobile = isIOSDevice || isAndroidDevice || /mobile|tablet/.test(ua);
+    const hasStandaloneMedia = (() => {
+      try {
+        return typeof window.matchMedia === 'function' && Boolean(window.matchMedia('(display-mode: standalone)')?.matches);
+      } catch {
+        return false;
+      }
+    })();
     const isStandalone =
       apkMode ||
-      window.matchMedia('(display-mode: standalone)').matches ||
+      hasStandaloneMedia ||
       (window.navigator as unknown as { standalone?: boolean }).standalone === true ||
       document.referrer.includes('android-app://');
     return {
@@ -59,9 +66,14 @@ export function usePWAInstall() {
     setIsDesktop(env.isDesktopDevice);
 
     const checkStandalone = () => {
+      let hasStandaloneMedia = false;
+      try {
+        hasStandaloneMedia =
+          typeof window.matchMedia === 'function' && Boolean(window.matchMedia('(display-mode: standalone)')?.matches);
+      } catch {}
       const isStandalone =
         apkMode ||
-        window.matchMedia('(display-mode: standalone)').matches ||
+        hasStandaloneMedia ||
         (window.navigator as unknown as { standalone?: boolean }).standalone === true ||
         document.referrer.includes('android-app://');
       setIsInstalled(isStandalone);
@@ -101,12 +113,19 @@ export function usePWAInstall() {
     window.addEventListener('appinstalled', handleAppInstalled);
     window.addEventListener('pwa-installed', handleAppInstalled);
 
-    const mediaMatcher = window.matchMedia('(display-mode: standalone)');
+    let mediaMatcher: MediaQueryList | null = null;
     try {
-      mediaMatcher.addEventListener('change', checkStandalone);
-    } catch {
-      mediaMatcher.addListener(checkStandalone);
-    }
+      if (typeof window.matchMedia === 'function') {
+        mediaMatcher = window.matchMedia('(display-mode: standalone)');
+        if (mediaMatcher) {
+          if (typeof mediaMatcher.addEventListener === 'function') {
+            mediaMatcher.addEventListener('change', checkStandalone);
+          } else if (typeof mediaMatcher.addListener === 'function') {
+            mediaMatcher.addListener(checkStandalone);
+          }
+        }
+      }
+    } catch {}
 
     return () => {
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
@@ -114,10 +133,14 @@ export function usePWAInstall() {
       window.removeEventListener('appinstalled', handleAppInstalled);
       window.removeEventListener('pwa-installed', handleAppInstalled);
       try {
-        mediaMatcher.removeEventListener('change', checkStandalone);
-      } catch {
-        mediaMatcher.removeListener(checkStandalone);
-      }
+        if (mediaMatcher) {
+          if (typeof mediaMatcher.removeEventListener === 'function') {
+            mediaMatcher.removeEventListener('change', checkStandalone);
+          } else if (typeof mediaMatcher.removeListener === 'function') {
+            mediaMatcher.removeListener(checkStandalone);
+          }
+        }
+      } catch {}
     };
   }, []);
 
