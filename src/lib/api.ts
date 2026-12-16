@@ -853,10 +853,8 @@ export const api = {
   },
   updateSettings: async (settings: Partial<PlatformSettings>, user: User) => {
     let res: PlatformSettings;
-    let savedOnBackend = false;
     try {
       res = await fetchApi<PlatformSettings>('/settings', { method: 'PUT', body: JSON.stringify(settings) }, user);
-      savedOnBackend = true;
     } catch {
       const current = cachedSettings || INITIAL_SETTINGS;
       const mergedPackages = normalizePackagesMap(
@@ -875,18 +873,22 @@ export const api = {
 
     res.packages = normalizePackagesMap(res.packages, res);
 
+    // Do not report a successful save until Cloudflare D1 confirms that the
+    // settings used by the public Worker have actually been persisted.
+    const d1Result = await fetchD1Json<{ success?: boolean; error?: string }>('?action=push-item', {
+      method: 'POST',
+      body: JSON.stringify({ type: 'settings', data: res })
+    });
+    if (!d1Result?.success) {
+      throw new Error(d1Result?.error || 'Settings could not be saved to Cloudflare. Please try again.');
+    }
+
     cachedSettings = res;
     cachedSettingsAt = Date.now();
     try {
       localStorage.setItem('findit_settings', JSON.stringify(res));
       window.dispatchEvent(new CustomEvent('findit_settings_updated', { detail: res }));
     } catch {}
-
-    // Always push immediately to Cloudflare D1 so both backend and D1 are synchronized live
-    fetchD1Json('?action=push-item', {
-      method: 'POST',
-      body: JSON.stringify({ type: 'settings', data: res })
-    }).catch(() => {});
 
     invalidateListingsCache();
     return res;
