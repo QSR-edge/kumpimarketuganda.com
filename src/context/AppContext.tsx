@@ -1396,9 +1396,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         triggerDataRefresh();
         return { success: true, needsOnboarding: false };
       }
-      const netMsg = 'Could not load your account profile on this connection. Please check mobile data/Wi-Fi and tap Continue with Google again.';
+      // Firebase has authenticated this Google user. Keep the signed-in
+      // identity visible while the private D1 profile service is temporarily
+      // unavailable; do not write this incomplete shell to persistent storage.
+      const pendingUser = buildPendingOnboardingUser(fbUser, activeLoc);
+      setCurrentUser(pendingUser);
+      setIsAuthModalOpen(false);
+      const netMsg = 'Google sign-in succeeded, but your account details could not be loaded. Your session is active; we will retry when the connection is restored.';
       addToast(netMsg, 'error');
-      return { success: false, error: netMsg };
+      return { success: true, needsOnboarding: false, error: netMsg };
     }
 
     // First-time Google account -> complete quick profile registration (name, email, phone, region/district, account type)
@@ -1650,9 +1656,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           addToast(err?.message || 'Google sign-in could not complete. Please try again.', 'error');
         }
       } finally {
-        if (pendingRedirectInfo) {
-          isVerifyingAuthRef.current = false;
-        }
+        // Always release the auth listener after redirect handling. The redirect
+        // result can exist even when sessionStorage metadata is unavailable.
+        isVerifyingAuthRef.current = false;
       }
     };
     void completeRedirectIfPresent();
@@ -1825,9 +1831,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return;
         }
 
-        // If the profile fetch failed due to network error and we have no local session yet,
-        // keep minimal state in memory without forcing onboarding until connectivity recovers.
+        // Firebase has confirmed the identity even if D1 is temporarily unreachable.
+        // Keep a minimal in-memory identity so the header does not falsely show
+        // the visitor as signed out. refreshCurrentUser() will replace it with the
+        // authoritative D1 profile when the Account Worker becomes reachable.
         if (profileFetchFailed) {
+          const pendingUser = buildPendingOnboardingUser(fbUser, activeLoc);
+          setCurrentUser(pendingUser);
+          setIsAuthModalOpen(false);
           return;
         }
 
