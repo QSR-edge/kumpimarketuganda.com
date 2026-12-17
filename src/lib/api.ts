@@ -968,29 +968,22 @@ export const api = {
   },
 
   getMyProfile: async (): Promise<User | null> => {
+    // A missing D1 profile is a normal first-login condition (HTTP 404).
+    // Authentication, configuration, server and network failures must remain
+    // errors so the auth flow does not mistake them for a new account.
     let token = await getFirebaseIdToken(false);
+    if (!token) token = await getFirebaseIdToken(true);
     if (!token) {
-      token = await getFirebaseIdToken(true);
+      throw new Error('Google sign-in completed, but Firebase could not provide an ID token. Please try signing in again.');
     }
-    if (!token) return null;
+
     try {
       const res = await fetchAccountWorkerJson<{ success?: boolean; user?: User | null }>('?action=user');
-      if (res?.success && res.user && res.user.id) {
-        return res.user;
-      }
-    } catch {
-      try {
-        const refreshed = await getFirebaseIdToken(true);
-        if (!refreshed) return null;
-        const retryRes = await fetchAccountWorkerJson<{ success?: boolean; user?: User | null }>('?action=user', {
-          headers: { Authorization: `Bearer ${refreshed}` }
-        });
-        if (retryRes?.success && retryRes.user && retryRes.user.id) {
-          return retryRes.user;
-        }
-      } catch {}
+      return res?.success && res.user?.id ? res.user : null;
+    } catch (error: any) {
+      if (Number(error?.status) === 404) return null;
+      throw error;
     }
-    return null;
   },
 
   registerCompleteProfile: async (payload: {
