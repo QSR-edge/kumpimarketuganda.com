@@ -3432,9 +3432,9 @@ async function handlePrivateAccountApi(
         ...(nextPhoneChangedAt ? { phoneChangedAt: nextPhoneChangedAt } : {}),
         whatsapp: typeof body.whatsapp === 'string' ? sanitizePlainTextInput(body.whatsapp, 50) : existing.whatsapp,
         region:
-          typeof body.region === 'string' && body.region.trim() ? sanitizePlainTextInput(body.region, 80) : existing.region || '',
+          typeof body.region === 'string' ? sanitizePlainTextInput(body.region, 80) : existing.region || '',
         district:
-          typeof body.district === 'string' && body.district.trim()
+          typeof body.district === 'string'
             ? sanitizePlainTextInput(body.district, 100)
             : existing.district,
         locationDetails:
@@ -3449,7 +3449,7 @@ async function handlePrivateAccountApi(
             : existing.businessName,
         name: nextName,
         ownerFullName:
-          typeof body.ownerFullName === 'string' && body.ownerFullName.trim()
+          typeof body.ownerFullName === 'string'
             ? sanitizePlainTextInput(body.ownerFullName, 120)
             : existing.ownerFullName || existing.name,
         avatarUrl: nextAvatarUrl,
