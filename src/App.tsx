@@ -25,6 +25,7 @@ import { BannedAccountGate } from './components/BannedAccountGate';
 import { RecentAdsView } from './components/RecentAdsView';
 import { SearchResultsView } from './components/SearchResultsView';
 import { WantedRequestsView } from './components/WantedRequestsView';
+import { InboxView } from './components/InboxView';
 import { MyDashboard } from './components/MyDashboard';
 import { BuyerDashboard } from './components/BuyerDashboard';
 import { AdminDashboard } from './components/AdminDashboard';
@@ -484,6 +485,7 @@ const AppContent: React.FC = () => {
           {currentView === 'recent_ads' && <RecentAdsView />}
           {currentView === 'search' && <SearchResultsView />}
           {currentView === 'wanted' && <WantedRequestsView />}
+          {currentView === 'inbox' && <InboxView />}
           {(currentView === 'my_dashboard' || currentView === 'seller_dashboard') && <MyDashboard />}
           {currentView === 'buyer_dashboard' && <BuyerDashboard />}
           {currentView === 'admin_dashboard' && <AdminDashboard />}
@@ -552,14 +554,14 @@ const AppContent: React.FC = () => {
         </button>
 
         <button
-          onClick={() => setCurrentView('wanted')}
+          onClick={() => setCurrentView('inbox')}
           className={`flex flex-col items-center justify-center py-1 px-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer min-w-0 ${
-            currentView === 'wanted' ? 'text-orange-600' : 'text-slate-900 hover:text-slate-950'
+            currentView === 'inbox' ? 'text-orange-600' : 'text-slate-900 hover:text-slate-950'
           }`}
-          style={{ color: currentView === 'wanted' ? '#ea580c' : '#0f172a' }}
+          style={{ color: currentView === 'inbox' ? '#ea580c' : '#0f172a' }}
         >
           <Bell className="w-5 h-5 mb-1 shrink-0" />
-          <span className="truncate max-w-full leading-none">Wanted</span>
+          <span className="truncate max-w-full leading-none">Inbox</span>
         </button>
 
         <button
