@@ -2818,12 +2818,12 @@ async function handlePrivateAccountApi(request, url, env) {
         phone: nextPhone,
         ...nextPhoneChangedAt ? { phoneChangedAt: nextPhoneChangedAt } : {},
         whatsapp: typeof body.whatsapp === "string" ? sanitizePlainTextInput(body.whatsapp, 50) : existing.whatsapp,
-        region: typeof body.region === "string" && body.region.trim() ? sanitizePlainTextInput(body.region, 80) : existing.region || "",
-        district: typeof body.district === "string" && body.district.trim() ? sanitizePlainTextInput(body.district, 100) : existing.district,
+        region: typeof body.region === "string" ? sanitizePlainTextInput(body.region, 80) : existing.region || "",
+        district: typeof body.district === "string" ? sanitizePlainTextInput(body.district, 100) : existing.district,
         locationDetails: typeof body.locationDetails === "string" ? sanitizePlainTextInput(body.locationDetails, 200) : existing.locationDetails || "",
         businessName: nextAccountType === "business" && typeof body.businessName === "string" ? sanitizePlainTextInput(body.businessName, 150) : nextAccountType === "regular" ? "" : existing.businessName,
         name: nextName,
-        ownerFullName: typeof body.ownerFullName === "string" && body.ownerFullName.trim() ? sanitizePlainTextInput(body.ownerFullName, 120) : existing.ownerFullName || existing.name,
+        ownerFullName: typeof body.ownerFullName === "string" ? sanitizePlainTextInput(body.ownerFullName, 120) : existing.ownerFullName || existing.name,
         avatarUrl: nextAvatarUrl,
         avatarR2Key: nextAvatarKey
       };
