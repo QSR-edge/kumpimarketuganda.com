@@ -1099,9 +1099,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           triggerDataRefresh();
           return { success: true, needsOnboarding: false };
         }
-        const netMsg = 'Network error while verifying your account profile. Please retry on a stable connection.';
+        // Firebase has already verified the email/password credentials. A temporary
+        // D1 profile lookup failure must not turn a valid Firebase session into
+        // an apparent sign-in failure or leave the auth modal showing "Log In".
+        const pendingUser = buildPendingOnboardingUser(fbUser, userLocation);
+        setCurrentUser(pendingUser);
+        setIsAuthModalOpen(false);
+        const netMsg = 'Email sign-in succeeded, but your account details could not be loaded. Your Firebase session is active; account details will retry when the connection is restored.';
         addToast(netMsg, 'error');
-        return { success: false, error: netMsg };
+        return { success: true, needsOnboarding: false, error: netMsg };
       }
 
       // Firebase credentials verified, but required registration profile details are incomplete
