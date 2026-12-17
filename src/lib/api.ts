@@ -1103,14 +1103,16 @@ export const api = {
   }): Promise<User> => {
     const cleanPayload = {
       ...payload,
-      phone: payload.phone ? sanitizePhoneInput(payload.phone, 40) : undefined,
+      // Preserve explicit empty strings for optional fields so users can clear them.
+      // Required phone/name values are still validated by the form and Worker.
+      phone: payload.phone !== undefined ? sanitizePhoneInput(payload.phone, 40) : undefined,
       whatsapp: payload.whatsapp !== undefined ? sanitizePhoneInput(payload.whatsapp, 40) : undefined,
-      region: payload.region ? sanitizePlainText(payload.region, 80) : undefined,
-      district: payload.district ? sanitizePlainText(payload.district, 100) : undefined,
+      region: payload.region !== undefined ? sanitizePlainText(payload.region, 80) : undefined,
+      district: payload.district !== undefined ? sanitizePlainText(payload.district, 100) : undefined,
       locationDetails: payload.locationDetails !== undefined ? sanitizePlainText(payload.locationDetails, 200) : undefined,
       businessName: payload.businessName !== undefined ? sanitizePlainText(payload.businessName, 150) : undefined,
       ownerFullName: payload.ownerFullName !== undefined ? sanitizePlainText(payload.ownerFullName, 120) : undefined,
-      name: payload.name ? sanitizePlainText(payload.name, 120) : undefined,
+      name: payload.name !== undefined ? sanitizePlainText(payload.name, 120) : undefined,
       avatarUrl: payload.avatarUrl && isSafeMediaUrl(payload.avatarUrl) ? payload.avatarUrl.trim() : undefined,
     };
     const res = await fetchAccountWorkerJson<{ success: boolean; user: User }>('?action=update-profile', {
