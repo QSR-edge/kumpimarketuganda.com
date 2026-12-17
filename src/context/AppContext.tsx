@@ -87,8 +87,8 @@ interface AppContextType {
   addSavedSearch: (search: Omit<SavedSearchItem, 'id' | 'createdAt'>) => void;
   removeSavedSearch: (id: string) => void;
 
-  currentView: 'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard';
-  setCurrentView: (view: 'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard') => void;
+  currentView: 'home' | 'recent_ads' | 'search' | 'wanted' | 'inbox' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard';
+  setCurrentView: (view: 'home' | 'recent_ads' | 'search' | 'wanted' | 'inbox' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard') => void;
   dashboardTab: 'overview' | 'subscription' | 'subscriptionHistory' | 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' | 'ambassador' | 'wallet';
   setDashboardTab: (tab: 'overview' | 'subscription' | 'subscriptionHistory' | 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' | 'ambassador' | 'wallet') => void;
   openDashboardTab: (tab?: 'overview' | 'subscription' | 'subscriptionHistory' | 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' | 'ambassador' | 'wallet') => void;
