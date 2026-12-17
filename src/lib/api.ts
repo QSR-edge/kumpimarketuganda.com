@@ -24,7 +24,7 @@ import {
   AdminAmbassadorOverview
 } from '../types';
 import { INITIAL_LISTINGS, INITIAL_SETTINGS, INITIAL_CATEGORIES, INITIAL_WANTED_REQUESTS } from '../data/initialData';
-import { getFirebaseIdToken } from './firebase';
+import { getFirebaseIdToken, type FirebaseUser } from './firebase';
 import { normalizePackagesMap } from './packages';
 import { isSafeMediaUrl, sanitizeAttributesRecord, sanitizePhoneInput, sanitizePlainText } from './sanitize';
 
@@ -967,18 +967,28 @@ export const api = {
     return URL.createObjectURL(blob);
   },
 
-  getMyProfile: async (): Promise<User | null> => {
-    // A missing D1 profile is a normal first-login condition (HTTP 404).
-    // Authentication, configuration, server and network failures must remain
-    // errors so the auth flow does not mistake them for a new account.
-    let token = await getFirebaseIdToken(false);
+  getMyProfile: async (firebaseUser?: FirebaseUser): Promise<User | null> => {
+    // During a Google redirect, getRedirectResult() can return the credential
+    // before auth.currentUser has finished hydrating. Use the exact Firebase
+    // user returned by the sign-in operation to obtain the ID token.
+    let token: string | null = null;
+    if (firebaseUser) {
+      try {
+        token = await firebaseUser.getIdToken(true);
+      } catch {
+        token = null;
+      }
+    }
+    if (!token) token = await getFirebaseIdToken(false);
     if (!token) token = await getFirebaseIdToken(true);
     if (!token) {
-      throw new Error('Google sign-in completed, but Firebase could not provide an ID token. Please try signing in again.');
+      throw new Error('Firebase sign-in completed, but an ID token could not be obtained.');
     }
 
     try {
-      const res = await fetchAccountWorkerJson<{ success?: boolean; user?: User | null }>('?action=user');
+      const res = await fetchAccountWorkerJson<{ success?: boolean; user?: User | null }>('?action=user', {
+        headers: { Authorization: `Bearer ${token}` }
+      });
       return res?.success && res.user?.id ? res.user : null;
     } catch (error: any) {
       if (Number(error?.status) === 404) return null;
