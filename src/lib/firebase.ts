@@ -34,6 +34,7 @@ const app = getApps().find((a) => a.name === '[DEFAULT]') || initializeApp(fireb
 
 // Prioritize localStorage/session persistence ahead of IndexedDB so mobile browsers,
 // embedded iframes, and locked tabs do not hit DB_TIMEOUT (auth/internal-error).
+let usedGetAuthFallback = false;
 export const auth = (() => {
   if (typeof window === 'undefined') return getAuth(app);
   try {
@@ -42,6 +43,7 @@ export const auth = (() => {
       popupRedirectResolver: browserPopupRedirectResolver,
     });
   } catch {
+    usedGetAuthFallback = true;
     return getAuth(app);
   }
 })();
@@ -51,22 +53,25 @@ let authPersistencePromise: Promise<void> | null = null;
 export function ensureAuthPersistence(): Promise<void> {
   if (typeof window === 'undefined') return Promise.resolve();
   if (!authPersistencePromise) {
-    authPersistencePromise = setPersistence(auth, browserLocalPersistence)
-      .catch(async () => {
-        await setPersistence(auth, browserSessionPersistence);
-      })
-      .catch((error) => {
-        authPersistencePromise = null;
-        throw error;
-      });
+    authPersistencePromise = (async () => {
+      const authWithReady = auth as typeof auth & { authStateReady?: () => Promise<void> };
+      if (typeof authWithReady.authStateReady === 'function') {
+        await authWithReady.authStateReady().catch(() => {});
+      }
+      if (usedGetAuthFallback) {
+        try {
+          await setPersistence(auth, browserLocalPersistence);
+        } catch {
+          await setPersistence(auth, browserSessionPersistence);
+        }
+      }
+    })().catch((error) => {
+      authPersistencePromise = null;
+      throw error;
+    });
   }
   return authPersistencePromise;
 }
-
-// Initialize durable persistence as soon as Firebase Auth is created.
-void ensureAuthPersistence().catch(() => {
-  // Firebase's configured browser default remains in effect if storage is unavailable.
-});
 
 // Google Auth Provider
 export const googleProvider = new GoogleAuthProvider();

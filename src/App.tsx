@@ -695,7 +695,7 @@ const ApkGoogleAuthBridge: React.FC = () => {
   const fetchAccountProfileWithTimeout = async (fbUser: FirebaseUser, initialToken: string) => {
     const attemptFetch = async (tokenToUse: string) => {
       const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), 850);
+      const timer = window.setTimeout(() => controller.abort(), 4000);
       try {
         const res = await fetch(`${ACCOUNT_WORKER_BASE}/api/d1?action=user`, {
           headers: {
@@ -870,7 +870,12 @@ const ApkGoogleAuthBridge: React.FC = () => {
           sessionStorage.removeItem('kmu_apk_redirect_started');
           sessionStorage.removeItem('kmu_apk_auth_mode');
         } catch {}
-        setErrorMsg(err?.message || 'Google sign-in failed. Please tap Continue with Google below.');
+        const code = String(err?.code || '');
+        if (code === 'auth/missing-initial-state' || code === 'auth/web-storage-unsupported') {
+          setErrorMsg('Browser storage was cleared during redirect. Tap Continue with Google below to sign in via popup.');
+        } else {
+          setErrorMsg(err?.message || 'Google sign-in failed. Please tap Continue with Google below.');
+        }
       }
 
       // Allow IndexedDB auth state to hydrate cleanly before rendering the button

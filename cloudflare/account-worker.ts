@@ -418,6 +418,52 @@ function sanitizeUserRecord(
     registrationDetails: _registrationDetails,
     ...safe
   } = u || {};
+  const regDetails =
+    _registrationDetails && typeof _registrationDetails === 'object'
+      ? (_registrationDetails as Record<string, any>)
+      : null;
+  if (!safe.phone || !String(safe.phone).trim()) {
+    const recoveredPhone = regDetails?.phone || safe.whatsapp || regDetails?.whatsapp;
+    if (recoveredPhone && String(recoveredPhone).trim()) {
+      safe.phone = String(recoveredPhone).trim();
+    }
+  }
+  if (!safe.whatsapp || !String(safe.whatsapp).trim()) {
+    const recoveredWhatsapp = regDetails?.whatsapp || safe.phone;
+    if (recoveredWhatsapp && String(recoveredWhatsapp).trim()) {
+      safe.whatsapp = String(recoveredWhatsapp).trim();
+    }
+  }
+  if (!safe.district || !String(safe.district).trim()) {
+    const recoveredDistrict = regDetails?.district;
+    if (recoveredDistrict && String(recoveredDistrict).trim()) {
+      safe.district = String(recoveredDistrict).trim();
+    }
+  }
+  if (!safe.region || !String(safe.region).trim()) {
+    const recoveredRegion = regDetails?.region;
+    if (recoveredRegion && String(recoveredRegion).trim()) {
+      safe.region = String(recoveredRegion).trim();
+    }
+  }
+  if (!safe.name || !String(safe.name).trim()) {
+    const recoveredName = regDetails?.name || regDetails?.ownerFullName;
+    if (recoveredName && String(recoveredName).trim()) {
+      safe.name = String(recoveredName).trim();
+    }
+  }
+  const hasCompleteOnboardingFields = Boolean(
+    safe.phone &&
+    String(safe.phone).trim() &&
+    safe.district &&
+    String(safe.district).trim() &&
+    safe.accountStatus !== 'pending_onboarding'
+  );
+  safe.onboardingCompleted = Boolean(
+    safe.onboardingCompleted === true ||
+    Number(safe.onboardingCompleted) === 1 ||
+    hasCompleteOnboardingFields
+  );
   safe.hasWalletPin = Boolean(((typeof wph === 'string' && wph.length > 0) || (typeof _wphSnake === 'string' && _wphSnake.length > 0)) || u?.hasWalletPin === true || u?.has_wallet_pin === true);
   if (options.adminAllowlistEnv && safe.role === 'admin' && !isAllowlistedAdminEmail(safe.email, options.adminAllowlistEnv)) {
     safe.role = 'seller';
@@ -571,10 +617,19 @@ async function verifyFirebaseRequestToken(
 async function checkUpstreamFirebaseRevocation(
   auth: VerifiedFirebaseToken,
   env: AccountWorkerEnv
-): Promise<{ ok: boolean; validSinceSec?: number; reason?: string }> {
+): Promise<{ ok: boolean; validSinceSec?: number; reason?: string; unavailable?: boolean }> {
+  const isStrict = String(env.STRICT_FIREBASE_REVOCATION || '').trim().toLowerCase() === 'true';
   const apiKey = typeof env.FIREBASE_WEB_API_KEY === 'string' ? env.FIREBASE_WEB_API_KEY.trim() : '';
   if (!apiKey) {
-    return { ok: false, reason: 'Session security verification is temporarily unavailable. Please try again later.' };
+    if (!isStrict) {
+      // Local cryptographic verification (RS256 Google JWK, aud/iss/exp/iat/auth_time) and D1 tokensValidAfterSec still run.
+      return { ok: true };
+    }
+    return {
+      ok: false,
+      unavailable: true,
+      reason: 'Session security verification is temporarily unavailable. Please try again later.',
+    };
   }
 
   const tokenHash = await sha256Hex(new TextEncoder().encode(auth.rawToken));
@@ -588,12 +643,15 @@ async function checkUpstreamFirebaseRevocation(
     return { ok: true, validSinceSec: cached.validSinceSec };
   }
 
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3500);
   try {
     const res = await fetch(`${FIREBASE_ACCOUNTS_LOOKUP_URL}?key=${encodeURIComponent(apiKey)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ idToken: auth.rawToken }),
-    });
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
     const data = (await res.json().catch(() => ({}))) as Record<string, any>;
     if (!res.ok) {
       const msg = String(data?.error?.message || '');
@@ -606,7 +664,14 @@ async function checkUpstreamFirebaseRevocation(
         upstreamRevocationCache.set(tokenHash, { valid: false, validSinceSec: 0, expiresAt: nowMs + 60_000 });
         return { ok: false, reason: 'Firebase session is revoked, disabled, or expired.' };
       }
-      return { ok: false, reason: 'Unable to verify Firebase token revocation status. Please try again later.' };
+      if (!isStrict) {
+        return { ok: true };
+      }
+      return {
+        ok: false,
+        unavailable: true,
+        reason: 'Unable to verify Firebase token revocation status. Please try again later.',
+      };
     }
 
     const fbUser = Array.isArray(data?.users) ? data.users[0] : null;
@@ -622,7 +687,15 @@ async function checkUpstreamFirebaseRevocation(
     upstreamRevocationCache.set(tokenHash, { valid: true, validSinceSec, expiresAt: nowMs + 60_000 });
     return { ok: true, validSinceSec };
   } catch {
-    return { ok: false, reason: 'Unable to verify Firebase token revocation status. Please try again later.' };
+    clearTimeout(timer);
+    if (!isStrict) {
+      return { ok: true };
+    }
+    return {
+      ok: false,
+      unavailable: true,
+      reason: 'Unable to verify Firebase token revocation status. Please try again later.',
+    };
   }
 }
 
@@ -1373,6 +1446,20 @@ async function readJsonBodyWithLimit(
   }
 }
 
+function hasCompletedProfileData(u: Record<string, any> | null | undefined): boolean {
+  if (!u || typeof u !== 'object') return false;
+  if (u.role === 'admin') return true;
+  if (u.accountStatus === 'pending_onboarding') return false;
+  const regDetails = u.registrationDetails && typeof u.registrationDetails === 'object' ? u.registrationDetails : null;
+  const phone = String(u.phone || u.whatsapp || regDetails?.phone || regDetails?.whatsapp || '').trim();
+  const district = String(u.district || regDetails?.district || '').trim();
+  return Boolean(
+    u.onboardingCompleted === true ||
+    Number(u.onboardingCompleted) === 1 ||
+    (phone && district)
+  );
+}
+
 async function findRawUserForAuth(
   db: WorkerD1Database,
   auth: VerifiedFirebaseToken | null,
@@ -1381,12 +1468,16 @@ async function findRawUserForAuth(
   allowUnverifiedEmailLookup = false
 ): Promise<Record<string, any> | null> {
   const id = String(explicitId || auth?.uid || '').trim();
+  let matchedById: Record<string, any> | null = null;
   if (id) {
     const row = await db.prepare(`SELECT raw_json FROM users WHERE id = ? LIMIT 1`).bind(id).first<{ raw_json: string }>();
     if (row?.raw_json) {
       try {
         const parsed = JSON.parse(row.raw_json);
-        if (parsed && typeof parsed === 'object') return parsed;
+        if (parsed && typeof parsed === 'object') {
+          if (hasCompletedProfileData(parsed)) return parsed;
+          matchedById = parsed;
+        }
       } catch {}
     }
   }
@@ -1397,17 +1488,21 @@ async function findRawUserForAuth(
     (allowUnverifiedEmailLookup || Boolean(auth && auth.emailVerified === true && email === auth.email));
   if (canLookupByEmail) {
     const row = await db
-      .prepare(`SELECT raw_json FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1`)
+      .prepare(`SELECT raw_json FROM users WHERE LOWER(email) = LOWER(?) ORDER BY onboarding_completed DESC, updated_at DESC LIMIT 1`)
       .bind(email)
       .first<{ raw_json: string }>();
     if (row?.raw_json) {
       try {
         const parsed = JSON.parse(row.raw_json);
-        if (parsed && typeof parsed === 'object') return parsed;
+        if (parsed && typeof parsed === 'object') {
+          if (!matchedById || hasCompletedProfileData(parsed)) {
+            return parsed;
+          }
+        }
       } catch {}
     }
   }
-  return null;
+  return matchedById;
 }
 
 function isOwnerOfRecord(auth: VerifiedFirebaseToken, dbUser: Record<string, any> | null, ownerId: string): boolean {
@@ -2031,6 +2126,7 @@ async function resolveAuthenticatedCaller(
   callerUser: Record<string, any> | null;
   callerIsAdmin: boolean;
   revokedError?: string;
+  unavailableError?: string;
   domainError?: string;
 }> {
   const auth = await verifyFirebaseRequestToken(request, env);
@@ -2054,7 +2150,9 @@ async function resolveAuthenticatedCaller(
       rawUser: null,
       callerUser: null,
       callerIsAdmin: false,
-      revokedError: upstream.reason || 'Session revoked. Please sign in again.',
+      ...(upstream.unavailable
+        ? { unavailableError: upstream.reason || 'Session security verification is temporarily unavailable.' }
+        : { revokedError: upstream.reason || 'Session revoked. Please sign in again.' }),
     };
   }
 
@@ -2092,10 +2190,20 @@ async function handlePrivateUploads(
       request,
       {
         success: false,
-        code: caller.domainError ? 'GMAIL_ONLY_REQUIRED' : caller.revokedError ? 'TOKEN_REVOKED' : 'AUTH_REQUIRED',
-        error: caller.domainError || caller.revokedError || 'Authentication required to access private user files.',
+        code: caller.domainError
+          ? 'GMAIL_ONLY_REQUIRED'
+          : caller.unavailableError
+            ? 'AUTH_VERIFICATION_UNAVAILABLE'
+            : caller.revokedError
+              ? 'TOKEN_REVOKED'
+              : 'AUTH_REQUIRED',
+        error:
+          caller.domainError ||
+          caller.unavailableError ||
+          caller.revokedError ||
+          'Authentication required to access private user files.',
       },
-      caller.domainError ? 403 : 401,
+      caller.domainError ? 403 : caller.unavailableError ? 503 : 401,
       'GET, POST, DELETE, OPTIONS',
       undefined,
       env
@@ -2379,13 +2487,20 @@ async function handlePrivateAccountApi(
         request,
         {
           success: false,
-          code: caller.domainError ? 'GMAIL_ONLY_REQUIRED' : caller.revokedError ? 'TOKEN_REVOKED' : 'AUTH_REQUIRED',
+          code: caller.domainError
+            ? 'GMAIL_ONLY_REQUIRED'
+            : caller.unavailableError
+              ? 'AUTH_VERIFICATION_UNAVAILABLE'
+              : caller.revokedError
+                ? 'TOKEN_REVOKED'
+                : 'AUTH_REQUIRED',
           error:
             caller.domainError ||
+            caller.unavailableError ||
             caller.revokedError ||
             'Authentication required. Private account information can only be viewed by the account owner or administrator.',
         },
-        caller.domainError ? 403 : 401,
+        caller.domainError ? 403 : caller.unavailableError ? 503 : 401,
         'GET, OPTIONS',
         undefined,
         env
@@ -2747,10 +2862,20 @@ async function handlePrivateAccountApi(
         request,
         {
           success: false,
-          code: caller.domainError ? 'GMAIL_ONLY_REQUIRED' : caller.revokedError ? 'TOKEN_REVOKED' : 'AUTH_REQUIRED',
-          error: caller.domainError || caller.revokedError || 'Authentication required. Please sign in.',
+          code: caller.domainError
+            ? 'GMAIL_ONLY_REQUIRED'
+            : caller.unavailableError
+              ? 'AUTH_VERIFICATION_UNAVAILABLE'
+              : caller.revokedError
+                ? 'TOKEN_REVOKED'
+                : 'AUTH_REQUIRED',
+          error:
+            caller.domainError ||
+            caller.unavailableError ||
+            caller.revokedError ||
+            'Authentication required. Please sign in.',
         },
-        caller.domainError ? 403 : 401,
+        caller.domainError ? 403 : caller.unavailableError ? 503 : 401,
         'POST, OPTIONS',
         undefined,
         env
@@ -2812,10 +2937,19 @@ async function handlePrivateAccountApi(
         return jsonResponse(request, { success: false, error: 'District is required.' }, 400, 'POST, OPTIONS', undefined, env);
       }
 
-      const existingByUid = await findRawUserForAuth(usersDb, auth, auth.uid, undefined, false);
+      const uidRow = await usersDb
+        .prepare(`SELECT raw_json FROM users WHERE id = ? LIMIT 1`)
+        .bind(auth.uid)
+        .first<{ raw_json: string }>();
+      let existingByUid: Record<string, any> | null = null;
+      if (uidRow?.raw_json) {
+        try {
+          existingByUid = JSON.parse(uidRow.raw_json);
+        } catch {}
+      }
       // Check email conflict unconditionally against DB, but NEVER return victim record unless verified owner!
       const emailRow = await usersDb
-        .prepare(`SELECT raw_json FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1`)
+        .prepare(`SELECT raw_json FROM users WHERE LOWER(email) = LOWER(?) ORDER BY onboarding_completed DESC, updated_at DESC LIMIT 1`)
         .bind(email)
         .first<{ raw_json: string }>();
       let existingByEmail: Record<string, any> | null = null;
@@ -2826,7 +2960,11 @@ async function handlePrivateAccountApi(
       }
 
       if (existingByEmail && existingByEmail.id !== auth.uid) {
-        if (existingByUid || !auth.emailVerified || email !== auth.email) {
+        const uidOwnsDifferentEmail = Boolean(
+          existingByUid?.email &&
+          String(existingByUid.email).trim().toLowerCase() !== email
+        );
+        if (uidOwnsDifferentEmail || !auth.emailVerified || email !== auth.email) {
           return jsonResponse(
             request,
             {
@@ -2842,7 +2980,10 @@ async function handlePrivateAccountApi(
         }
       }
 
-      const existing = existingByUid || (auth.emailVerified && email === auth.email ? existingByEmail : null);
+      const existing =
+        existingByEmail && auth.emailVerified && email === auth.email && hasCompletedProfileData(existingByEmail)
+          ? existingByEmail
+          : existingByUid || (auth.emailVerified && email === auth.email ? existingByEmail : null);
       if (existing && (existing.accountStatus === 'suspended' || existing.accountStatus === 'banned') && !isVerifiedAdminAuth(auth, env)) {
         return jsonResponse(
           request,
@@ -2858,7 +2999,7 @@ async function handlePrivateAccountApi(
           env
         );
       }
-      if (existing && existing.onboardingCompleted && existing.phone && existing.district) {
+      if (existing && hasCompletedProfileData(existing)) {
         return jsonResponse(
           request,
           {
@@ -3140,12 +3281,13 @@ async function handlePrivateAccountApi(
       if (digits.length < 9 || digits.length > 12) return jsonResponse(request, { success: false, error: 'Enter a valid Ugandan phone number.' }, 400, 'POST, OPTIONS', undefined, env);
       if (digits.slice(-9) === String(existing.phone || '').replace(/\\D/g, '').slice(-9)) return jsonResponse(request, { success: false, error: 'That is already your registered phone number.' }, 400, 'POST, OPTIONS', undefined, env);
       if (reason.length < 8) return jsonResponse(request, { success: false, error: 'Explain why you need to change your registered number.' }, 400, 'POST, OPTIONS', undefined, env);
-      const pending = await usersDb.prepare(`SELECT id FROM privacy_requests WHERE user_id = ? AND type = 'phone_change' AND status = 'pending' LIMIT 1`).bind(auth.uid).first<{ id: string }>();
+      const targetUserId = String(existing.id || auth.uid);
+      const pending = await usersDb.prepare(`SELECT id FROM privacy_requests WHERE (user_id = ? OR user_id = ?) AND type = 'phone_change' AND status = 'pending' LIMIT 1`).bind(targetUserId, auth.uid).first<{ id: string }>();
       if (pending?.id) return jsonResponse(request, { success: false, error: 'You already have a pending phone-number change request.' }, 409, 'POST, OPTIONS', undefined, env);
       const id = `phone_change_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
       const now = nowIso();
-      const rec = { id, userId: auth.uid, email: auth.email, type: 'phone_change', subject: 'Registered phone number change', currentPhone: String(existing.phone || ''), requestedPhone: newPhone, message: reason, reason, status: 'pending', createdAt: now, updatedAt: now };
-      const result = await usersDb.prepare(`INSERT INTO privacy_requests (id, user_id, email, type, subject, message, status, created_at, updated_at, raw_json) VALUES (?, ?, ?, 'phone_change', ?, ?, 'pending', ?, ?, ?)`).bind(id, auth.uid, auth.email, rec.subject, reason, now, now, JSON.stringify(rec)).run();
+      const rec = { id, userId: targetUserId, email: auth.email, type: 'phone_change', subject: 'Registered phone number change', currentPhone: String(existing.phone || ''), requestedPhone: newPhone, message: reason, reason, status: 'pending', createdAt: now, updatedAt: now };
+      const result = await usersDb.prepare(`INSERT INTO privacy_requests (id, user_id, email, type, subject, message, status, created_at, updated_at, raw_json) VALUES (?, ?, ?, 'phone_change', ?, ?, 'pending', ?, ?, ?)`).bind(id, targetUserId, auth.email, rec.subject, reason, now, now, JSON.stringify(rec)).run();
       return jsonResponse(request, { success: result.success !== false, request: rec }, result.success === false ? 502 : 201, 'POST, OPTIONS', undefined, env);
     }
 
