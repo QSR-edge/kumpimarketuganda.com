@@ -1,14 +1,11 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Advertisement } from '../types';
 import { useApp } from '../context/AppContext';
-import { api, normalizeImageUrl } from '../lib/api';
+import { api, getAlternateImageUrl, normalizeImageUrl } from '../lib/api';
 import {
   Flame,
-  ChevronLeft,
-  ChevronRight,
   MapPin,
   ShieldCheck,
-  ArrowRight,
   Sparkles,
   Tag
 } from 'lucide-react';
@@ -19,6 +16,85 @@ interface BoostedBannerCarouselProps {
 }
 
 const BANNER_VIEW_SESSION_KEY = 'kmu_banner_views_seen';
+const FALLBACK_BANNER_IMAGE = '/assets/images/hero_marketplace_uganda_1792597314940.jpg';
+
+const BannerArtworkBackdrop: React.FC<{ variant?: 'dark' | 'warm' }> = ({ variant = 'dark' }) => (
+  <svg
+    aria-hidden="true"
+    viewBox="0 0 900 160"
+    preserveAspectRatio="none"
+    className="absolute inset-0 w-full h-full pointer-events-none select-none"
+  >
+    <defs>
+      <pattern id={`kmu-weave-${variant}`} width="28" height="28" patternUnits="userSpaceOnUse">
+        <path
+          d="M14 2 L26 14 L14 26 L2 14 Z"
+          fill="none"
+          stroke={variant === 'dark' ? '#fbbf24' : '#ffffff'}
+          strokeWidth="1"
+          strokeOpacity={variant === 'dark' ? '0.09' : '0.12'}
+        />
+        <circle
+          cx="14"
+          cy="14"
+          r="1.4"
+          fill={variant === 'dark' ? '#34d399' : '#fef3c7'}
+          fillOpacity={variant === 'dark' ? '0.16' : '0.2'}
+        />
+      </pattern>
+      <linearGradient id={`kmu-wave-gold-${variant}`} x1="0%" y1="0%" x2="100%" y2="0%">
+        <stop offset="0%" stopColor={variant === 'dark' ? '#f59e0b' : '#ffffff'} stopOpacity="0.06" />
+        <stop offset="55%" stopColor={variant === 'dark' ? '#fbbf24' : '#fde68a'} stopOpacity="0.22" />
+        <stop offset="100%" stopColor={variant === 'dark' ? '#ea580c' : '#ffffff'} stopOpacity="0.14" />
+      </linearGradient>
+      <linearGradient id={`kmu-wave-emerald-${variant}`} x1="0%" y1="100%" x2="100%" y2="0%">
+        <stop offset="0%" stopColor="#10b981" stopOpacity="0.22" />
+        <stop offset="60%" stopColor="#059669" stopOpacity="0.08" />
+        <stop offset="100%" stopColor="#f59e0b" stopOpacity="0.04" />
+      </linearGradient>
+    </defs>
+
+    {/* Geometric craft diamond pattern */}
+    <rect width="900" height="160" fill={`url(#kmu-weave-${variant})`} />
+
+    {/* Sweeping emerald & golden wave ribbons */}
+    <path
+      d="M0,125 C170,70 330,155 540,95 C690,52 790,90 900,45 L900,160 L0,160 Z"
+      fill={`url(#kmu-wave-emerald-${variant})`}
+    />
+    <path
+      d="M0,142 C210,110 380,45 610,108 C735,142 825,112 900,82 L900,160 L0,160 Z"
+      fill={`url(#kmu-wave-gold-${variant})`}
+    />
+
+    {/* Crisp decorative accent arcs */}
+    <path
+      d="M-20,30 C180,-10 340,75 560,25 C710,-8 820,24 920,4"
+      fill="none"
+      stroke={variant === 'dark' ? '#fbbf24' : '#ffffff'}
+      strokeOpacity={variant === 'dark' ? '0.18' : '0.24'}
+      strokeWidth="1.5"
+    />
+    <circle
+      cx="660"
+      cy="34"
+      r="46"
+      fill="none"
+      stroke={variant === 'dark' ? '#fbbf24' : '#ffffff'}
+      strokeOpacity={variant === 'dark' ? '0.12' : '0.16'}
+      strokeWidth="1.2"
+    />
+    <circle
+      cx="660"
+      cy="34"
+      r="24"
+      fill="none"
+      stroke={variant === 'dark' ? '#34d399' : '#fef3c7'}
+      strokeOpacity={variant === 'dark' ? '0.16' : '0.22'}
+      strokeWidth="1.2"
+    />
+  </svg>
+);
 
 function hasSeenBannerInSession(id: string): boolean {
   if (typeof window === 'undefined') return false;
@@ -49,12 +125,14 @@ export const BoostedBannerCarousel: React.FC<BoostedBannerCarouselProps> = ({
 }) => {
   const { settings, setSelectedListingId, openUploadFlow } = useApp();
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [candidateIdx, setCandidateIdx] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [isViewportVisible, setIsViewportVisible] = useState(true);
   const [isPageVisible, setIsPageVisible] = useState(
     typeof document === 'undefined' ? true : document.visibilityState === 'visible'
   );
   const containerRef = useRef<HTMLElement | null>(null);
+  const touchStartXRef = useRef<number | null>(null);
   const recordedViewsRef = useRef<Set<string>>(new Set());
   const preloadedImagesRef = useRef<Set<string>>(new Set());
 
@@ -126,6 +204,36 @@ export const BoostedBannerCarousel: React.FC<BoostedBannerCarouselProps> = ({
     }
   }, [boostedListings.length, currentIndex]);
 
+  const currentAd = boostedListings[currentIndex];
+
+  // Reset image fallback index when slide changes
+  useEffect(() => {
+    setCandidateIdx(0);
+  }, [currentAd?.id]);
+
+  const imageCandidates = useMemo(() => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    const rawList = Array.isArray(currentAd?.images) ? currentAd.images : [];
+    for (const raw of rawList) {
+      if (!raw) continue;
+      const norm = normalizeImageUrl(raw);
+      if (norm && !seen.has(norm)) {
+        seen.add(norm);
+        out.push(norm);
+      }
+      const alt = getAlternateImageUrl(norm);
+      if (alt && !seen.has(alt)) {
+        seen.add(alt);
+        out.push(alt);
+      }
+    }
+    if (!seen.has(FALLBACK_BANNER_IMAGE)) {
+      out.push(FALLBACK_BANNER_IMAGE);
+    }
+    return out;
+  }, [currentAd?.images]);
+
   // Rotation timing: default 5 seconds (5000ms) or admin-configured
   const rotationSeconds = settings?.boostBannerRotationSeconds || 5;
   const rotationMs = Math.max(3000, rotationSeconds * 1000);
@@ -142,27 +250,34 @@ export const BoostedBannerCarousel: React.FC<BoostedBannerCarouselProps> = ({
   }, [boostedListings.length, isPaused, isViewportVisible, isPageVisible, rotationMs]);
 
   // Record impression / view at most once per browser session when actually visible
-  const currentAd = boostedListings[currentIndex];
   useEffect(() => {
     if (!currentAd || !isViewportVisible || !isPageVisible) return;
     if (recordedViewsRef.current.has(currentAd.id) || hasSeenBannerInSession(currentAd.id)) return;
     recordedViewsRef.current.add(currentAd.id);
     markBannerSeenInSession(currentAd.id);
 
-    // Call API non-blockingly (buffered on app backend)
     api.recordBannerInteraction(currentAd.id, 'view').catch(() => {});
   }, [currentAd?.id, isViewportVisible, isPageVisible]);
 
-  const handleNext = (e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
-    if (boostedListings.length <= 1) return;
-    setCurrentIndex((prev) => (prev + 1) % boostedListings.length);
+  const handleTouchStart = (e: React.TouchEvent) => {
+    setIsPaused(true);
+    touchStartXRef.current = e.touches?.[0]?.clientX ?? null;
   };
 
-  const handlePrev = (e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
-    if (boostedListings.length <= 1) return;
-    setCurrentIndex((prev) => (prev - 1 + boostedListings.length) % boostedListings.length);
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    setIsPaused(false);
+    const startX = touchStartXRef.current;
+    touchStartXRef.current = null;
+    if (startX === null || boostedListings.length <= 1) return;
+    const endX = e.changedTouches?.[0]?.clientX;
+    if (typeof endX !== 'number') return;
+    const diff = startX - endX;
+    if (Math.abs(diff) < 36) return;
+    if (diff > 0) {
+      setCurrentIndex((prev) => (prev + 1) % boostedListings.length);
+    } else {
+      setCurrentIndex((prev) => (prev - 1 + boostedListings.length) % boostedListings.length);
+    }
   };
 
   const handleCardClick = (listing: Advertisement) => {
@@ -174,33 +289,31 @@ export const BoostedBannerCarousel: React.FC<BoostedBannerCarouselProps> = ({
     }
   };
 
-  // If no products are currently boosted, show a compact seller boost promotional strip
+  // If no products are currently boosted, show a slim single-row seller boost promotional strip
   if (boostedListings.length === 0) {
     return (
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
-        <div className="relative overflow-hidden rounded-xl bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 text-white px-4 py-4 sm:px-6 sm:py-5 shadow-sm border border-amber-500/30">
-          <div className="relative z-10 flex flex-col sm:flex-row items-center justify-between gap-3 sm:gap-5">
-            <div className="space-y-1 text-center sm:text-left min-w-0">
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-white/20 text-[11px] font-bold uppercase tracking-wider text-amber-100">
-                <Flame className="w-3.5 h-3.5 text-amber-200 fill-amber-200" />
-                Featured Promotional Space
+        <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-r from-[#b45309] via-[#ea580c] to-[#047857] text-white px-4 py-2.5 sm:px-6 sm:py-3 shadow-sm border border-amber-300/40">
+          <BannerArtworkBackdrop variant="warm" />
+          <div className="relative z-10 flex items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-100 leading-none mb-1">
+                <Flame className="w-3 h-3 text-amber-200 fill-amber-200 shrink-0" />
+                <span className="truncate">Homepage Banner Space</span>
               </div>
-              <h3 className="text-base sm:text-lg font-black tracking-tight truncate">
-                Boost Your Product to Uganda's Homepage Banner
+              <h3 className="text-xs sm:text-base font-black tracking-tight truncate leading-tight">
+                Boost Your Product to Uganda&apos;s Homepage Banner
               </h3>
-              <p className="text-xs sm:text-sm text-amber-100/90 max-w-xl truncate">
-                Get more buyer calls &amp; direct WhatsApp orders. Rotating every 5 seconds.
-              </p>
             </div>
             <button
+              type="button"
               onClick={() => {
                 void openUploadFlow();
               }}
-              className="shrink-0 min-h-[40px] px-4 py-2 bg-white text-orange-700 hover:bg-amber-50 active:scale-95 font-extrabold text-xs sm:text-sm rounded-lg shadow-sm transition-all flex items-center gap-2 cursor-pointer"
+              className="shrink-0 h-8 sm:h-9 px-3.5 sm:px-4 bg-white text-orange-800 hover:bg-amber-50 active:scale-95 font-extrabold text-[11px] sm:text-xs rounded-full shadow-xs transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
             >
-              <Sparkles className="w-4 h-4 text-orange-600" />
-              <span>Boost Your Ad Now</span>
-              <ArrowRight className="w-4 h-4" />
+              <Sparkles className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+              <span>Boost Ad</span>
             </button>
           </div>
         </div>
@@ -209,12 +322,8 @@ export const BoostedBannerCarousel: React.FC<BoostedBannerCarouselProps> = ({
   }
 
   const listing = currentAd;
-  const primaryImage =
-    listing.images && listing.images.length > 0
-      ? normalizeImageUrl(listing.images[0])
-      : '/assets/images/hero_marketplace_uganda_1792597314940.jpg';
+  const primaryImage = imageCandidates[candidateIdx] || FALLBACK_BANNER_IMAGE;
 
-  // Format price
   const formattedPrice =
     listing.priceType === 'contact_for_price'
       ? 'Contact for Price'
@@ -227,141 +336,141 @@ export const BoostedBannerCarousel: React.FC<BoostedBannerCarouselProps> = ({
       className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full select-none"
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
-      onTouchStart={() => setIsPaused(true)}
-      onTouchEnd={() => setIsPaused(false)}
+      onTouchStart={handleTouchStart}
+      onTouchEnd={handleTouchEnd}
     >
-      {/* Banner Container */}
+      {/* Slim Horizontal Rotating Banner with Soft Rounded Corners & Framed Product Showcase */}
       <div
         onClick={() => handleCardClick(listing)}
-        className="group relative cursor-pointer overflow-hidden rounded-xl bg-gradient-to-br from-slate-900 via-slate-800 to-amber-950 text-white shadow-md border border-amber-500/30 transition-all hover:border-amber-400/60"
+        className="group relative cursor-pointer overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-r from-[#062119] via-[#0c2d22] to-[#2e1607] text-white shadow-md border border-amber-400/45 hover:border-amber-300/85 transition-colors h-[108px] sm:h-[120px] flex flex-row items-stretch"
       >
-        {/* Ambient Glows */}
-        <div className="absolute -left-16 -top-16 w-44 h-44 bg-amber-500/15 rounded-full blur-2xl pointer-events-none" />
-        <div className="absolute -right-16 -bottom-16 w-44 h-44 bg-orange-600/20 rounded-full blur-2xl pointer-events-none" />
+        <BannerArtworkBackdrop variant="dark" />
 
-        <div className="relative z-10 flex flex-row items-center justify-between gap-4 sm:gap-8 px-11 sm:px-14 py-4 sm:py-6 min-h-[144px] sm:min-h-[180px]">
-          {/* Left Column: Product Info & CTA */}
-          <div className="flex-1 space-y-2 sm:space-y-2.5 min-w-0">
-            {/* Top Badges */}
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded bg-amber-500 text-slate-950 text-[11px] font-black uppercase tracking-wider shadow-xs">
-                <Flame className="w-3 h-3 fill-slate-950" />
-                Boosted Deal
+        {/* Left & Center Info Panel */}
+        <div className="relative z-10 flex-1 min-w-0 pl-3.5 pr-2 py-2 sm:pl-6 sm:pr-4 sm:py-2.5 flex flex-col justify-between overflow-hidden">
+          {/* Row 1: Smooth Pill Badges + District */}
+          <div className="flex items-center gap-1.5 min-w-0 overflow-hidden">
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black uppercase tracking-wider shrink-0 leading-none shadow-xs">
+              <Flame className="w-2.5 h-2.5 fill-slate-950 shrink-0" />
+              <span>Boosted</span>
+            </span>
+            {listing.categoryName && (
+              <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/12 text-[10px] text-amber-200 font-semibold min-w-0 truncate leading-none max-w-[200px]">
+                <Tag className="w-2.5 h-2.5 shrink-0" />
+                <span className="truncate">{listing.categoryName}</span>
               </span>
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded bg-white/10 text-[11px] text-amber-200 font-semibold truncate max-w-[140px] sm:max-w-[220px]">
-                <Tag className="w-3 h-3 shrink-0" />
-                <span className="truncate">{listing.categoryName || 'Marketplace'}</span>
+            )}
+            {listing.district && (
+              <span className="inline-flex items-center gap-1 text-[11px] text-slate-200 min-w-0 truncate leading-none">
+                <MapPin className="w-3 h-3 text-amber-400 shrink-0" />
+                <span className="truncate">{listing.district}</span>
               </span>
-              {listing.sellerVerified && (
-                <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[11px] font-semibold border border-emerald-500/30">
-                  <ShieldCheck className="w-3 h-3" />
-                  Verified Seller
-                </span>
-              )}
-            </div>
+            )}
+            {listing.sellerVerified && (
+              <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-semibold border border-emerald-400/35 shrink-0 leading-none">
+                <ShieldCheck className="w-2.5 h-2.5 shrink-0" />
+                <span>Verified</span>
+              </span>
+            )}
+          </div>
 
-            {/* Title */}
-            <h2 className="text-base sm:text-xl leading-snug font-extrabold text-white tracking-tight line-clamp-1 sm:line-clamp-2 group-hover:text-amber-300 transition-colors">
+          {/* Row 2: Product Title & Price */}
+          <div className="flex flex-col sm:flex-row sm:items-baseline sm:gap-3 min-w-0">
+            <h2 className="text-[13px] sm:text-base md:text-lg leading-tight font-extrabold text-white tracking-tight truncate group-hover:text-amber-300 transition-colors">
               {listing.title}
             </h2>
+            <span className="text-sm sm:text-base md:text-lg font-black text-amber-400 tabular-nums leading-tight whitespace-nowrap shrink-0">
+              {formattedPrice}
+            </span>
+          </div>
 
-            {/* Price & Location */}
-            <div className="flex flex-wrap items-baseline gap-2 sm:gap-4">
-              <span className="text-base sm:text-2xl font-black text-amber-400 tabular-nums leading-tight">
-                {formattedPrice}
-              </span>
-              {listing.district && (
-                <div className="flex items-center gap-1 text-xs sm:text-sm text-slate-300 min-w-0">
-                  <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span className="truncate">{listing.district}</span>
-                </div>
-              )}
-            </div>
-
-            {/* Seller & CTA Button */}
-            <div className="pt-1 flex flex-wrap items-center gap-3">
+          {/* Row 3: Rounded CTA Button + Slide Indicator Pills */}
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   handleCardClick(listing);
                 }}
-                className="inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-[42px] px-4 py-2 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-black text-xs sm:text-sm rounded-lg shadow-sm transition-transform active:scale-95 cursor-pointer"
+                className="inline-flex items-center gap-1 h-7 sm:h-8 px-3.5 sm:px-4 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] sm:text-xs rounded-full transition-colors cursor-pointer shrink-0 whitespace-nowrap shadow-xs"
               >
-                <span>View Product</span>
-                <ArrowRight className="w-4 h-4" />
+                <span className="sm:hidden">View Deal</span>
+                <span className="hidden sm:inline">View Product</span>
               </button>
-              <span className="text-xs text-slate-300 hidden sm:inline truncate">
-                Sold by <span className="text-white font-semibold">{listing.sellerName}</span>
-              </span>
+              {listing.sellerName && (
+                <span className="text-[11px] text-slate-200 hidden md:inline truncate min-w-0">
+                  by <span className="text-white font-semibold">{listing.sellerName}</span>
+                </span>
+              )}
             </div>
-          </div>
 
-          {/* Right Column: Balanced Responsive Product Thumbnail */}
-          <div className="relative w-28 sm:w-52 md:w-64 aspect-[4/3] sm:aspect-[16/10] shrink-0 overflow-hidden rounded-xl bg-slate-950/60 border border-white/15 shadow-inner">
-            <img
-              src={primaryImage}
-              alt={listing.title}
-              width={320}
-              height={240}
-              loading="eager"
-              decoding="async"
-              className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
-              onError={(e) => {
-                (e.target as HTMLImageElement).src = '/assets/images/hero_marketplace_uganda_1792597314940.jpg';
-              }}
-            />
-            {listing.condition && (
-              <div className="hidden sm:block absolute top-2 right-2 px-2 py-0.5 rounded bg-black/75 text-[10px] font-bold text-white uppercase tracking-wider">
-                {listing.condition.replace(/_/g, ' ')}
+            {boostedListings.length > 1 && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="flex items-center gap-1.5 shrink-0 py-1 px-2 rounded-full bg-black/25 max-w-[115px] sm:max-w-none overflow-x-auto"
+                role="tablist"
+                aria-label="Boosted product slides"
+              >
+                {boostedListings.map((b, idx) => (
+                  <button
+                    key={b.id || idx}
+                    type="button"
+                    role="tab"
+                    aria-selected={idx === currentIndex}
+                    onClick={() => setCurrentIndex(idx)}
+                    aria-label={`Go to slide ${idx + 1}`}
+                    className={`h-1.5 rounded-full transition-all cursor-pointer shrink-0 ${
+                      idx === currentIndex
+                        ? 'w-5 bg-amber-400'
+                        : 'w-2 bg-white/40 hover:bg-white/75'
+                    }`}
+                  />
+                ))}
               </div>
             )}
           </div>
         </div>
 
-        {/* Carousel Navigation Controls (Visible if more than 1 boosted ad) */}
-        {boostedListings.length > 1 && (
-          <>
-            {/* Prev Arrow */}
-            <button
-              type="button"
-              onClick={handlePrev}
-              aria-label="Previous boosted product"
-              className="absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-black/60 hover:bg-black/85 text-white flex items-center justify-center opacity-85 hover:opacity-100 transition-opacity z-20 cursor-pointer shadow-sm"
-            >
-              <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
-            </button>
+        {/* Right Column: Softly Rounded Product Photo Showcase */}
+        <div className="relative z-10 shrink-0 p-1.5 sm:p-2 flex items-center justify-center">
+          {/* Warm Spotlight Glow Behind Photo Card */}
+          <div className="absolute inset-2 rounded-2xl bg-amber-400/20 blur-md pointer-events-none" />
 
-            {/* Next Arrow */}
-            <button
-              type="button"
-              onClick={handleNext}
-              aria-label="Next boosted product"
-              className="absolute right-2 sm:right-3 top-1/2 -translate-y-1/2 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-black/60 hover:bg-black/85 text-white flex items-center justify-center opacity-85 hover:opacity-100 transition-opacity z-20 cursor-pointer shadow-sm"
-            >
-              <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
-            </button>
+          {/* Secondary Back-Layer Card Accent for Depth */}
+          <div className="relative w-[122px] xs:w-[136px] sm:w-[162px] md:w-[186px] h-full">
+            <div className="absolute inset-0 translate-x-0.5 translate-y-0.5 rounded-xl sm:rounded-2xl bg-amber-300/20 border border-amber-300/30 pointer-events-none" />
 
-            {/* Progress Dots */}
-            <div
-              className="absolute bottom-2.5 left-1/2 -translate-x-1/2 flex items-center gap-1.5 z-20 px-2.5 py-1 rounded-full bg-black/50"
-              onClick={(e) => e.stopPropagation()}
-            >
-              {boostedListings.map((b, idx) => (
-                <button
-                  key={b.id || idx}
-                  type="button"
-                  onClick={() => setCurrentIndex(idx)}
-                  aria-label={`Go to slide ${idx + 1}`}
-                  className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                    idx === currentIndex ? 'w-5 bg-amber-400' : 'w-1.5 bg-white/45 hover:bg-white/75'
-                  }`}
-                />
-              ))}
+            {/* Main Rounded Photo Frame (Zero Sharp Corners) */}
+            <div className="relative w-full h-full rounded-xl sm:rounded-2xl overflow-hidden bg-white shadow-md ring-2 ring-amber-300/70 group-hover:ring-amber-300 transition-all">
+              <img
+                src={primaryImage}
+                alt={listing.title}
+                width={320}
+                height={240}
+                loading="eager"
+                decoding="async"
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-500"
+                onError={() => {
+                  if (candidateIdx + 1 < imageCandidates.length) {
+                    setCandidateIdx((prev) => prev + 1);
+                  }
+                }}
+              />
+              {/* Subtle Bottom Gloss Highlight */}
+              <div className="absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-slate-950/25 to-transparent pointer-events-none" />
+
+              {listing.condition && (
+                <div className="hidden sm:block absolute top-1.5 right-1.5 px-2 py-0.5 rounded-full bg-slate-950/80 text-[9px] font-bold text-white uppercase tracking-wider pointer-events-none">
+                  {listing.condition.replace(/_/g, ' ')}
+                </div>
+              )}
             </div>
-          </>
-        )}
+          </div>
+        </div>
       </div>
     </section>
   );
 };
+
