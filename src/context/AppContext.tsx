@@ -1603,28 +1603,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         if (pendingRedirectInfo) {
-          // Some browsers populate auth.currentUser cleanly via onAuthStateChanged without returning getRedirectResult
-          const settledUser = await new Promise<FirebaseUser | null>((resolve) => {
-            if (auth.currentUser) {
-              resolve(auth.currentUser);
-              return;
-            }
-            let finished = false;
-            const unsubCheck = onFirebaseAuthChanged(auth, (u) => {
-              if (finished) return;
-              if (u) {
-                finished = true;
-                unsubCheck();
-                resolve(u);
-              }
-            });
-            setTimeout(() => {
-              if (finished) return;
-              finished = true;
-              unsubCheck();
-              resolve(auth.currentUser);
-            }, 1400);
-          });
+          // A redirect can return before Firebase has finished restoring its persisted
+          // user. Wait for Firebase's auth-state hydration instead of using a short
+          // listener timeout that can incorrectly conclude the user is signed out.
+          const settledUser = await waitForFirebaseAuthReady(10000);
 
           try {
             sessionStorage.removeItem('kmu_google_redirect_pending');
@@ -1642,6 +1624,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
       } catch (err: any) {
+        // If getRedirectResult reports a transient callback error but Firebase has
+        // already restored the signed-in user, recover the real session before
+        // presenting a failure to the customer.
+        let recoveredUser: FirebaseUser | null = null;
+        if (pendingRedirectInfo) {
+          try {
+            recoveredUser = auth.currentUser || await waitForFirebaseAuthReady(6000);
+          } catch {}
+        }
+        if (recoveredUser) {
+          try {
+            localStorage.removeItem(EXPLICIT_LOGOUT_KEY);
+            await finalizeGoogleFirebaseUser(
+              recoveredUser,
+              pendingRedirectInfo?.district || userLocationRef.current
+            );
+            return;
+          } catch {}
+        }
         try {
           sessionStorage.removeItem('kmu_google_redirect_pending');
         } catch {}
