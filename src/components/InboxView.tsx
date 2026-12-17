@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
 import { Conversation } from '../types';
-import { MessageCircle, Send, ArrowLeft, RefreshCw, UserRound, Clock } from 'lucide-react';
+import { MessageCircle, Send, ArrowLeft, RefreshCw, UserRound, Clock, Search, Sparkles, LockKeyhole } from 'lucide-react';
 import { WantedRequestsView } from './WantedRequestsView';
 
 const formatTime = (value?: string) => {
@@ -85,44 +85,41 @@ export const InboxView: React.FC = () => {
   const lastMessage = (conversation: Conversation) => conversation.messages?.[conversation.messages.length - 1];
 
   return (
-    <div className="w-full min-w-0">
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-3">
+    <main className="min-h-screen w-full min-w-0 bg-[#f5f7f6] pb-8">
+      <header className="relative overflow-hidden bg-[#102b25] text-white"><div className="mx-auto max-w-6xl px-4 sm:px-6 pt-7 pb-8"><div className="flex items-center gap-2 text-emerald-200 text-[11px] font-bold uppercase tracking-[.18em]"><Sparkles className="h-3.5 w-3.5" /> Kumpi community</div>
         <div className="flex items-center justify-between gap-3 mb-3">
           <div>
-            <p className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-700">Your Kumpi inbox</p>
-            <h1 className="text-xl sm:text-2xl font-black text-slate-950">Inbox</h1>
-            <p className="text-xs text-slate-600 mt-1">Buyer requests first. Your private chats follow below.</p>
+            
+            <h1 className="mt-2 text-3xl sm:text-4xl font-black tracking-tight text-white">Inbox<span className="text-emerald-300">.</span></h1>
+            <p className="mt-2 max-w-md text-sm leading-6 text-emerald-50/75">Discover what people are looking for, then keep every conversation in one place.</p>
+          </div>
+        </div></div></header><div className="mx-auto max-w-6xl px-3 sm:px-6"><section aria-labelledby="wanted-inbox-heading" className="pt-6">
+        <div className="mb-3 flex items-center justify-between gap-3 px-1">
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-800"><Search className="h-5 w-5" /></span>
+            <div><h2 id="wanted-inbox-heading" className="text-lg font-black tracking-tight text-slate-900">Wanted Requests</h2><p className="text-xs text-slate-500">What buyers are searching for</p></div>
+            <span className="rounded-full bg-emerald-100 px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-800">Public</span>
           </div>
         </div>
+        <div className="overflow-hidden rounded-[22px] border border-slate-200/80 bg-white shadow-sm"><WantedRequestsView /></div>
       </section>
 
-      <section aria-labelledby="wanted-inbox-heading">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-2">
-          <div className="flex items-center gap-2 border-b-2 border-emerald-600 pb-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-600" />
-            <h2 id="wanted-inbox-heading" className="text-base font-extrabold text-slate-950">Wanted Requests</h2>
-            <span className="ml-auto text-[10px] font-bold uppercase tracking-wide text-emerald-800">Public feed</span>
-          </div>
-        </div>
-        <WantedRequestsView />
-      </section>
-
-      <section aria-labelledby="messages-heading" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-8">
-        <div className="flex items-center gap-2 border-b-2 border-slate-900 pb-2 mb-3">
-          <MessageCircle className="w-5 h-5 text-slate-800" />
-          <h2 id="messages-heading" className="text-base font-extrabold text-slate-950">Messages</h2>
-          <span className="ml-auto text-[10px] font-bold uppercase tracking-wide text-slate-500">Private chats</span>
+      <section aria-labelledby="messages-heading" className="pt-8 pb-8">
+        <div className="mb-3 flex items-center justify-between gap-3 px-1">
+          <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-slate-900 text-white"><MessageCircle className="h-5 w-5" /></span>
+          <div><h2 id="messages-heading" className="text-lg font-black tracking-tight text-slate-900">Messages</h2><p className="text-xs text-slate-500">Your conversations, newest first</p></div>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-200/70 px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-600"><LockKeyhole className="h-3 w-3" /> Private</span>
         </div>
 
         {!currentUser ? (
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center">
+          <div className="rounded-[22px] border border-slate-200 bg-white p-8 text-center shadow-sm">
             <UserRound className="w-8 h-8 mx-auto mb-2 text-slate-400" />
             <p className="text-sm font-bold text-slate-900">Sign in to see your messages</p>
             <p className="text-xs text-slate-600 mt-1">Your conversations are private to your account.</p>
           </div>
         ) : selected ? (
-          <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
-            <div className="flex items-center gap-3 p-3 border-b border-slate-200 bg-slate-50">
+          <div className="rounded-[22px] border border-slate-200 bg-white overflow-hidden shadow-sm">
+            <div className="flex items-center gap-3 p-3 border-b border-slate-200 bg-[#f7faf8]">
               <button onClick={() => setSelected(null)} className="p-2 rounded-lg hover:bg-slate-200" aria-label="Back to messages"><ArrowLeft className="w-5 h-5" /></button>
               <div className="min-w-0">
                 <p className="text-sm font-extrabold text-slate-900 truncate">{counterpart(selected)}</p>
@@ -132,7 +129,7 @@ export const InboxView: React.FC = () => {
             <div className="max-h-[52vh] min-h-40 overflow-y-auto p-3 sm:p-4 space-y-2 bg-slate-50">
               {(selected.messages || []).map(message => (
                 <div key={message.id} className={message.senderId === currentUser.id ? 'flex justify-end' : 'flex justify-start'}>
-                  <div className={`max-w-[85%] rounded-2xl px-3 py-2 ${message.senderId === currentUser.id ? 'bg-emerald-700 text-white rounded-br-sm' : 'bg-white border border-slate-200 text-slate-900 rounded-bl-sm'}`}>
+                  <div className={`max-w-[85%] rounded-2xl px-3 py-2 ${message.senderId === currentUser.id ? 'bg-[#126b4d] text-white rounded-br-sm' : 'bg-white border border-slate-200 text-slate-900 rounded-bl-sm'}`}>
                     <p className="text-[10px] font-bold opacity-75 mb-0.5">{message.senderId === currentUser.id ? 'You' : message.senderName}</p>
                     <p className="text-sm whitespace-pre-wrap break-words">{message.text}</p>
                     <p className="text-[9px] opacity-70 mt-1 text-right">{formatTime(message.timestamp)}</p>
@@ -142,8 +139,8 @@ export const InboxView: React.FC = () => {
               {(!selected.messages || selected.messages.length === 0) && <p className="text-xs text-center text-slate-500 py-8">No messages in this conversation yet.</p>}
             </div>
             <form onSubmit={send} className="p-3 flex items-end gap-2 border-t border-slate-200">
-              <textarea value={draft} onChange={e => setDraft(e.target.value)} maxLength={2000} rows={2} placeholder="Write a message..." className="flex-1 min-w-0 resize-none rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600" />
-              <button type="submit" disabled={!draft.trim() || sending} className="min-h-11 min-w-11 rounded-xl bg-emerald-700 text-white flex items-center justify-center disabled:opacity-50" aria-label="Send message"><Send className="w-4 h-4" /></button>
+              <textarea value={draft} onChange={e => setDraft(e.target.value)} maxLength={2000} rows={2} placeholder="Write a message..." className="flex-1 min-w-0 resize-none rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600" />
+              <button type="submit" disabled={!draft.trim() || sending} className="min-h-11 min-w-11 rounded-2xl bg-[#126b4d] text-white flex items-center justify-center disabled:opacity-50" aria-label="Send message"><Send className="w-4 h-4" /></button>
             </form>
           </div>
         ) : (
@@ -161,8 +158,8 @@ export const InboxView: React.FC = () => {
             ) : ordered.map(conversation => {
               const latest = lastMessage(conversation);
               return (
-                <button key={conversation.id} onClick={() => void openConversation(conversation)} className="w-full text-left flex items-center gap-3 p-3.5 border-b border-slate-100 last:border-0 hover:bg-slate-50">
-                  <div className="w-10 h-10 rounded-full bg-emerald-50 text-emerald-800 flex items-center justify-center shrink-0"><UserRound className="w-5 h-5" /></div>
+                <button key={conversation.id} onClick={() => void openConversation(conversation)} className="w-full text-left flex items-center gap-3 px-4 py-4 border-b border-slate-100 last:border-0 hover:bg-slate-50">
+                  <div className="w-12 h-12 rounded-full bg-gradient-to-br from-emerald-100 to-teal-200 text-emerald-900 flex items-center justify-center shrink-0"><UserRound className="w-5 h-5" /></div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-sm font-extrabold text-slate-900 truncate">{counterpart(conversation) || 'Kumpi user'}</p>
