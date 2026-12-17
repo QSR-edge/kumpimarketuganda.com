@@ -95,6 +95,7 @@ export const AuthModal: React.FC = () => {
   const [isForgotPassword, setIsForgotPassword] = useState(false);
   const [forgotInput, setForgotInput] = useState('');
   const [forgotMsg, setForgotMsg] = useState<string | null>(null);
+  const [forgotLoading, setForgotLoading] = useState(false);
 
   // Simple Registration State (Google Sign-In first -> Name, Email, Phone, Region/District, Account Type)
   const [accountType, setAccountType] = useState<'regular' | 'business'>('regular');
@@ -123,6 +124,7 @@ export const AuthModal: React.FC = () => {
     if (isAuthModalOpen) {
       setAuthStep('form');
       setIsForgotPassword(false);
+      setForgotMsg(null);
       setLoginError(null);
       setRegError(null);
       setRedirectNotice(null);
@@ -231,13 +233,23 @@ export const AuthModal: React.FC = () => {
 
   const handleForgotPasswordSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setForgotMsg(null);
     if (!forgotInput.trim() || !isAllowedGmailEmail(forgotInput)) {
       setForgotMsg(GMAIL_ONLY_ERROR);
       return;
     }
-    const ok = await sendPasswordReset(forgotInput.trim());
-    if (ok) {
-      setForgotMsg(`Password reset link sent to ${forgotInput.trim()}! Please check your inbox and spam folder.`);
+    setForgotLoading(true);
+    try {
+      const ok = await sendPasswordReset(forgotInput.trim());
+      if (ok) {
+        setForgotMsg(
+          `If ${forgotInput.trim()} was registered with Email & Password, a reset link has been sent (check Inbox & Spam). If you originally signed up with Google, Firebase does not send password emails—tap "Continue with Google" below instead.`
+        );
+      } else {
+        setForgotMsg('Could not send reset email. Please check your connection and Gmail address.');
+      }
+    } finally {
+      setForgotLoading(false);
     }
   };
 
@@ -947,7 +959,7 @@ export const AuthModal: React.FC = () => {
                   </div>
 
                   {forgotMsg && (
-                    <div className={`p-2 rounded-xl text-[11px] font-medium border ${forgotMsg === GMAIL_ONLY_ERROR ? 'bg-red-50 border-red-200 text-red-700' : 'bg-emerald-50 border-emerald-200 text-emerald-800'}`}>
+                    <div className={`p-2 rounded-xl text-[11px] font-medium border ${forgotMsg === GMAIL_ONLY_ERROR || forgotMsg.startsWith('Could not') ? 'bg-red-50 border-red-200 text-red-700' : 'bg-emerald-50 border-emerald-200 text-emerald-800'}`}>
                       {forgotMsg}
                     </div>
                   )}
@@ -968,16 +980,20 @@ export const AuthModal: React.FC = () => {
                     <div className="flex gap-2">
                       <button
                         type="button"
-                        onClick={() => setIsForgotPassword(false)}
+                        onClick={() => {
+                          setIsForgotPassword(false);
+                          setForgotMsg(null);
+                        }}
                         className="flex-1 min-h-[42px] py-2 px-2.5 border border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold text-xs rounded-xl transition-colors cursor-pointer"
                       >
                         Back
                       </button>
                       <button
                         type="submit"
-                        className="flex-1 min-h-[42px] py-2 px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl shadow transition-colors cursor-pointer"
+                        disabled={forgotLoading}
+                        className="flex-1 min-h-[42px] py-2 px-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs rounded-xl shadow transition-colors cursor-pointer disabled:opacity-60"
                       >
-                        Send Link
+                        {forgotLoading ? 'Sending...' : 'Send Link'}
                       </button>
                     </div>
                   </form>

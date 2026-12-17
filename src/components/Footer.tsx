@@ -1,10 +1,8 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useApp } from '../context/AppContext';
 import { usePWAInstall } from '../hooks/usePWAInstall';
-import { Shield, HelpCircle, FileText, Mail, Phone, MapPin, Smartphone, Clock, Copy, Check, Download } from 'lucide-react';
+import { Shield, HelpCircle, FileText, Mail, Phone, MapPin, Smartphone, Clock } from 'lucide-react';
 import { DownloadAndroidSection } from './DownloadAndroidSection';
-import accountWorkerCode from '../../cloudflare/account-worker.js?raw';
-import publicWorkerCode from '../../cloudflare/worker.js?raw';
 
 const SOCIAL_FACEBOOK_URL = 'https://www.facebook.com/profile.php?id=61595707753277';
 const SOCIAL_X_URL = 'https://x.com/KMUgandacom';
@@ -24,70 +22,8 @@ const TwitterXBrandIcon: React.FC<{ className?: string }> = ({ className = 'w-3.
 );
 
 export const Footer: React.FC = () => {
-  const { currentView, setCurrentView, setIsHowItWorksOpen, setIsPricingOpen, setIsInstallModalOpen, setSearchState, openSupportContact, openPrivacySafety, addToast } = useApp();
+  const { currentView, setCurrentView, setIsHowItWorksOpen, setIsPricingOpen, setIsInstallModalOpen, setSearchState, openSupportContact, openPrivacySafety } = useApp();
   const { install: triggerInstall } = usePWAInstall();
-  const [copiedTarget, setCopiedTarget] = useState<'account' | 'public' | null>(null);
-
-  const handleCopyWorkerCode = async (target: 'account' | 'public') => {
-    const code = target === 'account' ? accountWorkerCode : publicWorkerCode;
-    const filename = target === 'account' ? 'account-worker.js' : 'worker.js';
-    const sizeKb = Math.round(code.length / 1024);
-
-    let copied = false;
-    try {
-      if (navigator?.clipboard?.writeText) {
-        await navigator.clipboard.writeText(code);
-        copied = true;
-      }
-    } catch {
-      copied = false;
-    }
-
-    if (!copied) {
-      try {
-        const textarea = document.createElement('textarea');
-        textarea.value = code;
-        textarea.setAttribute('readonly', '');
-        textarea.style.position = 'fixed';
-        textarea.style.left = '-9999px';
-        textarea.style.opacity = '0';
-        document.body.appendChild(textarea);
-        textarea.select();
-        copied = document.execCommand('copy');
-        document.body.removeChild(textarea);
-      } catch {
-        copied = false;
-      }
-    }
-
-    if (copied) {
-      setCopiedTarget(target);
-      addToast(`Copied ${filename} (${sizeKb} KB) to clipboard!`, 'success');
-      setTimeout(() => setCopiedTarget((prev) => (prev === target ? null : prev)), 3500);
-    } else {
-      addToast(`Clipboard blocked by browser — use Download ${filename} instead.`, 'error');
-    }
-  };
-
-  const handleDownloadWorkerCode = (target: 'account' | 'public') => {
-    const code = target === 'account' ? accountWorkerCode : publicWorkerCode;
-    const filename = target === 'account' ? 'account-worker.js' : 'worker.js';
-    const sizeKb = Math.round(code.length / 1024);
-    try {
-      const blob = new Blob([code], { type: 'application/javascript;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      addToast(`Downloaded ${filename} (${sizeKb} KB)`, 'success');
-    } catch {
-      addToast(`Failed to download ${filename}.`, 'error');
-    }
-  };
 
   const handleInstallApp = async () => {
     const outcome = await triggerInstall();
@@ -350,119 +286,13 @@ export const Footer: React.FC = () => {
             <DownloadAndroidSection />
           </div>
 
-          {/* Worker Code Quick-Copy Bar */}
-          <div className="py-4 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="space-y-0.5">
-              <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider block">
-                Cloudflare Worker Bundles
-              </span>
-              <p className="text-[11px] text-slate-400">
-                Copy or download the compiled worker code to paste directly into Cloudflare Workers.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => handleCopyWorkerCode('account')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition-colors cursor-pointer"
-              >
-                {copiedTarget === 'account' ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 shrink-0" />
-                    <span>Copied Account Worker</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5 shrink-0" />
-                    <span>Copy Account Worker</span>
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleDownloadWorkerCode('account')}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold text-xs transition-colors cursor-pointer"
-                title="Download account-worker.js"
-              >
-                <Download className="w-3.5 h-3.5 shrink-0" />
-                <span>account-worker.js</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleCopyWorkerCode('public')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-semibold text-xs transition-colors cursor-pointer"
-              >
-                {copiedTarget === 'public' ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
-                    <span>Copied Public Worker</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5 shrink-0" />
-                    <span>Copy Public Worker</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-
           {/* Bottom copyright line */}
           <div className="pt-4 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-300 gap-2 text-center sm:text-left">
             <p>© {new Date().getFullYear()} Kumpi Market Uganda. All rights reserved.</p>
             <p>MTN (*165#) · Airtel (*185#) · Connecting verified sellers nationwide.</p>
           </div>
         </div>
-      ) : (
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-20 md:py-4 w-full min-w-0 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <p className="text-xs text-slate-300">© {new Date().getFullYear()} Kumpi Market Uganda.</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => handleCopyWorkerCode('account')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition-colors cursor-pointer"
-            >
-              {copiedTarget === 'account' ? (
-                <>
-                  <Check className="w-3.5 h-3.5 shrink-0" />
-                  <span>Copied Account Worker</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5 shrink-0" />
-                  <span>Copy Account Worker</span>
-                </>
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => handleDownloadWorkerCode('account')}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold text-xs transition-colors cursor-pointer"
-              title="Download account-worker.js"
-            >
-              <Download className="w-3.5 h-3.5 shrink-0" />
-              <span>account-worker.js</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleCopyWorkerCode('public')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white font-semibold text-xs transition-colors cursor-pointer"
-            >
-              {copiedTarget === 'public' ? (
-                <>
-                  <Check className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
-                  <span>Copied Public Worker</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5 shrink-0" />
-                  <span>Copy Public Worker</span>
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-      )}
+      ) : null}
     </footer>
   );
 };

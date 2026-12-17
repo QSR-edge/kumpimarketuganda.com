@@ -1243,7 +1243,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { success: false, error: msg };
       }
       if (fbErr?.code === 'auth/wrong-password' || fbErr?.code === 'auth/invalid-credential' || fbErr?.code === 'auth/user-not-found') {
-        const msg = 'Incorrect email or password, or no account exists for this email yet. Create an account if you are new.';
+        const msg =
+          'Incorrect email or password. If you registered with Google, tap "Continue with Google" above (or use "Forgot password?" to set a password for this Gmail).';
         addToast(msg, 'error');
         return { success: false, prefillEmail: emailLower, error: msg };
       }
@@ -1673,10 +1674,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     try {
       await sendPasswordResetEmail(auth, cleanEmail);
-      addToast(`Password reset link sent to ${cleanEmail}! Check your inbox.`, 'success');
+      addToast(
+        `If ${cleanEmail} uses Email & Password, a reset link was sent (check Spam). Google-only accounts must use Continue with Google.`,
+        'info'
+      );
       return true;
     } catch (err: any) {
-      addToast(err.message || 'Could not send reset email. Please verify the email address.', 'error');
+      addToast(err?.message || 'Could not send reset email. Please verify the email address.', 'error');
       return false;
     }
   };
