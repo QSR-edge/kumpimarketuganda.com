@@ -1051,6 +1051,87 @@ export const PostAdWizardModal: React.FC = () => {
     window.location.href = hostedUrl;
   };
 
+  const [isIntesaPaying, setIsIntesaPaying] = useState(false);
+
+  const handleIntesaPayCollect = async () => {
+    if (!paymentPhone || paymentPhone.length < 8) {
+      setValidationErrors({ paymentPhone: 'Enter a valid MTN or Airtel phone number' });
+      return;
+    }
+    setIsIntesaPaying(true);
+    try {
+      const amountToCharge = jjumaQuote?.totalToPay || jjumaSession?.amountUgx || PUBLISHING_FEE_UGX;
+      const res = await api.intesapayCollect({
+        amountUgx: amountToCharge,
+        customerName: currentUser?.name || 'Kumpi Member',
+        customerPhone: paymentPhone,
+        description: `Kumpi Market Ad Posting: ${title || 'Listing'}`,
+        packageId: selectedPackageId || 'standard',
+        type: 'posting',
+      }, currentUser || undefined);
+
+      if (res.success && res.transactionId) {
+        setPayFlowInfo({
+          message: res.message || `PIN prompt sent to ${paymentPhone}. Please enter your Mobile Money PIN.`,
+          clientRequestId: res.transactionId,
+          referenceCode: res.reference,
+        });
+        addToast(res.message || 'IntesaPay PIN prompt sent!', 'info');
+
+        const pollRef = res.reference || res.transactionId;
+        let attempts = 0;
+        const interval = setInterval(async () => {
+          attempts++;
+          try {
+            const stRes = await api.intesapayStatus(pollRef, currentUser || undefined);
+            if (stRes.verified) {
+              clearInterval(interval);
+              setIsIntesaPaying(false);
+              addToast('IntesaPay payment verified successfully! Publishing ad...', 'success');
+              const baseDraft = draftAd || createdListing;
+              const liveAd = await api.activateVerifiedDraftListing(
+                {
+                  ...baseDraft,
+                  intesaReference: res.reference,
+                  jjumaReference: res.reference,
+                  clientRequestId: res.transactionId
+                },
+                jjumaSession?.amountUgx || PUBLISHING_FEE_UGX,
+                VISIBILITY_DAYS
+              );
+              if (activeSubTier === null && isEligibleSubscriptionPackage(selectedPackageId)) {
+                await api.activateSubscription({
+                  packageId: selectedPackageId,
+                  mode: userSubscription?.hasSubscription ? 'upgrade' : 'purchase',
+                  transactionId: res.transactionId,
+                  paymentReference: res.reference,
+                  userName: currentUser?.name,
+                  userEmail: currentUser?.email,
+                  userPhone: currentUser?.phone
+                }, currentUser || undefined).catch(() => {});
+              }
+              setIsSubmitting(false);
+              setStep('success');
+              setCreatedListing(liveAd);
+              addToast(`Payment verified! Advertisement "${liveAd.title}" is now active and live for ${VISIBILITY_DAYS} days.`, 'success');
+            } else if (['failed', 'cancelled', 'expired', 'rejected'].includes(stRes.status)) {
+              clearInterval(interval);
+              setIsIntesaPaying(false);
+              addToast(stRes.message || `Payment ${stRes.status}.`, 'error');
+            }
+          } catch {}
+          if (attempts >= 30) {
+            clearInterval(interval);
+            setIsIntesaPaying(false);
+          }
+        }, 3000);
+      }
+    } catch (err: any) {
+      addToast(err.message || 'IntesaPay collection failed.', 'error');
+      setIsIntesaPaying(false);
+    }
+  };
+
   const handleVerifyJjuma = async () => {
     setIsVerifyingJjuma(true);
     try {
@@ -1963,20 +2044,26 @@ export const PostAdWizardModal: React.FC = () => {
             {/* Sticky Payment Footer: keep both gateway modes visible.
                 Direct API remains safely unavailable until JJuma restores its documented flow. */}
             <div className="shrink-0 border-t border-slate-200 bg-white px-3 py-2 space-y-1.5">
-              <button
-                type="button"
-                disabled
-                title="Direct API payment will be enabled when JJuma restores the service."
-                className="w-full min-h-[38px] py-2 px-3 bg-slate-100 border border-slate-300 text-slate-500 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 cursor-not-allowed"
-              >
-                <Smartphone className="w-4 h-4" />
-                <span>Direct API Payment — Temporarily Unavailable</span>
-              </button>
+              {settings?.intesaPayDirectEnabled !== false && (
+                <button
+                  type="button"
+                  onClick={handleIntesaPayCollect}
+                  disabled={isInitiatingPay || isIntesaPaying}
+                  className="w-full min-h-[38px] py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer disabled:opacity-60"
+                >
+                  <Smartphone className="w-4 h-4" />
+                  <span>
+                    {isIntesaPaying
+                      ? 'Waiting for Mobile Money PIN...'
+                      : `Pay UGX ${(jjumaQuote?.totalToPay || jjumaSession?.amountUgx || PUBLISHING_FEE_UGX).toLocaleString()} via IntesaPay Direct (MTN/Airtel)`}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleOpenHostedCheckout}
-                disabled={isInitiatingPay}
-                className="w-full min-h-[38px] py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer disabled:opacity-60"
+                disabled={isInitiatingPay || isIntesaPaying}
+                className="w-full min-h-[38px] py-2 px-3 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 shadow-sm transition-all cursor-pointer disabled:opacity-60"
               >
                 <ExternalLink className="w-4 h-4" />
                 <span>

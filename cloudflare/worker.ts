@@ -4127,6 +4127,101 @@ function isOwnerOfRecord(auth: VerifiedFirebaseToken, dbUser: Record<string, any
   return false;
 }
 
+async function verifyIntesaPayPaymentServerSide(
+  db: WorkerD1Database,
+  env: Env,
+  params: {
+    identifiers: string[];
+    expectedMinAmountUgx: number;
+    targetListingId?: string;
+    sellerId?: string;
+    authUid?: string;
+  }
+): Promise<{
+  verified: boolean;
+  replayed?: boolean;
+  amountUgx: number;
+  transactionId: string;
+  reference: string;
+  error?: string;
+}> {
+  const cleanIds = Array.from(new Set(params.identifiers.map((v) => String(v || '').trim()).filter(Boolean)));
+  const minFee = Math.max(0, Number(params.expectedMinAmountUgx || 0));
+
+  if (cleanIds.length === 0) {
+    return {
+      verified: false,
+      amountUgx: 0,
+      transactionId: '',
+      reference: '',
+      error: `Verified IntesaPay receipt is required (minimum UGX ${minFee.toLocaleString()}).`,
+    };
+  }
+
+  for (const cid of cleanIds) {
+    const existingRow = await db
+      .prepare(`SELECT raw_json FROM payments WHERE id = ? OR reference = ? LIMIT 1`)
+      .bind(cid, cid)
+      .first<{ raw_json: string }>()
+      .catch(() => null);
+    if (existingRow?.raw_json) {
+      try {
+        const rec = JSON.parse(existingRow.raw_json);
+        if (String(rec?.status || '').toLowerCase() === 'successful' && Number(rec?.amountUgx || 0) >= minFee) {
+          return {
+            verified: true,
+            amountUgx: Number(rec.amountUgx),
+            transactionId: String(rec.id || cid),
+            reference: String(rec.reference || cid),
+          };
+        }
+      } catch {}
+    }
+  }
+
+  const apiKey = String(env.INTESAPAI_API_KEY || env.INTESAPAY_API_KEY || '').trim();
+  const baseUrl = String(env.INTESAPAY_BASE_URL || '').trim().replace(/\/$/, '') || (apiKey.startsWith('intesapay_live_') ? 'https://api.intesapay.io' : 'https://api-test.intesapay.io');
+  if (!apiKey) {
+    return {
+      verified: false,
+      amountUgx: 0,
+      transactionId: cleanIds[0],
+      reference: cleanIds[0],
+      error: 'INTESAPAY_API_KEY is not configured in Cloudflare Worker secrets.',
+    };
+  }
+
+  for (const vid of cleanIds) {
+    try {
+      const vRes = await fetch(`${baseUrl}/api/v1/payments/${encodeURIComponent(vid)}?sync=true`, {
+        headers: { Accept: 'application/json', 'X-API-Key': apiKey },
+      });
+      if (vRes.ok) {
+        const vData: any = await vRes.json().catch(() => ({}));
+        const d = vData?.data && typeof vData.data === 'object' ? vData.data : vData;
+        const status = String(d?.status || '').toUpperCase();
+        const paidAmount = Number(d?.amount || d?.source_amount || 0);
+        if (status === 'SUCCESSFUL' && paidAmount >= minFee) {
+          return {
+            verified: true,
+            amountUgx: paidAmount,
+            transactionId: String(d?.reference || d?.id || vid),
+            reference: String(d?.reference || d?.id || vid),
+          };
+        }
+      }
+    } catch {}
+  }
+
+  return {
+    verified: false,
+    amountUgx: 0,
+    transactionId: cleanIds[0],
+    reference: cleanIds[0],
+    error: `IntesaPay payment verification not confirmed for UGX ${minFee.toLocaleString()}.`,
+  };
+}
+
 async function verifyJjumaPaymentServerSide(
   db: WorkerD1Database,
   env: Env,

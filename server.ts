@@ -77,6 +77,7 @@ import {
 import { getDefaultPrivilegesForTier, isEligibleSubscriptionPackage, normalizePackagesMap, resolveSubscriptionTierId } from './src/lib/packages.ts';
 import { User, Advertisement, PlatformSettings } from './src/types.ts';
 import jjumaHandler from './server/jjumaHandler.ts';
+import intesaPayHandler from './server/intesapayHandler.ts';
 
 const ACCOUNT_WORKER_BASE = (
   process.env.ACCOUNT_WORKER_URL ||
@@ -2662,6 +2663,81 @@ async function startServer() {
     return { verified: false, amountUgx: 0, transactionId: cleanIds[0], reference: cleanIds[0], error: `Payment verification not confirmed for UGX ${minFee.toLocaleString()}.` };
   }
 
+  async function verifyIntesaPayUpstreamExpress(
+    identifiers: string[],
+    minAmountUgx: number,
+    sellerId?: string,
+    targetListingId?: string
+  ): Promise<{ verified: boolean; replayed?: boolean; amountUgx: number; transactionId: string; reference: string; error?: string }> {
+    const cleanIds = Array.from(new Set(identifiers.map((v) => String(v || '').trim()).filter(Boolean)));
+    const minFee = Math.max(100, Number(minAmountUgx || 0));
+    if (cleanIds.length === 0) {
+      return { verified: false, amountUgx: 0, transactionId: '', reference: '', error: `Verified IntesaPay receipt is required (minimum UGX ${minFee.toLocaleString()}).` };
+    }
+
+    for (const cid of cleanIds) {
+      const local = db.getPayments().find((p) => (p.id === cid || p.reference === cid || (p.notes && p.notes.includes(cid))) && p.status === 'successful');
+      if (local) {
+        if (targetListingId && local.listingId && !local.listingId.startsWith('draft_') && local.listingId !== targetListingId) {
+          return { verified: false, replayed: true, amountUgx: 0, transactionId: cid, reference: local.reference, error: 'Payment transaction was already applied to another listing.' };
+        }
+        if (sellerId && local.sellerId && local.sellerId !== sellerId) {
+          return { verified: false, replayed: true, amountUgx: 0, transactionId: cid, reference: local.reference, error: 'Payment transaction belongs to another seller.' };
+        }
+        if (Number(local.amountUgx || 0) >= minFee) {
+          return { verified: true, amountUgx: Number(local.amountUgx), transactionId: local.id, reference: local.reference };
+        }
+      }
+    }
+
+    const apiKey = String(process.env.INTESAPAY_API_KEY || '').trim();
+    const baseUrl = String(process.env.INTESAPAY_BASE_URL || '').trim().replace(/\/$/, '') || (apiKey.startsWith('intesapay_live_') ? 'https://api.intesapay.io' : 'https://api-test.intesapay.io');
+    if (!apiKey) {
+      return { verified: false, amountUgx: 0, transactionId: cleanIds[0], reference: cleanIds[0], error: 'INTESAPAY_API_KEY is not configured on the server.' };
+    }
+
+    for (const vid of cleanIds) {
+      try {
+        const resUp = await fetch(`${baseUrl}/api/v1/payments/${encodeURIComponent(vid)}?sync=true`, {
+          headers: { Accept: 'application/json', 'X-API-Key': apiKey }
+        });
+        if (resUp.ok) {
+          const vData: any = await resUp.json().catch(() => ({}));
+          const d = vData?.data && typeof vData.data === 'object' ? vData.data : vData;
+          const status = String(d?.status || '').toUpperCase();
+          const paidAmount = Number(d?.amount || d?.source_amount || 0);
+          if (status === 'SUCCESSFUL' && paidAmount >= minFee) {
+            return {
+              verified: true,
+              amountUgx: paidAmount,
+              transactionId: String(d?.reference || d?.id || vid),
+              reference: String(d?.reference || d?.id || vid)
+            };
+          }
+        }
+      } catch {}
+    }
+
+    return { verified: false, amountUgx: 0, transactionId: cleanIds[0], reference: cleanIds[0], error: `IntesaPay payment verification not confirmed for UGX ${minFee.toLocaleString()}.` };
+  }
+
+  async function verifyPaymentUpstreamExpress(
+    identifiers: string[],
+    minAmountUgx: number,
+    sellerId?: string,
+    targetListingId?: string,
+    provider?: string,
+    options?: { clientRequestId?: string; referenceCode?: string }
+  ): Promise<{ verified: boolean; replayed?: boolean; amountUgx: number; transactionId: string; reference: string; provider: string; error?: string }> {
+    const isIntesa = provider === 'intesapay' || identifiers.some(id => id.startsWith('INTESA-') || id.startsWith('pay_intesa') || id.length > 20);
+    if (isIntesa) {
+      const res = await verifyIntesaPayUpstreamExpress(identifiers, minAmountUgx, sellerId, targetListingId);
+      return { ...res, provider: 'intesapay' };
+    }
+    const res = await verifyJjumaUpstreamExpress(identifiers, minAmountUgx, sellerId, targetListingId, options);
+    return { ...res, provider: 'jjuma_pay' };
+  }
+
   // STRICT ZERO-STORAGE WASTE ARCHITECTURE:
   // Pending advertisements waiting for payment are kept ONLY in temporary volatile memory.
   // Neither database.json nor Google Cloud Firestore will ever store un-paid listings!
@@ -3032,11 +3108,13 @@ async function startServer() {
     });
   });
 
-  // --- JJUMA PAY HARDENED GATEWAY ROUTES ---
+  // --- INTESAPAY DIRECT MOBILE MONEY GATEWAY ROUTES ---
 
-  app.all('/api/jjuma', (req: Request, res: Response) => {
-    void jjumaHandler(req, res);
+  app.all('/api/intesapay', (req: Request, res: Response) => {
+    void intesaPayHandler(req, res);
   });
+
+  // --- JJuma PAY HARDENED GATEWAY ROUTES ---
 
   app.get('/api/payments/jjuma/config', (_req: Request, res: Response) => {
     const { postingFeeUgx, renewalFeeUgx } = getJjumaFees();

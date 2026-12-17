@@ -3211,6 +3211,52 @@ export const api = {
     };
   },
 
+  intesapayConfig: async () => {
+    if (!isStaticHosting() && isServerBackendAvailable) {
+      try {
+        return await fetchApi<{ success: boolean; apiConfigured: boolean; provider: string; baseUrl: string; merchantId: string }>('/intesapay?action=config');
+      } catch {}
+    }
+    return { success: true, apiConfigured: false, provider: 'intesapay', baseUrl: '', merchantId: '' };
+  },
+
+  intesapayCollect: async (payload: {
+    amountUgx: number;
+    customerName: string;
+    customerPhone: string;
+    description?: string;
+    reference?: string;
+    packageId?: string;
+    type?: string;
+  }, user?: User) => {
+    const res = await fetchApi<{
+      success: boolean;
+      transactionId: string;
+      reference: string;
+      amountUgx: number;
+      currency: string;
+      status: string;
+      provider: string;
+      message: string;
+      merchantName: string;
+    }>('/intesapay?action=collect', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }, user);
+    return res;
+  },
+
+  intesapayStatus: async (ref: string, user?: User) => {
+    const res = await fetchApi<{
+      success: boolean;
+      verified: boolean;
+      status: string;
+      referenceCode: string;
+      message: string;
+    }>(`/intesapay?action=status&ref=${encodeURIComponent(ref)}`, {}, user);
+    return res;
+  },
+
   activateVerifiedRenewal: async (
     listing: Advertisement,
     feePaidUgx: number,

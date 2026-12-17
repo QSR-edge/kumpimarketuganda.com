@@ -164,6 +164,9 @@ export interface Advertisement {
   bannerViewCount?: number;
   paymentPhone?: string;
   paymentProvider?: string;
+  intesaReference?: string;
+  jjumaTransactionId?: string;
+  jjumaReference?: string;
   isFreeListing?: boolean;
   freeRenewalCount?: number;
   freeRenewalPromoId?: string;
@@ -292,7 +295,7 @@ export interface PaymentTransaction {
   sellerName: string;
   amountUgx: number;
   currency: 'UGX';
-  provider: 'mtn_momo' | 'airtel_money' | 'card' | 'jjuma_pay';
+  provider: 'mtn_momo' | 'airtel_money' | 'card' | 'jjuma_pay' | 'intesapay';
   accountOrPhone: string;
   status: 'pending' | 'successful' | 'failed' | 'reversed';
   packageId: string;
@@ -494,6 +497,7 @@ export interface PlatformSettings {
   heroNotice: string;
   freeBoostEnabled?: boolean;
   jjumaDirectPayEnabled?: boolean;
+  intesaPayDirectEnabled?: boolean;
   jjumaHostedCheckoutUrl?: string;
   boostPriceUgx?: number;
   boostBannerDurationDays?: number;

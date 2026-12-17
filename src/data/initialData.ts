@@ -26,6 +26,7 @@ export const INITIAL_SETTINGS: PlatformSettings = {
   freeBoostEnabled: false,
   jjumaDirectPayEnabled: false,
   jjumaHostedCheckoutUrl: '',
+  intesaPayDirectEnabled: true,
   boostBannerDurationDays: 14,
   boostBannerRotationSeconds: 5,
   packages: DEFAULT_LISTING_PACKAGES,

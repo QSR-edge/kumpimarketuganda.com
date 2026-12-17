@@ -686,6 +686,11 @@ function buildSettingsMutation(s: PlatformSettings | Record<string, any>, docId 
   const freeBoost = Boolean((s as any).freeBoostEnabled ?? (s as any).free_boost_enabled ?? false);
   const jjumaDirectPayEnabled = Boolean((s as any).jjumaDirectPayEnabled ?? (s as any).jjuma_direct_pay_enabled ?? false);
   const jjumaHostedCheckoutUrl = String((s as any).jjumaHostedCheckoutUrl ?? (s as any).jjuma_hosted_checkout_url ?? '');
+  const intesaPayDirectEnabled = (s as any).intesaPayDirectEnabled !== undefined
+    ? Boolean((s as any).intesaPayDirectEnabled)
+    : (s as any).intesapay_direct_enabled !== undefined
+      ? Boolean((s as any).intesapay_direct_pay_enabled)
+      : true;
   const rawBoostPrice = (s as any).boostPriceUgx ?? (s as any).boost_price_ugx;
   const boostPriceUgx = typeof rawBoostPrice === 'number' && Number.isFinite(rawBoostPrice) ? Math.max(0, rawBoostPrice) : undefined;
   const heroNotice = String(s.heroNotice ?? (s as any).hero_notice ?? '');
@@ -720,6 +725,8 @@ function buildSettingsMutation(s: PlatformSettings | Record<string, any>, docId 
     jjuma_direct_pay_enabled: jjumaDirectPayEnabled,
     jjumaHostedCheckoutUrl,
     jjuma_hosted_checkout_url: jjumaHostedCheckoutUrl,
+    intesaPayDirectEnabled,
+    intesapay_direct_enabled: intesaPayDirectEnabled,
     ...(boostPriceUgx !== undefined ? { boostPriceUgx, boost_price_ugx: boostPriceUgx } : {}),
     boostBannerDurationDays: Math.max(1, Number((s as any).boostBannerDurationDays ?? 14)),
     boostBannerRotationSeconds: Math.max(3, Number((s as any).boostBannerRotationSeconds ?? 5)),
@@ -1509,6 +1516,11 @@ export async function getSettingsFromD1(): Promise<PlatformSettings | null> {
     const freeBoost = Boolean(parsed.freeBoostEnabled ?? parsed.free_boost_enabled ?? false);
     const jjumaDirectPayEnabled = Boolean(parsed.jjumaDirectPayEnabled ?? parsed.jjuma_direct_pay_enabled ?? false);
     const jjumaHostedCheckoutUrl = String(parsed.jjumaHostedCheckoutUrl ?? parsed.jjuma_hosted_checkout_url ?? '');
+    const intesaPayDirectEnabled = parsed.intesaPayDirectEnabled !== undefined
+      ? Boolean(parsed.intesaPayDirectEnabled)
+      : parsed.intesapay_direct_enabled !== undefined
+        ? Boolean(parsed.intesapay_direct_enabled)
+        : true;
     const rawBoostPrice = parsed.boostPriceUgx ?? parsed.boost_price_ugx;
     const boostPriceUgx = typeof rawBoostPrice === 'number' && Number.isFinite(rawBoostPrice) ? Math.max(0, rawBoostPrice) : undefined;
     const heroNotice = String(parsed.heroNotice ?? parsed.hero_notice ?? '');
@@ -1543,6 +1555,8 @@ export async function getSettingsFromD1(): Promise<PlatformSettings | null> {
       jjuma_direct_pay_enabled: jjumaDirectPayEnabled,
       jjumaHostedCheckoutUrl,
       jjuma_hosted_checkout_url: jjumaHostedCheckoutUrl,
+      intesaPayDirectEnabled,
+      intesapay_direct_enabled: intesaPayDirectEnabled,
       ...(boostPriceUgx !== undefined ? { boostPriceUgx, boost_price_ugx: boostPriceUgx } : {}),
       boostBannerDurationDays: Math.max(1, Number(parsed.boostBannerDurationDays ?? 14)),
       boostBannerRotationSeconds: Math.max(3, Number(parsed.boostBannerRotationSeconds ?? 5)),

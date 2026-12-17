@@ -138,6 +138,7 @@ export const AdminDashboard: React.FC = () => {
     freePostingEnabled: Boolean(settings?.freePostingEnabled),
     freeBoostEnabled: Boolean(settings?.freeBoostEnabled),
     jjumaDirectPayEnabled: Boolean(settings?.jjumaDirectPayEnabled),
+    intesaPayDirectEnabled: Boolean(settings?.intesaPayDirectEnabled ?? true),
     boostPriceUgx: settings?.boostPriceUgx || 3000,
     ambassadorCommissionPercent: settings?.ambassadorCommissionPercent || 5,
     ambassadorMinWithdrawalUgx: settings?.ambassadorMinWithdrawalUgx || 10000
@@ -193,6 +194,7 @@ export const AdminDashboard: React.FC = () => {
         freePostingEnabled: Boolean(settings.freePostingEnabled),
         freeBoostEnabled: Boolean(settings.freeBoostEnabled),
         jjumaDirectPayEnabled: Boolean(settings.jjumaDirectPayEnabled),
+        intesaPayDirectEnabled: Boolean(settings.intesaPayDirectEnabled ?? true),
         boostPriceUgx: settings.boostPriceUgx || 3000,
         ambassadorCommissionPercent: settings.ambassadorCommissionPercent || 5,
         ambassadorMinWithdrawalUgx: settings.ambassadorMinWithdrawalUgx || 10000
@@ -426,6 +428,7 @@ export const AdminDashboard: React.FC = () => {
         freePostingEnabled: Boolean(pricingForm.freePostingEnabled),
         freeBoostEnabled: Boolean(pricingForm.freeBoostEnabled),
         jjumaDirectPayEnabled: Boolean(pricingForm.jjumaDirectPayEnabled),
+        intesaPayDirectEnabled: Boolean(pricingForm.intesaPayDirectEnabled),
         boostPriceUgx: Number(pricingForm.boostPriceUgx) || 3000,
         ambassadorCommissionPercent: Number(pricingForm.ambassadorCommissionPercent) || 5,
         ambassadorMinWithdrawalUgx: Number(pricingForm.ambassadorMinWithdrawalUgx) || 10000,
@@ -1558,6 +1561,21 @@ export const AdminDashboard: React.FC = () => {
                 type="checkbox"
                 checked={pricingForm.jjumaDirectPayEnabled}
                 onChange={(e) => setPricingForm({ ...pricingForm, jjumaDirectPayEnabled: e.target.checked })}
+                className="w-5 h-5 accent-emerald-600 rounded shrink-0"
+              />
+            </label>
+
+            <label className="sm:col-span-2 p-4 bg-emerald-50/70 border border-emerald-200 rounded-xl flex items-center justify-between gap-4 cursor-pointer">
+              <div>
+                <div className="font-bold text-slate-900">Enable IntesaPay Direct Mobile Money API Collections</div>
+                <div className="text-[11px] text-slate-600">
+                  When enabled, users can pay directly via MTN MoMo or Airtel Money USSD/PIN push in-app (via IntesaPay intesapay.io) alongside JJuma Pay hosted checkout. JJuma Pay remains active for automated ambassador payouts and withdrawals.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={pricingForm.intesaPayDirectEnabled}
+                onChange={(e) => setPricingForm({ ...pricingForm, intesaPayDirectEnabled: e.target.checked })}
                 className="w-5 h-5 accent-emerald-600 rounded shrink-0"
               />
             </label>
