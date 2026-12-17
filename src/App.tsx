@@ -161,6 +161,23 @@ const AppContent: React.FC = () => {
       currentUser.role !== 'admin' &&
       (currentUser.accountStatus === 'banned' || currentUser.accountStatus === 'suspended')
   );
+  const [inboxUnreadCount, setInboxUnreadCount] = useState(0);
+  useEffect(() => {
+    const refreshInboxCount = () => {
+      try {
+        const cached = Number(localStorage.getItem('kmu_inbox_unread_count') || 0);
+        setInboxUnreadCount(Number.isFinite(cached) ? Math.max(0, cached) : 0);
+      } catch { setInboxUnreadCount(0); }
+    };
+    refreshInboxCount();
+    window.addEventListener('kmu-inbox-count', refreshInboxCount);
+    window.addEventListener('focus', refreshInboxCount);
+    return () => {
+      window.removeEventListener('kmu-inbox-count', refreshInboxCount);
+      window.removeEventListener('focus', refreshInboxCount);
+    };
+  }, [currentUser?.id]);
+
   const canPostAds =
     !currentUser ||
     currentUser.role === 'admin' ||
@@ -560,7 +577,10 @@ const AppContent: React.FC = () => {
           }`}
           style={{ color: currentView === 'inbox' ? '#ea580c' : '#0f172a' }}
         >
-          <Bell className="w-5 h-5 mb-1 shrink-0" />
+          <span className="relative mb-1">
+            <Bell className="w-5 h-5 shrink-0" />
+            {inboxUnreadCount > 0 && <span className="absolute -right-3 -top-2 min-w-[17px] h-[17px] px-1 rounded-full bg-red-600 text-white text-[9px] font-black leading-[17px] text-center shadow-sm">{inboxUnreadCount > 99 ? '99+' : inboxUnreadCount}</span>}
+          </span>
           <span className="truncate max-w-full leading-none">Inbox</span>
         </button>
 
