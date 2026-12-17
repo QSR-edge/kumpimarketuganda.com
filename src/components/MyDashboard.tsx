@@ -164,7 +164,9 @@ export const MyDashboard: React.FC = () => {
       setEditAvatarPreview(currentUser.avatarUrl || '');
       setKycIdNumber(currentUser.nationalIdNumber || '');
     }
-  }, [currentUser]);
+  // Rehydrate only when the signed-in account changes. Background profile refreshes
+  // must not overwrite the user's in-progress form edits.
+  }, [currentUser?.id]);
 
   // Boost to Homepage Banner State
   const [boostingAd, setBoostingAd] = useState<Advertisement | null>(null);
@@ -475,7 +477,7 @@ export const MyDashboard: React.FC = () => {
         district: editDistrict,
         locationDetails: editLocationDetails.trim(),
         businessName: effectiveAccountType === 'business' ? editBusinessName.trim() : undefined,
-        ownerFullName: editOwnerFullName.trim() || editName.trim(),
+        ownerFullName: editOwnerFullName.trim(),
         name: editName.trim(),
         avatarUrl: editAvatarPreview && editAvatarPreview !== currentUser.avatarUrl ? editAvatarPreview : undefined
       });
