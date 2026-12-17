@@ -1065,7 +1065,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       let profile: User | null = null;
       let profileFetchFailed = false;
       try {
-        profile = await api.getMyProfile();
+        profile = await api.getMyProfile(fbUser);
       } catch {
         profileFetchFailed = true;
       }
@@ -1362,7 +1362,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let profile: User | null = null;
     let profileFetchFailed = false;
     try {
-      profile = await api.getMyProfile();
+      profile = await api.getMyProfile(fbUser);
     } catch {
       profileFetchFailed = true;
     }
@@ -1790,7 +1790,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         let resolved: User | null = null;
         let profileFetchFailed = false;
         try {
-          resolved = await api.getMyProfile();
+          resolved = await api.getMyProfile(fbUser);
         } catch {
           profileFetchFailed = true;
         }
