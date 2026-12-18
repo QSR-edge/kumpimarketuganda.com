@@ -46,23 +46,24 @@ export const RecentAdsView: React.FC = () => {
   });
 
   const [isLoading, setIsLoading] = useState(false);
-  const [timeRange, setTimeRange] = useState<TimeRangeFilter>('all');
-  const [selectedCategory, setSelectedCategory] = useState('');
-  const [selectedDistrict, setSelectedDistrict] = useState('');
+  const [timeRange, setTimeRange] = useState<TimeRangeFilter>(() => {
+    try {
+      const value = new URLSearchParams(window.location.search).get('period');
+      return value === '24h' || value === '7d' || value === '30d' ? value : 'all';
+    } catch { return 'all'; }
+  });
+  const [selectedCategory, setSelectedCategory] = useState(() => {
+    try { return new URLSearchParams(window.location.search).get('category') || ''; }
+    catch { return ''; }
+  });
+  const [selectedDistrict, setSelectedDistrict] = useState(() => {
+    try { return new URLSearchParams(window.location.search).get('district') || ''; }
+    catch { return ''; }
+  });
   const [currentPage, setCurrentPage] = useState(1);
   const [windowWidth, setWindowWidth] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1200
   );
-
-  // Restore recent-listing filters from a shared URL.
-  useEffect(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      if (params.has('period')) setTimeRange((params.get('period') as TimeRangeFilter) || 'all');
-      if (params.has('category')) setSelectedCategory(params.get('category') || '');
-      if (params.has('district')) setSelectedDistrict(params.get('district') || '');
-    } catch {}
-  }, []);
 
   // Keep recent-listing filters in the URL without creating history noise.
   useEffect(() => {
