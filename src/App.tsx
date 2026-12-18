@@ -365,7 +365,7 @@ const AppContent: React.FC = () => {
       document.head.appendChild(canonical);
     }
     canonical.setAttribute('href', canonicalUrl);
-  }, [isAuthModalOpen, authModalMode, currentView]);
+  }, [isAuthModalOpen, authModalMode, currentView, selectedListingId]);
 
   // Keep the existing posting wizard in sync with the browser URL.
   const postRouteOriginRef = useRef<string>('/');
