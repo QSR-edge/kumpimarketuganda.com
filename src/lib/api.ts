@@ -4585,20 +4585,26 @@ export const api = {
     ambassadorSuspended: boolean;
   }> => {
     const uid = user?.id ? `&userId=${encodeURIComponent(user.id)}` : '';
-    const res = await fetchD1Json<{
-      success?: boolean;
-      stats?: AmbassadorStats;
-      referrals?: AmbassadorReferral[];
-      commissions?: AmbassadorCommission[];
-      withdrawals?: AmbassadorWithdrawal[];
-      ambassadorSuspended?: boolean;
-      error?: string;
-    }>(`?action=ambassador-dashboard${uid}`);
+    const [res, accountRes] = await Promise.all([
+      fetchD1Json<{
+        success?: boolean;
+        stats?: AmbassadorStats;
+        referrals?: AmbassadorReferral[];
+        commissions?: AmbassadorCommission[];
+        withdrawals?: AmbassadorWithdrawal[];
+        ambassadorSuspended?: boolean;
+        error?: string;
+      }>(`?action=ambassador-dashboard${uid}`),
+      fetchAccountWorkerJson<{ success?: boolean; user?: User | null; error?: string }>('?action=user'),
+    ]);
     if (!res?.stats) {
       throw new Error(res?.error || 'Could not load ambassador dashboard.');
     }
+    if (!accountRes?.success || !accountRes.user) {
+      throw new Error(accountRes?.error || 'Could not verify your Wallet PIN status. Please retry.');
+    }
     return {
-      stats: res.stats,
+      stats: { ...res.stats, hasWalletPin: Boolean(accountRes.user.hasWalletPin) },
       referrals: Array.isArray(res.referrals) ? res.referrals : [],
       commissions: Array.isArray(res.commissions) ? res.commissions : [],
       withdrawals: Array.isArray(res.withdrawals) ? res.withdrawals : [],
@@ -4759,71 +4765,74 @@ export const api = {
     return null;
   },
 
-  setWalletPin: async (payload: { newPin: string; confirmPin: string; recoveryAnswers: Record<string, string> | string[] }, _user?: User | null): Promise<{ success: boolean; hasWalletPin: boolean; stats: AmbassadorStats }> => {
-    const currentStatsStr = localStorage.getItem('findit_ambassador_stats');
-    let stats: AmbassadorStats = currentStatsStr ? JSON.parse(currentStatsStr) : {
-      totalReferrals: 0,
-      activeReferrals: 0,
-      pendingCommissionUgx: 0,
-      availableBalanceUgx: 0,
-      paidOutUgx: 0,
-      hasWalletPin: true,
-      ambassadorSuspended: false
-    };
-    stats.hasWalletPin = true;
-    localStorage.setItem('findit_ambassador_stats', JSON.stringify(stats));
-    localStorage.setItem('findit_wallet_pin', payload.newPin);
-    localStorage.setItem('findit_wallet_recovery', JSON.stringify(payload.recoveryAnswers));
-    return { success: true, hasWalletPin: true, stats };
+  setWalletPin: async (payload: { newPin: string; confirmPin: string; recoveryAnswers: Record<string, string> | string[] }, _user?: User | null): Promise<{ success: boolean; hasWalletPin: boolean }> => {
+    const recoveryIds = ['first_school', 'favourite_food', 'childhood_friend', 'favourite_colour'];
+    const recoveryAnswers = Array.isArray(payload.recoveryAnswers)
+      ? Object.fromEntries(recoveryIds.map((id, index) => [id, payload.recoveryAnswers[index] || '']))
+      : payload.recoveryAnswers;
+    const res = await fetchAccountWorkerJson<{ success?: boolean; hasWalletPin?: boolean; error?: string }>('', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'set-wallet-pin', newPin: payload.newPin, confirmPin: payload.confirmPin, recoveryAnswers }),
+    });
+    if (!res?.success || !res.hasWalletPin) throw new Error(res?.error || 'Wallet PIN setup could not be saved securely.');
+    localStorage.removeItem('findit_wallet_pin');
+    localStorage.removeItem('findit_wallet_recovery');
+    return { success: true, hasWalletPin: true };
   },
 
   verifyWalletPin: async (payload: { walletPin: string }, _user?: User | null): Promise<{ success: boolean }> => {
-    const savedPin = localStorage.getItem('findit_wallet_pin');
-    if (savedPin && savedPin !== payload.walletPin) {
-      throw new Error('Incorrect Wallet PIN. Please try again.');
-    }
+    const res = await fetchAccountWorkerJson<{ success?: boolean; verified?: boolean; error?: string }>('', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'verify-wallet-pin', walletPin: payload.walletPin }),
+    });
+    if (!res?.success || !res.verified) throw new Error(res?.error || 'Wallet PIN verification failed.');
+    localStorage.removeItem('findit_wallet_pin');
+    localStorage.removeItem('findit_wallet_recovery');
     return { success: true };
   },
 
-  getWalletPinRecoveryQuestions: async (_user?: User | null): Promise<{ questions: string[]; hasPin: boolean }> => {
-    const savedPin = localStorage.getItem('findit_wallet_pin');
-    return {
-      questions: ['What is your first school?', 'What is your favourite food?', 'Who is your childhood friend?', 'What is your favourite colour?'],
-      hasPin: Boolean(savedPin)
-    };
+  getWalletPinRecoveryQuestions: async (_user?: User | null): Promise<{ questions: Array<{ id: string; label: string }>; hasPin: boolean }> => {
+    const res = await fetchAccountWorkerJson<{ success?: boolean; questions?: Array<{ id: string; label: string }>; error?: string; hasPin?: boolean }>('', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'get-wallet-pin-recovery-questions' }),
+    });
+    if (!res?.success || !Array.isArray(res.questions) || res.questions.length !== 4) {
+      throw new Error(res?.error || 'Wallet recovery questions are not configured.');
+    }
+    return { questions: res.questions, hasPin: true };
   },
 
   setWalletPinRecovery: async (payload: { currentPin: string; recoveryAnswers: Record<string, string> | string[] }, _user?: User | null): Promise<{ success: boolean }> => {
-    const savedPin = localStorage.getItem('findit_wallet_pin');
-    if (savedPin && savedPin !== payload.currentPin) {
-      throw new Error('Current Wallet PIN is incorrect.');
-    }
-    localStorage.setItem('findit_wallet_recovery', JSON.stringify(payload.recoveryAnswers));
+    const recoveryIds = ['first_school', 'favourite_food', 'childhood_friend', 'favourite_colour'];
+    const recoveryAnswers = Array.isArray(payload.recoveryAnswers)
+      ? Object.fromEntries(recoveryIds.map((id, index) => [id, payload.recoveryAnswers[index] || '']))
+      : payload.recoveryAnswers;
+    const res = await fetchAccountWorkerJson<{ success?: boolean; configured?: boolean; error?: string }>('', {
+      method: 'POST',
+      body: JSON.stringify({ action: 'set-wallet-pin-recovery', currentPin: payload.currentPin, recoveryAnswers }),
+    });
+    if (!res?.success || !res.configured) throw new Error(res?.error || 'Wallet recovery details could not be saved.');
     return { success: true };
   },
 
-  resetWalletPin: async (payload: { recoveryAnswers: Record<string, string> | string[]; newPin: string; confirmPin: string }, _user?: User | null): Promise<{ success: boolean; hasWalletPin: boolean; stats: AmbassadorStats }> => {
-    if (payload.newPin !== payload.confirmPin) {
-      throw new Error('The new Wallet PIN entries do not match.');
-    }
-    if (!/^\d{4,6}$/.test(payload.newPin)) {
-      throw new Error('Wallet PIN must be 4 to 6 digits.');
-    }
-    localStorage.setItem('findit_wallet_pin', payload.newPin);
-    localStorage.setItem('findit_wallet_recovery', JSON.stringify(payload.recoveryAnswers));
-    const currentStatsStr = localStorage.getItem('findit_ambassador_stats');
-    let stats: AmbassadorStats = currentStatsStr ? JSON.parse(currentStatsStr) : {
-      totalReferrals: 0,
-      activeReferrals: 0,
-      pendingCommissionUgx: 0,
-      availableBalanceUgx: 0,
-      paidOutUgx: 0,
-      hasWalletPin: true,
-      ambassadorSuspended: false
-    };
-    stats.hasWalletPin = true;
-    localStorage.setItem('findit_ambassador_stats', JSON.stringify(stats));
-    return { success: true, hasWalletPin: true, stats };
+  resetWalletPin: async (payload: { recoveryAnswers: Record<string, string> | string[]; newPin: string; confirmPin: string }, _user?: User | null): Promise<{ success: boolean; hasWalletPin: boolean }> => {
+    if (payload.newPin !== payload.confirmPin) throw new Error('The new Wallet PIN entries do not match.');
+    if (!/^\\d{4,6}$/.test(payload.newPin)) throw new Error('Wallet PIN must be 4 to 6 digits.');
+    const token = await getFirebaseIdToken(true);
+    if (!token) throw new Error('Please sign in with your Google account again.');
+    const recoveryIds = ['first_school', 'favourite_food', 'childhood_friend', 'favourite_colour'];
+    const recoveryAnswers = Array.isArray(payload.recoveryAnswers)
+      ? Object.fromEntries(recoveryIds.map((id, index) => [id, payload.recoveryAnswers[index] || '']))
+      : payload.recoveryAnswers;
+    const res = await fetchAccountWorkerJson<{ success?: boolean; hasWalletPin?: boolean; error?: string }>('', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ action: 'reset-wallet-pin', recoveryAnswers, newPin: payload.newPin, confirmPin: payload.confirmPin }),
+    });
+    if (!res?.success || !res.hasWalletPin) throw new Error(res?.error || 'Wallet PIN reset could not be completed.');
+    localStorage.removeItem('findit_wallet_pin');
+    localStorage.removeItem('findit_wallet_recovery');
+    return { success: true, hasWalletPin: true };
   },
 
 };
