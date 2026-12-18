@@ -3920,10 +3920,17 @@ export const api = {
 
   uploadChatImage: async (conversationId: string, file: File): Promise<import('../types').ChatMessageAttachment> => {
     if (!file || file.size <= 0 || file.size > 4 * 1024 * 1024) throw new Error('Choose an image up to 4 MB.');
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw new Error('Only JPG, PNG, and WebP images are supported.');
+    // Trust the file signature, not the MIME label supplied by Android's file picker.
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let contentType = '';
+    if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) contentType = 'image/jpeg';
+    else if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) contentType = 'image/png';
+    else if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0, 4)) === 'RIFF' && String.fromCharCode(...bytes.slice(8, 12)) === 'WEBP') contentType = 'image/webp';
+    if (!contentType) throw new Error('This image format is not supported. Choose JPG, PNG, or WebP.');
+    const uploadFile = file.type === contentType ? file : new File([bytes], file.name || 'chat-image', { type: contentType, lastModified: file.lastModified });
     const form = new FormData();
     form.append('conversationId', conversationId);
-    form.append('image', file, file.name);
+    form.append('image', uploadFile, uploadFile.name);
     let response = await fetchChatMediaRequest('/chat-media', { method: 'POST', body: form });
     if (response.status === 401) response = await fetchChatMediaRequest('/chat-media', { method: 'POST', body: form }, true);
     const data = await response.json().catch(() => null);
