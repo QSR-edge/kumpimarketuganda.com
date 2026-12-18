@@ -17,6 +17,7 @@ import { GMAIL_ONLY_ERROR, isAllowedGmailEmail } from './lib/sanitize';
 import { Header } from './components/Header';
 import { HomeView } from './components/HomeView';
 import { RecentAdsView } from './components/RecentAdsView';
+import { CommunityGuidelinesView } from './components/CommunityGuidelinesView';
 import { ToastContainer } from './components/ToastContainer';
 import { Footer } from './components/Footer';
 import { PostAdWizardModal } from './components/PostAdWizardModal';
@@ -597,6 +598,7 @@ const AppContent: React.FC = () => {
         <React.Suspense fallback={null}>
           {currentView === 'home' && <HomeView />}
           {currentView === 'recent_ads' && <RecentAdsView />}
+          {currentView === 'community_guidelines' && <CommunityGuidelinesView />}
           {currentView === 'search' && <SearchResultsView />}
           {currentView === 'wanted' && <WantedRequestsView />}
           {currentView === 'inbox' && <InboxView />}
