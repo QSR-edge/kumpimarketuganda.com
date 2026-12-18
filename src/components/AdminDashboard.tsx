@@ -1349,10 +1349,10 @@ export const AdminDashboard: React.FC = () => {
           <form onSubmit={handleSaveHeroNotice} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
               <Bell className="w-4 h-4 text-emerald-600" />
-              <span>Hero Notice Banner</span>
+              <span>Inbox Announcement</span>
             </h3>
             <p className="text-xs text-slate-500">
-              Display an official announcement at the top of the marketplace homepage. Leave blank to disable.
+              Write the official message that appears in Inbox for all users. Only administrators can publish or change this announcement. Leave blank to remove it.
             </p>
             <input
               type="text"
