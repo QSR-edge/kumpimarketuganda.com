@@ -1393,33 +1393,6 @@ export const MyDashboard: React.FC = () => {
               </span>
             </button>
 
-            {currentUser && (
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('inquiries');
-                  setIsNavDrawerOpen(false);
-                }}
-                className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
-                  activeTab === 'inquiries'
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <MessageCircle className="w-4 h-4 shrink-0" />
-                <span className="flex-1 truncate">Messages</span>
-                {conversations.length > 0 && (
-                  <span
-                    className={`text-[11px] font-bold tabular-nums ${
-                      activeTab === 'inquiries' ? 'text-emerald-400' : 'text-slate-500'
-                    }`}
-                  >
-                    {conversations.length}
-                  </span>
-                )}
-              </button>
-            )}
-
             <button
               type="button"
               onClick={() => {
@@ -2622,63 +2595,6 @@ export const MyDashboard: React.FC = () => {
 
         return (
           <div className="space-y-6">
-            {/* In-App Messages Shortcut & Inbox inside Profile */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-                    <MessageCircle className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-black text-slate-900">Messages ({conversations.length})</h3>
-                    <p className="text-xs text-slate-500">Fast in-app marketplace chats</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('inquiries')}
-                  className="px-3.5 py-2 min-h-[38px] rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                  <MessageCircle className="w-3.5 h-3.5" />
-                  <span>Open Messages</span>
-                </button>
-              </div>
-
-              {conversations.length === 0 ? (
-                <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-3">
-                  No conversations yet. Open any listing and send an inquiry to start chatting.
-                </p>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                  {conversations.slice(0, 6).map((conv) => {
-                    const isBuyer = conv.buyerId === currentUser.id;
-                    const otherName = isBuyer ? (conv.sellerName || 'Seller') : (conv.buyerName || 'Buyer');
-                    const lastMsg = conv.messages[conv.messages.length - 1];
-                    return (
-                      <button
-                        key={conv.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedConversation(conv);
-                          setActiveTab('inquiries');
-                        }}
-                        className="text-left p-3 rounded-xl border border-slate-200 bg-slate-50/70 hover:bg-emerald-50/60 hover:border-emerald-300 transition-colors cursor-pointer"
-                      >
-                        <div className="flex items-center justify-between gap-1.5">
-                          <span className="text-xs font-bold text-slate-900 truncate">{otherName}</span>
-                          <span className="text-[10px] text-slate-400 shrink-0">
-                            {new Date(conv.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                          </span>
-                        </div>
-                        <p className="text-[11px] font-semibold text-emerald-700 truncate">{conv.listingTitle}</p>
-                        <p className="text-[11px] text-slate-600 truncate mt-0.5">{lastMsg?.text || 'Tap to chat'}</p>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               {/* Changeable Account Details */}
               <form onSubmit={handleSaveProfileChanges} className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 shadow-xs space-y-4">
