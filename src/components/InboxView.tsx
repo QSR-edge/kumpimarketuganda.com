@@ -14,6 +14,7 @@ export const InboxView: React.FC = () => {
   const { currentUser, refreshDataCounter, addToast, setCurrentView } = useApp();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selected, setSelected] = useState<Conversation | null>(null);
+  const [inboxSection, setInboxSection] = useState<'home' | 'messages'>('home');
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -40,7 +41,7 @@ export const InboxView: React.FC = () => {
     finally { setLoading(false); }
   }, [currentUser?.id, refreshDataCounter]);
 
-  useEffect(() => { if (!selected) void loadConversations(); }, [selected, loadConversations]);
+  useEffect(() => { if (!selected && inboxSection === 'messages') void loadConversations(); }, [selected, inboxSection, loadConversations]);
 
   useEffect(() => {
     let active = true;
@@ -83,7 +84,7 @@ export const InboxView: React.FC = () => {
   };
 
   if (selected) return (
-    <main className="h-[calc(100dvh-124px)] min-h-0 bg-[#f4f7f6] flex flex-col overflow-hidden">
+    <main className="h-full min-h-0 max-h-full bg-[#f4f7f6] flex flex-col overflow-hidden overscroll-none">
       <header className="shrink-0 bg-white border-b border-slate-200 px-4 py-3 flex items-center gap-3 shadow-sm">
         <button onClick={() => setSelected(null)} aria-label="Back to Inbox" className="rounded-full p-2.5 bg-slate-100 hover:bg-slate-200"><ArrowLeft size={19}/></button>
         <span className="h-10 w-10 rounded-full bg-emerald-100 text-emerald-800 grid place-items-center"><UserRound/></span>
@@ -106,41 +107,56 @@ export const InboxView: React.FC = () => {
   );
 
   return (
-    <main className="h-[calc(100dvh-124px)] min-h-0 bg-[#f3f7f5] flex flex-col overflow-hidden">
-      <header className="shrink-0 bg-white px-4 pt-4 pb-3 border-b border-slate-200">
-        <h1 className="text-2xl font-extrabold tracking-tight text-slate-950">Inbox</h1>
-      </header>
-
-      <button
-        type="button"
-        onClick={() => setCurrentView('wanted')}
-        className="shrink-0 mx-3 mt-3 mb-2 rounded-xl border border-slate-200 bg-white px-3.5 py-3 flex items-center gap-3 text-left shadow-[0_1px_3px_rgba(15,23,42,.05)] hover:bg-emerald-50 active:scale-[.99] transition"
-        aria-label={`Open Wanted Requests, ${wantedCount} requests`}
-      >
-        <span className="h-11 w-11 rounded-xl bg-emerald-100 text-emerald-800 grid place-items-center shrink-0"><Users size={21}/></span>
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-2"><strong className="text-sm font-black text-slate-900">Wanted Requests</strong><span className="text-[9px] font-black tracking-wider text-emerald-800 bg-emerald-50 border border-emerald-100 rounded-full px-2 py-0.5">PUBLIC</span></span>
-          <span className="block text-xs text-slate-500 mt-1">Tap to view requests from the community</span>
-        </span>
-        <span className="min-w-8 h-8 px-2 rounded-full bg-emerald-700 text-white text-xs font-extrabold grid place-items-center">{wantedCount > 99 ? '99+' : wantedCount}</span>
-        <span className="text-slate-400 text-lg">›</span>
-      </button>
-
-      <section className="flex-1 min-h-0 flex flex-col bg-[#f8faf9]">
-        <div className="shrink-0 px-4 py-3 flex items-center justify-between border-b border-slate-200 bg-white">
-          <div><h2 className="text-base font-bold text-slate-900">Messages</h2><p className="text-xs text-slate-500 mt-0.5">Private conversations</p></div>
-          <button onClick={() => void loadConversations()} disabled={loading} aria-label="Refresh messages" className="p-2.5 rounded-full text-slate-600 hover:bg-slate-100 disabled:opacity-50"><RefreshCw size={16} className={loading ? 'animate-spin' : ''}/></button>
-        </div>
-        {!currentUser ? <div className="flex-1 grid place-items-center p-6 text-center text-sm text-slate-600">Sign in to see your private messages.</div> : <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-slate-100">
-          {loading && ordered.length === 0 && <div className="p-6 text-center text-xs text-slate-500">Loading conversations…</div>}
-          {!loading && ordered.length === 0 && <div className="p-8 text-center"><MessageCircle className="mx-auto mb-2 text-slate-300" size={28}/><p className="font-bold text-sm text-slate-800">No conversations yet</p><p className="text-xs text-slate-500 mt-1">Chats with other users will appear here.</p></div>}
-          {ordered.map(c => <button key={c.id} onClick={() => void openConversation(c)} className="w-full px-4 py-2.5 flex gap-3 text-left hover:bg-emerald-50/70 active:bg-emerald-100 transition-colors">
-            <span className="h-11 w-11 rounded-full bg-gradient-to-br from-emerald-100 to-teal-100 text-emerald-800 grid place-items-center shrink-0"><UserRound size={20}/></span>
-            <span className="min-w-0 flex-1 self-center"><span className="flex justify-between gap-2 items-center"><strong className="text-sm text-slate-900 truncate">{counterpart(c) || 'Kumpi user'}</strong><small className="text-[10px] text-slate-500 shrink-0 flex items-center gap-1"><Clock size={10}/>{formatTime(c.updatedAt)}</small></span><span className="block text-[11px] font-semibold text-slate-700 truncate mt-0.5">{c.listingTitle || 'Conversation'}</span><span className="block text-xs text-slate-500 truncate mt-0.5">{lastMessage(c)?.text || 'Open conversation'}</span></span>
-            {lastMessage(c)?.senderId !== currentUser?.id && <span className="self-center h-2 w-2 rounded-full bg-emerald-500 shrink-0"/>}
-          </button>)}
-        </div>}
-      </section>
+    <main className="h-full min-h-0 max-h-full bg-[#f3f7f5] flex flex-col overflow-hidden overscroll-none">
+      {inboxSection === 'home' ? (
+        <>
+          <header className="shrink-0 bg-white px-4 py-4 border-b border-slate-200">
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-950">Inbox</h1>
+          </header>
+          <section className="flex-1 min-h-0 overflow-hidden p-3 sm:p-4 flex flex-col gap-3">
+            <button type="button" onClick={() => setCurrentView('wanted')}
+              className="w-full shrink-0 rounded-2xl border border-slate-200 bg-white p-4 flex items-center gap-3 text-left shadow-sm active:scale-[.99] transition"
+              aria-label={`Open Wanted Requests, ${wantedCount} requests`}>
+              <span className="h-12 w-12 rounded-2xl bg-emerald-100 text-emerald-800 grid place-items-center shrink-0"><Users size={22}/></span>
+              <span className="min-w-0 flex-1">
+                <strong className="block text-base font-extrabold text-slate-900">Wanted Requests</strong>
+                <span className="block text-xs text-slate-500 mt-1">Browse requests from the community</span>
+              </span>
+              <span className="min-w-8 h-8 px-2 rounded-full bg-emerald-700 text-white text-xs font-extrabold grid place-items-center">{wantedCount > 99 ? '99+' : wantedCount}</span>
+              <span className="text-slate-400 text-xl">›</span>
+            </button>
+            <button type="button" onClick={() => setInboxSection('messages')}
+              className="w-full shrink-0 rounded-2xl border border-slate-200 bg-white p-4 flex items-center gap-3 text-left shadow-sm active:scale-[.99] transition"
+              aria-label={`Open Messages, ${conversations.length} conversations`}>
+              <span className="h-12 w-12 rounded-2xl bg-sky-100 text-sky-800 grid place-items-center shrink-0"><MessageCircle size={22}/></span>
+              <span className="min-w-0 flex-1">
+                <strong className="block text-base font-extrabold text-slate-900">Messages</strong>
+                <span className="block text-xs text-slate-500 mt-1">Open your private conversations</span>
+              </span>
+              <span className="text-slate-400 text-xl">›</span>
+            </button>
+          </section>
+        </>
+      ) : (
+        <>
+          <header className="shrink-0 bg-white px-3 py-3 border-b border-slate-200 flex items-center gap-3">
+            <button type="button" onClick={() => setInboxSection('home')} aria-label="Back to Inbox" className="h-10 w-10 rounded-full bg-slate-100 grid place-items-center"><ArrowLeft size={19}/></button>
+            <div className="min-w-0"><h1 className="text-xl font-extrabold text-slate-950">Messages</h1><p className="text-xs text-slate-500">Your private conversations</p></div>
+            <button onClick={() => void loadConversations()} disabled={loading} aria-label="Refresh messages" className="ml-auto p-2.5 rounded-full text-slate-600 hover:bg-slate-100 disabled:opacity-50"><RefreshCw size={16} className={loading ? 'animate-spin' : ''}/></button>
+          </header>
+          {!currentUser ? <div className="flex-1 min-h-0 grid place-items-center p-6 text-center text-sm text-slate-600">Sign in to see your private messages.</div> : (
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-slate-100">
+              {loading && ordered.length === 0 && <div className="p-6 text-center text-xs text-slate-500">Loading conversations…</div>}
+              {!loading && ordered.length === 0 && <div className="p-8 text-center"><MessageCircle className="mx-auto mb-2 text-slate-300" size={28}/><p className="font-bold text-sm text-slate-800">No conversations yet</p><p className="text-xs text-slate-500 mt-1">Chats with other users will appear here.</p></div>}
+              {ordered.map(c => <button key={c.id} onClick={() => void openConversation(c)} className="w-full px-4 py-3 flex gap-3 text-left hover:bg-emerald-50/70 active:bg-emerald-100 transition-colors">
+                <span className="h-12 w-12 rounded-full bg-gradient-to-br from-emerald-100 to-teal-100 text-emerald-800 grid place-items-center shrink-0"><UserRound size={20}/></span>
+                <span className="min-w-0 flex-1 self-center"><span className="flex justify-between gap-2 items-center"><strong className="text-sm text-slate-900 truncate">{counterpart(c) || 'Kumpi user'}</strong><small className="text-[10px] text-slate-500 shrink-0 flex items-center gap-1"><Clock size={10}/>{formatTime(c.updatedAt)}</small></span><span className="block text-[11px] font-semibold text-slate-700 truncate mt-0.5">{c.listingTitle || 'Conversation'}</span><span className="block text-xs text-slate-500 truncate mt-0.5">{lastMessage(c)?.text || 'Open conversation'}</span></span>
+                {lastMessage(c)?.senderId !== currentUser?.id && <span className="self-center h-2 w-2 rounded-full bg-emerald-500 shrink-0"/>}
+              </button>)}
+            </div>
+          )}
+        </>
+      )}
     </main>
   );
 };
