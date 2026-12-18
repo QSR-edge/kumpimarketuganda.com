@@ -632,11 +632,6 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' | 'w
 
   return (
     <div className="space-y-4 text-slate-900">
-      {isWalletView && walletAccessVerified && walletRecoveryConfigured === false && (
-        <div className="mx-auto flex w-full max-w-lg justify-end">
-          <button type="button" onClick={() => setIsRecoverySetupOpen(true)} className="rounded-lg bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-800">Setup Recovery</button>
-        </div>
-      )}
       {isWalletView && walletAccessVerified && walletRecoveryConfigured === false && isRecoverySetupOpen && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/60 px-3 py-4" role="dialog" aria-modal="true" aria-labelledby="wallet-recovery-title">
           <section className="box-border w-full max-w-md min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-3 shadow-2xl sm:p-4">
@@ -736,92 +731,14 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' | 'w
         </div>
       )}
 
-      {/* Wallet balance card */}
-      <section className={isWalletView ? 'w-full box-border rounded-2xl bg-[#073f32] p-[22px] text-white shadow-[0_5px_18px_rgba(0,0,0,0.10)]' : 'hidden'}>
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <span className="text-[11px] font-semibold tracking-[1.3px] text-[#b7d8ca]">
-              MY WALLET BALANCE
-            </span>
-            <div className="mt-3 text-3xl font-bold tracking-tight tabular-nums">
-              <small className="mr-1 text-[15px] font-medium text-[#b7d8ca]">UGX</small>
-              {availableBalance.toLocaleString()}
-            </div>
-          </div>
-          <div className="grid h-[45px] w-[45px] shrink-0 place-items-center rounded-xl bg-white/10">
-            <Wallet className="h-[22px] w-[22px] text-white" />
-          </div>
-        </div>
-
-        <div className="mt-[22px] flex flex-wrap items-center justify-between gap-3 border-t border-white/15 pt-4">
-          <div className="space-y-0.5">
-            <span className="flex items-center text-xs text-[#d1e7dd]">
-              <span className={`mr-1.5 inline-block h-[7px] w-[7px] rounded-full ${hasActiveWithdrawal ? 'bg-amber-400' : 'bg-green-400'}`} />
-              {hasActiveWithdrawal ? 'Withdrawal pending / processing' : 'Available balance'}
-            </span>
-            {pendingBalance > 0 && (
-              <div className="text-[11px] text-[#b7d8ca] tabular-nums">
-                Pending payout reserved: UGX {pendingBalance.toLocaleString()}
-              </div>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={handleOpenWithdrawModal}
-            disabled={!canWithdraw}
-            title={
-              hasActiveWithdrawal
-                ? 'Withdrawal currently in progress'
-                : availableBalance < minWithdrawalUgx
-                  ? `Minimum withdrawal is UGX ${minWithdrawalUgx.toLocaleString()}`
-                  : 'Withdraw available commissions'
-            }
-            className="inline-flex items-center rounded-lg bg-white px-[17px] py-[11px] text-[13px] font-bold text-[#064e3b] transition-colors hover:bg-[#d1fae5] disabled:cursor-not-allowed disabled:bg-white/50 disabled:text-[#064e3b]/60"
-          >
-            {hasActiveWithdrawal ? 'Payout Pending' : 'Withdraw'}
-            <span className="ml-2" aria-hidden="true">→</span>
-          </button>
-        </div>
-        {availableBalance < minWithdrawalUgx && !hasActiveWithdrawal && (
-          <p className="mt-2 text-[11px] text-[#b7d8ca]">
-            Minimum withdrawal: UGX {minWithdrawalUgx.toLocaleString()}
-          </p>
-        )}
-      </section>
-
-      {isWalletView && (
-        <button
-          type="button"
-          onClick={() => setDashboardTab('walletHistory')}
-          className="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-sm font-semibold text-slate-800 shadow-sm transition hover:border-emerald-200 hover:bg-emerald-50/40"
-        >
-          <span className="flex min-w-0 items-center gap-2">
-            <Clock className="h-4 w-4 shrink-0 text-emerald-700" />
-            <span>Withdrawal History</span>
-          </span>
-          <span className="shrink-0 text-slate-400" aria-hidden="true">→</span>
-        </button>
-      )}
-
-      {isWalletHistoryView && (
-        <button
-          type="button"
-          onClick={() => setDashboardTab('wallet')}
-          className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
-        >
-          <span aria-hidden="true">←</span>
-          Back to Wallet
-        </button>
-      )}
-
       {/* Wallet summary figures */}
-      <div className={isWalletView ? 'grid grid-cols-2 sm:grid-cols-3 gap-2.5' : 'hidden'}>
+      <div className={isWalletView ? 'grid grid-cols-2 gap-1.5' : 'hidden'}>
         <div className={isWalletView ? 'hidden' : 'bg-white px-3 py-2.5 rounded-xl border border-slate-200 min-w-0'}>
           <div className="flex items-center justify-between gap-1.5 min-w-0">
             <span className="text-[11px] font-medium text-slate-500 truncate">Total Referrals</span>
             <Users className="w-3.5 h-3.5 text-slate-400 shrink-0" />
           </div>
-          <div className="text-sm sm:text-base font-extrabold text-slate-900 tabular-nums truncate mt-0.5">
+          <div className="text-[13px] font-extrabold text-slate-900 tabular-nums truncate mt-0.5">
             {totalReferrals}
           </div>
           <div className="text-[10px] text-slate-400 truncate">Direct accounts</div>
@@ -832,7 +749,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' | 'w
             <span className="text-[11px] font-medium text-slate-500 truncate">Purchases</span>
             <ShoppingBag className="w-3.5 h-3.5 text-slate-400 shrink-0" />
           </div>
-          <div className="text-sm sm:text-base font-extrabold text-slate-900 tabular-nums truncate mt-0.5">
+          <div className="text-[13px] font-extrabold text-slate-900 tabular-nums truncate mt-0.5">
             {successfulPurchasesCount}
           </div>
           <div className="text-[10px] text-slate-400 truncate">Confirmed orders</div>
@@ -862,28 +779,115 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' | 'w
           <div className="text-[10px] text-slate-400 truncate">Awaiting payout</div>
         </div>
 
-        <div className="bg-white px-3 py-2.5 rounded-xl border border-slate-200 min-w-0">
+        <div className="bg-white px-2.5 py-2 rounded-lg border border-slate-200 min-w-0">
           <div className="flex items-center justify-between gap-1.5 min-w-0">
-            <span className="text-[11px] font-medium text-slate-500 truncate">Total Earned</span>
+            <span className="text-[10px] font-semibold text-slate-500 truncate">Total Earned</span>
             <TrendingUp className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
           </div>
-          <div className="text-sm sm:text-base font-extrabold text-slate-900 tabular-nums truncate mt-0.5">
+          <div className="text-[13px] font-extrabold text-slate-900 tabular-nums truncate mt-0.5">
             UGX {totalEarned.toLocaleString()}
           </div>
-          <div className="text-[10px] text-slate-400 truncate">Lifetime commissions</div>
+          <div className="text-[9px] text-slate-400 truncate">Lifetime commissions</div>
         </div>
 
-        <div className="bg-white px-3 py-2.5 rounded-xl border border-slate-200 min-w-0">
+        <div className="bg-white px-2.5 py-2 rounded-lg border border-slate-200 min-w-0">
           <div className="flex items-center justify-between gap-1.5 min-w-0">
-            <span className="text-[11px] font-medium text-slate-500 truncate">Withdrawn</span>
+            <span className="text-[10px] font-semibold text-slate-500 truncate">Withdrawn</span>
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
           </div>
-          <div className="text-sm sm:text-base font-extrabold text-slate-900 tabular-nums truncate mt-0.5">
+          <div className="text-[13px] font-extrabold text-slate-900 tabular-nums truncate mt-0.5">
             UGX {totalWithdrawn.toLocaleString()}
           </div>
-          <div className="text-[10px] text-slate-400 truncate">Paid to MoMo</div>
+          <div className="text-[9px] text-slate-400 truncate">Paid to MoMo</div>
         </div>
       </div>
+
+      {/* Wallet balance card */}
+      <section className={isWalletView ? 'w-full box-border rounded-xl bg-[#073f32] p-3.5 text-white shadow-sm' : 'hidden'}>
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <span className="text-[11px] font-semibold tracking-[1.3px] text-[#b7d8ca]">
+              MY WALLET BALANCE
+            </span>
+            <div className="mt-1.5 text-2xl font-bold tracking-tight tabular-nums">
+              <small className="mr-1 text-[15px] font-medium text-[#b7d8ca]">UGX</small>
+              {availableBalance.toLocaleString()}
+            </div>
+          </div>
+          <div className="grid h-[45px] w-[45px] shrink-0 place-items-center rounded-xl bg-white/10">
+            <Wallet className="h-[22px] w-[22px] text-white" />
+          </div>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/15 pt-2.5">
+          <div className="space-y-0.5">
+            <span className="flex items-center text-xs text-[#d1e7dd]">
+              <span className={`mr-1.5 inline-block h-[7px] w-[7px] rounded-full ${hasActiveWithdrawal ? 'bg-amber-400' : 'bg-green-400'}`} />
+              {hasActiveWithdrawal ? 'Withdrawal pending / processing' : 'Available balance'}
+            </span>
+            {pendingBalance > 0 && (
+              <div className="text-[11px] text-[#b7d8ca] tabular-nums">
+                Pending payout reserved: UGX {pendingBalance.toLocaleString()}
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={handleOpenWithdrawModal}
+            disabled={!canWithdraw}
+            title={
+              hasActiveWithdrawal
+                ? 'Withdrawal currently in progress'
+                : availableBalance < minWithdrawalUgx
+                  ? `Minimum withdrawal is UGX ${minWithdrawalUgx.toLocaleString()}`
+                  : 'Withdraw available commissions'
+            }
+            className="inline-flex min-h-8 items-center rounded-lg bg-white px-3 py-1.5 text-[11px] font-bold text-[#064e3b] transition-colors hover:bg-[#d1fae5] disabled:cursor-not-allowed disabled:bg-white/50 disabled:text-[#064e3b]/60"
+          >
+            {hasActiveWithdrawal ? 'Payout Pending' : 'Withdraw'}
+            <span className="ml-2" aria-hidden="true">→</span>
+          </button>
+        </div>
+        {availableBalance < minWithdrawalUgx && !hasActiveWithdrawal && (
+          <p className="mt-2 text-[11px] text-[#b7d8ca]">
+            Minimum withdrawal: UGX {minWithdrawalUgx.toLocaleString()}
+          </p>
+        )}
+      </section>
+
+      {isWalletView && (
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={() => setDashboardTab('walletHistory')}
+            className="flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-2 text-[11px] font-semibold text-slate-700 shadow-sm transition hover:border-emerald-200 hover:bg-emerald-50/40"
+          >
+            <Clock className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+            <span>Withdrawal History</span>
+          </button>
+          {walletRecoveryConfigured === false && (
+            <button
+              type="button"
+              onClick={() => setIsRecoverySetupOpen(true)}
+              className="flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-2 text-[11px] font-semibold text-emerald-800 shadow-sm transition hover:bg-emerald-100"
+            >
+              <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+              <span>Setup Recovery</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {isWalletHistoryView && (
+        <button
+          type="button"
+          onClick={() => setDashboardTab('wallet')}
+          className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+        >
+          <span aria-hidden="true">←</span>
+          Back to Wallet
+        </button>
+      )}
 
       {/* Ambassador referral tools */}
       <div className={isWalletView ? 'hidden' : 'bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5'}>
