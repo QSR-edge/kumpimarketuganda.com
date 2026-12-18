@@ -1,4 +1,11 @@
 User-agent: *
 Allow: /
 
+# Keep private account areas out of search results.
+Disallow: /dashboard
+Disallow: /buyer-dashboard
+Disallow: /inbox
+Disallow: /post
+Disallow: /admin
+
 Sitemap: https://www.kumpimarketuganda.com/sitemap.xml
