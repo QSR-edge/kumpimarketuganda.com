@@ -18,7 +18,7 @@ import {
   LayoutDashboard,
   Smartphone,
   Download,
-  Clock,
+
   Shield,
   MessageCircle,
   Video
