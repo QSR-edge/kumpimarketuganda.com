@@ -11,6 +11,10 @@ database_id = "fac8c3eb-b26e-448b-a288-850ba3df904b"
 binding = "BUCKET"
 bucket_name = "kumpimarketuganda"
 
+[[r2_buckets]]
+binding = "USERS_BUCKET"
+bucket_name = "usersprivatefileskumpimarketuganda"
+
 [vars]
 APP_URL = "https://www.kumpimarketuganda.com"
 R2_PUBLIC_URL = ""
