@@ -731,6 +731,59 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' | 'w
         </div>
       )}
 
+      {/* Wallet balance card */}
+      <section className={isWalletView ? 'w-full box-border rounded-xl bg-[#073f32] p-3.5 text-white shadow-sm' : 'hidden'}>
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <span className="text-[11px] font-semibold tracking-[1.3px] text-[#b7d8ca]">
+              MY WALLET BALANCE
+            </span>
+            <div className="mt-1.5 text-2xl font-bold tracking-tight tabular-nums">
+              <small className="mr-1 text-[15px] font-medium text-[#b7d8ca]">UGX</small>
+              {availableBalance.toLocaleString()}
+            </div>
+          </div>
+          <div className="grid h-[45px] w-[45px] shrink-0 place-items-center rounded-xl bg-white/10">
+            <Wallet className="h-[22px] w-[22px] text-white" />
+          </div>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/15 pt-2.5">
+          <div className="space-y-0.5">
+            <span className="flex items-center text-xs text-[#d1e7dd]">
+              <span className={`mr-1.5 inline-block h-[7px] w-[7px] rounded-full ${hasActiveWithdrawal ? 'bg-amber-400' : 'bg-green-400'}`} />
+              {hasActiveWithdrawal ? 'Withdrawal pending / processing' : 'Available balance'}
+            </span>
+            {pendingBalance > 0 && (
+              <div className="text-[11px] text-[#b7d8ca] tabular-nums">
+                Pending payout reserved: UGX {pendingBalance.toLocaleString()}
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={handleOpenWithdrawModal}
+            disabled={!canWithdraw}
+            title={
+              hasActiveWithdrawal
+                ? 'Withdrawal currently in progress'
+                : availableBalance < minWithdrawalUgx
+                  ? `Minimum withdrawal is UGX ${minWithdrawalUgx.toLocaleString()}`
+                  : 'Withdraw available commissions'
+            }
+            className="inline-flex min-h-8 items-center rounded-lg bg-white px-3 py-1.5 text-[11px] font-bold text-[#064e3b] transition-colors hover:bg-[#d1fae5] disabled:cursor-not-allowed disabled:bg-white/50 disabled:text-[#064e3b]/60"
+          >
+            {hasActiveWithdrawal ? 'Payout Pending' : 'Withdraw'}
+            <span className="ml-2" aria-hidden="true">→</span>
+          </button>
+        </div>
+        {availableBalance < minWithdrawalUgx && !hasActiveWithdrawal && (
+          <p className="mt-2 text-[11px] text-[#b7d8ca]">
+            Minimum withdrawal: UGX {minWithdrawalUgx.toLocaleString()}
+          </p>
+        )}
+      </section>
+
       {/* Wallet summary figures */}
       <div className={isWalletView ? 'grid grid-cols-2 gap-1.5' : 'hidden'}>
         <div className={isWalletView ? 'hidden' : 'bg-white px-3 py-2.5 rounded-xl border border-slate-200 min-w-0'}>
@@ -801,59 +854,6 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' | 'w
           <div className="text-[9px] text-slate-400 truncate">Paid to MoMo</div>
         </div>
       </div>
-
-      {/* Wallet balance card */}
-      <section className={isWalletView ? 'w-full box-border rounded-xl bg-[#073f32] p-3.5 text-white shadow-sm' : 'hidden'}>
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <span className="text-[11px] font-semibold tracking-[1.3px] text-[#b7d8ca]">
-              MY WALLET BALANCE
-            </span>
-            <div className="mt-1.5 text-2xl font-bold tracking-tight tabular-nums">
-              <small className="mr-1 text-[15px] font-medium text-[#b7d8ca]">UGX</small>
-              {availableBalance.toLocaleString()}
-            </div>
-          </div>
-          <div className="grid h-[45px] w-[45px] shrink-0 place-items-center rounded-xl bg-white/10">
-            <Wallet className="h-[22px] w-[22px] text-white" />
-          </div>
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-white/15 pt-2.5">
-          <div className="space-y-0.5">
-            <span className="flex items-center text-xs text-[#d1e7dd]">
-              <span className={`mr-1.5 inline-block h-[7px] w-[7px] rounded-full ${hasActiveWithdrawal ? 'bg-amber-400' : 'bg-green-400'}`} />
-              {hasActiveWithdrawal ? 'Withdrawal pending / processing' : 'Available balance'}
-            </span>
-            {pendingBalance > 0 && (
-              <div className="text-[11px] text-[#b7d8ca] tabular-nums">
-                Pending payout reserved: UGX {pendingBalance.toLocaleString()}
-              </div>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={handleOpenWithdrawModal}
-            disabled={!canWithdraw}
-            title={
-              hasActiveWithdrawal
-                ? 'Withdrawal currently in progress'
-                : availableBalance < minWithdrawalUgx
-                  ? `Minimum withdrawal is UGX ${minWithdrawalUgx.toLocaleString()}`
-                  : 'Withdraw available commissions'
-            }
-            className="inline-flex min-h-8 items-center rounded-lg bg-white px-3 py-1.5 text-[11px] font-bold text-[#064e3b] transition-colors hover:bg-[#d1fae5] disabled:cursor-not-allowed disabled:bg-white/50 disabled:text-[#064e3b]/60"
-          >
-            {hasActiveWithdrawal ? 'Payout Pending' : 'Withdraw'}
-            <span className="ml-2" aria-hidden="true">→</span>
-          </button>
-        </div>
-        {availableBalance < minWithdrawalUgx && !hasActiveWithdrawal && (
-          <p className="mt-2 text-[11px] text-[#b7d8ca]">
-            Minimum withdrawal: UGX {minWithdrawalUgx.toLocaleString()}
-          </p>
-        )}
-      </section>
 
       {isWalletView && (
         <div className="grid grid-cols-2 gap-1.5">
