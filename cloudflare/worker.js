@@ -4832,11 +4832,12 @@ async function handleD1(request, url, env) {
       if (!auth) return jsonResponse({ success: false, error: "Please sign in to submit a rating." }, 401);
       await ensureD1Schema(db);
       const listingId = String(body.listingId || "").trim();
-      const productRating = Number(body.productRating);
-      const sellerRating = Number(body.sellerRating);
+      const productRating = body.productRating == null ? null : Number(body.productRating);
+      const sellerRating = body.sellerRating == null ? null : Number(body.sellerRating);
       const reviewText = sanitizeWorkerText(body.reviewText || "", 500);
-      if (!listingId || !Number.isInteger(productRating) || productRating < 1 || productRating > 5 || !Number.isInteger(sellerRating) || sellerRating < 1 || sellerRating > 5) {
-        return jsonResponse({ success: false, error: "Choose a 1\u20135 star rating for both the product and seller." }, 400);
+      const validRating = (value) => value === null || Number.isInteger(value) && value >= 1 && value <= 5;
+      if (!listingId || productRating === null && sellerRating === null || !validRating(productRating) || !validRating(sellerRating)) {
+        return jsonResponse({ success: false, error: "Choose a 1\u20135 star rating." }, 400);
       }
       const listingRow = await db.prepare(`SELECT seller_id, status FROM listings WHERE id = ? LIMIT 1`).bind(listingId).first();
       if (!listingRow?.seller_id || listingRow.status !== "active") return jsonResponse({ success: false, error: "This listing is not available for rating." }, 404);
@@ -4848,9 +4849,9 @@ async function handleD1(request, url, env) {
       const saved = await db.prepare(`INSERT INTO marketplace_ratings (id, listing_id, seller_id, reviewer_id, reviewer_name, product_rating, seller_rating, review_text, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(listing_id, reviewer_id) DO UPDATE SET
-          product_rating = excluded.product_rating,
-          seller_rating = excluded.seller_rating,
-          review_text = excluded.review_text,
+          product_rating = CASE WHEN ? IS NULL THEN marketplace_ratings.product_rating ELSE excluded.product_rating END,
+          seller_rating = CASE WHEN ? IS NULL THEN marketplace_ratings.seller_rating ELSE excluded.seller_rating END,
+          review_text = CASE WHEN ? = '' THEN marketplace_ratings.review_text ELSE excluded.review_text END,
           reviewer_name = excluded.reviewer_name,
           updated_at = excluded.updated_at`).bind(
         reviewId,
@@ -4858,11 +4859,14 @@ async function handleD1(request, url, env) {
         sellerId,
         reviewerId,
         sanitizeWorkerText(callerUser?.name || auth.email || "Buyer", 100),
-        productRating,
-        sellerRating,
+        productRating ?? 0,
+        sellerRating ?? 0,
         reviewText,
         now,
-        now
+        now,
+        productRating,
+        sellerRating,
+        reviewText
       ).run();
       if (!saved.success) return jsonResponse({ success: false, error: "Could not save your rating. Please try again." }, 500);
       return jsonResponse({ success: true, message: "Your ratings have been saved." });
