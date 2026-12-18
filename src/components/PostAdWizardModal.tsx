@@ -1855,6 +1855,15 @@ export const PostAdWizardModal: React.FC = () => {
               )}
             </div>
 
+            {((formPage === 4 && (isFreePosting || isTotalZeroCost || isCoveredByActiveSubscription || Boolean(editingListing) || Boolean(replacingListing))) || formPage === 5 || (formPage === 4 && publishablePackageList.length === 0)) && (
+              <div role="note" className="mx-3 mb-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+                <p className="text-[11px] leading-relaxed font-semibold text-amber-950">
+                  Your ads may be removed if they violate our Community Guidelines.
+                </p>
+              </div>
+            )}
+
             {/* Sticky Compact Navigation Buttons */}
             <div className="shrink-0 px-3 py-2 border-t border-slate-200 bg-white flex items-center justify-between gap-2">
               {formPage > 1 ? (
