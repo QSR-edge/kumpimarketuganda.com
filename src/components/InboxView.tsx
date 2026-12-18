@@ -205,6 +205,13 @@ export const InboxView: React.FC = () => {
     setAnnouncementUnreadCount(readIdSet(currentUser.id, 'announcements').has(notice) ? 0 : 1);
   }, [currentUser?.id, settings?.heroNotice]);
 
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    const total = wantedCount + unreadMessageCount + announcementUnreadCount;
+    try { localStorage.setItem(`kmu_notification_total_${currentUser.id}`, String(total)); } catch {}
+    window.dispatchEvent(new Event('kmu-inbox-count'));
+  }, [currentUser?.id, wantedCount, unreadMessageCount, announcementUnreadCount]);
+
   const ordered = useMemo(() => [...conversations].sort((a,b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime()), [conversations]);
   const counterpart = (c: Conversation) => c.buyerId === currentUser?.id ? c.sellerName : c.buyerName;
   const lastMessage = (c: Conversation) => c.messages?.[c.messages.length - 1];
@@ -309,7 +316,7 @@ export const InboxView: React.FC = () => {
                 <strong className="block text-base font-extrabold text-slate-900">Wanted Requests</strong>
                 <span className="block text-xs text-slate-500 mt-1">Browse requests from the community</span>
               </span>
-              <span className="min-w-8 h-8 px-2 rounded-full bg-emerald-700 text-white text-xs font-extrabold grid place-items-center">{badgeCount(wantedCount)}</span>
+              {wantedCount > 0 && <span className="min-w-8 h-8 px-2 rounded-full bg-emerald-700 text-white text-xs font-extrabold grid place-items-center">{badgeCount(wantedCount)}</span>}
               <span className="text-slate-400 text-xl">›</span>
             </button>
             <button type="button" onClick={() => { if (currentUser && settings?.heroNotice?.trim()) { const seen = readIdSet(currentUser.id, 'announcements'); seen.add(settings.heroNotice.trim()); saveReadIds(currentUser.id, 'announcements', seen); } setAnnouncementUnreadCount(0); navigateInbox('announcement'); }}
@@ -365,7 +372,8 @@ export const InboxView: React.FC = () => {
               {filteredConversations.map(c => {
                 const last = lastMessage(c);
                 const otherName = counterpart(c) || 'Kumpi user';
-                const isUnread = Boolean(last && last.senderId !== currentUser?.id);
+                const readIds = currentUser?.id ? readIdSet(currentUser.id, 'messages') : new Set<string>();
+                const isUnread = Boolean(last && last.senderId !== currentUser?.id && !readIds.has(String(last.id)));
                 return <button key={c.id} onClick={() => void openConversation(c)} className="w-full min-h-[76px] px-4 py-3 flex gap-3 text-left border-b border-slate-100 hover:bg-emerald-50/60 active:bg-emerald-50 transition-colors">
                   <span className="relative h-12 w-12 rounded-full bg-emerald-100 text-emerald-800 grid place-items-center shrink-0 text-sm font-extrabold">{getInitials(otherName)}</span>
                   <span className="min-w-0 flex-1 self-center">
