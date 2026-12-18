@@ -798,9 +798,25 @@ export const ListingDetailModal: React.FC = () => {
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 rounded-lg bg-white border border-slate-200 p-2.5">
-                      <div><p className="text-[10px] font-bold text-slate-500 uppercase">Seller rating</p><p className="text-sm font-extrabold text-slate-900">{listingRatings?.seller?.count ? Number(listingRatings.seller.average).toFixed(1) : '—'} <span className="text-amber-500">★</span></p><p className="text-[10px] text-slate-500">{Number(listingRatings?.seller?.count || 0)} ratings</p></div>
-                      <div><p className="text-[10px] font-bold text-slate-500 uppercase">Product rating</p><p className="text-sm font-extrabold text-slate-900">{listingRatings?.product?.count ? Number(listingRatings.product.average).toFixed(1) : '—'} <span className="text-amber-500">★</span></p><p className="text-[10px] text-slate-500">{Number(listingRatings?.product?.count || 0)} ratings</p></div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {([{ key: 'seller', label: 'Seller' }, { key: 'product', label: 'Product' }] as const).map((ratingType) => {
+                        const summary = listingRatings?.[ratingType.key];
+                        const total = Number(summary?.count || 0);
+                        const breakdown = Array.isArray(summary?.breakdown) ? summary.breakdown : [0, 0, 0, 0, 0];
+                        return (
+                          <div key={ratingType.key} className="rounded-lg bg-white border border-slate-200 p-2.5">
+                            <p className="text-[10px] font-bold text-slate-500 uppercase">{ratingType.label} rating</p>
+                            <div className="flex items-baseline gap-1"><p className="text-sm font-extrabold text-slate-900">{total ? Number(summary.average).toFixed(1) : '—'}</p><span className="text-amber-500">★</span><span className="text-[10px] text-slate-500">({total})</span></div>
+                            <div className="mt-1.5 space-y-1">
+                              {[5, 4, 3, 2, 1].map((stars) => {
+                                const count = Number(breakdown[stars - 1] || 0);
+                                const percent = total ? Math.round((count / total) * 100) : 0;
+                                return <div key={stars} className="flex items-center gap-1.5 text-[10px]"><span className="w-3 text-right text-slate-600">{stars}</span><span className="text-amber-500">★</span><div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-amber-400" style={{ width: percent + '%' }} /></div><span className="w-5 text-right tabular-nums text-slate-500">{count}</span></div>;
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                     {listingRatings?.canRate && (
                       <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
