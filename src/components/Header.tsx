@@ -156,17 +156,6 @@ export const Header: React.FC = () => {
               <span>Browse<span className="hidden xl:inline"> Listings</span></span>
             </button>
 
-            <button
-              onClick={() => handleNav('recent_ads')}
-              className={`px-3 py-2 rounded-lg transition-colors whitespace-nowrap flex items-center gap-1.5 shrink-0 text-[13px] font-bold cursor-pointer ${
-                currentView === 'recent_ads'
-                  ? 'bg-orange-950/80 text-white font-bold border border-orange-400/50 shadow-xs'
-                  : 'hover:bg-white/15 text-white/95 hover:text-white'
-              }`}
-            >
-              <Clock className="w-4 h-4 shrink-0 text-orange-200" />
-              <span>Recent Ads</span>
-            </button>
 
             <button
               onClick={() => handleNav('wanted')}
@@ -508,15 +497,6 @@ export const Header: React.FC = () => {
               className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:text-emerald-700 transition-colors cursor-pointer"
             >
               Home
-            </button>
-            <button
-              onClick={() => handleNav('recent_ads')}
-              className={`w-full text-left px-3 py-2.5 rounded-lg text-sm font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
-                currentView === 'recent_ads' ? 'bg-orange-50 text-orange-700' : 'text-slate-700 hover:bg-slate-50 hover:text-emerald-700'
-              }`}
-            >
-              <Clock className="w-4 h-4 text-orange-500 shrink-0" />
-              <span>Recent Ads</span>
             </button>
             <button
               onClick={() => handleNav('search')}
