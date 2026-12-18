@@ -9083,7 +9083,7 @@ async function handleChatMedia(request, env) {
       if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) contentType = "image/jpeg";
       else if (bytes.length >= 8 && bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71 && bytes[4] === 13 && bytes[5] === 10 && bytes[6] === 26 && bytes[7] === 10) contentType = "image/png";
       else if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP") contentType = "image/webp";
-      if (!contentType || file.type !== contentType) return json({ error: "The image file is invalid or unsupported." }, 415);
+      if (!contentType) return json({ error: "The image file is invalid or unsupported." }, 415);
       const id = `chatimg_${crypto.randomUUID()}`;
       const ext = contentType === "image/jpeg" ? "jpg" : contentType === "image/png" ? "png" : "webp";
       const key = `chat-media/${conversationId}/${id}.${ext}`;
