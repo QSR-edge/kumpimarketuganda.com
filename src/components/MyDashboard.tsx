@@ -56,6 +56,7 @@ import {
 import { BoostListingModal } from './BoostListingModal';
 import { RestrictionAppealBanner } from './RestrictionAppealBanner';
 import { MySubscriptionPanel } from './MySubscriptionPanel';
+import { SubmitSuggestionView } from './SubmitSuggestionView';
 
 export const MyDashboard: React.FC = () => {
   const {
@@ -114,7 +115,8 @@ export const MyDashboard: React.FC = () => {
       '/dashboard/profile': 'profile',
       '/dashboard/ambassador': 'ambassador',
       '/dashboard/wallet': 'wallet',
-      '/dashboard/wallethistory': 'walletHistory'
+      '/dashboard/wallethistory': 'walletHistory',
+      '/dashboard/suggestions': 'suggestions'
     };
     const syncDashboardRoute = () => {
       const tab = routeToTab[window.location.pathname.toLowerCase()];
@@ -1675,7 +1677,7 @@ export const MyDashboard: React.FC = () => {
       </div>
 
       {/* Quick access */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 min-w-0">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 min-w-0">
         <button
           type="button"
           onClick={() => setActiveTab('subscription')}
@@ -1709,6 +1711,11 @@ export const MyDashboard: React.FC = () => {
           <span className="min-w-0 flex-1 text-[11px] font-bold text-slate-900 leading-tight"><span className="block whitespace-nowrap">Ambassador</span><span className="block whitespace-nowrap">Program</span></span>
           <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-teal-700 shrink-0" />
         </button>
+        <button type="button" onClick={() => setActiveTab('suggestions')} className="group w-full min-w-0 min-h-[58px] rounded-xl border border-sky-200 bg-white px-2.5 py-2.5 text-left shadow-sm hover:border-sky-400 hover:bg-sky-50/60 active:scale-[0.99] transition-all flex items-center gap-1.5">
+          <span className="w-7 h-7 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center shrink-0"><Send className="w-4 h-4" /></span>
+          <span className="min-w-0 flex-1 text-[11px] font-bold text-slate-900 leading-tight">Submit a Suggestion</span>
+          <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-sky-700 shrink-0" />
+        </button>
       </div>
             </div>
           )}
@@ -1728,6 +1735,7 @@ export const MyDashboard: React.FC = () => {
 
           {/* Tab Content: Ambassador Program */}
           {activeTab === 'ambassador' && <AmbassadorDashboard />}
+          {activeTab === 'suggestions' && <SubmitSuggestionView user={currentUser} addToast={addToast} />}
           {activeTab === 'wallet' && <AmbassadorDashboard view="wallet" />}
           {activeTab === 'walletHistory' && <AmbassadorDashboard view="walletHistory" />}
 
