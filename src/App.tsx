@@ -496,7 +496,7 @@ const AppContent: React.FC = () => {
       )}
 
       {/* Main Page Content by Active View */}
-      <main className={`flex-1 ${currentView === 'home' ? 'pb-0' : 'pb-24 md:pb-0'} w-full max-w-full min-w-0 kmu-main-scroll`}>
+      <main className={`flex-1 min-h-0 ${currentView === 'home' ? 'pb-0' : 'pb-24 md:pb-0'} ${currentView === 'inbox' ? 'overflow-hidden' : 'overflow-x-hidden'} w-full max-w-full min-w-0 kmu-main-scroll`}>
         <React.Suspense fallback={null}>
           {currentView === 'home' && <HomeView />}
           {currentView === 'recent_ads' && <RecentAdsView />}
