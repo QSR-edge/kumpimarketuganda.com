@@ -1613,9 +1613,9 @@ export const MyDashboard: React.FC = () => {
       </div>
 
       {/* 2. KPI Performance Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-300">
-          <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">Active Ads</span>
+      <div className="grid grid-cols-2 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6 gap-3 min-w-0">
+        <div className="min-w-0 bg-white p-3.5 sm:p-4 rounded-xl border border-slate-300">
+          <span className="text-[10px] sm:text-[10.5px] font-bold text-slate-500 uppercase tracking-wide block break-words leading-tight">Active Ads</span>
           <div className="flex items-baseline gap-1.5 mt-1">
             <span className="text-xl font-black text-slate-900 tabular-nums">{activeCount}</span>
             <span className="text-[10.5px] text-emerald-700 font-semibold">30-day live</span>
@@ -1623,12 +1623,12 @@ export const MyDashboard: React.FC = () => {
         </div>
 
         {/* Pending Payment Status Indicator */}
-        <div className={`p-3.5 sm:p-4 rounded-xl border ${
+        <div className={`min-w-0 p-3.5 sm:p-4 rounded-xl border ${
           pendingPaymentCount > 0
             ? 'bg-amber-50 border-amber-400'
             : 'bg-white border-slate-300'
         }`}>
-          <span className={`text-[10.5px] font-bold uppercase tracking-wider block ${
+          <span className={`text-[10px] sm:text-[10.5px] font-bold uppercase tracking-wide block break-words leading-tight ${
             pendingPaymentCount > 0 ? 'text-amber-900 font-extrabold' : 'text-slate-500'
           }`}>
             Pending Payment
@@ -1647,8 +1647,8 @@ export const MyDashboard: React.FC = () => {
           </div>
         </div>
 
-        <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-300">
-          <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">Expired Ads</span>
+        <div className="min-w-0 bg-white p-3.5 sm:p-4 rounded-xl border border-slate-300">
+          <span className="text-[10px] sm:text-[10.5px] font-bold text-slate-500 uppercase tracking-wide block break-words leading-tight">Expired Ads</span>
           <div className="flex items-baseline gap-1.5 mt-1">
             <span className="text-xl font-black text-rose-600 tabular-nums">{expiredCount}</span>
             {expiredCount > 0 && (
@@ -1657,20 +1657,52 @@ export const MyDashboard: React.FC = () => {
           </div>
         </div>
 
-        <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-300">
-          <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">Total Views</span>
+        <div className="min-w-0 bg-white p-3.5 sm:p-4 rounded-xl border border-slate-300">
+          <span className="text-[10px] sm:text-[10.5px] font-bold text-slate-500 uppercase tracking-wide block break-words leading-tight">Total Views</span>
           <span className="text-xl font-black text-slate-900 tabular-nums mt-1 block">{totalViews}</span>
         </div>
 
-        <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-300">
-          <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">Phone Clicks</span>
+        <div className="min-w-0 bg-white p-3.5 sm:p-4 rounded-xl border border-slate-300">
+          <span className="text-[10px] sm:text-[10.5px] font-bold text-slate-500 uppercase tracking-wide block break-words leading-tight">Phone Clicks</span>
           <span className="text-xl font-black text-emerald-700 tabular-nums mt-1 block">{totalPhoneClicks}</span>
         </div>
 
-        <div className="bg-white p-3.5 sm:p-4 rounded-xl border border-slate-300">
-          <span className="text-[10.5px] font-bold text-slate-500 uppercase tracking-wider block">WhatsApp Clicks</span>
+        <div className="min-w-0 bg-white p-3.5 sm:p-4 rounded-xl border border-slate-300">
+          <span className="text-[10px] sm:text-[10.5px] font-bold text-slate-500 uppercase tracking-wide block break-words leading-tight">WhatsApp Clicks</span>
           <span className="text-xl font-black text-emerald-700 tabular-nums mt-1 block">{totalWhatsAppClicks}</span>
         </div>
+      </div>
+
+      {/* Quick access: subscription and wallet */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+        <button
+          type="button"
+          onClick={() => setActiveTab('subscription')}
+          className="w-full min-w-0 rounded-xl border border-amber-200 bg-white p-4 text-left shadow-xs hover:border-amber-400 hover:bg-amber-50/50 transition-colors flex items-center gap-3"
+        >
+          <span className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+            <Crown className="w-5 h-5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-bold text-slate-900">My Subscription</span>
+            <span className="block text-xs text-slate-500 leading-snug break-words">View your active package, posting slots and subscription details.</span>
+          </span>
+          <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('wallet')}
+          className="w-full min-w-0 rounded-xl border border-emerald-200 bg-white p-4 text-left shadow-xs hover:border-emerald-400 hover:bg-emerald-50/50 transition-colors flex items-center gap-3"
+        >
+          <span className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+            <CreditCard className="w-5 h-5" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-bold text-slate-900">Wallet</span>
+            <span className="block text-xs text-slate-500 leading-snug break-words">View your wallet balance and manage withdrawals.</span>
+          </span>
+          <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+        </button>
       </div>
             </div>
           )}
