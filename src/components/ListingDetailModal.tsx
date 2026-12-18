@@ -235,14 +235,18 @@ export const ListingDetailModal: React.FC = () => {
   useEffect(() => {
     if (!listing?.id) { setListingRatings(null); return; }
     let cancelled = false;
-    api.getListingRatings(listing.id).then((data) => {
-      if (cancelled || !data?.success) return;
-      setListingRatings(data);
-      setProductRatingInput(Number(data.myRating?.productRating || 0));
-      setSellerRatingInput(Number(data.myRating?.sellerRating || 0));
-    }).catch(() => {});
-    return () => { cancelled = true; };
-  }, [listing?.id, currentUser?.id]);
+    const refreshRatings = () => {
+      api.getListingRatings(listing.id).then((data) => {
+        if (cancelled || !data?.success) return;
+        setListingRatings(data);
+      }).catch(() => {});
+    };
+    refreshRatings();
+    // Keep the counts and bars fresh while the product detail is open.
+    const refreshTimer = window.setInterval(refreshRatings, 10000);
+    return () => { cancelled = true; window.clearInterval(refreshTimer); };
+  }, [listing?.id]);
+
 
   const handleSubmitRating = async () => {
     if (!listing || !currentUser) {
@@ -810,8 +814,11 @@ export const ListingDetailModal: React.FC = () => {
                             <div className="mt-1.5 space-y-1">
                               {[5, 4, 3, 2, 1].map((stars) => {
                                 const count = Number(breakdown[stars - 1] || 0);
-                                const percent = total ? Math.round((count / total) * 100) : 0;
-                                return <div key={stars} className="flex items-center gap-1.5 text-[10px]"><span className="w-3 text-right text-slate-600">{stars}</span><span className="text-amber-500">★</span><div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-amber-400" style={{ width: percent + '%' }} /></div><span className="w-5 text-right tabular-nums text-slate-500">{count}</span></div>;
+                                const percent = total && count > 0 ? Math.max(2, (count / total) * 100) : 0;
+                                const formattedCount = count >= 1000
+                                  ? new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format(count)
+                                  : String(count);
+                                return <div key={stars} className="flex items-center gap-1.5 text-[10px]"><span className="w-3 text-right text-slate-600">{stars}</span><span className="text-amber-500">★</span><div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-gradient-to-r from-amber-400 to-orange-500 transition-[width] duration-500" style={{ width: percent + '%' }} /></div><span className="min-w-[2rem] text-right tabular-nums font-semibold text-slate-700">{formattedCount}</span></div>;
                               })}
                             </div>
                           </div>
