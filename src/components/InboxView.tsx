@@ -21,9 +21,9 @@ const getInitials = (name?: string) => {
   return parts.slice(0, 2).map(part => part[0]?.toUpperCase()).join('') || 'K';
 };
 
-const renderMessageText = (value: string) => {
+const renderMessageText = (value: string, onOpenImage: (src: string) => void) => {
   const text = String(value || '');
-  const urlPattern = /https?:\/\/[^\s<>"']+/gi;
+  const urlPattern = /https?:\\/\\/[^\\s<>"']+/gi;
   const nodes: React.ReactNode[] = [];
   let cursor = 0;
   let match: RegExpExecArray | null;
@@ -35,7 +35,13 @@ const renderMessageText = (value: string) => {
     try { const parsed = new URL(raw); if (parsed.protocol === 'http:' || parsed.protocol === 'https:') safeUrl = parsed.href; } catch {}
     if (!safeUrl) continue;
     if (match.index > cursor) nodes.push(text.slice(cursor, match.index));
-    nodes.push(<a key={`url-${match.index}`} href={safeUrl} target="_blank" rel="noopener noreferrer" className="text-emerald-800 underline break-all">{raw}</a>);
+    let isImage = false;
+    try { isImage = /\\.(?:avif|gif|jpe?g|png|webp|bmp)(?:$)/i.test(new URL(safeUrl).pathname); } catch {}
+    if (isImage) {
+      nodes.push(<button key={`image-link-${match.index}`} type="button" onClick={() => onOpenImage(safeUrl)} className="my-2 block max-w-full overflow-hidden rounded-xl"><img src={safeUrl} alt="Image shared by link" loading="lazy" referrerPolicy="no-referrer" className="max-h-64 max-w-full rounded-xl object-contain" onError={e => { e.currentTarget.style.display = 'none'; }} /></button>);
+    } else {
+      nodes.push(<a key={`url-${match.index}`} href={safeUrl} target="_blank" rel="noopener noreferrer" className="text-blue-600 underline decoration-blue-500 break-all">{raw}</a>);
+    }
     if (trailing) nodes.push(trailing);
     cursor = match.index + match[0].length;
   }
@@ -45,12 +51,15 @@ const renderMessageText = (value: string) => {
 
 const ChatImage: React.FC<{ attachment: NonNullable<Conversation['messages'][number]['attachment']>; onOpen: (src: string) => void }> = ({ attachment, onOpen }) => {
   const [src, setSrc] = useState('');
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let active = true;
     let objectUrl = '';
-    api.getChatImage(attachment.key).then(url => { objectUrl = url; if (active) setSrc(url); else URL.revokeObjectURL(url); }).catch(() => {});
+    setFailed(false);
+    api.getChatImage(attachment.key).then(url => { objectUrl = url; if (active) setSrc(url); else URL.revokeObjectURL(url); }).catch(() => { if (active) setFailed(true); });
     return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [attachment.key]);
+  if (failed) return <div className="my-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Picture could not be loaded. Please try again later.</div>;
   if (!src) return <div className="my-1 h-32 w-48 rounded-xl bg-slate-200 animate-pulse" aria-label="Loading picture"/>;
   return <button type="button" onClick={() => onOpen(src)} className="my-1 block overflow-hidden rounded-xl"><img src={src} alt="Picture shared in chat" className="max-h-64 max-w-full object-contain" /></button>;
 };
@@ -197,7 +206,7 @@ export const InboxView: React.FC = () => {
           <div className={`relative max-w-[88%] sm:max-w-[72%] rounded-2xl px-3.5 py-2 shadow-sm ${m.senderId === currentUser?.id ? 'bg-[#d9fdd3] text-slate-900 rounded-tr-sm' : 'bg-white text-slate-900 rounded-tl-sm'}`}>
             {m.senderId !== currentUser?.id && <p className="text-[10px] font-bold text-emerald-800 mb-1">{m.senderName}</p>}
             {m.attachment && <ChatImage attachment={m.attachment} onOpen={setOpenedImage} />}
-            {m.text && <p className="text-[14px] leading-[1.45] whitespace-pre-wrap break-words">{renderMessageText(m.text)}</p>}
+            {m.text && <p className="text-[14px] leading-[1.45] whitespace-pre-wrap break-words">{renderMessageText(m.text, setOpenedImage)}</p>}
             <p className="text-[10px] text-slate-500 mt-1 text-right pl-8">{formatChatTime(m.timestamp)}</p>
           </div>
         </div>)}
