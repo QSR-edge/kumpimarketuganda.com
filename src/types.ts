@@ -545,7 +545,9 @@ export interface AdminStats {
   recentZeroResultSearches: { query: string; count: number; date: string }[];
 }
 
-export interface CallbackRequest { id: string; type: 'callback_request'; buyerId: string; buyerName: string; buyerPhone: string; sellerId: string; listingId: string; listingTitle: string; message: string; status: 'pending' | 'contacted' | 'completed'; createdAt: string; updatedAt: string; }\n\nexport interface PrivacyRequest {
+export interface CallbackRequest { id: string; type: 'callback_request'; buyerId: string; buyerName: string; buyerPhone: string; sellerId: string; listingId: string; listingTitle: string; message: string; status: 'pending' | 'contacted' | 'completed'; createdAt: string; updatedAt: string; }
+
+export interface PrivacyRequest {
   id: string;
   userId?: string;
   email: string;
