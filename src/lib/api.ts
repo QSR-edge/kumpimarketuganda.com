@@ -2456,6 +2456,22 @@ export const api = {
 
     return { id, status: targetStatus } as Advertisement;
   },
+  getListingRatings: async (listingId: string) => {
+    if (!listingId) return null;
+    return fetchD1Json<{
+      success: boolean;
+      product: { average: number; count: number };
+      seller: { average: number; count: number };
+      myRating: { productRating: number; sellerRating: number } | null;
+      canRate: boolean;
+    }>(`?action=listing-ratings&listingId=${encodeURIComponent(listingId)}`);
+  },
+  submitListingRating: async (payload: { listingId: string; productRating: number; sellerRating: number; reviewText?: string }) => {
+    return fetchD1Json<{ success: boolean; message?: string }>('?action=submit-listing-rating', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    });
+  },
   trackView: async (id: string) => {
     if (!id) return { success: false };
     try {
