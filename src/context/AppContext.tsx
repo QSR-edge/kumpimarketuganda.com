@@ -89,7 +89,7 @@ interface AppContextType {
 
   currentView: 'home' | 'recent_ads' | 'search' | 'wanted' | 'inbox' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard' | 'community_guidelines';
   setCurrentView: (view: 'home' | 'recent_ads' | 'search' | 'wanted' | 'inbox' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard' | 'community_guidelines') => void;
-  dashboardTab: 'overview' | 'subscription' | 'subscriptionHistory' | 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' | 'ambassador' | 'wallet' | 'walletHistory';
+  dashboardTab: 'overview' | 'subscription' | 'subscriptionHistory' | 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' | 'ambassador' | 'wallet' | 'walletHistory' | 'suggestions';
   setDashboardTab: (tab: 'overview' | 'subscription' | 'subscriptionHistory' | 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' | 'ambassador' | 'wallet' | 'walletHistory') => void;
   openDashboardTab: (tab?: 'overview' | 'subscription' | 'subscriptionHistory' | 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' | 'ambassador' | 'wallet' | 'walletHistory') => void;
 
