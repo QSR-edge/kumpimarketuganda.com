@@ -175,7 +175,6 @@ export const AuthModal: React.FC = () => {
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (loginAttemptRef.current) return;
-    loginAttemptRef.current = true;
     setLoginError(null);
     setRedirectNotice(null);
 
@@ -188,6 +187,7 @@ export const AuthModal: React.FC = () => {
       return;
     }
 
+    loginAttemptRef.current = true;
     setLoginLoading(true);
     try {
       const result = await login(loginEmail.trim(), loginPassword);
