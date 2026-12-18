@@ -348,7 +348,6 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
     setIsForgotWalletPin(true);
     try {
       const result = await api.getWalletPinRecoveryQuestions();
-      const questionKeys = ['first_school', 'favourite_food', 'childhood_friend', 'favourite_colour'];
       const rawQ = Array.isArray(result.questions) ? result.questions : [];
       const mapped = rawQ
         .filter((q: any) => q && typeof q.id === 'string' && typeof q.label === 'string')
