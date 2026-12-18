@@ -1859,7 +1859,8 @@ export const PostAdWizardModal: React.FC = () => {
               <div role="note" className="mx-3 mb-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 flex items-start gap-2">
                 <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
                 <p className="text-[11px] leading-relaxed font-semibold text-amber-950">
-                  Your ads may be removed if they violate our Community Guidelines.
+                  Your ads may be removed if they violate our Community Guidelines.{' '}
+                  <button type="button" onClick={() => setCurrentView('community_guidelines')} className="underline underline-offset-2 font-black">Read the guidelines</button>
                 </p>
               </div>
             )}
