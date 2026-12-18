@@ -432,9 +432,16 @@ export const ListingDetailModal: React.FC = () => {
     }
   };
 
+  const isDedicatedProductPage =
+    typeof window !== 'undefined' && /^\/product\/[^/]+\/?$/.test(window.location.pathname);
+
   return (
-    <div className="fixed inset-0 z-[80] overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200">
-      <div className="relative bg-white w-full max-w-3xl rounded-2xl shadow-xl border border-slate-300 my-auto max-h-[88dvh] flex flex-col overflow-hidden text-slate-800">
+    <div className={isDedicatedProductPage
+      ? "fixed inset-0 z-[80] overflow-y-auto bg-white flex items-start justify-center p-0"
+      : "fixed inset-0 z-[80] overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200"}>
+      <div className={isDedicatedProductPage
+        ? "relative bg-white w-full min-h-full max-w-none rounded-none shadow-none border-0 my-0 flex flex-col overflow-hidden text-slate-800"
+        : "relative bg-white w-full max-w-3xl rounded-2xl shadow-xl border border-slate-300 my-auto max-h-[88dvh] flex flex-col overflow-hidden text-slate-800"}>
         {/* Top Sticky Bar inside modal */}
         <div className="shrink-0 relative z-20 bg-white border-b border-slate-200 px-5 py-3 flex items-center justify-between gap-2 shadow-2xs">
           <div className="flex items-center gap-1.5 text-xs text-slate-700 font-semibold truncate min-w-0">
@@ -496,8 +503,8 @@ export const ListingDetailModal: React.FC = () => {
             <button
               onClick={() => setSelectedListingId(null)}
               className="w-8 h-8 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-md transition-colors cursor-pointer shrink-0 flex items-center justify-center"
-              title="Close"
-              aria-label="Close modal"
+              title={isDedicatedProductPage ? "Back" : "Close"}
+              aria-label={isDedicatedProductPage ? "Back to previous page" : "Close modal"}
             >
               <X className="w-4 h-4" />
             </button>
