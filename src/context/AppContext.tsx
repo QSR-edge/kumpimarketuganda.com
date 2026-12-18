@@ -1564,7 +1564,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // Use one predictable Google flow on mobile: start the redirect directly
       // from the user's tap, then complete it once in initializeAuthSession.
       await signInWithRedirect(auth, googleProvider);
-      return { success: false, error: 'Google sign-in is continuing.' };
+      return { success: true };
     } catch (err: any) {
       clearPendingGoogleRedirect();
       if (err?.code === 'auth/unauthorized-domain') {
