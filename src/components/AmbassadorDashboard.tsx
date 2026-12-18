@@ -56,9 +56,10 @@ function getStatusTextClass(status: string): string {
   }
 }
 
-export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> = ({ view = 'ambassador' }) => {
+export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' | 'walletHistory' }> = ({ view = 'ambassador' }) => {
   const isWalletView = view === 'wallet';
-  const { currentUser, settings, addToast } = useApp();
+  const isWalletHistoryView = view === 'walletHistory';
+  const { currentUser, settings, addToast, setDashboardTab } = useApp();
 
   const [stats, setStats] = useState<AmbassadorStats | null>(null);
   const [referrals, setReferrals] = useState<AmbassadorReferral[]>([]);
@@ -714,14 +715,14 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
           <div className="flex items-center gap-2 min-w-0">
             {isWalletView ? <Wallet className="w-4 h-4 text-emerald-600 shrink-0" /> : <Award className="w-4 h-4 text-emerald-600 shrink-0" />}
             <h1 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
-              {isWalletView ? 'My Wallet' : 'Ambassador Program'}
+              {isWalletHistoryView ? 'Withdrawal History' : isWalletView ? 'My Wallet' : 'Ambassador Program'}
             </h1>
             {!isWalletView && <span className="text-[11px] font-semibold text-emerald-700 shrink-0">
               {commissionPercent}% direct commission
             </span>}
           </div>
           <p className="text-[11.5px] text-slate-500 mt-0.5">
-            {isWalletView ? 'Manage your available ambassador earnings, withdrawals and payout history.' : <>Earn <strong className="text-slate-700">{commissionPercent}%</strong> on every confirmed qualifying package purchased by sellers you directly refer.</>}
+            {isWalletHistoryView ? 'Review the status and details of your wallet withdrawal requests.' : isWalletView ? 'Manage your wallet balance and withdrawals.' : <>Earn <strong className="text-slate-700">{commissionPercent}%</strong> on every confirmed qualifying package purchased by sellers you directly refer.</>}
           </p>
         </div>
         <button
@@ -789,6 +790,31 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
         )}
       </section>
 
+      {isWalletView && (
+        <button
+          type="button"
+          onClick={() => setDashboardTab('walletHistory')}
+          className="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-left text-sm font-semibold text-slate-800 shadow-sm transition hover:border-emerald-200 hover:bg-emerald-50/40"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <Clock className="h-4 w-4 shrink-0 text-emerald-700" />
+            <span>Withdrawal History</span>
+          </span>
+          <span className="shrink-0 text-slate-400" aria-hidden="true">→</span>
+        </button>
+      )}
+
+      {isWalletHistoryView && (
+        <button
+          type="button"
+          onClick={() => setDashboardTab('wallet')}
+          className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-50"
+        >
+          <span aria-hidden="true">←</span>
+          Back to Wallet
+        </button>
+      )}
+
       {/* Wallet summary figures */}
       <div className={isWalletView ? 'grid grid-cols-2 sm:grid-cols-3 gap-2.5' : 'hidden'}>
         <div className={isWalletView ? 'hidden' : 'bg-white px-3 py-2.5 rounded-xl border border-slate-200 min-w-0'}>
@@ -813,7 +839,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
           <div className="text-[10px] text-slate-400 truncate">Confirmed orders</div>
         </div>
 
-        <div className="bg-white px-3 py-2.5 rounded-xl border border-emerald-200 min-w-0">
+        <div className={isWalletView || isWalletHistoryView ? 'hidden' : 'bg-white px-3 py-2.5 rounded-xl border border-emerald-200 min-w-0'}>
           <div className="flex items-center justify-between gap-1.5 min-w-0">
             <span className="text-[11px] font-semibold text-emerald-700 truncate">Available Balance</span>
             <Wallet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
@@ -1078,8 +1104,8 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
         </div>
       </div>
 
-      {/* Wallet withdrawal history */}
-      <div className={isWalletView ? 'bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5' : 'hidden'}>
+      {/* Dedicated wallet withdrawal history page */}
+      <div className={isWalletHistoryView ? 'bg-white rounded-xl border border-slate-200 p-3.5 space-y-2.5' : 'hidden'}>
         <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100">
           <h3 className="text-xs font-bold text-slate-900 flex items-center gap-1.5 min-w-0 truncate">
             <Wallet className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
