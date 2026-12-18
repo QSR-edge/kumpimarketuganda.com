@@ -282,11 +282,6 @@ export const Header: React.FC = () => {
                   title={`${currentUser.name} (${isAdminUser ? 'Admin' : currentUser.accountType === 'business' ? 'Business Account' : 'Regular Account'})`}
                 >
                   <User className="w-5 h-5 stroke-[2.2]" />
-                  {profileNotificationCount > 0 && (
-                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] leading-none font-extrabold grid place-items-center tabular-nums shadow-sm" aria-label={`${profileNotificationCount} unread notifications`}>
-                      {notificationBadge(profileNotificationCount)}
-                    </span>
-                  )}
                 </button>
 
                 {/* Click outside dismiss backdrop */}
