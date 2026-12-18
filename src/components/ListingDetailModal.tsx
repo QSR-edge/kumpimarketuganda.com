@@ -235,10 +235,16 @@ export const ListingDetailModal: React.FC = () => {
   useEffect(() => {
     if (!listing?.id) { setListingRatings(null); return; }
     let cancelled = false;
+    let initialRatingLoaded = false;
     const refreshRatings = () => {
       api.getListingRatings(listing.id).then((data) => {
         if (cancelled || !data?.success) return;
         setListingRatings(data);
+        if (!initialRatingLoaded) {
+          setProductRatingInput(Number(data.myRating?.productRating || 0));
+          setSellerRatingInput(Number(data.myRating?.sellerRating || 0));
+          initialRatingLoaded = true;
+        }
       }).catch(() => {});
     };
     refreshRatings();
