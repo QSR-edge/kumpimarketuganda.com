@@ -62,7 +62,7 @@ public class MainActivity extends Activity {
 
     public int activeTab = 0; // 0=Home, 1=Browse, 2=PostAd, 3=Wanted, 4=Dashboard, 5=RecentAds
     public int dashboardSubTab = 0; // 0=MyAds, 1=BuyerHub, 2=Admin, 3=Profile, 4=Payments, 5=Messages
-    private int previousTab = 0;
+    private final List<Integer> tabHistory = new ArrayList<>();
     private String recentTimeRange = "all"; // all | 24h | 7d | 30d
 
     public Models.UserProfile currentUser = null;
@@ -269,12 +269,19 @@ public class MainActivity extends Activity {
             renderCurrentTab();
             return;
         }
-        // Return to the last Kumpi tab visited, never to the completed Google browser flow.
-        if (activeTab != 0) {
-            int destination = previousTab;
-            previousTab = 0;
-            switchTab(destination >= 0 && destination != activeTab ? destination : 0);
-            return;
+        // Pop the actual in-app tab history. The Google sign-in browser is not
+        // part of this stack, so a completed sign-in can never reopen account selection.
+        while (!tabHistory.isEmpty()) {
+            int destination = tabHistory.remove(tabHistory.size() - 1);
+            if (destination >= 0 && destination < navButtons.length && destination != activeTab) {
+                activeTab = destination;
+                updateNavHighlight();
+                renderCurrentTab();
+                if (activeTab == 4 && currentUser != null) {
+                    refreshConversationsFast(dashboardSubTab != 3);
+                }
+                return;
+            }
         }
         // Home is the root page. Keep Kumpi open rather than treating Back as an exit.
     }
@@ -358,9 +365,9 @@ public class MainActivity extends Activity {
                 authNoticeMsg = "";
                 activeTab = 4;
                 dashboardSubTab = 0;
-                // A successful callback starts a fresh in-app navigation path.
-                // Back must never reopen Google's account/photo chooser.
-                previousTab = 0;
+                // Start a fresh in-app history after successful Google sign-in.
+                // The Google account chooser must never be reachable with Back.
+                tabHistory.clear();
                 updateNavHighlight();
                 loadUserBackgroundData();
             } else if (!g.error.isEmpty()) {
@@ -1042,7 +1049,14 @@ public class MainActivity extends Activity {
 
     public void switchTab(int idx) {
         if (idx != activeTab) {
-            previousTab = activeTab;
+            // Keep the actual sequence of visited Kumpi tabs, not just one
+            // previous tab (which would make Back alternate between two tabs).
+            if (activeTab >= 0 && activeTab < navButtons.length) {
+                tabHistory.add(activeTab);
+                if (tabHistory.size() > 40) {
+                    tabHistory.remove(0);
+                }
+            }
         }
         activeTab = idx;
         updateNavHighlight();
