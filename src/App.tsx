@@ -16,6 +16,7 @@ import {
 import { GMAIL_ONLY_ERROR, isAllowedGmailEmail } from './lib/sanitize';
 import { Header } from './components/Header';
 import { HomeView } from './components/HomeView';
+import { RecentAdsView } from './components/RecentAdsView';
 import { ToastContainer } from './components/ToastContainer';
 import { Footer } from './components/Footer';
 import { PostAdWizardModal } from './components/PostAdWizardModal';
@@ -166,6 +167,7 @@ const AppContent: React.FC = () => {
   // Admin Panel intentionally keeps its existing URL/behavior.
   const viewPaths: Record<string, string> = {
     home: '/',
+    recent_ads: '/marketplace',
     search: '/search',
     wanted: '/wanted',
     inbox: '/inbox',
@@ -175,6 +177,7 @@ const AppContent: React.FC = () => {
   };
   const pathViews: Record<string, typeof currentView> = {
     '/': 'home',
+    '/marketplace': 'recent_ads',
     '/marketplace': 'home',
     '/search': 'search',
     '/wanted': 'wanted',
@@ -593,6 +596,7 @@ const AppContent: React.FC = () => {
       <main className={`flex-1 min-h-0 ${currentView === 'home' ? 'pb-0' : 'pb-24 md:pb-0'} ${currentView === 'inbox' ? 'overflow-hidden' : 'overflow-x-hidden'} w-full max-w-full min-w-0 kmu-main-scroll`}>
         <React.Suspense fallback={null}>
           {currentView === 'home' && <HomeView />}
+          {currentView === 'recent_ads' && <RecentAdsView />}
           {currentView === 'search' && <SearchResultsView />}
           {currentView === 'wanted' && <WantedRequestsView />}
           {currentView === 'inbox' && <InboxView />}
