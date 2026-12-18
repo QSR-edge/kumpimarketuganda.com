@@ -3,7 +3,6 @@ import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
 import { Conversation } from '../types';
 import { ArrowLeft, MessageCircle, Send, UserRound, RefreshCw, Clock, LockKeyhole, Users } from 'lucide-react';
-import { WantedRequestsView } from './WantedRequestsView';
 
 const formatTime = (value?: string) => {
   if (!value) return '';
@@ -12,12 +11,13 @@ const formatTime = (value?: string) => {
 };
 
 export const InboxView: React.FC = () => {
-  const { currentUser, refreshDataCounter, addToast } = useApp();
+  const { currentUser, refreshDataCounter, addToast, setCurrentView } = useApp();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selected, setSelected] = useState<Conversation | null>(null);
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
+  const [wantedCount, setWantedCount] = useState(0);
 
   const loadConversations = useCallback(async () => {
     if (!currentUser) { setConversations([]); return; }
@@ -39,6 +39,20 @@ export const InboxView: React.FC = () => {
   }, [currentUser?.id, refreshDataCounter, addToast]);
 
   useEffect(() => { if (!selected) void loadConversations(); }, [selected, loadConversations]);
+
+  useEffect(() => {
+    let active = true;
+    const loadWantedCount = async () => {
+      try {
+        const requests = await api.getWantedRequests({ district: 'all', categoryId: '' });
+        if (active) setWantedCount(Array.isArray(requests) ? requests.length : 0);
+      } catch { /* Keep the last known count if the network is unavailable. */ }
+    };
+    void loadWantedCount();
+    const refresh = () => { void loadWantedCount(); };
+    window.addEventListener('findit:wanted-updated', refresh);
+    return () => { active = false; window.removeEventListener('findit:wanted-updated', refresh); };
+  }, [refreshDataCounter]);
 
   const ordered = useMemo(() => [...conversations].sort((a,b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime()), [conversations]);
   const counterpart = (c: Conversation) => c.buyerId === currentUser?.id ? c.sellerName : c.buyerName;
@@ -98,15 +112,20 @@ export const InboxView: React.FC = () => {
         </div>
       </header>
 
-      <section className="shrink-0 h-[38%] min-h-[190px] max-h-[310px] overflow-hidden flex flex-col bg-white border-b border-slate-200">
-        <div className="shrink-0 px-4 py-2.5 flex items-center justify-between bg-white">
-          <div className="flex items-center gap-2"><span className="h-7 w-7 rounded-lg bg-emerald-100 text-emerald-800 grid place-items-center"><Users size={15}/></span><div><h2 className="text-sm font-black text-slate-900">Wanted Requests</h2><p className="text-[10px] text-slate-500">Visible to everyone</p></div></div>
-          <span className="text-[9px] font-black tracking-wider text-emerald-800 bg-emerald-50 border border-emerald-100 rounded-full px-2.5 py-1">PUBLIC</span>
-        </div>
-        <div className="flex-1 min-h-0 overflow-hidden [&>div]:!py-0 [&>div]:!px-3 [&>div]:!space-y-2 [&>div>div:first-child]:hidden [&>div>div:nth-child(2)]:!p-2 [&>div>div:nth-child(2)]:!rounded-xl [&>div>div:nth-child(2)]:!shadow-none">
-          <WantedRequestsView />
-        </div>
-      </section>
+      <button
+        type="button"
+        onClick={() => setCurrentView('wanted')}
+        className="shrink-0 mx-3 mt-3 mb-2 rounded-2xl border border-emerald-100 bg-white px-4 py-3.5 flex items-center gap-3 text-left shadow-sm hover:bg-emerald-50 active:scale-[.99] transition"
+        aria-label={`Open Wanted Requests, ${wantedCount} requests`}
+      >
+        <span className="h-11 w-11 rounded-xl bg-emerald-100 text-emerald-800 grid place-items-center shrink-0"><Users size={21}/></span>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-center gap-2"><strong className="text-sm font-black text-slate-900">Wanted Requests</strong><span className="text-[9px] font-black tracking-wider text-emerald-800 bg-emerald-50 border border-emerald-100 rounded-full px-2 py-0.5">PUBLIC</span></span>
+          <span className="block text-xs text-slate-500 mt-1">Tap to view requests from the community</span>
+        </span>
+        <span className="min-w-8 h-8 px-2 rounded-full bg-emerald-700 text-white text-xs font-extrabold grid place-items-center">{wantedCount > 99 ? '99+' : wantedCount}</span>
+        <span className="text-slate-400 text-lg">›</span>
+      </button>
 
       <section className="flex-1 min-h-0 flex flex-col bg-[#f8faf9]">
         <div className="shrink-0 px-4 py-3 flex items-center justify-between border-b border-slate-200 bg-white">
