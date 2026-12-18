@@ -62,6 +62,7 @@ public class MainActivity extends Activity {
 
     public int activeTab = 0; // 0=Home, 1=Browse, 2=PostAd, 3=Wanted, 4=Dashboard, 5=RecentAds
     public int dashboardSubTab = 0; // 0=MyAds, 1=BuyerHub, 2=Admin, 3=Profile, 4=Payments, 5=Messages
+    private int previousTab = 0;
     private String recentTimeRange = "all"; // all | 24h | 7d | 30d
 
     public Models.UserProfile currentUser = null;
@@ -261,19 +262,21 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        // AlertDialogs and other native dialogs consume Back themselves and dismiss first.
-        // Once no dialog is open, walk back through dashboard sections and main tabs.
+        // Native dialogs and system pickers handle Back before this method.
+        // Within the dashboard, return to its main section first.
         if (activeTab == 4 && dashboardSubTab != 0) {
             dashboardSubTab = 0;
             renderCurrentTab();
             return;
         }
+        // Return to the last Kumpi tab visited, never to the completed Google browser flow.
         if (activeTab != 0) {
-            switchTab(0);
+            int destination = previousTab;
+            previousTab = 0;
+            switchTab(destination >= 0 && destination != activeTab ? destination : 0);
             return;
         }
-        // Keep the marketplace open at Home instead of accidentally closing the app.
-        Toast.makeText(this, "You are already on the home screen.", Toast.LENGTH_SHORT).show();
+        // Home is the root page. Keep Kumpi open rather than treating Back as an exit.
     }
 
     @Override
@@ -355,6 +358,9 @@ public class MainActivity extends Activity {
                 authNoticeMsg = "";
                 activeTab = 4;
                 dashboardSubTab = 0;
+                // A successful callback starts a fresh in-app navigation path.
+                // Back must never reopen Google's account/photo chooser.
+                previousTab = 0;
                 updateNavHighlight();
                 loadUserBackgroundData();
             } else if (!g.error.isEmpty()) {
@@ -1035,6 +1041,9 @@ public class MainActivity extends Activity {
     }
 
     public void switchTab(int idx) {
+        if (idx != activeTab) {
+            previousTab = activeTab;
+        }
         activeTab = idx;
         updateNavHighlight();
         renderCurrentTab();
@@ -3966,6 +3975,8 @@ public class MainActivity extends Activity {
         intent.putExtra("android.support.customtabs.extra.TOOLBAR_COLOR", UiHelper.ORANGE);
         intent.putExtra("android.support.customtabs.extra.ENABLE_URLBAR_HIDING", true);
         intent.putExtra("android.support.customtabs.extra.SHOW_TITLE", true);
+        // The completed sign-in browser must not remain behind Kumpi in Back history.
+        intent.addFlags(Intent.FLAG_ACTIVITY_NO_HISTORY | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
         try {
             PackageManager pm = getPackageManager();
             String[] preferredBrowsers = new String[]{
