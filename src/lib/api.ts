@@ -3948,7 +3948,7 @@ export const api = {
     attachment?: import('../types').ChatMessageAttachment
   ): Promise<Conversation> => {
     const cleanText = sanitizePlainText(text, 2000);
-    if (!isStaticHosting() && isServerBackendAvailable) {
+    if (!attachment && !isStaticHosting() && isServerBackendAvailable) {
       try {
         return await fetchApi<Conversation>(`/conversations/${conversationId}/messages`, { method: 'POST', body: JSON.stringify({ text: cleanText }) }, user);
       } catch (err) {
