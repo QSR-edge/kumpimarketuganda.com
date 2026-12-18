@@ -161,34 +161,54 @@ const AppContent: React.FC = () => {
       currentUser.role !== 'admin' &&
       (currentUser.accountStatus === 'banned' || currentUser.accountStatus === 'suspended')
   );
-  // Keep the browser's real history aligned with Kumpi's top-level pages.
-  // Android Back triangle, Android edge-swipe, browser Back and keyboard Back
-  // all arrive here through the browser popstate event.
+  // Map existing screens to real URLs without changing their components or data flows.
+  // Admin Panel intentionally keeps its existing URL/behavior.
+  const viewPaths: Record<string, string> = {
+    home: '/',
+    recent_ads: '/marketplace',
+    search: '/search',
+    wanted: '/wanted',
+    inbox: '/inbox',
+    my_dashboard: '/dashboard',
+    seller_dashboard: '/dashboard',
+    buyer_dashboard: '/buyer-dashboard'
+  };
+  const pathViews: Record<string, typeof currentView> = {
+    '/': 'home',
+    '/marketplace': 'recent_ads',
+    '/search': 'search',
+    '/wanted': 'wanted',
+    '/inbox': 'inbox',
+    '/dashboard': 'my_dashboard',
+    '/buyer-dashboard': 'buyer_dashboard'
+  };
   const lastBrowserViewRef = useRef(currentView);
   const skipBrowserPushRef = useRef(false);
 
+  // Support opening a feature URL directly or refreshing it.
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    const initialView = pathViews[window.location.pathname.replace(/\\/+$/, '') || '/'];
+    if (initialView && initialView !== currentView) {
+      skipBrowserPushRef.current = true;
+      lastBrowserViewRef.current = initialView;
+      setCurrentView(initialView);
+    }
+  }, []);
 
-    try {
-      window.history.replaceState(
-        { ...(window.history.state || {}), kmuApp: true, kmuView: currentView },
-        document.title,
-        window.location.href
-      );
-    } catch {}
-
+  // Browser Back, Android system Back and Android edge-swipe share browser history.
+  useEffect(() => {
     const handleBrowserBack = (event: PopStateEvent) => {
-      const targetView = event.state?.kmuView;
-      if (typeof targetView === 'string' && targetView !== lastBrowserViewRef.current) {
+      const stateView = event.state?.kmuView;
+      const pathView = pathViews[window.location.pathname.replace(/\\/+$/, '') || '/'];
+      const targetView = typeof stateView === 'string'
+        ? stateView as typeof currentView
+        : pathView;
+      if (targetView && targetView !== lastBrowserViewRef.current) {
         skipBrowserPushRef.current = true;
         lastBrowserViewRef.current = targetView;
-        setCurrentView(targetView as typeof currentView);
+        setCurrentView(targetView);
       }
-      // If there is no previous Kumpi page in history, do not trap Back:
-      // on Home the browser/device may leave the website normally.
     };
-
     window.addEventListener('popstate', handleBrowserBack);
     return () => window.removeEventListener('popstate', handleBrowserBack);
   }, []);
@@ -202,11 +222,12 @@ const AppContent: React.FC = () => {
     if (lastBrowserViewRef.current === currentView) return;
 
     lastBrowserViewRef.current = currentView;
+    const nextPath = viewPaths[currentView];
     try {
       window.history.pushState(
         { ...(window.history.state || {}), kmuApp: true, kmuView: currentView },
         document.title,
-        window.location.href
+        nextPath ? nextPath + window.location.search + window.location.hash : window.location.href
       );
     } catch {}
   }, [currentView]);
