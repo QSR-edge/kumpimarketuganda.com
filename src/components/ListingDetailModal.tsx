@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Advertisement } from '../types';
 import { useApp } from '../context/AppContext';
 import { api, getAlternateImageUrl, normalizeImageUrl } from '../lib/api';
@@ -224,27 +224,31 @@ export const ListingDetailModal: React.FC = () => {
       .finally(() => setIsLoading(false));
   }, [selectedListingId]);
   
+  // Track whether this detail view was opened from inside the app or by a direct URL.
+  const openedFromInAppRef = useRef(false);
   // Keep the existing listing detail modal addressable as a shareable page URL.
-  // Closing the detail view returns to the page from which it was opened.
+  // Closing a direct link falls back to Marketplace; in-app opens return to their previous page.
   useEffect(() => {
     const isProductPath = /^\/product\/[^/]+\/?$/.test(window.location.pathname);
     if (selectedListingId) {
       const nextPath = `/product/${encodeURIComponent(selectedListingId)}`;
       if (window.location.pathname !== nextPath) {
+        openedFromInAppRef.current = true;
         window.history.pushState({ ...(window.history.state || {}), kmuProduct: selectedListingId }, '', nextPath);
       }
       return;
     }
     if (isProductPath) {
-    if (window.history.state?.kmuProduct === selectedListingId) {
-      window.history.back();
-    } else {
-      // A product URL opened directly has no in-app page to return to.
-      const fallbackState = { ...(window.history.state || {}), kmuApp: true, kmuView: 'recent_ads' };
-      window.history.replaceState(fallbackState, document.title, '/marketplace');
-      window.dispatchEvent(new PopStateEvent('popstate', { state: fallbackState }));
+      if (openedFromInAppRef.current) {
+        openedFromInAppRef.current = false;
+        window.history.back();
+      } else {
+        // A product URL opened directly has no in-app page to return to.
+        const fallbackState = { ...(window.history.state || {}), kmuApp: true, kmuView: 'recent_ads' };
+        window.history.replaceState(fallbackState, document.title, '/marketplace');
+        window.dispatchEvent(new PopStateEvent('popstate', { state: fallbackState }));
+      }
     }
-  }
   }, [selectedListingId]);
 
 
