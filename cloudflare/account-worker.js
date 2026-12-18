@@ -2099,7 +2099,7 @@ async function handlePrivateAccountApi(request, url, env) {
       for (const row of qRes.results || []) {
         try {
           const item = JSON.parse(row.raw_json);
-          if (item?.id) privacyRequests.push(item);
+          if (item?.id && item.type !== 'callback_request') privacyRequests.push(item);
         } catch {
         }
       }
