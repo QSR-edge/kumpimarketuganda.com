@@ -265,8 +265,10 @@ const AppContent: React.FC = () => {
   useEffect(() => {
     const refreshInboxCount = () => {
       try {
-        const cached = Number(localStorage.getItem('kmu_inbox_unread_count') || 0);
-        setInboxUnreadCount(Number.isFinite(cached) ? Math.max(0, cached) : 0);
+        const notificationTotal = Number(localStorage.getItem(`kmu_notification_total_${currentUser?.id || ''}`) || 0);
+        const messageUnread = Number(localStorage.getItem('kmu_inbox_unread_count') || 0);
+        const count = Number.isFinite(notificationTotal) && notificationTotal > 0 ? notificationTotal : messageUnread;
+        setInboxUnreadCount(Number.isFinite(count) ? Math.max(0, count) : 0);
       } catch { setInboxUnreadCount(0); }
     };
     refreshInboxCount();
