@@ -113,7 +113,8 @@ export const MyDashboard: React.FC = () => {
       '/dashboard/receipts': 'receipts',
       '/dashboard/profile': 'profile',
       '/dashboard/ambassador': 'ambassador',
-      '/dashboard/wallet': 'wallet'
+      '/dashboard/wallet': 'wallet',
+      '/dashboard/wallethistory': 'walletHistory'
     };
     const syncDashboardRoute = () => {
       const tab = routeToTab[window.location.pathname.toLowerCase()];
@@ -1723,6 +1724,7 @@ export const MyDashboard: React.FC = () => {
           {/* Tab Content: Ambassador Program */}
           {activeTab === 'ambassador' && <AmbassadorDashboard />}
           {activeTab === 'wallet' && <AmbassadorDashboard view="wallet" />}
+          {activeTab === 'walletHistory' && <AmbassadorDashboard view="walletHistory" />}
 
       {/* 4. Tab Content: My Advertisements */}
       {activeTab === 'listings' && (
