@@ -580,3 +580,8 @@ export interface AdminPasscodeStatus {
 
 
 
+
+
+export type SuggestionCategory = 'new_feature' | 'improvement' | 'bug_report' | 'other';
+export type SuggestionStatus = 'under_review' | 'planned' | 'in_progress' | 'completed' | 'declined';
+export interface UserSuggestion { id: string; userId: string; userName: string; category: SuggestionCategory; title: string; description: string; status: SuggestionStatus; createdAt: string; updatedAt: string; adminResponse?: string; }
