@@ -694,6 +694,19 @@ var D1_SCHEMA_STATEMENTS = [
     raw_json TEXT NOT NULL,
     updated_at TEXT DEFAULT ''
   )`,
+  `CREATE TABLE IF NOT EXISTS marketplace_ratings (
+    id TEXT PRIMARY KEY,
+    listing_id TEXT NOT NULL,
+    seller_id TEXT NOT NULL,
+    reviewer_id TEXT NOT NULL,
+    reviewer_name TEXT DEFAULT '',
+    product_rating INTEGER NOT NULL,
+    seller_rating INTEGER NOT NULL,
+    review_text TEXT DEFAULT '',
+    created_at TEXT DEFAULT '',
+    updated_at TEXT DEFAULT '',
+    UNIQUE(listing_id, reviewer_id)
+  )`,
   `CREATE TABLE IF NOT EXISTS listings (
     id TEXT PRIMARY KEY,
     seller_id TEXT DEFAULT '',
@@ -3771,6 +3784,28 @@ async function handleD1(request, url, env) {
       }
       return jsonResponse({ success: true, configured: true, listings: boosted });
     }
+    if (action === "listing-ratings") {
+      if (!db) return jsonResponse({ success: false, configured: false, error: "D1 not configured" }, 503);
+      await ensureD1Schema(db);
+      const listingId = String(url.searchParams.get('listingId') || '').trim();
+      if (!listingId) return jsonResponse({ success: false, error: "Listing id is required." }, 400);
+      const listingRow = await db.prepare(`SELECT seller_id FROM listings WHERE id = ? LIMIT 1`).bind(listingId).first<{ seller_id: string }>();
+      if (!listingRow?.seller_id) return jsonResponse({ success: false, error: "Listing not found." }, 404);
+      const sellerId = String(listingRow.seller_id);
+      const [productStats, sellerStats, mine] = await Promise.all([
+        db.prepare(`SELECT AVG(product_rating) AS average, COUNT(*) AS count FROM marketplace_ratings WHERE listing_id = ?`).bind(listingId).first<{ average: number; count: number }>(),
+        db.prepare(`SELECT AVG(seller_rating) AS average, COUNT(*) AS count FROM marketplace_ratings WHERE seller_id = ?`).bind(sellerId).first<{ average: number; count: number }>(),
+        auth ? db.prepare(`SELECT product_rating, seller_rating FROM marketplace_ratings WHERE listing_id = ? AND reviewer_id = ? LIMIT 1`).bind(listingId, callerUser?.id || auth.uid).first<{ product_rating: number; seller_rating: number }>() : Promise.resolve(null),
+      ]);
+      return jsonResponse({
+        success: true,
+        product: { average: Number(productStats?.average || 0), count: Number(productStats?.count || 0) },
+        seller: { average: Number(sellerStats?.average || 0), count: Number(sellerStats?.count || 0) },
+        myRating: mine ? { productRating: Number(mine.product_rating), sellerRating: Number(mine.seller_rating) } : null,
+        canRate: Boolean(auth && (callerUser?.id || auth.uid) !== sellerId),
+      });
+    }
+
     if (action === "listings") {
       if (!db) return jsonResponse({ success: false, configured: false, error: "D1 not configured" }, 503);
       await ensureD1Schema(db);
@@ -4784,6 +4819,39 @@ async function handleD1(request, url, env) {
     if (!db) {
       return jsonResponse({ success: false, configured: false, databaseId: dbId, error: "Cloudflare D1 binding not configured." }, 503);
     }
+    if (postAction === "submit-listing-rating") {
+      if (!auth) return jsonResponse({ success: false, error: "Please sign in to submit a rating." }, 401);
+      await ensureD1Schema(db);
+      const listingId = String(body.listingId || '').trim();
+      const productRating = Number(body.productRating);
+      const sellerRating = Number(body.sellerRating);
+      const reviewText = sanitizeWorkerText(body.reviewText || '', 500);
+      if (!listingId || !Number.isInteger(productRating) || productRating < 1 || productRating > 5 || !Number.isInteger(sellerRating) || sellerRating < 1 || sellerRating > 5) {
+        return jsonResponse({ success: false, error: "Choose a 1–5 star rating for both the product and seller." }, 400);
+      }
+      const listingRow = await db.prepare(`SELECT seller_id, status FROM listings WHERE id = ? LIMIT 1`).bind(listingId).first<{ seller_id: string; status: string }>();
+      if (!listingRow?.seller_id || listingRow.status !== 'active') return jsonResponse({ success: false, error: "This listing is not available for rating." }, 404);
+      const reviewerId = String(callerUser?.id || auth.uid);
+      const sellerId = String(listingRow.seller_id);
+      if (!reviewerId || reviewerId === sellerId) return jsonResponse({ success: false, error: "You cannot rate your own listing." }, 403);
+      const now = nowIso();
+      const reviewId = `rating_${listingId}_${reviewerId}`;
+      const saved = await db.prepare(`INSERT INTO marketplace_ratings (id, listing_id, seller_id, reviewer_id, reviewer_name, product_rating, seller_rating, review_text, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(listing_id, reviewer_id) DO UPDATE SET
+          product_rating = excluded.product_rating,
+          seller_rating = excluded.seller_rating,
+          review_text = excluded.review_text,
+          reviewer_name = excluded.reviewer_name,
+          updated_at = excluded.updated_at`).bind(
+        reviewId, listingId, sellerId, reviewerId,
+        sanitizeWorkerText(callerUser?.name || auth.email || "Buyer", 100),
+        productRating, sellerRating, reviewText, now, now
+      ).run();
+      if (!saved.success) return jsonResponse({ success: false, error: "Could not save your rating. Please try again." }, 500);
+      return jsonResponse({ success: true, message: "Your ratings have been saved." });
+    }
+
     if (postAction === "increment-metric") {
       const rl = await enforceWorkerRateLimit(db, `metric:${clientIp}`, 60, 60);
       if (!rl.allowed) {
