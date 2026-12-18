@@ -81,6 +81,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
   const [walletPinSetupError, setWalletPinSetupError] = useState('');
   const [setupRecoveryAnswers, setSetupRecoveryAnswers] = useState<Record<string, string>>({ first_school: '', favourite_food: '', childhood_friend: '', favourite_colour: '' });
   const [walletRecoveryConfigured, setWalletRecoveryConfigured] = useState<boolean | null>(null);
+  const [isRecoverySetupOpen, setIsRecoverySetupOpen] = useState(false);
   const [walletRecoveryCurrentPin, setWalletRecoveryCurrentPin] = useState('');
   const [walletRecoveryAnswers, setWalletRecoveryAnswers] = useState<Record<string, string>>({ first_school: '', favourite_food: '', childhood_friend: '', favourite_colour: '' });
   const [isSavingWalletRecovery, setIsSavingWalletRecovery] = useState(false);
@@ -302,7 +303,12 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
         await api.getWalletPinRecoveryQuestions();
         setWalletRecoveryConfigured(true);
       } catch (recoveryErr: any) {
-        if (recoveryErr?.code === 'WALLET_RECOVERY_NOT_CONFIGURED') setWalletRecoveryConfigured(false);
+        if (recoveryErr?.code === 'WALLET_RECOVERY_NOT_CONFIGURED') {
+          setWalletRecoveryConfigured(false);
+          let skipped = false;
+          try { skipped = localStorage.getItem(`kmu_wallet_recovery_skipped_${currentUser?.id || 'user'}`) === '1'; } catch {}
+          setIsRecoverySetupOpen(!skipped);
+        }
         else setWalletRecoveryConfigured(null);
       }
       setWalletAccessVerified(true);
@@ -330,6 +336,8 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
     try {
       await api.setWalletPinRecovery({ currentPin: walletRecoveryCurrentPin.trim(), recoveryAnswers: walletRecoveryAnswers });
       setWalletRecoveryConfigured(true);
+      setIsRecoverySetupOpen(false);
+      try { localStorage.removeItem(`kmu_wallet_recovery_skipped_${currentUser?.id || 'user'}`); } catch {}
       setWalletRecoveryCurrentPin('');
       setWalletRecoveryAnswers({ first_school: '', favourite_food: '', childhood_friend: '', favourite_colour: '' });
       addToast('Your four personal Wallet PIN recovery answers have been saved.', 'success');
@@ -624,17 +632,38 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
   return (
     <div className="space-y-4 text-slate-900">
       {isWalletView && walletAccessVerified && walletRecoveryConfigured === false && (
-        <div className="mx-auto max-w-lg rounded-xl border border-amber-200 bg-white p-4 space-y-3">
-          <div><h3 className="text-sm font-bold text-slate-900">Set up Wallet PIN recovery</h3><p className="text-xs text-slate-600">Choose your own answers to these four easy questions. Remember them because you will need them if you forget your PIN.</p></div>
-          <form onSubmit={handleSaveWalletRecovery} className="space-y-2.5">
-            <input type="password" inputMode="numeric" maxLength={6} value={walletRecoveryCurrentPin} onChange={(e) => setWalletRecoveryCurrentPin(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="Confirm your current Wallet PIN" className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2.5 text-center tracking-widest" required />
-            {WALLET_RECOVERY_QUESTIONS.map((item) => <label key={item.id} className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-700">{item.label}</span>
-              <input type="text" autoComplete="off" value={walletRecoveryAnswers[item.id] || ''} onChange={(e) => setWalletRecoveryAnswers((prev) => ({ ...prev, [item.id]: e.target.value }))} placeholder="Enter an answer only you know" className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2.5 text-sm" required />
-            </label>)}
-            {walletRecoveryError && <p role="alert" className="text-xs text-rose-700">{walletRecoveryError}</p>}
-            <button type="submit" disabled={isSavingWalletRecovery || !/^\d{4,6}$/.test(walletRecoveryCurrentPin) || !existingRecoveryAnswersComplete} className="w-full rounded-lg bg-emerald-700 px-3 py-2.5 text-sm font-bold text-white disabled:opacity-50">{isSavingWalletRecovery ? 'Saving…' : 'Save All Four Questions'}</button>
-          </form>
+        <div className="mx-auto flex w-full max-w-lg flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+          <div className="min-w-0 flex-1">
+            <h3 className="text-sm font-bold text-slate-900">Wallet recovery is not set up</h3>
+            <p className="mt-1 text-xs leading-5 text-slate-600">Set it up once so you can recover your Wallet PIN if you forget it.</p>
+          </div>
+          <button type="button" onClick={() => setIsRecoverySetupOpen(true)} className="shrink-0 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800">Set up recovery</button>
+        </div>
+      )}
+      {isWalletView && walletAccessVerified && walletRecoveryConfigured === false && isRecoverySetupOpen && (
+        <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/60 px-3 py-4" role="dialog" aria-modal="true" aria-labelledby="wallet-recovery-title">
+          <section className="box-border max-h-[calc(100dvh-2rem)] w-full max-w-md min-w-0 overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl sm:p-5">
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h3 id="wallet-recovery-title" className="text-base font-extrabold text-slate-900">Set up Wallet PIN recovery</h3>
+                <p className="mt-1 text-xs leading-5 text-slate-600">Set this up once. Your answers will help you recover your PIN if you forget it.</p>
+              </div>
+              <button type="button" onClick={() => { setIsRecoverySetupOpen(false); try { localStorage.setItem(`kmu_wallet_recovery_skipped_${currentUser?.id || 'user'}`, '1'); } catch {} }} aria-label="Close recovery setup" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600">×</button>
+            </div>
+            <form onSubmit={handleSaveWalletRecovery} className="space-y-3">
+              <label className="block min-w-0 space-y-1">
+                <span className="text-xs font-semibold text-slate-700">Confirm your current Wallet PIN</span>
+                <input type="password" inputMode="numeric" maxLength={6} value={walletRecoveryCurrentPin} onChange={(e) => setWalletRecoveryCurrentPin(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="4–6 digit Wallet PIN" className="box-border w-full min-w-0 rounded-lg border border-slate-300 bg-slate-50 px-3 py-3 text-center tracking-widest" required />
+              </label>
+              {WALLET_RECOVERY_QUESTIONS.map((item) => <label key={item.id} className="block min-w-0 space-y-1">
+                <span className="text-xs font-semibold text-slate-700">{item.label}</span>
+                <input type="text" autoComplete="off" value={walletRecoveryAnswers[item.id] || ''} onChange={(e) => setWalletRecoveryAnswers((prev) => ({ ...prev, [item.id]: e.target.value }))} placeholder="Enter your answer" className="box-border w-full min-w-0 rounded-lg border border-slate-300 bg-slate-50 px-3 py-3 text-sm" required />
+              </label>)}
+              {walletRecoveryError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-xs leading-5 text-rose-700">{walletRecoveryError}</p>}
+              <button type="submit" disabled={isSavingWalletRecovery || !/^\d{4,6}$/.test(walletRecoveryCurrentPin) || !existingRecoveryAnswersComplete} className="w-full rounded-lg bg-emerald-700 px-3 py-3 text-sm font-bold text-white disabled:opacity-50">{isSavingWalletRecovery ? 'Saving…' : 'Save recovery answers'}</button>
+              <button type="button" onClick={() => { setIsRecoverySetupOpen(false); try { localStorage.setItem(`kmu_wallet_recovery_skipped_${currentUser?.id || 'user'}`, '1'); } catch {} }} className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm font-semibold text-slate-600">Skip for now</button>
+            </form>
+          </section>
         </div>
       )}
       {/* Status / Warning Alerts */}
