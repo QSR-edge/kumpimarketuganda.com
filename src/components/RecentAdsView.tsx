@@ -45,6 +45,15 @@ export const RecentAdsView: React.FC = () => {
     return [];
   });
 
+  const [isLoading, setIsLoading] = useState(false);
+  const [timeRange, setTimeRange] = useState<TimeRangeFilter>('all');
+  const [selectedCategory, setSelectedCategory] = useState('');
+  const [selectedDistrict, setSelectedDistrict] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [windowWidth, setWindowWidth] = useState<number>(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 1200
+  );
+
   // Restore recent-listing filters from a shared URL.
   useEffect(() => {
     try {
@@ -65,14 +74,6 @@ export const RecentAdsView: React.FC = () => {
       window.history.replaceState({ ...(window.history.state || {}), kmuRecentFilters: true }, '', url.toString());
     } catch {}
   }, [timeRange, selectedCategory, selectedDistrict]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [timeRange, setTimeRange] = useState<TimeRangeFilter>('all');
-  const [selectedCategory, setSelectedCategory] = useState('');
-  const [selectedDistrict, setSelectedDistrict] = useState('');
-  const [currentPage, setCurrentPage] = useState(1);
-  const [windowWidth, setWindowWidth] = useState<number>(() =>
-    typeof window !== 'undefined' ? window.innerWidth : 1200
-  );
 
   useEffect(() => {
     const handleResize = () => setWindowWidth(window.innerWidth);
