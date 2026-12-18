@@ -1551,38 +1551,38 @@ export const MyDashboard: React.FC = () => {
         <section className="w-full min-w-0 space-y-5">
           {/* VIEW 1: OVERVIEW & STATS */}
           {activeTab === 'overview' && (
-            <div className="space-y-4">
+            <div className="space-y-3">
               {/* 1. Header Banner */}
-              <div className="bg-white rounded-xl border border-slate-300 p-3.5 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-3.5">
+              <div className="bg-white rounded-xl border border-slate-200 p-2.5 sm:p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5">
         <div className="flex items-center gap-3 min-w-0">
           <ProtectedKycImage
             src={currentUser.avatarUrl}
             alt={currentUser.name}
-            className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl object-cover border border-slate-300 shrink-0 bg-slate-100"
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg object-cover border border-slate-300 shrink-0 bg-slate-100"
             fallback={
-              <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-xl bg-emerald-700 text-white font-black text-lg sm:text-xl flex items-center justify-center shrink-0">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-emerald-700 text-white font-black text-lg sm:text-xl flex items-center justify-center shrink-0">
                 {currentUser.name ? currentUser.name.charAt(0).toUpperCase() : 'M'}
               </div>
             }
           />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-base sm:text-xl font-extrabold text-slate-900 tracking-tight truncate">
+              <h1 className="text-sm sm:text-base font-extrabold text-slate-900 tracking-tight truncate">
                 {currentUser.accountType === 'business' && currentUser.businessName
                   ? currentUser.businessName
                   : currentUser.name}
               </h1>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
                 {currentUser.accountType === 'business' ? 'Business Account' : 'Regular Account'}
               </span>
               {currentUser.isVerified && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-black bg-blue-50 text-blue-900 border border-blue-200">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-blue-50 text-blue-900 border border-blue-200">
                   <img src="/assets/aistudio/image_4af1c5f2.png" alt="Verified" className="w-3.5 h-3.5 object-contain" />
                   <span>Verified Badge</span>
                 </span>
               )}
             </div>
-            <p className="text-xs text-slate-500 mt-0.5 truncate">
+            <p className="text-[11px] text-slate-500 mt-0.5 truncate">
               <strong className="text-slate-800">{currentUser.email}</strong>
               {currentUser.phone && ` · ${currentUser.phone}`}
               {currentUser.district && ` · ${currentUser.district}`}
@@ -1595,7 +1595,7 @@ export const MyDashboard: React.FC = () => {
             onClick={() => {
               void openUploadFlow();
             }}
-            className={`px-4 py-2 min-h-[40px] rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer ${
+            className={`px-3 py-1.5 min-h-[34px] rounded-lg text-[11px] font-bold transition-colors flex items-center gap-1.5 cursor-pointer ${
               canPostAds
                 ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
                 : 'bg-slate-200 text-slate-600 border border-slate-300'
@@ -1614,17 +1614,17 @@ export const MyDashboard: React.FC = () => {
       </div>
 
       {/* 2. KPI Performance Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6 gap-3 min-w-0">
-        <div className="min-w-0 bg-white p-3.5 sm:p-4 rounded-xl border border-slate-300">
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2 min-w-0">
+        <div className="min-w-0 bg-white p-2.5 sm:p-3 rounded-lg border border-slate-200">
           <span className="text-[10px] sm:text-[10.5px] font-bold text-slate-500 uppercase tracking-wide block break-words leading-tight">Active Ads</span>
-          <div className="flex items-baseline gap-1.5 mt-1">
-            <span className="text-xl font-black text-slate-900 tabular-nums">{activeCount}</span>
+          <div className="flex items-baseline gap-1.5 mt-0.5">
+            <span className="text-lg font-extrabold text-slate-900 tabular-nums">{activeCount}</span>
             <span className="text-[10.5px] text-emerald-700 font-semibold">30-day live</span>
           </div>
         </div>
 
         {/* Pending Payment Status Indicator */}
-        <div className={`min-w-0 p-3.5 sm:p-4 rounded-xl border ${
+        <div className={`min-w-0 p-2.5 sm:p-3 rounded-lg border ${
           pendingPaymentCount > 0
             ? 'bg-amber-50 border-amber-400'
             : 'bg-white border-slate-300'
@@ -1675,32 +1675,46 @@ export const MyDashboard: React.FC = () => {
       </div>
 
       {/* Quick access: subscription and wallet */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 min-w-0">
         <button
           type="button"
           onClick={() => setActiveTab('subscription')}
-          className="w-full min-w-0 rounded-xl border border-amber-200 bg-white p-4 text-left shadow-xs hover:border-amber-400 hover:bg-amber-50/50 transition-colors flex items-center gap-3"
+          className="w-full min-w-0 rounded-lg border border-amber-200 bg-white p-2.5 sm:p-3 text-left shadow-xs hover:border-amber-400 hover:bg-amber-50/50 transition-colors flex items-center gap-3"
         >
-          <span className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-            <Crown className="w-5 h-5" />
+          <span className="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+            <Crown className="w-4 h-4" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-sm font-bold text-slate-900">My Subscription</span>
-            <span className="block text-xs text-slate-500 leading-snug break-words">View your active package, posting slots and subscription details.</span>
+            <span className="block text-xs font-bold text-slate-900">My Subscription</span>
+            <span className="block text-[10px] text-slate-500 leading-snug break-words">View your active package, posting slots and subscription details.</span>
           </span>
           <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('wallet')}
-          className="w-full min-w-0 rounded-xl border border-emerald-200 bg-white p-4 text-left shadow-xs hover:border-emerald-400 hover:bg-emerald-50/50 transition-colors flex items-center gap-3"
+          className="w-full min-w-0 rounded-lg border border-emerald-200 bg-white p-2.5 sm:p-3 text-left shadow-xs hover:border-emerald-400 hover:bg-emerald-50/50 transition-colors flex items-center gap-3"
         >
-          <span className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-            <CreditCard className="w-5 h-5" />
+          <span className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+            <CreditCard className="w-4 h-4" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-sm font-bold text-slate-900">Wallet</span>
+            <span className="block text-xs font-bold text-slate-900">Wallet</span>
             <span className="block text-xs text-slate-500 leading-snug break-words">View your wallet balance and manage withdrawals.</span>
+          </span>
+          <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('ambassador')}
+          className="w-full min-w-0 rounded-lg border border-emerald-200 bg-white p-2.5 sm:p-3 text-left shadow-xs hover:border-emerald-400 hover:bg-emerald-50/50 transition-colors flex items-center gap-2"
+        >
+          <span className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+            <Award className="w-4 h-4" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-xs font-bold text-slate-900">Ambassador Program</span>
+            <span className="block text-[10px] text-slate-500 leading-snug">Referrals and commissions</span>
           </span>
           <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
         </button>
