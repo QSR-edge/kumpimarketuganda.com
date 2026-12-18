@@ -4770,10 +4770,10 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       if (!listingRow?.seller_id) return jsonResponse({ success: false, error: 'Listing not found.' }, 404);
       const sellerId = String(listingRow.seller_id);
       const [productStats, sellerStats, productBreakdown, sellerBreakdown, mine] = await Promise.all([
-        db.prepare(`SELECT AVG(product_rating) AS average, COUNT(*) AS count FROM marketplace_ratings WHERE listing_id = ?`).bind(listingId).first<{ average: number; count: number }>(),
-        db.prepare(`SELECT AVG(seller_rating) AS average, COUNT(*) AS count FROM marketplace_ratings WHERE seller_id = ?`).bind(sellerId).first<{ average: number; count: number }>(),
-        db.prepare(`SELECT product_rating AS stars, COUNT(*) AS count FROM marketplace_ratings WHERE listing_id = ? GROUP BY product_rating`).bind(listingId).all<{ stars: number; count: number }>(),
-        db.prepare(`SELECT seller_rating AS stars, COUNT(*) AS count FROM marketplace_ratings WHERE seller_id = ? GROUP BY seller_rating`).bind(sellerId).all<{ stars: number; count: number }>(),
+        db.prepare(`SELECT AVG(product_rating) AS average, COUNT(*) AS count FROM marketplace_ratings WHERE listing_id = ? AND product_rating BETWEEN 1 AND 5`).bind(listingId).first<{ average: number; count: number }>(),
+        db.prepare(`SELECT AVG(seller_rating) AS average, COUNT(*) AS count FROM marketplace_ratings WHERE seller_id = ? AND seller_rating BETWEEN 1 AND 5`).bind(sellerId).first<{ average: number; count: number }>(),
+        db.prepare(`SELECT product_rating AS stars, COUNT(*) AS count FROM marketplace_ratings WHERE listing_id = ? AND product_rating BETWEEN 1 AND 5 GROUP BY product_rating`).bind(listingId).all<{ stars: number; count: number }>(),
+        db.prepare(`SELECT seller_rating AS stars, COUNT(*) AS count FROM marketplace_ratings WHERE seller_id = ? AND seller_rating BETWEEN 1 AND 5 GROUP BY seller_rating`).bind(sellerId).all<{ stars: number; count: number }>(),
         auth ? db.prepare(`SELECT product_rating, seller_rating FROM marketplace_ratings WHERE listing_id = ? AND reviewer_id = ? LIMIT 1`).bind(listingId, callerUser?.id || auth.uid).first<{ product_rating: number; seller_rating: number }>() : Promise.resolve(null),
       ]);
       const toBreakdown = (rows: { results?: Array<{ stars: number; count: number }> } | null) => {
