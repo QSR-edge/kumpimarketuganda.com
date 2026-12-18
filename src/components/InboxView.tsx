@@ -103,6 +103,11 @@ const ChatImage: React.FC<{ attachment: NonNullable<Conversation['messages'][num
   return <button type="button" onClick={() => onOpen(src)} className="my-1 block overflow-hidden rounded-xl"><img src={src} alt="Picture shared in chat" className="max-h-64 max-w-full object-contain" /></button>;
 };
 
+const inboxReadKey = (userId: string, kind: string) => `kmu_inbox_read_${kind}_${userId}`;
+const readIdSet = (userId: string, kind: string): Set<string> => { try { const raw = localStorage.getItem(inboxReadKey(userId, kind)); const parsed = raw ? JSON.parse(raw) : []; return new Set(Array.isArray(parsed) ? parsed.map(String) : []); } catch { return new Set(); } };
+const saveReadIds = (userId: string, kind: string, ids: Set<string>) => { try { localStorage.setItem(inboxReadKey(userId, kind), JSON.stringify(Array.from(ids))); } catch {} };
+const badgeCount = (count: number) => count > 99 ? '99+' : String(count);
+
 export const InboxView: React.FC = () => {
   const { currentUser, refreshDataCounter, addToast, setCurrentView, settings } = useApp();
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -134,6 +139,8 @@ export const InboxView: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [wantedCount, setWantedCount] = useState(0);
+  const [unreadMessageCount, setUnreadMessageCount] = useState(0);
+  const [announcementUnreadCount, setAnnouncementUnreadCount] = useState(0);
   const addToastRef = useRef(addToast);
   useEffect(() => { addToastRef.current = addToast; }, [addToast]);
 
@@ -145,10 +152,9 @@ export const InboxView: React.FC = () => {
       const sorted = [...items].sort((a,b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime());
       setConversations(sorted);
       try {
-        const unread = sorted.filter(c => {
-          const last = c.messages?.[c.messages.length - 1];
-          return Boolean(last && last.senderId !== currentUser.id);
-        }).length;
+        const readIds = readIdSet(currentUser.id, 'messages');
+        const unread = sorted.reduce((count, c) => count + (c.messages || []).filter(m => m.senderId !== currentUser.id && !readIds.has(String(m.id))).length, 0);
+        setUnreadMessageCount(unread);
         localStorage.setItem('kmu_inbox_unread_count', String(unread));
         window.dispatchEvent(new Event('kmu-inbox-count'));
       } catch {}
@@ -182,14 +188,20 @@ export const InboxView: React.FC = () => {
     const loadWantedCount = async () => {
       try {
         const requests = await api.getWantedRequests({ district: 'all', categoryId: '' });
-        if (active) setWantedCount(Array.isArray(requests) ? requests.length : 0);
+        if (active) { const seen = currentUser?.id ? readIdSet(currentUser.id, 'wanted') : new Set<string>(); setWantedCount(Array.isArray(requests) ? requests.filter(r => !seen.has(String(r.id))).length : 0); }
       } catch { /* Keep the last known count if the network is unavailable. */ }
     };
     void loadWantedCount();
     const refresh = () => { void loadWantedCount(); };
     window.addEventListener('findit:wanted-updated', refresh);
     return () => { active = false; window.removeEventListener('findit:wanted-updated', refresh); };
-  }, [refreshDataCounter]);
+  }, [refreshDataCounter, currentUser?.id]);
+
+  useEffect(() => {
+    const notice = settings?.heroNotice?.trim() || '';
+    if (!currentUser?.id || !notice) { setAnnouncementUnreadCount(0); return; }
+    setAnnouncementUnreadCount(readIdSet(currentUser.id, 'announcements').has(notice) ? 0 : 1);
+  }, [currentUser?.id, settings?.heroNotice]);
 
   const ordered = useMemo(() => [...conversations].sort((a,b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime()), [conversations]);
   const counterpart = (c: Conversation) => c.buyerId === currentUser?.id ? c.sellerName : c.buyerName;
@@ -206,9 +218,16 @@ export const InboxView: React.FC = () => {
 
   const openConversation = async (conversation: Conversation) => {
     if (!currentUser) return;
+    const readIds = readIdSet(currentUser.id, 'messages');
+    (conversation.messages || []).filter(m => m.senderId !== currentUser.id).forEach(m => readIds.add(String(m.id)));
+    saveReadIds(currentUser.id, 'messages', readIds);
+    const unread = conversations.reduce((count, c) => count + (c.messages || []).filter(m => m.senderId !== currentUser.id && !readIds.has(String(m.id))).length, 0);
+    setUnreadMessageCount(unread);
+    localStorage.setItem('kmu_inbox_unread_count', String(unread));
+    window.dispatchEvent(new Event('kmu-inbox-count'));
     navigateInbox('messages', conversation.id);
     setSelected(conversation);
-    try { setSelected(await api.getConversationById(conversation.id, currentUser) || conversation); }
+    try { const latest = await api.getConversationById(conversation.id, currentUser) || conversation; (latest.messages || []).filter(m => m.senderId !== currentUser.id).forEach(m => readIds.add(String(m.id))); saveReadIds(currentUser.id, 'messages', readIds); setSelected(latest); }
     catch { /* Keep the cached conversation visible immediately. */ }
   };
 
@@ -275,11 +294,12 @@ export const InboxView: React.FC = () => {
     <main className="fixed inset-0 z-[100] h-[100dvh] min-h-0 max-h-[100dvh] w-screen bg-[#f3f7f5] flex flex-col overflow-hidden overscroll-none">
       {inboxSection === 'home' ? (
         <>
-          <header className="shrink-0 bg-white px-4 py-4 border-b border-slate-200">
-            <h1 className="text-2xl font-extrabold tracking-tight text-slate-950">Inbox</h1>
+          <header className="shrink-0 bg-white px-4 py-4 border-b border-slate-200 flex items-center gap-3">
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-950 flex-1">Inbox</h1>
+            {(() => { const total = wantedCount + unreadMessageCount + announcementUnreadCount; return total > 0 ? <span aria-label={`${total} unread notifications`} className="min-w-8 h-8 px-2 rounded-full bg-emerald-700 text-white text-xs font-extrabold grid place-items-center">{badgeCount(total)}</span> : null; })()}
           </header>
           <section className="flex-1 min-h-0 overflow-hidden p-3 sm:p-4 flex flex-col gap-3">
-            <button type="button" onClick={() => setCurrentView('wanted')}
+            <button type="button" onClick={async () => { if (currentUser) { try { const requests = await api.getWantedRequests({ district: 'all', categoryId: '' }, true); const seen = readIdSet(currentUser.id, 'wanted'); (requests || []).forEach(r => seen.add(String(r.id))); saveReadIds(currentUser.id, 'wanted', seen); } catch {} } setWantedCount(0); setCurrentView('wanted'); }}
               className="w-full shrink-0 rounded-2xl border border-slate-200 bg-white p-4 flex items-center gap-3 text-left shadow-sm active:scale-[.99] transition"
               aria-label={`Open Wanted Requests, ${wantedCount} requests`}>
               <span className="h-12 w-12 rounded-2xl bg-emerald-100 text-emerald-800 grid place-items-center shrink-0"><Users size={22}/></span>
@@ -287,14 +307,15 @@ export const InboxView: React.FC = () => {
                 <strong className="block text-base font-extrabold text-slate-900">Wanted Requests</strong>
                 <span className="block text-xs text-slate-500 mt-1">Browse requests from the community</span>
               </span>
-              <span className="min-w-8 h-8 px-2 rounded-full bg-emerald-700 text-white text-xs font-extrabold grid place-items-center">{wantedCount > 99 ? '99+' : wantedCount}</span>
+              <span className="min-w-8 h-8 px-2 rounded-full bg-emerald-700 text-white text-xs font-extrabold grid place-items-center">{badgeCount(wantedCount)}</span>
               <span className="text-slate-400 text-xl">›</span>
             </button>
-            <button type="button" onClick={() => navigateInbox('announcement')}
+            <button type="button" onClick={() => { if (currentUser && settings?.heroNotice?.trim()) { const seen = readIdSet(currentUser.id, 'announcements'); seen.add(settings.heroNotice.trim()); saveReadIds(currentUser.id, 'announcements', seen); } setAnnouncementUnreadCount(0); navigateInbox('announcement'); }}
               className="w-full shrink-0 rounded-2xl border border-slate-200 bg-white p-4 flex items-center gap-3 text-left shadow-sm active:scale-[.99] transition"
               aria-label="Open administrator announcement">
               <span className="h-12 w-12 rounded-2xl bg-amber-100 text-amber-800 grid place-items-center shrink-0"><Bell size={22}/></span>
               <span className="min-w-0 flex-1"><strong className="block text-base font-extrabold text-slate-900">Announcement</strong><span className="block text-xs text-slate-500 mt-1">Updates from Kumpi Market administrators</span></span>
+              {announcementUnreadCount > 0 && <span className="min-w-8 h-8 px-2 rounded-full bg-emerald-700 text-white text-xs font-extrabold grid place-items-center">{badgeCount(announcementUnreadCount)}</span>}
               <span className="text-slate-400 text-xl">›</span>
             </button>
             <button type="button" onClick={() => navigateInbox('messages')}
@@ -305,6 +326,7 @@ export const InboxView: React.FC = () => {
                 <strong className="block text-base font-extrabold text-slate-900">Messages</strong>
                 <span className="block text-xs text-slate-500 mt-1">Open your private conversations</span>
               </span>
+              {unreadMessageCount > 0 && <span className="min-w-8 h-8 px-2 rounded-full bg-emerald-700 text-white text-xs font-extrabold grid place-items-center">{badgeCount(unreadMessageCount)}</span>}
               <span className="text-slate-400 text-xl">›</span>
             </button>
           </section>
