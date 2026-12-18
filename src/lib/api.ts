@@ -12,6 +12,7 @@ import {
   User,
   PromotionPackage,
   PrivacyRequest,
+  UserSuggestion,
   AdminPasscodeInfo,
   AdminPasscodeStatus,
   PackageSubscription,
@@ -1219,6 +1220,18 @@ export const api = {
     };
   },
 
+  getMySuggestions: async (): Promise<UserSuggestion[]> => {
+    const res = await fetchAccountWorkerJson<{ success?: boolean; suggestions?: UserSuggestion[] }>('?action=my-suggestions');
+    if (!res?.success || !Array.isArray(res.suggestions)) return [];
+    return res.suggestions;
+  },
+
+  createSuggestion: async (payload: { category: UserSuggestion['category']; title: string; description: string }): Promise<UserSuggestion> => {
+    const cleanPayload = { category: payload.category, title: sanitizePlainText(payload.title, 120), description: sanitizePlainText(payload.description, 2000) };
+    const res = await fetchAccountWorkerJson<{ success?: boolean; suggestion?: UserSuggestion; error?: string }>('?action=create-suggestion', { method: 'POST', body: JSON.stringify(cleanPayload) });
+    if (!res?.success || !res.suggestion) throw new Error(res?.error || 'Your suggestion could not be submitted. Please try again.');
+    return res.suggestion;
+  },
   submitPrivacyComplaint: async (payload: {
     type?: 'deletion' | 'data_request' | 'privacy' | 'complaint' | 'contact';
     subject: string;
