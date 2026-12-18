@@ -151,7 +151,7 @@ export const Footer: React.FC = () => {
               <ul className="space-y-1.5 text-xs">
                 <li>
                   <a href="/register" className="text-emerald-300 hover:text-emerald-200 font-semibold transition-colors inline-flex items-center gap-1.5 py-0.5">
-                    <span>Create an Account</span>
+                    <span>Register</span>
                   </a>
                 </li>
                 <li>
