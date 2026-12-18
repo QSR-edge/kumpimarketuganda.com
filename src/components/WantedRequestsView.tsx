@@ -41,9 +41,24 @@ export const WantedRequestsView: React.FC = () => {
     return [];
   });
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [selectedDistrict, setSelectedDistrict] = useState('all');
-  const [selectedCategory, setSelectedCategory] = useState('');
+  const [selectedDistrict, setSelectedDistrict] = useState(() => {
+    try { return new URLSearchParams(window.location.search).get('district') || 'all'; }
+    catch { return 'all'; }
+  });
+  const [selectedCategory, setSelectedCategory] = useState(() => {
+    try { return new URLSearchParams(window.location.search).get('category') || ''; }
+    catch { return ''; }
+  });
   const [isLoading, setIsLoading] = useState(false);
+
+  useEffect(() => {
+    try {
+      const url = new URL(window.location.href);
+      selectedDistrict === 'all' ? url.searchParams.delete('district') : url.searchParams.set('district', selectedDistrict);
+      selectedCategory ? url.searchParams.set('category', selectedCategory) : url.searchParams.delete('category');
+      window.history.replaceState({ ...(window.history.state || {}), kmuWantedFilters: true }, '', url.toString());
+    } catch {}
+  }, [selectedDistrict, selectedCategory]);
 
   // Form State
   const [title, setTitle] = useState('');
