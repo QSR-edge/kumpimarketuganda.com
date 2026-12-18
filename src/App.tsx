@@ -140,6 +140,8 @@ const AppContent: React.FC = () => {
     currentUser,
     currentView,
     setCurrentView,
+    selectedListingId,
+    setSelectedListingId,
     isPostingAd,
     setIsPostingAd,
     openUploadFlow,
@@ -194,6 +196,8 @@ const AppContent: React.FC = () => {
 
   // Support opening a feature URL directly or refreshing it.
   useEffect(() => {
+    const productMatch = window.location.pathname.match(/^\/product\/([^/]+)\/?$/);
+    if (productMatch) setSelectedListingId(decodeURIComponent(productMatch[1]));
     const initialView = resolvePathView(window.location.pathname);
     if (initialView && initialView !== currentView) {
       skipBrowserPushRef.current = true;
@@ -205,6 +209,8 @@ const AppContent: React.FC = () => {
   // Browser Back, Android system Back and Android edge-swipe share browser history.
   useEffect(() => {
     const handleBrowserBack = (event: PopStateEvent) => {
+      const productMatch = window.location.pathname.match(/^\/product\/([^/]+)\/?$/);
+      setSelectedListingId(productMatch ? decodeURIComponent(productMatch[1]) : null);
       const stateView = event.state?.kmuView;
       const pathView = resolvePathView(window.location.pathname);
       const targetView = typeof stateView === 'string'
