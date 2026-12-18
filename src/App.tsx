@@ -229,11 +229,22 @@ const AppContent: React.FC = () => {
 
   useEffect(() => {
     if (skipBrowserPushRef.current) {
+      // Keep the requested nested URL while the initial route is being applied.
+      // The first render still has the previous view state, so do not consume the
+      // skip flag until React has rendered the view represented by the current URL.
+      if (resolvePathView(window.location.pathname) !== currentView) return;
       skipBrowserPushRef.current = false;
       lastBrowserViewRef.current = currentView;
       return;
     }
     if (lastBrowserViewRef.current === currentView) return;
+
+    // A nested dashboard or inbox URL can change its internal section without
+    // changing currentView. Never collapse that URL to the section's base path.
+    if (resolvePathView(window.location.pathname) === currentView) {
+      lastBrowserViewRef.current = currentView;
+      return;
+    }
 
     lastBrowserViewRef.current = currentView;
     const nextPath = viewPaths[currentView];
