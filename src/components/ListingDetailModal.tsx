@@ -24,7 +24,8 @@ import {
   Flame
 } from 'lucide-react';
 import { ListingCard } from './ListingCard';
-import { BoostListingModal } from './BoostListingModal';\nimport { CallbackRequestModal } from './CallbackRequestModal';
+import { BoostListingModal } from './BoostListingModal';
+import { CallbackRequestModal } from './CallbackRequestModal';
 
 const WhatsAppIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
   <svg className={className} viewBox="0 0 24 24" fill="currentColor">
@@ -63,7 +64,8 @@ export const ListingDetailModal: React.FC = () => {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isBoostModalOpen, setIsBoostModalOpen] = useState(false);
-  const [showContactOptions, setShowContactOptions] = useState(false);\n  const [showCallbackRequest, setShowCallbackRequest] = useState(false);
+  const [showContactOptions, setShowContactOptions] = useState(false);
+  const [showCallbackRequest, setShowCallbackRequest] = useState(false);
   const [isStartingInAppChat, setIsStartingInAppChat] = useState(false);
   const [listingRatings, setListingRatings] = useState<any>(null);
   const [productRatingInput, setProductRatingInput] = useState(0);
@@ -366,7 +368,12 @@ export const ListingDetailModal: React.FC = () => {
     const url = `https://www.kumpimarketuganda.com/?ad=${encodeURIComponent(listing.id)}`;
     const priceDisplay = listing.price ? Number(listing.price).toLocaleString() : 'Negotiable';
     const title = `${listing.title} - UGX ${priceDisplay}`;
-    const text = `Check out this listing on Kumpi Market Uganda:\n*${listing.title}*\nPrice: UGX ${priceDisplay} (${listing.priceType || 'negotiable'})\nLocation: ${listing.district}${listing.town ? `, ${listing.town}` : ''}\n\nView the full post and pictures:`;
+    const text = `Check out this listing on Kumpi Market Uganda:
+*${listing.title}*
+Price: UGX ${priceDisplay} (${listing.priceType || 'negotiable'})
+Location: ${listing.district}${listing.town ? `, ${listing.town}` : ''}
+
+View the full post and pictures:`;
     return { url, text, title };
   };
 
@@ -434,7 +441,8 @@ export const ListingDetailModal: React.FC = () => {
     if (!listing) return;
     api.trackContact(listing.id, 'share').catch(() => {});
     const { text, url } = getShareDetails();
-    const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(`${text}\n${url}`)}`;
+    const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(`${text}
+${url}`)}`;
     window.open(waUrl, '_blank', 'noopener,noreferrer');
     addToast('Opening WhatsApp to share ad...', 'info');
   };
@@ -1212,7 +1220,10 @@ export const ListingDetailModal: React.FC = () => {
           </div>
         </div>
       )}
-      {showCallbackRequest && listing && (\n        <CallbackRequestModal listing={listing} currentUser={currentUser} onClose={() => setShowCallbackRequest(false)} onSubmitted={() => { setShowCallbackRequest(false); addToast('Your callback request has been sent to the seller.', 'success'); }} />\n      )}\n      {/* Boost Modal */}
+      {showCallbackRequest && listing && (
+        <CallbackRequestModal listing={listing} currentUser={currentUser} onClose={() => setShowCallbackRequest(false)} onSubmitted={() => { setShowCallbackRequest(false); addToast('Your callback request has been sent to the seller.', 'success'); }} />
+      )}
+      {/* Boost Modal */}
       {isBoostModalOpen && listing && (
         <BoostListingModal
           listing={listing}
