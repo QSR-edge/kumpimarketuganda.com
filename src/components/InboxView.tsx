@@ -98,7 +98,8 @@ export const InboxView: React.FC = () => {
 
   const openConversation = async (conversation: Conversation) => {
     if (!currentUser) return;
-    navigateInbox('messages', conversation.id);\n    setSelected(conversation);
+    navigateInbox('messages', conversation.id);
+    setSelected(conversation);
     try { setSelected(await api.getConversationById(conversation.id, currentUser) || conversation); }
     catch { /* Keep the cached conversation visible immediately. */ }
   };
