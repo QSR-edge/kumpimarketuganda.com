@@ -2467,10 +2467,14 @@ export const api = {
     }>(`?action=listing-ratings&listingId=${encodeURIComponent(listingId)}`);
   },
   submitListingRating: async (payload: { listingId: string; productRating: number; sellerRating: number; reviewText?: string }) => {
-    return fetchD1Json<{ success: boolean; message?: string }>('?action=submit-listing-rating', {
+    const result = await fetchD1Json<{ success?: boolean; message?: string; error?: string }>('?action=submit-listing-rating', {
       method: 'POST',
       body: JSON.stringify(payload)
     });
+    if (!result?.success) {
+      throw new Error(result?.error || 'Your rating was not confirmed as saved. Please try again.');
+    }
+    return result;
   },
   trackView: async (id: string) => {
     if (!id) return { success: false };
