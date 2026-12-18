@@ -223,6 +223,21 @@ export const ListingDetailModal: React.FC = () => {
       })
       .finally(() => setIsLoading(false));
   }, [selectedListingId]);
+  
+  // Keep the existing listing detail modal addressable as a shareable page URL.
+  // Closing the detail view returns to the page from which it was opened.
+  useEffect(() => {
+    const isProductPath = /^\/product\/[^/]+\/?$/.test(window.location.pathname);
+    if (selectedListingId) {
+      const nextPath = `/product/${encodeURIComponent(selectedListingId)}`;
+      if (window.location.pathname !== nextPath) {
+        window.history.pushState({ ...(window.history.state || {}), kmuProduct: selectedListingId }, '', nextPath);
+      }
+      return;
+    }
+    if (isProductPath) window.history.back();
+  }, [selectedListingId]);
+
 
   useEffect(() => {
     if (listing) {
