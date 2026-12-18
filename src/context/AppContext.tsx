@@ -1146,13 +1146,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setIsFirebaseAuthReady(true);
       await fbUser.getIdToken(true).catch(() => null);
 
-      let profile: User | null = null;
-      let profileFetchError: any = null;
-      try {
-        profile = await api.getMyProfile(fbUser);
-      } catch (err) {
-        profileFetchError = err;
-      }
+      // A valid Firebase sign-in must not fail because one profile request
+      // was delayed or dropped on mobile data. Reuse the shared bounded retry.
+      const { profile, error: profileFetchError } = await fetchAuthoritativeProfile(fbUser);
       if (!profile && !profileFetchError && isAdminEmail) {
         profile = buildAdminBootstrap(fbUser, userLocation);
         await saveUserToD1(profile).catch(() => {});
@@ -1559,98 +1555,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     beginAuthVerification();
     try {
       localStorage.removeItem(EXPLICIT_LOGOUT_KEY);
-    } catch {}
-    clearPendingGoogleRedirect();
-
-    let redirectingAway = false;
-    try {
-      // CRITICAL: Invoke signInWithPopup synchronously inside the user click callstack
-      // with ZERO awaits beforehand. This avoids browser storage-partitioning issues
-      // ("missing initial state" on signInWithRedirect) and preserves transient user activation.
-      const cred = await signInWithPopup(auth, googleProvider);
-      await ensureAuthPersistence().catch(() => {});
       clearPendingGoogleRedirect();
-      return await finalizeGoogleFirebaseUser(cred.user, detectedLoc);
+      await ensureAuthPersistence();
+      const storedPending = writePendingGoogleRedirect({ district: detectedLoc, mode });
+      if (!storedPending) {
+        throw new Error('Your browser is blocking the secure sign-in storage required by Google. Enable site storage and try again.');
+      }
+      // Use one predictable Google flow on mobile: start the redirect directly
+      // from the user's tap, then complete it once in initializeAuthSession.
+      await signInWithRedirect(auth, googleProvider);
+      return { success: false, error: 'Google sign-in is continuing.' };
     } catch (err: any) {
-      if (err?.code === 'auth/popup-closed-by-user' || err?.code === 'auth/cancelled-popup-request') {
-        const cancelledMsg = 'Google sign-in was closed before finishing. Tap Continue with Google to try again.';
-        addToast(cancelledMsg, 'info');
-        return { success: false, error: cancelledMsg };
-      }
-
-      if (
-        err?.code === 'auth/popup-blocked' ||
-        err?.code === 'auth/operation-not-supported-in-this-environment'
-      ) {
-        const isEmbedded = (() => {
-          try {
-            return typeof window !== 'undefined' && window.self !== window.top;
-          } catch {
-            return true;
-          }
-        })();
-        if (isEmbedded) {
-          const embeddedMsg =
-            'Your browser blocked the Google sign-in popup inside this embedded window. Allow popups for this site or open this link in a new browser tab to sign in.';
-          addToast(embeddedMsg, 'error');
-          return { success: false, error: embeddedMsg };
-        }
-
-        try {
-          await ensureAuthPersistence();
-          const storedPending = writePendingGoogleRedirect({ district: detectedLoc, mode });
-          if (!storedPending) {
-            throw new Error(
-              'Your browser is blocking the storage required for secure Google sign-in. Enable site storage and try again.'
-            );
-          }
-          addToast('Opening Google sign-in...', 'info');
-          redirectingAway = true;
-          await signInWithRedirect(auth, googleProvider);
-          // signInWithRedirect navigates away; if execution continues, redirect was cancelled/blocked.
-          redirectingAway = false;
-          clearPendingGoogleRedirect();
-          const stalledMsg = 'Google sign-in could not open. Please allow popups or redirects in your browser and try again.';
-          addToast(stalledMsg, 'error');
-          return { success: false, error: stalledMsg };
-        } catch (redirErr: any) {
-          redirectingAway = false;
-          clearPendingGoogleRedirect();
-          err = redirErr;
-        }
-      }
-
+      clearPendingGoogleRedirect();
       if (err?.code === 'auth/unauthorized-domain') {
         const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
-        const msg = `Google sign-in is not yet authorized on ${host}. Add ${host} in Firebase Authentication -> Settings -> Authorized domains.`;
+        const msg = `Google sign-in is not yet authorized on ${host}. Add ${host} in Firebase Authentication -> Authorized domains.`;
         addToast(msg, 'error');
         return { success: false, error: msg };
       }
-
       if (err?.code === 'auth/account-exists-with-different-credential') {
         const msg = 'This email is already registered with Email & Password. Please sign in using your password.';
         addToast(msg, 'error');
         return { success: false, error: msg };
       }
-
-      if (
-        err?.code === 'auth/missing-initial-state' ||
-        err?.code === 'auth/web-storage-unsupported' ||
-        err?.code === 'auth/unsupported-persistence-type'
-      ) {
-        const msg =
-          'Your browser blocked sign-in storage for Google redirect. Allow popups for this site or open Kumpi Market in Chrome/Safari.';
+      if (err?.code === 'auth/missing-initial-state' || err?.code === 'auth/web-storage-unsupported' || err?.code === 'auth/unsupported-persistence-type') {
+        const msg = 'Google sign-in storage was blocked by this browser. Open Kumpi Market directly in Chrome and allow site storage, then try again.';
         addToast(msg, 'error');
         return { success: false, error: msg };
       }
-
+      if (err?.code === 'auth/network-request-failed') {
+        const msg = 'Network interrupted Google sign-in. Please check your connection and try once more.';
+        addToast(msg, 'error');
+        return { success: false, error: msg };
+      }
       const msg = err?.message || 'Google sign-in could not start. Please try again.';
       addToast(msg, 'error');
       return { success: false, error: msg };
     } finally {
-      if (!redirectingAway) {
-        endAuthVerification();
-      }
+      endAuthVerification();
     }
   };
 
