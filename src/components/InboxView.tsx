@@ -32,7 +32,7 @@ const ChatListingLinkPreview: React.FC<{ url: string }> = ({ url }) => {
       if (!['kumpimarketuganda.com', 'www.kumpimarketuganda.com'].includes(parsed.hostname.toLowerCase())) return;
       listingId = parsed.searchParams.get('ad') || '';
       if (!listingId) {
-        const pathMatch = parsed.pathname.match(/^\\/(?:listing|listings)\\/([^/]+)\\/?$/i);
+        const pathMatch = parsed.pathname.match(/^\/(?:listing|listings)\/([^/]+)\/?$/i);
         listingId = pathMatch ? decodeURIComponent(pathMatch[1]) : '';
       }
     } catch {}
@@ -44,7 +44,7 @@ const ChatListingLinkPreview: React.FC<{ url: string }> = ({ url }) => {
     return () => { active = false; };
   }, [url]);
   if (!listing) return null;
-  const images = (listing.images || []).filter((src): src is string => typeof src === 'string' && /^https?:\\/\\//i.test(src)).slice(0, 3);
+  const images = (listing.images || []).filter((src): src is string => typeof src === 'string' && /^https?:\/\//i.test(src)).slice(0, 3);
   const price = listing.priceType === 'negotiable' ? 'Negotiable' : listing.priceType === 'contact_for_price' ? 'Contact seller' : `UGX ${Number(listing.price || 0).toLocaleString()}`;
   return <a href={url} target="_blank" rel="noopener noreferrer" className="my-2 block max-w-sm overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 no-underline shadow-sm">
     {images.length > 0 && <div className={images.length > 1 ? 'grid grid-cols-2 gap-0.5 bg-slate-100' : 'block'}>
@@ -75,7 +75,7 @@ const renderMessageText = (value: string, onOpenImage: (src: string) => void) =>
     try {
       const parsed = new URL(safeUrl);
       isKumpiListing = ['kumpimarketuganda.com', 'www.kumpimarketuganda.com'].includes(parsed.hostname.toLowerCase()) &&
-        (Boolean(parsed.searchParams.get('ad')) || /^\\/(?:listing|listings)\\/[^/]+\\/?$/i.test(parsed.pathname));
+        (Boolean(parsed.searchParams.get('ad')) || /^\/(?:listing|listings)\/[^/]+\/?$/i.test(parsed.pathname));
     } catch {}
     if (isKumpiListing) nodes.push(<ChatListingLinkPreview key={`listing-preview-${match.index}`} url={safeUrl} />);
     if (isImage) {
