@@ -2460,8 +2460,8 @@ export const api = {
     if (!listingId) return null;
     return fetchD1Json<{
       success: boolean;
-      product: { average: number; count: number };
-      seller: { average: number; count: number };
+      product: { average: number; count: number; breakdown?: number[] };
+      seller: { average: number; count: number; breakdown?: number[] };
       myRating: { productRating: number; sellerRating: number } | null;
       canRate: boolean;
     }>(`?action=listing-ratings&listingId=${encodeURIComponent(listingId)}`);
