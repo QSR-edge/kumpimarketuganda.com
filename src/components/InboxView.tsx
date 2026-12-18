@@ -106,13 +106,13 @@ export const InboxView: React.FC = () => {
   }, [refreshDataCounter]);
 
   const ordered = useMemo(() => [...conversations].sort((a,b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime()), [conversations]);
+  const counterpart = (c: Conversation) => c.buyerId === currentUser?.id ? c.sellerName : c.buyerName;
+  const lastMessage = (c: Conversation) => c.messages?.[c.messages.length - 1];
   const filteredConversations = useMemo(() => {
     const query = conversationSearch.trim().toLowerCase();
     if (!query) return ordered;
     return ordered.filter(c => [counterpart(c), c.listingTitle, lastMessage(c)?.text].some(value => String(value || '').toLowerCase().includes(query)));
   }, [ordered, conversationSearch, currentUser?.id]);
-  const counterpart = (c: Conversation) => c.buyerId === currentUser?.id ? c.sellerName : c.buyerName;
-  const lastMessage = (c: Conversation) => c.messages?.[c.messages.length - 1];
 
   useEffect(() => {
     if (selected) messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
