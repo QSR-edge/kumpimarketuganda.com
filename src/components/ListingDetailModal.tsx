@@ -788,7 +788,7 @@ export const ListingDetailModal: React.FC = () => {
                             <span>{isPhoneRevealed ? listing.sellerPhone : 'Call Seller (Show Number)'}</span>
                           </button>
 
-                          {listing.sellerWhatsapp && (
+                          {(listing.sellerWhatsapp || canMessageSeller) && (
                             <button
                               onClick={handleOpenContactOptions}
                               className="w-full min-h-[42px] flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg font-bold text-xs text-white bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-2xs cursor-pointer"
