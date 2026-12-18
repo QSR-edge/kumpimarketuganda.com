@@ -142,7 +142,7 @@ export const InboxView: React.FC = () => {
   };
 
   if (selected) return (
-    <main className="h-full min-h-0 max-h-full bg-[#efeae2] flex flex-col overflow-hidden overscroll-none">
+    <main className="fixed inset-0 z-[100] h-[100dvh] min-h-0 max-h-[100dvh] w-screen bg-[#efeae2] flex flex-col overflow-hidden overscroll-none">
       <header className="z-10 shrink-0 bg-[#f8faf9] border-b border-slate-200 px-3 sm:px-4 py-2.5 flex items-center gap-2.5 shadow-sm">
         <button onClick={() => window.history.back()} aria-label="Back to Inbox" className="h-10 w-10 shrink-0 rounded-full hover:bg-slate-100 grid place-items-center"><ArrowLeft size={21}/></button>
         <span className="h-10 w-10 shrink-0 rounded-full bg-emerald-700 text-white grid place-items-center text-sm font-extrabold">{getInitials(counterpart(selected))}</span>
@@ -169,7 +169,7 @@ export const InboxView: React.FC = () => {
   );
 
   return (
-    <main className="h-full min-h-0 max-h-full bg-[#f3f7f5] flex flex-col overflow-hidden overscroll-none">
+    <main className="fixed inset-0 z-[100] h-[100dvh] min-h-0 max-h-[100dvh] w-screen bg-[#f3f7f5] flex flex-col overflow-hidden overscroll-none">
       {inboxSection === 'home' ? (
         <>
           <header className="shrink-0 bg-white px-4 py-4 border-b border-slate-200">
