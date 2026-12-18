@@ -552,6 +552,11 @@ var USERS_SCHEMA_STATEMENTS = [
     count INTEGER NOT NULL,
     reset_at INTEGER NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS user_suggestions (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'under_review',
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL, raw_json TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_suggestions_user_created ON user_suggestions(user_id, created_at)`,
   `CREATE TABLE IF NOT EXISTS privacy_dedupe (
     dedupe_key TEXT PRIMARY KEY,
     expires_at INTEGER NOT NULL
@@ -2057,6 +2062,19 @@ async function handlePrivateAccountApi(request, url, env) {
       }).filter(Boolean);
       return jsonResponse(request, { success: true, requests }, 200, "GET, OPTIONS", void 0, env);
     }
+    if (action === "my-suggestions") {
+      const targetId = callerUser?.id || auth.uid;
+      const qRes = callerIsAdmin ? await usersDb.prepare(`SELECT raw_json FROM user_suggestions ORDER BY created_at DESC LIMIT 300`).all() : await usersDb.prepare(`SELECT raw_json FROM user_suggestions WHERE user_id = ? ORDER BY created_at DESC LIMIT 100`).bind(targetId).all();
+      const suggestions = [];
+      for (const row of qRes.results || []) {
+        try {
+          const item = JSON.parse(row.raw_json);
+          if (item?.id) suggestions.push(item);
+        } catch {
+        }
+      }
+      return jsonResponse(request, { success: true, configured: true, suggestions }, 200, "GET, OPTIONS", void 0, env);
+    }
     if (action === "privacy-requests") {
       const wantsAll = url.searchParams.get("all") === "1";
       if (wantsAll && !callerIsAdmin) {
@@ -2226,6 +2244,25 @@ async function handlePrivateAccountApi(request, url, env) {
     if (parsed.errorResponse) return parsed.errorResponse;
     const body = parsed.body || {};
     const postAction = String(url.searchParams.get("action") || body.action || "").trim().toLowerCase();
+    if (postAction === "create-suggestion") {
+      if (!auth) return jsonResponse(request, { success: false, error: "Please sign in to submit a suggestion." }, 401, "POST, OPTIONS", void 0, env);
+      const existing = rawCallerUser || await findRawUserForAuth(usersDb, auth);
+      if (!existing) return jsonResponse(request, { success: false, error: "Complete your account registration before submitting a suggestion." }, 403, "POST, OPTIONS", void 0, env);
+      if (existing.accountStatus === "suspended" || existing.accountStatus === "banned") return jsonResponse(request, { success: false, error: "Restricted accounts cannot submit suggestions." }, 403, "POST, OPTIONS", void 0, env);
+      const rl = await enforceRateLimit(usersDb, "suggestion:" + auth.uid, 3, 1800);
+      if (!rl.allowed) return jsonResponse(request, { success: false, code: "RATE_LIMITED", error: "You have submitted several suggestions recently. Please try again later." }, 429, "POST, OPTIONS", { "Retry-After": String(rl.retryAfterSec) }, env);
+      const category = String(body.category || "").trim();
+      if (!["new_feature", "improvement", "bug_report", "other"].includes(category)) return jsonResponse(request, { success: false, error: "Choose a valid suggestion category." }, 400, "POST, OPTIONS", void 0, env);
+      const title = sanitizePlainTextInput(body.title, 120);
+      const description = sanitizePlainTextInput(body.description, 2e3);
+      if (title.length < 4 || description.length < 15) return jsonResponse(request, { success: false, error: "Enter a title of at least 4 characters and details of at least 15 characters." }, 400, "POST, OPTIONS", void 0, env);
+      if (containsDangerousMarkup(String(body.title || "") + " " + String(body.description || ""))) return jsonResponse(request, { success: false, error: "Invalid markup content rejected." }, 400, "POST, OPTIONS", void 0, env);
+      const now = nowIso();
+      const suggestion = { id: "sug_" + Date.now() + "_" + Math.random().toString(36).slice(2, 8), userId: String(existing.id || auth.uid), userName: sanitizePlainTextInput(existing.name || auth.name || "Kumpi Market user", 120), category, title, description, status: "under_review", createdAt: now, updatedAt: now };
+      const saved = await usersDb.prepare(`INSERT INTO user_suggestions (id, user_id, status, created_at, updated_at, raw_json) VALUES (?, ?, ?, ?, ?, ?)`).bind(suggestion.id, suggestion.userId, suggestion.status, now, now, JSON.stringify(suggestion)).run();
+      if (saved.success === false) return jsonResponse(request, { success: false, error: "We could not save your suggestion. Please try again." }, 502, "POST, OPTIONS", void 0, env);
+      return jsonResponse(request, { success: true, configured: true, suggestion }, 201, "POST, OPTIONS", void 0, env);
+    }
     if (postAction === "privacy-complaint") {
       const rlIp = await enforceRateLimit(usersDb, `complaint:ip:${ip}`, 5, 600);
       if (!rlIp.allowed) {
