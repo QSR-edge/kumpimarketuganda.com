@@ -193,7 +193,7 @@ export const InboxView: React.FC = () => {
       ) : (
         <>
           <header className="shrink-0 bg-white px-3 py-3 border-b border-slate-200 flex items-center gap-3">
-            <button type="button" onClick={() => setInboxSection('home')} aria-label="Back to Inbox" className="h-10 w-10 rounded-full bg-slate-100 grid place-items-center"><ArrowLeft size={19}/></button>
+            <button type="button" onClick={() => window.history.back()} aria-label="Back to Inbox" className="h-10 w-10 rounded-full bg-slate-100 grid place-items-center"><ArrowLeft size={19}/></button>
             <div className="min-w-0"><h1 className="text-xl font-extrabold text-slate-950">Messages</h1><p className="text-xs text-slate-500">Your private conversations</p></div>
             <button onClick={() => void loadConversations()} disabled={loading} aria-label="Refresh messages" className="ml-auto p-2.5 rounded-full text-slate-600 hover:bg-slate-100 disabled:opacity-50"><RefreshCw size={16} className={loading ? 'animate-spin' : ''}/></button>
           </header>
