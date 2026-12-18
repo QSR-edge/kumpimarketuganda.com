@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { ProtectedKycImage } from './ProtectedKycImage';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { api } from '../lib/api';
 import {
   PlusCircle,
   User,
@@ -27,6 +28,7 @@ import {
 export const Header: React.FC = () => {
   const {
     currentUser,
+    settings,
     needsOnboarding,
     currentView,
     setCurrentView,
@@ -68,20 +70,56 @@ export const Header: React.FC = () => {
   useEffect(() => {
     if (!currentUser?.id) { setProfileNotificationCount(0); return; }
     const storageKey = `kmu_notification_total_${currentUser.id}`;
+    let active = true;
+    const readIds = (kind: string): Set<string> => {
+      try {
+        const raw = localStorage.getItem(`kmu_inbox_read_${kind}_${currentUser.id}`);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return new Set(Array.isArray(parsed) ? parsed.map(String) : []);
+      } catch { return new Set(); }
+    };
     const syncCount = () => {
       try {
         const value = Number(localStorage.getItem(storageKey) || 0);
         setProfileNotificationCount(Number.isFinite(value) ? Math.max(0, value) : 0);
       } catch { setProfileNotificationCount(0); }
     };
+    const refreshNotifications = async () => {
+      try {
+        const [conversations, wanted] = await Promise.all([
+          api.getConversations(currentUser),
+          api.getWantedRequests({ district: 'all', categoryId: '' }, true).catch(() => [])
+        ]);
+        if (!active) return;
+        const messageRead = readIds('messages');
+        const wantedRead = readIds('wanted');
+        const unreadMessages = conversations.reduce((total, conversation) =>
+          total + (conversation.messages || []).filter(message =>
+            message.senderId !== currentUser.id && !messageRead.has(String(message.id))
+          ).length, 0);
+        const unreadWanted = Array.isArray(wanted)
+          ? wanted.filter(request => !wantedRead.has(String(request.id))).length
+          : 0;
+        const notice = settings?.heroNotice?.trim() || '';
+        const unreadAnnouncement = notice && !readIds('announcements').has(notice) ? 1 : 0;
+        const total = unreadMessages + unreadWanted + unreadAnnouncement;
+        try { localStorage.setItem(storageKey, String(total)); } catch {}
+        setProfileNotificationCount(total);
+        window.dispatchEvent(new Event('kmu-inbox-count'));
+      } catch { syncCount(); }
+    };
     syncCount();
+    void refreshNotifications();
+    const poll = window.setInterval(() => { void refreshNotifications(); }, 30000);
     window.addEventListener('kmu-inbox-count', syncCount);
     window.addEventListener('storage', syncCount);
     return () => {
+      active = false;
+      window.clearInterval(poll);
       window.removeEventListener('kmu-inbox-count', syncCount);
       window.removeEventListener('storage', syncCount);
     };
-  }, [currentUser?.id]);
+  }, [currentUser?.id, settings?.heroNotice]);
 
   const notificationBadge = (count: number) => count > 99 ? '99+' : String(count);
 
