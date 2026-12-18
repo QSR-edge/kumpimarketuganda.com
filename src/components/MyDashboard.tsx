@@ -1266,28 +1266,6 @@ export const MyDashboard: React.FC = () => {
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => {
-              void openUploadFlow();
-            }}
-            className={`px-3 sm:px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs ${
-              canPostAds
-                ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
-                : 'bg-slate-200 text-slate-600 border border-slate-300'
-            }`}
-          >
-            {canPostAds ? <PlusCircle className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5 text-rose-500" />}
-            <span className="hidden sm:inline">
-              {!canPostAds
-                ? 'Posting Restricted'
-                : userSubscription?.isActive && userSubscription.availableSlots > 0
-                  ? `Upload Product (${userSubscription.availableSlots} Slots)`
-                  : `Post New Ad (UGX ${publishingFeeUgx.toLocaleString()})`}
-            </span>
-            <span className="sm:hidden font-bold">Post Ad</span>
-          </button>
-
-          <button
-            type="button"
             onClick={loadDashboardData}
             title="Refresh Dashboard"
             className="px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
