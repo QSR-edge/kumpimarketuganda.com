@@ -176,6 +176,7 @@ export const Header: React.FC = () => {
               <HelpCircle className="w-4 h-4 text-orange-200 shrink-0" />
               <span>How It Works</span>
             </button>
+            <button onClick={() => handleNav('community_guidelines')} className="px-3 py-2 rounded-lg hover:bg-white/15 text-white/95 hover:text-white transition-colors whitespace-nowrap flex items-center gap-1.5 shrink-0 text-[13px] font-bold cursor-pointer"><ShieldCheck className="w-4 h-4 text-orange-200" /><span>Community Guidelines</span></button>
           </nav>
 
           {/* Zone 3: Primary Action & Role Switcher */}
