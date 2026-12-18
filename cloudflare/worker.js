@@ -3789,13 +3789,13 @@ async function handleD1(request, url, env) {
       await ensureD1Schema(db);
       const listingId = String(url.searchParams.get('listingId') || '').trim();
       if (!listingId) return jsonResponse({ success: false, error: "Listing id is required." }, 400);
-      const listingRow = await db.prepare(`SELECT seller_id FROM listings WHERE id = ? LIMIT 1`).bind(listingId).first<{ seller_id: string }>();
+      const listingRow = await db.prepare(`SELECT seller_id FROM listings WHERE id = ? LIMIT 1`).bind(listingId).first();
       if (!listingRow?.seller_id) return jsonResponse({ success: false, error: "Listing not found." }, 404);
       const sellerId = String(listingRow.seller_id);
       const [productStats, sellerStats, mine] = await Promise.all([
-        db.prepare(`SELECT AVG(product_rating) AS average, COUNT(*) AS count FROM marketplace_ratings WHERE listing_id = ?`).bind(listingId).first<{ average: number; count: number }>(),
-        db.prepare(`SELECT AVG(seller_rating) AS average, COUNT(*) AS count FROM marketplace_ratings WHERE seller_id = ?`).bind(sellerId).first<{ average: number; count: number }>(),
-        auth ? db.prepare(`SELECT product_rating, seller_rating FROM marketplace_ratings WHERE listing_id = ? AND reviewer_id = ? LIMIT 1`).bind(listingId, callerUser?.id || auth.uid).first<{ product_rating: number; seller_rating: number }>() : Promise.resolve(null),
+        db.prepare(`SELECT AVG(product_rating) AS average, COUNT(*) AS count FROM marketplace_ratings WHERE listing_id = ?`).bind(listingId).first(),
+        db.prepare(`SELECT AVG(seller_rating) AS average, COUNT(*) AS count FROM marketplace_ratings WHERE seller_id = ?`).bind(sellerId).first(),
+        auth ? db.prepare(`SELECT product_rating, seller_rating FROM marketplace_ratings WHERE listing_id = ? AND reviewer_id = ? LIMIT 1`).bind(listingId, callerUser?.id || auth.uid).first() : Promise.resolve(null),
       ]);
       return jsonResponse({
         success: true,
@@ -4829,7 +4829,7 @@ async function handleD1(request, url, env) {
       if (!listingId || !Number.isInteger(productRating) || productRating < 1 || productRating > 5 || !Number.isInteger(sellerRating) || sellerRating < 1 || sellerRating > 5) {
         return jsonResponse({ success: false, error: "Choose a 1–5 star rating for both the product and seller." }, 400);
       }
-      const listingRow = await db.prepare(`SELECT seller_id, status FROM listings WHERE id = ? LIMIT 1`).bind(listingId).first<{ seller_id: string; status: string }>();
+      const listingRow = await db.prepare(`SELECT seller_id, status FROM listings WHERE id = ? LIMIT 1`).bind(listingId).first();
       if (!listingRow?.seller_id || listingRow.status !== 'active') return jsonResponse({ success: false, error: "This listing is not available for rating." }, 404);
       const reviewerId = String(callerUser?.id || auth.uid);
       const sellerId = String(listingRow.seller_id);
