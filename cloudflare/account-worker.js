@@ -2088,7 +2088,6 @@ async function handlePrivateAccountApi(request, url, env) {
       }
       return jsonResponse(request, { success: true, configured: true, requests }, 200, "GET, OPTIONS", void 0, env);
     }
-
     if (action === "privacy-requests") {
       const wantsAll = url.searchParams.get("all") === "1";
       if (wantsAll && !callerIsAdmin) {
@@ -2304,13 +2303,15 @@ async function handlePrivateAccountApi(request, url, env) {
       if (!id || !["contacted", "completed"].includes(status)) return jsonResponse(request, { success: false, error: "A valid request and status are required." }, 400, "POST, OPTIONS", void 0, env);
       const row = await usersDb.prepare(`SELECT raw_json FROM privacy_requests WHERE id = ? AND type = 'callback_request' LIMIT 1`).bind(id).first();
       let rec = null;
-      try { rec = row?.raw_json ? JSON.parse(row.raw_json) : null; } catch {}
+      try {
+        rec = row?.raw_json ? JSON.parse(row.raw_json) : null;
+      } catch {
+      }
       if (!rec || rec.sellerId !== String(callerUser.id || auth.uid)) return jsonResponse(request, { success: false, error: "Only the seller can update this callback request." }, 403, "POST, OPTIONS", void 0, env);
       const updated = { ...rec, status, updatedAt: nowIso() };
       const ok = await runUserBatchMutations(usersDb, buildPrivacyRequestMutation({ ...updated, userId: rec.sellerId, email: auth.email || "" }));
       return jsonResponse(request, { success: Boolean(ok), request: updated }, ok ? 200 : 502, "POST, OPTIONS", void 0, env);
     }
-
     if (postAction === "privacy-complaint") {
       const rlIp = await enforceRateLimit(usersDb, `complaint:ip:${ip}`, 5, 600);
       if (!rlIp.allowed) {
