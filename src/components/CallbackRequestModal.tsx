@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X, PhoneCall, ShieldCheck, Send } from 'lucide-react';
 import { Advertisement, User } from '../types';
-import { api } from '../lib/api';
+import { api } from '../lib/api';\nimport { useApp } from '../context/AppContext';
 
 interface Props {
   listing: Advertisement;
@@ -11,7 +11,7 @@ interface Props {
 }
 
 export const CallbackRequestModal: React.FC<Props> = ({ listing, currentUser, onClose, onSubmitted }) => {
-  const [phone, setPhone] = useState(currentUser?.phone || '');
+  const { addToast } = useApp();\n  const [phone, setPhone] = useState(currentUser?.phone || '');
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
   useEffect(() => {
@@ -36,7 +36,7 @@ export const CallbackRequestModal: React.FC<Props> = ({ listing, currentUser, on
       });
       onSubmitted();
     } catch (error: any) {
-      window.dispatchEvent(new CustomEvent('kmu-toast', { detail: { message: error?.message || 'Could not send your callback request.', type: 'error' } }));
+      addToast(error?.message || 'Could not send your callback request.', 'error');
     } finally { setSending(false); }
   };
 
