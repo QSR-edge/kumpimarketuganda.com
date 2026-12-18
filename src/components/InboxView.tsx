@@ -37,10 +37,9 @@ const renderMessageText = (value: string, onOpenImage: (src: string) => void) =>
     if (match.index > cursor) nodes.push(text.slice(cursor, match.index));
     let isImage = false;
     try { isImage = /\.(?:avif|gif|jpe?g|png|webp|bmp)(?:$)/i.test(new URL(safeUrl).pathname); } catch {}
+    nodes.push(<a key={`url-${match.index}`} href={safeUrl} target="_blank" rel="noopener noreferrer" className="text-blue-600 underline decoration-blue-500 break-all">{raw}</a>);
     if (isImage) {
       nodes.push(<button key={`image-link-${match.index}`} type="button" onClick={() => onOpenImage(safeUrl)} className="my-2 block max-w-full overflow-hidden rounded-xl"><img src={safeUrl} alt="Image shared by link" loading="lazy" referrerPolicy="no-referrer" className="max-h-64 max-w-full rounded-xl object-contain" onError={e => { e.currentTarget.style.display = 'none'; }} /></button>);
-    } else {
-      nodes.push(<a key={`url-${match.index}`} href={safeUrl} target="_blank" rel="noopener noreferrer" className="text-blue-600 underline decoration-blue-500 break-all">{raw}</a>);
     }
     if (trailing) nodes.push(trailing);
     cursor = match.index + match[0].length;
