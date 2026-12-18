@@ -53,6 +53,7 @@ export const ListingDetailModal: React.FC = () => {
     currentUser,
     setReportListingTarget,
     addToast,
+    setCurrentView,
     triggerDataRefresh
   } = useApp();
 
@@ -62,6 +63,8 @@ export const ListingDetailModal: React.FC = () => {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isBoostModalOpen, setIsBoostModalOpen] = useState(false);
+  const [showContactOptions, setShowContactOptions] = useState(false);
+  const [isStartingInAppChat, setIsStartingInAppChat] = useState(false);
 
   const isAdmin = Boolean(currentUser && (currentUser.role === 'admin' || currentUser.email?.toLowerCase().trim() === 'saviorquest3@gmail.com'));
   const currentUid = (currentUser as any)?.uid;
@@ -336,6 +339,40 @@ export const ListingDetailModal: React.FC = () => {
     const title = listing.title || 'Listing';
     const text = encodeURIComponent(`Hello ${seller}, I am contacting you regarding your listing "${title}" on Kumpi Market Uganda. Is it still available?`);
     window.open(`https://wa.me/${cleanPhone}?text=${text}`, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleOpenContactOptions = () => {
+    if (!listing) return;
+    if (!canContactSellers && !canMessageSeller) {
+      addToast('Contacting this seller is restricted on your account.', 'error');
+      return;
+    }
+    setShowContactOptions(true);
+  };
+
+  const handleInAppChat = async () => {
+    if (!listing) return;
+    if (!currentUser) {
+      setShowContactOptions(false);
+      addToast('Please sign in to chat with the seller.', 'info');
+      return;
+    }
+    if (!canMessageSeller) {
+      addToast('Messaging is currently restricted on your account.', 'error');
+      return;
+    }
+    setIsStartingInAppChat(true);
+    try {
+      const conversation = await api.createConversation(listing.id, `Hello, I am interested in your listing "${listing.title || 'item'}". Is it still available?`, currentUser, listing);
+      api.trackContact(listing.id, 'message').catch(() => {});
+      setShowContactOptions(false);
+      window.history.pushState({ ...(window.history.state || {}), kmuApp: true, kmuView: 'inbox', kmuInbox: true }, '', `/inbox/messages/${encodeURIComponent(conversation.id)}`);
+      setCurrentView('inbox');
+    } catch (err: any) {
+      addToast(err?.message || 'Unable to start the in-app chat. Please try again.', 'error');
+    } finally {
+      setIsStartingInAppChat(false);
+    }
   };
 
   const handleShareWhatsApp = () => {
@@ -753,11 +790,11 @@ export const ListingDetailModal: React.FC = () => {
 
                           {listing.sellerWhatsapp && (
                             <button
-                              onClick={handleWhatsApp}
+                              onClick={handleOpenContactOptions}
                               className="w-full min-h-[42px] flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg font-bold text-xs text-white bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-2xs cursor-pointer"
                             >
                               <MessageCircle className="w-4 h-4" />
-                              <span>Chat on WhatsApp</span>
+                              <span>Message Seller</span>
                             </button>
                           )}
                         </>
@@ -1063,6 +1100,18 @@ export const ListingDetailModal: React.FC = () => {
                 )}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+      {showContactOptions && listing && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/55 p-4" onClick={() => !isStartingInAppChat && setShowContactOptions(false)}>
+          <div role="dialog" aria-modal="true" aria-labelledby="contact-options-title" className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div><h2 id="contact-options-title" className="text-base font-extrabold text-slate-900">Choose how to contact the seller</h2><p className="mt-1 text-xs text-slate-500">Select your preferred messaging option.</p></div>
+              <button type="button" aria-label="Close" onClick={() => setShowContactOptions(false)} disabled={isStartingInAppChat} className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100">×</button>
+            </div>
+            {canMessageSeller && <button type="button" onClick={handleInAppChat} disabled={isStartingInAppChat} className="mb-2 flex w-full items-center gap-3 rounded-xl border border-slate-200 p-3 text-left hover:border-orange-300 hover:bg-orange-50 disabled:opacity-60"><span className="flex h-10 w-10 items-center justify-center rounded-full bg-orange-100 text-orange-700"><MessageCircle className="h-5 w-5" /></span><span><span className="block text-sm font-bold text-slate-900">{isStartingInAppChat ? 'Opening chat…' : 'In-app chat'}</span><span className="block text-xs text-slate-500">Message the seller inside Kumpi Market</span></span></button>}
+            {canContactSellers && listing.sellerWhatsapp && <button type="button" onClick={() => { setShowContactOptions(false); handleWhatsApp(); }} className="flex w-full items-center gap-3 rounded-xl border border-slate-200 p-3 text-left hover:border-emerald-300 hover:bg-emerald-50"><span className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-100 text-emerald-700"><WhatsAppIcon className="h-5 w-5" /></span><span><span className="block text-sm font-bold text-slate-900">WhatsApp</span><span className="block text-xs text-slate-500">Continue the conversation in WhatsApp</span></span></button>}
           </div>
         </div>
       )}
