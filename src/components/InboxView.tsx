@@ -373,7 +373,8 @@ export const InboxView: React.FC = () => {
                 const last = lastMessage(c);
                 const otherName = counterpart(c) || 'Kumpi user';
                 const readIds = currentUser?.id ? readIdSet(currentUser.id, 'messages') : new Set<string>();
-                const isUnread = Boolean(last && last.senderId !== currentUser?.id && !readIds.has(String(last.id)));
+                const unreadConversationCount = (c.messages || []).filter(m => m.senderId !== currentUser?.id && !readIds.has(String(m.id))).length;
+                const isUnread = unreadConversationCount > 0;
                 return <button key={c.id} onClick={() => void openConversation(c)} className="w-full min-h-[76px] px-4 py-3 flex gap-3 text-left border-b border-slate-100 hover:bg-emerald-50/60 active:bg-emerald-50 transition-colors">
                   <span className="relative h-12 w-12 rounded-full bg-emerald-100 text-emerald-800 grid place-items-center shrink-0 text-sm font-extrabold">{getInitials(otherName)}</span>
                   <span className="min-w-0 flex-1 self-center">
@@ -381,7 +382,7 @@ export const InboxView: React.FC = () => {
                     <span className="block text-[11px] font-medium text-emerald-800 truncate mt-0.5">{c.listingTitle || 'Kumpi Market chat'}</span>
                     <span className={`block text-xs truncate mt-0.5 ${isUnread ? 'font-semibold text-slate-700' : 'text-slate-500'}`}>{last?.text || 'Start a conversation'}</span>
                   </span>
-                  {isUnread && <span className="self-center h-2.5 w-2.5 rounded-full bg-emerald-600 shrink-0"/>}
+                  {unreadConversationCount > 0 && <span aria-label={`${unreadConversationCount} unread messages`} className="self-center min-w-[20px] h-5 px-1 rounded-full bg-red-600 text-white text-[10px] font-extrabold grid place-items-center tabular-nums shrink-0">{badgeCount(unreadConversationCount)}</span>}
                 </button>;
               })}
             </div>
