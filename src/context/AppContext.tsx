@@ -590,26 +590,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [selectedListingId, setSelectedListingId] = useState<string | null>(() => {
     try {
       if (typeof window !== 'undefined') {
+        const productMatch = window.location.pathname.match(/^\/product\/([^/]+)\/?$/);
+        if (productMatch) return decodeURIComponent(productMatch[1]);
         const params = new URLSearchParams(window.location.search);
         return params.get('ad') || null;
       }
     } catch {}
     return null;
   });
-
-  useEffect(() => {
-    try {
-      if (typeof window !== 'undefined') {
-        const url = new URL(window.location.href);
-        if (selectedListingId) {
-          url.searchParams.set('ad', selectedListingId);
-        } else {
-          url.searchParams.delete('ad');
-        }
-        window.history.replaceState({}, '', url.toString());
-      }
-    } catch {}
-  }, [selectedListingId]);
 
   const [isPostingAd, setIsPostingAdRaw] = useState<boolean>(false);
   const [isHowItWorksOpen, setIsHowItWorksOpen] = useState<boolean>(false);
