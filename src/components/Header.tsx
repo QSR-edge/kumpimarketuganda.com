@@ -521,6 +521,13 @@ export const Header: React.FC = () => {
               How It Works
             </button>
             <button
+              onClick={() => handleNav('community_guidelines')}
+              className="w-full text-left px-3 py-2.5 rounded-lg text-sm font-semibold text-slate-700 hover:bg-slate-50 hover:text-emerald-700 transition-colors cursor-pointer flex items-center gap-2"
+            >
+              <ShieldCheck className="w-4 h-4 text-emerald-600" />
+              <span>Community Guidelines</span>
+            </button>
+            <button
               onClick={() => {
                 setIsPricingOpen(true);
                 closeMobileMenu();
