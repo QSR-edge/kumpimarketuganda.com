@@ -2592,6 +2592,19 @@ async function handlePrivateAccountApi(
       for (const row of qRes.results || []) { try { const item = JSON.parse(row.raw_json); if (item?.id) suggestions.push(item); } catch {} }
       return jsonResponse(request, { success: true, configured: true, suggestions }, 200, 'GET, OPTIONS', undefined, env);
     }
+    if (action === 'callback-requests') {
+      const targetId = callerUser?.id || auth.uid;
+      const qRes = await usersDb.prepare(`SELECT raw_json FROM privacy_requests WHERE type = 'callback_request' ORDER BY created_at DESC LIMIT 500`).all<{ raw_json: string }>();
+      const requests: Record<string, any>[] = [];
+      for (const row of qRes.results || []) {
+        try {
+          const item = JSON.parse(row.raw_json);
+          if (item?.id && (item.sellerId === targetId || item.buyerId === targetId)) requests.push(item);
+        } catch {}
+      }
+      return jsonResponse(request, { success: true, configured: true, requests }, 200, 'GET, OPTIONS', undefined, env);
+    }
+
     if (action === 'privacy-requests') {
       const wantsAll = url.searchParams.get('all') === '1';
       if (wantsAll && !callerIsAdmin) {
@@ -2801,6 +2814,40 @@ async function handlePrivateAccountApi(
       if (saved.success === false) return jsonResponse(request, { success: false, error: 'We could not save your suggestion. Please try again.' }, 502, 'POST, OPTIONS', undefined, env);
       return jsonResponse(request, { success: true, configured: true, suggestion }, 201, 'POST, OPTIONS', undefined, env);
     }
+    if (postAction === 'create-callback-request') {
+      if (!auth || !callerUser) return jsonResponse(request, { success: false, error: 'Please sign in before requesting a callback.' }, 401, 'POST, OPTIONS', undefined, env);
+      if (callerUser.accountStatus === 'suspended' || callerUser.accountStatus === 'banned') return jsonResponse(request, { success: false, error: 'Restricted accounts cannot request callbacks.' }, 403, 'POST, OPTIONS', undefined, env);
+      const sellerId = String(body.sellerId || '').trim().slice(0, 160);
+      const listingId = String(body.listingId || '').trim().slice(0, 160);
+      const listingTitle = sanitizePlainTextInput(body.listingTitle || 'Marketplace listing', 160);
+      const buyerName = sanitizePlainTextInput(callerUser.name || auth.name || 'Kumpi Market user', 120);
+      const buyerPhone = String(body.buyerPhone || callerUser.phone || '').replace(/[^0-9+]/g, '').slice(0, 24);
+      const message = sanitizePlainTextInput(body.message || '', 600);
+      const buyerId = String(callerUser.id || auth.uid);
+      if (!sellerId || !listingId || sellerId === buyerId) return jsonResponse(request, { success: false, error: 'A valid seller and product are required.' }, 400, 'POST, OPTIONS', undefined, env);
+      if (buyerPhone.replace(/\D/g, '').length < 9) return jsonResponse(request, { success: false, error: 'Enter a valid phone number so the seller can call you.' }, 400, 'POST, OPTIONS', undefined, env);
+      if (containsDangerousMarkup(listingTitle + message + buyerName)) return jsonResponse(request, { success: false, error: 'Invalid content rejected.' }, 400, 'POST, OPTIONS', undefined, env);
+      const rl = await enforceRateLimit(usersDb, 'callback:' + buyerId, 5, 3600);
+      if (!rl.allowed) return jsonResponse(request, { success: false, error: 'You have made several callback requests recently. Please try again later.' }, 429, 'POST, OPTIONS', { 'Retry-After': String(rl.retryAfterSec) }, env);
+      const now = nowIso();
+      const rec = { id: 'cb_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8), type: 'callback_request', buyerId, buyerName, buyerPhone, sellerId, listingId, listingTitle, message, status: 'pending', createdAt: now, updatedAt: now };
+      const ok = await runUserBatchMutations(usersDb, buildPrivacyRequestMutation({ ...rec, userId: sellerId, email: auth.email || '' }));
+      return jsonResponse(request, { success: Boolean(ok), configured: true, persisted: Boolean(ok), request: rec }, ok ? 201 : 502, 'POST, OPTIONS', undefined, env);
+    }
+    if (postAction === 'update-callback-request') {
+      if (!auth || !callerUser) return jsonResponse(request, { success: false, error: 'Authentication required.' }, 401, 'POST, OPTIONS', undefined, env);
+      const id = String(body.id || '').trim();
+      const status = String(body.status || '').trim();
+      if (!id || !['contacted', 'completed'].includes(status)) return jsonResponse(request, { success: false, error: 'A valid request and status are required.' }, 400, 'POST, OPTIONS', undefined, env);
+      const row = await usersDb.prepare(`SELECT raw_json FROM privacy_requests WHERE id = ? AND type = 'callback_request' LIMIT 1`).bind(id).first<{ raw_json: string }>();
+      let rec: Record<string, any> | null = null;
+      try { rec = row?.raw_json ? JSON.parse(row.raw_json) : null; } catch {}
+      if (!rec || rec.sellerId !== String(callerUser.id || auth.uid)) return jsonResponse(request, { success: false, error: 'Only the seller can update this callback request.' }, 403, 'POST, OPTIONS', undefined, env);
+      const updated = { ...rec, status, updatedAt: nowIso() };
+      const ok = await runUserBatchMutations(usersDb, buildPrivacyRequestMutation({ ...updated, userId: rec.sellerId, email: auth.email || '' }));
+      return jsonResponse(request, { success: Boolean(ok), request: updated }, ok ? 200 : 502, 'POST, OPTIONS', undefined, env);
+    }
+
     if (postAction === 'privacy-complaint') {
       const rlIp = await enforceRateLimit(usersDb, `complaint:ip:${ip}`, 5, 600);
       if (!rlIp.allowed) {
