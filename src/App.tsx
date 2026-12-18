@@ -203,7 +203,7 @@ const AppContent: React.FC = () => {
   useEffect(() => {
     const productMatch = window.location.pathname.match(/^\/product\/([^/]+)\/?$/);
     if (productMatch) setSelectedListingId(decodeURIComponent(productMatch[1]));
-    const initialPath = window.location.pathname.replace(/\\/+$/, '') || '/';
+    const initialPath = window.location.pathname.replace(/\/+$/, '') || '/';
     const initialView = resolvePathView(initialPath);
     if (initialView && initialView !== currentView) {
       skipBrowserPushRef.current = true;
@@ -221,7 +221,7 @@ const AppContent: React.FC = () => {
     const handleBrowserBack = (event: PopStateEvent) => {
       const productMatch = window.location.pathname.match(/^\/product\/([^/]+)\/?$/);
       setSelectedListingId(productMatch ? decodeURIComponent(productMatch[1]) : null);
-      const normalizedPath = window.location.pathname.replace(/\\/+$/, '') || '/';
+      const normalizedPath = window.location.pathname.replace(/\/+$/, '') || '/';
       if (normalizedPath !== '/post' && isPostingAd) setIsPostingAd(false);
       const stateView = event.state?.kmuView;
       const pathView = resolvePathView(normalizedPath);
