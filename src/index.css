@@ -375,3 +375,60 @@
     gap: 20px;
   }
 }
+
+/* App-wide layout safety: prevent flex/grid children and long content from
+   forcing screens wider than the available viewport. */
+@layer base {
+  #root,
+  #root main,
+  #root section,
+  #root article {
+    min-width: 0;
+  }
+
+  #root :where(img, video, canvas, svg) {
+    max-width: 100%;
+  }
+
+  #root :where(p, h1, h2, h3, h4, label, a, button, span) {
+    overflow-wrap: anywhere;
+  }
+
+  #root :where(input, select, textarea) {
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  #root :where(.flex > *, .inline-flex > *, .grid > *) {
+    min-width: 0;
+  }
+}
+
+/* Keep common modal/dialog surfaces inside short phone viewports. */
+#root :where([role="dialog"], [aria-modal="true"]) {
+  box-sizing: border-box;
+  max-width: min(100vw - 1rem, 48rem);
+  max-height: calc(100dvh - 1.5rem);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@supports not (height: 100dvh) {
+  #root :where([role="dialog"], [aria-modal="true"]) {
+    max-height: calc(100vh - 1.5rem);
+  }
+}
+
+/* Respect device safe areas and leave room for the fixed bottom navigation. */
+@media (max-width: 639px) {
+  .kmu-main-scroll {
+    padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .kmu-bottom-nav {
+    padding-bottom: max(4px, env(safe-area-inset-bottom, 0px));
+  }
+}
+
