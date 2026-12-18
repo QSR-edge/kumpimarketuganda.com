@@ -2302,7 +2302,7 @@ async function handlePrivateAccountApi(request, url, env) {
       const id = String(body.id || "").trim();
       const status = String(body.status || "").trim();
       if (!id || !["contacted", "completed"].includes(status)) return jsonResponse(request, { success: false, error: "A valid request and status are required." }, 400, "POST, OPTIONS", void 0, env);
-      const row = await usersDb.prepare(`SELECT raw_json FROM privacy_requests WHERE id = ? AND type = "callback_request" LIMIT 1`).bind(id).first();
+      const row = await usersDb.prepare(`SELECT raw_json FROM privacy_requests WHERE id = ? AND type = 'callback_request' LIMIT 1`).bind(id).first();
       let rec = null;
       try { rec = row?.raw_json ? JSON.parse(row.raw_json) : null; } catch {}
       if (!rec || rec.sellerId !== String(callerUser.id || auth.uid)) return jsonResponse(request, { success: false, error: "Only the seller can update this callback request." }, 403, "POST, OPTIONS", void 0, env);
