@@ -633,36 +633,33 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' | 'w
   return (
     <div className="space-y-4 text-slate-900">
       {isWalletView && walletAccessVerified && walletRecoveryConfigured === false && (
-        <div className="mx-auto flex w-full max-w-lg flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
-          <div className="min-w-0 flex-1">
-            <h3 className="text-sm font-bold text-slate-900">Wallet recovery is not set up</h3>
-            <p className="mt-1 text-xs leading-5 text-slate-600">Set it up once so you can recover your Wallet PIN if you forget it.</p>
-          </div>
-          <button type="button" onClick={() => setIsRecoverySetupOpen(true)} className="shrink-0 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800">Set up recovery</button>
+        <div className="mx-auto flex w-full max-w-lg justify-end">
+          <button type="button" onClick={() => setIsRecoverySetupOpen(true)} className="rounded-lg bg-emerald-700 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-800">Setup Recovery</button>
         </div>
       )}
       {isWalletView && walletAccessVerified && walletRecoveryConfigured === false && isRecoverySetupOpen && (
         <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/60 px-3 py-4" role="dialog" aria-modal="true" aria-labelledby="wallet-recovery-title">
-          <section className="box-border max-h-[calc(100dvh-2rem)] w-full max-w-md min-w-0 overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-4 shadow-2xl sm:p-5">
-            <div className="mb-4 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h3 id="wallet-recovery-title" className="text-base font-extrabold text-slate-900">Set up Wallet PIN recovery</h3>
-                <p className="mt-1 text-xs leading-5 text-slate-600">Set this up once. Your answers will help you recover your PIN if you forget it.</p>
-              </div>
-              <button type="button" onClick={() => { setIsRecoverySetupOpen(false); try { localStorage.setItem(`kmu_wallet_recovery_skipped_${currentUser?.id || 'user'}`, '1'); } catch {} }} aria-label="Close recovery setup" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600">×</button>
+          <section className="box-border w-full max-w-md min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-3 shadow-2xl sm:p-4">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <h3 id="wallet-recovery-title" className="text-sm font-extrabold text-slate-900">Recovery</h3>
+              <button type="button" onClick={() => { setIsRecoverySetupOpen(false); try { localStorage.setItem(`kmu_wallet_recovery_skipped_${currentUser?.id || 'user'}`, '1'); } catch {} }} aria-label="Close recovery setup" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-100 text-slate-600">×</button>
             </div>
-            <form onSubmit={handleSaveWalletRecovery} className="space-y-3">
-              <label className="block min-w-0 space-y-1">
-                <span className="text-xs font-semibold text-slate-700">Confirm your current Wallet PIN</span>
-                <input type="password" inputMode="numeric" maxLength={6} value={walletRecoveryCurrentPin} onChange={(e) => setWalletRecoveryCurrentPin(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="4–6 digit Wallet PIN" className="box-border w-full min-w-0 rounded-lg border border-slate-300 bg-slate-50 px-3 py-3 text-center tracking-widest" required />
+            <form onSubmit={handleSaveWalletRecovery} className="space-y-2">
+              <label className="block min-w-0 space-y-0.5">
+                <span className="text-[10px] font-semibold text-slate-700">Current Wallet PIN</span>
+                <input type="password" inputMode="numeric" maxLength={6} value={walletRecoveryCurrentPin} onChange={(e) => setWalletRecoveryCurrentPin(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="4–6 digit PIN" className="box-border h-9 w-full min-w-0 rounded-lg border border-slate-300 bg-slate-50 px-2 text-center text-sm tracking-widest" required />
               </label>
-              {WALLET_RECOVERY_QUESTIONS.map((item) => <label key={item.id} className="block min-w-0 space-y-1">
-                <span className="text-xs font-semibold text-slate-700">{item.label}</span>
-                <input type="text" autoComplete="off" value={walletRecoveryAnswers[item.id] || ''} onChange={(e) => setWalletRecoveryAnswers((prev) => ({ ...prev, [item.id]: e.target.value }))} placeholder="Enter your answer" className="box-border w-full min-w-0 rounded-lg border border-slate-300 bg-slate-50 px-3 py-3 text-sm" required />
-              </label>)}
-              {walletRecoveryError && <p role="alert" className="rounded-lg bg-rose-50 p-3 text-xs leading-5 text-rose-700">{walletRecoveryError}</p>}
-              <button type="submit" disabled={isSavingWalletRecovery || !/^\d{4,6}$/.test(walletRecoveryCurrentPin) || !existingRecoveryAnswersComplete} className="w-full rounded-lg bg-emerald-700 px-3 py-3 text-sm font-bold text-white disabled:opacity-50">{isSavingWalletRecovery ? 'Saving…' : 'Save recovery answers'}</button>
-              <button type="button" onClick={() => { setIsRecoverySetupOpen(false); try { localStorage.setItem(`kmu_wallet_recovery_skipped_${currentUser?.id || 'user'}`, '1'); } catch {} }} className="w-full rounded-lg border border-slate-200 px-3 py-2.5 text-sm font-semibold text-slate-600">Skip for now</button>
+              <div className="grid grid-cols-2 gap-2">
+                {WALLET_RECOVERY_QUESTIONS.map((item) => <label key={item.id} className="block min-w-0 space-y-0.5">
+                  <span className="block min-h-7 text-[10px] font-semibold leading-3 text-slate-700">{item.label}</span>
+                  <input type="text" autoComplete="off" value={walletRecoveryAnswers[item.id] || ''} onChange={(e) => setWalletRecoveryAnswers((prev) => ({ ...prev, [item.id]: e.target.value }))} placeholder="Your answer" className="box-border h-9 w-full min-w-0 rounded-lg border border-slate-300 bg-slate-50 px-2 text-xs" required />
+                </label>)}
+              </div>
+              {walletRecoveryError && <p role="alert" className="rounded-lg bg-rose-50 p-2 text-[10px] leading-4 text-rose-700">{walletRecoveryError}</p>}
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button type="submit" disabled={isSavingWalletRecovery || !/^\d{4,6}$/.test(walletRecoveryCurrentPin) || !existingRecoveryAnswersComplete} className="min-h-9 rounded-lg bg-emerald-700 px-2 py-2 text-xs font-bold text-white disabled:opacity-50">{isSavingWalletRecovery ? 'Saving…' : 'Save answers'}</button>
+                <button type="button" onClick={() => { setIsRecoverySetupOpen(false); try { localStorage.setItem(`kmu_wallet_recovery_skipped_${currentUser?.id || 'user'}`, '1'); } catch {} }} className="min-h-9 rounded-lg border border-slate-200 px-2 py-2 text-xs font-semibold text-slate-600">Skip</button>
+              </div>
             </form>
           </section>
         </div>
