@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
 import { Conversation } from '../types';
-import { ArrowLeft, MessageCircle, Send, UserRound, RefreshCw, Clock, LockKeyhole, Users, Bell, Search, X } from 'lucide-react';
+import { ArrowLeft, MessageCircle, Send, UserRound, RefreshCw, Clock, LockKeyhole, Users, Bell, Search, X, ImagePlus } from 'lucide-react';
 
 const formatTime = (value?: string) => {
   if (!value) return '';
@@ -19,6 +19,40 @@ const formatChatTime = (value?: string) => {
 const getInitials = (name?: string) => {
   const parts = (name || 'Kumpi User').trim().split(/\\s+/).filter(Boolean);
   return parts.slice(0, 2).map(part => part[0]?.toUpperCase()).join('') || 'K';
+};
+
+const renderMessageText = (value: string) => {
+  const text = String(value || '');
+  const urlPattern = /https?:\/\/[^\s<>"']+/gi;
+  const nodes: React.ReactNode[] = [];
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+  while ((match = urlPattern.exec(text))) {
+    let raw = match[0];
+    let trailing = '';
+    while (/[.,!?;:)]$/.test(raw)) { trailing = raw.slice(-1) + trailing; raw = raw.slice(0, -1); }
+    let safeUrl = '';
+    try { const parsed = new URL(raw); if (parsed.protocol === 'http:' || parsed.protocol === 'https:') safeUrl = parsed.href; } catch {}
+    if (!safeUrl) continue;
+    if (match.index > cursor) nodes.push(text.slice(cursor, match.index));
+    nodes.push(<a key={`url-${match.index}`} href={safeUrl} target="_blank" rel="noopener noreferrer" className="text-emerald-800 underline break-all">{raw}</a>);
+    if (trailing) nodes.push(trailing);
+    cursor = match.index + match[0].length;
+  }
+  if (cursor < text.length) nodes.push(text.slice(cursor));
+  return nodes.length ? nodes : text;
+};
+
+const ChatImage: React.FC<{ attachment: NonNullable<Conversation['messages'][number]['attachment']>; onOpen: (src: string) => void }> = ({ attachment, onOpen }) => {
+  const [src, setSrc] = useState('');
+  useEffect(() => {
+    let active = true;
+    let objectUrl = '';
+    api.getChatImage(attachment.key).then(url => { objectUrl = url; if (active) setSrc(url); else URL.revokeObjectURL(url); }).catch(() => {});
+    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [attachment.key]);
+  if (!src) return <div className="my-1 h-32 w-48 rounded-xl bg-slate-200 animate-pulse" aria-label="Loading picture"/>;
+  return <button type="button" onClick={() => onOpen(src)} className="my-1 block overflow-hidden rounded-xl"><img src={src} alt="Picture shared in chat" className="max-h-64 max-w-full object-contain" /></button>;
 };
 
 export const InboxView: React.FC = () => {
@@ -43,6 +77,10 @@ export const InboxView: React.FC = () => {
     if (!conversationId) setSelected(null);
   };
   const [draft, setDraft] = useState('');
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState('');
+  const [openedImage, setOpenedImage] = useState('');
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
   const [conversationSearch, setConversationSearch] = useState('');
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(false);
@@ -129,14 +167,18 @@ export const InboxView: React.FC = () => {
   const send = async (event: React.FormEvent) => {
     event.preventDefault();
     const message = draft.trim();
-    if (!currentUser || !selected || !message || sending) return;
+    if (!currentUser || !selected || (!message && !imageFile) || sending) return;
     if (currentUser.role !== 'admin' && currentUser.permissions?.canMessage === false) { addToast('Messaging is disabled for your account.', 'error'); return; }
     setSending(true);
     try {
-      const updated = await api.sendMessage(selected.id, message, currentUser, selected);
+      const attachment = imageFile ? await api.uploadChatImage(selected.id, imageFile) : undefined;
+      const updated = await api.sendMessage(selected.id, message, currentUser, selected, undefined, attachment);
       setSelected(updated);
       setConversations(prev => [updated, ...prev.filter(c => c.id !== updated.id)]);
       setDraft('');
+      setImageFile(null);
+      setImagePreview('');
+      if (imageInputRef.current) imageInputRef.current.value = '';
     } catch (error: any) { addToast(error?.message || 'Message could not be sent.', 'error'); }
     finally { setSending(false); }
   };
@@ -154,15 +196,27 @@ export const InboxView: React.FC = () => {
         {(selected.messages || []).map(m => <div key={m.id} className={m.senderId === currentUser?.id ? 'flex justify-end' : 'flex justify-start'}>
           <div className={`relative max-w-[88%] sm:max-w-[72%] rounded-2xl px-3.5 py-2 shadow-sm ${m.senderId === currentUser?.id ? 'bg-[#d9fdd3] text-slate-900 rounded-tr-sm' : 'bg-white text-slate-900 rounded-tl-sm'}`}>
             {m.senderId !== currentUser?.id && <p className="text-[10px] font-bold text-emerald-800 mb-1">{m.senderName}</p>}
-            <p className="text-[14px] leading-[1.45] whitespace-pre-wrap break-words">{m.text}</p>
+            {m.attachment && <ChatImage attachment={m.attachment} onOpen={setOpenedImage} />}
+            {m.text && <p className="text-[14px] leading-[1.45] whitespace-pre-wrap break-words">{renderMessageText(m.text)}</p>}
             <p className="text-[10px] text-slate-500 mt-1 text-right pl-8">{formatChatTime(m.timestamp)}</p>
           </div>
         </div>)}
         {!selected.messages?.length && <div className="mx-auto mt-8 max-w-xs rounded-xl bg-white/90 border border-white px-4 py-3 text-center text-xs text-slate-500 shadow-sm">This is the beginning of your conversation. Send a message to get started.</div>}
         <div ref={messagesEndRef}/>
       </section>
+      {openedImage && <div className="fixed inset-0 z-[130] bg-black/95 flex items-center justify-center p-3" onClick={() => setOpenedImage('')}><button type="button" onClick={() => setOpenedImage('')} aria-label="Close picture" className="absolute right-4 top-4 h-11 w-11 rounded-full bg-white/15 text-white grid place-items-center"><X size={24}/></button><img src={openedImage} alt="Full-size chat picture" className="max-h-full max-w-full object-contain" onClick={e => e.stopPropagation()} /></div>}
       <form onSubmit={send} className="z-10 shrink-0 bg-[#f7f8f6] border-t border-slate-200 px-2.5 py-2.5 sm:px-4 flex gap-2 items-end">
-        <textarea value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (draft.trim() && !sending) void send(e as any); } }} rows={1} maxLength={2000} placeholder="Message" aria-label="Write a message" className="min-h-11 max-h-28 flex-1 resize-y rounded-3xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100" />
+        <input ref={imageInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={e => {
+          const file = e.target.files?.[0] || null;
+          if (!file) return;
+          if (file.size > 4 * 1024 * 1024 || !['image/jpeg','image/png','image/webp'].includes(file.type)) { addToast('Choose a JPG, PNG, or WebP image up to 4 MB.', 'error'); e.target.value = ''; return; }
+          setImageFile(file);
+          setImagePreview(URL.createObjectURL(file));
+        }} />
+        <button type="button" onClick={() => imageInputRef.current?.click()} aria-label="Attach picture" className="h-11 w-11 shrink-0 rounded-full bg-white border border-slate-200 text-emerald-700 grid place-items-center"><ImagePlus size={19}/></button>
+        <div className="min-w-0 flex-1 flex flex-col gap-1">
+          {imagePreview && <div className="relative w-fit"><img src={imagePreview} alt="Picture preview" className="h-20 max-w-28 rounded-lg object-cover"/><button type="button" onClick={() => { setImageFile(null); setImagePreview(''); if (imageInputRef.current) imageInputRef.current.value = ''; }} aria-label="Remove picture" className="absolute -right-2 -top-2 h-6 w-6 rounded-full bg-slate-800 text-white grid place-items-center"><X size={14}/></button></div>}
+          <textarea value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (draft.trim() && !sending) void send(e as any); } }} rows={1} maxLength={2000} placeholder="Message" aria-label="Write a message" className="min-h-11 max-h-28 w-full resize-y rounded-3xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100" />
         <button type="submit" disabled={!draft.trim() || sending} aria-label="Send message" className="h-11 w-11 shrink-0 rounded-full bg-[#087b55] text-white grid place-items-center shadow-sm hover:bg-emerald-800 disabled:opacity-40 disabled:cursor-not-allowed transition"><Send size={18}/></button>
       </form>
     </main>
