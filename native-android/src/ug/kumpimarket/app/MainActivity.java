@@ -22,6 +22,8 @@ import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
@@ -59,6 +61,7 @@ public class MainActivity extends Activity {
     private static final int REQ_PICK_NATIONAL_ID = 4013;
     private static final int REQ_LOCATION_PERM = 4022;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private OnBackInvokedCallback systemBackCallback;
 
     public int activeTab = 0; // 0=Home, 1=Browse, 2=PostAd, 3=Wanted, 4=Dashboard, 5=RecentAds
     public int dashboardSubTab = 0; // 0=MyAds, 1=BuyerHub, 2=Admin, 3=Profile, 4=Payments, 5=Messages
@@ -214,6 +217,7 @@ public class MainActivity extends Activity {
         root.addView(buildBottomNav());
 
         setContentView(root);
+        registerSystemBackNavigation();
         favoriteIds = FirebaseRestClient.getFavoriteIds(this);
         savedSearches = FirebaseRestClient.getSavedSearches(this);
         currentUser = FirebaseRestClient.restoreSavedSessionSync(this);
@@ -260,17 +264,28 @@ public class MainActivity extends Activity {
         }
     }
 
-    @Override
-    public void onBackPressed() {
-        // Native dialogs and system pickers handle Back before this method.
-        // Within the dashboard, return to its main section first.
+    private void registerSystemBackNavigation() {
+        // Android 13+ delivers the phone's edge-swipe Back gesture through this
+        // dispatcher. Older Android versions use onBackPressed() below.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            systemBackCallback = this::handleSystemBack;
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    systemBackCallback
+            );
+        }
+    }
+
+    private void handleSystemBack() {
+        // Return from dashboard sub-pages before leaving the dashboard.
         if (activeTab == 4 && dashboardSubTab != 0) {
             dashboardSubTab = 0;
             renderCurrentTab();
             return;
         }
-        // Pop the actual in-app tab history. The Google sign-in browser is not
-        // part of this stack, so a completed sign-in can never reopen account selection.
+
+        // Pop the actual Kumpi navigation history. External Google sign-in
+        // screens are never added to this history.
         while (!tabHistory.isEmpty()) {
             int destination = tabHistory.remove(tabHistory.size() - 1);
             if (destination >= 0 && destination < navButtons.length && destination != activeTab) {
@@ -283,7 +298,26 @@ public class MainActivity extends Activity {
                 return;
             }
         }
-        // Home is the root page. Keep Kumpi open rather than treating Back as an exit.
+
+        // A non-Home screen must never close the app just because history is
+        // empty (for example immediately after a sign-in callback).
+        if (activeTab != 0) {
+            activeTab = 0;
+            dashboardSubTab = 0;
+            updateNavHighlight();
+            renderCurrentTab();
+            return;
+        }
+
+        // Home is the only app root where the phone's Back gesture may exit.
+        finish();
+    }
+
+    @Override
+    public void onBackPressed() {
+        // Android 13+ normally reaches handleSystemBack through the system
+        // dispatcher; this remains the fallback for older Android versions.
+        handleSystemBack();
     }
 
     @Override
@@ -297,6 +331,10 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         stopBannerTimer();
         activeBannerTicker = null;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && systemBackCallback != null) {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(systemBackCallback);
+            systemBackCallback = null;
+        }
         super.onDestroy();
     }
 
