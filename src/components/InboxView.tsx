@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
 import { Conversation } from '../types';
-import { ArrowLeft, MessageCircle, Send, UserRound, RefreshCw, Clock, LockKeyhole, Users } from 'lucide-react';
+import { ArrowLeft, MessageCircle, Send, UserRound, RefreshCw, Clock, LockKeyhole, Users, Bell } from 'lucide-react';
 
 const formatTime = (value?: string) => {
   if (!value) return '';
@@ -11,10 +11,10 @@ const formatTime = (value?: string) => {
 };
 
 export const InboxView: React.FC = () => {
-  const { currentUser, refreshDataCounter, addToast, setCurrentView } = useApp();
+  const { currentUser, refreshDataCounter, addToast, setCurrentView, settings } = useApp();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selected, setSelected] = useState<Conversation | null>(null);
-  const [inboxSection, setInboxSection] = useState<'home' | 'messages'>('home');
+  const [inboxSection, setInboxSection] = useState<'home' | 'messages' | 'announcement'>('home');
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -125,6 +125,13 @@ export const InboxView: React.FC = () => {
               <span className="min-w-8 h-8 px-2 rounded-full bg-emerald-700 text-white text-xs font-extrabold grid place-items-center">{wantedCount > 99 ? '99+' : wantedCount}</span>
               <span className="text-slate-400 text-xl">›</span>
             </button>
+            <button type="button" onClick={() => setInboxSection('announcement')}
+              className="w-full shrink-0 rounded-2xl border border-slate-200 bg-white p-4 flex items-center gap-3 text-left shadow-sm active:scale-[.99] transition"
+              aria-label="Open administrator announcement">
+              <span className="h-12 w-12 rounded-2xl bg-amber-100 text-amber-800 grid place-items-center shrink-0"><Bell size={22}/></span>
+              <span className="min-w-0 flex-1"><strong className="block text-base font-extrabold text-slate-900">Announcement</strong><span className="block text-xs text-slate-500 mt-1">Updates from Kumpi Market administrators</span></span>
+              <span className="text-slate-400 text-xl">›</span>
+            </button>
             <button type="button" onClick={() => setInboxSection('messages')}
               className="w-full shrink-0 rounded-2xl border border-slate-200 bg-white p-4 flex items-center gap-3 text-left shadow-sm active:scale-[.99] transition"
               aria-label={`Open Messages, ${conversations.length} conversations`}>
@@ -135,6 +142,16 @@ export const InboxView: React.FC = () => {
               </span>
               <span className="text-slate-400 text-xl">›</span>
             </button>
+          </section>
+        </>
+      ) : inboxSection === 'announcement' ? (
+        <>
+          <header className="shrink-0 bg-white px-3 py-3 border-b border-slate-200 flex items-center gap-3">
+            <button type="button" onClick={() => setInboxSection('home')} aria-label="Back to Inbox" className="h-10 w-10 rounded-full bg-slate-100 grid place-items-center"><ArrowLeft size={19}/></button>
+            <div className="min-w-0"><h1 className="text-xl font-extrabold text-slate-950">Announcement</h1><p className="text-xs text-slate-500">Official updates from Kumpi Market</p></div>
+          </header>
+          <section className="flex-1 min-h-0 overflow-y-auto p-4">
+            {settings?.heroNotice?.trim() ? <article className="rounded-2xl border border-amber-200 bg-white p-4 shadow-sm"><div className="flex items-center gap-2 text-amber-800 mb-3"><Bell size={18}/><span className="text-xs font-extrabold uppercase tracking-wide">Administrator announcement</span></div><p className="text-sm leading-6 text-slate-800 whitespace-pre-wrap">{settings.heroNotice}</p></article> : <div className="h-full min-h-0 grid place-items-center text-center p-6"><div><Bell size={30} className="mx-auto mb-3 text-slate-300"/><p className="font-bold text-slate-800">No announcements yet</p><p className="text-sm text-slate-500 mt-1">Official messages from administrators will appear here.</p></div></div>}
           </section>
         </>
       ) : (
