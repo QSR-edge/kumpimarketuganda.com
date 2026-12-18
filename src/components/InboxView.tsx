@@ -14,7 +14,23 @@ export const InboxView: React.FC = () => {
   const { currentUser, refreshDataCounter, addToast, setCurrentView, settings } = useApp();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selected, setSelected] = useState<Conversation | null>(null);
-  const [inboxSection, setInboxSection] = useState<'home' | 'messages' | 'announcement'>('home');
+  const inboxRoute = () => {
+    const path = window.location.pathname;
+    if (path === '/inbox/announcement') return { section: 'announcement' as const, conversationId: '' };
+    if (path === '/inbox/messages' || path.startsWith('/inbox/messages/')) {
+      return { section: 'messages' as const, conversationId: decodeURIComponent(path.split('/')[3] || '') };
+    }
+    return { section: 'home' as const, conversationId: '' };
+  };
+  const initialInboxRoute = inboxRoute();
+  const [inboxSection, setInboxSection] = useState<'home' | 'messages' | 'announcement'>(initialInboxRoute.section);
+  const navigateInbox = (section: 'home' | 'messages' | 'announcement', conversationId?: string, replace = false) => {
+    const path = section === 'home' ? '/inbox' : section === 'announcement' ? '/inbox/announcement' : conversationId ? `/inbox/messages/${encodeURIComponent(conversationId)}` : '/inbox/messages';
+    const method = replace ? 'replaceState' : 'pushState';
+    window.history[method]({ ...(window.history.state || {}), kmuInbox: true }, '', path);
+    setInboxSection(section);
+    if (!conversationId) setSelected(null);
+  };
   const [draft, setDraft] = useState('');
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
@@ -41,6 +57,25 @@ export const InboxView: React.FC = () => {
     finally { setLoading(false); }
   }, [currentUser?.id, refreshDataCounter]);
 
+  useEffect(() => {
+    const syncInboxRoute = () => {
+      const route = inboxRoute();
+      setInboxSection(route.section);
+      if (!route.conversationId) { setSelected(null); return; }
+      if (!currentUser) { setSelected(null); return; }
+      void api.getConversationById(route.conversationId, currentUser).then(item => {
+        if (item) setSelected(item);
+      }).catch(() => addToastRef.current('Unable to open this conversation.', 'error'));
+    };
+    window.addEventListener('popstate', syncInboxRoute);
+    if (initialInboxRoute.conversationId && currentUser) {
+      void api.getConversationById(initialInboxRoute.conversationId, currentUser).then(item => {
+        if (item) setSelected(item);
+      }).catch(() => addToastRef.current('Unable to open this conversation.', 'error'));
+    }
+    return () => window.removeEventListener('popstate', syncInboxRoute);
+  }, [currentUser?.id]);
+
   useEffect(() => { if (!selected && inboxSection === 'messages') void loadConversations(); }, [selected, inboxSection, loadConversations]);
 
   useEffect(() => {
@@ -63,7 +98,7 @@ export const InboxView: React.FC = () => {
 
   const openConversation = async (conversation: Conversation) => {
     if (!currentUser) return;
-    setSelected(conversation);
+    navigateInbox('messages', conversation.id);\n    setSelected(conversation);
     try { setSelected(await api.getConversationById(conversation.id, currentUser) || conversation); }
     catch { /* Keep the cached conversation visible immediately. */ }
   };
@@ -86,7 +121,7 @@ export const InboxView: React.FC = () => {
   if (selected) return (
     <main className="h-full min-h-0 max-h-full bg-[#f4f7f6] flex flex-col overflow-hidden overscroll-none">
       <header className="shrink-0 bg-white border-b border-slate-200 px-4 py-3 flex items-center gap-3 shadow-sm">
-        <button onClick={() => setSelected(null)} aria-label="Back to Inbox" className="rounded-full p-2.5 bg-slate-100 hover:bg-slate-200"><ArrowLeft size={19}/></button>
+        <button onClick={() => window.history.back()} aria-label="Back to Inbox" className="rounded-full p-2.5 bg-slate-100 hover:bg-slate-200"><ArrowLeft size={19}/></button>
         <span className="h-10 w-10 rounded-full bg-emerald-100 text-emerald-800 grid place-items-center"><UserRound/></span>
         <div className="min-w-0"><h1 className="font-extrabold text-slate-900 truncate">{counterpart(selected) || 'Conversation'}</h1><p className="text-xs text-slate-500 truncate">{selected.listingTitle || 'Private Kumpi chat'}</p></div>
         <span className="ml-auto flex items-center gap-1 text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2.5 py-1.5 rounded-full"><LockKeyhole size={12}/> PRIVATE</span>
@@ -125,14 +160,14 @@ export const InboxView: React.FC = () => {
               <span className="min-w-8 h-8 px-2 rounded-full bg-emerald-700 text-white text-xs font-extrabold grid place-items-center">{wantedCount > 99 ? '99+' : wantedCount}</span>
               <span className="text-slate-400 text-xl">›</span>
             </button>
-            <button type="button" onClick={() => setInboxSection('announcement')}
+            <button type="button" onClick={() => navigateInbox('announcement')}
               className="w-full shrink-0 rounded-2xl border border-slate-200 bg-white p-4 flex items-center gap-3 text-left shadow-sm active:scale-[.99] transition"
               aria-label="Open administrator announcement">
               <span className="h-12 w-12 rounded-2xl bg-amber-100 text-amber-800 grid place-items-center shrink-0"><Bell size={22}/></span>
               <span className="min-w-0 flex-1"><strong className="block text-base font-extrabold text-slate-900">Announcement</strong><span className="block text-xs text-slate-500 mt-1">Updates from Kumpi Market administrators</span></span>
               <span className="text-slate-400 text-xl">›</span>
             </button>
-            <button type="button" onClick={() => setInboxSection('messages')}
+            <button type="button" onClick={() => navigateInbox('messages')}
               className="w-full shrink-0 rounded-2xl border border-slate-200 bg-white p-4 flex items-center gap-3 text-left shadow-sm active:scale-[.99] transition"
               aria-label={`Open Messages, ${conversations.length} conversations`}>
               <span className="h-12 w-12 rounded-2xl bg-sky-100 text-sky-800 grid place-items-center shrink-0"><MessageCircle size={22}/></span>
@@ -147,7 +182,7 @@ export const InboxView: React.FC = () => {
       ) : inboxSection === 'announcement' ? (
         <>
           <header className="shrink-0 bg-white px-3 py-3 border-b border-slate-200 flex items-center gap-3">
-            <button type="button" onClick={() => setInboxSection('home')} aria-label="Back to Inbox" className="h-10 w-10 rounded-full bg-slate-100 grid place-items-center"><ArrowLeft size={19}/></button>
+            <button type="button" onClick={() => window.history.back()} aria-label="Back to Inbox" className="h-10 w-10 rounded-full bg-slate-100 grid place-items-center"><ArrowLeft size={19}/></button>
             <div className="min-w-0"><h1 className="text-xl font-extrabold text-slate-950">Announcement</h1><p className="text-xs text-slate-500">Official updates from Kumpi Market</p></div>
           </header>
           <section className="flex-1 min-h-0 overflow-y-auto p-4">
