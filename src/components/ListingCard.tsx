@@ -1,7 +1,7 @@
 import React from 'react';
 import { Advertisement } from '../types';
 import { useApp } from '../context/AppContext';
-import { Phone, MessageCircle, Heart, CheckCircle2, MapPin, Share2, Trash2, ImageOff } from 'lucide-react';
+import { Phone, MessageCircle, Heart, CheckCircle2, MapPin, Share2, ImageOff } from 'lucide-react';
 import { api, getAlternateImageUrl, normalizeImageUrl } from '../lib/api';
 import { isSameDistrict } from '../lib/location';
 
@@ -9,13 +9,10 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
   const { setSelectedListingId, toggleFavorite, isFavorite, addToast, userLocation, currentUser, triggerDataRefresh, setCurrentView } = useApp();
   const favorite = isFavorite(listing.id);
   const isNearUser = userLocation ? isSameDistrict(listing.district, userLocation) : false;
-  const [isDeleting, setIsDeleting] = React.useState(false);
-  const [isConfirmingDelete, setIsConfirmingDelete] = React.useState(false);
   const [candidateIdx, setCandidateIdx] = React.useState(0);
   const [imgFailed, setImgFailed] = React.useState(false);
   const [showContactOptions, setShowContactOptions] = React.useState(false);
   const [isStartingInAppChat, setIsStartingInAppChat] = React.useState(false);
-  const confirmTimeoutRef = React.useRef<any>(null);
 
   const imageCandidates = React.useMemo(() => {
     const out: string[] = [];
@@ -224,28 +221,6 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
 
         {/* Top-Right Compact Controls */}
         <div className="absolute top-2 right-2 flex items-center gap-1.5 z-10">
-          {canDelete && (
-            <button
-              onClick={handleDeleteClick}
-              disabled={isDeleting}
-              aria-label={isConfirmingDelete ? 'Confirm delete' : 'Delete listing'}
-              title={isConfirmingDelete ? 'Tap again to delete' : 'Delete listing'}
-              className={`rounded-lg transition-colors cursor-pointer flex items-center justify-center shrink-0 ${
-                isConfirmingDelete
-                  ? 'bg-rose-700 text-white px-2 h-7 text-[11px] font-bold border border-rose-800'
-                  : 'w-7 h-7 sm:w-8 sm:h-8 bg-rose-600/95 text-white hover:bg-rose-700 border border-rose-700'
-              }`}
-            >
-              {isDeleting ? (
-                <div className="w-3.5 h-3.5 border border-white border-t-transparent rounded-full animate-spin" />
-              ) : isConfirmingDelete ? (
-                <span>Confirm?</span>
-              ) : (
-                <Trash2 className="w-3.5 h-3.5 text-white" />
-              )}
-            </button>
-          )}
-
           <button
             onClick={handleShare}
             aria-label="Share listing"
