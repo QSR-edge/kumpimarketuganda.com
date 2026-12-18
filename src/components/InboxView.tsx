@@ -181,7 +181,9 @@ export const InboxView: React.FC = () => {
     return () => window.removeEventListener('popstate', syncInboxRoute);
   }, [currentUser?.id]);
 
-  useEffect(() => { if (!selected && inboxSection === 'messages') void loadConversations(); }, [selected, inboxSection, loadConversations]);
+  // Load unread message totals on the Inbox home as well as inside Messages.
+  // Otherwise the home badge is calculated before conversations have been fetched.
+  useEffect(() => { if (!selected && (inboxSection === 'home' || inboxSection === 'messages')) void loadConversations(); }, [selected, inboxSection, loadConversations]);
 
   useEffect(() => {
     let active = true;
