@@ -189,6 +189,7 @@ const AppContent: React.FC = () => {
     if (pathViews[normalized]) return pathViews[normalized];
     if (normalized.startsWith('/inbox/')) return 'inbox';
     if (normalized.startsWith('/dashboard/')) return 'my_dashboard';
+    if (normalized.startsWith('/buyer-dashboard/')) return 'buyer_dashboard';
     return undefined;
   };
   const lastBrowserViewRef = useRef(currentView);
