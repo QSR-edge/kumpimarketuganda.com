@@ -6,13 +6,15 @@ import { api, getAlternateImageUrl, normalizeImageUrl } from '../lib/api';
 import { isSameDistrict } from '../lib/location';
 
 export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }> = React.memo(({ listing }) => {
-  const { setSelectedListingId, toggleFavorite, isFavorite, addToast, userLocation, currentUser, triggerDataRefresh } = useApp();
+  const { setSelectedListingId, toggleFavorite, isFavorite, addToast, userLocation, currentUser, triggerDataRefresh, setCurrentView } = useApp();
   const favorite = isFavorite(listing.id);
   const isNearUser = userLocation ? isSameDistrict(listing.district, userLocation) : false;
   const [isDeleting, setIsDeleting] = React.useState(false);
   const [isConfirmingDelete, setIsConfirmingDelete] = React.useState(false);
   const [candidateIdx, setCandidateIdx] = React.useState(0);
   const [imgFailed, setImgFailed] = React.useState(false);
+  const [showContactOptions, setShowContactOptions] = React.useState(false);
+  const [isStartingInAppChat, setIsStartingInAppChat] = React.useState(false);
   const confirmTimeoutRef = React.useRef<any>(null);
 
   const imageCandidates = React.useMemo(() => {
@@ -93,6 +95,42 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
     api.trackContact(listing.id, 'phone').catch(() => {});
     if (listing.sellerPhone) {
       window.location.href = `tel:${listing.sellerPhone}`;
+    }
+  };
+
+  const canMessageSeller = !currentUser || isAdmin || (currentUser.accountStatus !== 'banned' && currentUser.accountStatus !== 'suspended' && currentUser.permissions?.canMessage !== false);
+
+  const handleOpenContactOptions = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!canContactSellers && !canMessageSeller) {
+      addToast('Contacting this seller is restricted on your account.', 'error');
+      return;
+    }
+    setShowContactOptions(true);
+  };
+
+  const handleInAppChat = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (!currentUser) {
+      setShowContactOptions(false);
+      addToast('Please sign in to chat with the seller.', 'info');
+      return;
+    }
+    if (!canMessageSeller) {
+      addToast('Messaging is currently restricted on your account.', 'error');
+      return;
+    }
+    setIsStartingInAppChat(true);
+    try {
+      const conversation = await api.createConversation(listing.id, `Hello, I am interested in your listing \"${listing.title || 'item'}\". Is it still available?`, currentUser, listing);
+      api.trackContact(listing.id, 'message').catch(() => {});
+      setShowContactOptions(false);
+      window.history.pushState({ ...(window.history.state || {}), kmuApp: true, kmuView: 'inbox', kmuInbox: true }, '', `/inbox/messages/${encodeURIComponent(conversation.id)}`);
+      setCurrentView('inbox');
+    } catch (err: any) {
+      addToast(err?.message || 'Unable to start the in-app chat. Please try again.', 'error');
+    } finally {
+      setIsStartingInAppChat(false);
     }
   };
 
@@ -290,11 +328,11 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {listing.sellerWhatsapp && (
+            {(listing.sellerWhatsapp || canMessageSeller) && (
               <button
-                onClick={handleWhatsApp}
-                aria-label="Contact seller on WhatsApp"
-                title={canContactSellers ? 'Direct WhatsApp' : 'Contacting sellers is restricted'}
+                onClick={handleOpenContactOptions}
+                aria-label="Message seller"
+                title={canContactSellers || canMessageSeller ? 'Choose in-app chat or WhatsApp' : 'Contacting sellers is restricted'}
                 className={`w-8 h-8 sm:w-9 sm:h-9 rounded-lg border transition-colors shrink-0 cursor-pointer flex items-center justify-center ${
                   canContactSellers
                     ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
@@ -325,6 +363,18 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
           </div>
         </div>
       </div>
+      {showContactOptions && (
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/55 p-4" onClick={(e) => { e.stopPropagation(); if (!isStartingInAppChat) setShowContactOptions(false); }}>
+          <div role="dialog" aria-modal="true" aria-labelledby={`contact-options-${listing.id}`} className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div><h2 id={`contact-options-${listing.id}`} className="text-base font-extrabold text-slate-900">Choose how to contact the seller</h2><p className="mt-1 text-xs text-slate-500">{listing.title || 'This listing'}</p></div>
+              <button type="button" aria-label="Close" onClick={(e) => { e.stopPropagation(); setShowContactOptions(false); }} disabled={isStartingInAppChat} className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100">×</button>
+            </div>
+            {canMessageSeller && <button type="button" onClick={handleInAppChat} disabled={isStartingInAppChat} className="mb-2 flex w-full items-center gap-3 rounded-xl border border-slate-200 p-3 text-left hover:border-orange-300 hover:bg-orange-50 disabled:opacity-60"><span className="flex h-10 w-10 items-center justify-center rounded-full bg-orange-100 text-orange-700"><MessageCircle className="h-5 w-5" /></span><span><span className="block text-sm font-bold text-slate-900">{isStartingInAppChat ? 'Opening chat…' : 'In-app chat'}</span><span className="block text-xs text-slate-500">Message the seller inside Kumpi Market</span></span></button>}
+            {canContactSellers && listing.sellerWhatsapp && <button type="button" onClick={(e) => { e.stopPropagation(); setShowContactOptions(false); handleWhatsApp(e); }} className="flex w-full items-center gap-3 rounded-xl border border-slate-200 p-3 text-left hover:border-emerald-300 hover:bg-emerald-50"><span className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-100 text-emerald-700"><MessageCircle className="h-5 w-5" /></span><span><span className="block text-sm font-bold text-slate-900">WhatsApp</span><span className="block text-xs text-slate-500">Continue the conversation in WhatsApp</span></span></button>}
+          </div>
+        </div>
+      )}
     </div>
   );
 });
