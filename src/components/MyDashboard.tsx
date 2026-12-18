@@ -1674,49 +1674,40 @@ export const MyDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* Quick access: subscription and wallet */}
+      {/* Quick access */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 min-w-0">
         <button
           type="button"
           onClick={() => setActiveTab('subscription')}
-          className="w-full min-w-0 rounded-lg border border-amber-200 bg-white p-2.5 sm:p-3 text-left shadow-xs hover:border-amber-400 hover:bg-amber-50/50 transition-colors flex items-center gap-3"
+          className="group w-full min-w-0 min-h-[58px] rounded-xl border border-amber-200 bg-white px-3 py-2.5 text-left shadow-sm hover:border-amber-400 hover:bg-amber-50/60 active:scale-[0.99] transition-all flex items-center gap-2.5"
         >
-          <span className="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
-            <Crown className="w-4 h-4" />
+          <span className="w-9 h-9 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+            <Crown className="w-[18px] h-[18px]" />
           </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-xs font-bold text-slate-900">My Subscription</span>
-            <span className="block text-[10px] text-slate-500 leading-snug break-words">View your active package, posting slots and subscription details.</span>
-          </span>
-          <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+          <span className="min-w-0 flex-1 text-xs font-bold text-slate-900 leading-tight">My Subscription</span>
+          <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-amber-700 shrink-0" />
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('wallet')}
-          className="w-full min-w-0 rounded-lg border border-emerald-200 bg-white p-2.5 sm:p-3 text-left shadow-xs hover:border-emerald-400 hover:bg-emerald-50/50 transition-colors flex items-center gap-3"
+          className="group w-full min-w-0 min-h-[58px] rounded-xl border border-emerald-200 bg-white px-3 py-2.5 text-left shadow-sm hover:border-emerald-400 hover:bg-emerald-50/60 active:scale-[0.99] transition-all flex items-center gap-2.5"
         >
-          <span className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-            <CreditCard className="w-4 h-4" />
+          <span className="w-9 h-9 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+            <CreditCard className="w-[18px] h-[18px]" />
           </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-xs font-bold text-slate-900">Wallet</span>
-            <span className="block text-[10px] text-slate-500 leading-snug break-words">View your wallet balance and manage withdrawals.</span>
-          </span>
-          <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+          <span className="min-w-0 flex-1 text-xs font-bold text-slate-900 leading-tight">Wallet</span>
+          <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-700 shrink-0" />
         </button>
         <button
           type="button"
           onClick={() => setActiveTab('ambassador')}
-          className="w-full min-w-0 rounded-lg border border-emerald-200 bg-white p-2.5 sm:p-3 text-left shadow-xs hover:border-emerald-400 hover:bg-emerald-50/50 transition-colors flex items-center gap-2"
+          className="group w-full min-w-0 min-h-[58px] rounded-xl border border-teal-200 bg-white px-3 py-2.5 text-left shadow-sm hover:border-teal-400 hover:bg-teal-50/60 active:scale-[0.99] transition-all flex items-center gap-2.5"
         >
-          <span className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-            <Award className="w-4 h-4" />
+          <span className="w-9 h-9 rounded-lg bg-teal-100 text-teal-700 flex items-center justify-center shrink-0">
+            <Award className="w-[18px] h-[18px]" />
           </span>
-          <span className="min-w-0 flex-1">
-            <span className="block text-xs font-bold text-slate-900">Ambassador Program</span>
-            <span className="block text-[10px] text-slate-500 leading-snug">Referrals and commissions</span>
-          </span>
-          <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+          <span className="min-w-0 flex-1 text-xs font-bold text-slate-900 leading-tight">Ambassador Program</span>
+          <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-teal-700 shrink-0" />
         </button>
       </div>
             </div>
