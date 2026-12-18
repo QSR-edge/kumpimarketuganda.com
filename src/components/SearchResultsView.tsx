@@ -82,6 +82,44 @@ export const SearchResultsView: React.FC = () => {
     } catch {}
     return [];
   });
+  // Restore shareable search/filter state from the URL on direct visits and refresh.
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if ([...params.keys()].length) {
+        setSearchState(prev => ({
+          ...prev,
+          query: params.get('q') ?? prev.query,
+          category: params.get('category') ?? prev.category,
+          district: params.get('district') ?? prev.district,
+          condition: params.get('condition') ?? prev.condition,
+          minPrice: params.has('min') ? Number(params.get('min')) : prev.minPrice,
+          maxPrice: params.has('max') ? Number(params.get('max')) : prev.maxPrice,
+          verifiedOnly: params.get('verified') === '1' ? true : params.has('verified') ? false : prev.verifiedOnly,
+          sort: params.get('sort') ?? prev.sort
+        }));
+      }
+    } catch {}
+  }, []);
+
+  // Keep filters shareable without adding a browser-history entry for every keystroke.
+  useEffect(() => {
+    try {
+      const url = new URL(window.location.href);
+      const values: Record<string, string | undefined> = {
+        q: searchState.query?.trim() || undefined,
+        category: searchState.category && searchState.category !== 'all' ? searchState.category : undefined,
+        district: searchState.district && searchState.district !== 'all' ? searchState.district : undefined,
+        condition: searchState.condition && searchState.condition !== 'all' ? searchState.condition : undefined,
+        min: searchState.minPrice !== undefined ? String(searchState.minPrice) : undefined,
+        max: searchState.maxPrice !== undefined ? String(searchState.maxPrice) : undefined,
+        verified: searchState.verifiedOnly ? '1' : undefined,
+        sort: searchState.sort && searchState.sort !== 'recommended' ? searchState.sort : undefined
+      };
+      Object.entries(values).forEach(([key, value]) => value ? url.searchParams.set(key, value) : url.searchParams.delete(key));
+      window.history.replaceState({ ...(window.history.state || {}), kmuSearch: true }, '', url.toString());
+    } catch {}
+  }, [searchState]);
   const [isLoading, setIsLoading] = useState(false);
   const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
