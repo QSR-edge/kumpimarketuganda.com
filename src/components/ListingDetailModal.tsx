@@ -24,7 +24,7 @@ import {
   Flame
 } from 'lucide-react';
 import { ListingCard } from './ListingCard';
-import { BoostListingModal } from './BoostListingModal';
+import { BoostListingModal } from './BoostListingModal';\nimport { CallbackRequestModal } from './CallbackRequestModal';
 
 const WhatsAppIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
   <svg className={className} viewBox="0 0 24 24" fill="currentColor">
@@ -63,7 +63,7 @@ export const ListingDetailModal: React.FC = () => {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [isBoostModalOpen, setIsBoostModalOpen] = useState(false);
-  const [showContactOptions, setShowContactOptions] = useState(false);
+  const [showContactOptions, setShowContactOptions] = useState(false);\n  const [showCallbackRequest, setShowCallbackRequest] = useState(false);
   const [isStartingInAppChat, setIsStartingInAppChat] = useState(false);
   const [listingRatings, setListingRatings] = useState<any>(null);
   const [productRatingInput, setProductRatingInput] = useState(0);
@@ -884,6 +884,16 @@ export const ListingDetailModal: React.FC = () => {
                               <span>Message Seller</span>
                             </button>
                           )}
+                          {!isOwner && (
+                            <button type="button" onClick={() => {
+                              if (!currentUser) { addToast('Please sign in to request a callback from the seller.', 'info'); return; }
+                              if (!canContactSellers) { addToast('Callback requests are restricted on your account.', 'error'); return; }
+                              setShowCallbackRequest(true);
+                            }} className="w-full min-h-[42px] flex items-center justify-center gap-2 py-2.5 px-3 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 font-extrabold text-xs transition-colors cursor-pointer">
+                              <Phone className="w-4 h-4" />
+                              <span>Request a Callback</span>
+                            </button>
+                          )}
                         </>
                       ) : (
                         <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-300 text-amber-950 text-[11px] font-bold text-center">
@@ -1202,7 +1212,7 @@ export const ListingDetailModal: React.FC = () => {
           </div>
         </div>
       )}
-      {/* Boost Modal */}
+      {showCallbackRequest && listing && (\n        <CallbackRequestModal listing={listing} currentUser={currentUser} onClose={() => setShowCallbackRequest(false)} onSubmitted={() => { setShowCallbackRequest(false); addToast('Your callback request has been sent to the seller.', 'success'); }} />\n      )}\n      {/* Boost Modal */}
       {isBoostModalOpen && listing && (
         <BoostListingModal
           listing={listing}
