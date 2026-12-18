@@ -161,6 +161,56 @@ const AppContent: React.FC = () => {
       currentUser.role !== 'admin' &&
       (currentUser.accountStatus === 'banned' || currentUser.accountStatus === 'suspended')
   );
+  // Keep the browser's real history aligned with Kumpi's top-level pages.
+  // Android Back triangle, Android edge-swipe, browser Back and keyboard Back
+  // all arrive here through the browser popstate event.
+  const lastBrowserViewRef = useRef(currentView);
+  const skipBrowserPushRef = useRef(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    try {
+      window.history.replaceState(
+        { ...(window.history.state || {}), kmuApp: true, kmuView: currentView },
+        document.title,
+        window.location.href
+      );
+    } catch {}
+
+    const handleBrowserBack = (event: PopStateEvent) => {
+      const targetView = event.state?.kmuView;
+      if (typeof targetView === 'string' && targetView !== lastBrowserViewRef.current) {
+        skipBrowserPushRef.current = true;
+        lastBrowserViewRef.current = targetView;
+        setCurrentView(targetView as typeof currentView);
+      }
+      // If there is no previous Kumpi page in history, do not trap Back:
+      // on Home the browser/device may leave the website normally.
+    };
+
+    window.addEventListener('popstate', handleBrowserBack);
+    return () => window.removeEventListener('popstate', handleBrowserBack);
+  }, []);
+
+  useEffect(() => {
+    if (skipBrowserPushRef.current) {
+      skipBrowserPushRef.current = false;
+      lastBrowserViewRef.current = currentView;
+      return;
+    }
+    if (lastBrowserViewRef.current === currentView) return;
+
+    lastBrowserViewRef.current = currentView;
+    try {
+      window.history.pushState(
+        { ...(window.history.state || {}), kmuApp: true, kmuView: currentView },
+        document.title,
+        window.location.href
+      );
+    } catch {}
+  }, [currentView]);
+
   const [inboxUnreadCount, setInboxUnreadCount] = useState(0);
   useEffect(() => {
     const refreshInboxCount = () => {
