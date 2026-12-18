@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { X, PhoneCall, ShieldCheck, Send } from 'lucide-react';
 import { Advertisement, User } from '../types';
-import { api } from '../lib/api';\nimport { useApp } from '../context/AppContext';
+import { api } from '../lib/api';
+import { useApp } from '../context/AppContext';
 
 interface Props {
   listing: Advertisement;
@@ -11,7 +12,8 @@ interface Props {
 }
 
 export const CallbackRequestModal: React.FC<Props> = ({ listing, currentUser, onClose, onSubmitted }) => {
-  const { addToast } = useApp();\n  const [phone, setPhone] = useState(currentUser?.phone || '');
+  const { addToast } = useApp();
+  const [phone, setPhone] = useState(currentUser?.phone || '');
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
   useEffect(() => {
