@@ -5,7 +5,7 @@ import {
   PlatformSettings,
   PaymentTransaction,
   WantedRequest,
-  Conversation,
+  Conversation,\n  CallbackRequest,
   ListingReport,
   AuditLog,
   AdminStats,
@@ -1232,6 +1232,25 @@ export const api = {
     if (!res?.success || !res.suggestion) throw new Error(res?.error || 'Your suggestion could not be submitted. Please try again.');
     return res.suggestion;
   },
+  createCallbackRequest: async (payload: { sellerId: string; listingId: string; listingTitle: string; buyerPhone: string; message?: string }): Promise<CallbackRequest> => {
+    const clean = { ...payload, listingTitle: sanitizePlainText(payload.listingTitle, 160), buyerPhone: sanitizePhoneInput(payload.buyerPhone, 24), message: sanitizePlainText(payload.message || '', 600) };
+    const res = await fetchAccountWorkerJson<{ success?: boolean; request?: CallbackRequest; error?: string }>('', { method: 'POST', body: JSON.stringify({ action: 'create-callback-request', ...clean }) });
+    if (!res?.success || !res.request) throw new Error(res?.error || 'Your callback request could not be sent.');
+    return res.request;
+  },
+
+  getCallbackRequests: async (): Promise<CallbackRequest[]> => {
+    const res = await fetchAccountWorkerJson<{ success?: boolean; requests?: CallbackRequest[] }>('?action=callback-requests');
+    if (!res?.success || !Array.isArray(res.requests)) throw new Error('Callback requests could not be loaded.');
+    return res.requests;
+  },
+
+  updateCallbackRequest: async (id: string, status: 'contacted' | 'completed'): Promise<CallbackRequest> => {
+    const res = await fetchAccountWorkerJson<{ success?: boolean; request?: CallbackRequest; error?: string }>('', { method: 'POST', body: JSON.stringify({ action: 'update-callback-request', id, status }) });
+    if (!res?.success || !res.request) throw new Error(res?.error || 'The callback request could not be updated.');
+    return res.request;
+  },
+
   submitPrivacyComplaint: async (payload: {
     type?: 'deletion' | 'data_request' | 'privacy' | 'complaint' | 'contact';
     subject: string;
