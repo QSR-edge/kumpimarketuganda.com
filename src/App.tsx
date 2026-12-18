@@ -168,6 +168,7 @@ const AppContent: React.FC = () => {
   // Admin Panel intentionally keeps its existing URL/behavior.
   const viewPaths: Record<string, string> = {
     home: '/',
+    community_guidelines: '/community-guidelines',
     recent_ads: '/marketplace',
     search: '/search',
     wanted: '/wanted',
@@ -178,6 +179,7 @@ const AppContent: React.FC = () => {
   };
   const pathViews: Record<string, typeof currentView> = {
     '/': 'home',
+    '/community-guidelines': 'community_guidelines',
     '/marketplace': 'recent_ads',
     '/marketplace': 'home',
     '/search': 'search',
