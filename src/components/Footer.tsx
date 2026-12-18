@@ -219,6 +219,19 @@ export const Footer: React.FC = () => {
                 <li>
                   <button
                     type="button"
+                    onClick={() => {
+                      setCurrentView('community_guidelines');
+                      window.scrollTo({ top: 0, behavior: 'smooth' });
+                    }}
+                    className="text-emerald-300 hover:text-emerald-200 font-semibold transition-colors cursor-pointer text-left py-0.5 inline-flex items-center gap-1.5"
+                  >
+                    <Shield className="w-3.5 h-3.5 shrink-0" />
+                    <span>Community Guidelines</span>
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
                     onClick={() => openPrivacySafety('privacy')}
                     className="text-slate-200 hover:text-white transition-colors cursor-pointer text-left py-0.5"
                   >
