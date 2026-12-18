@@ -4603,6 +4603,11 @@ export const api = {
     if (!accountRes?.success || !accountRes.user) {
       throw new Error(accountRes?.error || 'Could not verify your Wallet PIN status. Please retry.');
     }
+    try {
+      // Remove PINs and recovery answers left behind by the former local-only implementation.
+      localStorage.removeItem('findit_wallet_pin');
+      localStorage.removeItem('findit_wallet_recovery');
+    } catch {}
     return {
       stats: { ...res.stats, hasWalletPin: Boolean(accountRes.user.hasWalletPin) },
       referrals: Array.isArray(res.referrals) ? res.referrals : [],
