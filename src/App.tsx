@@ -155,6 +155,8 @@ const AppContent: React.FC = () => {
     isInstallModalOpen,
     setIsInstallModalOpen,
     needsOnboarding,
+    isAuthModalOpen,
+    authModalMode,
     setAuthModalMode,
     setIsAuthModalOpen
   } = useApp();
@@ -204,6 +206,10 @@ const AppContent: React.FC = () => {
     const productMatch = window.location.pathname.match(/^\/product\/([^/]+)\/?$/);
     if (productMatch) setSelectedListingId(decodeURIComponent(productMatch[1]));
     const initialPath = window.location.pathname.replace(/\/+$/, '') || '/';
+    if (initialPath === '/register' || initialPath === '/sign-in') {
+      setAuthModalMode(initialPath === '/register' ? 'register' : 'login');
+      setIsAuthModalOpen(true);
+    }
     const initialView = resolvePathView(initialPath);
     if (initialView && initialView !== currentView) {
       skipBrowserPushRef.current = true;
@@ -222,6 +228,12 @@ const AppContent: React.FC = () => {
       const productMatch = window.location.pathname.match(/^\/product\/([^/]+)\/?$/);
       setSelectedListingId(productMatch ? decodeURIComponent(productMatch[1]) : null);
       const normalizedPath = window.location.pathname.replace(/\/+$/, '') || '/';
+      if (normalizedPath === '/register' || normalizedPath === '/sign-in') {
+        setAuthModalMode(normalizedPath === '/register' ? 'register' : 'login');
+        setIsAuthModalOpen(true);
+      } else if (isAuthModalOpen) {
+        setIsAuthModalOpen(false);
+      }
       if (normalizedPath !== '/post' && isPostingAd) setIsPostingAd(false);
       const stateView = event.state?.kmuView;
       const pathView = resolvePathView(normalizedPath);
@@ -236,7 +248,7 @@ const AppContent: React.FC = () => {
     };
     window.addEventListener('popstate', handleBrowserBack);
     return () => window.removeEventListener('popstate', handleBrowserBack);
-  }, [isPostingAd, setIsPostingAd]);
+  }, [isPostingAd, setIsPostingAd, isAuthModalOpen, setAuthModalMode, setIsAuthModalOpen]);
 
   useEffect(() => {
     if (skipBrowserPushRef.current) {
@@ -267,6 +279,26 @@ const AppContent: React.FC = () => {
       );
     } catch {}
   }, [currentView]);
+
+  // Dedicated URLs reuse the existing authentication modal and Firebase flows.
+  useEffect(() => {
+    const authPath = isAuthModalOpen ? (authModalMode === 'register' ? '/register' : authModalMode === 'login' ? '/sign-in' : null) : null;
+    const currentPath = window.location.pathname.replace(/\/+$/, '') || '/';
+    if (authPath && currentPath !== authPath) {
+      window.history.pushState({ ...(window.history.state || {}), kmuAuth: true }, document.title, authPath);
+    } else if (!authPath && (currentPath === '/register' || currentPath === '/sign-in')) {
+      window.history.replaceState({ ...(window.history.state || {}), kmuAuth: false }, document.title, '/');
+    }
+    const title = authPath === '/register' ? 'Register | Kumpi Market Uganda' : authPath === '/sign-in' ? 'Sign In | Kumpi Market Uganda' : 'Kumpi Market Uganda | Online Marketplace to Buy & Sell in Uganda';
+    const description = authPath === '/register' ? 'Create your Kumpi Market Uganda account to buy and sell products and services across Uganda.' : authPath === '/sign-in' ? 'Sign in to your Kumpi Market Uganda account to manage listings, messages and marketplace activity.' : 'Kumpi Market Uganda is an online marketplace to buy and sell products and services across Uganda.';
+    document.title = title;
+    let descriptionTag = document.querySelector('meta[name="description"]');
+    if (!descriptionTag) { descriptionTag = document.createElement('meta'); descriptionTag.setAttribute('name', 'description'); document.head.appendChild(descriptionTag); }
+    descriptionTag.setAttribute('content', description);
+    let canonical = document.querySelector('link[rel="canonical"]');
+    if (!canonical) { canonical = document.createElement('link'); canonical.setAttribute('rel', 'canonical'); document.head.appendChild(canonical); }
+    canonical.setAttribute('href', 'https://www.kumpimarketuganda.com' + (authPath || '/'));
+  }, [isAuthModalOpen, authModalMode]);
 
   // Keep the existing posting wizard in sync with the browser URL.
   const postRouteOriginRef = useRef<string>('/');
