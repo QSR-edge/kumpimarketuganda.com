@@ -65,6 +65,11 @@ export const ListingDetailModal: React.FC = () => {
   const [isBoostModalOpen, setIsBoostModalOpen] = useState(false);
   const [showContactOptions, setShowContactOptions] = useState(false);
   const [isStartingInAppChat, setIsStartingInAppChat] = useState(false);
+  const [listingRatings, setListingRatings] = useState<any>(null);
+  const [productRatingInput, setProductRatingInput] = useState(0);
+  const [sellerRatingInput, setSellerRatingInput] = useState(0);
+  const [ratingReviewText, setRatingReviewText] = useState('');
+  const [isSavingRating, setIsSavingRating] = useState(false);
 
   const isAdmin = Boolean(currentUser && (currentUser.role === 'admin' || currentUser.email?.toLowerCase().trim() === 'saviorquest3@gmail.com'));
   const currentUid = (currentUser as any)?.uid;
@@ -227,6 +232,38 @@ export const ListingDetailModal: React.FC = () => {
       .finally(() => setIsLoading(false));
   }, [selectedListingId]);
   
+  useEffect(() => {
+    if (!listing?.id) { setListingRatings(null); return; }
+    let cancelled = false;
+    api.getListingRatings(listing.id).then((data) => {
+      if (cancelled || !data?.success) return;
+      setListingRatings(data);
+      setProductRatingInput(Number(data.myRating?.productRating || 0));
+      setSellerRatingInput(Number(data.myRating?.sellerRating || 0));
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [listing?.id, currentUser?.id]);
+
+  const handleSubmitRating = async () => {
+    if (!listing || !currentUser) {
+      addToast('Please sign in to rate this product and seller.', 'info');
+      return;
+    }
+    if (productRatingInput < 1 || sellerRatingInput < 1 || isSavingRating) {
+      addToast('Please select both product and seller star ratings.', 'error');
+      return;
+    }
+    setIsSavingRating(true);
+    try {
+      await api.submitListingRating({ listingId: listing.id, productRating: productRatingInput, sellerRating: sellerRatingInput, reviewText: ratingReviewText.trim() });
+      const refreshed = await api.getListingRatings(listing.id);
+      if (refreshed?.success) setListingRatings(refreshed);
+      addToast('Your ratings have been saved.', 'success');
+    } catch (err: any) {
+      addToast(err?.message || 'Unable to save your ratings. Please try again.', 'error');
+    } finally { setIsSavingRating(false); }
+  };
+
   // Track whether this detail view was opened from inside the app or by a direct URL.
   const openedFromInAppRef = useRef(false);
   // Keep the existing listing detail modal addressable as a shareable page URL.
@@ -761,6 +798,20 @@ export const ListingDetailModal: React.FC = () => {
                       </span>
                     </div>
 
+                    <div className="grid grid-cols-2 gap-2 rounded-lg bg-white border border-slate-200 p-2.5">
+                      <div><p className="text-[10px] font-bold text-slate-500 uppercase">Seller rating</p><p className="text-sm font-extrabold text-slate-900">{listingRatings?.seller?.count ? Number(listingRatings.seller.average).toFixed(1) : '—'} <span className="text-amber-500">★</span></p><p className="text-[10px] text-slate-500">{Number(listingRatings?.seller?.count || 0)} ratings</p></div>
+                      <div><p className="text-[10px] font-bold text-slate-500 uppercase">Product rating</p><p className="text-sm font-extrabold text-slate-900">{listingRatings?.product?.count ? Number(listingRatings.product.average).toFixed(1) : '—'} <span className="text-amber-500">★</span></p><p className="text-[10px] text-slate-500">{Number(listingRatings?.product?.count || 0)} ratings</p></div>
+                    </div>
+                    {listingRatings?.canRate && (
+                      <div className="rounded-lg border border-slate-200 bg-white p-3 space-y-2">
+                        <p className="text-xs font-bold text-slate-800">{listingRatings?.myRating ? 'Update your ratings' : 'Rate this product and seller'}</p>
+                        {([{ label: 'Product', value: productRatingInput, set: setProductRatingInput }, { label: 'Seller', value: sellerRatingInput, set: setSellerRatingInput }] as const).map((item) => (
+                          <div key={item.label} className="flex items-center justify-between gap-2"><span className="text-xs font-semibold text-slate-700">{item.label}</span><div className="flex items-center gap-1" role="group" aria-label={`${item.label} star rating`}>{[1,2,3,4,5].map((star) => <button key={star} type="button" onClick={() => item.set(star)} aria-label={`${star} stars for ${item.label.toLowerCase()}`} className={`text-xl leading-none ${star <= item.value ? 'text-amber-500' : 'text-slate-300'}`}>★</button>)}</div></div>
+                        ))}
+                        <textarea value={ratingReviewText} onChange={(e) => setRatingReviewText(e.target.value)} maxLength={500} rows={2} placeholder="Optional comment" className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs outline-none focus:border-emerald-500 resize-none" />
+                        <button type="button" onClick={handleSubmitRating} disabled={isSavingRating} className="w-full rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold py-2.5">{isSavingRating ? 'Saving…' : 'Submit Rating'}</button>
+                      </div>
+                    )}
                     {/* Direct Contact & Owner Boost Buttons */}
                     <div className="space-y-2 pt-0.5">
                       {canBoostListing && (
