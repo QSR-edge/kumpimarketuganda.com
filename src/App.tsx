@@ -281,24 +281,91 @@ const AppContent: React.FC = () => {
   }, [currentView]);
 
   // Dedicated URLs reuse the existing authentication modal and Firebase flows.
+  // Keep page metadata and canonical URLs aligned with the actual public route.
   useEffect(() => {
     const authPath = isAuthModalOpen ? (authModalMode === 'register' ? '/register' : authModalMode === 'login' ? '/sign-in' : null) : null;
-    const currentPath = window.location.pathname.replace(/\/+$/, '') || '/';
+    let currentPath = window.location.pathname.replace(/\/+$/, '') || '/';
     if (authPath && currentPath !== authPath) {
       window.history.pushState({ ...(window.history.state || {}), kmuAuth: true }, document.title, authPath);
+      currentPath = authPath;
     } else if (!authPath && (currentPath === '/register' || currentPath === '/sign-in')) {
       window.history.replaceState({ ...(window.history.state || {}), kmuAuth: false }, document.title, '/');
+      currentPath = '/';
     }
-    const title = authPath === '/register' ? 'Register | Kumpi Market Uganda' : authPath === '/sign-in' ? 'Sign In | Kumpi Market Uganda' : 'Kumpi Market Uganda | Online Marketplace to Buy & Sell in Uganda';
-    const description = authPath === '/register' ? 'Create your Kumpi Market Uganda account to buy and sell products and services across Uganda.' : authPath === '/sign-in' ? 'Sign in to your Kumpi Market Uganda account to manage listings, messages and marketplace activity.' : 'Kumpi Market Uganda is an online marketplace to buy and sell products and services across Uganda.';
-    document.title = title;
-    let descriptionTag = document.querySelector('meta[name="description"]');
-    if (!descriptionTag) { descriptionTag = document.createElement('meta'); descriptionTag.setAttribute('name', 'description'); document.head.appendChild(descriptionTag); }
-    descriptionTag.setAttribute('content', description);
-    let canonical = document.querySelector('link[rel="canonical"]');
-    if (!canonical) { canonical = document.createElement('link'); canonical.setAttribute('rel', 'canonical'); document.head.appendChild(canonical); }
-    canonical.setAttribute('href', 'https://www.kumpimarketuganda.com' + (authPath || '/'));
-  }, [isAuthModalOpen, authModalMode]);
+
+    const routeMeta: Record<string, { title: string; description: string }> = {
+      '/': {
+        title: 'Kumpi Market Uganda | Online Marketplace to Buy & Sell in Uganda',
+        description: 'Kumpi Market Uganda is an online marketplace to buy and sell products and services across Uganda. Discover local listings, compare offers and connect directly with advertisers.'
+      },
+      '/marketplace': {
+        title: 'Browse Recent Ads in Uganda | Kumpi Market Uganda',
+        description: 'Browse recent products and service adverts across Uganda. Discover local listings, compare details and connect directly with advertisers on Kumpi Market.'
+      },
+      '/wanted': {
+        title: 'Wanted Ads in Uganda | Find Buyer Requests | Kumpi Market',
+        description: 'Explore wanted ads and buyer requests across Uganda, or let sellers discover what people are looking for on Kumpi Market.'
+      },
+      '/community-guidelines': {
+        title: 'Community Guidelines | Kumpi Market Uganda',
+        description: 'Read Kumpi Market Uganda community guidelines for safe, respectful and responsible buying, selling and advertising.'
+      },
+      '/register': {
+        title: 'Register | Kumpi Market Uganda',
+        description: 'Create your Kumpi Market Uganda account to buy and sell products and services across Uganda.'
+      },
+      '/sign-in': {
+        title: 'Sign In | Kumpi Market Uganda',
+        description: 'Sign in to your Kumpi Market Uganda account to manage listings, messages and marketplace activity.'
+      },
+      '/search': {
+        title: 'Search Listings | Kumpi Market Uganda',
+        description: 'Search products and services advertised across Uganda on Kumpi Market.'
+      }
+    };
+    const isPrivatePath = /^\/(dashboard|buyer-dashboard|inbox|post|admin)(\/|$)/.test(currentPath);
+    const isSearchPath = currentPath === '/search';
+    const isProductPath = /^\/product\/[^/]+$/.test(currentPath);
+    const meta = routeMeta[currentPath] || (isProductPath
+      ? { title: 'Marketplace Listing | Kumpi Market Uganda', description: 'View listing details and contact the advertiser on Kumpi Market Uganda.' }
+      : routeMeta['/']);
+    const canonicalPath = isPrivatePath ? '/' : currentPath;
+    const canonicalUrl = 'https://www.kumpimarketuganda.com' + canonicalPath;
+    const robotsContent = isPrivatePath || isSearchPath
+      ? 'noindex,follow'
+      : 'index,follow,max-image-preview:large';
+
+    document.title = meta.title;
+    const setMeta = (selector: string, attribute: string, value: string) => {
+      let tag = document.head.querySelector(selector) as HTMLMetaElement | null;
+      if (!tag) {
+        tag = document.createElement('meta');
+        const match = selector.match(/\[(name|property)="([^"]+)"\]/);
+        if (match) tag.setAttribute(match[1], match[2]);
+        document.head.appendChild(tag);
+      }
+      tag.setAttribute(attribute, value);
+    };
+    setMeta('meta[name="description"]', 'content', meta.description);
+    setMeta('meta[name="robots"]', 'content', robotsContent);
+    setMeta('meta[property="og:site_name"]', 'content', 'Kumpi Market Uganda');
+    setMeta('meta[property="og:type"]', 'content', 'website');
+    setMeta('meta[property="og:title"]', 'content', meta.title);
+    setMeta('meta[property="og:description"]', 'content', meta.description);
+    setMeta('meta[property="og:url"]', 'content', canonicalUrl);
+    setMeta('meta[name="twitter:card"]', 'content', 'summary_large_image');
+    setMeta('meta[name="twitter:title"]', 'content', meta.title);
+    setMeta('meta[name="twitter:description"]', 'content', meta.description);
+    setMeta('meta[name="twitter:url"]', 'content', canonicalUrl);
+
+    let canonical = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+    if (!canonical) {
+      canonical = document.createElement('link');
+      canonical.setAttribute('rel', 'canonical');
+      document.head.appendChild(canonical);
+    }
+    canonical.setAttribute('href', canonicalUrl);
+  }, [isAuthModalOpen, authModalMode, currentView]);
 
   // Keep the existing posting wizard in sync with the browser URL.
   const postRouteOriginRef = useRef<string>('/');
