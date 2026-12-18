@@ -21,6 +21,39 @@ const getInitials = (name?: string) => {
   return parts.slice(0, 2).map(part => part[0]?.toUpperCase()).join('') || 'K';
 };
 
+const ChatListingLinkPreview: React.FC<{ url: string }> = ({ url }) => {
+  const [listing, setListing] = useState<import('../types').Advertisement | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    let listingId = '';
+    try {
+      const parsed = new URL(url);
+      if (!['kumpimarketuganda.com', 'www.kumpimarketuganda.com'].includes(parsed.hostname.toLowerCase())) return;
+      listingId = parsed.searchParams.get('ad') || '';
+      if (!listingId) {
+        const pathMatch = parsed.pathname.match(/^\\/(?:listing|listings)\\/([^/]+)\\/?$/i);
+        listingId = pathMatch ? decodeURIComponent(pathMatch[1]) : '';
+      }
+    } catch {}
+    if (!listingId) return;
+    api.getListing(listingId).then(item => {
+      if (active && item && item.status === 'active') setListing(item);
+      else if (active) setFailed(true);
+    }).catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [url]);
+  if (!listing) return null;
+  const images = (listing.images || []).filter((src): src is string => typeof src === 'string' && /^https?:\\/\\//i.test(src)).slice(0, 3);
+  const price = listing.priceType === 'negotiable' ? 'Negotiable' : listing.priceType === 'contact_for_price' ? 'Contact seller' : `UGX ${Number(listing.price || 0).toLocaleString()}`;
+  return <a href={url} target="_blank" rel="noopener noreferrer" className="my-2 block max-w-sm overflow-hidden rounded-xl border border-slate-200 bg-white text-slate-900 no-underline shadow-sm">
+    {images.length > 0 && <div className={images.length > 1 ? 'grid grid-cols-2 gap-0.5 bg-slate-100' : 'block'}>
+      {images.map((src, index) => <img key={src + index} src={src} alt={listing.title} loading="lazy" referrerPolicy="no-referrer" className={images.length === 1 ? 'h-44 w-full object-cover' : 'h-28 w-full object-cover'} />)}
+    </div>}
+    <div className="p-3"><p className="line-clamp-2 text-sm font-extrabold">{listing.title}</p><p className="mt-1 text-sm font-bold text-emerald-700">{price}</p><p className="mt-1 text-xs text-slate-500">{[listing.town, listing.district].filter(Boolean).join(', ') || 'Uganda'} · View listing on Kumpi Market</p></div>
+  </a>;
+};
+
 const renderMessageText = (value: string, onOpenImage: (src: string) => void) => {
   const text = String(value || '');
   const urlPattern = /https?:\/\/[^\s<>"']+/gi;
@@ -38,6 +71,13 @@ const renderMessageText = (value: string, onOpenImage: (src: string) => void) =>
     let isImage = false;
     try { isImage = /\.(?:avif|gif|jpe?g|png|webp|bmp)(?:$)/i.test(new URL(safeUrl).pathname); } catch {}
     nodes.push(<a key={`url-${match.index}`} href={safeUrl} target="_blank" rel="noopener noreferrer" className="text-blue-600 underline decoration-blue-500 break-all">{raw}</a>);
+    let isKumpiListing = false;
+    try {
+      const parsed = new URL(safeUrl);
+      isKumpiListing = ['kumpimarketuganda.com', 'www.kumpimarketuganda.com'].includes(parsed.hostname.toLowerCase()) &&
+        (Boolean(parsed.searchParams.get('ad')) || /^\\/(?:listing|listings)\\/[^/]+\\/?$/i.test(parsed.pathname));
+    } catch {}
+    if (isKumpiListing) nodes.push(<ChatListingLinkPreview key={`listing-preview-${match.index}`} url={safeUrl} />);
     if (isImage) {
       nodes.push(<button key={`image-link-${match.index}`} type="button" onClick={() => onOpenImage(safeUrl)} className="my-2 block max-w-full overflow-hidden rounded-xl"><img src={safeUrl} alt="Image shared by link" loading="lazy" referrerPolicy="no-referrer" className="max-h-64 max-w-full rounded-xl object-contain" onError={e => { e.currentTarget.style.display = 'none'; }} /></button>);
     }
