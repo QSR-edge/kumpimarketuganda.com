@@ -324,12 +324,21 @@ export interface WantedRequest {
   responsesCount: number;
 }
 
+export interface ChatMessageAttachment {
+  id: string;
+  key: string;
+  kind: 'image';
+  contentType: 'image/jpeg' | 'image/png' | 'image/webp';
+  size: number;
+}
+
 export interface ChatMessage {
   id: string;
   senderId: string;
   senderName: string;
   text: string;
   timestamp: string;
+  attachment?: ChatMessageAttachment;
 }
 
 export interface Conversation {
