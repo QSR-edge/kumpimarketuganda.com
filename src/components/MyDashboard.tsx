@@ -2368,127 +2368,130 @@ export const MyDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* 5. Tab Content: Fast In-App Messages */}
+      {/* 5. Tab Content: Messages — styled to match Inbox > Messages */}
       {activeTab === 'inquiries' && currentUser && (
-        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs grid grid-cols-1 md:grid-cols-3 min-h-[460px]">
-          {/* Sidebar */}
-          <div className="border-b md:border-b-0 md:border-r border-slate-200 p-4 space-y-2 max-h-[460px] overflow-y-auto">
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-                Conversations ({conversations.length})
-              </h3>
-              <button
-                type="button"
-                onClick={() => {
-                  api.getConversations(currentUser).then(setConversations).catch(() => {});
-                }}
-                className="text-[11px] font-bold text-emerald-700 hover:text-emerald-800 cursor-pointer"
-              >
-                Refresh
-              </button>
+        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-[#f3f7f5] shadow-sm">
+          <header className="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-3">
+            <div className="min-w-0">
+              <h3 className="text-lg font-extrabold tracking-tight text-slate-950">Messages</h3>
+              <p className="text-xs text-slate-500">Your Kumpi conversations</p>
             </div>
-            {conversations.length === 0 ? (
-              <p className="text-xs text-slate-400 py-6 text-center">No messages yet.</p>
-            ) : (
-              conversations.map((conv) => {
-                const isBuyer = conv.buyerId === currentUser.id;
-                const otherName = isBuyer ? (conv.sellerName || 'Seller') : (conv.buyerName || 'Buyer');
-                const lastMsg = conv.messages[conv.messages.length - 1];
-                return (
-                  <button
-                    key={conv.id}
-                    onClick={() => setSelectedConversation(conv)}
-                    className={`w-full text-left p-3 rounded-xl transition-colors cursor-pointer ${
-                      selectedConversation?.id === conv.id ? 'bg-emerald-50 border border-emerald-200' : 'hover:bg-slate-50 border border-transparent'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="font-bold text-xs text-slate-900 truncate">{otherName}</p>
-                      <span className="text-[9.5px] font-bold uppercase px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 shrink-0">
-                        {isBuyer ? 'Seller' : 'Buyer'}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-emerald-700 font-semibold truncate">{conv.listingTitle}</p>
-                    <p className="text-[10px] text-slate-500 truncate mt-1">
-                      {lastMsg?.text || 'No message yet'}
-                    </p>
-                  </button>
-                );
-              })
-            )}
-          </div>
-
-          {/* Conversation view */}
-          <div className="md:col-span-2 flex flex-col justify-between p-4 sm:p-5">
-            {selectedConversation ? (
-              <>
-                <div className="border-b border-slate-100 pb-3 mb-3 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <h4 className="font-bold text-sm text-slate-900 truncate">
-                      {selectedConversation.buyerId === currentUser.id
-                        ? (selectedConversation.sellerName || 'Seller')
-                        : (selectedConversation.buyerName || 'Buyer')}
-                    </h4>
-                    <p className="text-xs text-slate-500 truncate">Regarding: {selectedConversation.listingTitle}</p>
+            <button type="button" onClick={() => api.getConversations(currentUser).then(setConversations).catch(() => {})}
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-slate-600 hover:bg-slate-100" aria-label="Refresh messages">
+              <RotateCw className="h-4 w-4" />
+            </button>
+          </header>
+          <div className="grid min-h-[560px] grid-cols-1 overflow-hidden md:grid-cols-[minmax(230px,0.85fr)_minmax(0,1.65fr)]">
+            <aside className="min-h-0 border-b border-slate-200 bg-white md:border-b-0 md:border-r">
+              <div className="border-b border-slate-100 px-4 py-3">
+                <p className="text-xs font-bold text-slate-700">Conversations ({conversations.length})</p>
+              </div>
+              <div className="max-h-[250px] overflow-y-auto md:max-h-[560px]">
+                {conversations.length === 0 ? (
+                  <div className="p-8 text-center">
+                    <MessageCircle className="mx-auto mb-3 h-8 w-8 text-emerald-600" />
+                    <p className="text-sm font-bold text-slate-800">No conversations yet</p>
+                    <p className="mt-1 text-xs text-slate-500">When you message a buyer or seller, your chats will appear here.</p>
                   </div>
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-1 rounded-full shrink-0">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    <span>Live</span>
-                  </span>
-                </div>
-
-                <div ref={chatScrollRef} className="flex-1 overflow-y-auto space-y-3 pr-2 mb-4 max-h-[300px]">
-                  {selectedConversation.messages.map((m) => {
-                    const isMe = m.senderId === currentUser.id;
+                ) : conversations
+                  .slice()
+                  .sort((a, b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime())
+                  .map((conv) => {
+                    const isBuyer = conv.buyerId === currentUser.id;
+                    const otherName = isBuyer ? (conv.sellerName || 'Seller') : (conv.buyerName || 'Buyer');
+                    const lastMsg = conv.messages?.[conv.messages.length - 1];
+                    const isSelected = selectedConversation?.id === conv.id;
                     return (
-                      <div key={m.id} className={`flex flex-col ${isMe ? 'items-end' : 'items-start'}`}>
-                        <div
-                          className={`max-w-[80%] rounded-2xl px-4 py-2.5 text-xs ${
-                            isMe ? 'bg-emerald-600 text-white rounded-br-none' : 'bg-slate-100 text-slate-900 rounded-bl-none'
-                          }`}
-                        >
-                          <p>{m.text}</p>
-                        </div>
-                        <span className="text-[10px] text-slate-400 mt-0.5">
-                          {new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      <button key={conv.id} type="button" onClick={async () => {
+                        setSelectedConversation(conv);
+                        try {
+                          const latest = await api.getConversationById(conv.id, currentUser);
+                          if (latest) setSelectedConversation(latest);
+                        } catch {}
+                      }} className={`flex min-h-[76px] w-full items-center gap-3 border-b border-slate-100 px-4 py-3 text-left transition-colors ${isSelected ? 'bg-emerald-50' : 'bg-white hover:bg-emerald-50/60'}`}>
+                        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-emerald-100 text-sm font-extrabold text-emerald-800">
+                          {(otherName || 'U').trim().split(/\\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase()}
                         </span>
-                      </div>
+                        <span className="min-w-0 flex-1 self-center">
+                          <span className="flex items-center justify-between gap-2">
+                            <strong className="truncate text-[14px] font-bold text-slate-900">{otherName}</strong>
+                            <small className="shrink-0 text-[10px] text-slate-400">{new Date(conv.updatedAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</small>
+                          </span>
+                          <span className="mt-0.5 block truncate text-[11px] font-medium text-emerald-800">{conv.listingTitle || 'Kumpi Market chat'}</span>
+                          <span className="mt-0.5 block truncate text-xs text-slate-500">{lastMsg?.text || 'Start a conversation'}</span>
+                        </span>
+                      </button>
                     );
                   })}
-                </div>
-
-                {!canMessage ? (
-                  <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl text-xs text-rose-900 flex items-center gap-2 font-semibold">
-                    <Lock className="w-4 h-4 text-rose-600 shrink-0" />
-                    <span>Messaging is restricted on your account. Use the restriction banner at the top of your dashboard to appeal.</span>
-                  </div>
-                ) : (
-                  <form onSubmit={handleSendReply} className="flex gap-2 pt-3 border-t border-slate-100">
-                    <input
-                      type="text"
-                      value={replyText}
-                      onChange={(e) => setReplyText(e.target.value)}
-                      placeholder="Type a message..."
-                      className="flex-1 min-h-[42px] px-4 py-2 text-xs border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                    />
-                    <button
-                      type="submit"
-                      disabled={!replyText.trim()}
-                      className="px-4 py-2 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      <span>{isSendingReply ? 'Sending' : 'Send'}</span>
-                    </button>
-                  </form>
-                )}
-              </>
-            ) : (
-              <div className="flex-1 flex items-center justify-center text-xs text-slate-400">
-                Select a conversation from the left to read and reply.
               </div>
-            )}
+            </aside>
+            <div className="flex min-h-[560px] min-w-0 flex-col bg-[#efeae2]">
+              {selectedConversation ? (
+                <>
+                  <header className="flex shrink-0 items-center gap-2.5 border-b border-slate-200 bg-[#f8faf9] px-3 py-2.5 sm:px-4">
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-emerald-700 text-sm font-extrabold text-white">
+                      {(selectedConversation.buyerId === currentUser.id ? selectedConversation.sellerName : selectedConversation.buyerName || 'U')?.trim().split(/\\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase()}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <h4 className="truncate text-[15px] font-bold text-slate-900">
+                        {selectedConversation.buyerId === currentUser.id ? (selectedConversation.sellerName || 'Seller') : (selectedConversation.buyerName || 'Buyer')}
+                      </h4>
+                      <p className="truncate text-[11px] text-slate-500">{selectedConversation.listingTitle || 'Kumpi Market private chat'}</p>
+                    </div>
+                    <span className="hidden items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1.5 text-[10px] font-semibold text-emerald-800 sm:flex">
+                      <Lock className="h-3 w-3" /> Private
+                    </span>
+                  </header>
+                  <div ref={chatScrollRef} className="min-h-0 flex-1 space-y-2.5 overflow-y-auto overscroll-contain px-3 py-4 sm:px-5"
+                    style={{ backgroundImage: 'radial-gradient(rgba(15, 70, 48, 0.055) 0.8px, transparent 0.8px)', backgroundSize: '18px 18px' }}>
+                    <div className="mx-auto mb-3 w-fit rounded-lg border border-white bg-white/90 px-3 py-1.5 text-[10px] text-slate-500 shadow-sm">
+                      <Lock className="mr-1 inline h-3 w-3" /> Messages are private to this conversation
+                    </div>
+                    {(selectedConversation.messages || []).map((m) => {
+                      const isMe = m.senderId === currentUser.id;
+                      return (
+                        <div key={m.id} className={`flex ${isMe ? 'justify-end' : 'justify-start'}`}>
+                          <div className={`relative max-w-[88%] rounded-2xl px-3.5 py-2 shadow-sm sm:max-w-[72%] ${isMe ? 'rounded-tr-sm bg-[#d9fdd3] text-slate-900' : 'rounded-tl-sm bg-white text-slate-900'}`}>
+                            {!isMe && <p className="mb-1 text-[10px] font-bold text-emerald-800">{m.senderName}</p>}
+                            {m.text && <p className="whitespace-pre-wrap break-words text-[14px] leading-[1.45]">{m.text}</p>}
+                            <p className="mt-1 pl-8 text-right text-[10px] text-slate-500">{new Date(m.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
+                          </div>
+                        </div>
+                      );
+                    })}
+                    {!selectedConversation.messages?.length && (
+                      <div className="mx-auto mt-8 max-w-xs rounded-xl border border-white bg-white/90 px-4 py-3 text-center text-xs text-slate-500 shadow-sm">This is the beginning of your conversation. Send a message to get started.</div>
+                    )}
+                  </div>
+                  {!canMessage ? (
+                    <div className="shrink-0 border-t border-slate-200 bg-white p-3 text-xs font-semibold text-rose-900">
+                      <Lock className="mr-2 inline h-4 w-4 text-rose-600" /> Messaging is restricted on your account. Use the restriction banner at the top of your dashboard to appeal.
+                    </div>
+                  ) : (
+                    <form onSubmit={handleSendReply} className="flex shrink-0 items-end gap-2 border-t border-slate-200 bg-[#f7f8f6] px-2.5 py-2.5 sm:px-4">
+                      <input type="text" value={replyText} onChange={(e) => setReplyText(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (replyText.trim() && !isSendingReply) handleSendReply(e as any); } }}
+                        maxLength={2000} placeholder="Message" aria-label="Write a message"
+                        className="min-h-11 min-w-0 flex-1 rounded-3xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100" />
+                      <button type="submit" disabled={!replyText.trim() || isSendingReply} aria-label="Send message"
+                        className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#087b55] text-white shadow-sm transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-40">
+                        <Send className="h-[18px] w-[18px]" />
+                      </button>
+                    </form>
+                  )}
+                </>
+              ) : (
+                <div className="grid flex-1 place-items-center p-8 text-center">
+                  <div className="max-w-xs rounded-2xl border border-white bg-white/90 p-6 shadow-sm">
+                    <MessageCircle className="mx-auto mb-3 h-9 w-9 text-emerald-700" />
+                    <p className="text-sm font-bold text-slate-800">Select a conversation</p>
+                    <p className="mt-1 text-xs text-slate-500">Choose a chat from the list to read and reply.</p>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
-        </div>
+        </section>
       )}
 
       {/* 6. Tab Content: Payment Receipts */}
