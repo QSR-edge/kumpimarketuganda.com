@@ -1371,6 +1371,20 @@ export const MyDashboard: React.FC = () => {
               )}
             </button>
 
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('subscriptionHistory');
+                setIsNavDrawerOpen(false);
+              }}
+              className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
+                activeTab === 'subscriptionHistory' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <Clock className="w-4 h-4 shrink-0" />
+              <span className="flex-1 truncate">Subscription History</span>
+            </button>
+
             <div className="pt-2 pb-1 border-t border-slate-100 px-3 text-[10px] font-bold text-slate-400 uppercase tracking-wider">
               Management
             </div>
@@ -1494,6 +1508,20 @@ export const MyDashboard: React.FC = () => {
             >
               <Award className={`w-4 h-4 shrink-0 ${activeTab === 'ambassador' ? 'text-emerald-400' : 'text-emerald-600'}`} />
               <span className="flex-1 truncate">Ambassador Program</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('wallet');
+                setIsNavDrawerOpen(false);
+              }}
+              className={`w-full text-left px-3 py-2.5 min-h-[40px] text-xs font-semibold rounded-lg transition-colors flex items-center gap-2.5 cursor-pointer ${
+                activeTab === 'wallet' ? 'bg-slate-900 text-white' : 'text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <CreditCard className="w-4 h-4 shrink-0" />
+              <span className="flex-1 truncate">Ambassador Wallet</span>
             </button>
           </nav>
 
@@ -1676,8 +1704,15 @@ export const MyDashboard: React.FC = () => {
             </div>
           )}
 
+          {activeTab === 'subscriptionHistory' && (
+            <div className="space-y-4">
+              <MySubscriptionPanel compact={false} historyOnly />
+            </div>
+          )}
+
           {/* Tab Content: Ambassador Program */}
           {activeTab === 'ambassador' && <AmbassadorDashboard />}
+          {activeTab === 'wallet' && <AmbassadorDashboard view="wallet" />}
 
       {/* 4. Tab Content: My Advertisements */}
       {activeTab === 'listings' && (
