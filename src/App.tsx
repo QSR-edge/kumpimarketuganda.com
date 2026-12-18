@@ -236,7 +236,7 @@ const AppContent: React.FC = () => {
     };
     window.addEventListener('popstate', handleBrowserBack);
     return () => window.removeEventListener('popstate', handleBrowserBack);
-  }, []);
+  }, [isPostingAd, setIsPostingAd]);
 
   useEffect(() => {
     if (skipBrowserPushRef.current) {
