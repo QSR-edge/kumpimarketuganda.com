@@ -297,6 +297,13 @@ export const isStaticHosting = (): boolean => {
 
 let isServerBackendAvailable = !isStaticHosting();
 
+async function fetchChatMediaRequest(path: string, init: RequestInit, forceRefreshToken = false): Promise<Response> {
+  const headers = new Headers(init.headers || {});
+  const token = await getFirebaseIdToken(forceRefreshToken);
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  return fetch(`${API_BASE}${path}`, { ...init, headers, cache: 'no-store' });
+}
+
 export async function fetchApi<T>(path: string, options: RequestInit = {}, user?: User | null): Promise<T> {
   if (!isServerBackendAvailable || isStaticHosting()) {
     throw new Error(`Cloudflare D1 mode: ${path} handled via Cloudflare D1 & R2`);
@@ -3911,12 +3918,34 @@ export const api = {
     return newConv;
   },
 
+  uploadChatImage: async (conversationId: string, file: File): Promise<import('../types').ChatMessageAttachment> => {
+    if (!file || file.size <= 0 || file.size > 4 * 1024 * 1024) throw new Error('Choose an image up to 4 MB.');
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) throw new Error('Only JPG, PNG, and WebP images are supported.');
+    const form = new FormData();
+    form.append('conversationId', conversationId);
+    form.append('image', file, file.name);
+    let response = await fetchChatMediaRequest('/chat-media', { method: 'POST', body: form });
+    if (response.status === 401) response = await fetchChatMediaRequest('/chat-media', { method: 'POST', body: form }, true);
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data?.attachment) throw new Error(data?.error || 'Image upload failed.');
+    return data.attachment;
+  },
+
+  getChatImage: async (key: string): Promise<string> => {
+    const path = `/chat-media?key=${encodeURIComponent(key)}`;
+    let response = await fetchChatMediaRequest(path, { method: 'GET' });
+    if (response.status === 401) response = await fetchChatMediaRequest(path, { method: 'GET' }, true);
+    if (!response.ok) throw new Error('This picture is unavailable.');
+    return URL.createObjectURL(await response.blob());
+  },
+
   sendMessage: async (
     conversationId: string,
     text: string,
     user: User,
     contextConv?: Partial<Conversation> | null,
-    clientMessageId?: string
+    clientMessageId?: string,
+    attachment?: import('../types').ChatMessageAttachment
   ): Promise<Conversation> => {
     const cleanText = sanitizePlainText(text, 2000);
     if (!isStaticHosting() && isServerBackendAvailable) {
@@ -3933,7 +3962,8 @@ export const api = {
       senderId: user.id,
       senderName: user.businessName || user.name,
       text: cleanText,
-      timestamp: now
+      timestamp: now,
+      ...(attachment ? { attachment } : {})
     };
 
     const fastRes = await fetchD1Json<{ success?: boolean; conversation?: Conversation }>('?action=send-message', {
@@ -3942,6 +3972,7 @@ export const api = {
         conversationId,
         messageId: msgId,
         text: cleanText,
+        attachment: attachment || undefined,
         listingId: contextConv?.listingId || '',
         listingTitle: contextConv?.listingTitle || 'Listing Inquiry',
         listingPrice: contextConv?.listingPrice || 0,
