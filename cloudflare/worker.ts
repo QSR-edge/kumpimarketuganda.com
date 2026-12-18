@@ -8020,8 +8020,19 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       }
       const conversationId = String(body.conversationId || body.id || '').trim().slice(0, 128);
       const text = sanitizeWorkerText(body.text, 2000);
-      if (!conversationId || !text) {
-        return jsonResponse({ success: false, error: 'conversationId and text are required.' }, 400);
+      const attachmentInput = body.attachment && typeof body.attachment === 'object' ? body.attachment : null;
+      if (!conversationId || (!text && !attachmentInput)) {
+        return jsonResponse({ success: false, error: 'A message or picture is required.' }, 400);
+      }
+      if (attachmentInput && (
+        attachmentInput.kind !== 'image' ||
+        typeof attachmentInput.key !== 'string' ||
+        !attachmentInput.key.startsWith(`chat-media/${conversationId}/chatimg_`) ||
+        !['image/jpeg', 'image/png', 'image/webp'].includes(String(attachmentInput.contentType || '')) ||
+        !Number.isInteger(Number(attachmentInput.size)) ||
+        Number(attachmentInput.size) <= 0 || Number(attachmentInput.size) > 4 * 1024 * 1024
+      )) {
+        return jsonResponse({ success: false, error: 'Invalid picture attachment.' }, 400);
       }
       if (containsDangerousWorkerMarkup(text)) {
         return jsonResponse({ success: false, error: 'Invalid characters or markup detected in message.' }, 400);
@@ -8046,6 +8057,13 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
         senderName,
         text,
         timestamp: now,
+        ...(attachmentInput ? { attachment: {
+          id: String(attachmentInput.id || '').slice(0, 100),
+          key: String(attachmentInput.key),
+          kind: 'image',
+          contentType: String(attachmentInput.contentType),
+          size: Number(attachmentInput.size),
+        } } : {}),
       };
 
       let targetConv: Record<string, any>;
@@ -8056,6 +8074,11 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
           isOwnerOfRecord(auth, callerUser, String(existing.sellerId || ''));
         if (!isParticipant) {
           return jsonResponse({ success: false, error: 'Access denied to this conversation.' }, 403);
+        }
+        if (attachmentInput) {
+          const mediaBucket = resolvePrivateR2Binding(env);
+          const mediaObject = mediaBucket ? await mediaBucket.head?.(String(attachmentInput.key)) : null;
+          if (!mediaObject) return jsonResponse({ success: false, error: 'Uploaded picture could not be verified.' }, 400);
         }
         const mergedMessages = mergeConversationMessages(existing.messages, [newMsg]);
         targetConv = {
@@ -10632,6 +10655,10 @@ export async function handleApiRequest(request: Request, env: Env): Promise<Resp
 
   if (pathname === '/api/listings' || pathname === '/api/listings/' || pathname.startsWith('/api/listings/')) {
     return handleListingsRest(request, url, env);
+  }
+
+  if (pathname === '/api/chat-media' || pathname === '/api/chat-media/') {
+    return handleChatMedia(request, env);
   }
 
   if (pathname === '/api/d1' || pathname === '/api/d1/') {
