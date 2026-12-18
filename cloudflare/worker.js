@@ -6761,8 +6761,12 @@ async function handleD1(request, url, env) {
       }
       const conversationId = String(body.conversationId || body.id || "").trim().slice(0, 128);
       const text = sanitizeWorkerText(body.text, 2e3);
-      if (!conversationId || !text) {
-        return jsonResponse({ success: false, error: "conversationId and text are required." }, 400);
+      const attachmentInput = body.attachment && typeof body.attachment === "object" ? body.attachment : null;
+      if (!conversationId || !text && !attachmentInput) {
+        return jsonResponse({ success: false, error: "A message or picture is required." }, 400);
+      }
+      if (attachmentInput && (attachmentInput.kind !== "image" || typeof attachmentInput.key !== "string" || !attachmentInput.key.startsWith(`chat-media/${conversationId}/chatimg_`) || !["image/jpeg", "image/png", "image/webp"].includes(String(attachmentInput.contentType || "")) || !Number.isInteger(Number(attachmentInput.size)) || Number(attachmentInput.size) <= 0 || Number(attachmentInput.size) > 4 * 1024 * 1024)) {
+        return jsonResponse({ success: false, error: "Invalid picture attachment." }, 400);
       }
       if (containsDangerousWorkerMarkup(text)) {
         return jsonResponse({ success: false, error: "Invalid characters or markup detected in message." }, 400);
@@ -6785,13 +6789,25 @@ async function handleD1(request, url, env) {
         senderId,
         senderName,
         text,
-        timestamp: now
+        timestamp: now,
+        ...attachmentInput ? { attachment: {
+          id: String(attachmentInput.id || "").slice(0, 100),
+          key: String(attachmentInput.key),
+          kind: "image",
+          contentType: String(attachmentInput.contentType),
+          size: Number(attachmentInput.size)
+        } } : {}
       };
       let targetConv;
       if (existing?.id) {
         const isParticipant = callerIsAdmin || isOwnerOfRecord(auth, callerUser, String(existing.buyerId || "")) || isOwnerOfRecord(auth, callerUser, String(existing.sellerId || ""));
         if (!isParticipant) {
           return jsonResponse({ success: false, error: "Access denied to this conversation." }, 403);
+        }
+        if (attachmentInput) {
+          const mediaBucket = resolvePrivateR2Binding(env);
+          const mediaObject = mediaBucket ? await mediaBucket.head?.(String(attachmentInput.key)) : null;
+          if (!mediaObject) return jsonResponse({ success: false, error: "Uploaded picture could not be verified." }, 400);
         }
         const mergedMessages = mergeConversationMessages(existing.messages, [newMsg]);
         targetConv = {
@@ -9026,6 +9042,75 @@ async function handleListingsRest(request, url, env) {
   }
   return workerJsonResponse(request, env, { success: false, error: "Method not allowed" }, 405, methods);
 }
+async function handleChatMedia(request, env) {
+  const methods = "GET, POST, OPTIONS";
+  const json = (data, status = 200) => workerJsonResponse(request, env, data, status, methods);
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: buildWorkerCorsHeaders(request, methods, env) });
+  const auth = await verifyFirebaseRequestToken(request);
+  if (!auth) return json({ error: "Authentication required." }, 401);
+  if (!isAllowedGmailEmail(auth.email)) return json({ error: GMAIL_ONLY_ERROR }, 403);
+  const db = resolveD1Binding(env);
+  const bucket = resolvePrivateR2Binding(env);
+  if (!db || !bucket) return json({ error: "Private chat media storage is not configured." }, 503);
+  await ensureD1Schema(db);
+  const { db: usersDb } = resolveUsersD1Binding(env);
+  let caller = usersDb ? await findUserForAuth(usersDb, auth, void 0, void 0, false) : null;
+  if (!caller) caller = await fetchCallerFromAccountWorker(request, env);
+  const isAdmin = isCallerAdmin(auth, caller, env);
+  const canAccess = (conv) => isAdmin || isOwnerOfRecord(auth, caller, String(conv.buyerId || "")) || isOwnerOfRecord(auth, caller, String(conv.sellerId || ""));
+  if (request.method === "POST") {
+    if (!caller || (caller.accountStatus === "suspended" || caller.accountStatus === "banned" || caller.permissions?.canMessage === false) && !isAdmin) {
+      return json({ error: "Messaging is disabled for your account." }, 403);
+    }
+    const form = await request.formData().catch(() => null);
+    const conversationId = String(form?.get("conversationId") || "").trim().slice(0, 128);
+    const file = form?.get("image");
+    if (!conversationId || !(file instanceof File)) return json({ error: "A conversation and image are required." }, 400);
+    if (file.size <= 0 || file.size > 4 * 1024 * 1024) return json({ error: "Image must be 4 MB or smaller." }, 413);
+    const row = await db.prepare("SELECT raw_json FROM conversations WHERE id = ? LIMIT 1").bind(conversationId).first();
+    let conv = null;
+    try {
+      conv = row?.raw_json ? JSON.parse(row.raw_json) : null;
+    } catch {
+    }
+    if (!conv || !canAccess(conv)) return json({ error: "Access denied to this conversation." }, 403);
+    const rl = await enforceWorkerRateLimit(db, `chat-image:${auth.uid}`, 12, 3600);
+    if (!rl.allowed) return json({ error: "Image upload limit reached. Please try later." }, 429);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let contentType = null;
+    if (bytes.length >= 3 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) contentType = "image/jpeg";
+    else if (bytes.length >= 8 && bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71 && bytes[4] === 13 && bytes[5] === 10 && bytes[6] === 26 && bytes[7] === 10) contentType = "image/png";
+    else if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0, 4)) === "RIFF" && String.fromCharCode(...bytes.slice(8, 12)) === "WEBP") contentType = "image/webp";
+    if (!contentType || file.type !== contentType) return json({ error: "The image file is invalid or unsupported." }, 415);
+    const id = `chatimg_${crypto.randomUUID()}`;
+    const ext = contentType === "image/jpeg" ? "jpg" : contentType === "image/png" ? "png" : "webp";
+    const key = `chat-media/${conversationId}/${id}.${ext}`;
+    await bucket.put(key, bytes, { httpMetadata: { contentType, cacheControl: "private, no-store" } });
+    return json({ success: true, attachment: { id, key, kind: "image", contentType, size: bytes.byteLength } }, 201);
+  }
+  if (request.method === "GET") {
+    const key = String(new URL(request.url).searchParams.get("key") || "");
+    const match = key.match(/^chat-media\/([A-Za-z0-9_-]{1,128})\/(chatimg_[A-Za-z0-9-]+)\.(jpg|png|webp)$/);
+    if (!match) return json({ error: "Picture not found." }, 404);
+    const row = await db.prepare("SELECT raw_json FROM conversations WHERE id = ? LIMIT 1").bind(match[1]).first();
+    let conv = null;
+    try {
+      conv = row?.raw_json ? JSON.parse(row.raw_json) : null;
+    } catch {
+    }
+    if (!conv || !canAccess(conv)) return json({ error: "Access denied to this conversation." }, 403);
+    if (!(conv.messages || []).some((m) => m?.attachment?.key === key)) return json({ error: "Picture not found." }, 404);
+    const object = await bucket.get(key);
+    if (!object) return json({ error: "Picture not found." }, 404);
+    const headers = new Headers(buildWorkerCorsHeaders(request, methods, env));
+    headers.set("Content-Type", object.httpMetadata?.contentType || "application/octet-stream");
+    headers.set("Cache-Control", "private, no-store");
+    headers.set("X-Content-Type-Options", "nosniff");
+    headers.set("Content-Disposition", "inline");
+    return new Response(object.body, { status: 200, headers });
+  }
+  return json({ error: "Method not allowed." }, 405);
+}
 async function handleApiRequest(request, env) {
   const url = new URL(request.url);
   const pathname = url.pathname;
@@ -9040,6 +9125,9 @@ async function handleApiRequest(request, env) {
   }
   if (pathname === "/api/listings" || pathname === "/api/listings/" || pathname.startsWith("/api/listings/")) {
     return handleListingsRest(request, url, env);
+  }
+  if (pathname === "/api/chat-media" || pathname === "/api/chat-media/") {
+    return handleChatMedia(request, env);
   }
   if (pathname === "/api/d1" || pathname === "/api/d1/") {
     return handleD1(request, url, env);
