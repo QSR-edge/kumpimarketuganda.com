@@ -9,7 +9,7 @@ database_name = "user_private_data"
 database_id = "666a90ef-117d-4458-a66e-f6f9ed49b2e7"
 
 [[r2_buckets]]
-binding = "Users private files "
+binding = "Users private files"
 bucket_name = "usersprivatefileskumpimarketuganda"
 
 [vars]
