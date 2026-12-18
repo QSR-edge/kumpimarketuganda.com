@@ -36,8 +36,8 @@ const buyerDashboardPaths: Record<BuyerDashboardTab, string> = {
 };
 
 const resolveBuyerDashboardRoute = (pathname: string): { tab: BuyerDashboardTab; conversationId: string } => {
-  const path = pathname.replace(/\\/+$/, '').toLowerCase() || '/buyer-dashboard';
-  const match = path.match(/^\\/buyer-dashboard\\/messages\\/([^/]+)$/);
+  const normalizedPath = pathname.replace(/\/+$/, '') || '/buyer-dashboard';
+  const match = normalizedPath.match(/^\/buyer-dashboard\/messages\/([^/]+)$/i);
   if (match) return { tab: 'messages', conversationId: decodeURIComponent(match[1]) };
   const routes: Record<string, BuyerDashboardTab> = {
     '/buyer-dashboard': 'manage_products',
@@ -47,7 +47,7 @@ const resolveBuyerDashboardRoute = (pathname: string): { tab: BuyerDashboardTab;
     '/buyer-dashboard/wanted': 'my_wanted',
     '/buyer-dashboard/messages': 'messages'
   };
-  return { tab: routes[path] || 'manage_products', conversationId: '' };
+  return { tab: routes[normalizedPath.toLowerCase()] || 'manage_products', conversationId: '' };
 };
 
 export const BuyerDashboard: React.FC = () => {
