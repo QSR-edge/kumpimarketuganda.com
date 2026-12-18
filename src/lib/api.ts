@@ -2466,7 +2466,7 @@ export const api = {
       canRate: boolean;
     }>(`?action=listing-ratings&listingId=${encodeURIComponent(listingId)}`);
   },
-  submitListingRating: async (payload: { listingId: string; productRating: number; sellerRating: number; reviewText?: string }) => {
+  submitListingRating: async (payload: { listingId: string; productRating: number | null; sellerRating: number | null; reviewText?: string }) => {
     const result = await fetchD1Json<{ success?: boolean; message?: string; error?: string }>('?action=submit-listing-rating', {
       method: 'POST',
       body: JSON.stringify(payload)
