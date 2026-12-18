@@ -30,6 +30,7 @@ export const Header: React.FC = () => {
     needsOnboarding,
     currentView,
     setCurrentView,
+    setDashboardTab,
     openDashboardTab,
     openUploadFlow,
     setIsHowItWorksOpen,
@@ -74,6 +75,10 @@ export const Header: React.FC = () => {
       currentUser.permissions?.canPostAds !== false);
 
   const handleNav = (view: typeof currentView) => {
+    // Opening the main Dashboard always starts at Overview; Wallet remains a separate tab.
+    if (view === 'my_dashboard' || view === 'seller_dashboard') {
+      setDashboardTab('overview');
+    }
     if (view === 'search') {
       resetSearch();
     }
