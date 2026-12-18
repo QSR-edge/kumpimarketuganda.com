@@ -182,12 +182,19 @@ const AppContent: React.FC = () => {
     '/dashboard': 'my_dashboard',
     '/buyer-dashboard': 'buyer_dashboard'
   };
+  const resolvePathView = (path: string): typeof currentView | undefined => {
+    const normalized = path.replace(/\/+$/, '') || '/';
+    if (pathViews[normalized]) return pathViews[normalized];
+    if (normalized.startsWith('/inbox/')) return 'inbox';
+    if (normalized.startsWith('/dashboard/')) return 'my_dashboard';
+    return undefined;
+  };
   const lastBrowserViewRef = useRef(currentView);
   const skipBrowserPushRef = useRef(false);
 
   // Support opening a feature URL directly or refreshing it.
   useEffect(() => {
-    const initialView = pathViews[window.location.pathname.replace(/\\/+$/, '') || '/'];
+    const initialView = resolvePathView(window.location.pathname);
     if (initialView && initialView !== currentView) {
       skipBrowserPushRef.current = true;
       lastBrowserViewRef.current = initialView;
@@ -199,7 +206,7 @@ const AppContent: React.FC = () => {
   useEffect(() => {
     const handleBrowserBack = (event: PopStateEvent) => {
       const stateView = event.state?.kmuView;
-      const pathView = pathViews[window.location.pathname.replace(/\\/+$/, '') || '/'];
+      const pathView = resolvePathView(window.location.pathname);
       const targetView = typeof stateView === 'string'
         ? stateView as typeof currentView
         : pathView;
