@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { ProtectedKycImage } from './ProtectedKycImage';
 import { usePWAInstall } from '../hooks/usePWAInstall';
@@ -55,6 +55,7 @@ export const Header: React.FC = () => {
     }
   };
 
+  const [profileNotificationCount, setProfileNotificationCount] = useState(0);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
@@ -63,6 +64,26 @@ export const Header: React.FC = () => {
   // unrelated navigation (or exiting the website) after ordinary menu taps.
   const closeUserMenu = () => setIsUserMenuOpen(false);
   const closeMobileMenu = () => setIsMobileMenuOpen(false);
+
+  useEffect(() => {
+    if (!currentUser?.id) { setProfileNotificationCount(0); return; }
+    const storageKey = `kmu_notification_total_${currentUser.id}`;
+    const syncCount = () => {
+      try {
+        const value = Number(localStorage.getItem(storageKey) || 0);
+        setProfileNotificationCount(Number.isFinite(value) ? Math.max(0, value) : 0);
+      } catch { setProfileNotificationCount(0); }
+    };
+    syncCount();
+    window.addEventListener('kmu-inbox-count', syncCount);
+    window.addEventListener('storage', syncCount);
+    return () => {
+      window.removeEventListener('kmu-inbox-count', syncCount);
+      window.removeEventListener('storage', syncCount);
+    };
+  }, [currentUser?.id]);
+
+  const notificationBadge = (count: number) => count > 99 ? '99+' : String(count);
 
   const ADMIN_EMAIL = 'saviorquest3@gmail.com';
   const isAdminUser = Boolean(currentUser && currentUser.email?.toLowerCase().trim() === ADMIN_EMAIL);
@@ -223,6 +244,11 @@ export const Header: React.FC = () => {
                   title={`${currentUser.name} (${isAdminUser ? 'Admin' : currentUser.accountType === 'business' ? 'Business Account' : 'Regular Account'})`}
                 >
                   <User className="w-5 h-5 stroke-[2.2]" />
+                  {profileNotificationCount > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] leading-none font-extrabold grid place-items-center tabular-nums shadow-sm" aria-label={`${profileNotificationCount} unread notifications`}>
+                      {notificationBadge(profileNotificationCount)}
+                    </span>
+                  )}
                 </button>
 
                 {/* Click outside dismiss backdrop */}
