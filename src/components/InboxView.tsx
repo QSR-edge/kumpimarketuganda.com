@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
-import { Conversation } from '../types';
-import { ArrowLeft, MessageCircle, Send, UserRound, RefreshCw, Clock, LockKeyhole, Users, Bell, Search, X, ImagePlus } from 'lucide-react';
+import { Conversation, CallbackRequest } from '../types';
+import { ArrowLeft, MessageCircle, Send, UserRound, RefreshCw, Clock, LockKeyhole, Users, Bell, Search, X, ImagePlus, PhoneCall, CheckCircle2, ClipboardList } from 'lucide-react';
 
 const formatTime = (value?: string) => {
   if (!value) return '';
@@ -110,18 +110,18 @@ const badgeCount = (count: number) => count > 99 ? '99+' : String(count);
 
 export const InboxView: React.FC = () => {
   const { currentUser, refreshDataCounter, addToast, setCurrentView, settings } = useApp();
-  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [conversations, setConversations] = useState<Conversation[]>([]);\n  const [callbackRequests, setCallbackRequests] = useState<CallbackRequest[]>([]);\n  const [callbackLoading, setCallbackLoading] = useState(false);\n  const [callbackUnreadCount, setCallbackUnreadCount] = useState(0);
   const [selected, setSelected] = useState<Conversation | null>(null);
   const inboxRoute = () => {
     const path = window.location.pathname;
-    if (path === '/inbox/announcement') return { section: 'announcement' as const, conversationId: '' };
+    if (path === '/inbox/announcement') return { section: 'announcement' as const, conversationId: '' };\n    if (path === '/inbox/requests') return { section: 'requests' as const, conversationId: '' };
     if (path === '/inbox/messages' || path.startsWith('/inbox/messages/')) {
       return { section: 'messages' as const, conversationId: decodeURIComponent(path.split('/')[3] || '') };
     }
     return { section: 'home' as const, conversationId: '' };
   };
   const initialInboxRoute = inboxRoute();
-  const [inboxSection, setInboxSection] = useState<'home' | 'messages' | 'announcement'>(initialInboxRoute.section);
+  const [inboxSection, setInboxSection] = useState<'home' | 'messages' | 'announcement' | 'requests'>(initialInboxRoute.section);
   const navigateInbox = (section: 'home' | 'messages' | 'announcement', conversationId?: string, replace = false) => {
     const path = section === 'home' ? '/inbox' : section === 'announcement' ? '/inbox/announcement' : conversationId ? `/inbox/messages/${encodeURIComponent(conversationId)}` : '/inbox/messages';
     const method = replace ? 'replaceState' : 'pushState';
@@ -183,7 +183,7 @@ export const InboxView: React.FC = () => {
 
   // Load unread message totals on the Inbox home as well as inside Messages.
   // Otherwise the home badge is calculated before conversations have been fetched.
-  useEffect(() => { if (!selected && (inboxSection === 'home' || inboxSection === 'messages')) void loadConversations(); }, [selected, inboxSection, loadConversations]);
+  useEffect(() => { if (!selected && (inboxSection === 'home' || inboxSection === 'messages')) void loadConversations(); }, [selected, inboxSection, loadConversations]);\n\n  const loadCallbackRequests = useCallback(async () => {\n    if (!currentUser) { setCallbackRequests([]); return; }\n    setCallbackLoading(true);\n    try {\n      const items = await api.getCallbackRequests();\n      setCallbackRequests(items);\n      const received = items.filter(item => item.sellerId === currentUser.id);\n      const seen = readIdSet(currentUser.id, 'callback');\n      setCallbackUnreadCount(received.filter(item => !seen.has(item.id)).length);\n    } catch (error: any) { addToastRef.current(error?.message || 'Unable to load callback requests.', 'error'); }\n    finally { setCallbackLoading(false); }\n  }, [currentUser?.id, refreshDataCounter]);\n\n  useEffect(() => { if (currentUser && (inboxSection === 'home' || inboxSection === 'requests')) void loadCallbackRequests(); }, [currentUser?.id, inboxSection, loadCallbackRequests]);
 
   useEffect(() => {
     let active = true;
@@ -207,10 +207,10 @@ export const InboxView: React.FC = () => {
 
   useEffect(() => {
     if (!currentUser?.id) return;
-    const total = wantedCount + unreadMessageCount + announcementUnreadCount;
+    const total = wantedCount + unreadMessageCount + announcementUnreadCount + callbackUnreadCount;
     try { localStorage.setItem(`kmu_notification_total_${currentUser.id}`, String(total)); } catch {}
     window.dispatchEvent(new Event('kmu-inbox-count'));
-  }, [currentUser?.id, wantedCount, unreadMessageCount, announcementUnreadCount]);
+  }, [currentUser?.id, wantedCount, unreadMessageCount, announcementUnreadCount, callbackUnreadCount]);
 
   const ordered = useMemo(() => [...conversations].sort((a,b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime()), [conversations]);
   const counterpart = (c: Conversation) => c.buyerId === currentUser?.id ? c.sellerName : c.buyerName;
@@ -319,6 +319,20 @@ export const InboxView: React.FC = () => {
               {wantedCount > 0 && <span className="min-w-8 h-8 px-2 rounded-full bg-emerald-700 text-white text-xs font-extrabold grid place-items-center">{badgeCount(wantedCount)}</span>}
               <span className="text-slate-400 text-xl">›</span>
             </button>
+            <button type="button" onClick={() => {
+              if (currentUser) {
+                const seen = readIdSet(currentUser.id, 'callback');
+                callbackRequests.filter(r => r.sellerId === currentUser.id).forEach(r => seen.add(r.id));
+                saveReadIds(currentUser.id, 'callback', seen);
+                setCallbackUnreadCount(0);
+              }
+              navigateInbox('requests');
+            }} className="w-full shrink-0 rounded-2xl border border-emerald-200 bg-white p-4 flex items-center gap-3 text-left shadow-sm active:scale-[.99] transition" aria-label={`Open Requests, ${callbackUnreadCount} unread callback requests`}>
+              <span className="h-12 w-12 rounded-2xl bg-emerald-100 text-emerald-800 grid place-items-center shrink-0"><PhoneCall size={21}/></span>
+              <span className="min-w-0 flex-1"><strong className="block text-base font-extrabold text-slate-900">Requests</strong><span className="block text-xs text-slate-500 mt-1">People asking you to call them about your products</span></span>
+              {callbackUnreadCount > 0 && <span className="min-w-8 h-8 px-2 rounded-full bg-emerald-700 text-white text-xs font-extrabold grid place-items-center">{badgeCount(callbackUnreadCount)}</span>}
+              <span className="text-slate-400 text-xl">›</span>
+            </button>
             <button type="button" onClick={() => { if (currentUser && settings?.heroNotice?.trim()) { const seen = readIdSet(currentUser.id, 'announcements'); seen.add(settings.heroNotice.trim()); saveReadIds(currentUser.id, 'announcements', seen); } setAnnouncementUnreadCount(0); navigateInbox('announcement'); }}
               className="w-full shrink-0 rounded-2xl border border-slate-200 bg-white p-4 flex items-center gap-3 text-left shadow-sm active:scale-[.99] transition"
               aria-label="Open administrator announcement">
@@ -338,6 +352,31 @@ export const InboxView: React.FC = () => {
               {unreadMessageCount > 0 && <span className="min-w-8 h-8 px-2 rounded-full bg-emerald-700 text-white text-xs font-extrabold grid place-items-center">{badgeCount(unreadMessageCount)}</span>}
               <span className="text-slate-400 text-xl">›</span>
             </button>
+          </section>
+        </>
+      ) : inboxSection === 'requests' ? (
+        <>
+          <header className="shrink-0 bg-white px-4 py-3 border-b border-slate-200 flex items-center gap-3">
+            <button type="button" onClick={() => window.history.back()} aria-label="Back to Inbox" className="h-10 w-10 rounded-full bg-slate-100 grid place-items-center"><ArrowLeft size={19}/></button>
+            <span className="grid h-10 w-10 place-items-center rounded-2xl bg-emerald-100 text-emerald-800"><PhoneCall size={20}/></span>
+            <div className="min-w-0 flex-1"><h1 className="text-xl font-extrabold text-slate-950">Requests</h1><p className="text-xs text-slate-500">People who want you to call them</p></div>
+            <button type="button" onClick={() => void loadCallbackRequests()} disabled={callbackLoading} aria-label="Refresh requests" className="grid h-10 w-10 place-items-center rounded-full text-slate-600 hover:bg-slate-100 disabled:opacity-50"><RefreshCw size={17} className={callbackLoading ? 'animate-spin' : ''}/></button>
+          </header>
+          <section className="flex-1 min-h-0 overflow-y-auto bg-slate-50 p-3 sm:p-4 space-y-3">
+            {!currentUser ? <div className="rounded-2xl bg-white p-8 text-center text-sm text-slate-600">Sign in to view your requests.</div> :
+              callbackLoading && callbackRequests.length === 0 ? <div className="space-y-3">{[1,2,3].map(n => <div key={n} className="h-36 animate-pulse rounded-2xl bg-slate-200"/> )}</div> :
+              callbackRequests.filter(r => r.sellerId === currentUser.id).length === 0 ? <div className="rounded-2xl border border-slate-200 bg-white px-6 py-12 text-center"><span className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-emerald-50 text-emerald-700"><ClipboardList size={26}/></span><p className="text-sm font-extrabold text-slate-900">No callback requests yet</p><p className="mx-auto mt-1 max-w-xs text-xs leading-5 text-slate-500">When someone wants to discuss one of your products, their callback request will appear here.</p></div> :
+              [...callbackRequests].filter(r => r.sellerId === currentUser.id).sort((a,b) => new Date(b.createdAt).getTime()-new Date(a.createdAt).getTime()).map(request => (
+                <article key={request.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                  <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-sm font-extrabold text-slate-900">{request.buyerName}</p><p className="mt-0.5 text-[11px] text-slate-500">{formatTime(request.createdAt)}</p></div><span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-extrabold ${request.status === 'completed' ? 'bg-slate-100 text-slate-600' : request.status === 'contacted' ? 'bg-blue-50 text-blue-700' : 'bg-emerald-50 text-emerald-700'}`}>{request.status === 'pending' ? 'New request' : request.status === 'contacted' ? 'Contacted' : 'Completed'}</span></div>
+                  <div className="mt-3 rounded-xl bg-slate-50 p-3"><p className="text-[10px] font-bold uppercase tracking-wide text-slate-500">Product</p><p className="mt-1 text-sm font-bold text-slate-900">{request.listingTitle}</p></div>
+                  {request.message && <p className="mt-3 whitespace-pre-wrap text-xs leading-5 text-slate-700">{request.message}</p>}
+                  <div className="mt-3 flex flex-wrap gap-2"><a href={`tel:${request.buyerPhone.replace(/[^0-9+]/g,'')}`} className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-3 text-xs font-extrabold text-white hover:bg-emerald-800"><PhoneCall size={15}/> Call {request.buyerPhone}</a>
+                    {request.status === 'pending' && <button type="button" onClick={async () => { try { const updated = await api.updateCallbackRequest(request.id, 'contacted'); setCallbackRequests(prev => prev.map(r => r.id === updated.id ? updated : r)); addToast('Request marked as contacted.', 'success'); } catch (e: any) { addToast(e?.message || 'Could not update request.', 'error'); } }} className="h-10 rounded-xl border border-blue-200 bg-blue-50 px-3 text-xs font-bold text-blue-800">Mark contacted</button>}
+                    {request.status !== 'completed' && <button type="button" onClick={async () => { try { const updated = await api.updateCallbackRequest(request.id, 'completed'); setCallbackRequests(prev => prev.map(r => r.id === updated.id ? updated : r)); addToast('Request marked completed.', 'success'); } catch (e: any) { addToast(e?.message || 'Could not update request.', 'error'); } }} className="grid h-10 w-10 place-items-center rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-50" aria-label="Mark completed"><CheckCircle2 size={17}/></button>}
+                  </div>
+                </article>
+              ))}
           </section>
         </>
       ) : inboxSection === 'announcement' ? (
