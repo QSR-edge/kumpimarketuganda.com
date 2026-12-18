@@ -82,14 +82,15 @@ export const BuyerDashboard: React.FC = () => {
   const [activeTab, setActiveTabState] = useState<BuyerDashboardTab>(() =>
     typeof window !== 'undefined' ? resolveBuyerDashboardRoute(window.location.pathname).tab : 'manage_products'
   );
+  const [selectedConv, setSelectedConv] = useState<Conversation | null>(null);
   const setActiveTab = (tab: BuyerDashboardTab) => {
     setActiveTabState(tab);
+    if (tab !== 'messages') setSelectedConv(null);
     const path = buyerDashboardPaths[tab];
     if (typeof window !== 'undefined' && window.location.pathname !== path) {
       window.history.pushState({ ...(window.history.state || {}), kmuBuyerDashboard: true }, '', path);
     }
   };
-  const [selectedConv, setSelectedConv] = useState<Conversation | null>(null);
   const [replyText, setReplyText] = useState('');
   const [isSending, setIsSending] = useState(false);
   const chatScrollRef = React.useRef<HTMLDivElement | null>(null);
