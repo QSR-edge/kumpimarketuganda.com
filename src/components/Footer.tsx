@@ -150,6 +150,16 @@ export const Footer: React.FC = () => {
               <h4 className="text-xs font-bold text-white uppercase tracking-wider">Platform &amp; Trust</h4>
               <ul className="space-y-1.5 text-xs">
                 <li>
+                  <a href="/register" className="text-emerald-300 hover:text-emerald-200 font-semibold transition-colors inline-flex items-center gap-1.5 py-0.5">
+                    <span>Create an Account</span>
+                  </a>
+                </li>
+                <li>
+                  <a href="/sign-in" className="text-slate-200 hover:text-white transition-colors inline-flex items-center gap-1.5 py-0.5">
+                    <span>Sign In</span>
+                  </a>
+                </li>
+                <li>
                   <button
                     onClick={() => setIsHowItWorksOpen(true)}
                     className="text-slate-200 hover:text-white transition-colors flex items-center gap-1.5 cursor-pointer text-left py-0.5"
