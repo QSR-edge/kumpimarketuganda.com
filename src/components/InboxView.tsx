@@ -107,11 +107,8 @@ export const InboxView: React.FC = () => {
 
   return (
     <main className="h-[calc(100dvh-124px)] min-h-0 bg-[#f3f7f5] flex flex-col overflow-hidden">
-      <header className="shrink-0 bg-[#075b43] text-white px-4 py-3 shadow-sm">
-        <div className="flex items-center justify-between gap-3">
-          <div><p className="text-[10px] font-bold tracking-[.14em] text-emerald-200 uppercase">Kumpi Market</p><h1 className="text-lg font-extrabold tracking-tight">Inbox</h1></div>
-          <div className="h-11 w-11 rounded-2xl bg-white/15 border border-white/20 grid place-items-center"><MessageCircle size={22}/></div>
-        </div>
+      <header className="shrink-0 bg-white px-4 pt-4 pb-3 border-b border-slate-200">
+        <h1 className="text-2xl font-extrabold tracking-tight text-slate-950">Inbox</h1>
       </header>
 
       <button
@@ -130,9 +127,9 @@ export const InboxView: React.FC = () => {
       </button>
 
       <section className="flex-1 min-h-0 flex flex-col bg-[#f8faf9]">
-        <div className="shrink-0 px-4 py-2.5 flex items-center justify-between border-b border-slate-200 bg-white">
-          <div className="flex items-center gap-2"><span className="h-7 w-7 rounded-lg bg-slate-100 text-slate-700 grid place-items-center"><MessageCircle size={15}/></span><div><h2 className="text-sm font-black text-slate-900">Messages</h2><p className="text-[10px] text-slate-500">Your conversations are private</p></div></div>
-          <div className="flex items-center gap-2"><span className="text-[9px] font-black tracking-wider text-slate-700 bg-slate-100 rounded-full px-2.5 py-1">PRIVATE</span><button onClick={() => void loadConversations()} disabled={loading} aria-label="Refresh messages" className="p-2 rounded-full text-emerald-800 hover:bg-emerald-50 disabled:opacity-50"><RefreshCw size={15} className={loading ? 'animate-spin' : ''}/></button></div>
+        <div className="shrink-0 px-4 py-3 flex items-center justify-between border-b border-slate-200 bg-white">
+          <div><h2 className="text-base font-bold text-slate-900">Messages</h2><p className="text-xs text-slate-500 mt-0.5">Private conversations</p></div>
+          <button onClick={() => void loadConversations()} disabled={loading} aria-label="Refresh messages" className="p-2.5 rounded-full text-slate-600 hover:bg-slate-100 disabled:opacity-50"><RefreshCw size={16} className={loading ? 'animate-spin' : ''}/></button>
         </div>
         {!currentUser ? <div className="flex-1 grid place-items-center p-6 text-center text-sm text-slate-600">Sign in to see your private messages.</div> : <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-slate-100">
           {loading && ordered.length === 0 && <div className="p-6 text-center text-xs text-slate-500">Loading conversations…</div>}
