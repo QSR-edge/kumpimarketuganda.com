@@ -25,6 +25,31 @@ import {
 } from 'lucide-react';
 import { RestrictionAppealBanner } from './RestrictionAppealBanner';
 
+type BuyerDashboardTab = 'manage_products' | 'favorites' | 'saved_searches' | 'my_wanted' | 'messages';
+
+const buyerDashboardPaths: Record<BuyerDashboardTab, string> = {
+  manage_products: '/buyer-dashboard/products',
+  favorites: '/buyer-dashboard/favorites',
+  saved_searches: '/buyer-dashboard/saved-searches',
+  my_wanted: '/buyer-dashboard/wanted',
+  messages: '/buyer-dashboard/messages'
+};
+
+const resolveBuyerDashboardRoute = (pathname: string): { tab: BuyerDashboardTab; conversationId: string } => {
+  const path = pathname.replace(/\\/+$/, '').toLowerCase() || '/buyer-dashboard';
+  const match = path.match(/^\\/buyer-dashboard\\/messages\\/([^/]+)$/);
+  if (match) return { tab: 'messages', conversationId: decodeURIComponent(match[1]) };
+  const routes: Record<string, BuyerDashboardTab> = {
+    '/buyer-dashboard': 'manage_products',
+    '/buyer-dashboard/products': 'manage_products',
+    '/buyer-dashboard/favorites': 'favorites',
+    '/buyer-dashboard/saved-searches': 'saved_searches',
+    '/buyer-dashboard/wanted': 'my_wanted',
+    '/buyer-dashboard/messages': 'messages'
+  };
+  return { tab: routes[path] || 'manage_products', conversationId: '' };
+};
+
 export const BuyerDashboard: React.FC = () => {
   const {
     currentUser,
@@ -54,11 +79,49 @@ export const BuyerDashboard: React.FC = () => {
   const [repostingId, setRepostingId] = useState<string | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [myWanted, setMyWanted] = useState<WantedRequest[]>([]);
-  const [activeTab, setActiveTab] = useState<'manage_products' | 'favorites' | 'saved_searches' | 'my_wanted' | 'messages'>('manage_products');
+  const [activeTab, setActiveTabState] = useState<BuyerDashboardTab>(() =>
+    typeof window !== 'undefined' ? resolveBuyerDashboardRoute(window.location.pathname).tab : 'manage_products'
+  );
+  const setActiveTab = (tab: BuyerDashboardTab) => {
+    setActiveTabState(tab);
+    const path = buyerDashboardPaths[tab];
+    if (typeof window !== 'undefined' && window.location.pathname !== path) {
+      window.history.pushState({ ...(window.history.state || {}), kmuBuyerDashboard: true }, '', path);
+    }
+  };
   const [selectedConv, setSelectedConv] = useState<Conversation | null>(null);
   const [replyText, setReplyText] = useState('');
   const [isSending, setIsSending] = useState(false);
   const chatScrollRef = React.useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const syncBuyerRoute = () => {
+      const route = resolveBuyerDashboardRoute(window.location.pathname);
+      setActiveTabState(route.tab);
+      if (!route.conversationId) {
+        setSelectedConv(null);
+        return;
+      }
+      if (!currentUser) {
+        setSelectedConv(null);
+        return;
+      }
+      void api.getConversationById(route.conversationId, currentUser)
+        .then(item => setSelectedConv(item || null))
+        .catch(() => addToast('Unable to open this conversation.', 'error'));
+    };
+    syncBuyerRoute();
+    window.addEventListener('popstate', syncBuyerRoute);
+    return () => window.removeEventListener('popstate', syncBuyerRoute);
+  }, [currentUser?.id]);
+
+  const openBuyerConversation = (conversation: Conversation) => {
+    setSelectedConv(conversation);
+    const path = `/buyer-dashboard/messages/${encodeURIComponent(conversation.id)}`;
+    if (window.location.pathname !== path) {
+      window.history.pushState({ ...(window.history.state || {}), kmuBuyerDashboard: true }, '', path);
+    }
+  };
 
   useEffect(() => {
     if (chatScrollRef.current) {
@@ -686,7 +749,7 @@ export const BuyerDashboard: React.FC = () => {
               conversations.map((c) => (
                 <button
                   key={c.id}
-                  onClick={() => setSelectedConv(c)}
+                  onClick={() => openBuyerConversation(c)}
                   className={`w-full text-left p-3 rounded-xl transition-all cursor-pointer ${
                     selectedConv?.id === c.id ? 'bg-white shadow-sm border border-slate-200 font-semibold' : 'hover:bg-slate-100 text-slate-700'
                   }`}
