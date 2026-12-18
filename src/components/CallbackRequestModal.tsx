@@ -25,7 +25,7 @@ export const CallbackRequestModal: React.FC<Props> = ({ listing, currentUser, on
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!currentUser || sending) return;
-    const digits = phone.replace(/\\D/g, '');
+    const digits = phone.replace(/\D/g, '');
     if (digits.length < 9 || digits.length > 15) return;
     setSending(true);
     try {
@@ -54,7 +54,7 @@ export const CallbackRequestModal: React.FC<Props> = ({ listing, currentUser, on
         <label className="block"><span className="mb-1.5 block text-xs font-bold text-slate-700">Your phone number</span><input type="tel" inputMode="tel" autoComplete="tel" required value={phone} onChange={e => setPhone(e.target.value)} placeholder="e.g. 07XX XXX XXX" className="h-12 w-full rounded-xl border border-slate-300 bg-white px-3.5 text-sm text-slate-900 outline-none transition focus:border-emerald-600 focus:ring-4 focus:ring-emerald-100"/></label>
         <label className="block"><span className="mb-1.5 block text-xs font-bold text-slate-700">Message <span className="font-normal text-slate-400">(optional)</span></span><textarea value={message} onChange={e => setMessage(e.target.value.slice(0,600))} rows={3} placeholder="Tell the seller when or what to call you about…" className="w-full resize-none rounded-xl border border-slate-300 bg-white px-3.5 py-3 text-sm text-slate-900 outline-none transition focus:border-emerald-600 focus:ring-4 focus:ring-emerald-100"/></label>
         <div className="flex items-start gap-2 rounded-xl bg-emerald-50 px-3 py-2.5 text-[11px] leading-5 text-emerald-900"><ShieldCheck size={15} className="mt-0.5 shrink-0"/><span>Your phone number will be shared privately with this product's seller so they can call you.</span></div>
-        <div className="flex gap-2 pt-1"><button type="button" onClick={onClose} disabled={sending} className="h-11 flex-1 rounded-xl border border-slate-300 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Cancel</button><button type="submit" disabled={sending || phone.replace(/\\D/g,'').length < 9} className="flex h-11 flex-[1.4] items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-extrabold text-white shadow-sm hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">{sending ? 'Sending…' : <><Send size={15}/> Send Request</>}</button></div>
+        <div className="flex gap-2 pt-1"><button type="button" onClick={onClose} disabled={sending} className="h-11 flex-1 rounded-xl border border-slate-300 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Cancel</button><button type="submit" disabled={sending || phone.replace(/\D/g,'').length < 9} className="flex h-11 flex-[1.4] items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 text-sm font-extrabold text-white shadow-sm hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">{sending ? 'Sending…' : <><Send size={15}/> Send Request</>}</button></div>
       </form>
     </section>
   </div>;
