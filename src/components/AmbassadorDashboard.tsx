@@ -350,10 +350,9 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
       const result = await api.getWalletPinRecoveryQuestions();
       const questionKeys = ['first_school', 'favourite_food', 'childhood_friend', 'favourite_colour'];
       const rawQ = Array.isArray(result.questions) ? result.questions : [];
-      const mapped = rawQ.map((q, idx) => ({
-        id: questionKeys[idx] || `q_${idx}`,
-        label: typeof q === 'string' ? q : String(q || '')
-      }));
+      const mapped = rawQ
+        .filter((q: any) => q && typeof q.id === 'string' && typeof q.label === 'string')
+        .map((q: any) => ({ id: q.id, label: q.label }));
       setForgotWalletQuestions(mapped.length ? mapped : [
         { id: 'first_school', label: 'What is your first school?' },
         { id: 'favourite_food', label: 'What is your favourite food?' },
