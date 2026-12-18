@@ -68,7 +68,6 @@ export const ListingDetailModal: React.FC = () => {
   const [listingRatings, setListingRatings] = useState<any>(null);
   const [productRatingInput, setProductRatingInput] = useState(0);
   const [sellerRatingInput, setSellerRatingInput] = useState(0);
-  const [ratingReviewText, setRatingReviewText] = useState('');
   const [isSavingRating, setIsSavingRating] = useState(false);
 
   const isAdmin = Boolean(currentUser && (currentUser.role === 'admin' || currentUser.email?.toLowerCase().trim() === 'saviorquest3@gmail.com'));
