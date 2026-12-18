@@ -2,12 +2,23 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
 import { Conversation } from '../types';
-import { ArrowLeft, MessageCircle, Send, UserRound, RefreshCw, Clock, LockKeyhole, Users, Bell } from 'lucide-react';
+import { ArrowLeft, MessageCircle, Send, UserRound, RefreshCw, Clock, LockKeyhole, Users, Bell, Search, X } from 'lucide-react';
 
 const formatTime = (value?: string) => {
   if (!value) return '';
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+};
+
+const formatChatTime = (value?: string) => {
+  if (!value) return '';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+};
+
+const getInitials = (name?: string) => {
+  const parts = (name || 'Kumpi User').trim().split(/\\s+/).filter(Boolean);
+  return parts.slice(0, 2).map(part => part[0]?.toUpperCase()).join('') || 'K';
 };
 
 export const InboxView: React.FC = () => {
@@ -32,6 +43,8 @@ export const InboxView: React.FC = () => {
     if (!conversationId) setSelected(null);
   };
   const [draft, setDraft] = useState('');
+  const [conversationSearch, setConversationSearch] = useState('');
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [wantedCount, setWantedCount] = useState(0);
@@ -93,8 +106,17 @@ export const InboxView: React.FC = () => {
   }, [refreshDataCounter]);
 
   const ordered = useMemo(() => [...conversations].sort((a,b) => new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime()), [conversations]);
+  const filteredConversations = useMemo(() => {
+    const query = conversationSearch.trim().toLowerCase();
+    if (!query) return ordered;
+    return ordered.filter(c => [counterpart(c), c.listingTitle, lastMessage(c)?.text].some(value => String(value || '').toLowerCase().includes(query)));
+  }, [ordered, conversationSearch, currentUser?.id]);
   const counterpart = (c: Conversation) => c.buyerId === currentUser?.id ? c.sellerName : c.buyerName;
   const lastMessage = (c: Conversation) => c.messages?.[c.messages.length - 1];
+
+  useEffect(() => {
+    if (selected) messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [selected?.id, selected?.messages?.length]);
 
   const openConversation = async (conversation: Conversation) => {
     if (!currentUser) return;
@@ -120,24 +142,28 @@ export const InboxView: React.FC = () => {
   };
 
   if (selected) return (
-    <main className="h-full min-h-0 max-h-full bg-[#f4f7f6] flex flex-col overflow-hidden overscroll-none">
-      <header className="shrink-0 bg-white border-b border-slate-200 px-4 py-3 flex items-center gap-3 shadow-sm">
-        <button onClick={() => window.history.back()} aria-label="Back to Inbox" className="rounded-full p-2.5 bg-slate-100 hover:bg-slate-200"><ArrowLeft size={19}/></button>
-        <span className="h-10 w-10 rounded-full bg-emerald-100 text-emerald-800 grid place-items-center"><UserRound/></span>
-        <div className="min-w-0"><h1 className="font-extrabold text-slate-900 truncate">{counterpart(selected) || 'Conversation'}</h1><p className="text-xs text-slate-500 truncate">{selected.listingTitle || 'Private Kumpi chat'}</p></div>
-        <span className="ml-auto flex items-center gap-1 text-[10px] font-bold text-emerald-800 bg-emerald-50 px-2.5 py-1.5 rounded-full"><LockKeyhole size={12}/> PRIVATE</span>
+    <main className="h-full min-h-0 max-h-full bg-[#efeae2] flex flex-col overflow-hidden overscroll-none">
+      <header className="z-10 shrink-0 bg-[#f8faf9] border-b border-slate-200 px-3 sm:px-4 py-2.5 flex items-center gap-2.5 shadow-sm">
+        <button onClick={() => window.history.back()} aria-label="Back to Inbox" className="h-10 w-10 shrink-0 rounded-full hover:bg-slate-100 grid place-items-center"><ArrowLeft size={21}/></button>
+        <span className="h-10 w-10 shrink-0 rounded-full bg-emerald-700 text-white grid place-items-center text-sm font-extrabold">{getInitials(counterpart(selected))}</span>
+        <div className="min-w-0 flex-1"><h1 className="font-bold text-[15px] text-slate-900 truncate">{counterpart(selected) || 'Conversation'}</h1><p className="text-[11px] text-slate-500 truncate">{selected.listingTitle || 'Kumpi Market private chat'}</p></div>
+        <span className="hidden sm:flex items-center gap-1 text-[10px] font-semibold text-emerald-800 bg-emerald-50 px-2.5 py-1.5 rounded-full"><LockKeyhole size={12}/> Private</span>
       </header>
-      <section className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-5 space-y-3">
+      <section className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-4 sm:px-6 space-y-2.5" style={{ backgroundImage: 'radial-gradient(rgba(15, 70, 48, 0.055) 0.8px, transparent 0.8px)', backgroundSize: '18px 18px' }}>
+        <div className="mx-auto mb-3 w-fit rounded-lg bg-white/90 border border-white px-3 py-1.5 text-[10px] text-slate-500 shadow-sm flex items-center gap-1.5"><LockKeyhole size={11}/> Messages are private to this conversation</div>
         {(selected.messages || []).map(m => <div key={m.id} className={m.senderId === currentUser?.id ? 'flex justify-end' : 'flex justify-start'}>
-          <div className={`max-w-[84%] rounded-2xl px-4 py-2.5 shadow-sm ${m.senderId === currentUser?.id ? 'bg-[#087b55] text-white rounded-br-sm' : 'bg-white text-slate-900 border border-slate-200 rounded-bl-sm'}`}>
-            <p className="text-[10px] font-bold opacity-70 mb-1">{m.senderId === currentUser?.id ? 'You' : m.senderName}</p><p className="text-sm whitespace-pre-wrap break-words">{m.text}</p><p className="text-[10px] opacity-65 mt-1 text-right">{formatTime(m.timestamp)}</p>
+          <div className={`relative max-w-[88%] sm:max-w-[72%] rounded-2xl px-3.5 py-2 shadow-sm ${m.senderId === currentUser?.id ? 'bg-[#d9fdd3] text-slate-900 rounded-tr-sm' : 'bg-white text-slate-900 rounded-tl-sm'}`}>
+            {m.senderId !== currentUser?.id && <p className="text-[10px] font-bold text-emerald-800 mb-1">{m.senderName}</p>}
+            <p className="text-[14px] leading-[1.45] whitespace-pre-wrap break-words">{m.text}</p>
+            <p className="text-[10px] text-slate-500 mt-1 text-right pl-8">{formatChatTime(m.timestamp)}</p>
           </div>
         </div>)}
-        {!selected.messages?.length && <p className="text-center text-sm text-slate-500 py-12">Start the conversation.</p>}
+        {!selected.messages?.length && <div className="mx-auto mt-8 max-w-xs rounded-xl bg-white/90 border border-white px-4 py-3 text-center text-xs text-slate-500 shadow-sm">This is the beginning of your conversation. Send a message to get started.</div>}
+        <div ref={messagesEndRef}/>
       </section>
-      <form onSubmit={send} className="shrink-0 bg-white border-t border-slate-200 p-3 flex gap-2 items-end">
-        <textarea value={draft} onChange={e => setDraft(e.target.value)} rows={1} maxLength={2000} placeholder="Write a private message..." className="flex-1 resize-none rounded-2xl bg-slate-100 px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-emerald-600" />
-        <button disabled={!draft.trim() || sending} aria-label="Send message" className="h-11 w-11 rounded-full bg-emerald-700 text-white grid place-items-center disabled:opacity-40"><Send size={18}/></button>
+      <form onSubmit={send} className="z-10 shrink-0 bg-[#f7f8f6] border-t border-slate-200 px-2.5 py-2.5 sm:px-4 flex gap-2 items-end">
+        <textarea value={draft} onChange={e => setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (draft.trim() && !sending) void send(e as any); } }} rows={1} maxLength={2000} placeholder="Message" aria-label="Write a message" className="min-h-11 max-h-28 flex-1 resize-y rounded-3xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100" />
+        <button type="submit" disabled={!draft.trim() || sending} aria-label="Send message" className="h-11 w-11 shrink-0 rounded-full bg-[#087b55] text-white grid place-items-center shadow-sm hover:bg-emerald-800 disabled:opacity-40 disabled:cursor-not-allowed transition"><Send size={18}/></button>
       </form>
     </main>
   );
@@ -192,20 +218,37 @@ export const InboxView: React.FC = () => {
         </>
       ) : (
         <>
-          <header className="shrink-0 bg-white px-3 py-3 border-b border-slate-200 flex items-center gap-3">
-            <button type="button" onClick={() => window.history.back()} aria-label="Back to Inbox" className="h-10 w-10 rounded-full bg-slate-100 grid place-items-center"><ArrowLeft size={19}/></button>
-            <div className="min-w-0"><h1 className="text-xl font-extrabold text-slate-950">Messages</h1><p className="text-xs text-slate-500">Your private conversations</p></div>
-            <button onClick={() => void loadConversations()} disabled={loading} aria-label="Refresh messages" className="ml-auto p-2.5 rounded-full text-slate-600 hover:bg-slate-100 disabled:opacity-50"><RefreshCw size={16} className={loading ? 'animate-spin' : ''}/></button>
+          <header className="shrink-0 bg-white px-4 pt-4 pb-3 border-b border-slate-100">
+            <div className="flex items-center gap-3 mb-3">
+              <button type="button" onClick={() => window.history.back()} aria-label="Back to Inbox" className="h-10 w-10 rounded-full hover:bg-slate-100 grid place-items-center"><ArrowLeft size={20}/></button>
+              <div className="min-w-0 flex-1"><h1 className="text-2xl font-extrabold tracking-tight text-slate-950">Messages</h1><p className="text-xs text-slate-500">Your Kumpi conversations</p></div>
+              <button onClick={() => void loadConversations()} disabled={loading} aria-label="Refresh messages" className="h-10 w-10 rounded-full hover:bg-slate-100 grid place-items-center text-slate-600 disabled:opacity-50"><RefreshCw size={17} className={loading ? 'animate-spin' : ''}/></button>
+            </div>
+            <label className="flex h-11 items-center gap-2.5 rounded-xl bg-slate-100 px-3.5 focus-within:ring-2 focus-within:ring-emerald-100">
+              <Search size={17} className="text-slate-400 shrink-0"/>
+              <input value={conversationSearch} onChange={e => setConversationSearch(e.target.value)} placeholder="Search conversations" aria-label="Search conversations" className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-slate-400"/>
+              {conversationSearch && <button type="button" onClick={() => setConversationSearch('')} aria-label="Clear search" className="h-7 w-7 grid place-items-center rounded-full text-slate-400 hover:bg-slate-200"><X size={15}/></button>}
+            </label>
           </header>
           {!currentUser ? <div className="flex-1 min-h-0 grid place-items-center p-6 text-center text-sm text-slate-600">Sign in to see your private messages.</div> : (
-            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-slate-100">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-white">
               {loading && ordered.length === 0 && <div className="p-6 text-center text-xs text-slate-500">Loading conversations…</div>}
-              {!loading && ordered.length === 0 && <div className="p-8 text-center"><MessageCircle className="mx-auto mb-2 text-slate-300" size={28}/><p className="font-bold text-sm text-slate-800">No conversations yet</p><p className="text-xs text-slate-500 mt-1">Chats with other users will appear here.</p></div>}
-              {ordered.map(c => <button key={c.id} onClick={() => void openConversation(c)} className="w-full px-4 py-3 flex gap-3 text-left hover:bg-emerald-50/70 active:bg-emerald-100 transition-colors">
-                <span className="h-12 w-12 rounded-full bg-gradient-to-br from-emerald-100 to-teal-100 text-emerald-800 grid place-items-center shrink-0"><UserRound size={20}/></span>
-                <span className="min-w-0 flex-1 self-center"><span className="flex justify-between gap-2 items-center"><strong className="text-sm text-slate-900 truncate">{counterpart(c) || 'Kumpi user'}</strong><small className="text-[10px] text-slate-500 shrink-0 flex items-center gap-1"><Clock size={10}/>{formatTime(c.updatedAt)}</small></span><span className="block text-[11px] font-semibold text-slate-700 truncate mt-0.5">{c.listingTitle || 'Conversation'}</span><span className="block text-xs text-slate-500 truncate mt-0.5">{lastMessage(c)?.text || 'Open conversation'}</span></span>
-                {lastMessage(c)?.senderId !== currentUser?.id && <span className="self-center h-2 w-2 rounded-full bg-emerald-500 shrink-0"/>}
-              </button>)}
+              {!loading && ordered.length === 0 && <div className="p-10 text-center"><span className="mx-auto mb-3 h-16 w-16 rounded-full bg-emerald-50 text-emerald-700 grid place-items-center"><MessageCircle size={28}/></span><p className="font-bold text-sm text-slate-800">No conversations yet</p><p className="text-xs text-slate-500 mt-1">When you message a buyer or seller, your chats will appear here.</p></div>}
+              {!loading && ordered.length > 0 && filteredConversations.length === 0 && <div className="p-8 text-center text-sm text-slate-500">No conversations match “{conversationSearch}”.</div>}
+              {filteredConversations.map(c => {
+                const last = lastMessage(c);
+                const otherName = counterpart(c) || 'Kumpi user';
+                const isUnread = Boolean(last && last.senderId !== currentUser?.id);
+                return <button key={c.id} onClick={() => void openConversation(c)} className="w-full min-h-[76px] px-4 py-3 flex gap-3 text-left border-b border-slate-100 hover:bg-emerald-50/60 active:bg-emerald-50 transition-colors">
+                  <span className="relative h-12 w-12 rounded-full bg-emerald-100 text-emerald-800 grid place-items-center shrink-0 text-sm font-extrabold">{getInitials(otherName)}</span>
+                  <span className="min-w-0 flex-1 self-center">
+                    <span className="flex justify-between gap-2 items-center"><strong className={`text-[15px] truncate ${isUnread ? 'font-extrabold text-slate-950' : 'font-bold text-slate-800'}`}>{otherName}</strong><small className={`text-[10px] shrink-0 ${isUnread ? 'text-emerald-700 font-bold' : 'text-slate-400'}`}>{formatTime(c.updatedAt)}</small></span>
+                    <span className="block text-[11px] font-medium text-emerald-800 truncate mt-0.5">{c.listingTitle || 'Kumpi Market chat'}</span>
+                    <span className={`block text-xs truncate mt-0.5 ${isUnread ? 'font-semibold text-slate-700' : 'text-slate-500'}`}>{last?.text || 'Start a conversation'}</span>
+                  </span>
+                  {isUnread && <span className="self-center h-2.5 w-2.5 rounded-full bg-emerald-600 shrink-0"/>}
+                </button>;
+              })}
             </div>
           )}
         </>
