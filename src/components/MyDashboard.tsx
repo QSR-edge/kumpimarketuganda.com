@@ -1634,8 +1634,8 @@ export const MyDashboard: React.FC = () => {
           }`}>
             Pending Payment
           </span>
-          <div className="flex items-baseline gap-1.5 mt-1">
-            <span className={`text-xl font-black tabular-nums ${
+          <div className="flex items-baseline gap-1.5 mt-0.5">
+            <span className={`text-lg font-extrabold tabular-nums ${
               pendingPaymentCount > 0 ? 'text-amber-800' : 'text-slate-900'
             }`}>
               {pendingPaymentCount}
@@ -1648,29 +1648,29 @@ export const MyDashboard: React.FC = () => {
           </div>
         </div>
 
-        <div className="min-w-0 bg-white p-3.5 sm:p-4 rounded-xl border border-slate-300">
+        <div className="min-w-0 bg-white p-2.5 sm:p-3 rounded-lg border border-slate-200">
           <span className="text-[10px] sm:text-[10.5px] font-bold text-slate-500 uppercase tracking-wide block break-words leading-tight">Expired Ads</span>
           <div className="flex items-baseline gap-1.5 mt-1">
-            <span className="text-xl font-black text-rose-600 tabular-nums">{expiredCount}</span>
+            <span className="text-lg font-extrabold text-rose-600 tabular-nums">{expiredCount}</span>
             {expiredCount > 0 && (
               <span className="text-[10.5px] text-rose-600 font-semibold">Renew UGX 2k</span>
             )}
           </div>
         </div>
 
-        <div className="min-w-0 bg-white p-3.5 sm:p-4 rounded-xl border border-slate-300">
+        <div className="min-w-0 bg-white p-2.5 sm:p-3 rounded-lg border border-slate-200">
           <span className="text-[10px] sm:text-[10.5px] font-bold text-slate-500 uppercase tracking-wide block break-words leading-tight">Total Views</span>
-          <span className="text-xl font-black text-slate-900 tabular-nums mt-1 block">{totalViews}</span>
+          <span className="text-lg font-extrabold text-slate-900 tabular-nums mt-0.5 block">{totalViews}</span>
         </div>
 
-        <div className="min-w-0 bg-white p-3.5 sm:p-4 rounded-xl border border-slate-300">
+        <div className="min-w-0 bg-white p-2.5 sm:p-3 rounded-lg border border-slate-200">
           <span className="text-[10px] sm:text-[10.5px] font-bold text-slate-500 uppercase tracking-wide block break-words leading-tight">Phone Clicks</span>
-          <span className="text-xl font-black text-emerald-700 tabular-nums mt-1 block">{totalPhoneClicks}</span>
+          <span className="text-lg font-extrabold text-emerald-700 tabular-nums mt-0.5 block">{totalPhoneClicks}</span>
         </div>
 
-        <div className="min-w-0 bg-white p-3.5 sm:p-4 rounded-xl border border-slate-300">
+        <div className="min-w-0 bg-white p-2.5 sm:p-3 rounded-lg border border-slate-200">
           <span className="text-[10px] sm:text-[10.5px] font-bold text-slate-500 uppercase tracking-wide block break-words leading-tight">WhatsApp Clicks</span>
-          <span className="text-xl font-black text-emerald-700 tabular-nums mt-1 block">{totalWhatsAppClicks}</span>
+          <span className="text-lg font-extrabold text-emerald-700 tabular-nums mt-0.5 block">{totalWhatsAppClicks}</span>
         </div>
       </div>
 
@@ -1700,7 +1700,7 @@ export const MyDashboard: React.FC = () => {
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-xs font-bold text-slate-900">Wallet</span>
-            <span className="block text-xs text-slate-500 leading-snug break-words">View your wallet balance and manage withdrawals.</span>
+            <span className="block text-[10px] text-slate-500 leading-snug break-words">View your wallet balance and manage withdrawals.</span>
           </span>
           <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
         </button>
