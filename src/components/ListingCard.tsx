@@ -189,7 +189,10 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
 
   return (
     <div
-      onClick={() => setSelectedListingId(listing.id)}
+      onClick={() => {
+        void api.trackView(listing.id);
+        setSelectedListingId(listing.id);
+      }}
       className="group relative bg-white border border-slate-300 overflow-hidden hover:border-emerald-700 hover:shadow-sm transition-colors flex flex-col justify-between cursor-pointer w-full min-w-0 max-w-full h-full select-none rounded-xl"
     >
       {/* Photo Container (4:3 uncropped) */}
