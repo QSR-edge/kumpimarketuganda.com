@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { detectDeviceLocationAuto } from '../lib/location';
 import { UGANDA_REGIONS, ALL_DISTRICTS } from '../data/districts';
@@ -46,6 +46,8 @@ export const AuthModal: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'login' | 'register' | 'complete_onboarding'>(authModalMode);
   const [authStep, setAuthStep] = useState<'location' | 'form'>('form');
   const [googleLoading, setGoogleLoading] = useState(false);
+  const loginAttemptRef = useRef(false);
+  const googleAttemptRef = useRef(false);
 
   // Auto-detected Device Location state
   const [detectedDistrict, setDetectedDistrict] = useState<string>(userLocation || 'Kampala Capital City');
@@ -172,6 +174,8 @@ export const AuthModal: React.FC = () => {
 
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loginAttemptRef.current) return;
+    loginAttemptRef.current = true;
     setLoginError(null);
     setRedirectNotice(null);
 
@@ -202,10 +206,13 @@ export const AuthModal: React.FC = () => {
       setLoginError(err.message || 'Sign in failed. Please check your credentials.');
     } finally {
       setLoginLoading(false);
+      loginAttemptRef.current = false;
     }
   };
 
   const handleGoogleSignIn = async () => {
+    if (googleAttemptRef.current) return;
+    googleAttemptRef.current = true;
     setGoogleLoading(true);
     setLoginError(null);
     setRegError(null);
@@ -228,6 +235,7 @@ export const AuthModal: React.FC = () => {
       }
     } finally {
       setGoogleLoading(false);
+      googleAttemptRef.current = false;
     }
   };
 
