@@ -4822,7 +4822,7 @@ export const api = {
 
   resetWalletPin: async (payload: { recoveryAnswers: Record<string, string> | string[]; newPin: string; confirmPin: string }, _user?: User | null): Promise<{ success: boolean; hasWalletPin: boolean }> => {
     if (payload.newPin !== payload.confirmPin) throw new Error('The new Wallet PIN entries do not match.');
-    if (!/^\\d{4,6}$/.test(payload.newPin)) throw new Error('Wallet PIN must be 4 to 6 digits.');
+    if (!/^\d{4,6}$/.test(payload.newPin)) throw new Error('Wallet PIN must be 4 to 6 digits.');
     const token = await getFirebaseIdToken(true);
     if (!token) throw new Error('Please sign in with your Google account again.');
     const recoveryIds = ['first_school', 'favourite_food', 'childhood_friend', 'favourite_colour'];
