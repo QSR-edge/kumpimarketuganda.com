@@ -177,11 +177,11 @@ const AppContent: React.FC = () => {
     seller_dashboard: '/dashboard',
     buyer_dashboard: '/buyer-dashboard'
   };
+  // The admin panel is intentionally excluded from public URL routing.
   const pathViews: Record<string, typeof currentView> = {
     '/': 'home',
     '/community-guidelines': 'community_guidelines',
     '/marketplace': 'recent_ads',
-    '/marketplace': 'home',
     '/search': 'search',
     '/wanted': 'wanted',
     '/inbox': 'inbox',
@@ -203,11 +203,16 @@ const AppContent: React.FC = () => {
   useEffect(() => {
     const productMatch = window.location.pathname.match(/^\/product\/([^/]+)\/?$/);
     if (productMatch) setSelectedListingId(decodeURIComponent(productMatch[1]));
-    const initialView = resolvePathView(window.location.pathname);
+    const initialPath = window.location.pathname.replace(/\\/+$/, '') || '/';
+    const initialView = resolvePathView(initialPath);
     if (initialView && initialView !== currentView) {
       skipBrowserPushRef.current = true;
       lastBrowserViewRef.current = initialView;
       setCurrentView(initialView);
+    }
+    // The posting wizard remains the existing modal workflow, but is addressable at /post.
+    if (initialPath === '/post') {
+      void openUploadFlow();
     }
   }, []);
 
@@ -216,8 +221,10 @@ const AppContent: React.FC = () => {
     const handleBrowserBack = (event: PopStateEvent) => {
       const productMatch = window.location.pathname.match(/^\/product\/([^/]+)\/?$/);
       setSelectedListingId(productMatch ? decodeURIComponent(productMatch[1]) : null);
+      const normalizedPath = window.location.pathname.replace(/\\/+$/, '') || '/';
+      if (normalizedPath !== '/post' && isPostingAd) setIsPostingAd(false);
       const stateView = event.state?.kmuView;
-      const pathView = resolvePathView(window.location.pathname);
+      const pathView = resolvePathView(normalizedPath);
       const targetView = typeof stateView === 'string'
         ? stateView as typeof currentView
         : pathView;
@@ -260,6 +267,30 @@ const AppContent: React.FC = () => {
       );
     } catch {}
   }, [currentView]);
+
+  // Keep the existing posting wizard in sync with the browser URL.
+  const postRouteOriginRef = useRef<string>('/');
+  useEffect(() => {
+    if (isPostingAd) {
+      if (window.location.pathname !== '/post') {
+        postRouteOriginRef.current = window.location.pathname + window.location.search + window.location.hash;
+        window.history.pushState(
+          { ...(window.history.state || {}), kmuApp: true, kmuPost: true },
+          document.title,
+          '/post'
+        );
+      }
+      return;
+    }
+    if (window.location.pathname === '/post') {
+      const fallbackPath = postRouteOriginRef.current || '/';
+      window.history.replaceState(
+        { ...(window.history.state || {}), kmuApp: true },
+        document.title,
+        fallbackPath
+      );
+    }
+  }, [isPostingAd]);
 
   const [inboxUnreadCount, setInboxUnreadCount] = useState(0);
   useEffect(() => {
