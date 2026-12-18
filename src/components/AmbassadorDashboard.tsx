@@ -542,7 +542,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
             <input type="password" inputMode="numeric" autoComplete="new-password" pattern="[0-9]{4,6}" maxLength={6}
               value={setupWalletPin} onChange={(e) => setSetupWalletPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
               placeholder="Enter 4–6 digits"
-              className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-center text-lg tracking-[0.4em] outline-none focus:border-emerald-600" required />
+              className="w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2.5 text-center text-base tracking-[0.35em] outline-none focus:border-emerald-600" required />
           </label>
           <div className="space-y-3 rounded-xl border border-emerald-100 bg-emerald-50/50 p-3">
             <p className="text-xs font-bold text-slate-800">Choose your own answers. Use answers you can remember but other people cannot easily guess.</p>
@@ -574,13 +574,13 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
 
   if (isWalletView && !isLoading && stats?.hasWalletPin && !walletAccessVerified) {
     return (
-      <div className="max-w-md mx-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
-        <div className="mx-auto mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-emerald-50 text-emerald-700">
-          <ShieldAlert className="h-7 w-7" />
+      <div className="mx-auto w-full max-w-xs rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+        <div className="mx-auto mb-2 grid h-10 w-10 place-items-center rounded-xl bg-emerald-50 text-emerald-700">
+          <ShieldAlert className="h-5 w-5" />
         </div>
-        <div className="mb-5 text-center">
-          <h2 className="text-lg font-extrabold text-slate-900">Unlock My Wallet</h2>
-          <p className="mt-1 text-sm text-slate-600">Enter your Wallet PIN to view your balance and wallet details.</p>
+        <div className="mb-3 text-center">
+          <h2 className="text-base font-extrabold text-slate-900">Unlock My Wallet</h2>
+          <p className="mt-1 text-xs leading-relaxed text-slate-600">Enter your Wallet PIN to view your balance and wallet details.</p>
         </div>
         {isForgotWalletPin ? (
           <form onSubmit={handleResetWalletPin} className="space-y-3">
@@ -597,7 +597,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
           </form>
         ) : (
         <>
-        <form onSubmit={handleVerifyWalletAccess} className="space-y-3">
+        <form onSubmit={handleVerifyWalletAccess} className="space-y-2.5">
           <input
             type="password"
             inputMode="numeric"
@@ -614,13 +614,13 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' }> =
           />
           {walletAccessError && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-700">{walletAccessError}</p>}
           <button type="submit" disabled={isVerifyingWalletAccess || !/^\d{4,6}$/.test(walletAccessPin)}
-            className="w-full rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">
+            className="w-full rounded-lg bg-emerald-700 px-3 py-2.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">
             {isVerifyingWalletAccess ? 'Verifying…' : 'Unlock Wallet'}
           </button>
         </form>
-        <button type="button" onClick={handleStartWalletPinRecovery} className="mt-3 w-full text-center text-sm font-semibold text-emerald-700 hover:underline">Forgot Wallet PIN?</button>
+        <button type="button" onClick={handleStartWalletPinRecovery} className="mt-2 w-full text-center text-xs font-semibold text-emerald-700 hover:underline">Forgot Wallet PIN?</button>
         {forgotWalletError && !isForgotWalletPin && <p role="alert" className="mt-2 text-center text-xs text-rose-700">{forgotWalletError}</p>}
-        <p className="mt-3 text-center text-[11px] text-slate-500">Your Wallet PIN protects access to your private wallet information.</p>
+        <p className="mt-2 text-center text-[10px] text-slate-500">Your PIN protects your private wallet information.</p>
         </>
         )}
       </div>
