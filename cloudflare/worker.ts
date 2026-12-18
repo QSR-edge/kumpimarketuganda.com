@@ -10639,6 +10639,72 @@ async function handleListingsRest(request: Request, url: URL, env: Env): Promise
   return workerJsonResponse(request, env, { success: false, error: 'Method not allowed' }, 405, methods);
 }
 
+async function handleChatMedia(request: Request, env: Env): Promise<Response> {
+  const methods = 'GET, POST, OPTIONS';
+  const json = (data: unknown, status = 200) => workerJsonResponse(request, env, data, status, methods);
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: buildWorkerCorsHeaders(request, methods, env) });
+  const auth = await verifyFirebaseRequestToken(request);
+  if (!auth) return json({ error: 'Authentication required.' }, 401);
+  if (!isAllowedGmailEmail(auth.email)) return json({ error: GMAIL_ONLY_ERROR }, 403);
+  const db = resolveD1Binding(env);
+  const bucket = resolvePrivateR2Binding(env);
+  if (!db || !bucket) return json({ error: 'Private chat media storage is not configured.' }, 503);
+  await ensureD1Schema(db);
+  const { db: usersDb } = resolveUsersD1Binding(env);
+  let caller = usersDb ? await findUserForAuth(usersDb, auth, undefined, undefined, false) : null;
+  if (!caller) caller = await fetchCallerFromAccountWorker(request, env);
+  const isAdmin = isCallerAdmin(auth, caller, env);
+  const canAccess = (conv: Record<string, any>) => isAdmin ||
+    isOwnerOfRecord(auth, caller, String(conv.buyerId || '')) ||
+    isOwnerOfRecord(auth, caller, String(conv.sellerId || ''));
+  if (request.method === 'POST') {
+    if (!caller || ((caller.accountStatus === 'suspended' || caller.accountStatus === 'banned' || caller.permissions?.canMessage === false) && !isAdmin)) {
+      return json({ error: 'Messaging is disabled for your account.' }, 403);
+    }
+    const form = await request.formData().catch(() => null);
+    const conversationId = String(form?.get('conversationId') || '').trim().slice(0, 128);
+    const file = form?.get('image');
+    if (!conversationId || !(file instanceof File)) return json({ error: 'A conversation and image are required.' }, 400);
+    if (file.size <= 0 || file.size > 4 * 1024 * 1024) return json({ error: 'Image must be 4 MB or smaller.' }, 413);
+    const row = await db.prepare('SELECT raw_json FROM conversations WHERE id = ? LIMIT 1').bind(conversationId).first<{raw_json:string}>();
+    let conv: Record<string, any> | null = null;
+    try { conv = row?.raw_json ? JSON.parse(row.raw_json) : null; } catch {}
+    if (!conv || !canAccess(conv)) return json({ error: 'Access denied to this conversation.' }, 403);
+    const rl = await enforceWorkerRateLimit(db, `chat-image:${auth.uid}`, 12, 3600);
+    if (!rl.allowed) return json({ error: 'Image upload limit reached. Please try later.' }, 429);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let contentType: 'image/jpeg' | 'image/png' | 'image/webp' | null = null;
+    if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) contentType = 'image/jpeg';
+    else if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) contentType = 'image/png';
+    else if (bytes.length >= 12 && String.fromCharCode(...bytes.slice(0,4)) === 'RIFF' && String.fromCharCode(...bytes.slice(8,12)) === 'WEBP') contentType = 'image/webp';
+    if (!contentType || file.type !== contentType) return json({ error: 'The image file is invalid or unsupported.' }, 415);
+    const id = `chatimg_${crypto.randomUUID()}`;
+    const ext = contentType === 'image/jpeg' ? 'jpg' : contentType === 'image/png' ? 'png' : 'webp';
+    const key = `chat-media/${conversationId}/${id}.${ext}`;
+    await bucket.put(key, bytes, { httpMetadata: { contentType, cacheControl: 'private, no-store' } });
+    return json({ success: true, attachment: { id, key, kind: 'image', contentType, size: bytes.byteLength } }, 201);
+  }
+  if (request.method === 'GET') {
+    const key = String(new URL(request.url).searchParams.get('key') || '');
+    const match = key.match(/^chat-media\/([A-Za-z0-9_-]{1,128})\/(chatimg_[A-Za-z0-9-]+)\.(jpg|png|webp)$/);
+    if (!match) return json({ error: 'Picture not found.' }, 404);
+    const row = await db.prepare('SELECT raw_json FROM conversations WHERE id = ? LIMIT 1').bind(match[1]).first<{raw_json:string}>();
+    let conv: Record<string, any> | null = null;
+    try { conv = row?.raw_json ? JSON.parse(row.raw_json) : null; } catch {}
+    if (!conv || !canAccess(conv)) return json({ error: 'Access denied to this conversation.' }, 403);
+    if (!(conv.messages || []).some((m: any) => m?.attachment?.key === key)) return json({ error: 'Picture not found.' }, 404);
+    const object = await bucket.get(key);
+    if (!object) return json({ error: 'Picture not found.' }, 404);
+    const headers = new Headers(buildWorkerCorsHeaders(request, methods, env));
+    headers.set('Content-Type', object.httpMetadata?.contentType || 'application/octet-stream');
+    headers.set('Cache-Control', 'private, no-store');
+    headers.set('X-Content-Type-Options', 'nosniff');
+    headers.set('Content-Disposition', 'inline');
+    return new Response(object.body, { status: 200, headers });
+  }
+  return json({ error: 'Method not allowed.' }, 405);
+}
+
 export async function handleApiRequest(request: Request, env: Env): Promise<Response | null> {
   const url = new URL(request.url);
   const pathname = url.pathname;
