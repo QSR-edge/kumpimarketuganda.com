@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
 import { Conversation } from '../types';
@@ -18,6 +18,8 @@ export const InboxView: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [wantedCount, setWantedCount] = useState(0);
+  const addToastRef = useRef(addToast);
+  useEffect(() => { addToastRef.current = addToast; }, [addToast]);
 
   const loadConversations = useCallback(async () => {
     if (!currentUser) { setConversations([]); return; }
@@ -34,9 +36,9 @@ export const InboxView: React.FC = () => {
         localStorage.setItem('kmu_inbox_unread_count', String(unread));
         window.dispatchEvent(new Event('kmu-inbox-count'));
       } catch {}
-    } catch { addToast('Unable to load messages. Please try again.', 'error'); }
+    } catch { addToastRef.current('Unable to load messages. Please try again.', 'error'); }
     finally { setLoading(false); }
-  }, [currentUser?.id, refreshDataCounter, addToast]);
+  }, [currentUser?.id, refreshDataCounter]);
 
   useEffect(() => { if (!selected) void loadConversations(); }, [selected, loadConversations]);
 
@@ -81,7 +83,7 @@ export const InboxView: React.FC = () => {
   };
 
   if (selected) return (
-    <main className="h-[calc(100dvh-124px)] min-h-0 bg-[#f3f7f5] flex flex-col overflow-hidden">
+    <main className="h-[calc(100dvh-124px)] min-h-0 bg-[#f4f7f6] flex flex-col overflow-hidden">
       <header className="shrink-0 bg-white border-b border-slate-200 px-4 py-3 flex items-center gap-3 shadow-sm">
         <button onClick={() => setSelected(null)} aria-label="Back to Inbox" className="rounded-full p-2.5 bg-slate-100 hover:bg-slate-200"><ArrowLeft size={19}/></button>
         <span className="h-10 w-10 rounded-full bg-emerald-100 text-emerald-800 grid place-items-center"><UserRound/></span>
@@ -105,9 +107,9 @@ export const InboxView: React.FC = () => {
 
   return (
     <main className="h-[calc(100dvh-124px)] min-h-0 bg-[#f3f7f5] flex flex-col overflow-hidden">
-      <header className="shrink-0 bg-gradient-to-r from-[#064e3b] to-[#087b55] text-white px-4 py-3.5 shadow-sm">
+      <header className="shrink-0 bg-[#075b43] text-white px-4 py-3 shadow-sm">
         <div className="flex items-center justify-between gap-3">
-          <div><p className="text-[10px] font-extrabold tracking-[.18em] text-emerald-200 uppercase">Kumpi community</p><h1 className="text-xl font-black tracking-tight">Inbox</h1><p className="text-[11px] text-emerald-100">Public requests · Private chats</p></div>
+          <div><p className="text-[10px] font-bold tracking-[.14em] text-emerald-200 uppercase">Kumpi Market</p><h1 className="text-lg font-extrabold tracking-tight">Inbox</h1></div>
           <div className="h-11 w-11 rounded-2xl bg-white/15 border border-white/20 grid place-items-center"><MessageCircle size={22}/></div>
         </div>
       </header>
@@ -115,7 +117,7 @@ export const InboxView: React.FC = () => {
       <button
         type="button"
         onClick={() => setCurrentView('wanted')}
-        className="shrink-0 mx-3 mt-3 mb-2 rounded-2xl border border-emerald-100 bg-white px-4 py-3.5 flex items-center gap-3 text-left shadow-sm hover:bg-emerald-50 active:scale-[.99] transition"
+        className="shrink-0 mx-3 mt-3 mb-2 rounded-xl border border-slate-200 bg-white px-3.5 py-3 flex items-center gap-3 text-left shadow-[0_1px_3px_rgba(15,23,42,.05)] hover:bg-emerald-50 active:scale-[.99] transition"
         aria-label={`Open Wanted Requests, ${wantedCount} requests`}
       >
         <span className="h-11 w-11 rounded-xl bg-emerald-100 text-emerald-800 grid place-items-center shrink-0"><Users size={21}/></span>
@@ -128,14 +130,14 @@ export const InboxView: React.FC = () => {
       </button>
 
       <section className="flex-1 min-h-0 flex flex-col bg-[#f8faf9]">
-        <div className="shrink-0 px-4 py-3 flex items-center justify-between border-b border-slate-200 bg-white">
+        <div className="shrink-0 px-4 py-2.5 flex items-center justify-between border-b border-slate-200 bg-white">
           <div className="flex items-center gap-2"><span className="h-7 w-7 rounded-lg bg-slate-100 text-slate-700 grid place-items-center"><MessageCircle size={15}/></span><div><h2 className="text-sm font-black text-slate-900">Messages</h2><p className="text-[10px] text-slate-500">Your conversations are private</p></div></div>
           <div className="flex items-center gap-2"><span className="text-[9px] font-black tracking-wider text-slate-700 bg-slate-100 rounded-full px-2.5 py-1">PRIVATE</span><button onClick={() => void loadConversations()} disabled={loading} aria-label="Refresh messages" className="p-2 rounded-full text-emerald-800 hover:bg-emerald-50 disabled:opacity-50"><RefreshCw size={15} className={loading ? 'animate-spin' : ''}/></button></div>
         </div>
         {!currentUser ? <div className="flex-1 grid place-items-center p-6 text-center text-sm text-slate-600">Sign in to see your private messages.</div> : <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-slate-100">
           {loading && ordered.length === 0 && <div className="p-6 text-center text-xs text-slate-500">Loading conversations…</div>}
           {!loading && ordered.length === 0 && <div className="p-8 text-center"><MessageCircle className="mx-auto mb-2 text-slate-300" size={28}/><p className="font-bold text-sm text-slate-800">No conversations yet</p><p className="text-xs text-slate-500 mt-1">Chats with other users will appear here.</p></div>}
-          {ordered.map(c => <button key={c.id} onClick={() => void openConversation(c)} className="w-full px-4 py-3 flex gap-3 text-left hover:bg-emerald-50/70 active:bg-emerald-100 transition-colors">
+          {ordered.map(c => <button key={c.id} onClick={() => void openConversation(c)} className="w-full px-4 py-2.5 flex gap-3 text-left hover:bg-emerald-50/70 active:bg-emerald-100 transition-colors">
             <span className="h-11 w-11 rounded-full bg-gradient-to-br from-emerald-100 to-teal-100 text-emerald-800 grid place-items-center shrink-0"><UserRound size={20}/></span>
             <span className="min-w-0 flex-1 self-center"><span className="flex justify-between gap-2 items-center"><strong className="text-sm text-slate-900 truncate">{counterpart(c) || 'Kumpi user'}</strong><small className="text-[10px] text-slate-500 shrink-0 flex items-center gap-1"><Clock size={10}/>{formatTime(c.updatedAt)}</small></span><span className="block text-[11px] font-semibold text-slate-700 truncate mt-0.5">{c.listingTitle || 'Conversation'}</span><span className="block text-xs text-slate-500 truncate mt-0.5">{lastMessage(c)?.text || 'Open conversation'}</span></span>
             {lastMessage(c)?.senderId !== currentUser?.id && <span className="self-center h-2 w-2 rounded-full bg-emerald-500 shrink-0"/>}
