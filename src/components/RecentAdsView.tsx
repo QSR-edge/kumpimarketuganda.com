@@ -45,6 +45,26 @@ export const RecentAdsView: React.FC = () => {
     return [];
   });
 
+  // Restore recent-listing filters from a shared URL.
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.has('period')) setTimeRange((params.get('period') as TimeRangeFilter) || 'all');
+      if (params.has('category')) setSelectedCategory(params.get('category') || '');
+      if (params.has('district')) setSelectedDistrict(params.get('district') || '');
+    } catch {}
+  }, []);
+
+  // Keep recent-listing filters in the URL without creating history noise.
+  useEffect(() => {
+    try {
+      const url = new URL(window.location.href);
+      timeRange === 'all' ? url.searchParams.delete('period') : url.searchParams.set('period', timeRange);
+      selectedCategory ? url.searchParams.set('category', selectedCategory) : url.searchParams.delete('category');
+      selectedDistrict ? url.searchParams.set('district', selectedDistrict) : url.searchParams.delete('district');
+      window.history.replaceState({ ...(window.history.state || {}), kmuRecentFilters: true }, '', url.toString());
+    } catch {}
+  }, [timeRange, selectedCategory, selectedDistrict]);
   const [isLoading, setIsLoading] = useState(false);
   const [timeRange, setTimeRange] = useState<TimeRangeFilter>('all');
   const [selectedCategory, setSelectedCategory] = useState('');
