@@ -709,33 +709,35 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' | 'w
         </div>
       )}
 
-      {/* Dashboard heading */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2 min-w-0">
-            {isWalletView ? <Wallet className="w-4 h-4 text-emerald-600 shrink-0" /> : <Award className="w-4 h-4 text-emerald-600 shrink-0" />}
-            <h1 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
-              {isWalletHistoryView ? 'Withdrawal History' : isWalletView ? 'My Wallet' : 'Ambassador Program'}
-            </h1>
-            {!isWalletView && <span className="text-[11px] font-semibold text-emerald-700 shrink-0">
-              {commissionPercent}% direct commission
-            </span>}
+      {!isWalletView && (
+        {/* Dashboard heading */}
+        <div className="bg-white rounded-xl border border-slate-200 p-4 sm:p-5 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 min-w-0">
+              {isWalletView ? <Wallet className="w-4 h-4 text-emerald-600 shrink-0" /> : <Award className="w-4 h-4 text-emerald-600 shrink-0" />}
+              <h1 className="text-sm sm:text-base font-extrabold text-slate-900 truncate">
+                {isWalletHistoryView ? 'Withdrawal History' : isWalletView ? 'My Wallet' : 'Ambassador Program'}
+              </h1>
+              {!isWalletView && <span className="text-[11px] font-semibold text-emerald-700 shrink-0">
+                {commissionPercent}% direct commission
+              </span>}
+            </div>
+            <p className="text-[11.5px] text-slate-500 mt-0.5">
+              {isWalletHistoryView ? 'Review the status and details of your wallet withdrawal requests.' : isWalletView ? 'Manage your wallet balance and withdrawals.' : <>Earn <strong className="text-slate-700">{commissionPercent}%</strong> on every confirmed qualifying package purchased by sellers you directly refer.</>}
+            </p>
           </div>
-          <p className="text-[11.5px] text-slate-500 mt-0.5">
-            {isWalletHistoryView ? 'Review the status and details of your wallet withdrawal requests.' : isWalletView ? 'Manage your wallet balance and withdrawals.' : <>Earn <strong className="text-slate-700">{commissionPercent}%</strong> on every confirmed qualifying package purchased by sellers you directly refer.</>}
-          </p>
+          <button
+            type="button"
+            onClick={loadAmbassadorData}
+            disabled={isLoading}
+            aria-label="Refresh ambassador data"
+            title="Refresh"
+            className="p-2 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 hover:text-slate-900 rounded-lg transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+          >
+            <RotateCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-emerald-600' : ''}`} />
+          </button>
         </div>
-        <button
-          type="button"
-          onClick={loadAmbassadorData}
-          disabled={isLoading}
-          aria-label="Refresh ambassador data"
-          title="Refresh"
-          className="p-2 bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-600 hover:text-slate-900 rounded-lg transition-colors cursor-pointer disabled:opacity-50 shrink-0"
-        >
-          <RotateCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-emerald-600' : ''}`} />
-        </button>
-      </div>
+      )}
 
       {/* Wallet balance card */}
       <section className={isWalletView ? 'w-full box-border rounded-2xl bg-[#073f32] p-[22px] text-white shadow-[0_5px_18px_rgba(0,0,0,0.10)]' : 'hidden'}>
