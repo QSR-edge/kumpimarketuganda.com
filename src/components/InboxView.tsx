@@ -110,11 +110,15 @@ const badgeCount = (count: number) => count > 99 ? '99+' : String(count);
 
 export const InboxView: React.FC = () => {
   const { currentUser, refreshDataCounter, addToast, setCurrentView, settings } = useApp();
-  const [conversations, setConversations] = useState<Conversation[]>([]);\n  const [callbackRequests, setCallbackRequests] = useState<CallbackRequest[]>([]);\n  const [callbackLoading, setCallbackLoading] = useState(false);\n  const [callbackUnreadCount, setCallbackUnreadCount] = useState(0);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [callbackRequests, setCallbackRequests] = useState<CallbackRequest[]>([]);
+  const [callbackLoading, setCallbackLoading] = useState(false);
+  const [callbackUnreadCount, setCallbackUnreadCount] = useState(0);
   const [selected, setSelected] = useState<Conversation | null>(null);
   const inboxRoute = () => {
     const path = window.location.pathname;
-    if (path === '/inbox/announcement') return { section: 'announcement' as const, conversationId: '' };\n    if (path === '/inbox/requests') return { section: 'requests' as const, conversationId: '' };
+    if (path === '/inbox/announcement') return { section: 'announcement' as const, conversationId: '' };
+    if (path === '/inbox/requests') return { section: 'requests' as const, conversationId: '' };
     if (path === '/inbox/messages' || path.startsWith('/inbox/messages/')) {
       return { section: 'messages' as const, conversationId: decodeURIComponent(path.split('/')[3] || '') };
     }
@@ -183,7 +187,22 @@ export const InboxView: React.FC = () => {
 
   // Load unread message totals on the Inbox home as well as inside Messages.
   // Otherwise the home badge is calculated before conversations have been fetched.
-  useEffect(() => { if (!selected && (inboxSection === 'home' || inboxSection === 'messages')) void loadConversations(); }, [selected, inboxSection, loadConversations]);\n\n  const loadCallbackRequests = useCallback(async () => {\n    if (!currentUser) { setCallbackRequests([]); return; }\n    setCallbackLoading(true);\n    try {\n      const items = await api.getCallbackRequests();\n      setCallbackRequests(items);\n      const received = items.filter(item => item.sellerId === currentUser.id);\n      const seen = readIdSet(currentUser.id, 'callback');\n      setCallbackUnreadCount(received.filter(item => !seen.has(item.id)).length);\n    } catch (error: any) { addToastRef.current(error?.message || 'Unable to load callback requests.', 'error'); }\n    finally { setCallbackLoading(false); }\n  }, [currentUser?.id, refreshDataCounter]);\n\n  useEffect(() => { if (currentUser && (inboxSection === 'home' || inboxSection === 'requests')) void loadCallbackRequests(); }, [currentUser?.id, inboxSection, loadCallbackRequests]);
+  useEffect(() => { if (!selected && (inboxSection === 'home' || inboxSection === 'messages')) void loadConversations(); }, [selected, inboxSection, loadConversations]);
+
+  const loadCallbackRequests = useCallback(async () => {
+    if (!currentUser) { setCallbackRequests([]); return; }
+    setCallbackLoading(true);
+    try {
+      const items = await api.getCallbackRequests();
+      setCallbackRequests(items);
+      const received = items.filter(item => item.sellerId === currentUser.id);
+      const seen = readIdSet(currentUser.id, 'callback');
+      setCallbackUnreadCount(received.filter(item => !seen.has(item.id)).length);
+    } catch (error: any) { addToastRef.current(error?.message || 'Unable to load callback requests.', 'error'); }
+    finally { setCallbackLoading(false); }
+  }, [currentUser?.id, refreshDataCounter]);
+
+  useEffect(() => { if (currentUser && (inboxSection === 'home' || inboxSection === 'requests')) void loadCallbackRequests(); }, [currentUser?.id, inboxSection, loadCallbackRequests]);
 
   useEffect(() => {
     let active = true;
