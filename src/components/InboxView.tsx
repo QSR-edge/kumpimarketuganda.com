@@ -23,7 +23,7 @@ const getInitials = (name?: string) => {
 
 const renderMessageText = (value: string, onOpenImage: (src: string) => void) => {
   const text = String(value || '');
-  const urlPattern = /https?:\\/\\/[^\\s<>"']+/gi;
+  const urlPattern = /https?:\/\/[^\s<>"']+/gi;
   const nodes: React.ReactNode[] = [];
   let cursor = 0;
   let match: RegExpExecArray | null;
@@ -36,7 +36,7 @@ const renderMessageText = (value: string, onOpenImage: (src: string) => void) =>
     if (!safeUrl) continue;
     if (match.index > cursor) nodes.push(text.slice(cursor, match.index));
     let isImage = false;
-    try { isImage = /\\.(?:avif|gif|jpe?g|png|webp|bmp)(?:$)/i.test(new URL(safeUrl).pathname); } catch {}
+    try { isImage = /\.(?:avif|gif|jpe?g|png|webp|bmp)(?:$)/i.test(new URL(safeUrl).pathname); } catch {}
     if (isImage) {
       nodes.push(<button key={`image-link-${match.index}`} type="button" onClick={() => onOpenImage(safeUrl)} className="my-2 block max-w-full overflow-hidden rounded-xl"><img src={safeUrl} alt="Image shared by link" loading="lazy" referrerPolicy="no-referrer" className="max-h-64 max-w-full rounded-xl object-contain" onError={e => { e.currentTarget.style.display = 'none'; }} /></button>);
     } else {
@@ -218,7 +218,7 @@ export const InboxView: React.FC = () => {
         <input ref={imageInputRef} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={e => {
           const file = e.target.files?.[0] || null;
           if (!file) return;
-          if (file.size > 4 * 1024 * 1024 || !['image/jpeg','image/png','image/webp'].includes(file.type)) { addToast('Choose a JPG, PNG, or WebP image up to 4 MB.', 'error'); e.target.value = ''; return; }
+          if (file.size <= 0 || file.size > 4 * 1024 * 1024) { addToast('Choose an image up to 4 MB.', 'error'); e.target.value = ''; return; }
           setImageFile(file);
           setImagePreview(URL.createObjectURL(file));
         }} />
