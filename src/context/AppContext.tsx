@@ -1148,7 +1148,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       // A valid Firebase sign-in must not fail because one profile request
       // was delayed or dropped on mobile data. Reuse the shared bounded retry.
-      const { profile, error: profileFetchError } = await fetchAuthoritativeProfile(fbUser);
+      let { profile, error: profileFetchError } = await fetchAuthoritativeProfile(fbUser);
       if (!profile && !profileFetchError && isAdminEmail) {
         profile = buildAdminBootstrap(fbUser, userLocation);
         await saveUserToD1(profile).catch(() => {});
