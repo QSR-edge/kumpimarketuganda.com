@@ -4769,15 +4769,25 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
       const listingRow = await db.prepare(`SELECT seller_id FROM listings WHERE id = ? LIMIT 1`).bind(listingId).first<{ seller_id: string }>();
       if (!listingRow?.seller_id) return jsonResponse({ success: false, error: 'Listing not found.' }, 404);
       const sellerId = String(listingRow.seller_id);
-      const [productStats, sellerStats, mine] = await Promise.all([
+      const [productStats, sellerStats, productBreakdown, sellerBreakdown, mine] = await Promise.all([
         db.prepare(`SELECT AVG(product_rating) AS average, COUNT(*) AS count FROM marketplace_ratings WHERE listing_id = ?`).bind(listingId).first<{ average: number; count: number }>(),
         db.prepare(`SELECT AVG(seller_rating) AS average, COUNT(*) AS count FROM marketplace_ratings WHERE seller_id = ?`).bind(sellerId).first<{ average: number; count: number }>(),
+        db.prepare(`SELECT product_rating AS stars, COUNT(*) AS count FROM marketplace_ratings WHERE listing_id = ? GROUP BY product_rating`).bind(listingId).all<{ stars: number; count: number }>(),
+        db.prepare(`SELECT seller_rating AS stars, COUNT(*) AS count FROM marketplace_ratings WHERE seller_id = ? GROUP BY seller_rating`).bind(sellerId).all<{ stars: number; count: number }>(),
         auth ? db.prepare(`SELECT product_rating, seller_rating FROM marketplace_ratings WHERE listing_id = ? AND reviewer_id = ? LIMIT 1`).bind(listingId, callerUser?.id || auth.uid).first<{ product_rating: number; seller_rating: number }>() : Promise.resolve(null),
       ]);
+      const toBreakdown = (rows: { results?: Array<{ stars: number; count: number }> } | null) => {
+        const counts = [0, 0, 0, 0, 0];
+        for (const row of rows?.results || []) {
+          const stars = Number(row.stars);
+          if (Number.isInteger(stars) && stars >= 1 && stars <= 5) counts[stars - 1] = Number(row.count || 0);
+        }
+        return counts;
+      };
       return jsonResponse({
         success: true,
-        product: { average: Number(productStats?.average || 0), count: Number(productStats?.count || 0) },
-        seller: { average: Number(sellerStats?.average || 0), count: Number(sellerStats?.count || 0) },
+        product: { average: Number(productStats?.average || 0), count: Number(productStats?.count || 0), breakdown: toBreakdown(productBreakdown) },
+        seller: { average: Number(sellerStats?.average || 0), count: Number(sellerStats?.count || 0), breakdown: toBreakdown(sellerBreakdown) },
         myRating: mine ? { productRating: Number(mine.product_rating), sellerRating: Number(mine.seller_rating) } : null,
         canRate: Boolean(auth && (callerUser?.id || auth.uid) !== sellerId),
       });
