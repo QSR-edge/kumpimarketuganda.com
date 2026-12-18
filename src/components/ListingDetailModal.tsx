@@ -235,7 +235,16 @@ export const ListingDetailModal: React.FC = () => {
       }
       return;
     }
-    if (isProductPath) window.history.back();
+    if (isProductPath) {
+    if (window.history.state?.kmuProduct === selectedListingId) {
+      window.history.back();
+    } else {
+      // A product URL opened directly has no in-app page to return to.
+      const fallbackState = { ...(window.history.state || {}), kmuApp: true, kmuView: 'recent_ads' };
+      window.history.replaceState(fallbackState, document.title, '/marketplace');
+      window.dispatchEvent(new PopStateEvent('popstate', { state: fallbackState }));
+    }
+  }
   }, [selectedListingId]);
 
 
