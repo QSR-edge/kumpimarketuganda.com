@@ -92,7 +92,37 @@ export const MyDashboard: React.FC = () => {
   const [payments, setPayments] = useState<PaymentTransaction[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const activeTab = dashboardTab || 'overview';
-  const setActiveTab = setDashboardTab;
+  const setActiveTab = (tab: typeof dashboardTab) => {
+    setDashboardTab(tab);
+    const path = tab === 'overview' ? '/dashboard' : `/dashboard/${tab.toLowerCase()}`;
+    if (window.location.pathname !== path) {
+      window.history.pushState({ ...(window.history.state || {}), kmuDashboard: true }, '', path);
+    }
+  };
+
+  // Dashboard sections are addressable URLs; popstate restores the selected tab.
+  useEffect(() => {
+    const routeToTab: Record<string, typeof dashboardTab> = {
+      '/dashboard': 'overview',
+      '/dashboard/overview': 'overview',
+      '/dashboard/subscription': 'subscription',
+      '/dashboard/subscriptionhistory': 'subscriptionHistory',
+      '/dashboard/listings': 'listings',
+      '/dashboard/analytics': 'analytics',
+      '/dashboard/inquiries': 'inquiries',
+      '/dashboard/receipts': 'receipts',
+      '/dashboard/profile': 'profile',
+      '/dashboard/ambassador': 'ambassador',
+      '/dashboard/wallet': 'wallet'
+    };
+    const syncDashboardRoute = () => {
+      const tab = routeToTab[window.location.pathname.toLowerCase()];
+      if (tab) setDashboardTab(tab);
+    };
+    syncDashboardRoute();
+    window.addEventListener('popstate', syncDashboardRoute);
+    return () => window.removeEventListener('popstate', syncDashboardRoute);
+  }, [setDashboardTab]);
   const [listingsPage, setListingsPage] = useState(1);
   const [receiptsPage, setReceiptsPage] = useState(1);
   const SELLER_PAGE_SIZE = 8;
