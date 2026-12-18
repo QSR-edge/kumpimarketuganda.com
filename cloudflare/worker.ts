@@ -3839,7 +3839,8 @@ function mergeConversationMessages(
       if (!item || typeof item !== 'object') continue;
       const m = item as Record<string, any>;
       const text = String(m.text || '').trim();
-      if (!text) continue;
+      const hasImage = Boolean(m.attachment && m.attachment.kind === 'image' && m.attachment.key);
+      if (!text && !hasImage) continue;
       const id = String(m.id || `${m.senderId || ''}_${m.timestamp || ''}_${text.slice(0, 24)}`);
       if (!map.has(id)) {
         map.set(id, { ...m, id, text });
@@ -10643,6 +10644,7 @@ async function handleChatMedia(request: Request, env: Env): Promise<Response> {
   const methods = 'GET, POST, OPTIONS';
   const json = (data: unknown, status = 200) => workerJsonResponse(request, env, data, status, methods);
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: buildWorkerCorsHeaders(request, methods, env) });
+  try {
   const auth = await verifyFirebaseRequestToken(request);
   if (!auth) return json({ error: 'Authentication required.' }, 401);
   if (!isAllowedGmailEmail(auth.email)) return json({ error: GMAIL_ONLY_ERROR }, 403);
@@ -10703,6 +10705,10 @@ async function handleChatMedia(request: Request, env: Env): Promise<Response> {
     return new Response(object.body, { status: 200, headers });
   }
   return json({ error: 'Method not allowed.' }, 405);
+  } catch (error) {
+    console.error('Chat media handler error:', error);
+    return json({ error: 'Chat picture service is temporarily unavailable.' }, 500);
+  }
 }
 
 export async function handleApiRequest(request: Request, env: Env): Promise<Response | null> {
