@@ -2456,6 +2456,18 @@ export const api = {
 
     return { id, status: targetStatus } as Advertisement;
   },
+  trackView: async (id: string) => {
+    if (!id) return { success: false };
+    try {
+      const result = await fetchD1Json<{ success?: boolean }>('?action=increment-metric', {
+        method: 'POST',
+        body: JSON.stringify({ id, field: 'viewsCount', delta: 1 })
+      });
+      return { success: Boolean(result?.success) };
+    } catch {
+      return { success: false };
+    }
+  },
   trackContact: async (id: string, type: 'phone' | 'whatsapp' | 'favorite' | 'share') => {
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
