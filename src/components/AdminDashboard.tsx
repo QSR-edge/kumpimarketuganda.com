@@ -68,6 +68,7 @@ export type AdminTab =
   | 'users'
   | 'moderation'
   | 'banners'
+  | 'announcements'
   | 'pricing'
   | 'categories'
   | 'payments'
@@ -595,6 +596,7 @@ export const AdminDashboard: React.FC = () => {
     { id: 'subscriptions', label: 'Subscriptions', icon: Crown },
     { id: 'users', label: 'Users & KYC', icon: Users, badge: users.filter((u) => u.verificationStatus === 'pending').length || undefined },
     { id: 'moderation', label: 'Moderation', icon: Shield, badge: pendingListings.length || undefined },
+    { id: 'announcements', label: 'Announcements', icon: Bell },
     { id: 'banners', label: 'Banners & Deals', icon: ImageIcon },
     { id: 'pricing', label: 'Pricing & Rules', icon: DollarSign },
     { id: 'categories', label: 'Categories', icon: Sliders },
@@ -1342,9 +1344,13 @@ export const AdminDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 6: BANNERS & DEALS */}
-      {activeTab === 'banners' && (
-        <div className="space-y-6">
+      {/* ANNOUNCEMENTS */}
+      {activeTab === 'announcements' && (
+        <div className="max-w-3xl space-y-4">
+          <div>
+            <h2 className="text-base font-extrabold text-slate-900">Announcements</h2>
+            <p className="text-xs text-slate-500 mt-1">Publish an official update that every user can read from Inbox → Announcement.</p>
+          </div>
           {/* Hero Notice Editor */}
           <form onSubmit={handleSaveHeroNotice} className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-3">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
@@ -1368,11 +1374,21 @@ export const AdminDashboard: React.FC = () => {
                 className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl cursor-pointer shadow-xs flex items-center gap-1.5"
               >
                 <Save className="w-3.5 h-3.5" />
-                <span>Save Announcement</span>
+                <span>Publish Announcement</span>
               </button>
             </div>
           </form>
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+            {heroNoticeText.trim()
+              ? 'A message is currently saved. Publishing a new message replaces the previous announcement.'
+              : 'There is no active announcement. Publish a message to make it visible to users.'}
+          </div>
+        </div>
+      )}
 
+      {/* TAB 6: BANNERS & DEALS */}
+      {activeTab === 'banners' && (
+        <div className="space-y-6">
           {/* Boosted Deal Banners */}
           <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm space-y-4">
             <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
