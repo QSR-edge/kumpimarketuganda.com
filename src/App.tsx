@@ -18,6 +18,7 @@ import { Header } from './components/Header';
 import { HomeView } from './components/HomeView';
 import { RecentAdsView } from './components/RecentAdsView';
 import { CommunityGuidelinesView } from './components/CommunityGuidelinesView';
+import { PublicLegalPage } from './components/PublicLegalPage';
 import { ToastContainer } from './components/ToastContainer';
 import { Footer } from './components/Footer';
 import { PostAdWizardModal } from './components/PostAdWizardModal';
@@ -171,6 +172,8 @@ const AppContent: React.FC = () => {
   const viewPaths: Record<string, string> = {
     home: '/',
     community_guidelines: '/community-guidelines',
+    privacy_policy: '/privacy-policy',
+    terms: '/terms',
     recent_ads: '/marketplace',
     search: '/search',
     wanted: '/wanted',
@@ -183,6 +186,8 @@ const AppContent: React.FC = () => {
   const pathViews: Record<string, typeof currentView> = {
     '/': 'home',
     '/community-guidelines': 'community_guidelines',
+    '/privacy-policy': 'privacy_policy',
+    '/terms': 'terms',
     '/marketplace': 'recent_ads',
     '/search': 'search',
     '/wanted': 'wanted',
@@ -309,6 +314,14 @@ const AppContent: React.FC = () => {
       '/community-guidelines': {
         title: 'Community Guidelines | Kumpi Market Uganda',
         description: 'Read Kumpi Market Uganda community guidelines for safe, respectful and responsible buying, selling and advertising.'
+      },
+      '/privacy-policy': {
+        title: 'Privacy Policy | Kumpi Market Uganda',
+        description: 'Read how Kumpi Market Uganda collects, uses, stores and protects personal information when you use our online marketplace.'
+      },
+      '/terms': {
+        title: 'Terms and Conditions | Kumpi Market Uganda',
+        description: 'Read the terms governing accounts, advertisements, payments and use of the Kumpi Market Uganda marketplace.'
       },
       '/register': {
         title: 'Register | Kumpi Market Uganda',
@@ -733,6 +746,8 @@ const AppContent: React.FC = () => {
           {currentView === 'home' && <HomeView />}
           {currentView === 'recent_ads' && <RecentAdsView />}
           {currentView === 'community_guidelines' && <CommunityGuidelinesView />}
+          {currentView === 'privacy_policy' && <PublicLegalPage type="privacy" />}
+          {currentView === 'terms' && <PublicLegalPage type="terms" />}
           {currentView === 'search' && <SearchResultsView />}
           {currentView === 'wanted' && <WantedRequestsView />}
           {currentView === 'inbox' && <InboxView />}

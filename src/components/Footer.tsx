@@ -240,22 +240,10 @@ export const Footer: React.FC = () => {
                   </button>
                 </li>
                 <li>
-                  <button
-                    type="button"
-                    onClick={() => openPrivacySafety('privacy')}
-                    className="text-slate-200 hover:text-white transition-colors cursor-pointer text-left py-0.5"
-                  >
-                    Privacy Policy
-                  </button>
+                  <a href="/privacy-policy" className="text-slate-200 hover:text-white transition-colors text-left py-0.5">Privacy Policy</a>
                 </li>
                 <li>
-                  <button
-                    type="button"
-                    onClick={() => openPrivacySafety('terms')}
-                    className="text-slate-200 hover:text-white transition-colors cursor-pointer text-left py-0.5"
-                  >
-                    Terms &amp; Conditions
-                  </button>
+                  <a href="/terms" className="text-slate-200 hover:text-white transition-colors text-left py-0.5">Terms &amp; Conditions</a>
                 </li>
                 <li>
                   <button
