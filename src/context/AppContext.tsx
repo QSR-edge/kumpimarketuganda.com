@@ -580,7 +580,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [currentUser?.id]);
 
   const [currentView, setCurrentView] = useState<
-    'home' | 'recent_ads' | 'search' | 'wanted' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard'
+    'home' | 'recent_ads' | 'search' | 'wanted' | 'inbox' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard' | 'community_guidelines' | 'privacy_policy' | 'terms'
   >('home');
   const [dashboardTab, setDashboardTab] = useState<'overview' | 'subscription' | 'subscriptionHistory' | 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' | 'ambassador' | 'wallet' | 'walletHistory' | 'suggestions'>('overview');
   const openDashboardTab = (tab: 'overview' | 'subscription' | 'subscriptionHistory' | 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' | 'ambassador' | 'wallet' | 'walletHistory' = 'overview') => {
