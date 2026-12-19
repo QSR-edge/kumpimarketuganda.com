@@ -997,16 +997,22 @@ export const SubscriptionGateModal: React.FC = () => {
         )}
       </div>
       {hostedCheckoutUrl && (
-        <div className="fixed top-[64px] sm:top-[68px] bottom-[66px] left-2 right-2 z-[35] bg-white rounded-xl shadow-xl flex flex-col overflow-hidden overscroll-none" role="dialog" aria-modal="true" aria-label="JjumaPay secure checkout">
-          <div className="h-14 shrink-0 bg-slate-950 text-white flex items-center justify-between px-3 shadow-md">
+        <div
+          className="fixed inset-0 z-[100] bg-white flex flex-col overflow-hidden"
+          style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="JjumaPay secure checkout"
+        >
+          <div className="min-h-14 shrink-0 bg-slate-950 text-white flex items-center justify-between gap-3 px-3 shadow-md">
             <div className="min-w-0">
-              <div className="text-sm font-extrabold">Kumpi Market · Secure Payment</div>
-              <div className="text-[10px] text-slate-300 truncate">JjumaPay hosted checkout · stays inside Kumpi</div>
+              <div className="text-sm font-extrabold">Kumpi Market Uganda</div>
+              <div className="text-[10px] text-slate-300 truncate">Secure payment provided by JjumaPay</div>
             </div>
             <button
               type="button"
               onClick={() => setHostedCheckoutUrl('')}
-              className="ml-3 shrink-0 rounded-lg bg-white/10 hover:bg-white/20 px-3 py-2 text-xs font-bold"
+              className="min-h-11 min-w-11 ml-2 shrink-0 rounded-lg bg-white/10 hover:bg-white/20 px-3 py-2 text-xs font-bold"
               aria-label="Close payment browser"
             >
               Close
@@ -1016,10 +1022,10 @@ export const SubscriptionGateModal: React.FC = () => {
             <iframe
               title="JjumaPay hosted checkout"
               src={hostedCheckoutUrl}
-              className="absolute left-0 top-[-104px] w-full border-0 bg-white"
-              scrolling="no"
-              style={{ height: 'calc(100% + 104px)', overflow: 'hidden', touchAction: 'none', overscrollBehavior: 'none' }}
-            allow="payment *; clipboard-read; clipboard-write"
+              className="absolute inset-0 h-full w-full border-0 bg-white"
+              scrolling="yes"
+              style={{ height: '100%', overflow: 'auto', WebkitOverflowScrolling: 'touch', touchAction: 'pan-y', overscrollBehavior: 'auto' }}
+              allow="payment *; clipboard-read; clipboard-write"
               referrerPolicy="strict-origin-when-cross-origin"
             />
           </div>
