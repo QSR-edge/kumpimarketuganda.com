@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://www.kumpimarketuganda.com/</loc><changefreq>daily</changefreq><priority>1.0</priority></url>
-  <url><loc>https://www.kumpimarketuganda.com/marketplace</loc><changefreq>daily</changefreq><priority>0.9</priority></url>
-  <url><loc>https://www.kumpimarketuganda.com/wanted</loc><changefreq>daily</changefreq><priority>0.8</priority></url>
-  <url><loc>https://www.kumpimarketuganda.com/community-guidelines</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
-  <url><loc>https://www.kumpimarketuganda.com/register</loc><changefreq>yearly</changefreq><priority>0.5</priority></url>
-  <url><loc>https://www.kumpimarketuganda.com/sign-in</loc><changefreq>yearly</changefreq><priority>0.5</priority></url>
-</urlset>
+<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <sitemap><loc>https://www.kumpimarketuganda.com/sitemaps/home.xml</loc></sitemap>
+  <sitemap><loc>https://www.kumpimarketuganda.com/sitemaps/marketplace.xml</loc></sitemap>
+  <sitemap><loc>https://www.kumpimarketuganda.com/sitemaps/wanted.xml</loc></sitemap>
+  <sitemap><loc>https://www.kumpimarketuganda.com/sitemaps/community-guidelines.xml</loc></sitemap>
+  <sitemap><loc>https://www.kumpimarketuganda.com/sitemaps/register.xml</loc></sitemap>
+  <sitemap><loc>https://www.kumpimarketuganda.com/sitemaps/sign-in.xml</loc></sitemap>
+</sitemapindex>
