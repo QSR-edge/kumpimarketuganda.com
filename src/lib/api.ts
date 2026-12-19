@@ -538,7 +538,7 @@ async function fetchAccountWorkerJson<T = any>(pathAndQuery: string, options: Re
   }
 }
 
-async function fetchD1Json<T = any>(pathAndQuery: string, options: RequestInit = {}): Promise<T> {
+async function fetchD1Json<T = any>(pathAndQuery: string, options: RequestInit = {}, apiBase: string = API_BASE): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 9000);
   try {
@@ -555,7 +555,7 @@ async function fetchD1Json<T = any>(pathAndQuery: string, options: RequestInit =
           headers.set('Authorization', `Bearer ${token}`);
         }
       }
-      return fetch(`${API_BASE}/d1${pathAndQuery}`, {
+      return fetch(`${apiBase.replace(/\\/+$/, '')}/d1${pathAndQuery}`, {
         ...options,
         headers,
         cache: 'no-store',
@@ -3854,7 +3854,7 @@ export const api = {
     }
     if (list.length === 0) {
       try {
-        const res = await fetchD1Json<{ success?: boolean; conversations?: Conversation[] }>('?action=conversations');
+        const res = await fetchD1Json<{ success?: boolean; conversations?: Conversation[] }>('?action=conversations', {}, 'https://www.kumpimarketuganda.com/api');
         if (Array.isArray(res?.conversations)) {
           list = res.conversations;
         }
@@ -3885,7 +3885,9 @@ export const api = {
     if (!found) {
       try {
         const res = await fetchD1Json<{ success?: boolean; conversation?: Conversation }>(
-          `?action=conversation&id=${encodeURIComponent(conversationId)}`
+          `?action=conversation&id=${encodeURIComponent(conversationId)}`,
+          {},
+          'https://www.kumpimarketuganda.com/api'
         );
         if (res?.conversation?.id) {
           found = res.conversation;
@@ -3970,7 +3972,7 @@ export const api = {
         buyerId: user.id,
         buyerName: newConv.buyerName
       })
-    });
+    }, 'https://www.kumpimarketuganda.com/api');
     if (fastRes?.conversation?.id) {
       newConv = fastRes.conversation;
     }
@@ -4053,7 +4055,7 @@ export const api = {
         sellerId: contextConv?.sellerId || '',
         sellerName: contextConv?.sellerName || 'Seller'
       })
-    });
+    }, 'https://www.kumpimarketuganda.com/api');
     if (fastRes?.conversation?.id) {
       try {
         const stored = localStorage.getItem(`findit_conversations_${user.id}`);
