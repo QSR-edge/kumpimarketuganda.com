@@ -620,7 +620,7 @@ export const AdminDashboard: React.FC = () => {
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-base sm:text-lg font-extrabold text-slate-900 truncate">
-                Kumpi Market Admin Suite
+                Kumpi Market Uganda Admin Suite
               </h1>
               <span className="text-[11px] font-semibold text-emerald-700">
                 Full Control
