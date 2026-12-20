@@ -494,19 +494,6 @@ export const HomeView: React.FC = () => {
         )}
       </section>
 
-      {/* Search context: natural marketplace keywords, not separate sitelink pages. */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 sm:p-6">
-          <h2 className="text-base sm:text-lg font-extrabold text-slate-900">Buy and Sell Online Across Uganda</h2>
-          <p className="mt-2 text-sm leading-6 text-slate-600">
-            Kumpi Market Uganda is an online marketplace where people across Uganda can discover local products and services,
-            browse classified ads, and connect directly with buyers and sellers. Whether you are comparing platforms such as
-            Jiji Uganda and Jumia, looking at international wholesale marketplaces such as Alibaba, or searching for a
-            marketplace alternative in Uganda, Kumpi Market helps you explore listings published by local advertisers.
-            Find cars, phones, electronics, property, fashion, home items and services in Kampala and other Ugandan districts.
-          </p>
-        </div>
-      </section>
     </div>
   );
 };
