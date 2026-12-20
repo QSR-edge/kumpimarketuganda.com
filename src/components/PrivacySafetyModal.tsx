@@ -271,7 +271,7 @@ export const PrivacySafetyModal: React.FC = () => {
                     title: '1. INTRODUCTION',
                     paragraphs: [
                       'Welcome to Kumpi Market Uganda.',
-                      'Kumpi Market Uganda ("Kumpi Market Uganda", "we", "our", or "us") respects your privacy and is committed to protecting the personal information of everyone who uses our website, services and marketplace platform.',
+                      'Kumpi Market Uganda ("we", "our", or "us") respects your privacy and is committed to protecting the personal information of everyone who uses our website, services and marketplace platform.',
                       'This Privacy Policy explains how we collect, receive, use, store, process, protect, share and manage personal information when you visit our website, create an account, publish advertisements, purchase listing packages, communicate with other users or otherwise use our services.',
                       'Kumpi Market Uganda operates as an online classified marketplace that connects buyers and sellers across Uganda.',
                       'Our platform allows individuals and businesses to advertise products, discover available goods and services, and communicate directly with other users.',
