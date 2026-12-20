@@ -116,7 +116,7 @@ export const onRequest = async (context: PagesContext): Promise<Response> => {
     '/information-centre/article/contact-support': { title: 'Contact Support | Kumpi Market Uganda', description: 'Official support email, phone and WhatsApp details and realistic response-time estimates.' }
   };
 
-  const normalizedPath = url.pathname.replace(/\\/+$/, '') || '/';
+  const normalizedPath = url.pathname.replace(/\/+$/, '') || '/';
   const infoPage = infoPages[normalizedPath];
   if (
     infoPage &&
@@ -128,15 +128,15 @@ export const onRequest = async (context: PagesContext): Promise<Response> => {
     let updatedHtml = html;
     const canonical = CANONICAL_ORIGIN + normalizedPath;
     const metaReplacements: Array<[RegExp, string]> = [
-      [/<title>[\\s\\S]*?<\\/title>/i, '<title>' + escapeHtml(infoPage.title) + '</title>'],
-      [/<meta\\s+name=["']description["'][^>]*>/i, '<meta name="description" content="' + escapeHtml(infoPage.description) + '" />'],
-      [/<link\\s+rel=["']canonical["'][^>]*>/i, '<link rel="canonical" href="' + escapeHtml(canonical) + '" />'],
-      [/<meta\\s+property=["']og:title["'][^>]*>/i, '<meta property="og:title" content="' + escapeHtml(infoPage.title) + '" />'],
-      [/<meta\\s+property=["']og:description["'][^>]*>/i, '<meta property="og:description" content="' + escapeHtml(infoPage.description) + '" />'],
-      [/<meta\\s+property=["']og:url["'][^>]*>/i, '<meta property="og:url" content="' + escapeHtml(canonical) + '" />'],
-      [/<meta\\s+name=["']twitter:title["'][^>]*>/i, '<meta name="twitter:title" content="' + escapeHtml(infoPage.title) + '" />'],
-      [/<meta\\s+name=["']twitter:description["'][^>]*>/i, '<meta name="twitter:description" content="' + escapeHtml(infoPage.description) + '" />'],
-      [/<meta\\s+name=["']twitter:url["'][^>]*>/i, '<meta name="twitter:url" content="' + escapeHtml(canonical) + '" />']
+      [/<title>[\s\S]*?<\/title>/i, '<title>' + escapeHtml(infoPage.title) + '</title>'],
+      [/<meta\s+name=["']description["'][^>]*>/i, '<meta name="description" content="' + escapeHtml(infoPage.description) + '" />'],
+      [/<link\s+rel=["']canonical["'][^>]*>/i, '<link rel="canonical" href="' + escapeHtml(canonical) + '" />'],
+      [/<meta\s+property=["']og:title["'][^>]*>/i, '<meta property="og:title" content="' + escapeHtml(infoPage.title) + '" />'],
+      [/<meta\s+property=["']og:description["'][^>]*>/i, '<meta property="og:description" content="' + escapeHtml(infoPage.description) + '" />'],
+      [/<meta\s+property=["']og:url["'][^>]*>/i, '<meta property="og:url" content="' + escapeHtml(canonical) + '" />'],
+      [/<meta\s+name=["']twitter:title["'][^>]*>/i, '<meta name="twitter:title" content="' + escapeHtml(infoPage.title) + '" />'],
+      [/<meta\s+name=["']twitter:description["'][^>]*>/i, '<meta name="twitter:description" content="' + escapeHtml(infoPage.description) + '" />'],
+      [/<meta\s+name=["']twitter:url["'][^>]*>/i, '<meta name="twitter:url" content="' + escapeHtml(canonical) + '" />']
     ];
     for (const [pattern, replacement] of metaReplacements) {
       if (pattern.test(updatedHtml)) updatedHtml = updatedHtml.replace(pattern, replacement);
