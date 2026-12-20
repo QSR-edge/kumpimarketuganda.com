@@ -302,15 +302,15 @@ const AppContent: React.FC = () => {
     const routeMeta: Record<string, { title: string; description: string }> = {
       '/': {
         title: 'Kumpi Market Uganda | Online Marketplace to Buy & Sell in Uganda',
-        description: 'Buy and sell products and services across Uganda on Kumpi Market. Browse local listings, discover items near you and connect directly with advertisers.'
+        description: 'Buy and sell products and services across Uganda on Kumpi Market Uganda. Browse local listings, discover items near you and connect directly with advertisers.'
       },
       '/marketplace': {
         title: 'Browse Recent Ads in Uganda | Kumpi Market Uganda',
-        description: 'Browse recent products and service adverts across Uganda. Discover local listings, compare details and connect directly with advertisers on Kumpi Market.'
+        description: 'Browse recent products and service adverts across Uganda. Discover local listings, compare details and connect directly with advertisers on Kumpi Market Uganda.'
       },
       '/wanted': {
-        title: 'Wanted Ads in Uganda | Find Buyer Requests | Kumpi Market',
-        description: 'Explore wanted ads and buyer requests across Uganda, or let sellers discover what people are looking for on Kumpi Market.'
+        title: 'Wanted Ads in Uganda | Find Buyer Requests | Kumpi Market Uganda',
+        description: 'Explore wanted ads and buyer requests across Uganda, or let sellers discover what people are looking for on Kumpi Market Uganda.'
       },
       '/community-guidelines': {
         title: 'Community Guidelines | Kumpi Market Uganda',
@@ -334,7 +334,7 @@ const AppContent: React.FC = () => {
       },
       '/search': {
         title: 'Search Listings | Kumpi Market Uganda',
-        description: 'Search products and services advertised across Uganda on Kumpi Market.'
+        description: 'Search products and services advertised across Uganda on Kumpi Market Uganda.'
       }
     };
     const isPrivatePath = /^\/(dashboard|buyer-dashboard|inbox|post|admin)(\/|$)/.test(currentPath);
