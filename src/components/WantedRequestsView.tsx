@@ -248,7 +248,7 @@ export const WantedRequestsView: React.FC = () => {
       window.location.href = `tel:${req.buyerPhone}`;
     } else {
       const cleanPhone = (req.buyerWhatsapp || req.buyerPhone).replace(/[^0-9]/g, '');
-      const text = encodeURIComponent(`Hello ${req.buyerName}, I am contacting you regarding your Wanted request on Kumpi Market: "${req.title}". I have what you are looking for.`);
+      const text = encodeURIComponent(`Hello ${req.buyerName}, I am contacting you regarding your Wanted request on Kumpi Market Uganda: "${req.title}". I have what you are looking for.`);
       window.open(`https://wa.me/${cleanPhone}?text=${text}`, '_blank', 'noopener,noreferrer');
     }
   };
