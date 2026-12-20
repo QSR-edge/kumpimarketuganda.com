@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { InformationLanguage, articleTranslations, categoryLabels, faqTranslations, languageNames, uiText } from './informationCentreTranslations';
 import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, ChevronRight, ExternalLink, Mail, MessageCircle, Phone, Search, ShieldCheck } from 'lucide-react';
 
 type Article = { slug: string; category: string; title: string; summary: string; sections: { heading: string; body: string[] }[] };
@@ -91,7 +92,8 @@ const faqs = [
 const canonicalBase = 'https://www.kumpimarketuganda.com';
 const getRoute = () => window.location.pathname.replace(/\/+$/, '') || '/information-centre';
 
-const FeedbackForm: React.FC<{ articleSlug: string }> = ({ articleSlug }) => {
+const FeedbackForm: React.FC<{ articleSlug: string; language: InformationLanguage }> = ({ articleSlug, language }) => {
+  const t = uiText[language];
   const [helpful, setHelpful] = useState<boolean | null>(null);
   const [comment, setComment] = useState('');
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
@@ -110,7 +112,7 @@ const FeedbackForm: React.FC<{ articleSlug: string }> = ({ articleSlug }) => {
       });
       const result = await response.json().catch(() => null);
       if (!response.ok || !result?.success) {
-        throw new Error(result?.error || 'Feedback could not be saved. Please try again later.');
+        throw new Error(result?.error || '{t.error}');
       }
       setStatus('sent');
       setComment('');
@@ -122,21 +124,21 @@ const FeedbackForm: React.FC<{ articleSlug: string }> = ({ articleSlug }) => {
 
   return (
     <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-5">
-      <h2 className="font-extrabold text-slate-900">Was this information helpful?</h2>
-      <p className="mt-1 text-xs leading-5 text-slate-500">No account or name is requested. A temporary hashed network identifier helps limit abuse. Please do not include personal, password or payment information.</p>
+      <h2 className="font-extrabold text-slate-900">{t.feedbackTitle}</h2>
+      <p className="mt-1 text-xs leading-5 text-slate-500">{t.feedbackIntro}</p>
       {status === 'sent' ? (
-        <p className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-emerald-800"><ShieldCheck className="h-4 w-4" /> Thank you. Your feedback has been received.</p>
+        <p className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-emerald-800"><ShieldCheck className="h-4 w-4" /> {t.thanks}</p>
       ) : (
         <form onSubmit={submit} className="mt-4">
           <div className="flex flex-wrap gap-2">
-            <button type="button" aria-pressed={helpful === true} onClick={() => setHelpful(true)} className={`rounded-lg border px-4 py-2 text-sm font-bold ${helpful === true ? 'border-emerald-700 bg-emerald-50 text-emerald-900' : 'border-slate-200 text-slate-700 hover:bg-slate-50'}`}>Yes, helpful</button>
-            <button type="button" aria-pressed={helpful === false} onClick={() => setHelpful(false)} className={`rounded-lg border px-4 py-2 text-sm font-bold ${helpful === false ? 'border-emerald-700 bg-emerald-50 text-emerald-900' : 'border-slate-200 text-slate-700 hover:bg-slate-50'}`}>No, not helpful</button>
+            <button type="button" aria-pressed={helpful === true} onClick={() => setHelpful(true)} className={`rounded-lg border px-4 py-2 text-sm font-bold ${helpful === true ? 'border-emerald-700 bg-emerald-50 text-emerald-900' : 'border-slate-200 text-slate-700 hover:bg-slate-50'}`}>{t.yes}</button>
+            <button type="button" aria-pressed={helpful === false} onClick={() => setHelpful(false)} className={`rounded-lg border px-4 py-2 text-sm font-bold ${helpful === false ? 'border-emerald-700 bg-emerald-50 text-emerald-900' : 'border-slate-200 text-slate-700 hover:bg-slate-50'}`}>{t.no}</button>
           </div>
-          <label className="mt-4 block text-xs font-semibold text-slate-700">Optional comment
-            <textarea value={comment} onChange={event => setComment(event.target.value)} maxLength={1000} rows={3} placeholder="Tell us what could be clearer (maximum 1,000 characters)." className="mt-1.5 w-full rounded-lg border border-slate-200 p-3 text-sm font-normal text-slate-800 outline-none focus:border-emerald-600" />
+          <label className="mt-4 block text-xs font-semibold text-slate-700">{t.optional}
+            <textarea value={comment} onChange={event => setComment(event.target.value)} maxLength={1000} rows={3} placeholder="{t.comment}" className="mt-1.5 w-full rounded-lg border border-slate-200 p-3 text-sm font-normal text-slate-800 outline-none focus:border-emerald-600" />
           </label>
           {status === 'error' && <p role="alert" className="mt-2 text-xs text-red-700">{error}</p>}
-          <button type="submit" disabled={helpful === null || status === 'sending'} className="mt-3 rounded-lg bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">{status === 'sending' ? 'Sending…' : 'Send feedback'}</button>
+          <button type="submit" disabled={helpful === null || status === 'sending'} className="mt-3 rounded-lg bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">{status === 'sending' ? t.sending : t.send}</button>
         </form>
       )}
     </section>
@@ -148,6 +150,18 @@ export const InformationCentre: React.FC = () => {
   const [query, setQuery] = useState('');
   const [faqQuery, setFaqQuery] = useState('');
   const [copied, setCopied] = useState(false);
+  const [language, setLanguage] = useState<InformationLanguage>(() => {
+    try { const saved = localStorage.getItem('kmu_information_centre_language'); return saved === 'sw' || saved === 'lg' ? saved : 'en'; } catch { return 'en'; }
+  });
+  const t = uiText[language];
+  useEffect(() => { try { localStorage.setItem('kmu_information_centre_language', language); } catch {} }, [language]);
+  const localizedArticles = useMemo(() => articles.map(article => {
+    if (language === 'en') return article;
+    const translated = articleTranslations[language][article.slug];
+    return translated ? { ...article, ...translated } : article;
+  }), [language]);
+  const localizedCategories = categories.map(([slug]) => [slug, categoryLabels[language][slug] || slug] as const);
+  const localizedFaqs = language === 'en' ? faqs : faqTranslations[language];
 
   useEffect(() => {
     const update = () => { setPath(getRoute()); window.scrollTo(0, 0); };
@@ -157,10 +171,10 @@ export const InformationCentre: React.FC = () => {
 
   useLayoutEffect(() => {
     const article = path.startsWith('/information-centre/article/')
-      ? articles.find(item => item.slug === path.split('/').pop()) : undefined;
+      ? localizedArticles.find(item => item.slug === path.split('/').pop()) : undefined;
     const category = path.startsWith('/information-centre/')
       ? path.split('/').pop() : undefined;
-    const categoryName = categories.find(item => item[0] === category)?.[1];
+    const categoryName = localizedCategories.find(item => item[0] === category)?.[1];
     const title = article ? article.title : categoryName ? categoryName : 'Help, safety and support';
     document.title = `${title} | Kumpi Market Uganda Information Centre`;
     const description = article?.summary || 'Official information about using Kumpi Market Uganda, marketplace safety, accounts, payments, policies and support.';
@@ -170,16 +184,16 @@ export const InformationCentre: React.FC = () => {
     let canonical = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
     if (!canonical) { canonical = document.createElement('link'); canonical.rel = 'canonical'; document.head.appendChild(canonical); }
     canonical.href = canonicalBase + path;
-  }, [path]);
+  }, [path, language]);
 
   const activeArticle = path.startsWith('/information-centre/article/')
-    ? articles.find(item => item.slug === path.split('/').pop()) : undefined;
-  const activeCategory = categories.find(item => item[0] === path.split('/').pop());
+    ? localizedArticles.find(item => item.slug === path.split('/').pop()) : undefined;
+  const activeCategory = localizedCategories.find(item => item[0] === path.split('/').pop());
   const filteredArticles = useMemo(() => {
     const term = query.trim().toLowerCase();
-    return articles.filter(item => !term || [item.title, item.summary, item.category, ...item.sections.flatMap(section => [section.heading, ...section.body])].join(' ').toLowerCase().includes(term));
-  }, [query]);
-  const filteredFaqs = faqs.filter(([q, a]) => !faqQuery || `${q} ${a}`.toLowerCase().includes(faqQuery.toLowerCase()));
+    return localizedArticles.filter(item => !term || [item.title, item.summary, item.category, ...item.sections.flatMap(section => [section.heading, ...section.body])].join(' ').toLowerCase().includes(term));
+  }, [query, localizedArticles]);
+  const filteredFaqs = localizedFaqs.filter(([q, a]) => !faqQuery || `${q} ${a}`.toLowerCase().includes(faqQuery.toLowerCase()));
 
   const navigate = (url: string) => {
     window.history.pushState({ kmuInformationCentre: true }, '', url);
@@ -209,13 +223,13 @@ export const InformationCentre: React.FC = () => {
             <img src="/brand-emblem.png" alt="Kumpi Market Uganda" className="h-10 w-10 rounded-full object-contain" />
             <span className="min-w-0"><strong className="block truncate text-sm font-extrabold text-slate-950">Kumpi Market Uganda</strong><span className="block text-xs text-slate-500">Buy &amp; Sell. Connect. Grow.</span></span>
           </a>
-          <a href="/" className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">Back to marketplace</a>
+          <div className="flex items-center gap-2"><label className="sr-only" htmlFor="information-language">Language</label><select id="information-language" value={language} onChange={event => setLanguage(event.target.value as InformationLanguage)} className="max-w-[130px] rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs font-bold text-slate-700"><option value="en">English</option><option value="sw">Kiswahili</option><option value="lg">Luganda</option></select><a href="/" className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">{t.back}</a></div>
         </div>
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pb-16 pt-8 sm:px-6">
         <nav aria-label="Breadcrumb" className="mb-5 flex items-center gap-2 text-xs text-slate-500">
-          <a href="/information-centre" onClick={e => {e.preventDefault(); navigate('/information-centre');}} className="hover:text-emerald-700">Information Centre</a>
+          <a href="/information-centre" onClick={e => {e.preventDefault(); navigate('/information-centre');}} className="hover:text-emerald-700">{t.centre}</a>
           {activeArticle && <><ChevronRight className="h-3 w-3" /><span className="truncate text-slate-700">{activeArticle.title}</span></>}
           {!activeArticle && activeCategory && <><ChevronRight className="h-3 w-3" /><span>{activeCategory[1]}</span></>}
         </nav>
@@ -223,7 +237,7 @@ export const InformationCentre: React.FC = () => {
         {activeArticle ? (
           <article className="mx-auto max-w-3xl">
             <button onClick={() => navigate('/information-centre')} className="mb-5 inline-flex items-center gap-2 text-sm font-semibold text-emerald-800 hover:text-emerald-950"><ArrowLeft className="h-4 w-4" /> All help topics</button>
-            <p className="mb-2 text-xs font-bold uppercase tracking-wider text-emerald-700">{categories.find(item => item[0] === activeArticle.category)?.[1] || 'Help topic'}</p>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wider text-emerald-700">{categories.find(item => item[0] === activeArticle.category)?.[1] || t.help}</p>
             <h1 className="text-3xl font-black tracking-tight text-slate-950 sm:text-4xl">{activeArticle.title}</h1>
             <p className="mt-3 text-lg leading-relaxed text-slate-600">{activeArticle.summary}</p>
             <div className="mt-7 flex flex-wrap items-center gap-3 border-y border-slate-200 py-3 text-xs text-slate-500">
@@ -231,7 +245,7 @@ export const InformationCentre: React.FC = () => {
               <div className="ml-auto flex flex-wrap items-center gap-3">
                 <a href={`https://wa.me/?text=${encodeURIComponent(document.title + ' ' + canonicalBase + path)}`} target="_blank" rel="noopener noreferrer" className="font-bold text-emerald-800 hover:underline">WhatsApp</a>
                 <a href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(canonicalBase + path)}`} target="_blank" rel="noopener noreferrer" className="font-bold text-emerald-800 hover:underline">Facebook</a>
-                <button onClick={share} className="font-bold text-emerald-800 hover:underline">{copied ? 'Link copied' : 'Share / copy link'}</button>
+                <button onClick={share} className="font-bold text-emerald-800 hover:underline">{copied ? t.copied : t.share}</button>
               </div>
             </div>
             <div className="space-y-7 py-7">
@@ -241,10 +255,10 @@ export const InformationCentre: React.FC = () => {
               </section>)}
             </div>
             {activeArticle.slug === 'community-guidelines' && <a href="/community-guidelines" className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-800">Read the full Community Guidelines <ExternalLink className="h-4 w-4" /></a>}
-            <FeedbackForm articleSlug={activeArticle.slug} />
+            <FeedbackForm articleSlug={activeArticle.slug} language={language} />
             <div className="mt-8 rounded-2xl border border-emerald-100 bg-emerald-50 p-5">
-              <h2 className="font-extrabold text-slate-900">Still need help?</h2>
-              <p className="mt-1 text-sm leading-6 text-slate-700">Contact the official Kumpi Market Uganda support team. Never send your password, wallet PIN or verification codes.</p>
+              <h2 className="font-extrabold text-slate-900">{t.stillHelp}</h2>
+              <p className="mt-1 text-sm leading-6 text-slate-700">{t.contactText}</p>
               <div className="mt-4 flex flex-wrap gap-3">
                 <a href="mailto:support@kumpimarketuganda.com" className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white"><Mail className="h-4 w-4" /> Email support</a>
                 <a href="https://wa.me/256794364548" target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-lg border border-emerald-200 bg-white px-3 py-2 text-xs font-bold text-emerald-900"><MessageCircle className="h-4 w-4" /> WhatsApp support</a>
@@ -255,9 +269,9 @@ export const InformationCentre: React.FC = () => {
           <section className="mx-auto max-w-4xl">
             <button onClick={() => navigate('/information-centre')} className="mb-5 inline-flex items-center gap-2 text-sm font-semibold text-emerald-800"><ArrowLeft className="h-4 w-4" /> All topics</button>
             <h1 className="text-3xl font-black text-slate-950">{activeCategory[1]}</h1>
-            <p className="mt-2 text-slate-600">Official guidance and answers from Kumpi Market Uganda.</p>
+            <p className="mt-2 text-slate-600">{t.intro}</p>
             <div className="mt-6 grid gap-3 sm:grid-cols-2">
-              {articles.filter(item => item.category === activeCategory[0]).map(item => <LinkButton key={item.slug} to={`/information-centre/article/${item.slug}`}><strong className="block text-sm text-slate-900">{item.title}</strong><span className="mt-1 block text-xs leading-5 text-slate-500">{item.summary}</span></LinkButton>)}
+              {localizedArticles.filter(item => item.category === activeCategory[0]).map(item => <LinkButton key={item.slug} to={`/information-centre/article/${item.slug}`}><strong className="block text-sm text-slate-900">{item.title}</strong><span className="mt-1 block text-xs leading-5 text-slate-500">{item.summary}</span></LinkButton>)}
             </div>
           </section>
         ) : (
@@ -265,38 +279,38 @@ export const InformationCentre: React.FC = () => {
             <section className="overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-slate-900 to-emerald-950 px-5 py-9 text-white sm:px-9 sm:py-12">
               <div className="max-w-3xl">
                 <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-emerald-100"><ShieldCheck className="h-4 w-4" /> Official help and information</div>
-                <h1 className="text-3xl font-black tracking-tight sm:text-4xl">Kumpi Market Uganda Information Centre</h1>
-                <p className="mt-3 max-w-2xl text-sm leading-7 text-slate-200 sm:text-base">Find clear information about buying, selling, accounts, payments, business verification, safety and support. Learn what Kumpi Market Uganda does—and what buyers and sellers must arrange themselves.</p>
+                <h1 className="text-3xl font-black tracking-tight sm:text-4xl">{t.centre === "Information Centre" ? "Kumpi Market Uganda Information Centre" : language === "sw" ? "Kituo cha Taarifa cha Kumpi Market Uganda" : "Ekifo ky’Amawulire ekya Kumpi Market Uganda"}</h1>
+                <p className="mt-3 max-w-2xl text-sm leading-7 text-slate-200 sm:text-base">{t.intro}</p>
                 <label className="mt-6 flex max-w-2xl items-center gap-3 rounded-xl bg-white px-4 py-3 text-slate-500 shadow-lg">
-                  <Search className="h-5 w-5 shrink-0" /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search help articles and topics" className="w-full bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400" aria-label="Search help articles" />
+                  <Search className="h-5 w-5 shrink-0" /><input value={query} onChange={e => setQuery(e.target.value)} placeholder={t.search} className="w-full bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400" aria-label={t.search} />
                 </label>
               </div>
             </section>
 
             {query.trim() ? (
               <section className="mt-9">
-                <div className="mb-4 flex items-center justify-between"><h2 className="text-xl font-extrabold text-slate-950">Search results</h2><span className="text-xs text-slate-500">{filteredArticles.length} topic(s)</span></div>
+                <div className="mb-4 flex items-center justify-between"><h2 className="text-xl font-extrabold text-slate-950">{t.results}</h2><span className="text-xs text-slate-500">{filteredArticles.length} {t.topics}</span></div>
                 <div className="grid gap-3 sm:grid-cols-2">{filteredArticles.map(item => <LinkButton key={item.slug} to={`/information-centre/article/${item.slug}`}><strong className="block text-sm text-slate-900">{item.title}</strong><span className="mt-1 block text-xs leading-5 text-slate-500">{item.summary}</span></LinkButton>)}</div>
-                {!filteredArticles.length && <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">No matching articles. Try another search or contact support.</p>}
+                {!filteredArticles.length && <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">{t.noResults}</p>}
               </section>
             ) : (
               <>
                 <section className="mt-9">
-                  <div className="mb-4 flex items-end justify-between gap-3"><div><h2 className="text-xl font-extrabold text-slate-950">Browse by topic</h2><p className="mt-1 text-sm text-slate-500">Choose a section to find relevant guidance.</p></div><BookOpen className="h-6 w-6 text-emerald-700" /></div>
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{categories.map(([slug, title]) => <LinkButton key={slug} to={`/information-centre/${slug}`}><strong className="text-sm font-bold text-slate-900">{title}</strong><span className="mt-1 block text-xs text-slate-500">{articles.filter(item => item.category === slug).length} guide(s)</span></LinkButton>)}</div>
+                  <div className="mb-4 flex items-end justify-between gap-3"><div><h2 className="text-xl font-extrabold text-slate-950">{t.browse}</h2><p className="mt-1 text-sm text-slate-500">{t.choose}</p></div><BookOpen className="h-6 w-6 text-emerald-700" /></div>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{localizedCategories.map(([slug, title]) => <LinkButton key={slug} to={`/information-centre/${slug}`}><strong className="text-sm font-bold text-slate-900">{title}</strong><span className="mt-1 block text-xs text-slate-500">{localizedArticles.filter(item => item.category === slug).length} {t.guides}</span></LinkButton>)}</div>
                 </section>
 
                 <section className="mt-11 rounded-2xl border border-slate-200 bg-white p-5 sm:p-7">
-                  <h2 className="text-xl font-extrabold text-slate-950">Frequently asked questions</h2>
-                  <p className="mt-1 text-sm text-slate-500">Quick answers to common questions about using Kumpi Market Uganda.</p>
-                  <label className="mt-4 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-slate-500"><Search className="h-4 w-4" /><input value={faqQuery} onChange={e => setFaqQuery(e.target.value)} placeholder="Search questions" className="w-full bg-transparent text-sm text-slate-900 outline-none" /></label>
+                  <h2 className="text-xl font-extrabold text-slate-950">{t.faqs}</h2>
+                  <p className="mt-1 text-sm text-slate-500">{t.faqIntro}</p>
+                  <label className="mt-4 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-slate-500"><Search className="h-4 w-4" /><input value={faqQuery} onChange={e => setFaqQuery(e.target.value)} placeholder={t.searchFaq} className="w-full bg-transparent text-sm text-slate-900 outline-none" /></label>
                   <div className="mt-4 divide-y divide-slate-100">{filteredFaqs.map(([question, answer]) => <details key={question} className="py-3"><summary className="cursor-pointer list-none pr-4 text-sm font-bold text-slate-800 marker:hidden">{question}</summary><p className="mt-2 text-sm leading-6 text-slate-600">{answer}</p></details>)}</div>
-                  <FeedbackForm articleSlug="faq" />
+                  <FeedbackForm articleSlug="faq" language={language} />
                 </section>
 
                 <section className="mt-10 grid gap-4 md:grid-cols-2">
                   <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-6">
-                    <h2 className="text-lg font-extrabold text-slate-950">Contact official support</h2>
+                    <h2 className="text-lg font-extrabold text-slate-950">{t.contact}</h2>
                     <p className="mt-2 text-sm leading-6 text-slate-700">Support responses may take 24 hours or longer, sometimes around 3–4 business days. This is an estimate, not a guaranteed deadline.</p>
                     <div className="mt-4 space-y-3 text-sm">
                       <a href="mailto:support@kumpimarketuganda.com" className="flex items-center gap-2 font-semibold text-emerald-900"><Mail className="h-4 w-4" /> support@kumpimarketuganda.com</a>
@@ -305,9 +319,9 @@ export const InformationCentre: React.FC = () => {
                     </div>
                   </div>
                   <div className="rounded-2xl border border-slate-200 bg-white p-6">
-                    <h2 className="text-lg font-extrabold text-slate-950">Important safety reminder</h2>
-                    <p className="mt-2 text-sm leading-6 text-slate-600">Never share your password, wallet PIN, OTP or verification code. Kumpi Market Uganda is a marketplace connecting users; buyers and sellers arrange transactions and delivery directly.</p>
-                    <button onClick={() => navigate('/information-centre/safety')} className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-emerald-800 hover:underline">Read safety guidance <ArrowRight className="h-4 w-4" /></button>
+                    <h2 className="text-lg font-extrabold text-slate-950">{t.safety}</h2>
+                    <p className="mt-2 text-sm leading-6 text-slate-600">{t.safetyText}</p>
+                    <button onClick={() => navigate('/information-centre/safety')} className="mt-4 inline-flex items-center gap-2 text-sm font-bold text-emerald-800 hover:underline">{t.readSafety} <ArrowRight className="h-4 w-4" /></button>
                   </div>
                 </section>
               </>
@@ -317,8 +331,8 @@ export const InformationCentre: React.FC = () => {
       </main>
       <footer className="border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-6 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <span>© {new Date().getFullYear()} Kumpi Market Uganda. Information Centre.</span>
-          <div className="flex flex-wrap gap-4"><a href="/community-guidelines" className="hover:text-emerald-800">Community Guidelines</a><a href="/privacy-policy" className="hover:text-emerald-800">Privacy Policy</a><a href="/terms" className="hover:text-emerald-800">Terms &amp; Conditions</a><a href="https://www.facebook.com/profile.php?id=61595707753277" target="_blank" rel="noopener noreferrer" className="hover:text-emerald-800">Facebook</a><a href="https://x.com/KMUgandacom" target="_blank" rel="noopener noreferrer" className="hover:text-emerald-800">X</a><a href="/" className="hover:text-emerald-800">Marketplace</a></div>
+          <span>© {new Date().getFullYear()} Kumpi Market Uganda. {t.footer}.</span>
+          <div className="flex flex-wrap gap-4"><a href="/community-guidelines" className="hover:text-emerald-800">{t.guidelines || "Community Guidelines"}</a><a href="/privacy-policy" className="hover:text-emerald-800">{t.privacy}</a><a href="/terms" className="hover:text-emerald-800">{t.terms}</a><a href="https://www.facebook.com/profile.php?id=61595707753277" target="_blank" rel="noopener noreferrer" className="hover:text-emerald-800">Facebook</a><a href="https://x.com/KMUgandacom" target="_blank" rel="noopener noreferrer" className="hover:text-emerald-800">X</a><a href="/" className="hover:text-emerald-800">{t.marketplace}</a></div>
         </div>
       </footer>
     </div>
