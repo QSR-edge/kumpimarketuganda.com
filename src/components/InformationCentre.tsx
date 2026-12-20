@@ -196,9 +196,9 @@ export const InformationCentre: React.FC = () => {
   };
 
   const LinkButton = ({ to, children }: { to: string; children: React.ReactNode }) => (
-    <button onClick={() => navigate(to)} className="group flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 text-left transition hover:border-emerald-300 hover:bg-emerald-50/40">
+    <a href={to} onClick={event => { event.preventDefault(); navigate(to); }} className="group flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 text-left transition hover:border-emerald-300 hover:bg-emerald-50/40">
       <span className="min-w-0">{children}</span><ChevronRight className="h-4 w-4 shrink-0 text-slate-400 group-hover:text-emerald-700" />
-    </button>
+    </a>
   );
 
   return (
