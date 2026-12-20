@@ -379,10 +379,13 @@ export const SubscriptionGateModal: React.FC = () => {
       if (!sessionCheckoutUrl) {
         throw new Error('JJuma did not provide a valid hosted checkout URL. Please try again.');
       }
-      // Keep checkout inside Kumpi. The provider may still refuse iframe embedding
-      // through its own frame-security policy; Kumpi cannot override that policy.
-      setHostedCheckoutUrl(sessionCheckoutUrl);
-      setStep('checkout');
+      // Open the provider checkout as a top-level page in this same browser tab.
+      // This avoids third-party iframe cookie/session and touch-event restrictions
+      // that can make JJumaPay's own Pay button require a second tap on Android.
+      // The checkout context is already persisted in localStorage, and JJuma's
+      // return URL brings the customer back to Kumpi for server-side verification.
+      window.location.assign(sessionCheckoutUrl);
+      return;
     } catch (err: any) {
       addToast(err?.message || 'Unable to initialize JjumaPay checkout session.', 'error');
     } finally {
@@ -418,8 +421,8 @@ export const SubscriptionGateModal: React.FC = () => {
       subscriptionPackageId: selectedPkg.id,
       subscriptionMode: checkoutMode
     });
-    setHostedCheckoutUrl(hostedUrl);
-    setStep('checkout');
+    // Use the same top-level, same-tab checkout path for retries and all entry points.
+    window.location.assign(hostedUrl);
   };
 
   const handleVerifyPayment = async () => {
