@@ -223,11 +223,19 @@ export const InformationCentre: React.FC = () => {
             <img src="/brand-emblem.png" alt="Kumpi Market Uganda" className="h-10 w-10 rounded-full object-contain" />
             <span className="min-w-0"><strong className="block truncate text-sm font-extrabold text-slate-950">Kumpi Market Uganda</strong><span className="block text-xs text-slate-500">Buy &amp; Sell. Connect. Grow.</span></span>
           </a>
-          <div className="flex items-center gap-2"><label className="sr-only" htmlFor="information-language">Language</label><select id="information-language" value={language} onChange={event => setLanguage(event.target.value as InformationLanguage)} className="max-w-[130px] rounded-lg border border-slate-200 bg-white px-2 py-2 text-xs font-bold text-slate-700"><option value="en">English</option><option value="sw">Kiswahili</option><option value="lg">Luganda</option></select><a href="/" className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">{t.back}</a></div>
+          <a href="/" className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">{t.back}</a>
         </div>
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pb-16 pt-8 sm:px-6">
+        <section aria-label="Choose language" className="mb-6 flex flex-wrap items-center gap-2">
+          <span className="mr-1 text-xs font-bold uppercase tracking-wide text-slate-500">Language</span>
+          {([['en', 'English'], ['sw', 'Kiswahili'], ['lg', 'Luganda']] as const).map(([code, label]) => (
+            <button key={code} type="button" aria-pressed={language === code} onClick={() => setLanguage(code)} className={`rounded-full border px-4 py-2 text-sm font-bold transition ${language === code ? 'border-emerald-700 bg-emerald-700 text-white shadow-sm' : 'border-slate-300 bg-white text-slate-700 hover:border-emerald-500 hover:bg-emerald-50'}`}>
+              {label}
+            </button>
+          ))}
+        </section>
         <nav aria-label="Breadcrumb" className="mb-5 flex items-center gap-2 text-xs text-slate-500">
           <a href="/information-centre" onClick={e => {e.preventDefault(); navigate('/information-centre');}} className="hover:text-emerald-700">{t.centre}</a>
           {activeArticle && <><ChevronRight className="h-3 w-3" /><span className="truncate text-slate-700">{activeArticle.title}</span></>}
