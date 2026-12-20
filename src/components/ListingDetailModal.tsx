@@ -56,6 +56,7 @@ export const ListingDetailModal: React.FC = () => {
     removePriceAlert,
     isPriceAlertActive,
     checkPriceAlerts,
+    openPrivacySafety,
     currentUser,
     setReportListingTarget,
     addToast,
@@ -1022,9 +1023,10 @@ ${url}`)}`;
                 {/* Safety Warning */}
                 <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 text-amber-900 text-[11px] flex items-start gap-2">
                   <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                  <p className="leading-snug">
-                    <strong>Safety First:</strong> Inspect items in person before paying. Never pay in advance.
-                  </p>
+                  <div className="leading-snug">
+                    <p><strong>Safety First:</strong> Inspect items in person before paying. Avoid advance payments to unknown sellers.</p>
+                    <button type="button" onClick={() => openPrivacySafety('buyer_protection')} className="mt-1 font-extrabold text-amber-900 underline underline-offset-2">Open Buyer Protection &amp; Safety Centre</button>
+                  </div>
                 </div>
               </div>
             </div>
