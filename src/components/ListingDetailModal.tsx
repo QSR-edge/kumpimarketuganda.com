@@ -7,6 +7,7 @@ import {
   Phone,
   MessageCircle,
   Heart,
+  Bell,
   Share2,
   Flag,
   CheckCircle2,
@@ -51,6 +52,10 @@ export const ListingDetailModal: React.FC = () => {
     setSelectedListingId,
     toggleFavorite,
     isFavorite,
+    addPriceAlert,
+    removePriceAlert,
+    isPriceAlertActive,
+    checkPriceAlerts,
     currentUser,
     setReportListingTarget,
     addToast,
@@ -233,6 +238,10 @@ export const ListingDetailModal: React.FC = () => {
       .finally(() => setIsLoading(false));
   }, [selectedListingId]);
   
+  useEffect(() => {
+    if (listing?.id) checkPriceAlerts([listing]);
+  }, [listing?.id, listing?.price]);
+
   useEffect(() => {
     if (!listing?.id) { setListingRatings(null); return; }
     let cancelled = false;
@@ -599,6 +608,17 @@ ${url}`)}`;
             >
               <Heart className={`w-4 h-4 ${favorite ? 'fill-rose-500 text-rose-500' : ''}`} />
             </button>
+            {listing && Number(listing.price) > 0 && (
+              <button
+                type="button"
+                onClick={() => isPriceAlertActive(listing.id) ? removePriceAlert(listing.id) : addPriceAlert(listing)}
+                className={`w-8 h-8 rounded-md transition-colors cursor-pointer shrink-0 flex items-center justify-center ${isPriceAlertActive(listing.id) ? 'bg-amber-100 text-amber-700' : 'text-slate-700 hover:text-amber-700 hover:bg-slate-100'}`}
+                title={isPriceAlertActive(listing.id) ? 'Turn off price alert' : 'Alert me if the price drops'}
+                aria-label={isPriceAlertActive(listing.id) ? 'Turn off price alert' : 'Set price drop alert'}
+              >
+                <Bell className={`w-4 h-4 ${isPriceAlertActive(listing.id) ? 'fill-amber-500' : ''}`} />
+              </button>
+            )}
 
             <button
               onClick={() => setSelectedListingId(null)}
