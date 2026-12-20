@@ -214,14 +214,11 @@ export default defineConfig(() => {
         }
       },
       universalCssCompatPlugin(),
-      ...(process.env.BUILD_LEGACY === 'true'
-        ? [
-            legacy({
-              targets: ['defaults', 'chrome >= 60', 'android >= 6', 'ios >= 12', 'safari >= 12'],
-              renderModernChunks: false,
-            }),
-          ]
-        : []),
+      legacy({
+        // Always emit a legacy-compatible bundle as well as the modern bundle,
+        // so older Smart TV browsers and older desktop/mobile browsers can load the app.
+        targets: ['defaults', 'chrome >= 60', 'android >= 6', 'ios >= 12', 'safari >= 12'],
+      }),
       emitBuildVersionPlugin(),
       VitePWA({
         registerType: 'autoUpdate',
