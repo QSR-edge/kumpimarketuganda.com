@@ -143,6 +143,9 @@ export const onRequest = async (context: PagesContext): Promise<Response> => {
       else updatedHtml = updatedHtml.replace('</head>', replacement + '</head>');
     }
     const headers = new Headers(response.headers);
+    headers.delete('Content-Length');
+    headers.delete('Content-Encoding');
+    headers.delete('ETag');
     headers.set('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=60');
     return new Response(context.request.method === 'HEAD' ? null : updatedHtml, {
       status: response.status,
