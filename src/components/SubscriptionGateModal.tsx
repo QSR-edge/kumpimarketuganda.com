@@ -452,8 +452,38 @@ export const SubscriptionGateModal: React.FC = () => {
       onClick={(e) => {
         if (e.target === e.currentTarget) setSubscriptionGateOpen(false);
       }}
-      className={`fixed inset-0 z-[80] ${step === 'checkout' ? 'bg-white overflow-y-auto p-0 items-stretch justify-start' : 'bg-slate-950/70 backdrop-blur-xs overflow-y-auto flex items-center justify-center p-4'}`}
+      className={`fixed inset-0 z-[80] ${step === 'checkout' && hostedCheckoutUrl ? 'bg-white overflow-hidden' : step === 'checkout' ? 'bg-white overflow-y-auto p-0' : 'bg-slate-950/70 backdrop-blur-xs overflow-y-auto flex items-center justify-center p-4'}`}
     >
+      {step === 'checkout' && hostedCheckoutUrl ? (
+        <div className="fixed inset-0 z-[81] flex h-[100dvh] w-full flex-col overflow-hidden bg-white text-slate-900">
+          <header className="z-10 flex min-h-[58px] shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-2 shadow-sm sm:px-6">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-xs font-black text-white">K</div>
+              <div className="min-w-0">
+                <div className="truncate text-sm font-black text-slate-950">Kumpi Market Uganda</div>
+                <div className="text-[10px] font-medium text-slate-500">Secure payment · JjumaPay</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setHostedCheckoutUrl('')}
+              className="shrink-0 rounded-lg border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              aria-label="Return to Kumpi checkout"
+            >
+              Back to Kumpi
+            </button>
+          </header>
+          <main className="min-h-0 flex-1 overflow-hidden bg-white">
+            <iframe
+              src={hostedCheckoutUrl}
+              title="JjumaPay secure payment"
+              className="block h-full min-h-0 w-full border-0 bg-white"
+              allow="payment *"
+              referrerPolicy="strict-origin-when-cross-origin"
+            />
+          </main>
+        </div>
+      ) : (
       <div
         onClick={(e) => e.stopPropagation()}
         className={`w-full ${step === 'checkout' ? 'max-w-none min-h-[100dvh] rounded-none border-0 shadow-none' : 'max-w-4xl rounded-2xl border border-slate-300 shadow-2xl my-auto max-h-[88dvh]'} bg-white overflow-hidden flex flex-col text-slate-900`}
@@ -747,21 +777,6 @@ export const SubscriptionGateModal: React.FC = () => {
                 </p>
               </div>
 
-              {hostedCheckoutUrl && !payFlowInfo && (
-                <section className="rounded-xl border border-slate-200 overflow-hidden bg-white">
-                  <div className="px-3 py-2 bg-slate-900 text-white flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold">Kumpi Market Uganda · Secure Payment</span>
-                    <span className="text-[10px] text-emerald-200">JjumaPay</span>
-                  </div>
-                  <iframe
-                    src={hostedCheckoutUrl}
-                    title="JjumaPay secure payment"
-                    className="block w-full min-h-[72dvh] border-0 bg-white"
-                    allow="payment *"
-                    referrerPolicy="strict-origin-when-cross-origin"
-                  />
-                </section>
-              )}
 
               {payFlowInfo && (
                 <div className="rounded-lg border border-amber-300 bg-white overflow-hidden">
@@ -879,7 +894,7 @@ export const SubscriptionGateModal: React.FC = () => {
           </div>
         )}
       </div>
-
+      )}
     </div>
   );
 };
