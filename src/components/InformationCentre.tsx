@@ -14,7 +14,7 @@ const articles: Article[] = [
     { heading: 'Direct transactions', body: ['Kumpi helps people find one another. Unless a specific service is clearly stated in the platform, the buyer and seller arrange the transaction directly.'] }
   ]},
   { slug: 'accounts-and-registration', category: 'accounts', title: 'Accounts and registration', summary: 'Understand Regular and Business Accounts and how to access your account.', sections: [
-    { heading: 'Account types', body: ['Kumpi currently offers Regular Accounts and Business Accounts. Choose the account type that accurately describes how you intend to use the marketplace.', 'Do not create multiple accounts to evade restrictions or misrepresent who is advertising.'] },
+    { heading: 'Choose the account type that fits', body: ['A Regular Account is for an individual using the marketplace. A Business Account is for a business advertising through Kumpi and may be subject to Kumpi’s business verification process.', 'Choose the type that accurately describes who is advertising. A Business Account is not automatically verified; only accounts that pass Kumpi’s checks may display the Verified Business Badge.', 'Do not create multiple accounts to evade restrictions or misrepresent who is advertising.'] },
     { heading: 'Sign-in and account security', body: ['Use the sign-in method presented on the official Kumpi website. Keep access to your email and device secure.', 'Never share your password, wallet PIN, one-time password (OTP), verification code or sign-in link with another person—including someone claiming to be support. Kumpi support will not need your password or wallet PIN to investigate a report.'] },
     { heading: 'Account access help', body: ['If you cannot access your account, use the available account-recovery options on the sign-in screen. If you still need help, contact support using the official details on this page.'] }
   ]},
@@ -228,7 +228,11 @@ export const InformationCentre: React.FC = () => {
             <p className="mt-3 text-lg leading-relaxed text-slate-600">{activeArticle.summary}</p>
             <div className="mt-7 flex flex-wrap items-center gap-3 border-y border-slate-200 py-3 text-xs text-slate-500">
               <span className="inline-flex items-center gap-1.5"><ShieldCheck className="h-4 w-4 text-emerald-700" /> Official Kumpi information</span>
-              <button onClick={share} className="ml-auto font-bold text-emerald-800 hover:underline">{copied ? 'Link copied' : 'Share this page'}</button>
+              <div className="ml-auto flex flex-wrap items-center gap-3">
+                <a href={`https://wa.me/?text=${encodeURIComponent(document.title + ' ' + canonicalBase + path)}`} target="_blank" rel="noopener noreferrer" className="font-bold text-emerald-800 hover:underline">WhatsApp</a>
+                <a href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(canonicalBase + path)}`} target="_blank" rel="noopener noreferrer" className="font-bold text-emerald-800 hover:underline">Facebook</a>
+                <button onClick={share} className="font-bold text-emerald-800 hover:underline">{copied ? 'Link copied' : 'Share / copy link'}</button>
+              </div>
             </div>
             <div className="space-y-7 py-7">
               {activeArticle.sections.map(section => <section key={section.heading}>
@@ -314,7 +318,7 @@ export const InformationCentre: React.FC = () => {
       <footer className="border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-6 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <span>© {new Date().getFullYear()} Kumpi Market Uganda. Information Centre.</span>
-          <div className="flex flex-wrap gap-4"><a href="/community-guidelines" className="hover:text-emerald-800">Community Guidelines</a><a href="/privacy-policy" className="hover:text-emerald-800">Privacy Policy</a><a href="/terms" className="hover:text-emerald-800">Terms &amp; Conditions</a><a href="/" className="hover:text-emerald-800">Marketplace</a></div>
+          <div className="flex flex-wrap gap-4"><a href="/community-guidelines" className="hover:text-emerald-800">Community Guidelines</a><a href="/privacy-policy" className="hover:text-emerald-800">Privacy Policy</a><a href="/terms" className="hover:text-emerald-800">Terms &amp; Conditions</a><a href="https://www.facebook.com/profile.php?id=61595707753277" target="_blank" rel="noopener noreferrer" className="hover:text-emerald-800">Facebook</a><a href="https://x.com/KMUgandacom" target="_blank" rel="noopener noreferrer" className="hover:text-emerald-800">X</a><a href="/" className="hover:text-emerald-800">Marketplace</a></div>
         </div>
       </footer>
     </div>
