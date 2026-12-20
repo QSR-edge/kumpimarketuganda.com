@@ -271,7 +271,7 @@ export const PrivacySafetyModal: React.FC = () => {
                     title: '1. INTRODUCTION',
                     paragraphs: [
                       'Welcome to Kumpi Market Uganda.',
-                      'Kumpi Market Uganda ("Kumpi", "we", "our", or "us") respects your privacy and is committed to protecting the personal information of everyone who uses our website, services and marketplace platform.',
+                      'Kumpi Market Uganda ("Kumpi Market Uganda", "we", "our", or "us") respects your privacy and is committed to protecting the personal information of everyone who uses our website, services and marketplace platform.',
                       'This Privacy Policy explains how we collect, receive, use, store, process, protect, share and manage personal information when you visit our website, create an account, publish advertisements, purchase listing packages, communicate with other users or otherwise use our services.',
                       'Kumpi Market Uganda operates as an online classified marketplace that connects buyers and sellers across Uganda.',
                       'Our platform allows individuals and businesses to advertise products, discover available goods and services, and communicate directly with other users.',
@@ -304,7 +304,7 @@ export const PrivacySafetyModal: React.FC = () => {
                       {
                         subtitle: '2.2 Google Sign-In and Authentication Information',
                         paragraphs: [
-                          'Kumpi may use Firebase Authentication and Google Sign-In to allow users to create accounts and securely access their accounts.',
+                          'Kumpi Market Uganda may use Firebase Authentication and Google Sign-In to allow users to create accounts and securely access their accounts.',
                           'When you sign in using Google, we may receive information made available through the authentication process, such as your email address, display name and profile information, depending on your Google account permissions.',
                           'We do not receive your Google account password through Google Sign-In.',
                           'Authentication services are provided through third-party infrastructure, and their processing of information is also subject to their applicable privacy policies.'
@@ -352,7 +352,7 @@ export const PrivacySafetyModal: React.FC = () => {
                       {
                         subtitle: '2.5 Payment Information',
                         paragraphs: [
-                          'Kumpi may collect and process information relating to payments for advertisement packages and other platform services.',
+                          'Kumpi Market Uganda may collect and process information relating to payments for advertisement packages and other platform services.',
                           'This may include:'
                         ],
                         bullets: [
@@ -367,8 +367,8 @@ export const PrivacySafetyModal: React.FC = () => {
                         afterBullets: [
                           'Payments may be processed through independent third-party payment providers.',
                           'Where a payment provider processes your mobile money or card information, that provider is responsible for handling the information within its own payment-processing environment.',
-                          'Kumpi does not intentionally store complete bank card numbers, card security codes, or mobile money PINs.',
-                          'Users should never disclose their mobile money PINs, passwords or authentication codes to Kumpi representatives or other users.'
+                          'Kumpi Market Uganda does not intentionally store complete bank card numbers, card security codes, or mobile money PINs.',
+                          'Users should never disclose their mobile money PINs, passwords or authentication codes to Kumpi Market Uganda representatives or other users.'
                         ]
                       },
                       {
@@ -595,7 +595,7 @@ export const PrivacySafetyModal: React.FC = () => {
                     subsections: [
                       {
                         subtitle: '9.1 Right to Access',
-                        paragraphs: ['You may request information about the personal information Kumpi holds about you.']
+                        paragraphs: ['You may request information about the personal information Kumpi Market Uganda holds about you.']
                       },
                       {
                         subtitle: '9.2 Right to Correction',
@@ -684,7 +684,7 @@ export const PrivacySafetyModal: React.FC = () => {
                     title: '13. INTERNATIONAL DATA PROCESSING',
                     paragraphs: [
                       'Some of the service providers supporting Kumpi Market Uganda may process or store information in countries outside Uganda.',
-                      'Where personal information is transferred outside Uganda, Kumpi will take reasonable steps to ensure that the transfer complies with applicable Ugandan data protection requirements.',
+                      'Where personal information is transferred outside Uganda, Kumpi Market Uganda will take reasonable steps to ensure that the transfer complies with applicable Ugandan data protection requirements.',
                       'This may include assessing the destination, applicable safeguards, service provider arrangements and legal requirements governing international transfers.'
                     ]
                   },
@@ -1024,7 +1024,7 @@ export const PrivacySafetyModal: React.FC = () => {
                       'Attempting to hack, disrupt or damage our systems.',
                       "Accessing another user's account without permission.",
                       'Uploading malicious software or harmful content.',
-                      'Using Kumpi Market for money laundering or other unlawful activities.'
+                      'Using Kumpi Market Uganda for money laundering or other unlawful activities.'
                     ],
                     afterBullets: [
                       'We reserve the right to remove prohibited advertisements, restrict accounts and report suspected illegal activities to relevant authorities where appropriate.'
