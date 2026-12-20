@@ -40,7 +40,7 @@ export interface AuthActionResult {
   error?: string;
 }
 
-export type PrivacySafetyTab = 'privacy' | 'terms' | 'security' | 'contact';
+export type PrivacySafetyTab = 'buyer_protection' | 'privacy' | 'terms' | 'security' | 'contact';
 
 export interface OnboardingRegistrationInput {
   accountType: 'regular' | 'business';
