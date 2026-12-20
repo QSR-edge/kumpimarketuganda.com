@@ -822,7 +822,7 @@ export const MyDashboard: React.FC = () => {
     setRenewingAd(ad);
     setRenewProvider('jjuma_pay');
     const phone = (currentUser?.phone || currentUser?.whatsapp || ad.sellerPhone || '').trim();
-    const payerName = (currentUser?.name || ad.sellerName || '').trim() || 'Kumpi Market Seller';
+    const payerName = (currentUser?.name || ad.sellerName || '').trim() || 'Kumpi Market Uganda Seller';
     const payerEmail =
       currentUser?.email && !currentUser.email.includes('guest@') ? currentUser.email.trim() : '';
 
@@ -847,7 +847,7 @@ export const MyDashboard: React.FC = () => {
         customerPhone: phone || currentUser?.phone,
         redirectUrl: `${origin}/?kmu_pay_return=1`,
         cancelUrl: `${origin}/?kmu_pay_return=1&status=cancelled`,
-        description: `Kumpi Market Ad Renewal (30 Days): ${ad.title.slice(0, 45)}`
+        description: `Kumpi Market Uganda Ad Renewal (30 Days): ${ad.title.slice(0, 45)}`
       })
       .then((res) => {
         setRenewTxSlug(res.transactionId);
@@ -927,12 +927,12 @@ export const MyDashboard: React.FC = () => {
           packageId: 'renew',
           type: 'renewal',
           amountUgx: renewalFeeUgx,
-          customerName: renewName.trim() || renewingAd.sellerName || 'Kumpi Market Seller',
+          customerName: renewName.trim() || renewingAd.sellerName || 'Kumpi Market Uganda Seller',
           customerEmail: renewEmail.trim() || undefined,
           customerPhone: cleanPhone || undefined,
           redirectUrl: `${origin}/?kmu_pay_return=1`,
           cancelUrl: `${origin}/?kmu_pay_return=1&status=cancelled`,
-          description: `Kumpi Market Ad Renewal (30 Days): ${renewingAd.title.slice(0, 45)}`
+          description: `Kumpi Market Uganda Ad Renewal (30 Days): ${renewingAd.title.slice(0, 45)}`
         });
         activeSlug = created.transactionId;
         activeRef = created.reference;
@@ -1622,7 +1622,7 @@ export const MyDashboard: React.FC = () => {
               <div className="space-y-1">
                 <h3 className="text-base font-bold text-slate-900">
                   {!currentUser && !effectivePhone
-                    ? 'Manage Your Ads on Kumpi Market'
+                    ? 'Manage Your Ads on Kumpi Market Uganda'
                     : 'No Advertisements Found'}
                 </h3>
                 <p className="text-xs text-slate-500 leading-relaxed">
@@ -2716,7 +2716,7 @@ export const MyDashboard: React.FC = () => {
                     <span>Privacy, Data &amp; Account Safety Controls</span>
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Review Kumpi Market policies, download a copy of your account data, submit privacy inquiries, or request account deletion.
+                    Review Kumpi Market Uganda policies, download a copy of your account data, submit privacy inquiries, or request account deletion.
                   </p>
                 </div>
                 {currentUser.deletionRequestedAt && (
