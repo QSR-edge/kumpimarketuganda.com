@@ -25,11 +25,12 @@ import {
 } from 'lucide-react';
 import { RestrictionAppealBanner } from './RestrictionAppealBanner';
 
-type BuyerDashboardTab = 'manage_products' | 'favorites' | 'saved_searches' | 'my_wanted' | 'messages';
+type BuyerDashboardTab = 'manage_products' | 'favorites' | 'price_alerts' | 'saved_searches' | 'my_wanted' | 'messages';
 
 const buyerDashboardPaths: Record<BuyerDashboardTab, string> = {
   manage_products: '/buyer-dashboard/products',
   favorites: '/buyer-dashboard/favorites',
+  price_alerts: '/buyer-dashboard/price-alerts',
   saved_searches: '/buyer-dashboard/saved-searches',
   my_wanted: '/buyer-dashboard/wanted',
   messages: '/buyer-dashboard/messages'
@@ -43,6 +44,7 @@ const resolveBuyerDashboardRoute = (pathname: string): { tab: BuyerDashboardTab;
     '/buyer-dashboard': 'manage_products',
     '/buyer-dashboard/products': 'manage_products',
     '/buyer-dashboard/favorites': 'favorites',
+    '/buyer-dashboard/price-alerts': 'price_alerts',
     '/buyer-dashboard/saved-searches': 'saved_searches',
     '/buyer-dashboard/wanted': 'my_wanted',
     '/buyer-dashboard/messages': 'messages'
@@ -56,6 +58,9 @@ export const BuyerDashboard: React.FC = () => {
     favorites,
     savedSearches,
     removeSavedSearch,
+    savedPriceAlerts,
+    removePriceAlert,
+    checkPriceAlerts,
     setSearchState,
     setCurrentView,
     addToast,
@@ -148,12 +153,15 @@ export const BuyerDashboard: React.FC = () => {
 
   useEffect(() => {
     // Load favorites
-    if (favorites.length > 0) {
+    if (favorites.length > 0 || savedPriceAlerts.length > 0) {
       api.getListings()
         .then((all) => {
           setFavListings(all.filter(a => favorites.includes(a.id)));
+          checkPriceAlerts(all);
         })
-        .catch(() => {});
+        .catch(() => {
+          if (favorites.length === 0) setFavListings([]);
+        });
     } else {
       setFavListings([]);
     }
@@ -176,7 +184,7 @@ export const BuyerDashboard: React.FC = () => {
       setSelectedConv(null);
       setMyWanted([]);
     }
-  }, [currentUser, favorites, refreshDataCounter]);
+  }, [currentUser, favorites, savedPriceAlerts, refreshDataCounter]);
 
   const handleConfirmDeleteProduct = async () => {
     if (!productToDelete || !currentUser || isDeletingProduct) return;
@@ -385,6 +393,16 @@ export const BuyerDashboard: React.FC = () => {
         >
           <Heart className="w-3.5 h-3.5" />
           <span>Saved Advertisements ({favListings.length})</span>
+        </button>
+
+        <button
+          onClick={() => setActiveTab('price_alerts')}
+          className={`px-3.5 py-2 min-h-[40px] whitespace-nowrap shrink-0 text-xs font-bold rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer ${
+            activeTab === 'price_alerts' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+          }`}
+        >
+          <Bell className="w-3.5 h-3.5" />
+          <span>Price Alerts ({savedPriceAlerts.length})</span>
         </button>
 
         <button
@@ -649,6 +667,31 @@ export const BuyerDashboard: React.FC = () => {
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* TAB: PRICE DROP ALERTS */}
+      {activeTab === 'price_alerts' && (
+        <div className="space-y-3 max-w-2xl">
+          {savedPriceAlerts.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-10 text-center">
+              <Bell className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+              <h3 className="text-base font-bold text-slate-900">No price alerts yet</h3>
+              <p className="text-xs text-slate-500 mt-1">Open a priced listing and tap the bell icon to watch for a price drop.</p>
+            </div>
+          ) : savedPriceAlerts.map((alert) => (
+            <div key={alert.id} className="bg-white rounded-xl border border-slate-200 p-4 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h4 className="text-sm font-bold text-slate-900 truncate">{alert.listingTitle}</h4>
+                <p className="text-xs text-slate-500 mt-0.5">Last checked price: UGX {Number(alert.lastSeenPrice).toLocaleString()}</p>
+                <p className="text-[10px] text-slate-400 mt-1">Price changes are checked when listings refresh while you use Kumpi.</p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button type="button" onClick={() => setSelectedListingId(alert.listingId)} className="px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold">Open listing</button>
+                <button type="button" onClick={() => removePriceAlert(alert.listingId)} aria-label="Remove price alert" className="p-2 rounded-lg text-slate-400 hover:text-rose-600"><Trash2 className="w-4 h-4" /></button>
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
