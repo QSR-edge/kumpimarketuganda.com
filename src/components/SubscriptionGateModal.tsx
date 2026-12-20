@@ -77,6 +77,7 @@ export const SubscriptionGateModal: React.FC = () => {
   } | null>(null);
   const [activatedPkgName, setActivatedPkgName] = useState<string>('');
   const [checkoutWarning, setCheckoutWarning] = useState<string>('');
+  const [hostedCheckoutUrl, setHostedCheckoutUrl] = useState<string>('');
 
   const currentSubTier = userSubscription?.subscription
     ? resolveSubscriptionTierId(userSubscription.subscription.packageId)
@@ -91,6 +92,7 @@ export const SubscriptionGateModal: React.FC = () => {
       setIsCreatingSession(false);
       setIsVerifying(false);
       setCheckoutWarning('');
+      setHostedCheckoutUrl('');
       return;
     }
 
@@ -369,13 +371,13 @@ export const SubscriptionGateModal: React.FC = () => {
         setJjumaQuote(null);
       }
 
-      // JJuma's documented integration is hosted checkout. Navigate the current
-      // browser/WebView to the provider page; embedding it in an iframe can be
-      // blocked by the provider's frame security policy.
       if (!sessionCheckoutUrl) {
         throw new Error('JJuma did not provide a valid hosted checkout URL. Please try again.');
       }
-      window.location.assign(sessionCheckoutUrl);
+      // Keep checkout inside Kumpi. The provider may still refuse iframe embedding
+      // through its own frame-security policy; Kumpi cannot override that policy.
+      setHostedCheckoutUrl(sessionCheckoutUrl);
+      setStep('checkout');
     } catch (err: any) {
       addToast(err?.message || 'Unable to initialize JjumaPay checkout session.', 'error');
     } finally {
@@ -410,7 +412,8 @@ export const SubscriptionGateModal: React.FC = () => {
       subscriptionPackageId: selectedPkg.id,
       subscriptionMode: checkoutMode
     });
-    window.location.assign(hostedUrl);
+    setHostedCheckoutUrl(hostedUrl);
+    setStep('checkout');
   };
 
   const handleVerifyPayment = async () => {
@@ -449,11 +452,11 @@ export const SubscriptionGateModal: React.FC = () => {
       onClick={(e) => {
         if (e.target === e.currentTarget) setSubscriptionGateOpen(false);
       }}
-      className="fixed inset-0 z-[80] bg-slate-950/70 backdrop-blur-xs overflow-y-auto flex items-center justify-center p-4"
+      className={`fixed inset-0 z-[80] ${step === 'checkout' ? 'bg-white overflow-y-auto p-0 items-stretch justify-start' : 'bg-slate-950/70 backdrop-blur-xs overflow-y-auto flex items-center justify-center p-4'}`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full ${step === 'checkout' ? 'max-w-md' : 'max-w-4xl'} bg-white rounded-2xl border border-slate-300 shadow-2xl overflow-hidden my-auto ${step === 'checkout' && payFlowInfo ? 'max-h-[calc(100dvh-132px)]' : 'max-h-[88dvh]'} flex flex-col text-slate-900`}
+        className={`w-full ${step === 'checkout' ? 'max-w-none min-h-[100dvh] rounded-none border-0 shadow-none' : 'max-w-4xl rounded-2xl border border-slate-300 shadow-2xl my-auto max-h-[88dvh]'} bg-white overflow-hidden flex flex-col text-slate-900`}
       >
         {/* Top Modal Header */}
         <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between gap-3 shrink-0">
@@ -744,6 +747,22 @@ export const SubscriptionGateModal: React.FC = () => {
                 </p>
               </div>
 
+              {hostedCheckoutUrl && !payFlowInfo && (
+                <section className="rounded-xl border border-slate-200 overflow-hidden bg-white">
+                  <div className="px-3 py-2 bg-slate-900 text-white flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold">Kumpi Market Uganda · Secure Payment</span>
+                    <span className="text-[10px] text-emerald-200">JjumaPay</span>
+                  </div>
+                  <iframe
+                    src={hostedCheckoutUrl}
+                    title="JjumaPay secure payment"
+                    className="block w-full min-h-[72dvh] border-0 bg-white"
+                    allow="payment *"
+                    referrerPolicy="strict-origin-when-cross-origin"
+                  />
+                </section>
+              )}
+
               {payFlowInfo && (
                 <div className="rounded-lg border border-amber-300 bg-white overflow-hidden">
                   <div className="px-2.5 py-1.5 bg-amber-50 border-b border-amber-200">
@@ -797,6 +816,10 @@ export const SubscriptionGateModal: React.FC = () => {
               {payFlowInfo ? (
                 <div className="text-center text-[11px] font-semibold text-emerald-800 py-1">
                   Payment request sent. Approve it on your phone; Kumpi is checking the status automatically.
+                </div>
+              ) : hostedCheckoutUrl ? (
+                <div className="text-center text-[11px] font-semibold text-slate-600 py-1">
+                  Complete your payment securely in the embedded JjumaPay page above. Keep this Kumpi page open while payment is confirmed.
                 </div>
               ) : (
                 <>
