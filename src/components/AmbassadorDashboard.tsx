@@ -234,7 +234,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' | 'w
   const handleShareTwitter = () => {
     if (!referralLink) return;
     const text = encodeURIComponent(
-      'Buy and sell securely across Uganda on Kumpi Market! Register with my ambassador link:'
+      'Buy and sell securely across Uganda on Kumpi Market Uganda! Register with my ambassador link:'
     );
     const url = encodeURIComponent(referralLink);
     window.open(`https://twitter.com/intent/tweet?text=${text}&url=${url}`, '_blank', 'noopener,noreferrer');
@@ -400,7 +400,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' | 'w
       addToast('Wallet PIN reset successfully. Unlock your Wallet with the new PIN.', 'success');
     } catch (err: any) {
       setForgotWalletError(err?.code === 'auth/popup-blocked' || err?.code === 'auth/operation-not-supported-in-this-environment'
-        ? 'Google re-authentication popup is not supported here. Open Kumpi in a browser and try again.'
+        ? 'Google re-authentication popup is not supported here. Open Kumpi Market Uganda in a browser and try again.'
         : err?.message || 'Wallet PIN reset failed.');
     } finally {
       setIsResettingWalletPin(false);
@@ -589,7 +589,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' | 'w
             <ShieldAlert className="h-7 w-7" />
           </div>
           <div className="mb-5 text-center">
-            <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.18em] text-emerald-700">Kumpi Market • Secure Wallet</p>
+            <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.18em] text-emerald-700">Kumpi Market Uganda • Secure Wallet</p>
             <h2 className="text-xl font-extrabold tracking-tight text-slate-900">Unlock your wallet</h2>
             <p className="mx-auto mt-2 max-w-[260px] text-sm leading-5 text-slate-500">Enter your 4–6 digit PIN to view your balance and wallet activity.</p>
           </div>
