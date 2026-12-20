@@ -21,6 +21,7 @@ import { CommunityGuidelinesView } from './components/CommunityGuidelinesView';
 import { PublicLegalPage } from './components/PublicLegalPage';
 import { ToastContainer } from './components/ToastContainer';
 import { Footer } from './components/Footer';
+import { InformationCentre } from './components/InformationCentre';
 import { PostAdWizardModal } from './components/PostAdWizardModal';
 
 import { ListingDetailModal } from './components/ListingDetailModal';
@@ -703,6 +704,10 @@ const AppContent: React.FC = () => {
 
     void verifyGatewayReturn();
   }, []);
+
+  if (window.location.pathname.replace(/\/+$/, '').startsWith('/information-centre')) {
+    return <InformationCentre />;
+  }
 
   if (isAccountLocked) {
     return (
