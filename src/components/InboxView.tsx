@@ -17,7 +17,7 @@ const formatChatTime = (value?: string) => {
 };
 
 const getInitials = (name?: string) => {
-  const parts = (name || 'Kumpi User').trim().split(/\\s+/).filter(Boolean);
+  const parts = (name || 'Kumpi Market Uganda User').trim().split(/\\s+/).filter(Boolean);
   return parts.slice(0, 2).map(part => part[0]?.toUpperCase()).join('') || 'K';
 };
 
@@ -50,7 +50,7 @@ const ChatListingLinkPreview: React.FC<{ url: string }> = ({ url }) => {
     {images.length > 0 && <div className={images.length > 1 ? 'grid grid-cols-2 gap-0.5 bg-slate-100' : 'block'}>
       {images.map((src, index) => <img key={src + index} src={src} alt={listing.title} loading="lazy" referrerPolicy="no-referrer" className={images.length === 1 ? 'h-44 w-full object-cover' : 'h-28 w-full object-cover'} />)}
     </div>}
-    <div className="p-3"><p className="line-clamp-2 text-sm font-extrabold">{listing.title}</p><p className="mt-1 text-sm font-bold text-emerald-700">{price}</p><p className="mt-1 text-xs text-slate-500">{[listing.town, listing.district].filter(Boolean).join(', ') || 'Uganda'} · View listing on Kumpi Market</p></div>
+    <div className="p-3"><p className="line-clamp-2 text-sm font-extrabold">{listing.title}</p><p className="mt-1 text-sm font-bold text-emerald-700">{price}</p><p className="mt-1 text-xs text-slate-500">{[listing.town, listing.district].filter(Boolean).join(', ') || 'Uganda'} · View listing on Kumpi Market Uganda</p></div>
   </a>;
 };
 
@@ -283,7 +283,7 @@ export const InboxView: React.FC = () => {
       <header className="z-10 shrink-0 bg-[#f8faf9] border-b border-slate-200 px-3 sm:px-4 py-2.5 flex items-center gap-2.5 shadow-sm">
         <button onClick={() => window.history.back()} aria-label="Back to Inbox" className="h-10 w-10 shrink-0 rounded-full hover:bg-slate-100 grid place-items-center"><ArrowLeft size={21}/></button>
         <span className="h-10 w-10 shrink-0 rounded-full bg-emerald-700 text-white grid place-items-center text-sm font-extrabold">{getInitials(counterpart(selected))}</span>
-        <div className="min-w-0 flex-1"><h1 className="font-bold text-[15px] text-slate-900 truncate">{counterpart(selected) || 'Conversation'}</h1><p className="text-[11px] text-slate-500 truncate">{selected.listingTitle || 'Kumpi Market private chat'}</p></div>
+        <div className="min-w-0 flex-1"><h1 className="font-bold text-[15px] text-slate-900 truncate">{counterpart(selected) || 'Conversation'}</h1><p className="text-[11px] text-slate-500 truncate">{selected.listingTitle || 'Kumpi Market Uganda private chat'}</p></div>
         <span className="hidden sm:flex items-center gap-1 text-[10px] font-semibold text-emerald-800 bg-emerald-50 px-2.5 py-1.5 rounded-full"><LockKeyhole size={12}/> Private</span>
       </header>
       <section className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-4 sm:px-6 space-y-2.5" style={{ backgroundImage: 'radial-gradient(rgba(15, 70, 48, 0.055) 0.8px, transparent 0.8px)', backgroundSize: '18px 18px' }}>
@@ -356,7 +356,7 @@ export const InboxView: React.FC = () => {
               className="w-full shrink-0 rounded-2xl border border-slate-200 bg-white p-4 flex items-center gap-3 text-left shadow-sm active:scale-[.99] transition"
               aria-label="Open administrator announcement">
               <span className="h-12 w-12 rounded-2xl bg-amber-100 text-amber-800 grid place-items-center shrink-0"><Bell size={22}/></span>
-              <span className="min-w-0 flex-1"><strong className="block text-base font-extrabold text-slate-900">Announcement</strong><span className="block text-xs text-slate-500 mt-1">Updates from Kumpi Market administrators</span></span>
+              <span className="min-w-0 flex-1"><strong className="block text-base font-extrabold text-slate-900">Announcement</strong><span className="block text-xs text-slate-500 mt-1">Updates from Kumpi Market Uganda administrators</span></span>
               {announcementUnreadCount > 0 && <span className="min-w-8 h-8 px-2 rounded-full bg-emerald-700 text-white text-xs font-extrabold grid place-items-center">{badgeCount(announcementUnreadCount)}</span>}
               <span className="text-slate-400 text-xl">›</span>
             </button>
@@ -402,7 +402,7 @@ export const InboxView: React.FC = () => {
         <>
           <header className="shrink-0 bg-white px-3 py-3 border-b border-slate-200 flex items-center gap-3">
             <button type="button" onClick={() => window.history.back()} aria-label="Back to Inbox" className="h-10 w-10 rounded-full bg-slate-100 grid place-items-center"><ArrowLeft size={19}/></button>
-            <div className="min-w-0"><h1 className="text-xl font-extrabold text-slate-950">Announcement</h1><p className="text-xs text-slate-500">Official updates from Kumpi Market</p></div>
+            <div className="min-w-0"><h1 className="text-xl font-extrabold text-slate-950">Announcement</h1><p className="text-xs text-slate-500">Official updates from Kumpi Market Uganda</p></div>
           </header>
           <section className="flex-1 min-h-0 overflow-y-auto p-4">
             {settings?.heroNotice?.trim() ? <article className="rounded-2xl border border-amber-200 bg-white p-4 shadow-sm"><div className="flex items-center gap-2 text-amber-800 mb-3"><Bell size={18}/><span className="text-xs font-extrabold uppercase tracking-wide">Administrator announcement</span></div><p className="text-sm leading-6 text-slate-800 whitespace-pre-wrap">{settings.heroNotice}</p></article> : <div className="h-full min-h-0 grid place-items-center text-center p-6"><div><Bell size={30} className="mx-auto mb-3 text-slate-300"/><p className="font-bold text-slate-800">No announcements yet</p><p className="text-sm text-slate-500 mt-1">Official messages from administrators will appear here.</p></div></div>}
@@ -413,7 +413,7 @@ export const InboxView: React.FC = () => {
           <header className="shrink-0 bg-white px-4 pt-4 pb-3 border-b border-slate-100">
             <div className="flex items-center gap-3 mb-3">
               <button type="button" onClick={() => window.history.back()} aria-label="Back to Inbox" className="h-10 w-10 rounded-full hover:bg-slate-100 grid place-items-center"><ArrowLeft size={20}/></button>
-              <div className="min-w-0 flex-1"><h1 className="text-2xl font-extrabold tracking-tight text-slate-950">Messages</h1><p className="text-xs text-slate-500">Your Kumpi conversations</p></div>
+              <div className="min-w-0 flex-1"><h1 className="text-2xl font-extrabold tracking-tight text-slate-950">Messages</h1><p className="text-xs text-slate-500">Your Kumpi Market Uganda conversations</p></div>
               <button onClick={() => void loadConversations()} disabled={loading} aria-label="Refresh messages" className="h-10 w-10 rounded-full hover:bg-slate-100 grid place-items-center text-slate-600 disabled:opacity-50"><RefreshCw size={17} className={loading ? 'animate-spin' : ''}/></button>
             </div>
             <label className="flex h-11 items-center gap-2.5 rounded-xl bg-slate-100 px-3.5 focus-within:ring-2 focus-within:ring-emerald-100">
@@ -429,7 +429,7 @@ export const InboxView: React.FC = () => {
               {!loading && ordered.length > 0 && filteredConversations.length === 0 && <div className="p-8 text-center text-sm text-slate-500">No conversations match “{conversationSearch}”.</div>}
               {filteredConversations.map(c => {
                 const last = lastMessage(c);
-                const otherName = counterpart(c) || 'Kumpi user';
+                const otherName = counterpart(c) || 'Kumpi Market Uganda user';
                 const readIds = currentUser?.id ? readIdSet(currentUser.id, 'messages') : new Set<string>();
                 const unreadConversationCount = (c.messages || []).filter(m => m.senderId !== currentUser?.id && !readIds.has(String(m.id))).length;
                 const isUnread = unreadConversationCount > 0;
@@ -437,7 +437,7 @@ export const InboxView: React.FC = () => {
                   <span className="relative h-12 w-12 rounded-full bg-emerald-100 text-emerald-800 grid place-items-center shrink-0 text-sm font-extrabold">{getInitials(otherName)}</span>
                   <span className="min-w-0 flex-1 self-center">
                     <span className="flex justify-between gap-2 items-center"><strong className={`text-[15px] truncate ${isUnread ? 'font-extrabold text-slate-950' : 'font-bold text-slate-800'}`}>{otherName}</strong><small className={`text-[10px] shrink-0 ${isUnread ? 'text-emerald-700 font-bold' : 'text-slate-400'}`}>{formatTime(c.updatedAt)}</small></span>
-                    <span className="block text-[11px] font-medium text-emerald-800 truncate mt-0.5">{c.listingTitle || 'Kumpi Market chat'}</span>
+                    <span className="block text-[11px] font-medium text-emerald-800 truncate mt-0.5">{c.listingTitle || 'Kumpi Market Uganda chat'}</span>
                     <span className={`block text-xs truncate mt-0.5 ${isUnread ? 'font-semibold text-slate-700' : 'text-slate-500'}`}>{last?.text || 'Start a conversation'}</span>
                   </span>
                   {unreadConversationCount > 0 && <span aria-label={`${unreadConversationCount} unread messages`} className="self-center min-w-[20px] h-5 px-1 rounded-full bg-red-600 text-white text-[10px] font-extrabold grid place-items-center tabular-nums shrink-0">{badgeCount(unreadConversationCount)}</span>}
