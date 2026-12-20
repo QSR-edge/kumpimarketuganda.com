@@ -274,7 +274,7 @@ export const SubscriptionGateModal: React.FC = () => {
       if (payRes.redirectRequired && payRes.checkoutUrl) {
         const safeRedirectUrl = getSafeJjumaHostedUrl(payRes.checkoutUrl, jjumaSession.transactionId);
         if (safeRedirectUrl) {
-          setHostedCheckoutUrl(safeRedirectUrl);
+          window.location.assign(safeRedirectUrl);
           return;
         }
       }
@@ -490,12 +490,13 @@ export const SubscriptionGateModal: React.FC = () => {
         setJjumaQuote(null);
       }
 
-      // Continue automatically after the quote attempt: no second Kumpi Pay tap.
-      if (sessionCheckoutUrl && !settings?.jjumaDirectPayEnabled) {
-        setHostedCheckoutUrl(sessionCheckoutUrl);
-      } else {
-        setStep('checkout');
+      // JJuma's documented integration is hosted checkout. Navigate the current
+      // browser/WebView to the provider page; embedding it in an iframe can be
+      // blocked by the provider's frame security policy.
+      if (!sessionCheckoutUrl) {
+        throw new Error('JJuma did not provide a valid hosted checkout URL. Please try again.');
       }
+      window.location.assign(sessionCheckoutUrl);
     } catch (err: any) {
       addToast(err?.message || 'Unable to initialize JjumaPay checkout session.', 'error');
     } finally {
@@ -530,7 +531,7 @@ export const SubscriptionGateModal: React.FC = () => {
       subscriptionPackageId: selectedPkg.id,
       subscriptionMode: checkoutMode
     });
-    setHostedCheckoutUrl(hostedUrl);
+    window.location.assign(hostedUrl);
   };
 
   const handleVerifyPayment = async () => {
@@ -569,11 +570,11 @@ export const SubscriptionGateModal: React.FC = () => {
       onClick={(e) => {
         if (e.target === e.currentTarget) setSubscriptionGateOpen(false);
       }}
-      className={`fixed inset-0 ${hostedCheckoutUrl ? "z-[30] bg-transparent overflow-hidden" : "z-[80] bg-slate-950/70 backdrop-blur-xs overflow-y-auto"} flex items-center justify-center p-4`}
+      className="fixed inset-0 z-[80] bg-slate-950/70 backdrop-blur-xs overflow-y-auto flex items-center justify-center p-4"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`${hostedCheckoutUrl ? 'hidden' : 'w-full'} ${step === 'checkout' ? 'max-w-md' : 'max-w-4xl'} bg-white rounded-2xl border border-slate-300 shadow-2xl overflow-hidden my-auto ${step === 'checkout' && payFlowInfo ? 'max-h-[calc(100dvh-132px)]' : 'max-h-[88dvh]'} flex flex-col text-slate-900`}
+        className={`w-full ${step === 'checkout' ? 'max-w-md' : 'max-w-4xl'} bg-white rounded-2xl border border-slate-300 shadow-2xl overflow-hidden my-auto ${step === 'checkout' && payFlowInfo ? 'max-h-[calc(100dvh-132px)]' : 'max-h-[88dvh]'} flex flex-col text-slate-900`}
       >
         {/* Top Modal Header */}
         <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between gap-3 shrink-0">
@@ -996,35 +997,7 @@ export const SubscriptionGateModal: React.FC = () => {
           </div>
         )}
       </div>
-      {hostedCheckoutUrl && (
-        <div className="fixed top-[64px] sm:top-[68px] bottom-[66px] left-2 right-2 z-[35] bg-white rounded-xl shadow-xl flex flex-col overflow-hidden overscroll-none" role="dialog" aria-modal="true" aria-label="JjumaPay secure checkout">
-          <div className="h-14 shrink-0 bg-slate-950 text-white flex items-center justify-between px-3 shadow-md">
-            <div className="min-w-0">
-              <div className="text-sm font-extrabold">Kumpi Market · Secure Payment</div>
-              <div className="text-[10px] text-slate-300 truncate">JjumaPay hosted checkout · stays inside Kumpi</div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setHostedCheckoutUrl('')}
-              className="ml-3 shrink-0 rounded-lg bg-white/10 hover:bg-white/20 px-3 py-2 text-xs font-bold"
-              aria-label="Close payment browser"
-            >
-              Close
-            </button>
-          </div>
-          <div className="relative flex-1 min-h-0 overflow-hidden bg-white">
-            <iframe
-              title="JjumaPay hosted checkout"
-              src={hostedCheckoutUrl}
-              className="absolute left-0 top-[-104px] w-full border-0 bg-white"
-              scrolling="no"
-              style={{ height: 'calc(100% + 104px)', overflow: 'hidden', touchAction: 'none', overscrollBehavior: 'none' }}
-            allow="payment *; clipboard-read; clipboard-write"
-              referrerPolicy="strict-origin-when-cross-origin"
-            />
-          </div>
-        </div>
-      )}
+
     </div>
   );
 };
