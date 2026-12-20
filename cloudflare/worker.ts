@@ -1426,13 +1426,27 @@ function sanitizeWorkerRedirectUrl(raw: unknown, defaultFallback = 'https://www.
   return fallback;
 }
 
-function sanitizeWorkerJjumaCheckoutUrl(_rawUrl: unknown, transactionId: string): string {
+function sanitizeWorkerJjumaCheckoutUrl(rawUrl: unknown, transactionId: string): string {
   const id = String(transactionId || '').trim();
   if (!id || !/^[A-Za-z0-9_.-]{2,160}$/.test(id)) return '';
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return '';
 
-  // Always direct payers to the customer checkout route. Never trust a
-  // gateway-supplied URL that could point at the merchant dashboard/login.
-  return `https://pay.jjuma.com/pay/${encodeURIComponent(id)}`;
+  // JJuma requires the exact payment_url returned by create-payment. Preserve
+  // its query string (which can contain prefilled customer details), while
+  // rejecting dashboard/login URLs and every non-checkout origin.
+  try {
+    const checkout = new URL(rawUrl.trim());
+    if (
+      checkout.protocol === 'https:' &&
+      checkout.hostname.toLowerCase() === 'pay.jjuma.com' &&
+      checkout.pathname === `/pay/${encodeURIComponent(id)}` &&
+      !checkout.username &&
+      !checkout.password
+    ) {
+      return checkout.toString();
+    }
+  } catch {}
+  return '';
 }
 
 function normalizeUgandaPhone(raw: unknown): string {
