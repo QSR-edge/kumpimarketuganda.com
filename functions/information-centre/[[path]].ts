@@ -39,12 +39,13 @@ const pages: Record<string, { title: string; description: string }> = {
 };
 
 export const onRequest = async (context: PagesContext): Promise<Response> => {
-  const response = await context.next();
   const request = context.request;
   const url = new URL(request.url);
   // The static .html target is the terminal asset for the 200 rewrites in public/_redirects.
-  // Do not re-enter the metadata function for that target.
-  if (url.pathname.endsWith('.html')) return response;
+  // Return it directly before calling next() again to avoid a rewrite loop.
+  if (url.pathname.endsWith('.html')) return context.next();
+
+  const response = await context.next();
   if ((request.method !== 'GET' && request.method !== 'HEAD') || !response.ok ||
       !(response.headers.get('content-type') || '').includes('text/html')) {
     return response;
