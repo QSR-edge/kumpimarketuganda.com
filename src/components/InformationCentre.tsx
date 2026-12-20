@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
-import { InformationLanguage, articleTranslations, categoryLabels, faqTranslations, languageNames, uiText } from './informationCentreTranslations';
+import { InformationLanguage, articleTranslations, categoryLabels, faqTranslations, uiText } from './informationCentreTranslations';
 import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, ChevronRight, ExternalLink, Mail, MessageCircle, Phone, Search, ShieldCheck } from 'lucide-react';
 
 type Article = { slug: string; category: string; title: string; summary: string; sections: { heading: string; body: string[] }[] };
@@ -112,13 +112,13 @@ const FeedbackForm: React.FC<{ articleSlug: string; language: InformationLanguag
       });
       const result = await response.json().catch(() => null);
       if (!response.ok || !result?.success) {
-        throw new Error(result?.error || '{t.error}');
+        throw new Error(result?.error || t.error);
       }
       setStatus('sent');
       setComment('');
     } catch (err) {
       setStatus('error');
-      setError(err instanceof Error ? err.message : 'Feedback could not be saved. Please try again later.');
+      setError(err instanceof Error ? err.message : t.error);
     }
   };
 
@@ -135,7 +135,7 @@ const FeedbackForm: React.FC<{ articleSlug: string; language: InformationLanguag
             <button type="button" aria-pressed={helpful === false} onClick={() => setHelpful(false)} className={`rounded-lg border px-4 py-2 text-sm font-bold ${helpful === false ? 'border-emerald-700 bg-emerald-50 text-emerald-900' : 'border-slate-200 text-slate-700 hover:bg-slate-50'}`}>{t.no}</button>
           </div>
           <label className="mt-4 block text-xs font-semibold text-slate-700">{t.optional}
-            <textarea value={comment} onChange={event => setComment(event.target.value)} maxLength={1000} rows={3} placeholder="{t.comment}" className="mt-1.5 w-full rounded-lg border border-slate-200 p-3 text-sm font-normal text-slate-800 outline-none focus:border-emerald-600" />
+            <textarea value={comment} onChange={event => setComment(event.target.value)} maxLength={1000} rows={3} placeholder={t.comment} className="mt-1.5 w-full rounded-lg border border-slate-200 p-3 text-sm font-normal text-slate-800 outline-none focus:border-emerald-600" />
           </label>
           {status === 'error' && <p role="alert" className="mt-2 text-xs text-red-700">{error}</p>}
           <button type="submit" disabled={helpful === null || status === 'sending'} className="mt-3 rounded-lg bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">{status === 'sending' ? t.sending : t.send}</button>
@@ -237,7 +237,7 @@ export const InformationCentre: React.FC = () => {
         {activeArticle ? (
           <article className="mx-auto max-w-3xl">
             <button onClick={() => navigate('/information-centre')} className="mb-5 inline-flex items-center gap-2 text-sm font-semibold text-emerald-800 hover:text-emerald-950"><ArrowLeft className="h-4 w-4" /> All help topics</button>
-            <p className="mb-2 text-xs font-bold uppercase tracking-wider text-emerald-700">{categories.find(item => item[0] === activeArticle.category)?.[1] || t.help}</p>
+            <p className="mb-2 text-xs font-bold uppercase tracking-wider text-emerald-700">{categoryLabels[language][activeArticle.category] || t.help}</p>
             <h1 className="text-3xl font-black tracking-tight text-slate-950 sm:text-4xl">{activeArticle.title}</h1>
             <p className="mt-3 text-lg leading-relaxed text-slate-600">{activeArticle.summary}</p>
             <div className="mt-7 flex flex-wrap items-center gap-3 border-y border-slate-200 py-3 text-xs text-slate-500">
@@ -254,7 +254,7 @@ export const InformationCentre: React.FC = () => {
                 <div className="space-y-3">{section.body.map((paragraph, index) => <p key={index} className="leading-7 text-slate-700">{paragraph}</p>)}</div>
               </section>)}
             </div>
-            {activeArticle.slug === 'community-guidelines' && <a href="/community-guidelines" className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-800">Read the full Community Guidelines <ExternalLink className="h-4 w-4" /></a>}
+            {activeArticle.slug === 'community-guidelines' && <a href="/community-guidelines" className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-800">{t.readGuidelines} <ExternalLink className="h-4 w-4" /></a>}
             <FeedbackForm articleSlug={activeArticle.slug} language={language} />
             <div className="mt-8 rounded-2xl border border-emerald-100 bg-emerald-50 p-5">
               <h2 className="font-extrabold text-slate-900">{t.stillHelp}</h2>
@@ -311,7 +311,7 @@ export const InformationCentre: React.FC = () => {
                 <section className="mt-10 grid gap-4 md:grid-cols-2">
                   <div className="rounded-2xl border border-emerald-100 bg-emerald-50 p-6">
                     <h2 className="text-lg font-extrabold text-slate-950">{t.contact}</h2>
-                    <p className="mt-2 text-sm leading-6 text-slate-700">Support responses may take 24 hours or longer, sometimes around 3–4 business days. This is an estimate, not a guaranteed deadline.</p>
+                    <p className="mt-2 text-sm leading-6 text-slate-700">{t.response}</p>
                     <div className="mt-4 space-y-3 text-sm">
                       <a href="mailto:support@kumpimarketuganda.com" className="flex items-center gap-2 font-semibold text-emerald-900"><Mail className="h-4 w-4" /> support@kumpimarketuganda.com</a>
                       <a href="tel:+256794364548" className="flex items-center gap-2 font-semibold text-emerald-900"><Phone className="h-4 w-4" /> +256 794364548</a>
