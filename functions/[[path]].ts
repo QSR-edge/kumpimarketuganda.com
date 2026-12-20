@@ -161,7 +161,7 @@ export const onRequest = async (context: PagesContext): Promise<Response> => {
         return new Response(JSON.stringify({ success: false, error: 'Invalid feedback.' }), { status: 400, headers: feedbackHeaders });
       }
       const comment = typeof payload.comment === 'string'
-        ? payload.comment.replace(/[\\u0000-\\u001F\\u007F]/g, ' ').trim().slice(0, 1000)
+        ? payload.comment.replace(/[\u0000-\u001F\u007F]/g, ' ').trim().slice(0, 1000)
         : '';
       const now = new Date();
       const nowIso = now.toISOString();
