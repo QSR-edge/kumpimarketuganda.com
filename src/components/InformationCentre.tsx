@@ -332,7 +332,7 @@ export const InformationCentre: React.FC = () => {
       <footer className="border-t border-slate-200 bg-white">
         <div className="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-6 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <span>© {new Date().getFullYear()} Kumpi Market Uganda. {t.footer}.</span>
-          <div className="flex flex-wrap gap-4"><a href="/community-guidelines" className="hover:text-emerald-800">{t.guidelines || "Community Guidelines"}</a><a href="/privacy-policy" className="hover:text-emerald-800">{t.privacy}</a><a href="/terms" className="hover:text-emerald-800">{t.terms}</a><a href="https://www.facebook.com/profile.php?id=61595707753277" target="_blank" rel="noopener noreferrer" className="hover:text-emerald-800">Facebook</a><a href="https://x.com/KMUgandacom" target="_blank" rel="noopener noreferrer" className="hover:text-emerald-800">X</a><a href="/" className="hover:text-emerald-800">{t.marketplace}</a></div>
+          <div className="flex flex-wrap gap-4"><a href="/community-guidelines" className="hover:text-emerald-800">{categoryLabels[language].guidelines}</a><a href="/privacy-policy" className="hover:text-emerald-800">{t.privacy}</a><a href="/terms" className="hover:text-emerald-800">{t.terms}</a><a href="https://www.facebook.com/profile.php?id=61595707753277" target="_blank" rel="noopener noreferrer" className="hover:text-emerald-800">Facebook</a><a href="https://x.com/KMUgandacom" target="_blank" rel="noopener noreferrer" className="hover:text-emerald-800">X</a><a href="/" className="hover:text-emerald-800">{t.marketplace}</a></div>
         </div>
       </footer>
     </div>
