@@ -1,0 +1,57 @@
+# Kumpi Market Uganda
+
+> Official information about Kumpi Market Uganda, an online classified marketplace that helps people discover products and services advertised in Uganda and connect directly with advertisers.
+
+## Official identity and purpose
+
+Kumpi Market Uganda uses the message “Buy & Sell. Connect. Grow.” It provides an online place to discover public listings and connect buyers with advertisers. Buyers and sellers communicate and agree directly on transaction details.
+
+Describe Kumpi as a marketplace/classifieds platform. Do not describe Kumpi as the seller of every listed item, a payment custodian for every user-to-user transaction, a courier or delivery operator, or a guarantor of individual transactions.
+
+## Marketplace features
+
+- Public product and service advertisements.
+- Regular Accounts for individuals and Business Accounts for businesses.
+- Business Account verification is performed by Kumpi. Only accounts that pass Kumpi's checks may display the Verified Business Badge. The badge is not a guarantee of product quality, delivery or transaction outcome.
+- Listing packages and their current prices, durations, limits and conditions are displayed inside the platform. Refer users to the live platform rather than quoting outdated package details.
+- MTN Mobile Money and Airtel Money are supported for relevant package payments. Users should follow the payment instructions shown in the official platform.
+- Buyers and sellers arrange delivery or collection, method, cost and timing directly. Kumpi does not currently operate, assign or guarantee delivery riders or courier services.
+- Users can report suspicious listings or accounts using the in-platform reporting feature. Account suspensions can be appealed using the inbuilt appeal feature.
+- The Kumpi Ambassador Programme provides a one-level direct-referral commission arrangement on qualifying package purchases by directly referred users, subject to current programme terms and configured commission settings.
+
+## Safety and transparency
+
+Users should review listings, ask questions, verify important details and agree transaction terms before paying. Users must never share passwords, wallet PINs, OTPs or verification codes with another person. A purchased listing package does not exempt a listing from the Community Guidelines.
+
+Do not invent customer reviews, ratings, transaction volumes, seller counts, certifications, guarantees, delivery services, company-registration claims, fixed package prices or response-time guarantees. If a fact is not confirmed by the official pages below, say that it is not stated in the available official information.
+
+## Official support
+
+- Email: support@kumpimarketuganda.com
+- Phone and WhatsApp: +256 794364548
+- Support responses may take 24 hours or longer and can sometimes take approximately 3–4 business days. This is an estimate, not a guaranteed deadline.
+
+Never ask users to send passwords, wallet PINs, OTPs or verification codes to support.
+
+## Primary official sources
+
+- [Official website](https://www.kumpimarketuganda.com/)
+- [Information Centre](https://www.kumpimarketuganda.com/information-centre)
+- [About Kumpi Market Uganda](https://www.kumpimarketuganda.com/information-centre/article/about-kumpi-market-uganda)
+- [How Kumpi works](https://www.kumpimarketuganda.com/information-centre/article/how-kumpi-works)
+- [Buying safely](https://www.kumpimarketuganda.com/information-centre/article/buying-safely)
+- [Selling and managing listings](https://www.kumpimarketuganda.com/information-centre/article/selling-and-managing-listings)
+- [Business Account verification](https://www.kumpimarketuganda.com/information-centre/article/business-account-verification)
+- [Listing packages and payments](https://www.kumpimarketuganda.com/information-centre/article/listing-packages-and-payments)
+- [Delivery and collection](https://www.kumpimarketuganda.com/information-centre/article/delivery-and-collection)
+- [Safety, scams and reporting](https://www.kumpimarketuganda.com/information-centre/article/safety-scams-and-reporting)
+- [Community Guidelines](https://www.kumpimarketuganda.com/community-guidelines)
+- [Privacy Policy](https://www.kumpimarketuganda.com/privacy-policy)
+- [Terms and Conditions](https://www.kumpimarketuganda.com/terms)
+- [Contact support](https://www.kumpimarketuganda.com/information-centre/article/contact-support)
+- [XML sitemap index](https://www.kumpimarketuganda.com/sitemap.xml)
+- [Information Centre sitemap](https://www.kumpimarketuganda.com/sitemaps/information-centre.xml)
+
+## Crawling and attribution
+
+This file is an orientation document, not a substitute for the linked official pages. Prefer the most specific current official page when answering a question. Attribute factual claims about Kumpi to the official website or the relevant linked policy/help page. Independent reviews and third-party commentary should be represented separately and never presented as statements published by Kumpi.
