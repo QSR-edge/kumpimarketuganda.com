@@ -1,162 +1,168 @@
-# Kumpi Market Uganda — Information Centre Preparation Draft
+# Kumpi Market Uganda — Information Centre Implementation Brief
 
-Status: preparation only. This document is not published website content and does not change or deploy the application.
+Status: approved direction and content brief for a review build. This is internal documentation, not a published customer-facing policy. Do not deploy until the owner explicitly approves.
 
-## 1. Verified platform facts available from the current project and prior instructions
+## Product and brand facts
 
-- Public brand: Kumpi Market Uganda.
-- Public website: https://www.kumpimarketuganda.com/
+- Brand: Kumpi Market Uganda.
+- Website: https://www.kumpimarketuganda.com/
 - Slogan: “Buy & Sell. Connect. Grow.”
-- Current product: an online classified marketplace connecting buyers and sellers in Uganda.
-- Current registration account types in the application: Regular and Business.
-- Current marketplace model: buyers and sellers contact and transact directly. Kumpi is a marketplace intermediary, not the seller of user-listed goods.
-- Delivery: Kumpi does not currently operate, assign or guarantee delivery riders/couriers. Buyer and seller agree directly on collection or delivery method, cost and timing.
-- Public support contact currently displayed in the application: support@kumpimarketuganda.com and +256 794364548. Confirm these are still controlled and monitored before publishing policy contact details.
-- Existing public pages/routes: /community-guidelines, /privacy-policy, /terms, /marketplace, /wanted, /register and /sign-in.
-- Existing sitemap index: /sitemap.xml, currently referencing eight child sitemaps.
-- Existing robots.txt allows general crawling and disallows dashboard, buyer-dashboard, inbox, post and admin paths.
-- Existing privacy policy and terms already describe account information, listings, third-party service providers, buyer/seller responsibilities, packages, platform enforcement and Ugandan governing law.
-- Existing community guidelines already cover genuine adverts, prohibited products, respectful communication, fraud, content, privacy, business claims, reporting and enforcement.
+- Kumpi is an online classified marketplace connecting buyers and sellers in Uganda.
+- The project started in 2026 and the public launch year is 2026.
+- Do not publish founder identity, physical office address, URSB registration status, pending/planned registration, registration numbers, or unsupported legal-identity claims.
+- Current account types are Regular Account and Business Account. Do not advertise a Company account until it exists.
 
-## 2. Proposed Information Centre structure
+## Confirmed content and operational rules
 
-The public Information Centre should provide clear, separately addressable pages:
-
-1. About Kumpi Market Uganda — purpose, marketplace model, mission, vision, values and official identity.
-2. How Kumpi Works — account creation, browsing, contacting sellers, posting adverts and managing listings.
-3. Account Types — Regular and Business accounts, their differences and any verification requirements actually enforced.
-4. Buying Safely — checking listings, sellers, goods, payment confirmations, collection and reporting suspicious activity.
-5. Selling on Kumpi — truthful adverts, ownership/authority, photos, pricing, communication and listing management.
-6. Listing Packages and Payments — package features, fees, duration, limits, activation, expiry, failed/pending payments and refund rules.
-7. Delivery and Collection — buyer and seller arrange delivery/collection directly; Kumpi currently does not provide or guarantee delivery.
-8. Prohibited Items — illegal goods/services and items that require licences or additional review under applicable Ugandan law.
-9. Community Standards — scams, impersonation, harassment, spam, misleading listings, malicious uploads and enforcement.
-10. Privacy and Data Protection — information collected, purposes, providers, retention, security, user requests and contact channel.
-11. Terms and Conditions — platform role, user responsibilities, content, payments, suspension, liability and governing law.
-12. Complaints, Reports and Appeals — how to report listings/accounts and how a user may challenge moderation.
-13. Ambassador Programme — only if the programme is currently available; explain referral eligibility, one-level commission, wallet and withdrawal rules only after confirming current terms.
-14. Help Centre and Contact — FAQs, official support channels, response expectations and escalation route.
-15. Company and Legal Identity — registered legal name, URSB details and address only after verified registration.
-
-## 3. Safe draft copy for key pages
-
-### About Kumpi Market Uganda
-
-Kumpi Market Uganda is an online marketplace designed to connect buyers and sellers across Uganda. Individuals and businesses can showcase products and services, discover listings and contact advertisers directly.
-
-Kumpi provides a place to discover and advertise. Buyers and sellers are responsible for checking listings and agreeing on the terms of their transactions. Kumpi is not automatically a party to transactions between users.
-
-Slogan: “Buy & Sell. Connect. Grow.”
-
-Do not publish a founding year, launch date, founder biography, registered company name, registration number, physical office address or licence claim until the owner supplies and verifies it.
-
-### How Kumpi Works
-
-1. Create an account using the registration options currently available on the platform.
-2. Choose the account type offered during registration: Regular or Business.
-3. Browse listings by category, keyword or location.
-4. Contact the advertiser using the contact options shown on the listing.
-5. Buyers and sellers communicate directly and independently agree on price, inspection, payment and collection/delivery arrangements.
-6. Sellers follow the on-screen package requirements to publish and manage advertisements. Current package prices, limits and expiry rules must be taken from the live platform settings rather than copied into static policy text.
-
-### Delivery and Collection Policy
-
-Kumpi Market Uganda does not currently operate a delivery or courier service. Kumpi does not currently employ or assign delivery riders, arrange parcel transport, set third-party delivery charges or guarantee delivery times.
-
-The buyer and seller must agree directly on whether an item will be collected or delivered, who will arrange it, the delivery method, any charges and the expected timing. Users should verify the delivery provider independently and use appropriate caution when paying or handing over goods.
-
-If Kumpi introduces an official delivery service in the future, its availability, terms, charges and responsibilities will be announced separately. Do not describe any future service as currently available.
-
-### Buying Safely
-
-- Read the full listing and ask the seller questions before committing.
-- Check the item, ownership, condition, location and seller details.
-- Where practical, inspect the item before paying.
-- Verify payment status using your own mobile-money or bank channel; do not rely only on screenshots.
-- Never disclose a mobile-money PIN, password or one-time authentication code.
-- Agree directly with the seller on collection or delivery arrangements.
-- Report suspicious listings, impersonation or suspected fraud through the available platform support/reporting channels.
-
-### Selling Safely
-
-- Advertise only goods or services you are authorised to offer.
-- Use accurate titles, descriptions, prices, locations and genuine photographs.
-- State defects, limitations and material conditions honestly.
-- Do not post counterfeit, stolen, illegal or misleading goods.
-- Respond respectfully and do not request a buyer's PIN, password or verification code.
-- Agree clearly with the buyer on payment, inspection and collection/delivery.
-
-### Prohibited and Restricted Items
-
-The policy should prohibit offers that are unlawful or inherently abusive, including stolen property, counterfeit goods, forged documents, unlawful controlled substances, illegal weapons or explosives, human trafficking or exploitation, child sexual abuse material, malicious software intended for unauthorised access, fraud and unlawful wildlife products.
-
-Some lawful products and services may be regulated and should be listed only where the advertiser has the required licence or authority. Examples may include alcohol, tobacco/nicotine products, medicines, pesticides, veterinary products, live animals, certain food products, financial services and regulated professional services. The final categories and wording must be checked against current Ugandan law and applicable regulator requirements.
-
-### Complaints and Appeals
-
-Users should be able to report a listing or account, provide a short explanation and relevant evidence, and receive an acknowledgement through an official support channel. Kumpi may remove or restrict content that breaches platform rules or law. A clear appeal route and review timeframe must be confirmed before publishing service-level promises.
-
-## 4. Existing implementation found in the repository
-
-- The footer already links to How It Works, Listing Fees & Packages, Community Guidelines, Privacy Policy, Terms, Privacy/Data Export/Deletion, Contact & Privacy Complaints, Register and Sign In.
-- The application already has a How It Works modal, but it is not a complete standalone information page.
-- The current account registration UI offers Regular and Business account types; a separate Company account is not currently shown in the inspected registration component.
-- PublicLegalPage currently contains Privacy Policy and Terms pages.
-- CommunityGuidelinesView already contains community standards and a prohibited-products section.
-- Existing route metadata includes the current public routes and individual page titles/descriptions.
-- Existing sitemap index has child sitemaps for home, marketplace, wanted, community-guidelines, privacy-policy, terms, register and sign-in.
-- There are not yet dedicated routes/sitemaps identified in this review for About, How It Works, Account Types, Buying Safely, Selling, Delivery, Packages & Payments, Prohibited Items as a separate page, Complaints/Appeals, Ambassador Programme or Help Centre.
-
-## 5. Items the owner must provide or confirm
-
-### Business identity
-- Project start year (if it should be stated publicly).
-- Public launch date/year (if it should be stated publicly).
-- URSB status: not registered, application in progress or registered.
-- If registered: exact legal company/business name, registration number, registration date and registered address.
-- Whether the public brand should be described as a project/trading name or as a registered company.
-- Founder name and biography: publish, omit or decide later.
-- Official business/office address, if one should be published.
-
-### Products and accounts
-- Confirm whether the only public account types remain Regular and Business.
-- Confirm whether Company accounts are planned, and whether they will be a separate type or a Business-account option. Do not advertise this before it exists.
-- Exact requirements for Business verification and what the verified badge means.
-- Confirm which features are live today versus planned.
+### Business accounts
+- Kumpi Market Uganda performs Business Account verification.
+- Supporting business registration documents may be requested where applicable or necessary.
+- Only businesses that pass Kumpi's verification may display the Verified Business Badge.
+- Never imply every business or seller is verified.
 
 ### Packages and payments
-- Confirm current package names, prices, durations, posting limits and included benefits.
-- Confirm package expiry, grace period and listing visibility rules.
-- Confirm which payment providers are currently live for package collections.
-- Confirm pending/failed payment handling and refund/cancellation policy.
-- Confirm whether wallet and ambassador features are currently live and their current terms.
+- Refer to listing packages generally. Do not publish individual package names.
+- Do not publish fixed prices, durations, limits or package benefits as static promises; direct users to the current package details shown inside the platform.
+- Current payment methods to mention, where relevant: MTN Mobile Money and Airtel Money.
+- Do not mention card payments.
+- Do not include refund policy or refund promises in the Information Centre.
 
-### Safety and support
-- Confirm the official support email and phone number are monitored.
-- Provide any separate complaints/privacy contact, if applicable.
-- Confirm the report/appeal process and realistic response timeframe.
-- Confirm whether users can request account/data deletion and the actual process/retention exceptions.
+### Customer support
+- Official support email: support@kumpimarketuganda.com
+- Official support phone: +256 794364548
+- The same phone number is available on WhatsApp.
+- Support is available 24 hours a day.
+- Customer response time may range from 24 hours to 3–4 business days. State this as an estimate, not a guarantee.
+- Do not apply this response-time estimate to in-platform reports.
 
-### Delivery
-- Confirm that the current policy remains buyer-seller arranged delivery/collection only.
-- If there is any existing delivery partner or pilot, provide its exact name and the written arrangement. Otherwise the page will clearly say no Kumpi-operated delivery is available.
+### Reporting, moderation and appeals
+- Kumpi already has an inbuilt reporting feature. Direct users to report suspicious listings and accounts there immediately.
+- Do not state a fixed report-review or resolution timeframe.
+- Do not advertise or add a user-blocking feature. The owner deliberately does not want users to be able to block transaction counterparts after trust/payment interactions.
+- Kumpi may remove listings that do not meet its guidelines, even when the advertiser has purchased a listing slot. Package purchase does not override platform rules.
+- Compliant listings may remain visible according to the applicable package conditions.
+- Kumpi notifies users when a listing is removed and communicates the reason.
+- Kumpi notifies users when an account is suspended and communicates the reason.
+- Suspended users can appeal directly using the existing inbuilt account appeal feature; they do not need to contact support to initiate an appeal.
+- An appeal should explain why the user believes the action was incorrect and include relevant account/listing information. Never ask for passwords, wallet PINs or verification codes.
+- Users may request a review of a removed listing through customer support.
+- The Community Guidelines already have a dedicated public page.
+- During registration, users accept the Terms and Conditions, which cover the platform rules. Do not claim a separate mandatory Community Guidelines acceptance is required before each listing.
 
-### Social and public identity
-- Confirm official social media links and whether any other official channels should be shown.
-- Provide the approved official logo file if the existing repository image is not the final logo.
+### Account and privacy requests
+- Users may request account deletion through any available in-platform option or by contacting customer support.
+- Do not invent a data deletion timeline or retention promise.
 
-## 6. Pre-publication checks still required
+### Ambassador Programme
+- The programme is active.
+- Commission is a fixed percentage configured by Kumpi.
+- It is a one-level, lifetime direct-referral arrangement: an ambassador earns the configured commission on qualifying package purchases by a person they directly referred. They do not earn from people referred by that person.
+- Explain wallet balance and withdrawal requests without promising instant or unconditional withdrawal.
+- Do not invent eligibility, thresholds, approval timing, charges or payout guarantees; point to current in-app terms/settings where applicable.
 
-- Review legal policies with a qualified Ugandan legal professional before treating them as final legal terms.
-- Check all claims against the production application and current backend settings.
-- Confirm the support channels and test that they work.
-- Add dedicated public routes, navigation links, page metadata, canonical URLs and sitemap entries for approved pages.
-- Keep account dashboards, inbox, posting and admin routes private/noindex.
-- Ensure pages contain useful visible text and are not merely empty route shells.
-- Validate each sitemap XML and confirm every listed URL returns the intended public page.
-- Run the production build and route checks.
-- Submit the sitemap index and individual public URLs to Google Search Console after deployment. Indexing and AI Overview appearance cannot be guaranteed.
+### Delivery and transactions
+- Kumpi does not currently operate, assign or guarantee delivery riders/couriers.
+- Buyers and sellers arrange collection or delivery directly, including method, cost and timing.
+- Kumpi is a marketplace, not automatically the seller, buyer, delivery provider or guarantor of goods or services.
 
-## 7. Deployment status
+### Social media
+- Facebook: https://www.facebook.com/profile.php?id=61595707753277
+- X: https://x.com/KMUgandacom
+- Do not invent Instagram, TikTok or other social links.
 
-No website code has been changed by this preparation document. No deployment has been triggered. This file is an internal checklist and draft for review; it must not be treated as a published policy or as legal advice.
+## Information Centre experience requirements
+
+- Main public route: /information-centre
+- Dedicated, permanent, shareable URLs for each category and article.
+- Public access without sign-in.
+- English, Luganda and Kiswahili available together.
+- English is the primary/default language. Respect a visitor's saved language preference, automatically use it on return, and allow switching at any time.
+- Translations should cover all published article, FAQ, navigation and support text. Have Luganda and Kiswahili reviewed by competent speakers before treating legal/safety translations as authoritative.
+- Responsive on phones, tablets and desktop.
+- Search across articles and FAQs.
+- Browse by categories.
+- FAQ section required and public.
+- Popular questions may appear as a simple compact list, never large intrusive blocks, pop-ups or overlays.
+- Anonymous article/FAQ feedback: helpful/not helpful, plus optional written comment. No sign-in required. Do not claim feedback is saved until a secure backend endpoint and retention approach are implemented and tested.
+- Do not display article last-updated dates.
+- Prominent support contacts: email, telephone and WhatsApp.
+- Article share actions: WhatsApp, Facebook, native share where supported, and copy link.
+- Add images/illustrations only where they explain real current platform workflows. Do not fabricate screenshots or show features that do not exist.
+- Short instructional videos only where they genuinely help; never autoplay or block content.
+- Keep the interface lightweight. No blocking overlay, forced sign-in, full-screen interstitial or additional loading screen.
+
+## Proposed category and article structure
+
+1. About Kumpi Market Uganda
+2. How Kumpi Works
+3. Accounts and Registration
+   - Regular Account vs Business Account
+   - Create an account and sign in
+   - Account access and recovery
+4. Buying on Kumpi
+   - Contacting advertisers
+   - Buyer safety and scam prevention
+5. Selling on Kumpi
+   - Create, edit, renew and delete listings
+   - Accurate listings and seller responsibilities
+6. Listing Packages and Payments
+   - Packages explained generally; live details shown in the app
+   - MTN Mobile Money and Airtel Money
+   - Package expiry and listing visibility only as described by current platform settings
+7. Business Verification
+   - Kumpi verification process
+   - Supporting documents where applicable or necessary
+   - Verified Business Badge eligibility
+8. Delivery and Collection
+9. Safety, Scams and Reporting
+   - Inbuilt reporting feature
+   - Report suspicious listings/accounts immediately
+   - Never share PINs, passwords or verification codes
+10. Community Guidelines and Prohibited Items
+    - Link to the existing Community Guidelines page
+11. Account Suspensions, Listing Removals and Appeals
+12. Ambassador Programme
+13. Privacy and Account/Data Requests
+14. Contact Support
+15. Frequently Asked Questions
+
+## FAQ and trust content principles
+
+- Explain the marketplace model clearly: buyers and sellers contact each other directly.
+- Explain that Kumpi may remove a listing that violates its guidelines even if a package was purchased.
+- Explain that account suspensions and listing removals are communicated to the affected user with reasons.
+- Explain the inbuilt appeal route for suspended accounts and the support review route for removed listings.
+- Encourage immediate inbuilt reports for suspected scams.
+- Do not promise that all sellers are verified, transactions are guaranteed, delivery is provided, refunds are available, reports are resolved within a specific period, or support replies within a guaranteed time.
+- Support availability is 24 hours; response estimates are 24 hours to 3–4 business days.
+- Avoid publishing individual package names, fixed prices, durations or refund policies.
+
+## Technical implementation constraints
+
+- Preserve React + Vite, Firebase Authentication, Cloudflare Pages, Cloudflare Workers, D1 and R2.
+- Do not migrate hosting, auth, database or storage.
+- Preserve existing Cloudflare bindings and existing marketplace/account workflows.
+- Keep private dashboards, inbox, posting and admin paths out of search indexing.
+- Public article routes need unique titles/descriptions, canonical URLs, crawlable visible content and sitemap entries.
+- Sitemap index should reference a dedicated Information Centre sitemap or category/article sitemaps. Validate XML and HTTP status for every URL.
+- Feedback must be anonymous but abuse-resistant. Do not place private credentials or sensitive account data in feedback payloads. Add server-side validation, rate limiting and safe retention before enabling submission.
+- Do not use localStorage as the only feedback persistence mechanism or display a false “submitted” success state.
+- Keep existing inbuilt reporting and account appeal features; link to/explain them rather than duplicating or replacing their flows.
+- Run TypeScript/lint and production build, then inspect route and sitemap output.
+- No deployment until explicit owner approval.
+
+## Owner review items — only decisions that cannot safely be guessed
+
+1. Final Luganda and Kiswahili translations, ideally checked by fluent speakers.
+2. Whether anonymous feedback should be retained in D1 and what retention period applies; implement only after confirming a secure storage path and abuse controls.
+3. Any legal wording or prohibited-item category that requires review by a qualified Ugandan legal professional.
+4. Final production build/deployment approval.
+
+## Repository inspection notes
+
+- Existing public routes include /community-guidelines, /privacy-policy, /terms, /marketplace, /wanted, /register and /sign-in.
+- Existing child sitemaps are in public/sitemaps and are indexed by public/sitemap.xml.
+- Existing footer has support contact, social links, policy links and How It Works/package entry points.
+- Existing app has CommunityGuidelinesView, PublicLegalPage, ContactSupportModal, AmbassadorDashboard and inbuilt report/appeal components.
+- Current support email/phone and official Facebook/X links were verified in repository source.
+- This brief is internal and is not customer-facing legal text.
