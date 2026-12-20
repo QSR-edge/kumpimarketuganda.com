@@ -95,7 +95,8 @@ export const MyDashboard: React.FC = () => {
   const activeTab = dashboardTab === 'inquiries' ? 'overview' : (dashboardTab || 'overview');
   const setActiveTab = (tab: typeof dashboardTab) => {
     setDashboardTab(tab);
-    const path = tab === 'overview' ? '/dashboard' : `/dashboard/${tab.toLowerCase()}`;
+    // Analytics is a private in-dashboard screen, not a separately addressable route.
+    const path = tab === 'overview' || tab === 'analytics' ? '/dashboard' : `/dashboard/${tab.toLowerCase()}`;
     if (window.location.pathname !== path) {
       window.history.pushState({ ...(window.history.state || {}), kmuDashboard: true }, '', path);
     }
@@ -109,7 +110,6 @@ export const MyDashboard: React.FC = () => {
       '/dashboard/subscription': 'subscription',
       '/dashboard/subscriptionhistory': 'subscriptionHistory',
       '/dashboard/listings': 'listings',
-      '/dashboard/analytics': 'analytics',
       '/dashboard/receipts': 'receipts',
       '/dashboard/profile': 'profile',
       '/dashboard/ambassador': 'ambassador',
@@ -122,6 +122,12 @@ export const MyDashboard: React.FC = () => {
       if (currentPath === '/dashboard/inquiries') {
         window.history.replaceState({ ...(window.history.state || {}), kmuDashboard: true }, '', '/dashboard');
         setDashboardTab('overview');
+        return;
+      }
+      // Fold any legacy analytics URL into the private dashboard screen.
+      if (currentPath === '/dashboard/analytics') {
+        window.history.replaceState({ ...(window.history.state || {}), kmuDashboard: true }, '', '/dashboard');
+        setDashboardTab('analytics');
         return;
       }
       const tab = routeToTab[currentPath];
@@ -2336,11 +2342,18 @@ export const MyDashboard: React.FC = () => {
       {/* 7. Tab Content: Analytics & Leads */}
       {activeTab === 'analytics' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-extrabold text-slate-900">Seller Analytics</h2>
+              <p className="text-xs text-slate-500 mt-0.5">Private performance overview for your listings.</p>
+            </div>
+            <button type="button" onClick={() => setActiveTab('overview')} className="px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50">Back to overview</button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-2">
-              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total Ad Impressions</span>
-              <p className="text-3xl font-black text-slate-900 tabular-nums">{totalViews * 4 + 120}</p>
-              <p className="text-xs text-slate-500">Searches and category browse appearances</p>
+              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Listing Views</span>
+              <p className="text-3xl font-black text-slate-900 tabular-nums">{totalViews}</p>
+              <p className="text-xs text-slate-500">Recorded views across your listings</p>
             </div>
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-2">
               <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Phone Call Inquiries</span>
@@ -2350,7 +2363,35 @@ export const MyDashboard: React.FC = () => {
             <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-2">
               <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">WhatsApp Leads</span>
               <p className="text-3xl font-black text-emerald-600 tabular-nums">{totalWhatsAppClicks}</p>
-              <p className="text-xs text-slate-500">Instant WhatsApp chats started</p>
+              <p className="text-xs text-slate-500">WhatsApp contact actions</p>
+            </div>
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-2xs space-y-2">
+              <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Buyer Enquiries</span>
+              <p className="text-3xl font-black text-sky-700 tabular-nums">{totalInquiries}</p>
+              <p className="text-xs text-slate-500">Recorded enquiries for your listings</p>
+            </div>
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-100">
+              <h3 className="text-sm font-extrabold text-slate-900">Listing performance</h3>
+              <p className="text-xs text-slate-500 mt-0.5">Your listings ranked by recorded views.</p>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {[...listings].filter((item) => ['active', 'expired', 'sold'].includes(item.status)).sort((a, b) => (Number(b.viewsCount) || 0) - (Number(a.viewsCount) || 0)).slice(0, 10).map((item) => (
+                <div key={item.id} className="px-4 py-3 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-slate-800 truncate">{item.title}</p>
+                    <p className="text-[11px] text-slate-500 capitalize">{item.status}</p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p className="text-sm font-extrabold text-slate-900 tabular-nums">{Number(item.viewsCount) || 0}</p>
+                    <p className="text-[10px] text-slate-500">views</p>
+                  </div>
+                </div>
+              ))}
+              {listings.filter((item) => ['active', 'expired', 'sold'].includes(item.status)).length === 0 && (
+                <p className="px-4 py-6 text-center text-xs text-slate-500">Your listing performance will appear here after you publish listings.</p>
+              )}
             </div>
           </div>
         </div>
