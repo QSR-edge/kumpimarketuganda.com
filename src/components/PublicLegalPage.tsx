@@ -6,7 +6,7 @@ type PublicLegalPageProps = { type: 'privacy' | 'terms' };
 
 const privacySections = [
   { title: '1. Introduction', paragraphs: [
-    'Kumpi Market Uganda ("Kumpi Market Uganda", "we", "our" or "us") operates an online classified marketplace that connects buyers and sellers across Uganda.',
+    'Kumpi Market Uganda ("we", "our" or "us") operates an online classified marketplace that connects buyers and sellers across Uganda.',
     'This Privacy Policy explains the personal information that may be collected when you visit the website, create an account, publish an advertisement, purchase a listing package, communicate with another user or contact support.',
     'Where applicable law requires consent, we will request it separately. Using the website does not by itself mean that you have consented to every optional form of processing.'
   ]},
