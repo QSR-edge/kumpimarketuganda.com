@@ -46,17 +46,17 @@ function setMeta(html, pattern, replacement) {
 
 for (const page of pages) {
   const canonical = baseUrl + page.path;
-  let html = baseHtml.replace(/<title>[\\s\\S]*?<\\/title>/i, `<title>${page.title}</title>`);
-  html = setMeta(html, /<meta\\s+name=["']description["'][^>]*>/i, `<meta name="description" content="${page.description.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`);
-  html = setMeta(html, /<link\\s+rel=["']canonical["'][^>]*>/i, `<link rel="canonical" href="${canonical}">`);
-  html = setMeta(html, /<meta\\s+property=["']og:url["'][^>]*>/i, `<meta property="og:url" content="${canonical}">`);
-  html = setMeta(html, /<meta\\s+property=["']og:title["'][^>]*>/i, `<meta property="og:title" content="${page.title}">`);
-  html = setMeta(html, /<meta\\s+property=["']og:description["'][^>]*>/i, `<meta property="og:description" content="${page.description.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`);
-  html = setMeta(html, /<meta\\s+name=["']twitter:url["'][^>]*>/i, `<meta name="twitter:url" content="${canonical}">`);
-  html = setMeta(html, /<meta\\s+name=["']twitter:title["'][^>]*>/i, `<meta name="twitter:title" content="${page.title}">`);
-  html = setMeta(html, /<meta\\s+name=["']twitter:description["'][^>]*>/i, `<meta name="twitter:description" content="${page.description.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`);
+  let html = baseHtml.replace(/<title>[\s\S]*?<\/title>/i, `<title>${page.title}</title>`);
+  html = setMeta(html, /<meta\s+name=["']description["'][^>]*>/i, `<meta name="description" content="${page.description.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`);
+  html = setMeta(html, /<link\s+rel=["']canonical["'][^>]*>/i, `<link rel="canonical" href="${canonical}">`);
+  html = setMeta(html, /<meta\s+property=["']og:url["'][^>]*>/i, `<meta property="og:url" content="${canonical}">`);
+  html = setMeta(html, /<meta\s+property=["']og:title["'][^>]*>/i, `<meta property="og:title" content="${page.title}">`);
+  html = setMeta(html, /<meta\s+property=["']og:description["'][^>]*>/i, `<meta property="og:description" content="${page.description.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`);
+  html = setMeta(html, /<meta\s+name=["']twitter:url["'][^>]*>/i, `<meta name="twitter:url" content="${canonical}">`);
+  html = setMeta(html, /<meta\s+name=["']twitter:title["'][^>]*>/i, `<meta name="twitter:title" content="${page.title}">`);
+  html = setMeta(html, /<meta\s+name=["']twitter:description["'][^>]*>/i, `<meta name="twitter:description" content="${page.description.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}">`);
 
-  const outputDir = path.join(root, page.path.replace(/^\\//, ''));
+  const outputDir = path.join(root, page.path.replace(/^\//, ''));
   fs.mkdirSync(outputDir, { recursive: true });
   fs.writeFileSync(path.join(outputDir, 'index.html'), html, 'utf8');
 }
