@@ -890,7 +890,7 @@ export const PostAdWizardModal: React.FC = () => {
 
       // Mobile Money Checkout Dispatch (Jjuma Pay Dynamic Session)
       // STRICT REQUIREMENT: No advertisement is ever saved or made active before payment is verified!
-      const resolvedCustomerName = (sellerName.trim() || effectiveUser.name || currentUser?.name || '').trim() || 'Kumpi Market Seller';
+      const resolvedCustomerName = (sellerName.trim() || effectiveUser.name || currentUser?.name || '').trim() || 'Kumpi Market Uganda Seller';
       const rawAcctEmail = (effectiveUser.email && !effectiveUser.email.includes('guest@')
         ? effectiveUser.email
         : currentUser?.email && !currentUser.email.includes('guest@')
@@ -920,7 +920,7 @@ export const PostAdWizardModal: React.FC = () => {
           customerPhone: effectivePaymentPhone,
           redirectUrl: `${origin}/?kmu_pay_return=1`,
           cancelUrl: `${origin}/?kmu_pay_return=1&status=cancelled`,
-          description: `Kumpi Market ${currentPkg.name}: ${title.trim().slice(0, 45)}`
+          description: `Kumpi Market Uganda ${currentPkg.name}: ${title.trim().slice(0, 45)}`
         });
 
         sessionRef = proxyCreated.transactionId;
@@ -1063,9 +1063,9 @@ export const PostAdWizardModal: React.FC = () => {
       const amountToCharge = jjumaQuote?.totalToPay || jjumaSession?.amountUgx || PUBLISHING_FEE_UGX;
       const res = await api.intesapayCollect({
         amountUgx: amountToCharge,
-        customerName: currentUser?.name || 'Kumpi Member',
+        customerName: currentUser?.name || 'Kumpi Market Uganda Member',
         customerPhone: paymentPhone,
-        description: `Kumpi Market Ad Posting: ${title || 'Listing'}`,
+        description: `Kumpi Market Uganda Ad Posting: ${title || 'Listing'}`,
         packageId: selectedPackageId || 'standard',
         type: 'posting',
       }, currentUser || undefined);
