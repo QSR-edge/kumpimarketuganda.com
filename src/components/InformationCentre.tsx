@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, BookOpen, CheckCircle2, ChevronRight, ExternalLink, Mail, MessageCircle, Phone, Search, ShieldCheck } from 'lucide-react';
 
 type Article = { slug: string; category: string; title: string; summary: string; sections: { heading: string; body: string[] }[] };
@@ -155,7 +155,7 @@ export const InformationCentre: React.FC = () => {
     return () => window.removeEventListener('popstate', update);
   }, []);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const article = path.startsWith('/information-centre/article/')
       ? articles.find(item => item.slug === path.split('/').pop()) : undefined;
     const category = path.startsWith('/information-centre/')
