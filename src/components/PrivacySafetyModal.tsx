@@ -58,6 +58,7 @@ export const PrivacySafetyModal: React.FC = () => {
   if (!isPrivacySafetyOpen) return null;
 
   const tabs: { id: PrivacySafetyTab; label: string; icon: React.ComponentType<any> }[] = [
+    { id: 'buyer_protection', label: 'Buyer Protection', icon: Shield },
     { id: 'privacy', label: 'Privacy Policy', icon: Shield },
     { id: 'terms', label: 'Terms & Conditions', icon: FileText },
     { id: 'security', label: 'Privacy & Security', icon: Lock },
@@ -221,6 +222,66 @@ export const PrivacySafetyModal: React.FC = () => {
 
         {/* Body */}
         <div className="p-5 sm:p-6 overflow-y-auto flex-1 min-h-0 space-y-4 text-xs leading-relaxed text-slate-700 relative z-0 isolate">
+          {privacySafetyTab === 'buyer_protection' && (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+                <div className="flex items-center gap-2 text-emerald-900">
+                  <Shield className="h-5 w-5 shrink-0" />
+                  <h3 className="text-sm font-black">Buyer Protection &amp; Safety Centre</h3>
+                </div>
+                <p className="mt-2 text-[11px] leading-relaxed text-emerald-900">
+                  Kumpi Market Uganda helps buyers and sellers discover one another. Private transactions are arranged directly between the parties. Use these steps to reduce risk before sending money or collecting an item.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
+                  <h4 className="text-xs font-black text-slate-900">Before you pay</h4>
+                  <ul className="list-disc pl-4 space-y-1 text-[11px] text-slate-700">
+                    <li>Inspect the item in person and test it where practical.</li>
+                    <li>Compare the asking price with similar products.</li>
+                    <li>Confirm the seller's name, contact details, item condition and availability.</li>
+                    <li>Do not send deposits or advance payments to an unknown seller.</li>
+                    <li>Never share your mobile-money PIN, password or one-time verification code.</li>
+                  </ul>
+                </section>
+                <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
+                  <h4 className="text-xs font-black text-slate-900">When meeting a seller</h4>
+                  <ul className="list-disc pl-4 space-y-1 text-[11px] text-slate-700">
+                    <li>Choose a public, well-lit meeting place.</li>
+                    <li>Consider going with someone you trust.</li>
+                    <li>Tell someone where you are going and who you are meeting.</li>
+                    <li>Do not share unnecessary personal or financial information.</li>
+                    <li>Agree on collection or delivery details directly before the transaction.</li>
+                  </ul>
+                </section>
+                <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
+                  <h4 className="text-xs font-black text-slate-900">Understand verification</h4>
+                  <p className="text-[11px] text-slate-700">
+                    A Kumpi verified badge indicates that an account has passed the platform's applicable business verification process. It is not a guarantee that a product is genuine, that a seller will deliver, or that a transaction will succeed.
+                  </p>
+                </section>
+                <section className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-2">
+                  <h4 className="text-xs font-black text-amber-950">What Kumpi does not guarantee</h4>
+                  <p className="text-[11px] text-amber-900">
+                    Kumpi Market Uganda is a marketplace that connects users. It does not hold private transaction funds in escrow, guarantee product quality, process buyer-to-seller payments, or operate a delivery service for these transactions.
+                  </p>
+                </section>
+              </div>
+
+              <div className="rounded-xl border border-rose-200 bg-rose-50 p-4 space-y-2">
+                <h4 className="text-xs font-black text-rose-950">See suspicious activity? Report it.</h4>
+                <p className="text-[11px] text-rose-900">
+                  Open the listing and use <strong>Report listing</strong>. Choose the closest reason and include clear details. For urgent account or safety concerns, contact support.
+                </p>
+                <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold">
+                  <a href="mailto:support@kumpimarketuganda.com" className="text-rose-800 underline">support@kumpimarketuganda.com</a>
+                  <a href="tel:+256794364548" className="text-rose-800 underline">+256 794364548</a>
+                </div>
+              </div>
+            </div>
+          )}
+
           {privacySafetyTab === 'privacy' && (
             <div className="space-y-4">
               <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-1.5">
