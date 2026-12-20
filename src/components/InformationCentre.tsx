@@ -228,13 +228,14 @@ export const InformationCentre: React.FC = () => {
       </header>
 
       <main className="mx-auto max-w-6xl px-4 pb-16 pt-8 sm:px-6">
-        <section aria-label="Choose language" className="mb-6 flex flex-wrap items-center gap-2">
-          <span className="mr-1 text-xs font-bold uppercase tracking-wide text-slate-500">Language</span>
-          {([['en', 'English'], ['sw', 'Kiswahili'], ['lg', 'Luganda']] as const).map(([code, label]) => (
-            <button key={code} type="button" aria-pressed={language === code} onClick={() => setLanguage(code)} className={`rounded-full border px-4 py-2 text-sm font-bold transition ${language === code ? 'border-emerald-700 bg-emerald-700 text-white shadow-sm' : 'border-slate-300 bg-white text-slate-700 hover:border-emerald-500 hover:bg-emerald-50'}`}>
-              {label}
-            </button>
-          ))}
+        <section aria-label="Choose language" className="mb-6">
+          <div className="grid w-full grid-cols-3 gap-2">
+            {([['en', 'English'], ['sw', 'Kiswahili'], ['lg', 'Luganda']] as const).map(([code, label]) => (
+              <button key={code} type="button" aria-pressed={language === code} onClick={() => setLanguage(code)} className={`flex min-w-0 items-center justify-center whitespace-nowrap rounded-xl border px-2 py-3 text-xs font-bold transition sm:px-4 sm:text-sm ${language === code ? 'border-emerald-700 bg-emerald-700 text-white shadow-sm' : 'border-slate-300 bg-white text-slate-700 hover:border-emerald-500 hover:bg-emerald-50'}`}>
+                {label}
+              </button>
+            ))}
+          </div>
         </section>
         <nav aria-label="Breadcrumb" className="mb-5 flex items-center gap-2 text-xs text-slate-500">
           <a href="/information-centre" onClick={e => {e.preventDefault(); navigate('/information-centre');}} className="hover:text-emerald-700">{t.centre}</a>
