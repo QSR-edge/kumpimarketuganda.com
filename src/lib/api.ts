@@ -1216,6 +1216,12 @@ export const api = {
     };
   },
 
+  getInformationCentreFeedback: async (): Promise<Array<{ id: string; articleSlug: string; helpful: boolean; comment: string; createdAt: string }>> => {
+    const res = await fetchD1Json<{ success?: boolean; feedback?: Array<{ id: string; articleSlug: string; helpful: boolean; comment: string; createdAt: string }> }>('?action=information-centre-feedback');
+    if (!res?.success || !Array.isArray(res.feedback)) return [];
+    return res.feedback;
+  },
+
   getMySuggestions: async (): Promise<UserSuggestion[]> => {
     const res = await fetchAccountWorkerJson<{ success?: boolean; suggestions?: UserSuggestion[] }>('?action=my-suggestions');
     if (!res?.success || !Array.isArray(res.suggestions)) return [];
