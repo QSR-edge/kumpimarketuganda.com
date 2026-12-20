@@ -59,6 +59,11 @@ for (const page of pages) {
   const outputDir = path.join(root, page.path.replace(/^\//, ''));
   fs.mkdirSync(outputDir, { recursive: true });
   fs.writeFileSync(path.join(outputDir, 'index.html'), html, 'utf8');
+
+  // Emit a direct .html file as well so Pages can serve the route without SPA fallback ambiguity.
+  const flatHtmlPath = path.join(root, page.path.replace(/^\//, '') + '.html');
+  fs.mkdirSync(path.dirname(flatHtmlPath), { recursive: true });
+  fs.writeFileSync(flatHtmlPath, html, 'utf8');
 }
 
 console.log(`Generated ${pages.length} static Information Centre SEO entry pages.`);
