@@ -4135,14 +4135,13 @@ async function handleD1(request, url, env) {
       const qRes = await db.prepare(`SELECT id, article_slug, helpful, comment, created_at FROM information_centre_feedback ORDER BY created_at DESC LIMIT 500`).all();
       const feedback = (qRes.results || []).map((row) => ({
         id: String(row.id),
-        articleSlug: String(row.article_slug || ''),
+        articleSlug: String(row.article_slug || ""),
         helpful: Number(row.helpful) === 1,
-        comment: String(row.comment || ''),
-        createdAt: String(row.created_at || '')
+        comment: String(row.comment || ""),
+        createdAt: String(row.created_at || "")
       }));
       return jsonResponse({ success: true, configured: true, feedback });
     }
-
     if (action === "reports") {
       if (!db) return jsonResponse({ success: false, configured: false, error: "D1 not configured" }, 503);
       if (!auth) return jsonResponse({ success: false, error: "Authentication required" }, 401);
