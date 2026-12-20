@@ -140,7 +140,7 @@ export const onRequest = async (context: PagesContext): Promise<Response> => {
     ];
     for (const [pattern, replacement] of metaReplacements) {
       if (pattern.test(updatedHtml)) updatedHtml = updatedHtml.replace(pattern, replacement);
-      else if (pattern.source.includes('canonical')) updatedHtml = updatedHtml.replace('</head>', replacement + '</head>');
+      else updatedHtml = updatedHtml.replace('</head>', replacement + '</head>');
     }
     const headers = new Headers(response.headers);
     headers.set('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=60');
