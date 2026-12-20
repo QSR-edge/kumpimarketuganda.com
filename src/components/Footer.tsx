@@ -160,6 +160,11 @@ export const Footer: React.FC = () => {
                   </a>
                 </li>
                 <li>
+                  <a href="/information-centre" className="text-emerald-300 hover:text-emerald-200 font-semibold transition-colors inline-flex items-center gap-1.5 py-0.5">
+                    <span>Information Centre &amp; Help</span>
+                  </a>
+                </li>
+                <li>
                   <button
                     onClick={() => setIsHowItWorksOpen(true)}
                     className="text-slate-200 hover:text-white transition-colors flex items-center gap-1.5 cursor-pointer text-left py-0.5"
