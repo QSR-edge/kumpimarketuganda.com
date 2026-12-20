@@ -1292,7 +1292,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (err?.code === 'DUPLICATE_EMAIL' && auth.currentUser && !auth.currentUser.emailVerified) {
         await sendEmailVerification(auth.currentUser).catch(() => {});
         const verifyMsg =
-          'An existing Kumpi Market account uses this Gmail. Click "Continue with Google" for instant access, or open the verification link we just sent to your Gmail and sign in.';
+          'An existing Kumpi Market Uganda account uses this Gmail. Click "Continue with Google" for instant access, or open the verification link we just sent to your Gmail and sign in.';
         addToast(verifyMsg, 'info');
         return {
           success: false,
@@ -1579,7 +1579,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { success: false, error: msg };
       }
       if (err?.code === 'auth/missing-initial-state' || err?.code === 'auth/web-storage-unsupported' || err?.code === 'auth/unsupported-persistence-type') {
-        const msg = 'Google sign-in storage was blocked by this browser. Open Kumpi Market directly in Chrome and allow site storage, then try again.';
+        const msg = 'Google sign-in storage was blocked by this browser. Open Kumpi Market Uganda directly in Chrome and allow site storage, then try again.';
         addToast(msg, 'error');
         return { success: false, error: msg };
       }
