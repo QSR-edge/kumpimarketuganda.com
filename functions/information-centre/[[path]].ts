@@ -41,12 +41,15 @@ const pages: Record<string, { title: string; description: string }> = {
 export const onRequest = async (context: PagesContext): Promise<Response> => {
   const response = await context.next();
   const request = context.request;
+  const url = new URL(request.url);
+  // The static .html target is the terminal asset for the 200 rewrites in public/_redirects.
+  // Do not re-enter the metadata function for that target.
+  if (url.pathname.endsWith('.html')) return response;
   if ((request.method !== 'GET' && request.method !== 'HEAD') || !response.ok ||
       !(response.headers.get('content-type') || '').includes('text/html')) {
     return response;
   }
 
-  const url = new URL(request.url);
   const pathname = url.pathname.replace(/\/+$/, '') || '/information-centre';
   const page = pages[pathname] || pages['/information-centre'];
   const canonical = 'https://www.kumpimarketuganda.com' + pathname;
