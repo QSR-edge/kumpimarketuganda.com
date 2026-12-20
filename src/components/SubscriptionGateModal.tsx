@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { api, getSafeJjumaHostedUrl, setActiveCheckoutContext } from '../lib/api';
 import {
@@ -56,6 +56,9 @@ export const SubscriptionGateModal: React.FC = () => {
   const [payerEmail, setPayerEmail] = useState<string>('');
   const [payerPhone, setPayerPhone] = useState<string>('');
   const [isCreatingSession, setIsCreatingSession] = useState<boolean>(false);
+  // A ref lock closes the tiny gap before React re-renders a disabled button,
+  // preventing rapid taps from creating duplicate payment sessions.
+  const sessionCreationLock = useRef(false);
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
 
   const [jjumaSession, setJjumaSession] = useState<{
@@ -256,12 +259,14 @@ export const SubscriptionGateModal: React.FC = () => {
   };
 
   const handleSelectPackageForCheckout = async (pkg: typeof eligiblePackages[number]) => {
+    if (sessionCreationLock.current || isCreatingSession) return;
     if (!currentUser?.id) {
       setSubscriptionGateOpen(false);
       openLoginModal();
       return;
     }
 
+    sessionCreationLock.current = true;
     const { mode, fee } = resolveModeAndFee(pkg);
     setSelectedPkgId(pkg.id);
     setCheckoutMode(mode);
@@ -381,6 +386,7 @@ export const SubscriptionGateModal: React.FC = () => {
     } catch (err: any) {
       addToast(err?.message || 'Unable to initialize JjumaPay checkout session.', 'error');
     } finally {
+      sessionCreationLock.current = false;
       setIsCreatingSession(false);
     }
   };
