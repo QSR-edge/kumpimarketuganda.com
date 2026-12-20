@@ -122,6 +122,11 @@ export const onRequest = async ({ request, env }: FeedbackContext): Promise<Resp
     await env.DB.prepare('DELETE FROM information_centre_feedback_limits WHERE reset_at < ?')
       .bind(nowEpoch - 86400)
       .run();
+    // Keep optional feedback comments only as long as they remain operationally useful.
+    const retentionCutoff = new Date(now.getTime() - 180 * 86400 * 1000).toISOString();
+    await env.DB.prepare('DELETE FROM information_centre_feedback WHERE created_at < ?')
+      .bind(retentionCutoff)
+      .run();
 
     return json({ success: true }, 201, headers);
   } catch {
