@@ -903,110 +903,6 @@ export const MyDashboard: React.FC = () => {
       });
   };
 
-  const handleStartJjumaRenewalPay = async () => {
-    if (!renewingAd) return;
-    if (
-      currentUser &&
-      currentUser.role !== 'admin' &&
-      (currentUser.accountStatus === 'banned' ||
-        currentUser.accountStatus === 'suspended' ||
-        currentUser.permissions?.canPostAds === false)
-    ) {
-      addToast('Ad renewal is restricted on your account.', 'error');
-      return;
-    }
-    const cleanPhone = (renewPhone.trim() || currentUser?.phone || currentUser?.whatsapp || renewingAd.sellerPhone || '').trim();
-    if (!cleanPhone || cleanPhone.length < 8) {
-      addToast('Please enter a valid Mobile Money phone number.', 'error');
-      return;
-    }
-    setIsInitiatingJjumaRenew(true);
-    try {
-      let activeSlug = renewTxSlug;
-      let activeRef = renewTxRef;
-      if (!activeSlug) {
-        const created = await api.jjumaProxyCreate({
-          packageId: 'renew',
-          type: 'renewal',
-          amountUgx: renewalFeeUgx,
-          customerName: renewName.trim() || renewingAd.sellerName || 'Kumpi Market Seller',
-          customerEmail: renewEmail.trim() || undefined,
-          customerPhone: cleanPhone,
-          description: `Kumpi Market Ad Renewal (30 Days): ${renewingAd.title.slice(0, 45)}`
-        });
-        activeSlug = created.transactionId;
-        activeRef = created.reference;
-        setRenewTxSlug(activeSlug);
-        setRenewTxRef(activeRef);
-      }
-      const clientRequestId = `kmu-ren-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-      const origin = typeof window !== 'undefined' ? window.location.origin : 'https://www.kumpimarketuganda.com';
-      const returnUrl = `${origin}/?kmu_pay_return=1&slug=${encodeURIComponent(activeSlug)}&ref=${encodeURIComponent(activeRef)}`;
-
-      const payRes = await api.jjumaProxyPay({
-        slug: activeSlug,
-        senderName: renewName.trim() || renewingAd.sellerName || 'Kumpi Market Seller',
-        senderEmail: renewEmail.trim() || undefined,
-        senderPhone: cleanPhone,
-        amount: renewalFeeUgx,
-        displayAmount: renewQuote?.totalToPay || renewalFeeUgx,
-        clientRequestId,
-        redirectUrl: returnUrl
-      });
-
-      setActiveCheckoutContext({
-        type: 'renewal',
-        slug: activeSlug,
-        reference: activeRef,
-        referenceCode: payRes.referenceCode || activeRef,
-        clientRequestId: payRes.clientRequestId || clientRequestId,
-        renewalListing: renewingAd,
-        feePaidUgx: renewalFeeUgx,
-        durationDays: 30
-      });
-
-      setRenewPayInfo({
-        action: payRes.action,
-        redirectRequired: payRes.redirectRequired,
-        checkoutUrl: payRes.checkoutUrl,
-        clientRequestId: payRes.clientRequestId || clientRequestId,
-        referenceCode: payRes.referenceCode,
-        message: payRes.message
-      });
-
-      if (payRes.verified) {
-        await api.activateVerifiedRenewal(renewingAd, renewalFeeUgx, {
-          jjumaTransactionId: activeSlug,
-          jjumaReference: payRes.referenceCode || activeRef,
-          clientRequestId: payRes.clientRequestId || clientRequestId
-        });
-        addToast('Ad re-subscribed successfully via Jjuma Pay! Visible again for 30 days.', 'success');
-        setRenewingAd(null);
-        loadDashboardData();
-        triggerDataRefresh();
-        return;
-      }
-
-      if (payRes.redirectRequired && payRes.checkoutUrl) {
-        const safeRedirectUrl = getSafeJjumaHostedUrl(payRes.checkoutUrl, activeSlug);
-        if (safeRedirectUrl) {
-          addToast('Opening Jjuma Hosted Checkout...', 'info');
-          window.location.href = safeRedirectUrl;
-          return;
-        }
-      }
-
-      addToast(
-        payRes.message || `Payment prompt sent to ${cleanPhone}! Approve with your Mobile Money PIN.`,
-        'info'
-      );
-    } catch (err: any) {
-      addToast(err?.message || 'Unable to initiate Mobile Money prompt. Please check your phone number and try again.', 'error');
-    } finally {
-      setIsInitiatingJjumaRenew(false);
-    }
-  };
-
   const handleOpenHostedRenewalCheckout = async () => {
     if (!renewingAd) return;
     if (
@@ -3027,38 +2923,11 @@ export const MyDashboard: React.FC = () => {
                 ) : null}
 
                 <div className="space-y-2">
-                  {Boolean(settings?.jjumaDirectPayEnabled) && (
-                    <button
-                      type="button"
-                      disabled={isInitiatingJjumaRenew}
-                      onClick={handleStartJjumaRenewalPay}
-                      className="w-full py-2.5 px-4 min-h-[42px] bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-sm cursor-pointer"
-                    >
-                      {isInitiatingJjumaRenew ? (
-                        <>
-                          <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                          <span>Connecting to Jjuma Pay...</span>
-                        </>
-                      ) : (
-                        <>
-                          <CreditCard className="w-4 h-4" />
-                          <span>
-                            Pay UGX {(renewQuote?.totalToPay || renewalFeeUgx).toLocaleString()} via Mobile Money PIN
-                          </span>
-                        </>
-                      )}
-                    </button>
-                  )}
-
                   <button
                     type="button"
                     disabled={isInitiatingJjumaRenew}
                     onClick={handleOpenHostedRenewalCheckout}
-                    className={`w-full py-2.5 px-4 min-h-[42px] disabled:opacity-60 font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-sm cursor-pointer ${
-                      Boolean(settings?.jjumaDirectPayEnabled)
-                        ? 'bg-slate-900 hover:bg-slate-800 text-white'
-                        : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                    }`}
+                    className="w-full py-2.5 px-4 min-h-[42px] disabled:opacity-60 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-2 shadow-sm cursor-pointer"
                   >
                     <ExternalLink className="w-4 h-4" />
                     <span>
