@@ -436,7 +436,7 @@ export const Header: React.FC = () => {
                         className="w-full text-left px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 rounded-lg flex items-center gap-2 transition-colors cursor-pointer"
                       >
                         <LogOut className="w-4 h-4 text-rose-500 shrink-0" />
-                        <span>Sign Out of Kumpi Market</span>
+                        <span>Sign Out of Kumpi Market Uganda</span>
                       </button>
                     </div>
                   </div>
