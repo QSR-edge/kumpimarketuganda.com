@@ -10,7 +10,8 @@ import {
   AdminStats,
   ListingReport,
   PlatformSettings,
-  Category
+  Category,
+  UserSuggestion
 } from '../types';
 import { api } from '../lib/api';
 import { AdminAmbassadorTab } from './AdminAmbassadorTab';
@@ -67,6 +68,7 @@ export type AdminTab =
   | 'subscriptions'
   | 'users'
   | 'moderation'
+  | 'feedback'
   | 'banners'
   | 'announcements'
   | 'pricing'
@@ -122,6 +124,8 @@ export const AdminDashboard: React.FC = () => {
   const [moderationSubTab, setModerationSubTab] = useState<'pending' | 'reported'>('pending');
   const [pendingListings, setPendingListings] = useState<Advertisement[]>([]);
   const [reports, setReports] = useState<ListingReport[]>([]);
+  const [informationFeedback, setInformationFeedback] = useState<Array<{ id: string; articleSlug: string; helpful: boolean; comment: string; createdAt: string }>>([]);
+  const [userSuggestions, setUserSuggestions] = useState<UserSuggestion[]>([]);
   const [processingListingId, setProcessingListingId] = useState<string | null>(null);
   const [rejectionModalListing, setRejectionModalListing] = useState<Advertisement | null>(null);
   const [rejectionReasonInput, setRejectionReasonInput] = useState('');
@@ -223,6 +227,13 @@ export const AdminDashboard: React.FC = () => {
           allAds.filter((ad) => ad.status === 'pending_moderation' || ad.status === 'draft')
         );
         setReports(reportsData);
+      } else if (activeTab === 'feedback') {
+        const [feedbackData, suggestionsData] = await Promise.all([
+          api.getInformationCentreFeedback(),
+          api.getMySuggestions()
+        ]);
+        setInformationFeedback(feedbackData);
+        setUserSuggestions(suggestionsData);
       } else if (activeTab === 'banners') {
         const allAds = await api.getListings({}, currentUser);
         setBoostedListings(allAds.filter((ad) => ad.isBoosted || ad.isBannerActive));
@@ -596,6 +607,7 @@ export const AdminDashboard: React.FC = () => {
     { id: 'subscriptions', label: 'Subscriptions', icon: Crown },
     { id: 'users', label: 'Users & KYC', icon: Users, badge: users.filter((u) => u.verificationStatus === 'pending').length || undefined },
     { id: 'moderation', label: 'Moderation', icon: Shield, badge: pendingListings.length || undefined },
+    { id: 'feedback', label: 'Feedback & Suggestions', icon: HelpCircle, badge: (informationFeedback.length + userSuggestions.filter(s => s.status === 'under_review').length) || undefined },
     { id: 'announcements', label: 'Announcements', icon: Bell },
     { id: 'banners', label: 'Banners & Deals', icon: ImageIcon },
     { id: 'pricing', label: 'Pricing & Rules', icon: DollarSign },
@@ -793,6 +805,58 @@ export const AdminDashboard: React.FC = () => {
 
       {/* TAB: CLOUDFLARE WORKER DEPLOYMENT */}
       {activeTab === 'worker' && <AdminWorkerTab />}
+
+      {/* TAB: FEEDBACK & SUGGESTIONS */}
+      {activeTab === 'feedback' && (
+        <div className="space-y-5">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-extrabold text-slate-900">Feedback &amp; Suggestions</h2>
+                <p className="mt-1 text-xs text-slate-500">Private submissions received from the Information Centre and user dashboards.</p>
+              </div>
+              <button type="button" onClick={loadAdminData} disabled={isLoading} className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-slate-200 px-3 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+                <RotateCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} /> Refresh submissions
+              </button>
+            </div>
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <div className="rounded-xl bg-slate-50 p-3"><p className="text-[11px] font-semibold text-slate-500">Information Centre feedback</p><p className="mt-1 text-xl font-black text-slate-900">{informationFeedback.length}</p></div>
+              <div className="rounded-xl bg-slate-50 p-3"><p className="text-[11px] font-semibold text-slate-500">User suggestions</p><p className="mt-1 text-xl font-black text-slate-900">{userSuggestions.length}</p></div>
+              <div className="col-span-2 rounded-xl bg-amber-50 p-3 sm:col-span-1"><p className="text-[11px] font-semibold text-amber-800">Awaiting review</p><p className="mt-1 text-xl font-black text-amber-900">{informationFeedback.length + userSuggestions.filter(s => s.status === 'under_review').length}</p></div>
+            </div>
+          </div>
+
+          <section className="space-y-3">
+            <div><h3 className="text-sm font-extrabold text-slate-900">Information Centre feedback</h3><p className="text-[11px] text-slate-500">Responses to “Was this page helpful?” and optional comments. These submissions are anonymous.</p></div>
+            {informationFeedback.length === 0 ? <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-xs text-slate-500">No Information Centre feedback has been submitted yet.</div> : informationFeedback.map(item => (
+              <article key={item.id} className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-700">{item.articleSlug.replace(/-/g, ' ')}</span>
+                  <span className={`rounded-full px-2.5 py-1 text-[10px] font-bold ${item.helpful ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'}`}>{item.helpful ? 'Helpful' : 'Not helpful'}</span>
+                </div>
+                {item.comment ? <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-700">{item.comment}</p> : <p className="text-xs italic text-slate-400">No written comment.</p>}
+                <p className="text-[10px] text-slate-400">{item.createdAt ? new Date(item.createdAt).toLocaleString() : 'Date unavailable'}</p>
+              </article>
+            ))}
+          </section>
+
+          <section className="space-y-3">
+            <div><h3 className="text-sm font-extrabold text-slate-900">User suggestions</h3><p className="text-[11px] text-slate-500">Suggestions submitted through the user dashboard, including their current review status and any response already recorded.</p></div>
+            {userSuggestions.length === 0 ? <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-xs text-slate-500">No user suggestions have been submitted yet.</div> : userSuggestions.map(item => (
+              <article key={item.id} className="rounded-xl border border-slate-200 bg-white p-4 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="rounded-full bg-slate-100 px-2.5 py-1 text-[10px] font-bold text-slate-700">{item.category.replace(/_/g, ' ')}</span>
+                  <span className="rounded-full bg-sky-50 px-2.5 py-1 text-[10px] font-bold text-sky-800">{item.status.replace(/_/g, ' ')}</span>
+                </div>
+                <h4 className="text-sm font-bold text-slate-900">{item.title}</h4>
+                <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-slate-700">{item.description}</p>
+                <p className="text-[10px] text-slate-400">Submitted by {item.userName || 'Kumpi Market user'} · {item.createdAt ? new Date(item.createdAt).toLocaleString() : 'Date unavailable'}</p>
+                {item.adminResponse && <div className="rounded-lg bg-emerald-50 p-3 text-xs text-emerald-900"><strong>Admin response:</strong> {item.adminResponse}</div>}
+              </article>
+            ))}
+          </section>
+        </div>
+      )}
 
       {/* TAB 1: OVERVIEW */}
       {activeTab === 'overview' && (
