@@ -15,7 +15,6 @@ import {
   ShieldCheck,
   AlertTriangle,
   Layers,
-  CreditCard,
   Smartphone,
   RotateCw,
   ArrowLeft,
