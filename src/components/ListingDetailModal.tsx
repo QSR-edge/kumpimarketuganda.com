@@ -831,7 +831,7 @@ ${url}`)}`;
                         const breakdown = Array.isArray(summary?.breakdown) ? summary.breakdown : [0, 0, 0, 0, 0];
                         return (
                           <div key={ratingType.key} className="rounded-lg bg-white border border-slate-200 p-2.5">
-                            <p className="text-[10px] font-bold text-slate-500 uppercase">{ratingType.label} rating</p>
+                            <p className="text-[10px] font-bold text-slate-500 uppercase">{ratingType.key === 'seller' ? 'Seller reputation' : 'Product rating'}</p>
                             <div className="flex items-baseline gap-1"><p className="text-sm font-extrabold text-slate-900">{total ? Number(summary.average).toFixed(1) : '—'}</p><span className="text-amber-500">★</span><span className="text-[10px] text-slate-500">({total})</span></div>
                             <div className="mt-1.5 space-y-1">
                               {[5, 4, 3, 2, 1].map((stars) => {
