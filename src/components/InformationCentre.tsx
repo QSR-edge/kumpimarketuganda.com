@@ -123,7 +123,7 @@ const FeedbackForm: React.FC<{ articleSlug: string }> = ({ articleSlug }) => {
   return (
     <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-5">
       <h2 className="font-extrabold text-slate-900">Was this information helpful?</h2>
-      <p className="mt-1 text-xs leading-5 text-slate-500">Your feedback does not require an account or your name. Please do not include personal, password or payment information.</p>
+      <p className="mt-1 text-xs leading-5 text-slate-500">No account or name is requested. A temporary hashed network identifier helps limit abuse. Please do not include personal, password or payment information.</p>
       {status === 'sent' ? (
         <p className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-emerald-800"><ShieldCheck className="h-4 w-4" /> Thank you. Your feedback has been received.</p>
       ) : (
