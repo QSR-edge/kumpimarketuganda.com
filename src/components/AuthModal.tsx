@@ -939,7 +939,7 @@ export const AuthModal: React.FC = () => {
 
                   <div className="text-center pt-1.5 border-t border-slate-100">
                     <p className="text-[11px] text-slate-600">
-                      New to Kumpi Market?{' '}
+                      New to Kumpi Market Uganda?{' '}
                       <button
                         type="button"
                         onClick={() => {
