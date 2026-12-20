@@ -45,7 +45,8 @@ export function calculateListingScore(listing: Advertisement, userDistrict?: str
 export function sortListingsByRecommendation(
   listings: Advertisement[],
   userDistrict?: string,
-  sortOverride?: 'relevance' | 'newest' | 'price_asc' | 'price_desc' | 'views'
+  sortOverride?: 'relevance' | 'newest' | 'price_asc' | 'price_desc' | 'views',
+  preferredCategoryIds: string[] = []
 ): Advertisement[] {
   if (!Array.isArray(listings)) return [];
   const list = listings.filter(Boolean);
@@ -66,15 +67,19 @@ export function sortListingsByRecommendation(
 
   // Default 'relevance' / smart discovery recommendation:
   // Featured first -> Nearest products -> Other regions
+  const preferred = new Set(preferredCategoryIds.map(id => String(id).toLowerCase()));
   return list.sort((a, b) => {
-    const scoreA = calculateListingScore(a, userDistrict);
-    const scoreB = calculateListingScore(b, userDistrict);
-
-    if (scoreA !== scoreB) {
-      return scoreB - scoreA;
-    }
-
-    // Tie-breaker: newest listing first
+    const baseA = calculateListingScore(a, userDistrict);
+    const baseB = calculateListingScore(b, userDistrict);
+    // Keep paid Featured and nearby tiers intact; within a tier, gently favour
+    // categories the user has already saved, then use engagement and recency.
+    const interestA = preferred.has(String(a.categoryId || '').toLowerCase()) ? 120 : 0;
+    const interestB = preferred.has(String(b.categoryId || '').toLowerCase()) ? 120 : 0;
+    const scoreA = baseA + interestA;
+    const scoreB = baseB + interestB;
+    if (scoreA !== scoreB) return scoreB - scoreA;
+    const viewsDiff = (Number(b.viewsCount) || 0) - (Number(a.viewsCount) || 0);
+    if (viewsDiff !== 0) return viewsDiff;
     return getTime(b.createdAt) - getTime(a.createdAt);
   });
 }
