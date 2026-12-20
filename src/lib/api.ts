@@ -202,31 +202,26 @@ export function clearActiveCheckoutContext(): void {
 }
 
 export function getSafeJjumaHostedUrl(rawUrl?: string, transactionId?: string): string {
-  // JJuma's create-payment API returns the exact payer checkout URL.
-  // Preserve that URL, but only allow the official hosted-checkout origin;
-  // never send a customer to the merchant dashboard or an arbitrary domain.
-  const candidate = String(rawUrl || '').trim();
-  if (candidate) {
-    try {
-      const parsed = new URL(candidate);
-      if (
-        parsed.protocol === 'https:' &&
-        parsed.hostname === 'pay.jjuma.com' &&
-        !parsed.username &&
-        !parsed.password
-      ) {
-        return parsed.toString();
-      }
-    } catch {
-      return '';
-    }
-    return '';
-  }
-
-  // Compatibility fallback for older sessions that stored only a transaction ID.
+  // Accept only JJuma's official customer checkout route and preserve the
+  // exact provider URL, including query parameters used to prefill checkout.
   const id = String(transactionId || '').trim();
   if (!id || !/^[A-Za-z0-9_.-]{2,160}$/.test(id)) return '';
-  return `https://pay.jjuma.com/pay/${encodeURIComponent(id)}`;
+  const candidate = String(rawUrl || '').trim();
+  if (!candidate) return '';
+
+  try {
+    const parsed = new URL(candidate);
+    if (
+      parsed.protocol === 'https:' &&
+      parsed.hostname.toLowerCase() === 'pay.jjuma.com' &&
+      parsed.pathname === `/pay/${encodeURIComponent(id)}` &&
+      !parsed.username &&
+      !parsed.password
+    ) {
+      return parsed.toString();
+    }
+  } catch {}
+  return '';
 }
 
 export function isMockListingId(id?: string): boolean {
