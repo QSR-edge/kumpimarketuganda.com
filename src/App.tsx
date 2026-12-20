@@ -302,7 +302,7 @@ const AppContent: React.FC = () => {
     const routeMeta: Record<string, { title: string; description: string }> = {
       '/': {
         title: 'Kumpi Market Uganda | Online Marketplace to Buy & Sell in Uganda',
-        description: 'Kumpi Market Uganda is an online marketplace to buy and sell products and services across Uganda. Discover local listings, compare offers and connect directly with advertisers.'
+        description: 'Buy and sell products and services across Uganda on Kumpi Market. Browse local listings, discover items near you and connect directly with advertisers.'
       },
       '/marketplace': {
         title: 'Browse Recent Ads in Uganda | Kumpi Market Uganda',
