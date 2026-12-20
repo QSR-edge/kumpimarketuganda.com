@@ -91,6 +91,58 @@ const faqs = [
 const canonicalBase = 'https://www.kumpimarketuganda.com';
 const getRoute = () => window.location.pathname.replace(/\/+$/, '') || '/information-centre';
 
+const FeedbackForm: React.FC<{ articleSlug: string }> = ({ articleSlug }) => {
+  const [helpful, setHelpful] = useState<boolean | null>(null);
+  const [comment, setComment] = useState('');
+  const [status, setStatus] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+  const [error, setError] = useState('');
+
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (helpful === null || status === 'sending') return;
+    setStatus('sending');
+    setError('');
+    try {
+      const response = await fetch('/api/information-centre-feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ articleSlug, helpful, comment: comment.trim() })
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.success) {
+        throw new Error(result?.error || 'Feedback could not be saved. Please try again later.');
+      }
+      setStatus('sent');
+      setComment('');
+    } catch (err) {
+      setStatus('error');
+      setError(err instanceof Error ? err.message : 'Feedback could not be saved. Please try again later.');
+    }
+  };
+
+  return (
+    <section className="mt-8 rounded-2xl border border-slate-200 bg-white p-5">
+      <h2 className="font-extrabold text-slate-900">Was this information helpful?</h2>
+      <p className="mt-1 text-xs leading-5 text-slate-500">Your feedback does not require an account or your name. Please do not include personal, password or payment information.</p>
+      {status === 'sent' ? (
+        <p className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-emerald-800"><ShieldCheck className="h-4 w-4" /> Thank you. Your feedback has been received.</p>
+      ) : (
+        <form onSubmit={submit} className="mt-4">
+          <div className="flex flex-wrap gap-2">
+            <button type="button" aria-pressed={helpful === true} onClick={() => setHelpful(true)} className={`rounded-lg border px-4 py-2 text-sm font-bold ${helpful === true ? 'border-emerald-700 bg-emerald-50 text-emerald-900' : 'border-slate-200 text-slate-700 hover:bg-slate-50'}`}>Yes, helpful</button>
+            <button type="button" aria-pressed={helpful === false} onClick={() => setHelpful(false)} className={`rounded-lg border px-4 py-2 text-sm font-bold ${helpful === false ? 'border-emerald-700 bg-emerald-50 text-emerald-900' : 'border-slate-200 text-slate-700 hover:bg-slate-50'}`}>No, not helpful</button>
+          </div>
+          <label className="mt-4 block text-xs font-semibold text-slate-700">Optional comment
+            <textarea value={comment} onChange={event => setComment(event.target.value)} maxLength={1000} rows={3} placeholder="Tell us what could be clearer (maximum 1,000 characters)." className="mt-1.5 w-full rounded-lg border border-slate-200 p-3 text-sm font-normal text-slate-800 outline-none focus:border-emerald-600" />
+          </label>
+          {status === 'error' && <p role="alert" className="mt-2 text-xs text-red-700">{error}</p>}
+          <button type="submit" disabled={helpful === null || status === 'sending'} className="mt-3 rounded-lg bg-emerald-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50">{status === 'sending' ? 'Sending…' : 'Send feedback'}</button>
+        </form>
+      )}
+    </section>
+  );
+};
+
 export const InformationCentre: React.FC = () => {
   const [path, setPath] = useState(getRoute);
   const [query, setQuery] = useState('');
@@ -185,6 +237,7 @@ export const InformationCentre: React.FC = () => {
               </section>)}
             </div>
             {activeArticle.slug === 'community-guidelines' && <a href="/community-guidelines" className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-bold text-white hover:bg-emerald-800">Read the full Community Guidelines <ExternalLink className="h-4 w-4" /></a>}
+            <FeedbackForm articleSlug={activeArticle.slug} />
             <div className="mt-8 rounded-2xl border border-emerald-100 bg-emerald-50 p-5">
               <h2 className="font-extrabold text-slate-900">Still need help?</h2>
               <p className="mt-1 text-sm leading-6 text-slate-700">Contact the official Kumpi support team. Never send your password, wallet PIN or verification codes.</p>
@@ -234,6 +287,7 @@ export const InformationCentre: React.FC = () => {
                   <p className="mt-1 text-sm text-slate-500">Quick answers to common questions about using Kumpi.</p>
                   <label className="mt-4 flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-slate-500"><Search className="h-4 w-4" /><input value={faqQuery} onChange={e => setFaqQuery(e.target.value)} placeholder="Search questions" className="w-full bg-transparent text-sm text-slate-900 outline-none" /></label>
                   <div className="mt-4 divide-y divide-slate-100">{filteredFaqs.map(([question, answer]) => <details key={question} className="py-3"><summary className="cursor-pointer list-none pr-4 text-sm font-bold text-slate-800 marker:hidden">{question}</summary><p className="mt-2 text-sm leading-6 text-slate-600">{answer}</p></details>)}</div>
+                  <FeedbackForm articleSlug="faq" />
                 </section>
 
                 <section className="mt-10 grid gap-4 md:grid-cols-2">
