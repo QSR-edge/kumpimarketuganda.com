@@ -26,7 +26,8 @@ const privacySections = [
   ]},
   { title: '5. Storage, security and retention', paragraphs: [
     'We use technical and organisational measures intended to protect account and platform information. No online service can guarantee absolute security.',
-    'We retain information for as long as reasonably necessary for the purposes described in this policy, including account operation, transaction records, security, dispute handling and legal compliance. Retention periods may vary according to the type of information and applicable requirements.'
+    'We retain information for as long as reasonably necessary for the purposes described in this policy, including account operation, transaction records, security, dispute handling and legal compliance. Retention periods may vary according to the type of information and applicable requirements.',
+    'If you submit optional feedback on an Information Centre article or FAQ, we store the page identifier, your helpfulness choice, any comment you provide and the submission time. We do not request your name or Kumpi account. A temporary one-way hash derived from your network address and the date is used in a separate rate-limit record to reduce abuse; the feedback tables do not store your raw network address. Feedback comments older than 180 days are pruned when the feedback service next processes a submission. Please do not include passwords, wallet PINs, verification codes or other sensitive personal information in feedback.'
   ]},
   { title: '6. Your choices and requests', paragraphs: [
     'You should keep your account details accurate and protect your sign-in credentials. Do not share passwords, verification codes or mobile money PINs.',
@@ -109,7 +110,7 @@ export const PublicLegalPage: React.FC<PublicLegalPageProps> = ({ type }) => {
               <h1 className="text-2xl font-black text-slate-900 sm:text-3xl">{heading}</h1>
             </div>
           </div>
-          <p className="text-sm text-slate-600">Effective date: 1 December 2026 · Last updated: 1 December 2026</p>
+          <p className="text-sm text-slate-600">Effective date: 1 December 2026 · Last updated: 20 December 2026</p>
           <p className="mt-3 text-sm leading-relaxed text-slate-700">
             {isPrivacy
               ? 'This policy describes how Kumpi Market Uganda handles information when you use the marketplace.'
