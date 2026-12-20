@@ -70,7 +70,8 @@ export const HomeView: React.FC = () => {
     settings,
     userLocation,
     setUserLocation,
-    currentUser
+    currentUser,
+    favorites
   } = useApp();
 
   const [allListings, setAllListings] = useState<Advertisement[]>(() => getInitialListings());
@@ -158,11 +159,17 @@ export const HomeView: React.FC = () => {
   }, [refreshDataCounter, currentUser?.id]);
 
   useEffect(() => {
+    const preferredCategoryIds = [...new Set(
+      allListings
+        .filter((ad) => favorites.includes(ad.id))
+        .map((ad) => ad.categoryId)
+        .filter((id): id is string => Boolean(id))
+    )];
     const featured = allListings.filter(a => a && (a.packageId === 'featured' || Boolean(a.isFeatured)));
-    setFeaturedListings(sortListingsByRecommendation(featured, userLocation));
+    setFeaturedListings(sortListingsByRecommendation(featured, userLocation, undefined, preferredCategoryIds));
 
     const local = allListings.filter(a => a && isSameDistrict(a.district, userLocation) && a.packageId !== 'featured' && !a.isFeatured);
-    const localSorted = [...local].sort((a, b) => getTime(b?.createdAt) - getTime(a?.createdAt));
+    const localSorted = sortListingsByRecommendation(local, userLocation, 'relevance', preferredCategoryIds);
     setNearestListings(localSorted.length > 0 ? localSorted : allListings.filter(a => a && isSameDistrict(a.district, userLocation)));
 
     const target = (selectedDistrictFilter || userLocation || '').toLowerCase().trim();
@@ -172,7 +179,7 @@ export const HomeView: React.FC = () => {
       return !target || d === target || d.includes(target) || target.includes(d);
     });
     setDistrictListings([...distMatches].sort((a, b) => getTime(b?.createdAt) - getTime(a?.createdAt)));
-  }, [allListings, userLocation, selectedDistrictFilter]);
+  }, [allListings, userLocation, selectedDistrictFilter, favorites]);
 
   const handleDistrictChange = (d: string) => {
     setSelectedDistrictFilter(d);
