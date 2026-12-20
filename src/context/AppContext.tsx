@@ -65,6 +65,14 @@ export interface SavedSearchItem {
   createdAt: string;
 }
 
+export interface SavedPriceAlert {
+  id: string;
+  listingId: string;
+  listingTitle: string;
+  lastSeenPrice: number;
+  createdAt: string;
+}
+
 interface AppContextType {
   currentUser: User | null;
   firebaseUid: string | null;
@@ -86,6 +94,12 @@ interface AppContextType {
   savedSearches: SavedSearchItem[];
   addSavedSearch: (search: Omit<SavedSearchItem, 'id' | 'createdAt'>) => void;
   removeSavedSearch: (id: string) => void;
+
+  savedPriceAlerts: SavedPriceAlert[];
+  addPriceAlert: (listing: Pick<Advertisement, 'id' | 'title' | 'price'>) => void;
+  removePriceAlert: (listingId: string) => void;
+  isPriceAlertActive: (listingId: string) => boolean;
+  checkPriceAlerts: (listings: Advertisement[]) => void;
 
   currentView: 'home' | 'recent_ads' | 'search' | 'wanted' | 'inbox' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard' | 'community_guidelines' | 'privacy_policy' | 'terms';
   setCurrentView: (view: 'home' | 'recent_ads' | 'search' | 'wanted' | 'inbox' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard' | 'community_guidelines' | 'privacy_policy' | 'terms') => void;
@@ -504,6 +518,17 @@ function loadUserSavedSearches(userId?: string): SavedSearchItem[] {
   }
 }
 
+function loadUserPriceAlerts(userId?: string): SavedPriceAlert[] {
+  if (!userId) return [];
+  try {
+    const stored = localStorage.getItem(`kmu_price_alerts_${userId}`);
+    const parsed = stored ? JSON.parse(stored) : [];
+    return Array.isArray(parsed) ? parsed.filter((item: any) => item && item.listingId && Number(item.lastSeenPrice) > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const isVerifyingAuthRef = useRef<boolean>(false);
   const authVerificationDepthRef = useRef<number>(0);
@@ -568,14 +593,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [savedSearches, setSavedSearches] = useState<SavedSearchItem[]>(() =>
     loadUserSavedSearches(readPersistentSession()?.id)
   );
+  const [savedPriceAlerts, setSavedPriceAlerts] = useState<SavedPriceAlert[]>(() =>
+    loadUserPriceAlerts(readPersistentSession()?.id)
+  );
 
   useEffect(() => {
     if (currentUser?.id) {
       setFavorites(loadUserFavorites(currentUser.id));
       setSavedSearches(loadUserSavedSearches(currentUser.id));
+      setSavedPriceAlerts(loadUserPriceAlerts(currentUser.id));
     } else {
       setFavorites([]);
       setSavedSearches([]);
+      setSavedPriceAlerts([]);
     }
   }, [currentUser?.id]);
 
@@ -1024,6 +1054,55 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } catch {}
     }
     addToast('Saved search removed', 'info');
+  };
+
+  const addPriceAlert = (listing: Pick<Advertisement, 'id' | 'title' | 'price'>) => {
+    if (!currentUser?.id) {
+      addToast('Sign in to receive price alerts.', 'info');
+      openLoginModal();
+      return;
+    }
+    const price = Number(listing.price);
+    if (!listing.id || !Number.isFinite(price) || price <= 0) {
+      addToast('A listed price is required to set a price alert.', 'info');
+      return;
+    }
+    setSavedPriceAlerts((previous) => {
+      if (previous.some((item) => item.listingId === listing.id)) return previous;
+      const next = [{ id: `pa_${Date.now()}`, listingId: listing.id, listingTitle: listing.title || 'Saved listing', lastSeenPrice: price, createdAt: new Date().toISOString() }, ...previous];
+      try { localStorage.setItem(`kmu_price_alerts_${currentUser.id}`, JSON.stringify(next)); } catch {}
+      return next;
+    });
+    addToast('Price alert saved. We will check for price changes when you return to Kumpi.', 'success');
+  };
+
+  const removePriceAlert = (listingId: string) => {
+    const next = savedPriceAlerts.filter((item) => item.listingId !== listingId);
+    setSavedPriceAlerts(next);
+    if (currentUser?.id) {
+      try { localStorage.setItem(`kmu_price_alerts_${currentUser.id}`, JSON.stringify(next)); } catch {}
+    }
+  };
+
+  const isPriceAlertActive = (listingId: string) => savedPriceAlerts.some((item) => item.listingId === listingId);
+
+  const checkPriceAlerts = (listingsToCheck: Advertisement[]) => {
+    if (!currentUser?.id || !Array.isArray(listingsToCheck) || !savedPriceAlerts.length) return;
+    let changed = false;
+    const next = savedPriceAlerts.map((alert) => {
+      const current = listingsToCheck.find((item) => item.id === alert.listingId);
+      const currentPrice = Number(current?.price);
+      if (!current || !Number.isFinite(currentPrice) || currentPrice <= 0 || currentPrice === alert.lastSeenPrice) return alert;
+      changed = true;
+      if (currentPrice < alert.lastSeenPrice) {
+        addToast(`Price dropped for "${current.title || alert.listingTitle}" to UGX ${currentPrice.toLocaleString()}.`, 'success');
+      }
+      return { ...alert, listingTitle: current.title || alert.listingTitle, lastSeenPrice: currentPrice };
+    });
+    if (changed) {
+      setSavedPriceAlerts(next);
+      try { localStorage.setItem(`kmu_price_alerts_${currentUser.id}`, JSON.stringify(next)); } catch {}
+    }
   };
 
   const resetSearch = () => {
@@ -2187,6 +2266,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         savedSearches,
         addSavedSearch,
         removeSavedSearch,
+        savedPriceAlerts,
+        addPriceAlert,
+        removePriceAlert,
+        isPriceAlertActive,
+        checkPriceAlerts,
         currentView,
         setCurrentView,
         dashboardTab,
