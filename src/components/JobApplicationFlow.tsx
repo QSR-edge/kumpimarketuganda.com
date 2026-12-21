@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { jsPDF } from 'jspdf';
 import { createPortal } from 'react-dom';
 import { Advertisement, User } from '../types';
 import { saveUserToD1 } from '../lib/api';
@@ -17,6 +18,34 @@ const section = (title: string, body: string) => body.trim() ? `<h2>${title}</h2
 const entriesHtml = (items: Entry[]) => items.filter(x => Object.values(x).some(Boolean)).map(x => `<div class="entry"><strong>${esc(x.title)}</strong>${x.organization ? ' — ' + esc(x.organization) : ''}<div class="muted">${esc(x.dates)}</div>${x.details ? '<p>'+lines(x.details)+'</p>' : ''}</div>`).join('');
 const documentHtml = (title: string, body: string) => `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{font:11pt Arial,sans-serif;color:#17202a;line-height:1.45;margin:36px}h1{font-size:22pt;margin:0 0 5px}h2{font-size:12pt;text-transform:uppercase;border-bottom:1px solid #777;padding-bottom:4px;margin:18px 0 8px}.muted{color:#555;font-size:9pt}.entry{margin:0 0 10px}p{margin:5px 0}</style></head><body>${body}</body></html>`;
 const makeFile = (name: string, html: string) => new File([html], name, { type: 'application/msword' });
+const makePdfFile = (name: string, title: string, content: string) => {
+  const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
+  const pageWidth = pdf.internal.pageSize.getWidth();
+  const pageHeight = pdf.internal.pageSize.getHeight();
+  const margin = 18;
+  const usableWidth = pageWidth - margin * 2;
+  let y = 22;
+  pdf.setFont('helvetica', 'bold');
+  pdf.setFontSize(18);
+  pdf.text(title, margin, y);
+  y += 12;
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(10.5);
+  const paragraphs = content.split('\\n');
+  for (const paragraph of paragraphs) {
+    const wrapped = pdf.splitTextToSize(paragraph || ' ', usableWidth);
+    for (const line of wrapped) {
+      if (y > pageHeight - 18) {
+        pdf.addPage();
+        y = 20;
+      }
+      pdf.text(line, margin, y);
+      y += 5.5;
+    }
+    y += 1.5;
+  }
+  return new File([pdf.output('arraybuffer')], name, { type: 'application/pdf' });
+};
 const download = (file: File) => { const url = URL.createObjectURL(file); const a = document.createElement('a'); a.href = url; a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1500); };
 
 export const JobApplicationFlow: React.FC<{ listing: Advertisement; currentUser: User | null; onClose: () => void }> = ({ listing, currentUser, onClose }) => {
@@ -71,13 +100,32 @@ export const JobApplicationFlow: React.FC<{ listing: Advertisement; currentUser:
   const letterHtml = documentHtml('Application Letter', `<div>${lines(letter || generatedLetter)}</div>`);
   const submitWhatsApp = async () => {
     const safeName = (cv.fullName || 'Applicant').replace(/[^a-z0-9_-]+/gi, '_');
-    const cvDoc = cvFile();
-    const letterDoc = makeFile(`${safeName}_Application_Letter.doc`, letterHtml);
-    const files = [cvDoc, letterDoc];
-    const message = 'Hello, I am applying for ' + listing.title + '. Please find my CV and application letter attached as two separate documents.';
+    const cvContent = [
+      cv.fullName,
+      [cv.phone, cv.email, cv.location].filter(Boolean).join(' | '),
+      '',
+      'EDUCATION',
+      ...cv.education.filter(x => Object.values(x).some(Boolean)).flatMap(x => [
+        [x.title, x.organization, x.dates].filter(Boolean).join(' — '),
+        x.details
+      ].filter(Boolean)),
+      '',
+      'WORK EXPERIENCE',
+      ...cv.experience.filter(x => Object.values(x).some(Boolean)).flatMap(x => [
+        [x.title, x.organization, x.dates].filter(Boolean).join(' — '),
+        x.details
+      ].filter(Boolean)),
+      '',
+      'SKILLS',
+      cv.skills
+    ].filter((line, index, all) => line !== '' || (index > 0 && all[index - 1] !== '')).join('\\n');
+    const cvPdf = makePdfFile(`${safeName}_CV.pdf`, 'Curriculum Vitae', cvContent);
+    const letterPdf = makePdfFile(`${safeName}_Application_Letter.pdf`, 'Application Letter', letter || generatedLetter);
+    const files = [cvPdf, letterPdf];
+    const message = 'Hello, I am applying for ' + listing.title + '. Please find my CV and application letter attached as two separate PDF documents.';
     try {
       if (!navigator.share || !navigator.canShare || !navigator.canShare({ files })) {
-        window.alert('This browser cannot attach documents to a share. Please open this application in Chrome on Android and try again.');
+        window.alert('This browser cannot attach PDF documents to a share. Please open this application in Chrome on Android and try again.');
         return;
       }
       await navigator.share({
@@ -87,7 +135,7 @@ export const JobApplicationFlow: React.FC<{ listing: Advertisement; currentUser:
       });
     } catch (error) {
       if ((error as DOMException)?.name !== 'AbortError') {
-        window.alert('The documents could not be shared. Please try again in Chrome on Android.');
+        window.alert('The PDF documents could not be shared. Please try again in Chrome on Android.');
       }
     }
   };
