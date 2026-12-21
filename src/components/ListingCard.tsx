@@ -346,7 +346,7 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
                 </button>
               </>
             )}
-          </div>>
+          </div>
         </div>
       </div>
       {showContactOptions && (
