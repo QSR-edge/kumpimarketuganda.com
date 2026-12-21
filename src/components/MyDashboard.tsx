@@ -92,6 +92,7 @@ export const MyDashboard: React.FC = () => {
   const [listings, setListings] = useState<Advertisement[]>([]);
   const [payments, setPayments] = useState<PaymentTransaction[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [recentActivity, setRecentActivity] = useState<Array<{ id: string; event_type: string; page_path: string; label: string; target_id: string; created_at: string }>>([]);
   const activeTab = dashboardTab === 'inquiries' ? 'overview' : (dashboardTab || 'overview');
   const setActiveTab = (tab: typeof dashboardTab) => {
     setDashboardTab(tab);
@@ -475,6 +476,18 @@ export const MyDashboard: React.FC = () => {
       clearInterval(interval);
     };
   }, [renewingAd, renewTxSlug, renewTxRef, renewPayInfo, renewalFeeUgx]);
+
+  useEffect(() => {
+    if (activeTab !== 'analytics' || !currentUser?.id) return;
+    let active = true;
+    const refreshActivity = async () => {
+      const result = await api.getMyActivity();
+      if (active && result?.success && Array.isArray(result.events)) setRecentActivity(result.events);
+    };
+    void refreshActivity();
+    const interval = window.setInterval(() => { void refreshActivity(); }, 5000);
+    return () => { active = false; window.clearInterval(interval); };
+  }, [activeTab, currentUser?.id]);
 
   // Aggregate metrics
   const totalViews = listings.reduce((sum, l) => sum + (l.viewsCount || 0), 0);
@@ -2369,6 +2382,27 @@ export const MyDashboard: React.FC = () => {
               <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Buyer Enquiries</span>
               <p className="text-3xl font-black text-sky-700 tabular-nums">{totalInquiries}</p>
               <p className="text-xs text-slate-500">Recorded enquiries for your listings</p>
+            </div>
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">Recent account activity</h3>
+                <p className="text-xs text-slate-500 mt-0.5">Clicks and page views are saved automatically and refresh every 5 seconds.</p>
+              </div>
+              <span className="text-[10px] text-emerald-700 font-bold">LIVE</span>
+            </div>
+            <div className="divide-y divide-slate-100 max-h-72 overflow-y-auto">
+              {recentActivity.map((event) => (
+                <div key={event.id} className="px-4 py-2.5 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-slate-800 truncate">{event.label || event.event_type.replace(/_/g, ' ')}</p>
+                    <p className="text-[10px] text-slate-500 truncate">{event.page_path}</p>
+                  </div>
+                  <time className="text-[10px] text-slate-500 shrink-0">{new Date(event.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
+                </div>
+              ))}
+              {recentActivity.length === 0 && <p className="px-4 py-6 text-center text-xs text-slate-500">Your activity will appear here as you use Kumpi Market Uganda.</p>}
             </div>
           </div>
           <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
