@@ -753,7 +753,7 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
               )}
 
               {/* Compact Benefits Box */}
-              <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-1.5 text-xs text-slate-800">
+              <div className="hidden bg-white border border-slate-200 rounded-xl p-3 space-y-1.5 text-xs text-slate-800">
                 <div className="flex items-center gap-1.5 font-bold text-slate-900 text-xs">
                   <Sparkles className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                   <span>Homepage Promotional Banner Placement</span>
