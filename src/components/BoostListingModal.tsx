@@ -581,7 +581,7 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
         </div>
 
         {checkoutOpen && txCheckoutUrl && (
-        <div className="fixed inset-0 z-[100] flex flex-col bg-white">
+        <div className="fixed inset-x-0 bottom-0 top-[64px] z-[100] flex flex-col bg-white">
           <div className="shrink-0 bg-emerald-800 text-white shadow-md">
             <div className="flex items-center justify-between gap-3 px-3 py-3">
               <div className="flex min-w-0 items-center gap-2">
