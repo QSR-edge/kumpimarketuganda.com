@@ -99,7 +99,11 @@ export const PricingPackagesModal: React.FC = () => {
   const packageList = getPackagesForAccount(settings, accountUserForFilter, {
     includeRenewal: false,
     includeInactive: false
-  }).map((pkg) => {
+  })
+    // During admin-enabled free posting, keep only the Standard (UGX 2,000) option.
+    // The package remains configured and is displayed as FREE until the setting is disabled.
+    .filter((pkg) => !isFreePosting || pkg.id === 'standard')
+    .map((pkg) => {
     const isStandard = pkg.id === 'standard';
     const effectiveFee =
       isStandard && isFreePosting
