@@ -149,6 +149,7 @@ export const PostAdWizardModal: React.FC = () => {
   const [selectedSubcategory, setSelectedSubcategory] = useState<string>('');
   const [categoryAttributes, setCategoryAttributes] = useState<Record<string, any>>({});
   const selectedCategory = categories.find((category) => category.id === selectedCategoryId);
+  const isJobVacancyPost = selectedCategoryId === 'cat_jobs' && selectedSubcategory === 'Job Vacancies';
   const [title, setTitle] = useState<string>('');
   const [price, setPrice] = useState<string>('');
   const [quantityAvailable, setQuantityAvailable] = useState<string>('1');
@@ -560,7 +561,7 @@ export const PostAdWizardModal: React.FC = () => {
         errors.title = !title.trim() ? 'Ad title is required.' : 'Ad title must be at least 3 characters.';
         missingLabels.push('Ad Title');
       }
-      if (!price || isNaN(Number(price)) || Number(price) <= 0) {
+      if (!isJobVacancyPost && (!price || isNaN(Number(price)) || Number(price) <= 0)) {
         errors.price = 'Enter a valid price greater than UGX 0.';
         missingLabels.push('Price (UGX)');
       }
@@ -590,6 +591,29 @@ export const PostAdWizardModal: React.FC = () => {
           ? 'Contact phone number is required.'
           : 'Enter a valid phone number (at least 8 digits).';
         missingLabels.push('Phone Number');
+      }
+      if (isJobVacancyPost && (!sellerWhatsapp.trim() || sellerWhatsapp.replace(/\\D/g, '').length < 8)) {
+        errors.sellerWhatsapp = 'Enter a valid WhatsApp number so applicants can submit their documents.';
+        missingLabels.push('WhatsApp Number');
+      }
+      if (isJobVacancyPost) {
+        const requiredJobFields: Array<[string, string]> = [
+          ['employerName', 'Employer / Company Name'],
+          ['employmentType', 'Employment Type'],
+          ['experience', 'Experience Required'],
+          ['qualification', 'Qualifications / Skills'],
+          ['salary', 'Salary / Benefits (or state Not Disclosed)'],
+          ['schedule', 'Work Schedule'],
+          ['responsibilities', 'Main Job Responsibilities'],
+          ['applicationDeadline', 'Application Deadline'],
+          ['applicationInstructions', 'How to Apply']
+        ];
+        requiredJobFields.forEach(([key, label]) => {
+          if (!String(categoryAttributes[key] || '').trim()) {
+            errors[`attribute_${key}`] = `${label} is required for a job vacancy.`;
+            missingLabels.push(label);
+          }
+        });
       }
       if (!description.trim() || description.trim().length < 6) {
         errors.description = !description.trim()
@@ -743,8 +767,8 @@ export const PostAdWizardModal: React.FC = () => {
             categoryName: selectedCat ? selectedCat.name : editingListing.categoryName || 'General',
             title: title.trim(),
             description: description.trim(),
-            price: Number(price),
-            quantityAvailable: Math.max(1, Number(quantityAvailable) || 1),
+            price: isJobVacancyPost ? 0 : Number(price),
+            quantityAvailable: isJobVacancyPost ? 1 : Math.max(1, Number(quantityAvailable) || 1),
             priceType,
             condition,
             district,
@@ -1439,14 +1463,14 @@ export const PostAdWizardModal: React.FC = () => {
                       {validationErrors.subcategory && <p className="mt-1 text-[10.5px] font-semibold text-rose-700">{validationErrors.subcategory}</p>}
                     </div>
                   )}
-                  {(selectedCategory?.fields || []).length > 0 && (
+                  {(selectedCategory?.fields || []).filter((field) => !['employerName','responsibilities','applicationDeadline','applicationInstructions'].includes(field.name) || isJobVacancyPost).length > 0 && (
                     <section className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-2.5 space-y-2">
                       <div>
                         <h4 className="text-[11px] font-extrabold text-emerald-950">Category-specific details</h4>
                         <p className="text-[10px] text-slate-600">These details help buyers understand this item.</p>
                       </div>
                       <div className="grid grid-cols-2 gap-2">
-                        {selectedCategory?.fields.map((field) => (
+                        {selectedCategory?.fields.filter((field) => !['employerName','responsibilities','applicationDeadline','applicationInstructions'].includes(field.name) || isJobVacancyPost).map((field) => (
                           <div key={field.name} className="min-w-0">
                             <label className="block text-[10.5px] font-bold text-slate-800 mb-1">{field.label}{field.required && <span className="text-rose-600"> *</span>}</label>
                             {field.type === 'select' ? (
@@ -1491,7 +1515,7 @@ export const PostAdWizardModal: React.FC = () => {
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="block text-[11px] font-bold text-slate-800 mb-1">
-                        Price (UGX) <span className="text-rose-600">*</span>
+                        {isJobVacancyPost ? 'Salary details are entered above' : <>Price (UGX) <span className="text-rose-600">*</span></>}
                       </label>
                       <input
                         type="number"
@@ -1630,7 +1654,7 @@ export const PostAdWizardModal: React.FC = () => {
                     </div>
 
                     <div>
-                      <label className="block text-[11px] font-bold text-slate-800 mb-1">WhatsApp (Opt.)</label>
+                      <label className="block text-[11px] font-bold text-slate-800 mb-1">WhatsApp {isJobVacancyPost ? <span className="text-rose-600">*</span> : '(Opt.)'}</label>
                       <input
                         type="tel"
                         value={sellerWhatsapp}
@@ -1653,7 +1677,7 @@ export const PostAdWizardModal: React.FC = () => {
                       }}
                       aria-invalid={Boolean(validationErrors.description)}
                       rows={3}
-                      placeholder="Describe condition, features, warranty..."
+                      placeholder={isJobVacancyPost ? 'Describe the role, duties, required skills, benefits and application process...' : 'Describe condition, features, warranty...'}
                       className={`w-full px-3 py-2 text-xs bg-slate-50 border rounded-xl resize-none ${
                         validationErrors.description ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
                       }`}
