@@ -107,12 +107,16 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
   const history = Array.isArray(userSubscription?.history) ? userSubscription.history : [];
 
   if (historyOnly) {
-    const paymentEvents = history.flatMap((cycle) => {
+    const paymentEvents = history.reduce<Array<{ id: string; date: string; typeLabel: string; packageName: string; reference: string; validUntil: string; status: string; amountUgx: number }>>((acc, cycle) => {
       if (Array.isArray(cycle.history) && cycle.history.length > 0) {
-        return cycle.history.map((h) => ({ id: h.id, date: h.purchasedAt, typeLabel: h.type.replace(/_/g, ' '), packageName: h.packageName, reference: h.paymentReference || cycle.paymentReference, validUntil: h.newExpiresAt, status: cycle.status, amountUgx: h.amountUgx }));
+        cycle.history.forEach((h) => {
+          acc.push({ id: h.id, date: h.purchasedAt, typeLabel: h.type.replace(/_/g, ' '), packageName: h.packageName, reference: h.paymentReference || cycle.paymentReference, validUntil: h.newExpiresAt, status: cycle.status, amountUgx: h.amountUgx });
+        });
+      } else {
+        acc.push({ id: cycle.id, date: cycle.purchaseDate, typeLabel: 'purchase', packageName: cycle.packageName, reference: cycle.paymentReference, validUntil: cycle.expiresAt, status: cycle.status, amountUgx: cycle.amountUgx });
       }
-      return [{ id: cycle.id, date: cycle.purchaseDate, typeLabel: 'purchase', packageName: cycle.packageName, reference: cycle.paymentReference, validUntil: cycle.expiresAt, status: cycle.status, amountUgx: cycle.amountUgx }];
-    }).sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
+      return acc;
+    }, []).sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0));
 
     return (
       <div className="w-full min-w-0 bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">

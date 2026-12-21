@@ -171,9 +171,9 @@ export const UGANDA_REGIONS: RegionGroup[] = [
   }
 ];
 
-// Flat list of all unique districts/cities
+// Flat list of all unique districts/cities (avoid flatMap for older Android/WebView compatibility)
 export const ALL_DISTRICTS: string[] = Array.from(
-  new Set(UGANDA_REGIONS.flatMap(r => r.districts))
+  new Set(UGANDA_REGIONS.reduce<string[]>((acc, r) => acc.concat(r.districts), []))
 ).sort();
 
 // Array with 'All Districts' at the front for dropdown selectors

@@ -4838,8 +4838,11 @@ export const api = {
 
   setWalletPin: async (payload: { newPin: string; confirmPin: string; recoveryAnswers: Record<string, string> | string[] }, _user?: User | null): Promise<{ success: boolean; hasWalletPin: boolean }> => {
     const recoveryIds = ['first_school', 'favourite_food', 'childhood_friend', 'favourite_colour'];
-    const recoveryAnswers = Array.isArray(payload.recoveryAnswers)
-      ? Object.fromEntries(recoveryIds.map((id, index) => [id, payload.recoveryAnswers[index] || '']))
+    const recoveryAnswers: Record<string, string> = Array.isArray(payload.recoveryAnswers)
+      ? recoveryIds.reduce<Record<string, string>>((acc, id, index) => {
+          acc[id] = (payload.recoveryAnswers as string[])[index] || '';
+          return acc;
+        }, {})
       : payload.recoveryAnswers;
     const res = await fetchAccountWorkerJson<{ success?: boolean; hasWalletPin?: boolean; error?: string }>('', {
       method: 'POST',
@@ -4875,8 +4878,11 @@ export const api = {
 
   setWalletPinRecovery: async (payload: { currentPin: string; recoveryAnswers: Record<string, string> | string[] }, _user?: User | null): Promise<{ success: boolean }> => {
     const recoveryIds = ['first_school', 'favourite_food', 'childhood_friend', 'favourite_colour'];
-    const recoveryAnswers = Array.isArray(payload.recoveryAnswers)
-      ? Object.fromEntries(recoveryIds.map((id, index) => [id, payload.recoveryAnswers[index] || '']))
+    const recoveryAnswers: Record<string, string> = Array.isArray(payload.recoveryAnswers)
+      ? recoveryIds.reduce<Record<string, string>>((acc, id, index) => {
+          acc[id] = (payload.recoveryAnswers as string[])[index] || '';
+          return acc;
+        }, {})
       : payload.recoveryAnswers;
     const res = await fetchAccountWorkerJson<{ success?: boolean; configured?: boolean; error?: string }>('', {
       method: 'POST',
@@ -4892,8 +4898,11 @@ export const api = {
     const token = await getFirebaseIdToken(true);
     if (!token) throw new Error('Please sign in with your Google account again.');
     const recoveryIds = ['first_school', 'favourite_food', 'childhood_friend', 'favourite_colour'];
-    const recoveryAnswers = Array.isArray(payload.recoveryAnswers)
-      ? Object.fromEntries(recoveryIds.map((id, index) => [id, payload.recoveryAnswers[index] || '']))
+    const recoveryAnswers: Record<string, string> = Array.isArray(payload.recoveryAnswers)
+      ? recoveryIds.reduce<Record<string, string>>((acc, id, index) => {
+          acc[id] = (payload.recoveryAnswers as string[])[index] || '';
+          return acc;
+        }, {})
       : payload.recoveryAnswers;
     const res = await fetchAccountWorkerJson<{ success?: boolean; hasWalletPin?: boolean; error?: string }>('', {
       method: 'POST',

@@ -191,7 +191,7 @@ export const InformationCentre: React.FC = () => {
   const activeCategory = localizedCategories.find(item => item[0] === path.split('/').pop());
   const filteredArticles = useMemo(() => {
     const term = query.trim().toLowerCase();
-    return localizedArticles.filter(item => !term || [item.title, item.summary, item.category, ...item.sections.flatMap(section => [section.heading, ...section.body])].join(' ').toLowerCase().includes(term));
+    return localizedArticles.filter(item => !term || [item.title, item.summary, item.category].concat(item.sections.reduce<string[]>((acc, section) => acc.concat([section.heading], section.body), [])).join(' ').toLowerCase().includes(term));
   }, [query, localizedArticles]);
   const filteredFaqs = localizedFaqs.filter(([q, a]) => !faqQuery || `${q} ${a}`.toLowerCase().includes(faqQuery.toLowerCase()));
 

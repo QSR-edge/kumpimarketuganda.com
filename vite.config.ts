@@ -209,10 +209,15 @@ function cspSafeLegacyProbePlugin() {
         // causing them to download & execute BOTH modern AND legacy bundles (~4.5 MB total).
         // The modern bundle is compiled to chrome60/safari12/firefox60/edge79, so any browser
         // executing <script type="module"> with import.meta.url can run it directly.
-        return html.replace(
-          /<script type="module">import'data:text\/javascript,[\s\S]*?window\.__vite_is_modern_browser=true<\/script>/,
-          '<script type="module">try{import.meta.url;window.__vite_is_modern_browser=true}catch(e){}</script>'
-        );
+        return html
+          .replace(
+            /<script type="module">import'data:text\/javascript,[\s\S]*?window\.__vite_is_modern_browser=true<\/script>/,
+            '<script type="module">try{import.meta.url;window.__vite_is_modern_browser=true}catch(e){}</script>'
+          )
+          .replace(
+            'if(window.__vite_is_modern_browser)return;',
+            'if(window.__vite_is_modern_browser)return;window.__kmuLegacyFallbackStarted=true;'
+          );
       },
     },
   };

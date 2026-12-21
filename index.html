@@ -5,6 +5,76 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <script>
       (function() {
+        // Minimal runtime polyfills for older Android Chrome / WebViews / Samsung / Opera / Safari
+        try {
+          if (typeof globalThis === 'undefined') {
+            window.globalThis = window;
+          }
+          if (!Array.prototype.flat) {
+            Array.prototype.flat = function(depth) {
+              var d = depth === undefined ? 1 : Number(depth);
+              if (isNaN(d) || d <= 0) return Array.prototype.slice.call(this);
+              return Array.prototype.reduce.call(this, function(acc, val) {
+                return acc.concat(Array.isArray(val) ? val.flat(d - 1) : val);
+              }, []);
+            };
+          }
+          if (!Array.prototype.flatMap) {
+            Array.prototype.flatMap = function(fn, thisArg) {
+              return Array.prototype.map.call(this, fn, thisArg).flat(1);
+            };
+          }
+          if (!Object.fromEntries) {
+            Object.fromEntries = function(entries) {
+              var out = {};
+              if (entries && typeof entries.forEach === 'function') {
+                entries.forEach(function(pair) {
+                  if (pair && pair.length >= 1) out[pair[0]] = pair[1];
+                });
+              } else if (entries) {
+                for (var i = 0; i < entries.length; i++) {
+                  var p = entries[i];
+                  if (p && p.length >= 1) out[p[0]] = p[1];
+                }
+              }
+              return out;
+            };
+          }
+          if (typeof Promise !== 'undefined' && !Promise.prototype.finally) {
+            Promise.prototype.finally = function(cb) {
+              var P = this.constructor;
+              return this.then(
+                function(val) { return P.resolve(cb()).then(function() { return val; }); },
+                function(err) { return P.resolve(cb()).then(function() { throw err; }); }
+              );
+            };
+          }
+          if (typeof Promise !== 'undefined' && !Promise.allSettled) {
+            Promise.allSettled = function(list) {
+              return Promise.all(Array.prototype.map.call(list, function(item) {
+                return Promise.resolve(item).then(
+                  function(v) { return { status: 'fulfilled', value: v }; },
+                  function(r) { return { status: 'rejected', reason: r }; }
+                );
+              }));
+            };
+          }
+          if (!String.prototype.replaceAll) {
+            String.prototype.replaceAll = function(search, replacement) {
+              if (search instanceof RegExp) {
+                return this.replace(search, replacement);
+              }
+              return this.split(String(search)).join(String(replacement));
+            };
+          }
+          if (typeof AbortController === 'undefined') {
+            window.AbortController = function() {
+              this.signal = { aborted: false, addEventListener: function() {}, removeEventListener: function() {} };
+              this.abort = function() { this.signal.aborted = true; };
+            };
+          }
+        } catch (_) {}
+
         // Clear any lingering APK Google Auth bridge session if not explicitly requested in URL
         if (typeof window !== 'undefined' && !window.location.search.includes('apk_google_auth=1')) {
           try {
@@ -163,10 +233,11 @@
           </div>
         </div>
         <div style="flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px;">
-          <div style="max-width: 320px; width: 100%; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 20px; text-align: center; box-shadow: 0 4px 12px rgba(15,23,42,0.06);">
-            <div style="width: 32px; height: 32px; margin: 0 auto 12px; border: 3px solid #d1fae5; border-top-color: #059669; border-radius: 9999px; animation: kmuBootSpin 0.8s linear infinite;"></div>
+          <div style="max-width: 340px; width: 100%; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 20px; text-align: center; box-shadow: 0 4px 12px rgba(15,23,42,0.06);">
+            <div id="kmu-boot-spinner" style="width: 32px; height: 32px; margin: 0 auto 12px; border: 3px solid #d1fae5; border-top-color: #059669; border-radius: 9999px; animation: kmuBootSpin 0.8s linear infinite;"></div>
             <div id="kmu-boot-status" style="font-size: 14px; font-weight: 700; color: #0f172a; margin-bottom: 4px;">Loading marketplace…</div>
             <div id="kmu-boot-hint" style="font-size: 12px; color: #475569;">Please wait a moment.</div>
+            <div id="kmu-boot-detail" style="display: none; margin-top: 8px; font-size: 11px; color: #64748b; word-break: break-word;"></div>
             <button id="kmu-boot-reload" type="button" style="display: none; margin: 14px auto 0; padding: 10px 18px; border: none; border-radius: 10px; background-color: #059669; color: #ffffff; font-size: 13px; font-weight: 700; cursor: pointer;">Reload page</button>
           </div>
         </div>
@@ -176,13 +247,22 @@
     <script>
       (function() {
         var root = document.getElementById('root');
-        var showRetry = function(msg) {
+        var lastErr = '';
+        var retryTimer = null;
+        var showRetry = function(msg, detail) {
           if (!root || root.dataset.kmuBootComplete === 'true') return;
+          var sp = document.getElementById('kmu-boot-spinner');
           var s = document.getElementById('kmu-boot-status');
           var h = document.getElementById('kmu-boot-hint');
+          var d = document.getElementById('kmu-boot-detail');
           var b = document.getElementById('kmu-boot-reload');
+          if (sp) sp.style.display = 'none';
           if (s) s.textContent = msg || 'Still loading on a slow connection';
           if (h) h.textContent = 'Check your internet connection or tap below to retry.';
+          if (d && detail) {
+            d.textContent = String(detail).slice(0, 140);
+            d.style.display = 'block';
+          }
           if (b) {
             b.style.display = 'inline-block';
             b.onclick = function() { window.location.reload(); };
@@ -193,11 +273,21 @@
           var target = e && e.target;
           var isScriptEl = target && target.tagName === 'SCRIPT';
           var isRuntimeErr = e && (typeof e.message === 'string' && e.message.length > 0);
-          if (isScriptEl || isRuntimeErr) {
-            showRetry('Could not finish loading');
-          }
+          if (!isScriptEl && !isRuntimeErr) return;
+          lastErr = isRuntimeErr ? e.message : ('Script failed: ' + (target.src || 'module'));
+          // Give legacy fallback a chance to boot before showing the error card.
+          if (retryTimer) clearTimeout(retryTimer);
+          var delay = window.__kmuLegacyFallbackStarted ? 8000 : 2500;
+          retryTimer = setTimeout(function() {
+            if (!root || root.dataset.kmuBootComplete === 'true') return;
+            if (window.__kmuLegacyFallbackStarted) {
+              setTimeout(function() { showRetry('Could not finish loading', lastErr); }, 5000);
+              return;
+            }
+            showRetry('Could not finish loading', lastErr);
+          }, delay);
         }, true);
-        setTimeout(function() { showRetry('Taking longer than usual'); }, 12000);
+        setTimeout(function() { showRetry('Taking longer than usual', lastErr); }, 15000);
       })();
     </script>
     <noscript>
