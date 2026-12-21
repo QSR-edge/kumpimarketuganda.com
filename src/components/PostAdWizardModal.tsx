@@ -12,6 +12,7 @@ import { ALL_DISTRICTS } from '../data/districts';
 import {
   getPackagesForAccount,
   isEligibleSubscriptionPackage,
+  isFreePostingEnabled,
   normalizePackagesMap,
   resolveSubscriptionTierId
 } from '../lib/packages';
@@ -242,14 +243,14 @@ export const PostAdWizardModal: React.FC = () => {
   })
     // Free Posting keeps Standard visible as the only available package.
     // Other packages remain configured and return when the setting is disabled.
-    .filter((pkg) => !settings?.freePostingEnabled || pkg.id === 'standard')
+    .filter((pkg) => !isFreePostingEnabled(settings) || pkg.id === 'standard')
     .map((pkg) => {
     const visual = packageVisualForId(pkg.id);
     const qty = Math.max(1, Number(pkg.listingQuantity || 1));
     return {
       id: pkg.id,
       name: pkg.name,
-      feeUgx: settings?.freePostingEnabled
+      feeUgx: isFreePostingEnabled(settings)
         ? 0
         : pkg.id === 'standard' && settings?.standardListingFeeUgx !== undefined
           ? Number(pkg.feeUgx ?? settings.standardListingFeeUgx)
@@ -266,7 +267,7 @@ export const PostAdWizardModal: React.FC = () => {
     };
   });
 
-  const isFreePosting = Boolean(settings?.freePostingEnabled);
+  const isFreePosting = isFreePostingEnabled(settings);
   const isFreeBoost = Boolean(settings?.freeBoostEnabled);
   const currentPkg = publishablePackageList.find(p => p.id === selectedPackageId) || publishablePackageList[0];
   const normalizedPackages = normalizePackagesMap(settings?.packages, settings);
