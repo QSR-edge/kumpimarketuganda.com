@@ -432,3 +432,47 @@
   }
 }
 
+
+
+/* Site-wide readability and keyboard visibility improvements.
+   These rules apply consistently to every public, account and admin screen. */
+@layer utilities {
+  .text-slate-400,
+  .text-gray-400,
+  .text-zinc-400,
+  .text-neutral-400 {
+    color: #475569 !important;
+  }
+
+  .text-slate-500,
+  .text-gray-500,
+  .text-zinc-500,
+  .text-neutral-500 {
+    color: #334155 !important;
+  }
+
+  .placeholder-slate-400::placeholder,
+  .placeholder-slate-500::placeholder,
+  input::placeholder,
+  textarea::placeholder {
+    color: #475569 !important;
+    opacity: 1;
+  }
+}
+
+/* Clear focus indication for links, controls and form fields on every page. */
+#root :where(a, button, input, select, textarea, [role="button"], [tabindex]):focus-visible {
+  outline: 2px solid #047857;
+  outline-offset: 2px;
+}
+
+#root :where(input, select, textarea) {
+  background-color: #ffffff;
+  border-color: #94a3b8;
+}
+
+#root :where(input, select, textarea):disabled {
+  color: #475569;
+  background-color: #e2e8f0;
+  opacity: 1;
+}
