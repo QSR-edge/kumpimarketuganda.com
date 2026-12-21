@@ -222,57 +222,11 @@
     <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" onload="this.onload=null;this.rel='stylesheet'">
     <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
   </head>
-  <body style="margin: 0; padding: 0; background-color: #dbe3ed; color: #0f172a; min-height: 100vh; font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
-    <div id="root" style="min-height: 100vh; background-color: #dbe3ed;">
-      <div id="kmu-boot-shell" style="min-height: 100vh; display: flex; flex-direction: column;">
-        <div style="height: 56px; background-color: #ea580c; color: #ffffff; display: flex; align-items: center; padding: 0 16px; gap: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.12);">
-          <img src="/pwa-192x192.png" alt="Kumpi Market Uganda" width="36" height="36" style="width: 36px; height: 36px; border-radius: 9999px; display: block;" />
-          <div style="min-width: 0;">
-            <div style="font-size: 15px; font-weight: 800; line-height: 1.15; color: #ffffff;">Kumpi Market Uganda</div>
-            <div style="font-size: 11px; font-weight: 500; line-height: 1.2; color: #ffedd5;">Buy &amp; Sell. Connect. Grow.</div>
-          </div>
-        </div>
-        <div style="flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px;">
-          <div style="max-width: 340px; width: 100%; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 20px; text-align: center; box-shadow: 0 4px 12px rgba(15,23,42,0.06);">
-            <div id="kmu-boot-spinner" style="width: 32px; height: 32px; margin: 0 auto 12px; border: 3px solid #d1fae5; border-top-color: #059669; border-radius: 9999px; animation: kmuBootSpin 0.8s linear infinite;"></div>
-            <div id="kmu-boot-status" style="font-size: 14px; font-weight: 700; color: #0f172a; margin-bottom: 4px;">Loading marketplace…</div>
-            <div id="kmu-boot-hint" style="font-size: 12px; color: #475569;">Please wait a moment.</div>
-            <div id="kmu-boot-detail" style="display: none; margin-top: 8px; font-size: 11px; color: #64748b; word-break: break-word;"></div>
-            <button id="kmu-boot-reload" type="button" style="display: none; margin: 14px auto 0; padding: 10px 18px; border: none; border-radius: 10px; background-color: #059669; color: #ffffff; font-size: 13px; font-weight: 700; cursor: pointer;">Reload page</button>
-          </div>
-        </div>
-      </div>
-    </div>
-    <style>@keyframes kmuBootSpin{to{transform:rotate(360deg)}}</style>
+  <body style="margin: 0; padding: 0; background-color: #e9eef4; color: #0f172a; min-height: 100vh; font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+    <div id="root" style="min-height: 100vh; background-color: #e9eef4;"></div>
     <script>
       (function() {
         var root = document.getElementById('root');
-        var lastErr = '';
-        var retryTimer = null;
-        var hasFatalErr = false;
-        var showRetry = function(msg, detail, fatal) {
-          if (!root || root.dataset.kmuBootComplete === 'true') return;
-          var sp = document.getElementById('kmu-boot-spinner');
-          var s = document.getElementById('kmu-boot-status');
-          var h = document.getElementById('kmu-boot-hint');
-          var d = document.getElementById('kmu-boot-detail');
-          var b = document.getElementById('kmu-boot-reload');
-          if (sp && fatal) sp.style.display = 'none';
-          if (s) s.textContent = msg || 'Still loading on a slow connection…';
-          if (h) {
-            h.textContent = fatal
-              ? 'Check your internet connection or tap below to retry.'
-              : 'Your connection seems slow — still loading in the background.';
-          }
-          if (d && detail) {
-            d.textContent = String(detail).slice(0, 140);
-            d.style.display = 'block';
-          }
-          if (b) {
-            b.style.display = 'inline-block';
-            b.onclick = function() { window.location.reload(); };
-          }
-        };
         var isAppScriptSrc = function(src) {
           if (!src) return false;
           try {
@@ -298,11 +252,6 @@
               window.System.import(entrySrc);
             }
           };
-          s.onerror = function() {
-            hasFatalErr = true;
-            lastErr = 'Script failed: ' + polyfillSrc;
-            showRetry('Could not finish loading', lastErr, true);
-          };
           (document.body || document.head).appendChild(s);
           return true;
         };
@@ -310,43 +259,13 @@
         window.addEventListener('error', function(e) {
           if (!root || root.dataset.kmuBootComplete === 'true') return;
           var target = e && e.target;
-          var isScriptEl = target && target.tagName === 'SCRIPT';
-          if (isScriptEl) {
+          if (target && target.tagName === 'SCRIPT') {
             var failedSrc = target.src || '';
-            // Ignore optional third-party / analytics / ad-blocked scripts (e.g. Cloudflare Insights beacon)
-            if (!isAppScriptSrc(failedSrc)) return;
-            // If the modern ES module failed (CSP, outdated browser, or flaky 3G drop), try the legacy bundle once
-            if (failedSrc.indexOf('legacy') === -1 && loadLegacyOnce()) {
-              if (retryTimer) clearTimeout(retryTimer);
-              retryTimer = setTimeout(function() {
-                if (!root || root.dataset.kmuBootComplete === 'true') return;
-                showRetry('Could not finish loading', 'Script failed: ' + failedSrc, true);
-              }, 15000);
-              return;
+            if (isAppScriptSrc(failedSrc) && failedSrc.indexOf('legacy') === -1) {
+              loadLegacyOnce();
             }
-            lastErr = 'Script failed: ' + (failedSrc || 'module');
-            hasFatalErr = true;
-          } else {
-            var msg = e && typeof e.message === 'string' ? e.message : '';
-            if (!msg || msg === 'Script error.') return;
-            // Ignore harmless ResizeObserver / third-party errors during boot
-            if (msg.indexOf('ResizeObserver') !== -1) return;
-            lastErr = msg;
-            hasFatalErr = true;
           }
-          if (retryTimer) clearTimeout(retryTimer);
-          var delay = window.__kmuLegacyFallbackStarted ? 12000 : 4000;
-          retryTimer = setTimeout(function() {
-            if (!root || root.dataset.kmuBootComplete === 'true') return;
-            showRetry('Could not finish loading', lastErr, true);
-          }, delay);
         }, true);
-        setTimeout(function() {
-          if (!root || root.dataset.kmuBootComplete === 'true') return;
-          if (!hasFatalErr) {
-            showRetry('Still loading…', '', false);
-          }
-        }, 12000);
       })();
     </script>
     <noscript>
