@@ -54,6 +54,7 @@ export interface User {
   ambassadorTotalEarned?: number;
   hasWalletPin?: boolean;
   walletPinUpdatedAt?: string;
+  cvProfile?: Record<string, any>;
 }
 
 export interface CategoryFieldConfig {
