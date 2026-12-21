@@ -4,6 +4,7 @@ import { detectDeviceLocationAuto } from '../lib/location';
 import { UGANDA_REGIONS, ALL_DISTRICTS } from '../data/districts';
 import { inferRegionFromDistrict } from '../lib/packages';
 import { GMAIL_ONLY_ERROR, isAllowedGmailEmail } from '../lib/sanitize';
+import { LiquidLoadingOverlay } from './LiquidLoadingOverlay';
 import {
   X,
   Lock,
@@ -1164,6 +1165,7 @@ export const AuthModal: React.FC = () => {
           )}
         </div>
       </div>
+      {(googleLoading || loginLoading) && <LiquidLoadingOverlay />}
     </div>
   );
 };
