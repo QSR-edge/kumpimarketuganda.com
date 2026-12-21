@@ -216,7 +216,8 @@ const AppContent: React.FC = () => {
       const target = event.target instanceof Element ? event.target.closest('button,a,[role="button"],[data-track]') : null;
       if (!target) return;
       if (target.closest('form') && target.matches('button[type="submit"],input[type="submit"]')) return;
-      const label = target.getAttribute('aria-label') || target.getAttribute('data-track-label') || target.getAttribute('title') || target.textContent || '';
+      if (target.closest('[data-private-message],[data-chat-message],[data-message],.private-message,.chat-message')) return;
+      const label = target.getAttribute('aria-label') || target.getAttribute('data-track-label') || target.getAttribute('title') || (target.tagName === 'BUTTON' ? target.textContent : '') || target.tagName.toLowerCase();
       const cleanLabel = label.replace(/\s+/g, ' ').trim().slice(0, 100);
       if (!cleanLabel) return;
       record('click', cleanLabel, target.getAttribute('data-track-id') || '');
