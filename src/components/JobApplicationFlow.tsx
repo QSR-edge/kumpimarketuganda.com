@@ -55,6 +55,65 @@ const makePdfFile = (name: string, title: string, content: string) => {
   }
   return new File([pdf.output('blob')], name, { type: 'application/pdf', lastModified: Date.now() });
 };
+const makeProfessionalCvPdf = (name: string, cv: CV) => {
+  const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
+  const width = pdf.internal.pageSize.getWidth();
+  const height = pdf.internal.pageSize.getHeight();
+  const left = 18, right = 18, usable = width - left - right;
+  let y = 20;
+  const ensure = (space = 8) => { if (y + space > height - 17) { pdf.addPage(); y = 20; } };
+  const write = (value: string, size = 9.5, bold = false) => {
+    if (!value?.trim()) return;
+    pdf.setFont('helvetica', bold ? 'bold' : 'normal'); pdf.setFontSize(size);
+    const wrapped = pdf.splitTextToSize(value, usable);
+    wrapped.forEach((line: string) => { ensure(5); pdf.text(line, left, y); y += 4.7; });
+  };
+  const sectionPdf = (heading: string, values: string[]) => {
+    const clean = values.filter(v => !!String(v || '').trim());
+    if (!clean.length) return;
+    ensure(13); y += 3;
+    pdf.setFillColor(18, 78, 68); pdf.rect(left, y - 3.5, 2, 6, 'F');
+    pdf.setTextColor(18, 78, 68); pdf.setFont('helvetica', 'bold'); pdf.setFontSize(10);
+    pdf.text(heading.toUpperCase(), left + 5, y + 1); y += 7;
+    pdf.setTextColor(35, 42, 48);
+    clean.forEach(v => write(v));
+  };
+  const entries = (items: Entry[]) => items.filter(x => Object.values(x).some(Boolean)).map(x =>
+    [x.title, x.organization, x.dates].filter(Boolean).join(' | ') + (x.details ? '\n' + x.details : '')
+  );
+  pdf.setFillColor(18, 78, 68); pdf.rect(0, 0, width, 39, 'F');
+  pdf.setTextColor(255,255,255); pdf.setFont('helvetica','bold'); pdf.setFontSize(21);
+  pdf.text(pdf.splitTextToSize(cv.fullName || 'Curriculum Vitae', usable), left, 17);
+  pdf.setFont('helvetica','normal'); pdf.setFontSize(8.5);
+  const contact = [cv.phone,cv.email,cv.location,cv.linkedin,cv.portfolio].filter(Boolean).join('  |  ');
+  pdf.text(pdf.splitTextToSize(contact, usable), left, 29);
+  y = 48; pdf.setTextColor(35,42,48);
+  sectionPdf('Professional Profile', [cv.professionalSummary]);
+  sectionPdf('Work Experience', entries(cv.experience));
+  sectionPdf('Education', entries(cv.education));
+  sectionPdf('Key Skills', [cv.skills]);
+  sectionPdf('Languages', [cv.languages]);
+  sectionPdf('Certifications & Training', [...entries(cv.certifications), cv.additionalTraining]);
+  sectionPdf('Projects', entries(cv.projects));
+  sectionPdf('Volunteering & Community Involvement', entries(cv.volunteering));
+  sectionPdf('Professional Memberships', entries(cv.memberships));
+  sectionPdf('Achievements & Awards', [cv.achievements]);
+  sectionPdf('Publications & Presentations', [cv.publications]);
+  sectionPdf('Additional Details', [
+    cv.dateOfBirth && 'Date of birth: ' + cv.dateOfBirth,
+    cv.nationality && 'Nationality: ' + cv.nationality,
+    cv.availability && 'Availability: ' + cv.availability,
+    cv.drivingPermit && 'Driving permit: ' + cv.drivingPermit,
+    cv.interests && 'Interests: ' + cv.interests
+  ].filter(Boolean) as string[]);
+  sectionPdf('References', [cv.references]);
+  for (let page = 1; page <= pdf.getNumberOfPages(); page++) {
+    pdf.setPage(page); pdf.setTextColor(120,130,135); pdf.setFontSize(8);
+    pdf.text('Curriculum Vitae', left, height - 8);
+    pdf.text(String(page) + ' / ' + pdf.getNumberOfPages(), width - right, height - 8, { align: 'right' });
+  }
+  return new File([pdf.output('blob')], name, { type: 'application/pdf', lastModified: Date.now() });
+};
 const download = (file: File) => { const url = URL.createObjectURL(file); const a = document.createElement('a'); a.href = url; a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1500); };
 
 export const JobApplicationFlow: React.FC<{ listing: Advertisement; currentUser: User | null; onClose: () => void }> = ({ listing, currentUser, onClose }) => {
@@ -136,7 +195,7 @@ export const JobApplicationFlow: React.FC<{ listing: Advertisement; currentUser:
       '', 'REFERENCES', cv.references,
       '', 'ONLINE PROFILES', [cv.linkedin,cv.portfolio].filter(Boolean).join(' | ')
     ].filter((line, index, all) => line !== '' || (index > 0 && all[index - 1] !== '')).join('\n');
-    const cvPdf = makePdfFile(`${safeName}_CV.pdf`, 'Curriculum Vitae', cvContent);
+    const cvPdf = makeProfessionalCvPdf(`${safeName}_CV.pdf`, cv);
     const letterPdf = makePdfFile(`${safeName}_Application_Letter.pdf`, 'Application Letter', letter || generatedLetter);
     const files = [cvPdf, letterPdf];
     const message = 'Hello, I am applying for ' + listing.title + '. Please find my CV and application letter attached as two separate PDF documents.';
