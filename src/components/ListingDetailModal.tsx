@@ -79,7 +79,7 @@ export const ListingDetailModal: React.FC = () => {
   const [sellerRatingInput, setSellerRatingInput] = useState(0);
   const [isSavingRating, setIsSavingRating] = useState(false);
   const [showJobApplication, setShowJobApplication] = useState(false);
-  const isJobVacancy = listing?.categoryId === 'cat_jobs' && /job vacancies/i.test(String(listing?.subcategory || ''));
+  const isJobVacancy = listing?.categoryId === 'cat_jobs';
 
   useEffect(() => {
     if (!listing?.id) return;
