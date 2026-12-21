@@ -101,6 +101,9 @@ export function sortListingsByRecommendation(
   const dismissed = new Set((signals.dismissedListingIds ?? []).map(normaliseId));
   const blockedSellers = new Set((signals.blockedSellerIds ?? []).map(normaliseId));
   const now = Date.now();
+  const eligible = list.filter(listing =>
+    !dismissed.has(normaliseId(listing.id)) && !blockedSellers.has(normaliseId(listing.sellerId))
+  );
 
   const score = (listing: Advertisement): number => {
     if (dismissed.has(normaliseId(listing.id)) || blockedSellers.has(normaliseId(listing.sellerId))) {
@@ -121,10 +124,9 @@ export function sortListingsByRecommendation(
       freshnessScore(listing, now);
   };
 
-  return list.sort((a, b) => {
+  return eligible.sort((a, b) => {
     const difference = score(b) - score(a);
     if (Number.isFinite(difference) && difference !== 0) return difference;
-    if (difference === Number.NEGATIVE_INFINITY) return 0;
     return getTime(b.createdAt) - getTime(a.createdAt);
   });
 }
