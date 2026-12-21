@@ -247,7 +247,7 @@ export const InformationCentre: React.FC = () => {
           <article className="mx-auto max-w-3xl">
             <button onClick={() => navigate('/information-centre')} className="mb-5 inline-flex items-center gap-2 text-sm font-semibold text-emerald-800 hover:text-emerald-950"><ArrowLeft className="h-4 w-4" /> All help topics</button>
             <p className="mb-2 text-xs font-bold uppercase tracking-wider text-emerald-700">{categoryLabels[language][activeArticle.category] || t.help}</p>
-            <h1 className="text-3xl font-black tracking-tight text-slate-950 sm:text-4xl">{activeArticle.title}</h1>
+            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-950 leading-tight">{activeArticle.title}</h1>
             <p className="mt-3 text-lg leading-relaxed text-slate-600">{activeArticle.summary}</p>
             <div className="mt-7 flex flex-wrap items-center gap-3 border-y border-slate-200 py-3 text-xs text-slate-500">
               <span className="inline-flex items-center gap-1.5"><ShieldCheck className="h-4 w-4 text-emerald-700" /> Official Kumpi Market Uganda information</span>
@@ -277,7 +277,7 @@ export const InformationCentre: React.FC = () => {
         ) : activeCategory ? (
           <section className="mx-auto max-w-4xl">
             <button onClick={() => navigate('/information-centre')} className="mb-5 inline-flex items-center gap-2 text-sm font-semibold text-emerald-800"><ArrowLeft className="h-4 w-4" /> All topics</button>
-            <h1 className="text-3xl font-black text-slate-950">{activeCategory[1]}</h1>
+            <h1 className="text-2xl font-black text-slate-950 leading-tight">{activeCategory[1]}</h1>
             <p className="mt-2 text-slate-600">{t.intro}</p>
             <div className="mt-6 grid gap-3 sm:grid-cols-2">
               {localizedArticles.filter(item => item.category === activeCategory[0]).map(item => <LinkButton key={item.slug} to={`/information-centre/article/${item.slug}`}><strong className="block text-sm text-slate-900">{item.title}</strong><span className="mt-1 block text-xs leading-5 text-slate-500">{item.summary}</span></LinkButton>)}
@@ -288,7 +288,7 @@ export const InformationCentre: React.FC = () => {
             <section className="overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-slate-900 to-emerald-950 px-5 py-9 text-white sm:px-9 sm:py-12">
               <div className="max-w-3xl">
                 <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-emerald-100"><ShieldCheck className="h-4 w-4" /> Official help and information</div>
-                <h1 className="text-3xl font-black tracking-tight sm:text-4xl">{t.centre === "Information Centre" ? "Kumpi Market Uganda Information Centre" : language === "sw" ? "Kituo cha Taarifa cha Kumpi Market Uganda" : "Ekifo ky’Amawulire ekya Kumpi Market Uganda"}</h1>
+                <h1 className="text-2xl sm:text-3xl font-black tracking-tight leading-tight">{t.centre === "Information Centre" ? "Kumpi Market Uganda Information Centre" : language === "sw" ? "Kituo cha Taarifa cha Kumpi Market Uganda" : "Ekifo ky’Amawulire ekya Kumpi Market Uganda"}</h1>
                 <p className="mt-3 max-w-2xl text-sm leading-7 text-slate-200 sm:text-base">{t.intro}</p>
                 <label className="mt-6 flex max-w-2xl items-center gap-3 rounded-xl bg-white px-4 py-3 text-slate-500 shadow-lg">
                   <Search className="h-5 w-5 shrink-0" /><input value={query} onChange={e => setQuery(e.target.value)} placeholder={t.search} className="w-full bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400" aria-label={t.search} />
