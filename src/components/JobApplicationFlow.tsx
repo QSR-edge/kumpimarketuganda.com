@@ -188,7 +188,8 @@ export const JobApplicationFlow: React.FC<{ listing: Advertisement; currentUser:
     const cvPdf = makeProfessionalCvPdf(`${safeName}_CV.pdf`, cv);
     const letterPdf = makePdfFile(`${safeName}_Application_Letter.pdf`, 'Application Letter', letter || generatedLetter);
     const files = [cvPdf, letterPdf];
-    const message = 'Hello, I am applying for ' + listing.title + '. Please find my CV and application letter attached as two separate PDF documents.';
+    const employer = listing.attributes?.employerName || listing.sellerName || 'Hiring Team';
+    const message = `Hello ${employer},\n\nI saw your job vacancy for the ${listing.title} position advertised on Kumpi Market Uganda, and I am interested in applying.\n\nI have attached my CV and application letter as two separate PDF documents for your review. Kindly take a look at my application and let me know if you need any further information.\n\nThank you for your time and consideration.\n\nKind regards,\n${cv.fullName}\n${cv.phone}\n${cv.email}`;
     try {
       if (navigator.share && (!navigator.canShare || navigator.canShare({ files }))) {
         await navigator.share({
