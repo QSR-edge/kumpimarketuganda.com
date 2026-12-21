@@ -1356,16 +1356,9 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' | 'w
                     required
                   />
                 </div>
-                {!hasValidProfilePhone ? (
+                {!hasValidProfilePhone && (
                   <p className="text-[11px] text-rose-700 font-semibold mt-1">
                     Add a valid phone number in My Profile first. Withdrawals cannot be edited here.
-                  </p>
-                ) : (
-                  <p className="text-[11px] text-slate-500 mt-1">
-                    Locked to your profile phone number. To change it, update your phone number in Profile. Processed via JjumaPay{' '}
-                    {requireManualApproval || !jjumaWithdrawalConfigured
-                      ? 'upon admin approval.'
-                      : 'automatically.'}
                   </p>
                 )}
               </div>
