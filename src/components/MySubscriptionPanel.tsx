@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { getEligibleSubscriptionPackages, resolveSubscriptionTierId } from '../lib/packages';
+import { getEligibleSubscriptionPackages, isFreePostingEnabled, resolveSubscriptionTierId } from '../lib/packages';
 import {
   Crown,
   Calendar,
@@ -89,6 +89,7 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
     );
   }
 
+  const isFreePosting = isFreePostingEnabled(settings);
   const eligiblePackages = getEligibleSubscriptionPackages(settings);
   const sub = userSubscription?.subscription || null;
   const hasSub = Boolean(userSubscription?.hasSubscription && sub);
@@ -252,7 +253,7 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
                   : subscriptionLoadError
                     ? 'Unable to verify your package'
                     : confirmedNoPlan
-                      ? 'Unlock a Premium Account Package'
+                      ? (isFreePosting ? 'Free Posting Is Active' : 'Unlock a Premium Account Package')
                       : 'Checking your package status…'}
             </h2>
           </div>
@@ -288,7 +289,7 @@ export const MySubscriptionPanel: React.FC<MySubscriptionPanelProps> = ({
             </button>
           )}
 
-          {(confirmedNoPlan || (hasSub && activeTierIdx < eligiblePackages.length - 1)) && (
+          {!isFreePosting && (confirmedNoPlan || (hasSub && activeTierIdx < eligiblePackages.length - 1)) && (
             <button
               type="button"
               onClick={() =>
