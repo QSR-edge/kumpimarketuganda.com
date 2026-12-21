@@ -31,7 +31,7 @@ const makePdfFile = (name: string, title: string, content: string) => {
   y += 12;
   pdf.setFont('helvetica', 'normal');
   pdf.setFontSize(10.5);
-  const paragraphs = content.split('\\n');
+  const paragraphs = content.split('\n');
   for (const paragraph of paragraphs) {
     const wrapped = pdf.splitTextToSize(paragraph || ' ', usableWidth);
     for (const line of wrapped) {
@@ -44,7 +44,7 @@ const makePdfFile = (name: string, title: string, content: string) => {
     }
     y += 1.5;
   }
-  return new File([pdf.output('arraybuffer')], name, { type: 'application/pdf' });
+  return new File([pdf.output('blob')], name, { type: 'application/pdf', lastModified: Date.now() });
 };
 const download = (file: File) => { const url = URL.createObjectURL(file); const a = document.createElement('a'); a.href = url; a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1500); };
 
@@ -118,25 +118,30 @@ export const JobApplicationFlow: React.FC<{ listing: Advertisement; currentUser:
       '',
       'SKILLS',
       cv.skills
-    ].filter((line, index, all) => line !== '' || (index > 0 && all[index - 1] !== '')).join('\\n');
+    ].filter((line, index, all) => line !== '' || (index > 0 && all[index - 1] !== '')).join('\n');
     const cvPdf = makePdfFile(`${safeName}_CV.pdf`, 'Curriculum Vitae', cvContent);
     const letterPdf = makePdfFile(`${safeName}_Application_Letter.pdf`, 'Application Letter', letter || generatedLetter);
     const files = [cvPdf, letterPdf];
     const message = 'Hello, I am applying for ' + listing.title + '. Please find my CV and application letter attached as two separate PDF documents.';
     try {
-      if (!navigator.share || !navigator.canShare || !navigator.canShare({ files })) {
-        window.alert('This browser cannot attach PDF documents to a share. Please open this application in Chrome on Android and try again.');
+      if (navigator.share && (!navigator.canShare || navigator.canShare({ files }))) {
+        await navigator.share({
+          files,
+          title: 'Job application - ' + listing.title,
+          text: message
+        });
         return;
       }
-      await navigator.share({
-        files,
-        title: 'Job application - ' + listing.title,
-        text: message
-      });
+      throw new Error('File sharing is not supported by this browser.');
     } catch (error) {
-      if ((error as DOMException)?.name !== 'AbortError') {
-        window.alert('The PDF documents could not be shared. Please try again in Chrome on Android.');
-      }
+      if ((error as DOMException)?.name === 'AbortError') return;
+      // Keep the application usable if Android or the browser refuses file sharing.
+      download(cvPdf);
+      window.setTimeout(() => download(letterPdf), 700);
+      const fallbackMessage = message + ' The two PDF files have been downloaded separately; please attach both files in this WhatsApp chat.';
+      window.setTimeout(() => {
+        window.location.href = 'https://wa.me/?text=' + encodeURIComponent(fallbackMessage);
+      }, 1100);
     }
   };
   const valid = cv.fullName.trim() && cv.phone.trim() && cv.email.trim() && cv.location.trim();
