@@ -70,19 +70,38 @@ export const JobApplicationFlow: React.FC<{ listing: Advertisement; currentUser:
   };
   const letterHtml = documentHtml('Application Letter', `<div>${lines(letter || generatedLetter)}</div>`);
   const submitWhatsApp = async () => {
-    const cvDoc=cvFile();
-    const letterDoc=makeFile(`${(cv.fullName || 'Applicant').replace(/[^a-z0-9_-]+/gi,'_')}_Application_Letter.doc`,letterHtml);
-    const message=`Hello, I am applying for ${listing.title}. Please find my CV and application letter attached as two separate documents.`;
-    try {
-      if (navigator.share && navigator.canShare?.({ files: [cvDoc,letterDoc] })) {
-        await navigator.share({ files:[cvDoc,letterDoc], title:`Application: ${listing.title}`, text:message });
+    const cvDoc = cvFile();
+    const letterDoc = makeFile(\`\${(cv.fullName || 'Applicant').replace(/[^a-z0-9_-]+/gi,'_')}_Application_Letter.doc\`, letterHtml);
+    const message = \`Hello, I am applying for \${listing.title}. Please find my CV and application letter attached as two separate documents.\`;
+    const phone = String(listing.sellerWhatsapp || listing.sellerPhone || '').replace(/\\D/g, '');
+    const whatsappUrl = phone
+      ? \`https://wa.me/\${phone}?text=\${encodeURIComponent(message)}\`
+      : \`https://wa.me/?text=\${encodeURIComponent(message)}\`;
+
+    // When supported, share both documents together; WhatsApp can receive them
+    // as two separate attachments from the Android share sheet.
+    if (navigator.share && navigator.canShare?.({ files: [cvDoc, letterDoc] })) {
+      try {
+        await navigator.share({
+          files: [cvDoc, letterDoc],
+          title: \`Application: \${listing.title}\`,
+          text: message,
+        });
         return;
+      } catch (error: any) {
+        if (error?.name === 'AbortError') return;
       }
-    } catch (error:any) { if (error?.name === 'AbortError') return; }
-    download(cvDoc); download(letterDoc);
-    const phone=String(listing.sellerWhatsapp || listing.sellerPhone || '').replace(/\\D/g,'');
-    const url=phone ? `https://wa.me/${phone}?text=${encodeURIComponent(message)}` : `https://wa.me/?text=${encodeURIComponent(message)}`;
-    window.open(url,'_blank','noopener,noreferrer');
+    }
+
+    // Launch WhatsApp during the button tap, before starting file downloads.
+    // This avoids mobile browsers blocking the WhatsApp window after downloads.
+    const whatsappWindow = window.open(whatsappUrl, '_blank');
+    if (!whatsappWindow) window.location.assign(whatsappUrl);
+
+    // File attachments cannot be added to a wa.me URL. Keep both documents
+    // separate for browsers that do not support sharing files directly.
+    download(cvDoc);
+    download(letterDoc);
   };
   const valid = cv.fullName.trim() && cv.phone.trim() && cv.email.trim() && cv.location.trim();
   return createPortal(<div className="fixed inset-x-0 bottom-0 z-[9999] bg-black/60 flex items-center justify-center p-2" style={{ top: `${overlayTop}px` }}><div className="bg-white w-[calc(100vw-16px)] max-w-sm h-full max-h-full rounded-lg shadow-xl flex flex-col min-h-0 overflow-hidden"><header className="px-3 py-2 border-b flex items-center justify-between gap-2 shrink-0"><div><h2 className="font-extrabold text-lg">{step==='cv'?'Make your CV':'Application Letter'}</h2><p className="text-xs text-slate-500">{listing.title}</p></div><button onClick={onClose} aria-label="Close"><X/></button></header><div className="px-3 py-2 flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-2">
