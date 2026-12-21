@@ -37,6 +37,7 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
   const [isCheckingStatus, setIsCheckingStatus] = useState<boolean>(false);
   const [initError, setInitError] = useState<string>('');
   const [formWarning, setFormWarning] = useState<string>('');
+  const [checkoutOpen, setCheckoutOpen] = useState<boolean>(false);
 
   // JJuma session states
   const [txSlug, setTxSlug] = useState<string>('');
@@ -422,8 +423,9 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
       if (res?.redirectRequired && res?.checkoutUrl) {
         const safeRedirectUrl = getSafeJjumaHostedUrl(res.checkoutUrl, activeSlug);
         if (safeRedirectUrl) {
-          addToast('Opening Jjuma Hosted Checkout...', 'info');
-          window.location.href = safeRedirectUrl;
+          setTxCheckoutUrl(safeRedirectUrl);
+          setCheckoutOpen(true);
+          addToast('Jjuma secure checkout opened inside Kumpi Market.', 'info');
           return;
         }
       }
@@ -490,7 +492,8 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
         feePaidUgx: chargeAmount,
         durationDays
       });
-      window.location.href = hostedUrl;
+      setTxCheckoutUrl(hostedUrl);
+      setCheckoutOpen(true);
     } catch (err: any) {
       addToast(err?.message || 'Unable to open Jjuma Hosted Checkout.', 'error');
     } finally {
@@ -549,7 +552,7 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-md bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[88dvh] my-auto"
+        className="relative w-full max-w-md bg-[#e2e8f0] rounded-2xl shadow-2xl border border-slate-500 overflow-hidden flex flex-col max-h-[88dvh] my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -576,8 +579,36 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
           </button>
         </div>
 
-        {/* Scrollable Content */}
-        <div className="flex-1 min-h-0 p-4 sm:p-5 space-y-3 overflow-y-auto">
+        {checkoutOpen && txCheckoutUrl && (
+        <div className="absolute inset-0 z-30 flex flex-col bg-slate-950 rounded-2xl overflow-hidden">
+          <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-3 bg-[#172554] border-b border-slate-700 text-white">
+            <div className="min-w-0">
+              <h4 className="text-sm font-black">Secure payment</h4>
+              <p className="text-[11px] text-slate-200 truncate">Jjuma Hosted Checkout • Kumpi Market</p>
+            </div>
+            <button type="button" onClick={() => setCheckoutOpen(false)} className="shrink-0 rounded-lg border border-slate-500 bg-slate-800 hover:bg-slate-700 px-3 py-2 text-xs font-bold text-white">
+              Back to boost
+            </button>
+          </div>
+          <div className="flex-1 min-h-0 bg-slate-900">
+            <iframe
+              title="Jjuma secure hosted payment"
+              src={txCheckoutUrl}
+              className="w-full h-full border-0 bg-white"
+              allow="payment"
+              referrerPolicy="strict-origin-when-cross-origin"
+              sandbox="allow-forms allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation"
+            />
+          </div>
+          <div className="shrink-0 px-3 py-2 bg-[#172554] border-t border-slate-700 flex items-center justify-between gap-2">
+            <span className="text-[10px] text-slate-200">If the gateway blocks in-app display, open secure checkout separately.</span>
+            <a href={txCheckoutUrl} target="_blank" rel="noopener noreferrer" className="shrink-0 text-xs font-bold text-amber-300 underline">Open externally</a>
+          </div>
+        </div>
+      )}
+
+      {/* Scrollable Content */}
+        <div className="flex-1 min-h-0 p-4 sm:p-5 space-y-3 overflow-y-auto bg-[#dbe3ed]">
           {formWarning && (
             <div role="alert" className="p-2.5 bg-rose-50 border border-rose-300 rounded-xl flex items-start gap-2 text-[11px] text-rose-900">
               <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
@@ -595,7 +626,7 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
           ) : (
             <>
               {/* Target Ad Info Card */}
-              <div className="p-3 bg-amber-50/70 border border-amber-200/80 rounded-xl flex items-center gap-3">
+              <div className="p-3 bg-[#cbd5e1] border border-slate-400 rounded-xl flex items-center gap-3">
                 <img
                   src={listing.images?.[0] || '/assets/images/hero_marketplace_uganda_1792597314940.jpg'}
                   alt={listing.title}
@@ -627,7 +658,7 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
               ) : (
                 <div className="space-y-3">
                   {/* Cost summary */}
-                  <div className="flex items-center justify-between p-3 bg-slate-100 rounded-xl border border-slate-200">
+                  <div className="flex items-center justify-between p-3 bg-[#cbd5e1] rounded-xl border border-slate-400">
                     <div className="space-y-0.5">
                       <span className="text-xs font-bold text-slate-700">Boost Duration</span>
                       <p className="text-[11px] text-slate-500">{durationDays} Days on Homepage Banner</p>
@@ -722,7 +753,7 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
               )}
 
               {/* Compact Benefits Box */}
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5 text-xs text-slate-700">
+              <div className="bg-[#cbd5e1] border border-slate-400 rounded-xl p-3 space-y-1.5 text-xs text-slate-800">
                 <div className="flex items-center gap-1.5 font-bold text-slate-900 text-xs">
                   <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                   <span>Homepage Promotional Banner Placement</span>
@@ -736,7 +767,7 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
         </div>
 
         {/* Sticky Always-Visible Payment Footer */}
-        <div className="shrink-0 border-t border-slate-200 bg-white px-4 py-3 sm:px-5 space-y-2 shadow-[0_-4px_12px_rgba(15,23,42,0.06)]">
+        <div className="shrink-0 border-t border-slate-400 bg-[#e2e8f0] px-4 py-3 sm:px-5 space-y-2 shadow-[0_-4px_12px_rgba(15,23,42,0.12)]">
           {!isBoostRestricted && !isFree && (
             <div className="flex flex-col gap-2">
               {Boolean(settings?.jjumaDirectPayEnabled) && (
