@@ -71,20 +71,20 @@ export const JobApplicationFlow: React.FC<{ listing: Advertisement; currentUser:
   const letterHtml = documentHtml('Application Letter', `<div>${lines(letter || generatedLetter)}</div>`);
   const submitWhatsApp = async () => {
     const cvDoc = cvFile();
-    const letterDoc = makeFile(\`\${(cv.fullName || 'Applicant').replace(/[^a-z0-9_-]+/gi,'_')}_Application_Letter.doc\`, letterHtml);
-    const message = \`Hello, I am applying for \${listing.title}. Please find my CV and application letter attached as two separate documents.\`;
-    const phone = String(listing.sellerWhatsapp || listing.sellerPhone || '').replace(/\\D/g, '');
+    const safeName = (cv.fullName || 'Applicant').replace(/[^a-z0-9_-]+/gi, '_');
+    const letterDoc = makeFile(safeName + '_Application_Letter.doc', letterHtml);
+    const message = 'Hello, I am applying for ' + listing.title + '. Please find my CV and application letter attached as two separate documents.';
+    const phone = String(listing.sellerWhatsapp || listing.sellerPhone || '').replace(/\D/g, '');
     const whatsappUrl = phone
-      ? \`https://wa.me/\${phone}?text=\${encodeURIComponent(message)}\`
-      : \`https://wa.me/?text=\${encodeURIComponent(message)}\`;
+      ? 'https://wa.me/' + phone + '?text=' + encodeURIComponent(message)
+      : 'https://wa.me/?text=' + encodeURIComponent(message);
 
-    // When supported, share both documents together; WhatsApp can receive them
-    // as two separate attachments from the Android share sheet.
+    // When supported, share both documents together; the applicant can choose WhatsApp.
     if (navigator.share && navigator.canShare?.({ files: [cvDoc, letterDoc] })) {
       try {
         await navigator.share({
           files: [cvDoc, letterDoc],
-          title: \`Application: \${listing.title}\`,
+          title: 'Application: ' + listing.title,
           text: message,
         });
         return;
@@ -93,13 +93,12 @@ export const JobApplicationFlow: React.FC<{ listing: Advertisement; currentUser:
       }
     }
 
-    // Launch WhatsApp during the button tap, before starting file downloads.
-    // This avoids mobile browsers blocking the WhatsApp window after downloads.
+    // Launch WhatsApp directly during the button tap, before starting downloads.
     const whatsappWindow = window.open(whatsappUrl, '_blank');
     if (!whatsappWindow) window.location.assign(whatsappUrl);
 
-    // File attachments cannot be added to a wa.me URL. Keep both documents
-    // separate for browsers that do not support sharing files directly.
+    // If this browser cannot share files, keep the CV and letter as separate downloads
+    // so the applicant can attach both documents in the WhatsApp chat.
     download(cvDoc);
     download(letterDoc);
   };
