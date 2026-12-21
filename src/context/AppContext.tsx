@@ -20,7 +20,7 @@ import {
   FirebaseUser
 } from '../lib/firebase';
 import { detectDeviceLocationAuto } from '../lib/location';
-import { INITIAL_SETTINGS, INITIAL_CATEGORIES } from '../data/initialData';
+import { INITIAL_SETTINGS, INITIAL_CATEGORIES, normalizeCategories } from '../data/initialData';
 import { inferRegionFromDistrict, normalizePackagesMap } from '../lib/packages';
 import { GMAIL_ONLY_ERROR, isAllowedGmailEmail } from '../lib/sanitize';
 
@@ -1750,11 +1750,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       const cats = await api.getCategories(true);
       if (Array.isArray(cats) && cats.length > 0) {
-        const sanitized = cats.map(c => ({
-          ...c,
-          subcategories: Array.isArray(c.subcategories) ? c.subcategories : []
-        }));
-        setCategories(sanitized);
+        // Merge saved category records with the complete defaults so older D1
+        // records with empty fields still receive the right category-specific form.
+        setCategories(normalizeCategories(cats));
       }
     } catch {}
   };
