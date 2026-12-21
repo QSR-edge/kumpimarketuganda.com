@@ -1345,8 +1345,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' | 'w
                   <p className="text-[11px] text-rose-700 font-semibold mt-1">
                     Add a valid phone number in My Profile first. Withdrawals cannot be edited here.
                   </p>
-                ) : (
-                )}
+
               </div>
 
               <div className="rounded-xl border border-slate-200 bg-[#f7f9fc] px-3 py-2.5 space-y-1.5 text-[11px]">
