@@ -27,6 +27,7 @@ import {
 import { ListingCard } from './ListingCard';
 import { BoostListingModal } from './BoostListingModal';
 import { CallbackRequestModal } from './CallbackRequestModal';
+import { LiquidLoadingOverlay } from './LiquidLoadingOverlay';
 
 const WhatsAppIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
   <svg className={className} viewBox="0 0 24 24" fill="currentColor">
@@ -157,8 +158,10 @@ export const ListingDetailModal: React.FC = () => {
   useEffect(() => {
     if (!selectedListingId) {
       setListing(null);
+      setIsLoading(false);
       return;
     }
+    setIsLoading(true);
 
     // Instantly hydrate from local memory/cache (<1ms)
     let foundInCache = false;
@@ -197,7 +200,6 @@ export const ListingDetailModal: React.FC = () => {
           setSellerListings(sellerL);
           setActiveImageIndex(0);
           setIsPhoneRevealed(false);
-          setIsLoading(false);
         }
       }
     } catch {}
@@ -633,7 +635,7 @@ ${url}`)}`;
         </div>
 
         {isLoading || !listing ? (
-          <div className="p-8 text-center text-sm text-slate-700 font-bold">Loading advertisement details...</div>
+          <LiquidLoadingOverlay />
         ) : (
           <div className="flex-1 min-h-0 overflow-y-auto relative z-0 isolate p-4 sm:p-6 space-y-5">
             {/* Split Top Layout: Images left, Main Details right */}
