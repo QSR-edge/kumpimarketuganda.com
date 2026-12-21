@@ -195,7 +195,7 @@ export const RecentAdsView: React.FC = () => {
       {/* Filters Toolbar */}
       <div className="bg-white rounded-xl border border-slate-300 p-3 sm:p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
         {/* Time range tabs */}
-        <div className="flex flex-wrap items-center gap-2 pb-1 md:pb-0 min-w-0">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-1.5 pb-1 md:pb-0 min-w-0">
           <span className="text-xs font-bold text-slate-500 flex items-center gap-1 mr-1 shrink-0">
             <SlidersHorizontal className="w-3.5 h-3.5" />
             <span>Posted:</span>
@@ -212,7 +212,7 @@ export const RecentAdsView: React.FC = () => {
               key={tab.id}
               type="button"
               onClick={() => setTimeRange(tab.id)}
-              className={`min-h-[40px] px-3 py-2 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              className={`min-h-[34px] px-2 sm:px-2.5 py-1.5 rounded-md text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                 timeRange === tab.id
                   ? 'bg-orange-600 text-white shadow-2xs'
                   : 'bg-slate-100 text-slate-800 hover:bg-slate-200'
