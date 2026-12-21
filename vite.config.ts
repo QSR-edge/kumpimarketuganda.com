@@ -4,7 +4,6 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
-import {VitePWA} from 'vite-plugin-pwa';
 
 const BUILD_VERSION = `kmu-${Date.now()}`;
 
@@ -117,9 +116,10 @@ function transformCssForAllBrowsers(rawCss: string): string {
   // 7. Unwrap :where() on Tailwind space-y/space-x helpers for Chrome <88 / Opera Mini / Safari <14
   css = css.replace(/:where\((\.space-[xy]-[^)]+)\)/g, '$1');
 
-  // 8. Vendor prefix backdrop-filter & provide overflow-x:hidden fallback before clip
-  css = css.replace(/backdrop-filter:\s*([^;}{]+)/g, '-webkit-backdrop-filter:$1;backdrop-filter:$1');
-  css = css.replace(/overflow-x:\s*clip/g, 'overflow-x:hidden;overflow-x:clip');
+  // 8. Vendor prefix backdrop-filter idempotently & provide overflow-x:hidden fallback before clip
+  css = css.replace(/(?:-webkit-)+backdrop-filter:\s*[^;}{]+;?/g, '');
+  css = css.replace(/(?<!-webkit-)backdrop-filter:\s*([^;}{]+)/g, '-webkit-backdrop-filter:$1;backdrop-filter:$1');
+  css = css.replace(/(?<!overflow-x:\s*hidden;)overflow-x:\s*clip/g, 'overflow-x:hidden;overflow-x:clip');
 
   return css;
 }
@@ -196,6 +196,28 @@ function emitBuildVersionPlugin() {
   };
 }
 
+function cspSafeLegacyProbePlugin() {
+  return {
+    name: 'kmu-csp-safe-legacy-probe',
+    enforce: 'post' as const,
+    transformIndexHtml: {
+      order: 'post' as const,
+      handler(html: string) {
+        // Replace @vitejs/plugin-legacy's `import 'data:text/javascript,if(!import.meta.resolve)...'`
+        // probe, which is blocked by CSP (`script-src` without `data:`) and fails on browsers
+        // without `import.meta.resolve` (Safari <16.4, Firefox <108, Chrome <105, older Android WebViews),
+        // causing them to download & execute BOTH modern AND legacy bundles (~4.5 MB total).
+        // The modern bundle is compiled to chrome60/safari12/firefox60/edge79, so any browser
+        // executing <script type="module"> with import.meta.url can run it directly.
+        return html.replace(
+          /<script type="module">import'data:text\/javascript,[\s\S]*?window\.__vite_is_modern_browser=true<\/script>/,
+          '<script type="module">try{import.meta.url;window.__vite_is_modern_browser=true}catch(e){}</script>'
+        );
+      },
+    },
+  };
+}
+
 export default defineConfig(() => {
   return {
     define: {
@@ -206,109 +228,12 @@ export default defineConfig(() => {
       tailwindcss(),
       universalCssCompatPlugin(),
       legacy({
-        // Always emit a legacy-compatible bundle as well as the modern bundle,
-        // so older Smart TV browsers and older desktop/mobile browsers can load the app.
+        // Emit legacy fallback chunks strictly for older non-module browsers.
         targets: ['defaults', 'chrome >= 60', 'android >= 6', 'ios >= 12', 'safari >= 12'],
+        modernTargets: ['chrome >= 64', 'safari >= 12', 'firefox >= 67', 'edge >= 79', 'android >= 6', 'ios >= 12'],
       }),
+      cspSafeLegacyProbePlugin(),
       emitBuildVersionPlugin(),
-      VitePWA({
-        registerType: 'autoUpdate',
-        injectRegister: null,
-        devOptions: {
-          enabled: false,
-        },
-        includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
-        manifest: {
-          id: '/',
-          name: 'Kumpi Market Uganda',
-          short_name: 'Kumpi Market',
-          description: 'Kumpi Market Uganda - Buy & Sell across Uganda. Connect buyers directly with sellers.',
-          theme_color: '#ea580c',
-          background_color: '#e9eef4',
-          display: 'standalone',
-          orientation: 'any',
-          start_url: '/',
-          scope: '/',
-          categories: ['shopping', 'business'],
-          icons: [
-            {
-              src: '/pwa-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-maskable-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable',
-            },
-          ],
-        },
-        workbox: {
-          skipWaiting: true,
-          clientsClaim: true,
-          cleanupOutdatedCaches: true,
-          maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-          globPatterns: ['**/*.{js,css,ico,woff,woff2}', 'brand-emblem.png', 'pwa-*.png', 'apple-touch-icon.png'],
-          globIgnores: ['**/KumpiMarketUganda.apk', '**/kumpi-market.apk', '**/*.apk', '**/assets/aistudio/**', '**/assets/images/**'],
-          navigateFallback: undefined,
-          runtimeCaching: [
-            {
-              urlPattern: ({ request }: { request: Request }) => request.mode === 'navigate',
-              handler: 'NetworkOnly',
-            },
-            {
-              urlPattern: /\.(?:png|jpg|jpeg|svg|webp|gif|ico)$/i,
-              handler: 'StaleWhileRevalidate',
-              options: {
-                cacheName: 'app-images-cache',
-                expiration: {
-                  maxEntries: 60,
-                  maxAgeSeconds: 30 * 24 * 60 * 60,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-            {
-              urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'google-fonts-cache',
-                expiration: {
-                  maxEntries: 10,
-                  maxAgeSeconds: 60 * 60 * 24 * 365,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-            {
-              urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
-              handler: 'CacheFirst',
-              options: {
-                cacheName: 'gstatic-fonts-cache',
-                expiration: {
-                  maxEntries: 10,
-                  maxAgeSeconds: 60 * 60 * 24 * 365,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
-            },
-          ],
-        },
-      }),
     ],
     resolve: {
       alias: {
@@ -316,6 +241,9 @@ export default defineConfig(() => {
       },
     },
     server: {
+      host: '0.0.0.0',
+      port: 3000,
+      allowedHosts: true as const,
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

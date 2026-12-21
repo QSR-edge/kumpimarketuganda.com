@@ -14,10 +14,11 @@ import {
   UserSuggestion
 } from '../types';
 import { api } from '../lib/api';
-import { AdminAmbassadorTab } from './AdminAmbassadorTab';
-import { AdminSubscriptionsTab } from './AdminSubscriptionsTab';
-import { AdminWorkerTab } from './AdminWorkerTab';
 import { ProtectedKycImage } from './ProtectedKycImage';
+
+const AdminAmbassadorTab = React.lazy(() => import('./AdminAmbassadorTab').then((m) => ({ default: m.AdminAmbassadorTab })));
+const AdminSubscriptionsTab = React.lazy(() => import('./AdminSubscriptionsTab').then((m) => ({ default: m.AdminSubscriptionsTab })));
+const AdminWorkerTab = React.lazy(() => import('./AdminWorkerTab').then((m) => ({ default: m.AdminWorkerTab })));
 import {
   Shield,
   Award,
@@ -804,7 +805,11 @@ export const AdminDashboard: React.FC = () => {
       {/* TAB CONTENT */}
 
       {/* TAB: CLOUDFLARE WORKER DEPLOYMENT */}
-      {activeTab === 'worker' && <AdminWorkerTab />}
+      {activeTab === 'worker' && (
+        <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-600">Loading Worker Deployment tools…</div>}>
+          <AdminWorkerTab />
+        </React.Suspense>
+      )}
 
       {/* TAB: FEEDBACK & SUGGESTIONS */}
       {activeTab === 'feedback' && (
@@ -1019,18 +1024,24 @@ export const AdminDashboard: React.FC = () => {
       )}
 
       {/* TAB 2: AMBASSADOR PROGRAM */}
-      {activeTab === 'ambassador' && <AdminAmbassadorTab />}
+      {activeTab === 'ambassador' && (
+        <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-600">Loading Ambassador tools…</div>}>
+          <AdminAmbassadorTab />
+        </React.Suspense>
+      )}
 
       {/* TAB 3: SUBSCRIPTIONS */}
       {activeTab === 'subscriptions' && (
-        <AdminSubscriptionsTab
-          currentUser={currentUser}
-          users={users}
-          settings={settings}
-          onSettingsUpdated={refreshSettings}
-          onDataChanged={triggerDataRefresh}
-          addToast={addToast}
-        />
+        <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-600">Loading Subscriptions…</div>}>
+          <AdminSubscriptionsTab
+            currentUser={currentUser}
+            users={users}
+            settings={settings}
+            onSettingsUpdated={refreshSettings}
+            onDataChanged={triggerDataRefresh}
+            addToast={addToast}
+          />
+        </React.Suspense>
       )}
 
       {/* TAB 4: USERS MANAGEMENT & KYC */}

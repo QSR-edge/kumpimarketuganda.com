@@ -174,7 +174,7 @@ export const Header: React.FC = () => {
               className="flex items-center gap-2.5 text-left focus:outline-none group cursor-pointer min-w-0 max-w-full"
             >
               <img
-                src="/brand-emblem.png"
+                src="/pwa-192x192.png"
                 alt="Kumpi Market Uganda"
                 width={38}
                 height={38}

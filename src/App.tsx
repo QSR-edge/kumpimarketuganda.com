@@ -1,4 +1,4 @@
-import React, { Component, ErrorInfo, ReactNode, useEffect, useRef, useState } from 'react';
+import React, { Component, ErrorInfo, ReactNode, Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { ACCOUNT_WORKER_BASE, api, clearActiveCheckoutContext, getActiveCheckoutContext, saveUserToD1 } from './lib/api';
 import {
@@ -16,32 +16,50 @@ import {
 import { GMAIL_ONLY_ERROR, isAllowedGmailEmail } from './lib/sanitize';
 import { Header } from './components/Header';
 import { HomeView } from './components/HomeView';
-import { RecentAdsView } from './components/RecentAdsView';
-import { CommunityGuidelinesView } from './components/CommunityGuidelinesView';
-import { PublicLegalPage } from './components/PublicLegalPage';
 import { ToastContainer } from './components/ToastContainer';
 import { Footer } from './components/Footer';
-import { InformationCentre } from './components/InformationCentre';
-import { PostAdWizardModal } from './components/PostAdWizardModal';
-
-import { ListingDetailModal } from './components/ListingDetailModal';
-import { BannedAccountGate } from './components/BannedAccountGate';
-import { SearchResultsView } from './components/SearchResultsView';
-import { WantedRequestsView } from './components/WantedRequestsView';
-import { InboxView } from './components/InboxView';
-import { MyDashboard } from './components/MyDashboard';
-import { BuyerDashboard } from './components/BuyerDashboard';
-import { AdminDashboard } from './components/AdminDashboard';
-import { HowItWorksModal } from './components/HowItWorksModal';
-import { PricingPackagesModal } from './components/PricingPackagesModal';
-import { ReportListingModal } from './components/ReportListingModal';
-import { AuthModal } from './components/AuthModal';
-import { InstallAppModal } from './components/InstallAppModal';
-import { ContactSupportModal } from './components/ContactSupportModal';
-import { PrivacySafetyModal } from './components/PrivacySafetyModal';
-import { SubscriptionGateModal } from './components/SubscriptionGateModal';
 import { inferRegionFromDistrict } from './lib/packages';
 import { Home, Compass, PlusCircle, Bell, LayoutDashboard } from 'lucide-react';
+
+function lazyWithRetry<T extends React.ComponentType<any>>(
+  importer: () => Promise<{ default: T }>
+) {
+  return lazy(async () => {
+    try {
+      return await importer();
+    } catch (firstErr) {
+      // One retry helps on flaky mobile connections without stalling forever.
+      await new Promise((resolve) => setTimeout(resolve, 600));
+      try {
+        return await importer();
+      } catch {
+        throw firstErr;
+      }
+    }
+  });
+}
+
+const RecentAdsView = lazyWithRetry(() => import('./components/RecentAdsView').then((m) => ({ default: m.RecentAdsView })));
+const CommunityGuidelinesView = lazyWithRetry(() => import('./components/CommunityGuidelinesView').then((m) => ({ default: m.CommunityGuidelinesView })));
+const PublicLegalPage = lazyWithRetry(() => import('./components/PublicLegalPage').then((m) => ({ default: m.PublicLegalPage })));
+const InformationCentre = lazyWithRetry(() => import('./components/InformationCentre').then((m) => ({ default: m.InformationCentre })));
+const PostAdWizardModal = lazyWithRetry(() => import('./components/PostAdWizardModal').then((m) => ({ default: m.PostAdWizardModal })));
+const ListingDetailModal = lazyWithRetry(() => import('./components/ListingDetailModal').then((m) => ({ default: m.ListingDetailModal })));
+const BannedAccountGate = lazyWithRetry(() => import('./components/BannedAccountGate').then((m) => ({ default: m.BannedAccountGate })));
+const SearchResultsView = lazyWithRetry(() => import('./components/SearchResultsView').then((m) => ({ default: m.SearchResultsView })));
+const WantedRequestsView = lazyWithRetry(() => import('./components/WantedRequestsView').then((m) => ({ default: m.WantedRequestsView })));
+const InboxView = lazyWithRetry(() => import('./components/InboxView').then((m) => ({ default: m.InboxView })));
+const MyDashboard = lazyWithRetry(() => import('./components/MyDashboard').then((m) => ({ default: m.MyDashboard })));
+const BuyerDashboard = lazyWithRetry(() => import('./components/BuyerDashboard').then((m) => ({ default: m.BuyerDashboard })));
+const AdminDashboard = lazyWithRetry(() => import('./components/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
+const HowItWorksModal = lazyWithRetry(() => import('./components/HowItWorksModal').then((m) => ({ default: m.HowItWorksModal })));
+const PricingPackagesModal = lazyWithRetry(() => import('./components/PricingPackagesModal').then((m) => ({ default: m.PricingPackagesModal })));
+const ReportListingModal = lazyWithRetry(() => import('./components/ReportListingModal').then((m) => ({ default: m.ReportListingModal })));
+const AuthModal = lazyWithRetry(() => import('./components/AuthModal').then((m) => ({ default: m.AuthModal })));
+const InstallAppModal = lazyWithRetry(() => import('./components/InstallAppModal').then((m) => ({ default: m.InstallAppModal })));
+const ContactSupportModal = lazyWithRetry(() => import('./components/ContactSupportModal').then((m) => ({ default: m.ContactSupportModal })));
+const PrivacySafetyModal = lazyWithRetry(() => import('./components/PrivacySafetyModal').then((m) => ({ default: m.PrivacySafetyModal })));
+const SubscriptionGateModal = lazyWithRetry(() => import('./components/SubscriptionGateModal').then((m) => ({ default: m.SubscriptionGateModal })));
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -100,7 +118,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
         <main className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
           <section className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-xl">
             <img
-              src="/assets/aistudio/Gradient_Circular_Commerce_Emblem_8bbda444.png"
+              src="/pwa-192x192.png"
               alt="Kumpi Market Uganda"
               className="mx-auto mb-4 h-16 w-16 rounded-full object-contain"
             />
@@ -171,6 +189,12 @@ const AppContent: React.FC = () => {
     resetSearch,
     isInstallModalOpen,
     setIsInstallModalOpen,
+    isHowItWorksOpen,
+    isPricingOpen,
+    isContactSupportOpen,
+    isPrivacySafetyOpen,
+    subscriptionGateOpen,
+    reportListingTarget,
     needsOnboarding,
     isAuthModalOpen,
     authModalMode,
@@ -721,7 +745,11 @@ const AppContent: React.FC = () => {
   }, []);
 
   if (window.location.pathname.replace(/\/+$/, '').startsWith('/information-centre')) {
-    return <InformationCentre />;
+    return (
+      <Suspense fallback={<AppLoadingFallback />}>
+        <InformationCentre />
+      </Suspense>
+    );
   }
 
   if (isAccountLocked) {
@@ -864,18 +892,60 @@ const AppContent: React.FC = () => {
         </button>
       </nav>
 
-      {/* Modals & Overlays */}
+      {/* Modals & Overlays (lazy-loaded only when opened to keep initial mobile download minimal) */}
       <ToastContainer />
-      <SafeBoundary><ListingDetailModal /></SafeBoundary>
-      {isPostingAd && <SafeBoundary><PostAdWizardModal /></SafeBoundary>}
-      <SafeBoundary><SubscriptionGateModal /></SafeBoundary>
-      <SafeBoundary><HowItWorksModal /></SafeBoundary>
-      <SafeBoundary><PricingPackagesModal /></SafeBoundary>
-      <SafeBoundary><ReportListingModal /></SafeBoundary>
-      <SafeBoundary><AuthModal /></SafeBoundary>
-      <SafeBoundary><InstallAppModal isOpen={isInstallModalOpen} onClose={() => setIsInstallModalOpen(false)} /></SafeBoundary>
-      <SafeBoundary><ContactSupportModal /></SafeBoundary>
-      <SafeBoundary><PrivacySafetyModal /></SafeBoundary>
+      {selectedListingId && (
+        <SafeBoundary>
+          <Suspense fallback={null}><ListingDetailModal /></Suspense>
+        </SafeBoundary>
+      )}
+      {isPostingAd && (
+        <SafeBoundary>
+          <Suspense fallback={null}><PostAdWizardModal /></Suspense>
+        </SafeBoundary>
+      )}
+      {subscriptionGateOpen && (
+        <SafeBoundary>
+          <Suspense fallback={null}><SubscriptionGateModal /></Suspense>
+        </SafeBoundary>
+      )}
+      {isHowItWorksOpen && (
+        <SafeBoundary>
+          <Suspense fallback={null}><HowItWorksModal /></Suspense>
+        </SafeBoundary>
+      )}
+      {isPricingOpen && (
+        <SafeBoundary>
+          <Suspense fallback={null}><PricingPackagesModal /></Suspense>
+        </SafeBoundary>
+      )}
+      {reportListingTarget && (
+        <SafeBoundary>
+          <Suspense fallback={null}><ReportListingModal /></Suspense>
+        </SafeBoundary>
+      )}
+      {isAuthModalOpen && (
+        <SafeBoundary>
+          <Suspense fallback={null}><AuthModal /></Suspense>
+        </SafeBoundary>
+      )}
+      {isInstallModalOpen && (
+        <SafeBoundary>
+          <Suspense fallback={null}>
+            <InstallAppModal isOpen={isInstallModalOpen} onClose={() => setIsInstallModalOpen(false)} />
+          </Suspense>
+        </SafeBoundary>
+      )}
+      {isContactSupportOpen && (
+        <SafeBoundary>
+          <Suspense fallback={null}><ContactSupportModal /></Suspense>
+        </SafeBoundary>
+      )}
+      {isPrivacySafetyOpen && (
+        <SafeBoundary>
+          <Suspense fallback={null}><PrivacySafetyModal /></Suspense>
+        </SafeBoundary>
+      )}
 
       {/* Footer */}
       <Footer />
