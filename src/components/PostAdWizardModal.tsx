@@ -394,6 +394,9 @@ export const PostAdWizardModal: React.FC = () => {
     setFormPage(1);
     setSelectedPackageId('standard');
     setSelectedPackageForPost('standard');
+    setSelectedCategoryId('');
+    setSelectedSubcategory('');
+    setCategoryAttributes({});
     setDraftAd(null);
     setCreatedListing(null);
     setJjumaSession(null);
