@@ -384,7 +384,8 @@ export const SubscriptionGateModal: React.FC = () => {
       // that can make JJumaPay's own Pay button require a second tap on Android.
       // The checkout context is already persisted in localStorage, and JJuma's
       // return URL brings the customer back to Kumpi for server-side verification.
-      window.location.assign(sessionCheckoutUrl);
+      setHostedCheckoutUrl(sessionCheckoutUrl);
+      setStep('checkout');
       return;
     } catch (err: any) {
       addToast(err?.message || 'Unable to initialize JjumaPay checkout session.', 'error');
@@ -422,7 +423,8 @@ export const SubscriptionGateModal: React.FC = () => {
       subscriptionMode: checkoutMode
     });
     // Use the same top-level, same-tab checkout path for retries and all entry points.
-    window.location.assign(hostedUrl);
+    setHostedCheckoutUrl(hostedUrl);
+    setStep('checkout');
   };
 
   const handleVerifyPayment = async () => {
@@ -464,7 +466,7 @@ export const SubscriptionGateModal: React.FC = () => {
       className={`fixed inset-0 z-[80] ${step === 'checkout' && hostedCheckoutUrl ? 'bg-white overflow-hidden' : step === 'checkout' ? 'bg-white overflow-y-auto p-0' : 'bg-slate-950/70 backdrop-blur-xs overflow-y-auto flex items-center justify-center p-4'}`}
     >
       {step === 'checkout' && hostedCheckoutUrl ? (
-        <div className="fixed inset-0 z-[81] flex h-[100dvh] w-full flex-col overflow-hidden bg-white text-slate-900">
+        <div className="fixed inset-x-0 bottom-0 top-[64px] z-[81] flex w-full flex-col overflow-hidden bg-white text-slate-900">
           <header className="z-10 flex min-h-[58px] shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-2 shadow-sm sm:px-6">
             <div className="flex min-w-0 items-center gap-2.5">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-700 text-xs font-black text-white">K</div>
