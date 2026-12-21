@@ -342,6 +342,10 @@ export function getPackagesForAccount(
   const isBusiness = user?.accountType === 'business' || user?.role === 'admin';
 
   return Object.values(pkgMap).filter((pkg) => {
+    // Free Posting is a platform-wide visibility rule: keep only Standard in every
+    // package selector that uses this shared helper. Do not deactivate or delete
+    // the other configured packages; they reappear when Free Posting is disabled.
+    if (settings?.freePostingEnabled === true && pkg.id !== 'standard') return false;
     if (!options.includeInactive && pkg.isActive === false) return false;
     if (pkg.isRenewal || pkg.id === 'renew') return false;
 
