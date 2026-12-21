@@ -1624,7 +1624,7 @@ export const PostAdWizardModal: React.FC = () => {
                         value={town}
                         onChange={(e) => setTown(e.target.value)}
                         placeholder="e.g. Ntinda"
-                        className="w-full min-h-[40px] px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-xl"
+                        className={`w-full min-h-[40px] px-2.5 py-1.5 text-xs bg-slate-50 border rounded-xl ${validationErrors.sellerWhatsapp ? "border-rose-500" : "border-slate-300"}`}
                       />
                     </div>
                   </div>
@@ -1661,10 +1661,12 @@ export const PostAdWizardModal: React.FC = () => {
                       <input
                         type="tel"
                         value={sellerWhatsapp}
-                        onChange={(e) => { setSellerWhatsapp(e.target.value); clearFieldError("sellerWhatsapp"); }}\n                        aria-invalid={Boolean(validationErrors.sellerWhatsapp)}
+                        onChange={(e) => { setSellerWhatsapp(e.target.value); clearFieldError("sellerWhatsapp"); }}
+                        aria-invalid={Boolean(validationErrors.sellerWhatsapp)}
                         placeholder="0772 123 456"
                         className="w-full min-h-[40px] px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-xl"
                       />
+                      {validationErrors.sellerWhatsapp && <p className="mt-1 text-[10px] text-rose-700">{validationErrors.sellerWhatsapp}</p>}
                     </div>
                   </div>
 
