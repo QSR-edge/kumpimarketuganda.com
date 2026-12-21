@@ -1,6 +1,6 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
-import { getPackagesForAccount, isEligibleSubscriptionPackage, resolveSubscriptionTierId } from '../lib/packages';
+import { getPackagesForAccount, isEligibleSubscriptionPackage, isFreePostingEnabled, resolveSubscriptionTierId } from '../lib/packages';
 import { PromotionPackage } from '../types';
 import {
   X,
@@ -86,7 +86,7 @@ export const PricingPackagesModal: React.FC = () => {
 
   if (!isPricingOpen) return null;
 
-  const isFreePosting = Boolean(settings?.freePostingEnabled);
+  const isFreePosting = isFreePostingEnabled(settings);
   const isFreeBoost = Boolean(settings?.freeBoostEnabled);
   const isFreeRenewal = Boolean(settings?.freeRenewalEnabled);
   const freeRenewalLimit = Number(settings?.freeRenewalLimitPerUser ?? 1);
