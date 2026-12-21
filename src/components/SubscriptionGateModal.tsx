@@ -4,6 +4,7 @@ import { api, getSafeJjumaHostedUrl, setActiveCheckoutContext } from '../lib/api
 import {
   getCanonicalTierLabel,
   getEligibleSubscriptionPackages,
+  isFreePostingEnabled,
   resolveSubscriptionTierId
 } from '../lib/packages';
 import {
@@ -42,6 +43,8 @@ export const SubscriptionGateModal: React.FC = () => {
     addToast,
     triggerDataRefresh
   } = useApp();
+
+  const isFreePosting = isFreePostingEnabled(settings);
 
   const eligiblePackages = useMemo(
     () => getEligibleSubscriptionPackages(settings, { includeInactive: false }),
@@ -502,12 +505,15 @@ export const SubscriptionGateModal: React.FC = () => {
         {/* Top Modal Header */}
         <div className="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
-            <div className="text-[10.5px] font-bold uppercase tracking-wider text-amber-300">
-              Kumpi Market Uganda · Premium Packages
-            </div>
+            {!isFreePosting && (
+              <div className="text-[10.5px] font-bold uppercase tracking-wider text-amber-300">
+                Kumpi Market Uganda · Premium Packages
+              </div>
+            )}
             <h2 className="text-sm sm:text-base font-black text-white truncate">
-              {step === 'plans' &&
-                (subscriptionGateReason === 'unauthenticated'
+              {step === 'plans' && (isFreePosting
+                ? 'Free Posting Is Active'
+                : subscriptionGateReason === 'unauthenticated'
                   ? 'Sign In to Upload & Manage Products'
                   : subscriptionGateReason === 'expired'
                     ? 'Package Expired — Renew or Upgrade'
@@ -601,7 +607,7 @@ export const SubscriptionGateModal: React.FC = () => {
               </div>
             )}
 
-            {subscriptionGateReason === 'no_subscription' && currentUser?.id && (
+            {!isFreePosting && subscriptionGateReason === 'no_subscription' && currentUser?.id && (
               <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-300 flex items-start gap-2.5">
                 <Sparkles className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
                 <div className="text-xs text-emerald-950">
