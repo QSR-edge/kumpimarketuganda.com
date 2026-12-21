@@ -228,6 +228,7 @@ export const MyDashboard: React.FC = () => {
   const [renewTxSlug, setRenewTxSlug] = useState<string>('');
   const [renewTxRef, setRenewTxRef] = useState<string>('');
   const [renewCheckoutUrl, setRenewCheckoutUrl] = useState<string>('');
+  const [renewHostedCheckoutOpen, setRenewHostedCheckoutOpen] = useState<boolean>(false);
   const [renewQuote, setRenewQuote] = useState<{ amount: number; processingFee: number; totalToPay: number } | null>(null);
   const [renewPayInfo, setRenewPayInfo] = useState<{
     action?: string;
@@ -960,7 +961,7 @@ export const MyDashboard: React.FC = () => {
         feePaidUgx: renewalFeeUgx,
         durationDays: 30
       });
-      window.location.href = hostedUrl;
+      setRenewHostedCheckoutOpen(true);
     } catch (err: any) {
       addToast(err?.message || 'Unable to open Jjuma Hosted Checkout.', 'error');
     } finally {
@@ -1139,7 +1140,23 @@ export const MyDashboard: React.FC = () => {
   );
 
   return (
-    <div className="max-w-7xl mx-auto w-full min-w-0 px-4 sm:px-6 lg:px-8 py-5 sm:py-7 space-y-5">
+    <>
+      {renewHostedCheckoutOpen && renewCheckoutUrl && (
+        <div className="fixed inset-x-0 bottom-0 top-[64px] z-[120] flex flex-col overflow-hidden bg-white">
+          <header className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-3 py-2.5 shadow-sm">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-700 text-sm font-black text-white">K</div>
+              <div className="min-w-0">
+                <div className="truncate text-sm font-black text-slate-950">Kumpi Market Uganda</div>
+                <div className="text-[10px] font-semibold text-slate-500">Secure Jjuma renewal payment</div>
+              </div>
+            </div>
+            <button type="button" onClick={() => setRenewHostedCheckoutOpen(false)} className="shrink-0 rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700">Back to Kumpi</button>
+          </header>
+          <iframe title="Jjuma secure renewal payment" src={renewCheckoutUrl} className="min-h-0 flex-1 border-0 bg-white" allow="payment *; clipboard-read; clipboard-write" referrerPolicy="strict-origin-when-cross-origin" />
+        </div>
+      )}
+      <div className="max-w-7xl mx-auto w-full min-w-0 px-4 sm:px-6 lg:px-8 py-5 sm:py-7 space-y-5">
       {/* 1. TOP NAVIGATION BAR: Menu Trigger on Top of Everything */}
       <div className="bg-white rounded-xl border border-slate-200 px-4 py-3 flex items-center justify-between gap-3 shadow-2xs">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -3279,6 +3296,7 @@ export const MyDashboard: React.FC = () => {
           }}
         />
       )}
-    </div>
+      </div>
+    </>
   );
 };
