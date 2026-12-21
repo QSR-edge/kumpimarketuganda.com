@@ -42,7 +42,7 @@ export const JobApplicationFlow: React.FC<{ listing: Advertisement; currentUser:
     'Please see my CV for more information.',
     '', 'Thank you for considering my application.', '',
     'Yours faithfully,', cv.fullName, cv.phone, cv.email
-  ].filter((line, index, all) => line !== '' || (index > 0 && all[index - 1] !== '')).join('\\n');
+  ].filter((line, index, all) => line !== '' || (index > 0 && all[index - 1] !== '')).join('\n');
   const update = (key: keyof CV, value: any) => setCV(prev => ({ ...prev, [key]: value }));
   const input = (label: string, key: keyof CV, type = 'text', placeholder = '') => <label className="block text-xs font-semibold text-slate-700">{label}<input type={type} placeholder={placeholder} value={String(cv[key] || '')} onChange={e => update(key,e.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm font-normal" /></label>;
   const textarea = (label: string, key: keyof CV, placeholder = '') => <label className="block text-xs font-semibold text-slate-700">{label}<textarea placeholder={placeholder} value={String(cv[key] || '')} onChange={e => update(key,e.target.value)} rows={3} className="mt-1 w-full rounded-lg border border-slate-300 p-2.5 text-sm font-normal" /></label>;
