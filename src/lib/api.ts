@@ -2497,6 +2497,23 @@ export const api = {
     }
     return result;
   },
+  trackActivity: async (event: { id: string; eventType: string; pagePath?: string; label?: string; targetId?: string }) => {
+    try {
+      return await fetchD1Json<{ success?: boolean; recorded?: number }>('?action=record-activity', {
+        method: 'POST',
+        body: JSON.stringify({ events: [event] })
+      });
+    } catch {
+      return { success: false, recorded: 0 };
+    }
+  },
+  getMyActivity: async () => {
+    try {
+      return await fetchD1Json<{ success?: boolean; events?: Array<{ id: string; event_type: string; page_path: string; label: string; target_id: string; created_at: string }> }>('?action=my-activity');
+    } catch {
+      return { success: false, events: [] };
+    }
+  },
   trackView: async (id: string) => {
     if (!id) return { success: false };
     try {
