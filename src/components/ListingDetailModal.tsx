@@ -538,7 +538,7 @@ ${url}`)}`;
         ? "relative bg-white w-full min-h-full max-w-none rounded-none shadow-none border-0 my-0 flex flex-col overflow-hidden text-slate-800"
         : "relative bg-white w-full max-w-3xl rounded-2xl shadow-xl border border-slate-300 my-auto max-h-[88dvh] flex flex-col overflow-hidden text-slate-800"}>
         {/* Top Sticky Bar inside modal */}
-        <div className="shrink-0 relative z-20 bg-white border-b border-slate-200 px-5 py-3 flex items-center justify-between gap-2 shadow-2xs">
+        <div data-listing-preview-header className="shrink-0 relative z-20 bg-white border-b border-slate-200 px-5 py-3 flex items-center justify-between gap-2 shadow-2xs">
           <div className="flex items-center gap-1.5 text-xs text-slate-700 font-semibold truncate min-w-0">
             <span className="truncate">{listing?.categoryName}</span>
             <span aria-hidden="true">·</span>
