@@ -282,14 +282,49 @@
             return String(src).indexOf('/assets/') !== -1;
           }
         };
+        var loadLegacyOnce = function() {
+          if (window.__kmuLegacyFallbackStarted) return false;
+          if (!root || root.dataset.kmuBootComplete === 'true') return false;
+          var polyfillEl = document.getElementById('vite-legacy-polyfill');
+          var entryEl = document.getElementById('vite-legacy-entry');
+          var polyfillSrc = polyfillEl && polyfillEl.getAttribute('src');
+          var entrySrc = entryEl && entryEl.getAttribute('data-src');
+          if (!polyfillSrc || !entrySrc) return false;
+          window.__kmuLegacyFallbackStarted = true;
+          var s = document.createElement('script');
+          s.src = polyfillSrc;
+          s.onload = function() {
+            if (window.System && typeof window.System.import === 'function') {
+              window.System.import(entrySrc);
+            }
+          };
+          s.onerror = function() {
+            hasFatalErr = true;
+            lastErr = 'Script failed: ' + polyfillSrc;
+            showRetry('Could not finish loading', lastErr, true);
+          };
+          (document.body || document.head).appendChild(s);
+          return true;
+        };
+        window.__kmuLoadLegacyOnce = loadLegacyOnce;
         window.addEventListener('error', function(e) {
           if (!root || root.dataset.kmuBootComplete === 'true') return;
           var target = e && e.target;
           var isScriptEl = target && target.tagName === 'SCRIPT';
           if (isScriptEl) {
+            var failedSrc = target.src || '';
             // Ignore optional third-party / analytics / ad-blocked scripts (e.g. Cloudflare Insights beacon)
-            if (!isAppScriptSrc(target.src || '')) return;
-            lastErr = 'Script failed: ' + (target.src || 'module');
+            if (!isAppScriptSrc(failedSrc)) return;
+            // If the modern ES module failed (CSP, outdated browser, or flaky 3G drop), try the legacy bundle once
+            if (failedSrc.indexOf('legacy') === -1 && loadLegacyOnce()) {
+              if (retryTimer) clearTimeout(retryTimer);
+              retryTimer = setTimeout(function() {
+                if (!root || root.dataset.kmuBootComplete === 'true') return;
+                showRetry('Could not finish loading', 'Script failed: ' + failedSrc, true);
+              }, 15000);
+              return;
+            }
+            lastErr = 'Script failed: ' + (failedSrc || 'module');
             hasFatalErr = true;
           } else {
             var msg = e && typeof e.message === 'string' ? e.message : '';
@@ -300,7 +335,7 @@
             hasFatalErr = true;
           }
           if (retryTimer) clearTimeout(retryTimer);
-          var delay = window.__kmuLegacyFallbackStarted ? 10000 : 4000;
+          var delay = window.__kmuLegacyFallbackStarted ? 12000 : 4000;
           retryTimer = setTimeout(function() {
             if (!root || root.dataset.kmuBootComplete === 'true') return;
             showRetry('Could not finish loading', lastErr, true);

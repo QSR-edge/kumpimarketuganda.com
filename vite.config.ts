@@ -197,9 +197,29 @@ function emitBuildVersionPlugin() {
 }
 
 function cspSafeLegacyProbePlugin() {
+  const stripDataProbeFromCode = (code: string): string =>
+    code.replace(/import\s*(['"])data:text\/javascript,(?:\\.|(?!\1)[\s\S])*\1\s*;?/g, '');
+
   return {
     name: 'kmu-csp-safe-legacy-probe',
     enforce: 'post' as const,
+    generateBundle: {
+      order: 'post' as const,
+      handler(_options: unknown, bundle: Record<string, { type: string; code?: string }>) {
+        // @vitejs/plugin-legacy v8 also injects `import'data:text/javascript,"assets/index-*.js";
+        // if(!import.meta.resolve)throw Error("import.meta.resolve not supported")';` directly
+        // into the modern entry JS chunk itself. CSP (script-src without `data:`) blocks that
+        // import and older browsers (Chrome <105, Safari <16.4, Firefox <108) throw on
+        // `import.meta.resolve`, causing `<script type="module" src="/assets/index-*.js">` to
+        // fail immediately before a single line of app code executes.
+        for (const fileName of Object.keys(bundle)) {
+          const item = bundle[fileName];
+          if (fileName.endsWith('.js') && item.type === 'chunk' && typeof item.code === 'string' && item.code.includes('data:text/javascript')) {
+            item.code = stripDataProbeFromCode(item.code);
+          }
+        }
+      },
+    },
     transformIndexHtml: {
       order: 'post' as const,
       handler(html: string) {
@@ -216,7 +236,7 @@ function cspSafeLegacyProbePlugin() {
           )
           .replace(
             'if(window.__vite_is_modern_browser)return;',
-            'if(window.__vite_is_modern_browser)return;window.__kmuLegacyFallbackStarted=true;'
+            'if(window.__vite_is_modern_browser)return;if(window.__kmuLoadLegacyOnce){window.__kmuLoadLegacyOnce();return;}window.__kmuLegacyFallbackStarted=true;'
           );
       },
     },
