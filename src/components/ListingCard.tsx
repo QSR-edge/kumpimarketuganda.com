@@ -310,7 +310,7 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
             {isJobVacancy ? (
               <button
                 type="button"
-                onClick={(e) => { e.stopPropagation(); void api.trackView(listing.id); setSelectedListingId(listing.id); }}
+                onClick={(e) => { e.stopPropagation(); sessionStorage.setItem('kmu_apply_job_listing', listing.id); void api.trackView(listing.id); setSelectedListingId(listing.id); }}
                 aria-label="Apply for this job"
                 className="min-h-[36px] rounded-lg bg-emerald-700 px-4 text-xs font-extrabold text-white hover:bg-emerald-800"
               >
