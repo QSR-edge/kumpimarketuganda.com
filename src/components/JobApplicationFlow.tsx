@@ -112,18 +112,6 @@ export const JobApplicationFlow: React.FC<{ listing: Advertisement; currentUser:
     const cvContent = [
       cv.fullName,
       [cv.phone, cv.email, cv.location].filter(Boolean).join(' | '),
-      '',
-      'EDUCATION',
-      ...cv.education.filter(x => Object.values(x).some(Boolean)).flatMap(x => [
-        [x.title, x.organization, x.dates].filter(Boolean).join(' — '),
-        x.details
-      ].filter(Boolean)),
-      '',
-      'WORK EXPERIENCE',
-      ...cv.experience.filter(x => Object.values(x).some(Boolean)).flatMap(x => [
-        [x.title, x.organization, x.dates].filter(Boolean).join(' — '),
-        x.details
-      ].filter(Boolean)),
       '', 'PROFESSIONAL PROFILE', cv.professionalSummary,
       '', 'PERSONAL DETAILS',
       ...[['Date of birth',cv.dateOfBirth],['Nationality',cv.nationality],['Availability',cv.availability],['Driving permit',cv.drivingPermit]].filter(x=>x[1]).map(x=>x[0]+': '+x[1]),
