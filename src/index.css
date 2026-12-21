@@ -209,8 +209,8 @@
   --color-rose-900: #881337;
   --color-rose-950: #4c0519;
 
-  --color-slate-50: #f1f5f9;
-  --color-slate-100: #e2e8f0;
+  --color-slate-50: #e2e8f0;
+  --color-slate-100: #cbd5e1;
   --color-slate-200: #cbd5e1;
   --color-slate-300: #94a3b8;
   --color-slate-400: #64748b;
@@ -221,7 +221,7 @@
   --color-slate-900: #0f172a;
   --color-slate-950: #020617;
 
-  --color-gray-50: #f3f4f6;
+  --color-gray-50: #e5e7eb;
   --color-gray-100: #e5e7eb;
   --color-gray-200: #d1d5db;
   --color-gray-300: #9ca3af;
@@ -283,7 +283,7 @@
     width: 100%;
     margin: 0;
     padding: 0;
-    background-color: #e9eef4;
+    background-color: #dbe3ed;
     color: #0f172a;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
@@ -475,4 +475,48 @@
   color: #475569;
   background-color: #e2e8f0;
   opacity: 1;
+}
+
+
+/* Deep, high-clarity Kumpi interface surfaces.
+   Keep cards and forms white for legibility; give page backgrounds and
+   secondary panels more depth, with dark readable text and strong borders. */
+:root {
+  --kmu-page-bg: #dbe3ed;
+  --kmu-panel-bg: #cbd5e1;
+  --kmu-ink: #172554;
+  --kmu-muted-ink: #334155;
+  --kmu-border: #94a3b8;
+  --kmu-accent: #0d9488;
+}
+html, body, #root {
+  background-color: var(--kmu-page-bg);
+  color: #0f172a;
+}
+#root :where(.bg-slate-50) { background-color: #e2e8f0; }
+#root :where(.bg-gray-50) { background-color: #e5e7eb; }
+#root :where(.bg-slate-100) { background-color: #cbd5e1; }
+#root :where(.border-slate-100, .border-slate-200, .border-gray-100, .border-gray-200) {
+  border-color: #94a3b8;
+}
+#root :where(.text-slate-400, .text-gray-400, .text-zinc-400, .text-neutral-400) {
+  color: #475569 !important;
+}
+#root :where(.text-slate-500, .text-gray-500, .text-zinc-500, .text-neutral-500) {
+  color: #334155 !important;
+}
+#root :where(.text-slate-600, .text-gray-600, .text-zinc-600, .text-neutral-600) {
+  color: #1e293b;
+}
+#root :where(input, select, textarea) {
+  color: #0f172a;
+  background-color: #ffffff;
+  border: 1px solid #64748b;
+}
+#root :where(input, select, textarea)::placeholder {
+  color: #475569;
+  opacity: 1;
+}
+#root :where(button, a) {
+  -webkit-tap-highlight-color: rgba(13, 148, 136, 0.18);
 }
