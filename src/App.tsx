@@ -133,10 +133,25 @@ class SafeBoundary extends Component<{ children: ReactNode }, { hasError: boolea
     console.error('SafeBoundary caught:', error, errorInfo);
   }
   render() {
-    if (this.state.hasError) return null;
+    if (this.state.hasError) {
+      return (
+        <div role="alert" className="m-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+          This section could not load. Please refresh the page and try again.
+        </div>
+      );
+    }
     return this.props.children;
   }
 }
+
+const AppLoadingFallback: React.FC = () => (
+  <div role="status" aria-live="polite" className="flex min-h-[180px] w-full items-center justify-center bg-[#e9eef4] px-4 py-10 text-slate-700">
+    <div className="flex flex-col items-center gap-3">
+      <span className="h-8 w-8 animate-spin rounded-full border-4 border-emerald-600 border-t-transparent" />
+      <span className="text-sm font-semibold">Loading Kumpi Market Uganda…</span>
+    </div>
+  </div>
+);
 
 const AppContent: React.FC = () => {
   const {
@@ -711,7 +726,7 @@ const AppContent: React.FC = () => {
 
   if (isAccountLocked) {
     return (
-      <React.Suspense fallback={null}>
+      <React.Suspense fallback={<AppLoadingFallback />}>
         <BannedAccountGate />
         <ToastContainer />
       </React.Suspense>
@@ -747,7 +762,7 @@ const AppContent: React.FC = () => {
 
       {/* Main Page Content by Active View */}
       <main className={`flex-1 min-h-0 ${currentView === 'home' ? 'pb-0' : 'pb-24 md:pb-0'} ${currentView === 'inbox' ? 'overflow-hidden' : 'overflow-x-hidden'} w-full max-w-full min-w-0 kmu-main-scroll`}>
-        <React.Suspense fallback={null}>
+        <React.Suspense fallback={<AppLoadingFallback />}>
           {currentView === 'home' && <HomeView />}
           {currentView === 'recent_ads' && <RecentAdsView />}
           {currentView === 'community_guidelines' && <CommunityGuidelinesView />}
