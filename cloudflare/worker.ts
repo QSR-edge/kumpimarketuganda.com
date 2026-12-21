@@ -1114,6 +1114,16 @@ const D1_SCHEMA_STATEMENTS: string[] = [
     event_name TEXT DEFAULT '',
     received_at TEXT DEFAULT ''
   )`,
+  `CREATE TABLE IF NOT EXISTS activity_events (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    event_type TEXT NOT NULL,
+    page_path TEXT DEFAULT '',
+    label TEXT DEFAULT '',
+    target_id TEXT DEFAULT '',
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_activity_user_created ON activity_events(user_id, created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_listings_status_district ON listings(status, district)`,
   `CREATE INDEX IF NOT EXISTS idx_listings_category ON listings(category_id)`,
   `CREATE INDEX IF NOT EXISTS idx_wanted_status ON wanted_requests(status)`,
@@ -4737,6 +4747,14 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
   const callerIsAdmin = isCallerAdmin(auth, callerUser, env);
 
   if (request.method === 'GET') {
+    if (action === 'my-activity') {
+      if (!auth) return jsonResponse({ success: false, error: 'Authentication required' }, 401);
+      if (!db) return jsonResponse({ success: false, configured: false, error: 'D1 not configured' }, 503);
+      await ensureD1Schema(db);
+      const userId = String(callerUser?.id || auth.uid);
+      const rows = await db.prepare(`SELECT id, event_type, page_path, label, target_id, created_at FROM activity_events WHERE user_id = ? ORDER BY created_at DESC LIMIT 100`).bind(userId).all<Record<string, any>>();
+      return jsonResponse({ success: true, events: rows.results || [] });
+    }
     if (action === 'boosted-banner') {
       if (!db) return jsonResponse({ success: false, configured: false, error: 'D1 not configured' }, 503);
       await ensureD1Schema(db);
@@ -5901,6 +5919,29 @@ async function handleD1(request: Request, url: URL, env: Env): Promise<Response>
 
     if (!db) {
       return jsonResponse({ success: false, configured: false, databaseId: dbId, error: 'Cloudflare D1 binding not configured.' }, 503);
+    }
+
+    if (postAction === 'record-activity') {
+      if (!auth) return jsonResponse({ success: false, error: 'Authentication required' }, 401);
+      await ensureD1Schema(db);
+      const userId = String(callerUser?.id || auth.uid);
+      const rl = await enforceWorkerRateLimit(db, `activity:${userId}`, 180, 60);
+      if (!rl.allowed) return jsonResponse({ success: false, error: 'Activity limit reached. Please slow down.' }, 429);
+      const events = Array.isArray(body.events) ? body.events.slice(0, 20) : [body.event || body];
+      const allowedTypes = new Set(['page_view','click','listing_view','contact','search','favorite','share','inquiry','navigation']);
+      const now = nowIso();
+      const statements = events.map((event: any) => {
+        const id = String(event?.id || '').trim().slice(0, 100);
+        const type = String(event?.eventType || '').trim().toLowerCase();
+        if (!id || !allowedTypes.has(type)) return null;
+        const pagePath = sanitizeWorkerText(event?.pagePath || '', 180);
+        const label = sanitizeWorkerText(event?.label || '', 100);
+        const targetId = sanitizeWorkerText(event?.targetId || '', 100);
+        return db.prepare(`INSERT OR IGNORE INTO activity_events (id, user_id, event_type, page_path, label, target_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+          .bind(id, userId, type, pagePath, label, targetId, now);
+      }).filter(Boolean) as WorkerD1PreparedStatement[];
+      if (statements.length) await db.batch(statements);
+      return jsonResponse({ success: true, recorded: statements.length });
     }
 
     if (postAction === 'submit-listing-rating') {
