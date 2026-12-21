@@ -249,16 +249,21 @@
         var root = document.getElementById('root');
         var lastErr = '';
         var retryTimer = null;
-        var showRetry = function(msg, detail) {
+        var hasFatalErr = false;
+        var showRetry = function(msg, detail, fatal) {
           if (!root || root.dataset.kmuBootComplete === 'true') return;
           var sp = document.getElementById('kmu-boot-spinner');
           var s = document.getElementById('kmu-boot-status');
           var h = document.getElementById('kmu-boot-hint');
           var d = document.getElementById('kmu-boot-detail');
           var b = document.getElementById('kmu-boot-reload');
-          if (sp) sp.style.display = 'none';
-          if (s) s.textContent = msg || 'Still loading on a slow connection';
-          if (h) h.textContent = 'Check your internet connection or tap below to retry.';
+          if (sp && fatal) sp.style.display = 'none';
+          if (s) s.textContent = msg || 'Still loading on a slow connection…';
+          if (h) {
+            h.textContent = fatal
+              ? 'Check your internet connection or tap below to retry.'
+              : 'Your connection seems slow — still loading in the background.';
+          }
           if (d && detail) {
             d.textContent = String(detail).slice(0, 140);
             d.style.display = 'block';
@@ -268,26 +273,45 @@
             b.onclick = function() { window.location.reload(); };
           }
         };
+        var isAppScriptSrc = function(src) {
+          if (!src) return false;
+          try {
+            var u = new URL(src, window.location.href);
+            return u.origin === window.location.origin && u.pathname.indexOf('/assets/') === 0;
+          } catch (_) {
+            return String(src).indexOf('/assets/') !== -1;
+          }
+        };
         window.addEventListener('error', function(e) {
           if (!root || root.dataset.kmuBootComplete === 'true') return;
           var target = e && e.target;
           var isScriptEl = target && target.tagName === 'SCRIPT';
-          var isRuntimeErr = e && (typeof e.message === 'string' && e.message.length > 0);
-          if (!isScriptEl && !isRuntimeErr) return;
-          lastErr = isRuntimeErr ? e.message : ('Script failed: ' + (target.src || 'module'));
-          // Give legacy fallback a chance to boot before showing the error card.
+          if (isScriptEl) {
+            // Ignore optional third-party / analytics / ad-blocked scripts (e.g. Cloudflare Insights beacon)
+            if (!isAppScriptSrc(target.src || '')) return;
+            lastErr = 'Script failed: ' + (target.src || 'module');
+            hasFatalErr = true;
+          } else {
+            var msg = e && typeof e.message === 'string' ? e.message : '';
+            if (!msg || msg === 'Script error.') return;
+            // Ignore harmless ResizeObserver / third-party errors during boot
+            if (msg.indexOf('ResizeObserver') !== -1) return;
+            lastErr = msg;
+            hasFatalErr = true;
+          }
           if (retryTimer) clearTimeout(retryTimer);
-          var delay = window.__kmuLegacyFallbackStarted ? 8000 : 2500;
+          var delay = window.__kmuLegacyFallbackStarted ? 10000 : 4000;
           retryTimer = setTimeout(function() {
             if (!root || root.dataset.kmuBootComplete === 'true') return;
-            if (window.__kmuLegacyFallbackStarted) {
-              setTimeout(function() { showRetry('Could not finish loading', lastErr); }, 5000);
-              return;
-            }
-            showRetry('Could not finish loading', lastErr);
+            showRetry('Could not finish loading', lastErr, true);
           }, delay);
         }, true);
-        setTimeout(function() { showRetry('Taking longer than usual', lastErr); }, 15000);
+        setTimeout(function() {
+          if (!root || root.dataset.kmuBootComplete === 'true') return;
+          if (!hasFatalErr) {
+            showRetry('Still loading…', '', false);
+          }
+        }, 12000);
       })();
     </script>
     <noscript>
