@@ -136,6 +136,7 @@ export const PostAdWizardModal: React.FC = () => {
 
   // State: 'form' | 'jjuma_checkout' | 'success'
   const [step, setStep] = useState<'form' | 'jjuma_checkout' | 'success'>('form');
+  const [hostedCheckoutOpen, setHostedCheckoutOpen] = useState<boolean>(false);
   const [formPage, setFormPage] = useState<number>(1); // 1: Category, 2: Upload Description, 3: Item Photo, 4: Package, 5: Payment
 
   // Manual Form Fields (No pre-written information, short & easy)
@@ -1015,7 +1016,8 @@ export const PostAdWizardModal: React.FC = () => {
       } catch {}
 
       setStep('jjuma_checkout');
-      addToast(`Checkout ready for UGX ${sessionAmount.toLocaleString()}. Confirm payment to publish your ad.`, 'info');
+      setHostedCheckoutOpen(Boolean(sessionCheckoutUrl));
+      addToast(`Secure checkout opened for UGX ${sessionAmount.toLocaleString()}. Complete payment to publish your ad.`, 'info');
       return;
     } catch (err: any) {
       addToast(err.message || 'Failed to prepare checkout. Please try again.', 'error');
@@ -1048,7 +1050,7 @@ export const PostAdWizardModal: React.FC = () => {
       feePaidUgx: amountToCharge,
       durationDays: VISIBILITY_DAYS
     });
-    window.location.href = hostedUrl;
+    setHostedCheckoutOpen(true);
   };
 
   const [isIntesaPaying, setIsIntesaPaying] = useState(false);
@@ -1925,6 +1927,22 @@ export const PostAdWizardModal: React.FC = () => {
               )}
             </div>
           </form>
+        )}
+
+        {step === 'jjuma_checkout' && hostedCheckoutOpen && jjumaSession?.paymentUrl && (
+          <div className="fixed inset-x-0 bottom-0 top-[64px] z-[120] flex flex-col overflow-hidden bg-white">
+            <header className="flex shrink-0 items-center justify-between gap-3 border-b border-slate-200 bg-white px-3 py-2.5 shadow-sm">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-emerald-700 text-sm font-black text-white">K</div>
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-black text-slate-950">Kumpi Market Uganda</div>
+                  <div className="text-[10px] font-semibold text-slate-500">Secure Jjuma payment</div>
+                </div>
+              </div>
+              <button type="button" onClick={() => setHostedCheckoutOpen(false)} className="shrink-0 rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-slate-700">Back to Kumpi</button>
+            </header>
+            <iframe title="Jjuma secure hosted payment" src={jjumaSession.paymentUrl} className="min-h-0 flex-1 border-0 bg-white" allow="payment *; clipboard-read; clipboard-write" referrerPolicy="strict-origin-when-cross-origin" />
+          </div>
         )}
 
         {/* STEP: JJUMA PAY SECURE IN-APP CHECKOUT */}
