@@ -8,6 +8,7 @@ import { isSameDistrict } from '../lib/location';
 export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }> = React.memo(({ listing }) => {
   const { setSelectedListingId, toggleFavorite, isFavorite, addToast, userLocation, currentUser, triggerDataRefresh, setCurrentView } = useApp();
   const favorite = isFavorite(listing.id);
+  const isJobVacancy = listing.categoryId === 'cat_jobs' && /job\s*vacanc/i.test(String(listing.subcategory || ''));
   const isNearUser = userLocation ? isSameDistrict(listing.district, userLocation) : false;
   const [candidateIdx, setCandidateIdx] = React.useState(0);
   const [imgFailed, setImgFailed] = React.useState(false);
@@ -306,39 +307,46 @@ export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {(listing.sellerWhatsapp || canMessageSeller) && (
+            {isJobVacancy ? (
               <button
-                onClick={handleOpenContactOptions}
-                aria-label="Message seller"
-                title={canContactSellers || canMessageSeller ? 'Choose in-app chat or WhatsApp' : 'Contacting sellers is restricted'}
-                className={`w-8 h-8 sm:w-9 sm:h-9 rounded-lg border transition-colors shrink-0 cursor-pointer flex items-center justify-center ${
-                  canContactSellers
-                    ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
-                    : 'bg-slate-100 text-slate-400 border-slate-200 opacity-60'
-                }`}
+                type="button"
+                onClick={(e) => { e.stopPropagation(); void api.trackView(listing.id); setSelectedListingId(listing.id); }}
+                aria-label="Apply for this job"
+                className="min-h-[36px] rounded-lg bg-emerald-700 px-4 text-xs font-extrabold text-white hover:bg-emerald-800"
               >
-                <MessageCircle className={`w-4 h-4 ${canContactSellers ? 'text-emerald-700' : 'text-slate-400'}`} />
+                Apply
               </button>
+            ) : (
+              <>
+                {(listing.sellerWhatsapp || canMessageSeller) && (
+                  <button
+                    onClick={handleOpenContactOptions}
+                    aria-label="Message seller"
+                    title={canContactSellers || canMessageSeller ? 'Choose in-app chat or WhatsApp' : 'Contacting sellers is restricted'}
+                    className={`w-8 h-8 sm:w-9 sm:h-9 rounded-lg border transition-colors shrink-0 cursor-pointer flex items-center justify-center ${
+                      canContactSellers
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                        : 'bg-slate-100 text-slate-400 border-slate-200 opacity-60'
+                    }`}
+                  >
+                    <MessageCircle className={`w-4 h-4 ${canContactSellers ? 'text-emerald-700' : 'text-slate-400'}`} />
+                  </button>
+                )}
+                <button
+                  onClick={handleCall}
+                  aria-label="Call seller"
+                  title={!canContactSellers ? 'Calling sellers is restricted' : listing.sellerPhone ? `Call ${listing.sellerPhone}` : 'Call Seller'}
+                  className={`w-8 h-8 sm:w-9 sm:h-9 rounded-lg border transition-colors shrink-0 cursor-pointer flex items-center justify-center ${
+                    canContactSellers
+                      ? 'bg-slate-100 text-slate-800 border-slate-300 hover:bg-slate-200'
+                      : 'bg-slate-100 text-slate-400 border-slate-200 opacity-60'
+                  }`}
+                >
+                  <Phone className={`w-4 h-4 ${canContactSellers ? 'text-slate-700' : 'text-slate-400'}`} />
+                </button>
+              </>
             )}
-            <button
-              onClick={handleCall}
-              aria-label="Call seller"
-              title={
-                !canContactSellers
-                  ? 'Calling sellers is restricted'
-                  : listing.sellerPhone
-                    ? `Call ${listing.sellerPhone}`
-                    : 'Call Seller'
-              }
-              className={`w-8 h-8 sm:w-9 sm:h-9 rounded-lg border transition-colors shrink-0 cursor-pointer flex items-center justify-center ${
-                canContactSellers
-                  ? 'bg-slate-100 text-slate-800 border-slate-300 hover:bg-slate-200'
-                  : 'bg-slate-100 text-slate-400 border-slate-200 opacity-60'
-              }`}
-            >
-              <Phone className={`w-4 h-4 ${canContactSellers ? 'text-slate-700' : 'text-slate-400'}`} />
-            </button>
-          </div>
+          </div>>
         </div>
       </div>
       {showContactOptions && (
