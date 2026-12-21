@@ -8,6 +8,14 @@ import type {
 } from '../types.ts';
 import { UGANDA_REGIONS } from '../data/districts.ts';
 
+/** Accept boolean and D1/API representations of the campaign flag. */
+export function isFreePostingEnabled(settings: Partial<PlatformSettings> | null | undefined): boolean {
+  const value: unknown = settings?.freePostingEnabled;
+  if (value === true || value === 1) return true;
+  if (typeof value === 'string') return ['true', '1', 'yes', 'on'].includes(value.trim().toLowerCase());
+  return false;
+}
+
 export const ELIGIBLE_SUBSCRIPTION_TIER_ORDER: EligibleSubscriptionTier[] = [
   'bronze',
   'business_pro',
@@ -345,7 +353,7 @@ export function getPackagesForAccount(
     // Free Posting is a platform-wide visibility rule: keep only Standard in every
     // package selector that uses this shared helper. Do not deactivate or delete
     // the other configured packages; they reappear when Free Posting is disabled.
-    if (settings?.freePostingEnabled === true && pkg.id !== 'standard') return false;
+    if (isFreePostingEnabled(settings) && pkg.id !== 'standard') return false;
     if (!options.includeInactive && pkg.isActive === false) return false;
     if (pkg.isRenewal || pkg.id === 'renew') return false;
 
