@@ -556,7 +556,7 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="shrink-0 bg-[#ea580c] px-4 sm:px-5 py-3 text-white flex items-center justify-between gap-2">
+        <div className="shrink-0 bg-emerald-700 px-4 sm:px-5 py-3 text-white flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-white/20 backdrop-blur-sm flex items-center justify-center shrink-0">
               <Flame className="w-4 h-4 text-teal-100" />
@@ -581,7 +581,7 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
 
         {checkoutOpen && txCheckoutUrl && (
         <div className="absolute inset-0 z-30 flex flex-col bg-white rounded-2xl overflow-hidden">
-          <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-3 bg-[#ea580c] border-b border-[#c2410c] text-white">
+          <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-3 bg-emerald-700 border-b border-emerald-800 text-white">
             <div className="min-w-0">
               <h4 className="text-sm font-black">Secure payment</h4>
               <p className="text-[11px] text-slate-200 truncate">Jjuma Hosted Checkout • Kumpi Market</p>
@@ -600,9 +600,9 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
               sandbox="allow-forms allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation"
             />
           </div>
-          <div className="shrink-0 px-3 py-2 bg-[#ea580c] border-t border-[#c2410c] flex items-center justify-between gap-2">
+          <div className="shrink-0 px-3 py-2 bg-emerald-700 border-t border-emerald-800 flex items-center justify-between gap-2">
             <span className="text-[10px] text-slate-200">If the gateway blocks in-app display, open secure checkout separately.</span>
-            <a href={txCheckoutUrl} target="_blank" rel="noopener noreferrer" className="shrink-0 text-xs font-bold text-orange-100 underline">Open externally</a>
+            <a href={txCheckoutUrl} target="_blank" rel="noopener noreferrer" className="shrink-0 text-xs font-bold text-emerald-100 underline">Open externally</a>
           </div>
         </div>
       )}
@@ -630,7 +630,7 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
                 <img
                   src={listing.images?.[0] || '/assets/images/hero_marketplace_uganda_1792597314940.jpg'}
                   alt={listing.title}
-                  className="w-14 h-14 rounded-lg object-cover shrink-0 border border-orange-200"
+                  className="w-14 h-14 rounded-lg object-cover shrink-0 border border-emerald-200"
                 />
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <h4 className="text-xs sm:text-sm font-bold text-slate-900 truncate">{listing.title}</h4>
@@ -696,7 +696,7 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
                   </div>
 
                   {payFlowInfo && (
-                    <div className="p-3 bg-teal-50 border border-orange-200 rounded-xl space-y-2 text-xs text-orange-950">
+                    <div className="p-3 bg-teal-50 border border-emerald-200 rounded-xl space-y-2 text-xs text-emerald-950">
                       <div className="flex items-center gap-2 font-bold text-emerald-800">
                         <Clock className="w-4 h-4 animate-pulse shrink-0" />
                         <span>Approve Prompt on Your Phone</span>
@@ -710,7 +710,7 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
                           href={payFlowInfo.actionUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 text-xs font-bold text-orange-950 underline"
+                          className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-950 underline"
                         >
                           <span>Open Payment Gateway</span>
                           <ExternalLink className="w-3.5 h-3.5" />
