@@ -81,6 +81,16 @@ export const ListingDetailModal: React.FC = () => {
   const [showJobApplication, setShowJobApplication] = useState(false);
   const isJobVacancy = listing?.categoryId === 'cat_jobs' && /job vacancies/i.test(String(listing?.subcategory || ''));
 
+  useEffect(() => {
+    if (!listing?.id) return;
+    try {
+      if (sessionStorage.getItem('kmu_apply_job_listing') === listing.id && isJobVacancy) {
+        sessionStorage.removeItem('kmu_apply_job_listing');
+        setShowJobApplication(true);
+      }
+    } catch {}
+  }, [listing?.id, isJobVacancy]);
+
   const isAdmin = Boolean(currentUser && (currentUser.role === 'admin' || currentUser.email?.toLowerCase().trim() === 'saviorquest3@gmail.com'));
   const currentUid = (currentUser as any)?.uid;
   const isOwner = Boolean(
