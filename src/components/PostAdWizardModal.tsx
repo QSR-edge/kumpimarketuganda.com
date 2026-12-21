@@ -1469,7 +1469,7 @@ export const PostAdWizardModal: React.FC = () => {
                         <h4 className="text-[11px] font-extrabold text-emerald-950">Category-specific details</h4>
                         <p className="text-[10px] text-slate-600">These details help buyers understand this item.</p>
                       </div>
-                      {!isJobVacancyPost && (<>\n                  <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-2 gap-2">
                         {selectedCategory?.fields.filter((field) => !['employerName','responsibilities','applicationDeadline','applicationInstructions'].includes(field.name) || isJobVacancyPost).map((field) => (
                           <div key={field.name} className="min-w-0">
                             <label className="block text-[10.5px] font-bold text-slate-800 mb-1">{field.label}{field.required && <span className="text-rose-600"> *</span>}</label>
@@ -1512,7 +1512,8 @@ export const PostAdWizardModal: React.FC = () => {
                     )}
                   </div>
 
-                  {!isJobVacancyPost && (<>\n                  <div className="grid grid-cols-2 gap-2">
+                  {!isJobVacancyPost && (<> 
+                  <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="block text-[11px] font-bold text-slate-800 mb-1">
                         {isJobVacancyPost ? 'Salary details are entered above' : <>Price (UGX) <span className="text-rose-600">*</span></>}
@@ -1586,7 +1587,9 @@ export const PostAdWizardModal: React.FC = () => {
                     </div>
                   </div>
 
-\n                  </>)}                  </>)}\n                  <div className="grid grid-cols-2 gap-2">
+
+                  </>)}
+                  <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="block text-[11px] font-bold text-slate-800 mb-1">
                         District <span className="text-rose-600">*</span>
