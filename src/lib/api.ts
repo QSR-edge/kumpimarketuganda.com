@@ -2510,11 +2510,17 @@ export const api = {
     }
   },
   trackContact: async (id: string, type: 'phone' | 'whatsapp' | 'favorite' | 'share') => {
+    if (!id) return { success: false };
     if (!isStaticHosting() && isServerBackendAvailable) {
       try {
-        return await fetchApi<{ success: boolean }>(`/listings/${id}/track-contact`, { method: 'POST', body: JSON.stringify({ type }) });
+        const result = await fetchApi<{ success: boolean }>(`/listings/${encodeURIComponent(id)}/track-contact`, {
+          method: 'POST',
+          body: JSON.stringify({ type })
+        });
+        return { success: Boolean(result?.success) };
       } catch {}
     }
+
     const fieldMap: Record<string, string> = {
       phone: 'phoneClicksCount',
       whatsapp: 'whatsappClicksCount',
@@ -2522,13 +2528,16 @@ export const api = {
       share: 'sharesCount'
     };
     const field = fieldMap[type];
-    if (field) {
-      fetchD1Json('?action=increment-metric', {
+    if (!field) return { success: false };
+    try {
+      const result = await fetchD1Json<{ success?: boolean }>('?action=increment-metric', {
         method: 'POST',
         body: JSON.stringify({ id, field, delta: 1 })
-      }).catch(() => {});
+      });
+      return { success: Boolean(result?.success) };
+    } catch {
+      return { success: false };
     }
-    return { success: true };
   },
 
   // Payments (Direct Cloud & Offline Fallback)
