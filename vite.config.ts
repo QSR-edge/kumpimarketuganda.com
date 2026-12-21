@@ -332,7 +332,7 @@ export default defineConfig(() => {
       watch: process.env.DISABLE_HMR === 'true' ? null : {},
     },
     build: {
-      target: ['es2020', 'chrome67', 'safari14', 'firefox68', 'edge79'],
+      target: ['chrome60', 'safari12', 'firefox60', 'edge79'],
       cssTarget: ['chrome60', 'safari12', 'firefox60', 'edge79'],
       sourcemap: false,
       minify: 'esbuild' as const,
