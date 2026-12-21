@@ -13,6 +13,8 @@ import {
   Smartphone,
   TrendingUp,
   Wallet,
+  Eye,
+  EyeOff,
   ArrowDownToLine,
   CircleDollarSign,
   RotateCw,
@@ -97,6 +99,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' | 'w
   const [walletAccessPin, setWalletAccessPin] = useState('');
   const [walletAccessError, setWalletAccessError] = useState('');
   const [walletAccessVerified, setWalletAccessVerified] = useState(false);
+  const [isWalletBalanceVisible, setIsWalletBalanceVisible] = useState(true);
   const [isVerifyingWalletAccess, setIsVerifyingWalletAccess] = useState(false);
   const [isSubmittingWithdrawal, setIsSubmittingWithdrawal] = useState(false);
   const [withdrawError, setWithdrawError] = useState('');
@@ -738,9 +741,21 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' | 'w
             <span className="text-[11px] font-semibold tracking-[1.3px] text-[#b7d8ca]">
               MY WALLET BALANCE
             </span>
-            <div className="mt-1.5 text-2xl font-bold tracking-tight tabular-nums">
-              <small className="mr-1 text-[15px] font-medium text-[#b7d8ca]">UGX</small>
-              {availableBalance.toLocaleString()}
+            <div className="mt-1.5 flex items-center gap-2">
+              <div className="text-2xl font-bold tracking-tight tabular-nums">
+                <small className="mr-1 text-[15px] font-medium text-[#b7d8ca]">UGX</small>
+                {isWalletBalanceVisible ? availableBalance.toLocaleString() : '••••••••'}
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsWalletBalanceVisible((visible) => !visible)}
+                className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-white/90 transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                aria-label={isWalletBalanceVisible ? 'Hide wallet balance' : 'Reveal wallet balance'}
+                aria-pressed={!isWalletBalanceVisible}
+                title={isWalletBalanceVisible ? 'Hide balance' : 'Reveal balance'}
+              >
+                {isWalletBalanceVisible ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+              </button>
             </div>
           </div>
           <div className="grid h-[45px] w-[45px] shrink-0 place-items-center rounded-xl bg-white/10">
@@ -756,7 +771,7 @@ export const AmbassadorDashboard: React.FC<{ view?: 'ambassador' | 'wallet' | 'w
             </span>
             {pendingBalance > 0 && (
               <div className="text-[11px] text-[#b7d8ca] tabular-nums">
-                Pending payout reserved: UGX {pendingBalance.toLocaleString()}
+                Pending payout reserved: UGX {isWalletBalanceVisible ? pendingBalance.toLocaleString() : '••••••••'}
               </div>
             )}
           </div>
