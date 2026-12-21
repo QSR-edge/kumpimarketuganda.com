@@ -1469,7 +1469,7 @@ export const PostAdWizardModal: React.FC = () => {
                         <h4 className="text-[11px] font-extrabold text-emerald-950">Category-specific details</h4>
                         <p className="text-[10px] text-slate-600">These details help buyers understand this item.</p>
                       </div>
-                      <div className="grid grid-cols-2 gap-2">
+                      {!isJobVacancyPost && (<>\n                  <div className="grid grid-cols-2 gap-2">
                         {selectedCategory?.fields.filter((field) => !['employerName','responsibilities','applicationDeadline','applicationInstructions'].includes(field.name) || isJobVacancyPost).map((field) => (
                           <div key={field.name} className="min-w-0">
                             <label className="block text-[10.5px] font-bold text-slate-800 mb-1">{field.label}{field.required && <span className="text-rose-600"> *</span>}</label>
@@ -1586,7 +1586,7 @@ export const PostAdWizardModal: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
+\n                  </>)}                  <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="block text-[11px] font-bold text-slate-800 mb-1">
                         District <span className="text-rose-600">*</span>
@@ -1658,7 +1658,7 @@ export const PostAdWizardModal: React.FC = () => {
                       <input
                         type="tel"
                         value={sellerWhatsapp}
-                        onChange={(e) => setSellerWhatsapp(e.target.value)}
+                        onChange={(e) => { setSellerWhatsapp(e.target.value); clearFieldError("sellerWhatsapp"); }}\n                        aria-invalid={Boolean(validationErrors.sellerWhatsapp)}
                         placeholder="0772 123 456"
                         className="w-full min-h-[40px] px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-300 rounded-xl"
                       />
