@@ -69,7 +69,7 @@ export const JobApplicationFlow: React.FC<{ listing: Advertisement; currentUser:
     setShowFormats(false);
   };
   const letterHtml = documentHtml('Application Letter', `<div>${lines(letter || generatedLetter)}</div>`);
-  const submitWhatsApp = async () => {
+  const submitWhatsApp = () => {
     const cvDoc = cvFile();
     const safeName = (cv.fullName || 'Applicant').replace(/[^a-z0-9_-]+/gi, '_');
     const letterDoc = makeFile(safeName + '_Application_Letter.doc', letterHtml);
@@ -79,26 +79,13 @@ export const JobApplicationFlow: React.FC<{ listing: Advertisement; currentUser:
       ? 'https://wa.me/' + phone + '?text=' + encodeURIComponent(message)
       : 'https://wa.me/?text=' + encodeURIComponent(message);
 
-    // When supported, share both documents together; the applicant can choose WhatsApp.
-    if (navigator.share && navigator.canShare?.({ files: [cvDoc, letterDoc] })) {
-      try {
-        await navigator.share({
-          files: [cvDoc, letterDoc],
-          title: 'Application: ' + listing.title,
-          text: message,
-        });
-        return;
-      } catch (error: any) {
-        if (error?.name === 'AbortError') return;
-      }
-    }
-
-    // Launch WhatsApp directly during the button tap, before starting downloads.
+    // Open the WhatsApp conversation directly from the user's button tap.
+    // Do not use navigator.share here: it opens a generic share chooser instead.
     const whatsappWindow = window.open(whatsappUrl, '_blank');
     if (!whatsappWindow) window.location.assign(whatsappUrl);
 
-    // If this browser cannot share files, keep the CV and letter as separate downloads
-    // so the applicant can attach both documents in the WhatsApp chat.
+    // wa.me cannot attach files. Provide the CV and letter separately so the
+    // applicant can attach both documents in the opened WhatsApp conversation.
     download(cvDoc);
     download(letterDoc);
   };
