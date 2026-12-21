@@ -35,44 +35,9 @@
           } catch (_) {}
         });
 
-        // Unregister legacy/unused service workers and purge stale Workbox HTML/JS caches
-        // so slow mobile connections never serve outdated index.html or bundle hashes.
-        var host = (window.location.hostname || '').toLowerCase();
-        var isDevOrPreview = host.includes('.run.app') ||
-                             host === 'localhost' ||
-                             host === '127.0.0.1' ||
-                             host === '0.0.0.0' ||
-                             host.includes('webcontainer') ||
-                             host.includes('aistudio') ||
-                             host.includes('pages.dev');
-
-        if ('serviceWorker' in navigator) {
-          try {
-            navigator.serviceWorker.getRegistrations().then(function(registrations) {
-              for (var i = 0; i < registrations.length; i++) {
-                registrations[i].unregister();
-              }
-            }).catch(function() {});
-          } catch (_) {}
-
-          if ('caches' in window) {
-            try {
-              caches.keys().then(function(keys) {
-                for (var i = 0; i < keys.length; i++) {
-                  var key = keys[i];
-                  if (
-                    isDevOrPreview ||
-                    isApkWebView ||
-                    key === 'html-pages-cache' ||
-                    key.indexOf('workbox-') === 0
-                  ) {
-                    caches.delete(key);
-                  }
-                }
-              }).catch(function() {});
-            } catch (_) {}
-          }
-        }
+        // Do not unregister service workers or clear browser caches during startup.
+        // The Vite PWA plugin manages updates; deleting registrations here can
+        // interrupt cached asset delivery and cause inconsistent first loads.
       })();
     </script>
     <title>Kumpi Market Uganda | Buy &amp; Sell. Connect. Grow.</title>
