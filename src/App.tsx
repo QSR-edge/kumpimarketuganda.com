@@ -204,6 +204,27 @@ const AppContent: React.FC = () => {
     if (normalized.startsWith('/buyer-dashboard/')) return 'buyer_dashboard';
     return undefined;
   };
+  // Record authenticated page views and meaningful interface clicks in D1.
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    const record = (eventType: string, label = '', targetId = '') => {
+      const id = typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `evt_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+      void api.trackActivity({ id, eventType, pagePath: window.location.pathname, label: label.slice(0, 100), targetId });
+    };
+    record('page_view', currentView, selectedListingId || '');
+    const onClick = (event: MouseEvent) => {
+      const target = event.target instanceof Element ? event.target.closest('button,a,[role="button"],[data-track]') : null;
+      if (!target) return;
+      if (target.closest('form') && target.matches('button[type="submit"],input[type="submit"]')) return;
+      const label = target.getAttribute('aria-label') || target.getAttribute('data-track-label') || target.getAttribute('title') || target.textContent || '';
+      const cleanLabel = label.replace(/\s+/g, ' ').trim().slice(0, 100);
+      if (!cleanLabel) return;
+      record('click', cleanLabel, target.getAttribute('data-track-id') || '');
+    };
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
+  }, [currentUser?.id, currentView, selectedListingId]);
+
   const lastBrowserViewRef = useRef(currentView);
   const skipBrowserPushRef = useRef(false);
 
