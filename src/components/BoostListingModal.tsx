@@ -556,16 +556,16 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="shrink-0 bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 px-4 sm:px-5 py-3 text-white flex items-center justify-between gap-2">
+        <div className="shrink-0 bg-gradient-to-r from-[#172554] via-[#0f766e] to-[#0d9488] px-4 sm:px-5 py-3 text-white flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-lg bg-white/20 backdrop-blur-sm flex items-center justify-center shrink-0">
-              <Flame className="w-4 h-4 text-amber-200" />
+              <Flame className="w-4 h-4 text-teal-100" />
             </div>
             <div className="min-w-0">
               <h3 className="text-sm font-black tracking-tight truncate">
                 {isCurrentlyBoosted ? 'Extend Banner Boost' : 'Boost to Homepage Banner'}
               </h3>
-              <p className="text-[11px] text-amber-100/90 font-medium truncate">
+              <p className="text-[11px] text-teal-100/90 font-medium truncate">
                 {durationDays} days on the homepage banner
               </p>
             </div>
@@ -630,11 +630,11 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
                 <img
                   src={listing.images?.[0] || '/assets/images/hero_marketplace_uganda_1792597314940.jpg'}
                   alt={listing.title}
-                  className="w-14 h-14 rounded-lg object-cover shrink-0 border border-amber-300"
+                  className="w-14 h-14 rounded-lg object-cover shrink-0 border border-teal-300"
                 />
                 <div className="min-w-0 flex-1 space-y-0.5">
                   <h4 className="text-xs sm:text-sm font-bold text-slate-900 truncate">{listing.title}</h4>
-                  <p className="text-xs font-black text-amber-800">
+                  <p className="text-xs font-black text-teal-800">
                     {listing.priceType === 'contact_for_price'
                       ? 'Contact for Price'
                       : `UGX ${Number(listing.price || 0).toLocaleString()}`}
@@ -665,7 +665,7 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
                     </div>
                     <div className="text-right">
                       <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">Total Fee</span>
-                      <span className="text-lg font-black text-amber-700 tabular-nums">
+                      <span className="text-lg font-black text-teal-800 tabular-nums">
                         UGX {totalToPayDisplay.toLocaleString()}
                       </span>
                     </div>
@@ -690,18 +690,18 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
                         value={payerPhone}
                         onChange={(e) => setPayerPhone(e.target.value)}
                         placeholder="e.g. 0770000000 / 0750000000"
-                        className="w-full min-h-[42px] pl-9 pr-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                        className="w-full min-h-[42px] pl-9 pr-3 py-2 border border-slate-300 rounded-xl text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600"
                       />
                     </div>
                   </div>
 
                   {payFlowInfo && (
-                    <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl space-y-2 text-xs text-amber-900">
-                      <div className="flex items-center gap-2 font-bold text-amber-800">
+                    <div className="p-3 bg-teal-50 border border-teal-300 rounded-xl space-y-2 text-xs text-teal-900">
+                      <div className="flex items-center gap-2 font-bold text-teal-800">
                         <Clock className="w-4 h-4 animate-pulse shrink-0" />
                         <span>Approve Prompt on Your Phone</span>
                       </div>
-                      <p className="text-[11px] text-amber-800/90 leading-relaxed">
+                      <p className="text-[11px] text-teal-800/90 leading-relaxed">
                         {payFlowInfo.message ||
                           `Check ${payerPhone} and enter your Mobile Money PIN. This window automatically detects confirmation.`}
                       </p>
@@ -710,7 +710,7 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
                           href={payFlowInfo.actionUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-900 underline"
+                          className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-900 underline"
                         >
                           <span>Open Payment Gateway</span>
                           <ExternalLink className="w-3.5 h-3.5" />
@@ -731,13 +731,13 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
                           value={refInput}
                           onChange={(e) => setRefInput(e.target.value)}
                           placeholder={`Ref or TXN (e.g. ${payFlowInfo?.referenceCode || txRef || txSlug})`}
-                          className="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-amber-500 font-mono"
+                          className="flex-1 px-3 py-2 border border-slate-300 rounded-lg text-xs text-slate-900 focus:outline-none focus:ring-1 focus:ring-teal-600 font-mono"
                         />
                         <button
                           type="button"
                           onClick={handleManualVerify}
                           disabled={isCheckingStatus || isSubmitting}
-                          className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 shrink-0 disabled:opacity-50"
+                          className="px-4 py-2 bg-[#172554] hover:bg-[#1e3a8a] text-white text-xs font-bold rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 shrink-0 disabled:opacity-50"
                         >
                           {isCheckingStatus ? (
                             <RotateCw className="w-3.5 h-3.5 animate-spin" />
@@ -755,7 +755,7 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
               {/* Compact Benefits Box */}
               <div className="bg-[#cbd5e1] border border-slate-400 rounded-xl p-3 space-y-1.5 text-xs text-slate-800">
                 <div className="flex items-center gap-1.5 font-bold text-slate-900 text-xs">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                  <Sparkles className="w-3.5 h-3.5 text-teal-700 shrink-0" />
                   <span>Homepage Promotional Banner Placement</span>
                 </div>
                 <p className="text-[11px] text-slate-600 leading-snug">
@@ -775,7 +775,7 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
                   type="button"
                   onClick={handleTriggerMobileMoneyPrompt}
                   disabled={isSubmitting}
-                  className="w-full min-h-[42px] py-2 px-4 bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white font-black text-xs rounded-xl shadow-md transition-all disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
+                  className="w-full min-h-[42px] py-2 px-4 bg-gradient-to-r from-[#0f766e] to-[#0d9488] hover:from-[#115e59] hover:to-[#0f766e] text-white font-black text-xs rounded-xl shadow-md transition-all disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2"
                 >
                   {isSubmitting ? <RotateCw className="w-4 h-4 animate-spin" /> : <Smartphone className="w-4 h-4" />}
                   <span>
@@ -793,8 +793,8 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
                 disabled={isSubmitting}
                 className={`w-full min-h-[42px] py-2 px-4 font-black text-xs rounded-xl shadow-md transition-all disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2 ${
                   Boolean(settings?.jjumaDirectPayEnabled)
-                    ? 'bg-slate-900 hover:bg-slate-800 text-white'
-                    : 'bg-gradient-to-r from-amber-600 to-orange-600 hover:from-amber-500 hover:to-orange-500 text-white'
+                    ? 'bg-[#172554] hover:bg-[#1e3a8a] text-white'
+                    : 'bg-gradient-to-r from-[#0f766e] to-[#0d9488] hover:from-[#115e59] hover:to-[#0f766e] text-white'
                 }`}
               >
                 {isSubmitting ? <RotateCw className="w-4 h-4 animate-spin" /> : <ExternalLink className="w-4 h-4" />}
