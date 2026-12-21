@@ -571,7 +571,7 @@ export const PostAdWizardModal: React.FC = () => {
       }
       (selectedCategory?.fields || []).forEach((field) => {
         const value = categoryAttributes[field.name];
-        if (field.required && (value === undefined || value === null || String(value).trim() === '')) {
+        if (field.required && (!['employerName','responsibilities','applicationDeadline','applicationInstructions'].includes(field.name) || isJobVacancyPost) && (value === undefined || value === null || String(value).trim() === '')) {
           errors[`attribute_${field.name}`] = `${field.label} is required.`;
           missingLabels.push(field.label);
         }
@@ -1472,7 +1472,7 @@ export const PostAdWizardModal: React.FC = () => {
                       <div className="grid grid-cols-2 gap-2">
                         {selectedCategory?.fields.filter((field) => !['employerName','responsibilities','applicationDeadline','applicationInstructions'].includes(field.name) || isJobVacancyPost).map((field) => (
                           <div key={field.name} className="min-w-0">
-                            <label className="block text-[10.5px] font-bold text-slate-800 mb-1">{field.label}{field.required && <span className="text-rose-600"> *</span>}</label>
+                            <label className="block text-[10.5px] font-bold text-slate-800 mb-1">{field.label}{(field.required || (isJobVacancyPost && ['employmentType','experience','qualification','salary','schedule'].includes(field.name))) && <span className="text-rose-600"> *</span>}</label>
                             {field.type === 'select' ? (
                               <select value={String(categoryAttributes[field.name] ?? '')} onChange={(e) => { setCategoryAttributes((prev) => ({ ...prev, [field.name]: e.target.value })); clearFieldError(`attribute_${field.name}`); }} aria-invalid={Boolean(validationErrors[`attribute_${field.name}`])} className={`w-full min-h-[38px] px-2 py-1.5 text-[11px] bg-white border rounded-lg ${validationErrors[`attribute_${field.name}`] ? 'border-rose-500' : 'border-slate-300'}`}>
                                 <option value="">Select {field.label}</option>
