@@ -239,14 +239,19 @@ export const PostAdWizardModal: React.FC = () => {
   const publishablePackageList = getPackagesForAccount(settings, currentUser, {
     includeRenewal: false,
     includeInactive: false
-  }).map((pkg) => {
+  })
+    // Free Posting keeps Standard visible as the only available package.
+    // Other packages remain configured and return when the setting is disabled.
+    .filter((pkg) => !settings?.freePostingEnabled || pkg.id === 'standard')
+    .map((pkg) => {
     const visual = packageVisualForId(pkg.id);
     const qty = Math.max(1, Number(pkg.listingQuantity || 1));
     return {
       id: pkg.id,
       name: pkg.name,
-      feeUgx:
-        pkg.id === 'standard' && settings?.standardListingFeeUgx !== undefined
+      feeUgx: settings?.freePostingEnabled
+        ? 0
+        : pkg.id === 'standard' && settings?.standardListingFeeUgx !== undefined
           ? Number(pkg.feeUgx ?? settings.standardListingFeeUgx)
           : Number(pkg.feeUgx || 0),
       durationDays: Number(pkg.durationDays || settings?.standardDurationDays || 30),
@@ -1685,22 +1690,21 @@ export const PostAdWizardModal: React.FC = () => {
                             : `${userSubscription?.availableSlots} of ${userSubscription?.maxSlots} slots available (${userSubscription?.remainingDays} days left).`}
                       </p>
                     </div>
-                  ) : isFreePosting ? (
-                    <div className="p-3.5 bg-emerald-50 border border-emerald-300 rounded-xl text-center space-y-1.5">
-                      <div className="w-9 h-9 rounded-full bg-emerald-600 text-white flex items-center justify-center mx-auto shadow-xs">
-                        <Sparkles className="w-5 h-5" />
-                      </div>
-                      <h4 className="text-xs sm:text-sm font-black text-emerald-950 uppercase tracking-wide">
-                        Free Ad Promotion Active
-                      </h4>
-                      <p className="text-[11px] text-emerald-900 leading-snug">
-                        Your advertisement will be published free of charge for {VISIBILITY_DAYS} days.
-                      </p>
-                    </div>
                   ) : (
                     <div className="space-y-2">
+                      {isFreePosting && (
+                        <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-xl text-center space-y-1">
+                          <div className="flex items-center justify-center gap-2 text-emerald-800">
+                            <Sparkles className="w-4 h-4" />
+                            <h4 className="text-xs font-black uppercase tracking-wide">Free Posting Active</h4>
+                          </div>
+                          <p className="text-[11px] text-emerald-900 leading-snug">
+                            Only the Standard package is available. Your ad will be published free for {VISIBILITY_DAYS} days.
+                          </p>
+                        </div>
+                      )}
                       <span className="block text-[11px] font-extrabold text-slate-900">
-                        Select Visibility Package <span className="text-rose-600">*</span>
+                        {isFreePosting ? 'Select Free Posting Package' : 'Select Visibility Package'} <span className="text-rose-600">*</span>
                       </span>
                       <div className="space-y-2">
                         {publishablePackageList.map((pkg) => {
@@ -1732,8 +1736,13 @@ export const PostAdWizardModal: React.FC = () => {
                               </div>
                               <div className="text-right shrink-0">
                                 <div className="text-xs font-black text-emerald-800 tabular-nums">
-                                  UGX {pkg.feeUgx.toLocaleString()}
+                                  {isFreePosting ? 'FREE (UGX 0)' : `UGX ${pkg.feeUgx.toLocaleString()}`}
                                 </div>
+                                {isFreePosting && (
+                                  <div className="text-[10px] text-slate-500 font-semibold line-through">
+                                    UGX {Number(settings?.standardListingFeeUgx ?? 2000).toLocaleString()}
+                                  </div>
+                                )}
                                 <div className="text-[10px] text-slate-500 font-semibold">{pkg.durationDays} days</div>
                               </div>
                             </button>
