@@ -512,7 +512,7 @@ export const SubscriptionGateModal: React.FC = () => {
             )}
             <h2 className="text-sm sm:text-base font-black text-white truncate">
               {step === 'plans' && (isFreePosting
-                ? 'Free Posting Is Active'
+                ? 'Post Free'
                 : subscriptionGateReason === 'unauthenticated'
                   ? 'Sign In to Upload & Manage Products'
                   : subscriptionGateReason === 'expired'
