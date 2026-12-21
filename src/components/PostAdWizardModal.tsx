@@ -87,6 +87,8 @@ export const PostAdWizardModal: React.FC = () => {
     if (isPostingAd) {
       if (editingListing) {
         setSelectedCategoryId(editingListing.categoryId || '');
+        setSelectedSubcategory(editingListing.subcategory || '');
+        setCategoryAttributes(editingListing.attributes || {});
         setTitle(editingListing.title || '');
         setPrice(String(editingListing.price ?? ''));
         setQuantityAvailable(String(editingListing.quantityAvailable ?? 1));
@@ -104,6 +106,8 @@ export const PostAdWizardModal: React.FC = () => {
         setFormPage(2);
       } else if (replacingListing) {
         setSelectedCategoryId(replacingListing.categoryId || '');
+        setSelectedSubcategory(replacingListing.subcategory || '');
+        setCategoryAttributes(replacingListing.attributes || {});
         setTitle('');
         setPrice('');
         setQuantityAvailable('1');
@@ -142,6 +146,9 @@ export const PostAdWizardModal: React.FC = () => {
 
   // Manual Form Fields (No pre-written information, short & easy)
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('');
+  const [selectedSubcategory, setSelectedSubcategory] = useState<string>('');
+  const [categoryAttributes, setCategoryAttributes] = useState<Record<string, any>>({});
+  const selectedCategory = categories.find((category) => category.id === selectedCategoryId);
   const [title, setTitle] = useState<string>('');
   const [price, setPrice] = useState<string>('');
   const [quantityAvailable, setQuantityAvailable] = useState<string>('1');
@@ -554,6 +561,17 @@ export const PostAdWizardModal: React.FC = () => {
         errors.price = 'Enter a valid price greater than UGX 0.';
         missingLabels.push('Price (UGX)');
       }
+      if ((selectedCategory?.subcategories?.length || 0) > 0 && !selectedSubcategory) {
+        errors.subcategory = 'Please select the most suitable subcategory.';
+        missingLabels.push('Subcategory');
+      }
+      (selectedCategory?.fields || []).forEach((field) => {
+        const value = categoryAttributes[field.name];
+        if (field.required && (value === undefined || value === null || String(value).trim() === '')) {
+          errors[`attribute_${field.name}`] = `${field.label} is required.`;
+          missingLabels.push(field.label);
+        }
+      });
       const qtyNum = Number(quantityAvailable);
       if (!quantityAvailable || isNaN(qtyNum) || qtyNum < 1) {
         errors.quantityAvailable = 'Quantity must be at least 1.';
@@ -728,6 +746,8 @@ export const PostAdWizardModal: React.FC = () => {
             condition,
             district,
             town: town.trim(),
+            subcategory: selectedSubcategory || 'General',
+            attributes: categoryAttributes,
             images: finalImages,
             sellerName: sellerName.trim() || effectiveUser.name,
             sellerPhone: contactPhone,
@@ -750,7 +770,7 @@ export const PostAdWizardModal: React.FC = () => {
           {
             categoryId: selectedCategoryId,
             categoryName: selectedCat ? selectedCat.name : 'General',
-            subcategory: 'General',
+            subcategory: selectedSubcategory || 'General',
             title: title.trim(),
             description: description.trim(),
             price: Number(price),
@@ -760,7 +780,7 @@ export const PostAdWizardModal: React.FC = () => {
             district,
             town: town.trim(),
             images: finalImages,
-            attributes: {},
+            attributes: categoryAttributes,
             sellerName: sellerName.trim() || effectiveUser.name,
             sellerPhone: contactPhone,
             sellerWhatsapp: sellerWhatsapp.trim() || undefined,
@@ -782,7 +802,7 @@ export const PostAdWizardModal: React.FC = () => {
           {
             categoryId: selectedCategoryId,
             categoryName: selectedCat ? selectedCat.name : 'General',
-            subcategory: 'General',
+            subcategory: selectedSubcategory || 'General',
             title: title.trim(),
             description: description.trim(),
             price: Number(price),
@@ -792,7 +812,7 @@ export const PostAdWizardModal: React.FC = () => {
             district,
             town: town.trim(),
             images: finalImages,
-            attributes: {},
+            attributes: categoryAttributes,
             sellerId: effectiveUser.id,
             sellerName: effectiveUser.name,
             sellerPhone: contactPhone,
@@ -842,7 +862,7 @@ export const PostAdWizardModal: React.FC = () => {
         id: pendingAdId,
         categoryId: selectedCategoryId,
         categoryName: selectedCat ? selectedCat.name : 'General',
-        subcategory: 'General',
+        subcategory: selectedSubcategory || 'General',
         title: title.trim(),
         description: description.trim(),
         price: Number(price),
@@ -852,7 +872,7 @@ export const PostAdWizardModal: React.FC = () => {
         district,
         town: town.trim(),
         images: finalImages,
-        attributes: {},
+        attributes: categoryAttributes,
         sellerId: effectiveUser.id,
         sellerName: effectiveUser.name,
         sellerPhone: contactPhone,
@@ -1374,6 +1394,8 @@ export const PostAdWizardModal: React.FC = () => {
                     value={selectedCategoryId}
                     onChange={(e) => {
                       setSelectedCategoryId(e.target.value);
+                      setSelectedSubcategory('');
+                      setCategoryAttributes({});
                       clearFieldError('category');
                     }}
                     aria-invalid={Boolean(validationErrors.category)}
@@ -1404,6 +1426,40 @@ export const PostAdWizardModal: React.FC = () => {
               {/* PAGE 2: UPLOAD DESCRIPTION & DETAILS */}
               {formPage === 2 && (
                 <div className="space-y-2.5">
+                  {(selectedCategory?.subcategories?.length || 0) > 0 && (
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-800 mb-1">Subcategory <span className="text-rose-600">*</span></label>
+                      <select value={selectedSubcategory} onChange={(e) => { setSelectedSubcategory(e.target.value); clearFieldError('subcategory'); }} aria-invalid={Boolean(validationErrors.subcategory)} className={`w-full min-h-[40px] px-2.5 py-1.5 text-xs bg-slate-50 border rounded-xl ${validationErrors.subcategory ? 'border-rose-500' : 'border-slate-300'}`}>
+                        <option value="">Choose a subcategory</option>
+                        {selectedCategory?.subcategories.map((sub) => <option key={sub} value={sub}>{sub}</option>)}
+                      </select>
+                      {validationErrors.subcategory && <p className="mt-1 text-[10.5px] font-semibold text-rose-700">{validationErrors.subcategory}</p>}
+                    </div>
+                  )}
+                  {(selectedCategory?.fields || []).length > 0 && (
+                    <section className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-2.5 space-y-2">
+                      <div>
+                        <h4 className="text-[11px] font-extrabold text-emerald-950">Category-specific details</h4>
+                        <p className="text-[10px] text-slate-600">These details help buyers understand this item.</p>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        {selectedCategory?.fields.map((field) => (
+                          <div key={field.name} className="min-w-0">
+                            <label className="block text-[10.5px] font-bold text-slate-800 mb-1">{field.label}{field.required && <span className="text-rose-600"> *</span>}</label>
+                            {field.type === 'select' ? (
+                              <select value={String(categoryAttributes[field.name] ?? '')} onChange={(e) => { setCategoryAttributes((prev) => ({ ...prev, [field.name]: e.target.value })); clearFieldError(`attribute_${field.name}`); }} aria-invalid={Boolean(validationErrors[`attribute_${field.name}`])} className={`w-full min-h-[38px] px-2 py-1.5 text-[11px] bg-white border rounded-lg ${validationErrors[`attribute_${field.name}`] ? 'border-rose-500' : 'border-slate-300'}`}>
+                                <option value="">Select {field.label}</option>
+                                {(field.options || []).map((option) => <option key={option} value={option}>{option}</option>)}
+                              </select>
+                            ) : (
+                              <input type={field.type === 'number' ? 'number' : 'text'} min={field.type === 'number' ? '0' : undefined} value={String(categoryAttributes[field.name] ?? '')} onChange={(e) => { setCategoryAttributes((prev) => ({ ...prev, [field.name]: e.target.value })); clearFieldError(`attribute_${field.name}`); }} aria-invalid={Boolean(validationErrors[`attribute_${field.name}`])} placeholder={field.unit ? `Enter ${field.label.toLowerCase()} (${field.unit})` : `Enter ${field.label.toLowerCase()}`} className={`w-full min-h-[38px] px-2 py-1.5 text-[11px] bg-white border rounded-lg ${validationErrors[`attribute_${field.name}`] ? 'border-rose-500' : 'border-slate-300'}`} />
+                            )}
+                            {validationErrors[`attribute_${field.name}`] && <p className="mt-1 text-[10px] text-rose-700">{validationErrors[`attribute_${field.name}`]}</p>}
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  )}
                   <div>
                     <label className="block text-[11px] font-bold text-slate-800 mb-1">
                       Ad Title <span className="text-rose-600">*</span>
