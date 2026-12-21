@@ -625,7 +625,7 @@ export const PostAdWizardModal: React.FC = () => {
       if (isProcessingImage) {
         errors.images = 'Please wait until your photo finishes processing.';
         missingLabels.push('Photo processing');
-      } else if (uploadedImages.length === 0) {
+      } else if (!isJobVacancyPost && uploadedImages.length === 0) {
         errors.images = 'Please attach at least 1 item photo before continuing.';
         missingLabels.push('Item Photo');
       }
@@ -750,13 +750,13 @@ export const PostAdWizardModal: React.FC = () => {
       const effectiveUser: User = currentUser;
 
       const selectedCat = categories.find(c => c.id === selectedCategoryId);
-      if (uploadedImages.length === 0) {
+      if (!isJobVacancyPost && uploadedImages.length === 0) {
         addToast('Please attach at least one valid item photo before posting', 'error');
         setIsSubmitting(false);
         setFormPage(3);
         return;
       }
-      const finalImages = await api.uploadImagesToStorage(uploadedImages, 'ad');
+      const finalImages = uploadedImages.length ? await api.uploadImagesToStorage(uploadedImages, 'ad') : [];
 
       // Edit existing product (free for active package holders / owners)
       if (editingListing) {
@@ -1701,7 +1701,7 @@ export const PostAdWizardModal: React.FC = () => {
               {formPage === 3 && (
                 <div className="space-y-2.5">
                   <label className="block text-xs font-bold text-slate-800">
-                    Item Photos <span className="text-rose-600">*</span>{' '}
+                    {isJobVacancyPost ? 'Company / Job Image (Optional)' : <>Item Photos <span className="text-rose-600">*</span></>}{' '}
                     <span className="text-slate-500 font-normal">({uploadedImages.length}/4 attached)</span>
                   </label>
                   <div
@@ -1718,7 +1718,7 @@ export const PostAdWizardModal: React.FC = () => {
                   >
                     <label className="inline-flex items-center justify-center gap-2 min-h-[40px] py-2 px-4 border border-emerald-500 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer shadow-xs">
                       <Upload className="w-3.5 h-3.5" />
-                      <span>{isProcessingImage ? 'Processing Photo...' : 'Select Photos from Device'}</span>
+                      <span>{isProcessingImage ? 'Processing Photo...' : (isJobVacancyPost ? 'Add Company / Job Image' : 'Select Photos from Device')}</span>
                       <input
                         type="file"
                         accept="image/jpeg,image/png,image/webp,image/gif"
