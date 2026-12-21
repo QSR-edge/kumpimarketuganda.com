@@ -549,7 +549,7 @@ ${url}`)}`;
 
   return (
     <div className={isDedicatedProductPage
-      ? "fixed inset-0 z-[80] overflow-y-auto bg-white flex items-start justify-center p-0"
+      ? "fixed inset-x-0 top-14 bottom-0 sm:top-16 z-[80] overflow-y-auto bg-white flex items-start justify-center p-0"
       : "fixed inset-0 z-[80] overflow-y-auto bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200"}>
       <div className={isDedicatedProductPage
         ? "relative bg-white w-full min-h-full max-w-none rounded-none shadow-none border-0 my-0 flex flex-col overflow-hidden text-slate-800"
