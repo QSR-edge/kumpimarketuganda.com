@@ -769,7 +769,7 @@ export const PostAdWizardModal: React.FC = () => {
             description: description.trim(),
             price: isJobVacancyPost ? 0 : Number(price),
             quantityAvailable: isJobVacancyPost ? 1 : Math.max(1, Number(quantityAvailable) || 1),
-            priceType,
+            priceType: isJobVacancyPost ? 'contact_for_price' : priceType,
             condition,
             district,
             town: town.trim(),
@@ -800,9 +800,9 @@ export const PostAdWizardModal: React.FC = () => {
             subcategory: selectedSubcategory || 'General',
             title: title.trim(),
             description: description.trim(),
-            price: Number(price),
-            quantityAvailable: Math.max(1, Number(quantityAvailable) || 1),
-            priceType,
+            price: isJobVacancyPost ? 0 : Number(price),
+            quantityAvailable: isJobVacancyPost ? 1 : Math.max(1, Number(quantityAvailable) || 1),
+            priceType: isJobVacancyPost ? 'contact_for_price' : priceType,
             condition,
             district,
             town: town.trim(),
@@ -832,9 +832,9 @@ export const PostAdWizardModal: React.FC = () => {
             subcategory: selectedSubcategory || 'General',
             title: title.trim(),
             description: description.trim(),
-            price: Number(price),
-            quantityAvailable: Math.max(1, Number(quantityAvailable) || 1),
-            priceType,
+            price: isJobVacancyPost ? 0 : Number(price),
+            quantityAvailable: isJobVacancyPost ? 1 : Math.max(1, Number(quantityAvailable) || 1),
+            priceType: isJobVacancyPost ? 'contact_for_price' : priceType,
             condition,
             district,
             town: town.trim(),
@@ -892,9 +892,9 @@ export const PostAdWizardModal: React.FC = () => {
         subcategory: selectedSubcategory || 'General',
         title: title.trim(),
         description: description.trim(),
-        price: Number(price),
-        quantityAvailable: Math.max(1, Number(quantityAvailable) || 1),
-        priceType,
+        price: isJobVacancyPost ? 0 : Number(price),
+        quantityAvailable: isJobVacancyPost ? 1 : Math.max(1, Number(quantityAvailable) || 1),
+        priceType: isJobVacancyPost ? 'contact_for_price' : priceType,
         condition,
         district,
         town: town.trim(),
@@ -1489,7 +1489,7 @@ export const PostAdWizardModal: React.FC = () => {
                   )}
                   <div>
                     <label className="block text-[11px] font-bold text-slate-800 mb-1">
-                      Ad Title <span className="text-rose-600">*</span>
+                      {isJobVacancyPost ? "Job Title" : "Ad Title"} <span className="text-rose-600">*</span>
                     </label>
                     <input
                       type="text"
@@ -1499,7 +1499,7 @@ export const PostAdWizardModal: React.FC = () => {
                         clearFieldError('title');
                       }}
                       aria-invalid={Boolean(validationErrors.title)}
-                      placeholder="e.g. Toyota Fielder 2015 or iPhone 13 Pro"
+                      placeholder={isJobVacancyPost ? "e.g. Accountant, Sales Executive, Driver" : "e.g. Toyota Fielder 2015 or iPhone 13 Pro"}
                       className={`w-full min-h-[40px] px-3 py-1.5 text-xs bg-slate-50 border rounded-xl focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white ${
                         validationErrors.title ? 'border-rose-500 ring-1 ring-rose-500/40 bg-rose-50/40' : 'border-slate-300'
                       }`}
@@ -1670,7 +1670,7 @@ export const PostAdWizardModal: React.FC = () => {
 
                   <div>
                     <label className="block text-[11px] font-bold text-slate-800 mb-1">
-                      Description &amp; Specs <span className="text-rose-600">*</span>
+                      {isJobVacancyPost ? "Job Description" : "Description & Specs"} <span className="text-rose-600">*</span>
                     </label>
                     <textarea
                       value={description}
