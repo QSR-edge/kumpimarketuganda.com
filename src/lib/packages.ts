@@ -373,7 +373,7 @@ export function getEligibleSubscriptionPackages(
 ): Array<PromotionPackage & { tierId: EligibleSubscriptionTier }> {
   // During Free Posting, hide all paid subscription tiers (Bronze, Business Pro,
   // Business Golden and Diamond). The Standard/free single-ad route remains separate.
-  if (settings?.freePostingEnabled === true) return [];
+  if (isFreePostingEnabled(settings)) return [];
   const pkgMap = normalizePackagesMap(settings?.packages, settings);
   const byTier = new Map<EligibleSubscriptionTier, PromotionPackage & { tierId: EligibleSubscriptionTier }>();
 
