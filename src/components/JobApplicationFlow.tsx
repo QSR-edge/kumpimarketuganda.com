@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Advertisement, User } from '../types';
 import { saveUserToD1 } from '../lib/api';
 import { X, Plus, Trash2, Download, ArrowRight, MessageCircle, Save } from 'lucide-react';
@@ -25,6 +26,21 @@ export const JobApplicationFlow: React.FC<{ listing: Advertisement; currentUser:
   const [letter, setLetter] = useState('');
   const [showFormats, setShowFormats] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [overlayTop, setOverlayTop] = useState(0);
+  useEffect(() => {
+    const syncPreviewHeader = () => {
+      const header = document.querySelector('[data-listing-preview-header]');
+      const bottom = header?.getBoundingClientRect().bottom;
+      setOverlayTop(typeof bottom === 'number' ? Math.max(0, Math.min(bottom, window.innerHeight)) : 0);
+    };
+    syncPreviewHeader();
+    window.addEventListener('resize', syncPreviewHeader);
+    window.addEventListener('scroll', syncPreviewHeader, true);
+    return () => {
+      window.removeEventListener('resize', syncPreviewHeader);
+      window.removeEventListener('scroll', syncPreviewHeader, true);
+    };
+  }, []);
   useEffect(() => { let active = true; const timer = window.setTimeout(async () => { try { localStorage.setItem(storageKey, JSON.stringify(cv)); if (currentUser) await saveUserToD1({ ...(currentUser as any), cvProfile: cv } as User); } finally { if (active) setSaving(false); } }, 650); setSaving(true); return () => { active = false; window.clearTimeout(timer); }; }, [cv, storageKey, currentUser]);
   const cvHtml = useMemo(() => documentHtml('Curriculum Vitae', `<h1>${esc(cv.fullName || 'Curriculum Vitae')}</h1><div class="muted">${[cv.phone,cv.email,cv.location].filter(Boolean).map(esc).join(' • ')}</div>${section('Education', entriesHtml(cv.education))}${section('Work Experience', entriesHtml(cv.experience))}${section('Skills', '<p>'+lines(cv.skills)+'</p>')}`), [cv]);
   const cvFile = () => makeFile(`${(cv.fullName || 'Applicant').replace(/[^a-z0-9_-]+/gi,'_')}_CV.doc`, cvHtml);
@@ -69,7 +85,7 @@ export const JobApplicationFlow: React.FC<{ listing: Advertisement; currentUser:
     window.open(url,'_blank','noopener,noreferrer');
   };
   const valid = cv.fullName.trim() && cv.phone.trim() && cv.email.trim() && cv.location.trim();
-  return <div className="fixed inset-0 z-[9999] bg-black/60 flex items-center justify-center p-2"><div className="bg-white w-[calc(100vw-16px)] max-w-sm max-h-[calc(100dvh-16px)] rounded-lg shadow-xl flex flex-col min-h-0 overflow-hidden"><header className="px-3 py-2 border-b flex items-center justify-between gap-2 shrink-0"><div><h2 className="font-extrabold text-lg">{step==='cv'?'Make your CV':'Application Letter'}</h2><p className="text-xs text-slate-500">{listing.title}</p></div><button onClick={onClose} aria-label="Close"><X/></button></header><div className="px-3 py-2 flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-2">
+  return createPortal(<div className="fixed inset-x-0 bottom-0 z-[9999] bg-black/60 flex items-center justify-center p-2" style={{ top: `${overlayTop}px` }}><div className="bg-white w-[calc(100vw-16px)] max-w-sm h-full max-h-full rounded-lg shadow-xl flex flex-col min-h-0 overflow-hidden"><header className="px-3 py-2 border-b flex items-center justify-between gap-2 shrink-0"><div><h2 className="font-extrabold text-lg">{step==='cv'?'Make your CV':'Application Letter'}</h2><p className="text-xs text-slate-500">{listing.title}</p></div><button onClick={onClose} aria-label="Close"><X/></button></header><div className="px-3 py-2 flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-2">
   {step==='cv'?<><div className="rounded-lg bg-emerald-50 p-3 text-xs text-emerald-900 flex items-center gap-2"><Save size={15}/> Your CV is saved automatically{saving?'…':'.'}</div><p className="text-sm text-slate-600">Fill in the details below. You can leave work experience blank if this is your first job.</p><h3 className="font-bold">Your details</h3><div className="grid grid-cols-1 gap-1.5">{input('Full name *','fullName','text','Enter your full name')}{input('Phone number *','phone','tel','Enter your phone number')}{input('Email address *','email','email','Enter your email address')}{input('Where do you live? *','location','text','Town or district')}</div>{group('Education','education')}{group('Work experience','experience',true)}{textarea('Skills','skills','What can you do? For example: computer skills, driving, customer care.')}</>:<><div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-600">Check your application letter. You can make changes before sending it.</div><label className="block text-xs font-bold">Application letter<textarea rows={15} value={letter} onChange={e=>setLetter(e.target.value)} className="mt-1 block w-full min-w-0 max-w-full rounded-md border p-2 text-xs box-border"/></label></>}
-  </div><footer className="border-t px-3 py-2 flex flex-wrap gap-1.5 justify-end shrink-0 bg-white">{step==='cv'?<><button disabled={!valid} onClick={()=>setShowFormats(v=>!v)} className="rounded-lg border px-3 py-2 text-xs font-bold disabled:opacity-40"><Download size={15} className="inline mr-1"/> Download CV</button>{showFormats&&<><button onClick={()=>saveAndDownload('pdf')} className="rounded-lg border px-3 py-2 text-xs">PDF</button><button onClick={()=>saveAndDownload('word')} className="rounded-lg border px-3 py-2 text-sm">Word</button></>}<button disabled={!valid} onClick={()=>{setLetter(generatedLetter);setStep('letter')}} className="rounded-lg bg-emerald-700 text-white px-4 py-2 text-xs font-bold disabled:opacity-40">Continue <ArrowRight size={15} className="inline ml-1"/></button></>:<><button onClick={()=>setStep('cv')} className="rounded-lg border px-3 py-2 text-xs">Back</button><button disabled={!letter.trim()||!cv.fullName.trim()} onClick={submitWhatsApp} className="rounded-lg bg-[#25D366] text-white px-4 py-2 text-xs font-extrabold disabled:opacity-40"><MessageCircle size={15} className="inline mr-1"/> Submit on WhatsApp</button></>}</footer></div></div>;
+  </div><footer className="border-t px-3 py-2 flex flex-wrap gap-1.5 justify-end shrink-0 bg-white">{step==='cv'?<><button disabled={!valid} onClick={()=>setShowFormats(v=>!v)} className="rounded-lg border px-3 py-2 text-xs font-bold disabled:opacity-40"><Download size={15} className="inline mr-1"/> Download CV</button>{showFormats&&<><button onClick={()=>saveAndDownload('pdf')} className="rounded-lg border px-3 py-2 text-xs">PDF</button><button onClick={()=>saveAndDownload('word')} className="rounded-lg border px-3 py-2 text-sm">Word</button></>}<button disabled={!valid} onClick={()=>{setLetter(generatedLetter);setStep('letter')}} className="rounded-lg bg-emerald-700 text-white px-4 py-2 text-xs font-bold disabled:opacity-40">Continue <ArrowRight size={15} className="inline ml-1"/></button></>:<><button onClick={()=>setStep('cv')} className="rounded-lg border px-3 py-2 text-xs">Back</button><button disabled={!letter.trim()||!cv.fullName.trim()} onClick={submitWhatsApp} className="rounded-lg bg-[#25D366] text-white px-4 py-2 text-xs font-extrabold disabled:opacity-40"><MessageCircle size={15} className="inline mr-1"/> Submit on WhatsApp</button></>}</footer></div></div>, document.body);
 };
