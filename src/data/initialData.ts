@@ -236,7 +236,11 @@ export const INITIAL_CATEGORIES: Category[] = [
       { name: 'experience', label: 'Experience Required', type: 'text' },
       { name: 'qualification', label: 'Qualifications / Skills', type: 'text' },
       { name: 'salary', label: 'Salary / Service Rate', type: 'text', unit: 'UGX' },
-      { name: 'schedule', label: 'Work Schedule', type: 'text' }
+      { name: 'schedule', label: 'Work Schedule', type: 'text' },
+      { name: 'employerName', label: 'Employer / Company Name', type: 'text' },
+      { name: 'responsibilities', label: 'Main Job Responsibilities', type: 'text' },
+      { name: 'applicationDeadline', label: 'Application Deadline', type: 'text' },
+      { name: 'applicationInstructions', label: 'How to Apply', type: 'text' }
     ]
   },
   {
