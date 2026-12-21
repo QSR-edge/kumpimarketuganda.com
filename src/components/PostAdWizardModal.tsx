@@ -1512,7 +1512,7 @@ export const PostAdWizardModal: React.FC = () => {
                     )}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
+                  {!isJobVacancyPost && (<>\n                  <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="block text-[11px] font-bold text-slate-800 mb-1">
                         {isJobVacancyPost ? 'Salary details are entered above' : <>Price (UGX) <span className="text-rose-600">*</span></>}
@@ -1586,7 +1586,7 @@ export const PostAdWizardModal: React.FC = () => {
                     </div>
                   </div>
 
-\n                  </>)}                  <div className="grid grid-cols-2 gap-2">
+\n                  </>)}                  </>)}\n                  <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="block text-[11px] font-bold text-slate-800 mb-1">
                         District <span className="text-rose-600">*</span>
