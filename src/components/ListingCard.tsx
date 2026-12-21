@@ -8,7 +8,7 @@ import { isSameDistrict } from '../lib/location';
 export const ListingCard: React.FC<{ listing: Advertisement; compact?: boolean }> = React.memo(({ listing }) => {
   const { setSelectedListingId, toggleFavorite, isFavorite, addToast, userLocation, currentUser, triggerDataRefresh, setCurrentView } = useApp();
   const favorite = isFavorite(listing.id);
-  const isJobVacancy = listing.categoryId === 'cat_jobs' && /job\s*vacanc/i.test(String(listing.subcategory || ''));
+  const isJobVacancy = listing.categoryId === 'cat_jobs';
   const isNearUser = userLocation ? isSameDistrict(listing.district, userLocation) : false;
   const [candidateIdx, setCandidateIdx] = React.useState(0);
   const [imgFailed, setImgFailed] = React.useState(false);
