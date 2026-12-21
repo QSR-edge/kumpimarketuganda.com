@@ -27,6 +27,7 @@ import { ListingCard } from './ListingCard';
 import { BoostListingModal } from './BoostListingModal';
 import { CallbackRequestModal } from './CallbackRequestModal';
 import { LiquidLoadingOverlay } from './LiquidLoadingOverlay';
+import { JobApplicationFlow } from './JobApplicationFlow';
 
 const WhatsAppIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
   <svg className={className} viewBox="0 0 24 24" fill="currentColor">
@@ -77,6 +78,8 @@ export const ListingDetailModal: React.FC = () => {
   const [productRatingInput, setProductRatingInput] = useState(0);
   const [sellerRatingInput, setSellerRatingInput] = useState(0);
   const [isSavingRating, setIsSavingRating] = useState(false);
+  const [showJobApplication, setShowJobApplication] = useState(false);
+  const isJobVacancy = listing?.categoryId === 'cat_jobs' && /job vacancies/i.test(String(listing?.subcategory || ''));
 
   const isAdmin = Boolean(currentUser && (currentUser.role === 'admin' || currentUser.email?.toLowerCase().trim() === 'saviorquest3@gmail.com'));
   const currentUid = (currentUser as any)?.uid;
@@ -867,7 +870,14 @@ ${url}`)}`;
                         </button>
                       )}
 
-                      {canContactSellers ? (
+                      {isJobVacancy ? (
+                        <button type="button" onClick={() => {
+                          if (!currentUser) { addToast('Please sign in before applying for this job.', 'info'); return; }
+                          setShowJobApplication(true);
+                        }} className="w-full min-h-[44px] rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-extrabold text-sm shadow-sm">
+                          Apply for this Job
+                        </button>
+                      ) : canContactSellers ? (
                         <>
                           <button
                             onClick={handleCall}
@@ -1003,6 +1013,10 @@ ${url}`)}`;
                 </div>
               </div>
             </div>
+
+            {showJobApplication && listing && (
+              <JobApplicationFlow listing={listing} currentUser={currentUser} onClose={() => setShowJobApplication(false)} />
+            )}
 
             {/* Specifications / Category Attributes */}
             {listing.attributes && Object.keys(listing.attributes).length > 0 && (
