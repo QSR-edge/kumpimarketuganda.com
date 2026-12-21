@@ -602,7 +602,7 @@ export const BoostListingModal: React.FC<BoostListingModalProps> = ({
           </div>
           <div className="shrink-0 px-3 py-2 bg-[#172554] border-t border-slate-700 flex items-center justify-between gap-2">
             <span className="text-[10px] text-slate-200">If the gateway blocks in-app display, open secure checkout separately.</span>
-            <a href={txCheckoutUrl} target="_blank" rel="noopener noreferrer" className="shrink-0 text-xs font-bold text-amber-300 underline">Open externally</a>
+            <a href={txCheckoutUrl} target="_blank" rel="noopener noreferrer" className="shrink-0 text-xs font-bold text-teal-300 underline">Open externally</a>
           </div>
         </div>
       )}
