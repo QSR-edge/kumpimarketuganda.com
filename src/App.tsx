@@ -737,7 +737,7 @@ const AppContent: React.FC = () => {
 
   if (window.location.pathname.replace(/\/+$/, '').startsWith('/information-centre')) {
     return (
-      <Suspense fallback={null}>
+      <Suspense fallback={<div className="flex min-h-[40vh] items-center justify-center p-6 text-center text-sm text-slate-600" role="status" aria-live="polite">Loading Kumpi Market Uganda…</div>}>
         <InformationCentre />
       </Suspense>
     );
@@ -745,7 +745,7 @@ const AppContent: React.FC = () => {
 
   if (isAccountLocked) {
     return (
-      <React.Suspense fallback={null}>
+      <React.Suspense fallback={<div className="flex min-h-[40vh] items-center justify-center p-6 text-center text-sm text-slate-600" role="status" aria-live="polite">Loading Kumpi Market Uganda…</div>}>
         <BannedAccountGate />
         <ToastContainer />
       </React.Suspense>
@@ -781,7 +781,7 @@ const AppContent: React.FC = () => {
 
       {/* Main Page Content by Active View */}
       <main className={`flex-1 min-h-0 ${currentView === 'home' ? 'pb-0' : 'pb-24 md:pb-0'} ${currentView === 'inbox' ? 'overflow-hidden' : 'overflow-x-hidden'} w-full max-w-full min-w-0 kmu-main-scroll`}>
-        <React.Suspense fallback={null}>
+        <React.Suspense fallback={<div className="flex min-h-[40vh] items-center justify-center p-6 text-center text-sm text-slate-600" role="status" aria-live="polite">Loading Kumpi Market Uganda…</div>}>
           {currentView === 'home' && <HomeView />}
           {currentView === 'recent_ads' && <RecentAdsView />}
           {currentView === 'community_guidelines' && <CommunityGuidelinesView />}
@@ -887,54 +887,54 @@ const AppContent: React.FC = () => {
       <ToastContainer />
       {selectedListingId && (
         <SafeBoundary>
-          <Suspense fallback={null}><ListingDetailModal /></Suspense>
+          <Suspense fallback={<div className="flex min-h-[40vh] items-center justify-center p-6 text-center text-sm text-slate-600" role="status" aria-live="polite">Loading Kumpi Market Uganda…</div>}><ListingDetailModal /></Suspense>
         </SafeBoundary>
       )}
       {isPostingAd && (
         <SafeBoundary>
-          <Suspense fallback={null}><PostAdWizardModal /></Suspense>
+          <Suspense fallback={<div className="flex min-h-[40vh] items-center justify-center p-6 text-center text-sm text-slate-600" role="status" aria-live="polite">Loading Kumpi Market Uganda…</div>}><PostAdWizardModal /></Suspense>
         </SafeBoundary>
       )}
       {subscriptionGateOpen && (
         <SafeBoundary>
-          <Suspense fallback={null}><SubscriptionGateModal /></Suspense>
+          <Suspense fallback={<div className="flex min-h-[40vh] items-center justify-center p-6 text-center text-sm text-slate-600" role="status" aria-live="polite">Loading Kumpi Market Uganda…</div>}><SubscriptionGateModal /></Suspense>
         </SafeBoundary>
       )}
       {isHowItWorksOpen && (
         <SafeBoundary>
-          <Suspense fallback={null}><HowItWorksModal /></Suspense>
+          <Suspense fallback={<div className="flex min-h-[40vh] items-center justify-center p-6 text-center text-sm text-slate-600" role="status" aria-live="polite">Loading Kumpi Market Uganda…</div>}><HowItWorksModal /></Suspense>
         </SafeBoundary>
       )}
       {isPricingOpen && (
         <SafeBoundary>
-          <Suspense fallback={null}><PricingPackagesModal /></Suspense>
+          <Suspense fallback={<div className="flex min-h-[40vh] items-center justify-center p-6 text-center text-sm text-slate-600" role="status" aria-live="polite">Loading Kumpi Market Uganda…</div>}><PricingPackagesModal /></Suspense>
         </SafeBoundary>
       )}
       {reportListingTarget && (
         <SafeBoundary>
-          <Suspense fallback={null}><ReportListingModal /></Suspense>
+          <Suspense fallback={<div className="flex min-h-[40vh] items-center justify-center p-6 text-center text-sm text-slate-600" role="status" aria-live="polite">Loading Kumpi Market Uganda…</div>}><ReportListingModal /></Suspense>
         </SafeBoundary>
       )}
       {isAuthModalOpen && (
         <SafeBoundary>
-          <Suspense fallback={null}><AuthModal /></Suspense>
+          <Suspense fallback={<div className="flex min-h-[40vh] items-center justify-center p-6 text-center text-sm text-slate-600" role="status" aria-live="polite">Loading Kumpi Market Uganda…</div>}><AuthModal /></Suspense>
         </SafeBoundary>
       )}
       {isInstallModalOpen && (
         <SafeBoundary>
-          <Suspense fallback={null}>
+          <Suspense fallback={<div className="flex min-h-[40vh] items-center justify-center p-6 text-center text-sm text-slate-600" role="status" aria-live="polite">Loading Kumpi Market Uganda…</div>}>
             <InstallAppModal isOpen={isInstallModalOpen} onClose={() => setIsInstallModalOpen(false)} />
           </Suspense>
         </SafeBoundary>
       )}
       {isContactSupportOpen && (
         <SafeBoundary>
-          <Suspense fallback={null}><ContactSupportModal /></Suspense>
+          <Suspense fallback={<div className="flex min-h-[40vh] items-center justify-center p-6 text-center text-sm text-slate-600" role="status" aria-live="polite">Loading Kumpi Market Uganda…</div>}><ContactSupportModal /></Suspense>
         </SafeBoundary>
       )}
       {isPrivacySafetyOpen && (
         <SafeBoundary>
-          <Suspense fallback={null}><PrivacySafetyModal /></Suspense>
+          <Suspense fallback={<div className="flex min-h-[40vh] items-center justify-center p-6 text-center text-sm text-slate-600" role="status" aria-live="polite">Loading Kumpi Market Uganda…</div>}><PrivacySafetyModal /></Suspense>
         </SafeBoundary>
       )}
 

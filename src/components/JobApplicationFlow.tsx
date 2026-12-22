@@ -202,13 +202,10 @@ export const JobApplicationFlow: React.FC<{ listing: Advertisement; currentUser:
       throw new Error('File sharing is not supported by this browser.');
     } catch (error) {
       if ((error as DOMException)?.name === 'AbortError') return;
-      // Keep the application usable if Android or the browser refuses file sharing.
-      download(cvPdf);
-      window.setTimeout(() => download(letterPdf), 700);
-      const fallbackMessage = message + ' The two PDF files have been downloaded separately; please attach both files in this WhatsApp chat.';
-      window.setTimeout(() => {
-        window.location.href = 'https://wa.me/?text=' + encodeURIComponent(fallbackMessage);
-      }, 1100);
+      // If file sharing is unavailable, open WhatsApp directly instead of
+      // silently downloading files and leaving the applicant on this screen.
+      const fallbackMessage = message + '\n\nI will send my CV and application letter separately in this chat.';
+      window.location.href = 'https://wa.me/?text=' + encodeURIComponent(fallbackMessage);
     }
   };
   const valid = cv.fullName.trim() && cv.phone.trim() && cv.email.trim() && cv.location.trim();
