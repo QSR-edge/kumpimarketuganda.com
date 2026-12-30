@@ -2842,7 +2842,7 @@ async function handlePrivateAccountApi(
         if (existing.workerPinHash) return jsonResponse(request, { success: false, error: 'A Worker PIN is already set. Verify it to continue.' }, 409, 'POST, OPTIONS', undefined, env);
         if (pin !== String(body.confirmPin || '').trim()) return jsonResponse(request, { success: false, error: 'PIN confirmation does not match.' }, 400, 'POST, OPTIONS', undefined, env);
         const hashed = await hashAdminPasscodeWorker(pin);
-        const updated = { ...existing, workerPinHash: hashed.passcodeHash, workerPinFailedAttempts: 0, workerPinLockedUntil: '', workerPinUpdatedAt: nowIso(), workerPinVerifiedUntil: new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString() };
+        const updated = { ...existing, workerPinHash: hashed.passcodeHash, workerPinFailedAttempts: 0, workerPinLockedUntil: '', workerPinUpdatedAt: nowIso(), workerPinVerifiedUntil: new Date(Date.now() + 30 * 60 * 1000).toISOString() };
         const ok = await runUserBatchMutations(usersDb, buildUserMutation(updated));
         return jsonResponse(request, { success: ok, hasWorkerPin: ok }, ok ? 200 : 502, 'POST, OPTIONS', undefined, env);
       }
@@ -2861,7 +2861,7 @@ async function handlePrivateAccountApi(
         await runUserBatchMutations(usersDb, buildUserMutation({ ...existing, workerPinFailedAttempts: fails, workerPinLockedUntil: lockedUntil }));
         return jsonResponse(request, { success: false, error: fails >= 5 ? 'Too many incorrect PINs. Locked for 15 minutes.' : 'Incorrect PIN.' }, fails >= 5 ? 429 : 400, 'POST, OPTIONS', undefined, env);
       }
-      await runUserBatchMutations(usersDb, buildUserMutation({ ...existing, workerPinFailedAttempts: 0, workerPinLockedUntil: '', workerPinVerifiedUntil: new Date(Date.now() + 12 * 60 * 60 * 1000).toISOString() }));
+      await runUserBatchMutations(usersDb, buildUserMutation({ ...existing, workerPinFailedAttempts: 0, workerPinLockedUntil: '', workerPinVerifiedUntil: new Date(Date.now() + 30 * 60 * 1000).toISOString() }));
       return jsonResponse(request, { success: true, verified: true }, 200, 'POST, OPTIONS', undefined, env);
     }
 
