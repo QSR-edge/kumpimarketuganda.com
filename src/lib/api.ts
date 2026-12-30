@@ -1429,6 +1429,49 @@ export const api = {
       body: JSON.stringify({ identifier })
     }),
 
+  getWorkerTasks: async (): Promise<any[]> => {
+    const res = await fetchAccountWorkerJson<{ success?: boolean; tasks?: any[] }>('?action=worker-tasks');
+    if (!Array.isArray(res?.tasks)) throw new Error('Unable to load worker tasks.');
+    return res.tasks;
+  },
+
+  workerSetPin: async (pin: string, confirmPin: string): Promise<void> => {
+    const res = await fetchAccountWorkerJson<{ success?: boolean; error?: string }>('?action=worker-set-pin', {
+      method: 'POST', body: JSON.stringify({ pin, confirmPin })
+    });
+    if (!res?.success) throw new Error(res?.error || 'Could not save Worker PIN.');
+  },
+
+  workerVerifyPin: async (pin: string): Promise<void> => {
+    const res = await fetchAccountWorkerJson<{ success?: boolean; error?: string }>('?action=worker-verify-pin', {
+      method: 'POST', body: JSON.stringify({ pin })
+    });
+    if (!res?.success) throw new Error(res?.error || 'Incorrect Worker PIN.');
+  },
+
+  workerUpdateTask: async (taskId: string, status: 'not_started' | 'in_progress' | 'completed', comment = ''): Promise<any> => {
+    const res = await fetchAccountWorkerJson<{ success?: boolean; task?: any; error?: string }>('?action=worker-update-task', {
+      method: 'POST', body: JSON.stringify({ taskId, status, comment })
+    });
+    if (!res?.success || !res.task) throw new Error(res?.error || 'Could not update task.');
+    return res.task;
+  },
+
+  adminCreateWorkerTask: async (payload: { workerUserId: string; title: string; instructions: string; dueAt?: string }): Promise<any> => {
+    const res = await fetchAccountWorkerJson<{ success?: boolean; task?: any; error?: string }>('?action=admin-create-worker-task', {
+      method: 'POST', body: JSON.stringify(payload)
+    });
+    if (!res?.success || !res.task) throw new Error(res?.error || 'Could not assign task.');
+    return res.task;
+  },
+
+  adminDeleteWorkerTask: async (taskId: string): Promise<void> => {
+    const res = await fetchAccountWorkerJson<{ success?: boolean; error?: string }>('?action=admin-delete-worker-task', {
+      method: 'POST', body: JSON.stringify({ taskId })
+    });
+    if (!res?.success) throw new Error(res?.error || 'Could not delete task.');
+  },
+
   getUsers: async (_user?: User): Promise<User[]> => {
     const res = await fetchAccountWorkerJson<{ success?: boolean; users?: User[] }>('?action=users');
     if (!Array.isArray(res?.users)) {
