@@ -1430,11 +1430,11 @@ export const api = {
     }),
 
   getUsers: async (_user?: User): Promise<User[]> => {
-    try {
-      const res = await fetchAccountWorkerJson<{ success?: boolean; users?: User[] }>('?action=users');
-      if (Array.isArray(res?.users)) return res.users;
-    } catch {}
-    return [];
+    const res = await fetchAccountWorkerJson<{ success?: boolean; users?: User[] }>('?action=users');
+    if (!Array.isArray(res?.users)) {
+      throw new Error('The account server returned an invalid user directory response.');
+    }
+    return res.users;
   },
 
   updateUser: async (id: string, data: Partial<User>, user: User): Promise<User> => {
