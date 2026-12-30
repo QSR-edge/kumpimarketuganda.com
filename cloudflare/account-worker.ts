@@ -3617,7 +3617,7 @@ async function handlePrivateAccountApi(
         ...existing,
         id: existing.id,
         email: existing.email,
-        role: isAllowlistedAdminEmail(existing.email, env) ? 'admin' : (existing.role === 'buyer' ? 'buyer' : 'seller'),
+        role: isAllowlistedAdminEmail(existing.email, env) ? 'admin' : (['buyer', 'seller', 'worker'].includes(existing.role) ? existing.role : 'seller'),
         accountType: nextAccountType,
         phone: nextPhone,
         ...(nextPhoneChangedAt ? { phoneChangedAt: nextPhoneChangedAt } : {}),
@@ -4159,7 +4159,7 @@ async function handlePrivateAccountApi(
           ...existing,
           id: existing.id,
           email: existing.email,
-          role: isAllowlistedAdminEmail(existing.email, env) ? 'admin' : (existing.role === 'buyer' ? 'buyer' : 'seller'),
+          role: isAllowlistedAdminEmail(existing.email, env) ? 'admin' : (['buyer', 'seller', 'worker'].includes(existing.role) ? existing.role : 'seller'),
           accountType: existingAcctType,
           name: typeof data.name === 'string' && data.name.trim() ? data.name.trim().slice(0, 120) : existing.name,
           ownerFullName:
@@ -4218,7 +4218,7 @@ async function handlePrivateAccountApi(
           typeof data.ownerFullName === 'string'
             ? data.ownerFullName.trim().slice(0, 120)
             : existing?.ownerFullName || existing?.name || auth.name || 'Admin',
-        role: isTargetAllowlistedAdmin ? 'admin' : (['buyer', 'seller'].includes(requestedRole) ? requestedRole : 'seller'),
+        role: isTargetAllowlistedAdmin ? 'admin' : (['buyer', 'seller', 'worker'].includes(requestedRole) ? requestedRole : 'seller'),
         accountType: data.accountType === 'business' || data.accountType === 'regular' ? data.accountType : existing?.accountType || 'regular',
         phone: typeof data.phone === 'string' ? data.phone.trim().slice(0, 50) : existing?.phone || '',
         whatsapp: typeof data.whatsapp === 'string' ? data.whatsapp.trim().slice(0, 50) : existing?.whatsapp || '',
