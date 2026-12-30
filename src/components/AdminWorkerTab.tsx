@@ -114,7 +114,7 @@ export const AdminWorkerTab: React.FC = () => {
             <p className="text-[11px] text-slate-500">
               {selectedTarget === 'public'
                 ? 'Main Public Worker (includes D1, JjumaPay withdrawals, payments, ads, ambassador program)'
-                : 'Account Worker (auxiliary worker for isolated authentication and credentials)'}
+                : 'Account Worker (registered accounts, Worker Dashboard PIN security, and task management)'}
             </p>
           </div>
 
