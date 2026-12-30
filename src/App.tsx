@@ -52,6 +52,7 @@ const InboxView = lazyWithRetry(() => import('./components/InboxView').then((m) 
 const MyDashboard = lazyWithRetry(() => import('./components/MyDashboard').then((m) => ({ default: m.MyDashboard })));
 const BuyerDashboard = lazyWithRetry(() => import('./components/BuyerDashboard').then((m) => ({ default: m.BuyerDashboard })));
 const AdminDashboard = lazyWithRetry(() => import('./components/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
+const WorkerDashboard = lazyWithRetry(() => import('./components/WorkerDashboard').then((m) => ({ default: m.WorkerDashboard })));
 const HowItWorksModal = lazyWithRetry(() => import('./components/HowItWorksModal').then((m) => ({ default: m.HowItWorksModal })));
 const PricingPackagesModal = lazyWithRetry(() => import('./components/PricingPackagesModal').then((m) => ({ default: m.PricingPackagesModal })));
 const ReportListingModal = lazyWithRetry(() => import('./components/ReportListingModal').then((m) => ({ default: m.ReportListingModal })));
@@ -211,7 +212,8 @@ const AppContent: React.FC = () => {
     inbox: '/inbox',
     my_dashboard: '/dashboard',
     seller_dashboard: '/dashboard',
-    buyer_dashboard: '/buyer-dashboard'
+    buyer_dashboard: '/buyer-dashboard',
+    worker_dashboard: '/worker-dashboard'
   };
   // The admin panel is intentionally excluded from public URL routing.
   const pathViews: Record<string, typeof currentView> = {
@@ -224,7 +226,8 @@ const AppContent: React.FC = () => {
     '/wanted': 'wanted',
     '/inbox': 'inbox',
     '/dashboard': 'my_dashboard',
-    '/buyer-dashboard': 'buyer_dashboard'
+    '/buyer-dashboard': 'buyer_dashboard',
+    '/worker-dashboard': 'worker_dashboard'
   };
   const resolvePathView = (path: string): typeof currentView | undefined => {
     const normalized = path.replace(/\/+$/, '') || '/';
@@ -759,6 +762,11 @@ const AppContent: React.FC = () => {
     >
       {/* Top Bar */}
       <Header />
+      {currentUser?.role === 'worker' && currentView !== 'worker_dashboard' && (
+        <div className="border-b border-emerald-200 bg-emerald-50 px-4 py-2 text-center">
+          <button type="button" onClick={() => setCurrentView('worker_dashboard')} className="rounded-lg bg-emerald-700 px-4 py-2 text-xs font-bold text-white">Open Worker Dashboard</button>
+        </div>
+      )}
 
       {/* Subtle Pre-Expiry Notification Strip when Subscription is <= 7 days remaining */}
       {userSubscription?.isActive && userSubscription.isExpiringSoon && userSubscription.subscription && (
@@ -793,6 +801,7 @@ const AppContent: React.FC = () => {
           {(currentView === 'my_dashboard' || currentView === 'seller_dashboard') && <MyDashboard />}
           {currentView === 'buyer_dashboard' && <BuyerDashboard />}
           {currentView === 'admin_dashboard' && <AdminDashboard />}
+          {currentView === 'worker_dashboard' && currentUser?.role === 'worker' && <WorkerDashboard />}
         </React.Suspense>
       </main>
 
