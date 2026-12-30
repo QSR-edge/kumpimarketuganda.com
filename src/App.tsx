@@ -376,7 +376,7 @@ const AppContent: React.FC = () => {
         description: 'Search products and services advertised across Uganda on Kumpi Market Uganda.'
       }
     };
-    const isPrivatePath = /^\/(dashboard|buyer-dashboard|inbox|post|admin)(\/|$)/.test(currentPath);
+    const isPrivatePath = /^\/(dashboard|buyer-dashboard|worker-dashboard|inbox|post|admin)(\/|$)/.test(currentPath);
     const isSearchPath = currentPath === '/search';
     const isProductPath = /^\/product\/[^/]+$/.test(currentPath);
     const meta = routeMeta[currentPath] || (isProductPath
