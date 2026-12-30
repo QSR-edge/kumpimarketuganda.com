@@ -2883,7 +2883,7 @@ async function handlePrivateAccountApi(
 
     if (postAction === 'worker-update-task') {
       const existing = rawCallerUser || (await findRawUserForAuth(usersDb, auth));
-      if (!existing || existing.role !== 'worker') return jsonResponse(request, { success: false, error: 'Worker access is not enabled.' }, 403, 'POST, OPTIONS', undefined, env);
+      if (!existing || existing.role !== 'worker' || existing.accountStatus === 'suspended' || existing.accountStatus === 'banned') return jsonResponse(request, { success: false, error: 'Worker access is not enabled for this account.' }, 403, 'POST, OPTIONS', undefined, env);
       const workerPinSessionUntil = Date.parse(String(existing.workerPinVerifiedUntil || ''));
       if (!Number.isFinite(workerPinSessionUntil) || workerPinSessionUntil <= Date.now()) return jsonResponse(request, { success: false, code: 'WORKER_PIN_REQUIRED', error: 'Verify your Worker PIN again to update tasks.' }, 403, 'POST, OPTIONS', undefined, env);
       const taskId = String(body.taskId || '').trim();
