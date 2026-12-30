@@ -343,7 +343,7 @@ export const AdminDashboard: React.FC = () => {
   };
 
   // Users Handlers
-  const handleUpdateUserRole = async (userId: string, newRole: 'buyer' | 'seller' | 'admin') => {
+  const handleUpdateUserRole = async (userId: string, newRole: 'buyer' | 'seller' | 'worker' | 'admin') => {
     if (!currentUser) return;
     try {
       await api.adminUpdateUser({ userId, role: newRole });
@@ -1071,6 +1071,7 @@ export const AdminDashboard: React.FC = () => {
                 <option value="all">All Roles</option>
                 <option value="buyer">Buyers</option>
                 <option value="seller">Sellers</option>
+                <option value="worker">Workers</option>
                 <option value="admin">Admins</option>
               </select>
 
@@ -1128,6 +1129,7 @@ export const AdminDashboard: React.FC = () => {
                           >
                             <option value="buyer">buyer</option>
                             <option value="seller">seller</option>
+                            <option value="worker">worker</option>
                             <option value="admin">admin</option>
                           </select>
                         </td>
