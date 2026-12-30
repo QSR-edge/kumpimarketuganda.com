@@ -1,7 +1,7 @@
 import type { WithdrawalTariffBand } from './lib/withdrawalTariff';
 
 export type { WithdrawalTariffBand };
-export type UserRole = 'guest' | 'buyer' | 'seller' | 'admin';
+export type UserRole = 'guest' | 'buyer' | 'seller' | 'worker' | 'admin';
 
 export interface UserPermissions {
   canPostAds?: boolean;
