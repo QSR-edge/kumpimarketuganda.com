@@ -194,6 +194,12 @@ const AppContent: React.FC = () => {
     setIsAuthModalOpen
   } = useApp();
 
+  useEffect(() => {
+    if (currentView === 'worker_dashboard' && currentUser?.role !== 'worker') {
+      setCurrentView('home');
+    }
+  }, [currentView, currentUser?.role, setCurrentView]);
+
   const isAccountLocked = Boolean(
     currentUser &&
       currentUser.role !== 'admin' &&
