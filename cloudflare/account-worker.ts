@@ -3897,7 +3897,7 @@ async function handlePrivateAccountApi(
             env
           );
         }
-        if (['buyer', 'seller'].includes(body.role)) {
+        if (['buyer', 'seller', 'worker'].includes(body.role)) {
           updated.role = body.role;
         }
       }
