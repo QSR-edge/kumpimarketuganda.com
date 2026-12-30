@@ -1354,7 +1354,7 @@ export const api = {
     canAppeal?: boolean;
     appealStatus?: 'none' | 'pending' | 'approved' | 'rejected';
     appealDecisionNote?: string;
-    role?: 'buyer' | 'seller' | 'admin' | 'guest';
+    role?: 'buyer' | 'seller' | 'worker' | 'admin' | 'guest';
     permissions?: {
       canPostAds?: boolean;
       canMessage?: boolean;
