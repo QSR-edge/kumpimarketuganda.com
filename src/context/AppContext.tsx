@@ -101,8 +101,8 @@ interface AppContextType {
   isPriceAlertActive: (listingId: string) => boolean;
   checkPriceAlerts: (listings: Advertisement[]) => void;
 
-  currentView: 'home' | 'recent_ads' | 'search' | 'wanted' | 'inbox' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard' | 'community_guidelines' | 'privacy_policy' | 'terms';
-  setCurrentView: (view: 'home' | 'recent_ads' | 'search' | 'wanted' | 'inbox' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard' | 'community_guidelines' | 'privacy_policy' | 'terms') => void;
+  currentView: 'home' | 'recent_ads' | 'search' | 'wanted' | 'inbox' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard' | 'worker_dashboard' | 'community_guidelines' | 'privacy_policy' | 'terms';
+  setCurrentView: (view: 'home' | 'recent_ads' | 'search' | 'wanted' | 'inbox' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard' | 'worker_dashboard' | 'community_guidelines' | 'privacy_policy' | 'terms') => void;
   dashboardTab: 'overview' | 'subscription' | 'subscriptionHistory' | 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' | 'ambassador' | 'wallet' | 'walletHistory' | 'suggestions';
   setDashboardTab: (tab: 'overview' | 'subscription' | 'subscriptionHistory' | 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' | 'ambassador' | 'wallet' | 'walletHistory' | 'suggestions') => void;
   openDashboardTab: (tab?: 'overview' | 'subscription' | 'subscriptionHistory' | 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' | 'ambassador' | 'wallet' | 'walletHistory' | 'suggestions') => void;
@@ -610,7 +610,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [currentUser?.id]);
 
   const [currentView, setCurrentView] = useState<
-    'home' | 'recent_ads' | 'search' | 'wanted' | 'inbox' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard' | 'community_guidelines' | 'privacy_policy' | 'terms'
+    'home' | 'recent_ads' | 'search' | 'wanted' | 'inbox' | 'seller_dashboard' | 'my_dashboard' | 'buyer_dashboard' | 'admin_dashboard' | 'worker_dashboard' | 'community_guidelines' | 'privacy_policy' | 'terms'
   >('home');
   const [dashboardTab, setDashboardTab] = useState<'overview' | 'subscription' | 'subscriptionHistory' | 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' | 'ambassador' | 'wallet' | 'walletHistory' | 'suggestions'>('overview');
   const openDashboardTab = (tab: 'overview' | 'subscription' | 'subscriptionHistory' | 'listings' | 'analytics' | 'inquiries' | 'receipts' | 'profile' | 'ambassador' | 'wallet' | 'walletHistory' = 'overview') => {
