@@ -19,6 +19,7 @@ import { ProtectedKycImage } from './ProtectedKycImage';
 const AdminAmbassadorTab = React.lazy(() => import('./AdminAmbassadorTab').then((m) => ({ default: m.AdminAmbassadorTab })));
 const AdminSubscriptionsTab = React.lazy(() => import('./AdminSubscriptionsTab').then((m) => ({ default: m.AdminSubscriptionsTab })));
 const AdminWorkerTab = React.lazy(() => import('./AdminWorkerTab').then((m) => ({ default: m.AdminWorkerTab })));
+const AdminWorkerTasksTab = React.lazy(() => import('./AdminWorkerTasksTab').then((m) => ({ default: m.AdminWorkerTasksTab })));
 import {
   Shield,
   Award,
@@ -65,6 +66,7 @@ import {
 export type AdminTab =
   | 'overview'
   | 'worker'
+  | 'staff_tasks'
   | 'ambassador'
   | 'subscriptions'
   | 'users'
@@ -607,6 +609,7 @@ export const AdminDashboard: React.FC = () => {
   const tabs: Array<{ id: AdminTab; label: string; icon: React.FC<{ className?: string }>; badge?: number }> = [
     { id: 'overview', label: 'Overview', icon: Layers },
     { id: 'worker', label: 'Cloudflare Worker', icon: Cpu },
+    { id: 'staff_tasks', label: 'Worker Tasks', icon: Users },
     { id: 'ambassador', label: 'Ambassador & Referrals', icon: Award },
     { id: 'subscriptions', label: 'Subscriptions', icon: Crown },
     { id: 'users', label: 'Users & KYC', icon: Users, badge: users.filter((u) => u.verificationStatus === 'pending').length || undefined },
@@ -811,6 +814,13 @@ export const AdminDashboard: React.FC = () => {
       {activeTab === 'worker' && (
         <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-600">Loading Worker Deployment tools…</div>}>
           <AdminWorkerTab />
+        </React.Suspense>
+      )}
+
+      {/* TAB: STAFF WORKER TASKS */}
+      {activeTab === 'staff_tasks' && (
+        <React.Suspense fallback={<div className="p-6 text-center text-sm text-slate-600">Loading Worker Tasks…</div>}>
+          <AdminWorkerTasksTab users={users} />
         </React.Suspense>
       )}
 
