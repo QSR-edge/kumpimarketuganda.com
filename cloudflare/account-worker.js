@@ -589,6 +589,16 @@ var USERS_SCHEMA_STATEMENTS = [
     timestamp TEXT DEFAULT '',
     raw_json TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS worker_tasks (
+    id TEXT PRIMARY KEY,
+    worker_user_id TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'not_started',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    raw_json TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_worker_tasks_worker ON worker_tasks(worker_user_id, updated_at)`,
   `CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)`,
   `CREATE INDEX IF NOT EXISTS idx_privacy_user ON privacy_requests(user_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS idx_admin_passcodes_active ON admin_passcodes(is_active, created_at)`,
@@ -1995,6 +2005,21 @@ async function handlePrivateAccountApi(request, url, env) {
         env
       );
     }
+    if (action === "worker-tasks") {
+      const existing = rawCallerUser || await findRawUserForAuth(usersDb, auth);
+      if (!callerIsAdmin && (!existing || existing.role !== "worker" || existing.accountStatus === "suspended" || existing.accountStatus === "banned")) {
+        return jsonResponse(request, { success: false, error: "Worker access is not enabled for this account." }, 403, "GET, OPTIONS", void 0, env);
+      }
+      const q = callerIsAdmin ? await usersDb.prepare(`SELECT raw_json FROM worker_tasks ORDER BY updated_at DESC LIMIT 500`).all() : await usersDb.prepare(`SELECT raw_json FROM worker_tasks WHERE worker_user_id = ? ORDER BY updated_at DESC LIMIT 200`).bind(existing.id).all();
+      const tasks = (q.results || []).map((row) => {
+        try {
+          return JSON.parse(row.raw_json);
+        } catch {
+          return null;
+        }
+      }).filter(Boolean);
+      return jsonResponse(request, { success: true, tasks }, 200, "GET, OPTIONS", void 0, env);
+    }
     if (action === "user") {
       const reqId = String(url.searchParams.get("id") || "").trim();
       const reqEmail = String(url.searchParams.get("email") || "").trim().toLowerCase();
@@ -2257,6 +2282,75 @@ async function handlePrivateAccountApi(request, url, env) {
     if (parsed.errorResponse) return parsed.errorResponse;
     const body = parsed.body || {};
     const postAction = String(url.searchParams.get("action") || body.action || "").trim().toLowerCase();
+    if (postAction === "worker-set-pin" || postAction === "worker-verify-pin") {
+      const existing = rawCallerUser || await findRawUserForAuth(usersDb, auth);
+      if (!existing || existing.role !== "worker" || existing.accountStatus === "suspended" || existing.accountStatus === "banned") {
+        return jsonResponse(request, { success: false, error: "Worker access is not enabled for this account." }, 403, "POST, OPTIONS", void 0, env);
+      }
+      const pin = String(body.pin || "").trim();
+      if (!/^\\d{5,10}$/.test(pin)) return jsonResponse(request, { success: false, error: "Your worker PIN must contain 5 to 10 digits." }, 400, "POST, OPTIONS", void 0, env);
+      if (postAction === "worker-set-pin") {
+        if (existing.workerPinHash) return jsonResponse(request, { success: false, error: "A Worker PIN is already set. Verify it to continue." }, 409, "POST, OPTIONS", void 0, env);
+        if (pin !== String(body.confirmPin || "").trim()) return jsonResponse(request, { success: false, error: "PIN confirmation does not match." }, 400, "POST, OPTIONS", void 0, env);
+        const hashed = await hashAdminPasscodeWorker(pin);
+        const updated = { ...existing, workerPinHash: hashed.passcodeHash, workerPinFailedAttempts: 0, workerPinLockedUntil: "", workerPinUpdatedAt: nowIso() };
+        const ok = await runUserBatchMutations(usersDb, buildUserMutation(updated));
+        return jsonResponse(request, { success: ok, hasWorkerPin: ok }, ok ? 200 : 502, "POST, OPTIONS", void 0, env);
+      }
+      if (!existing.workerPinHash) return jsonResponse(request, { success: false, code: "WORKER_PIN_NOT_SET", error: "Create your Worker PIN first." }, 409, "POST, OPTIONS", void 0, env);
+      const lockedMs = existing.workerPinLockedUntil ? Date.parse(String(existing.workerPinLockedUntil)) : 0;
+      if (Number.isFinite(lockedMs) && lockedMs > Date.now()) {
+        const waitSec = Math.ceil((lockedMs - Date.now()) / 1e3);
+        return jsonResponse(request, { success: false, error: `Worker PIN is locked. Try again in ${waitSec}s.` }, 429, "POST, OPTIONS", { "Retry-After": String(waitSec) }, env);
+      }
+      const rl = await enforceRateLimit(usersDb, `worker_pin:${auth.uid}`, 8, 300);
+      if (!rl.allowed) return jsonResponse(request, { success: false, error: "Too many PIN attempts. Try again later." }, 429, "POST, OPTIONS", { "Retry-After": String(rl.retryAfterSec) }, env);
+      const okPin = await verifyAdminPasscodeHashWorker(pin, String(existing.workerPinHash));
+      if (!okPin) {
+        const fails = Number(existing.workerPinFailedAttempts || 0) + 1;
+        const lockedUntil = fails >= 5 ? new Date(Date.now() + 15 * 60 * 1e3).toISOString() : "";
+        await runUserBatchMutations(usersDb, buildUserMutation({ ...existing, workerPinFailedAttempts: fails, workerPinLockedUntil: lockedUntil }));
+        return jsonResponse(request, { success: false, error: fails >= 5 ? "Too many incorrect PINs. Locked for 15 minutes." : "Incorrect PIN." }, fails >= 5 ? 429 : 403, "POST, OPTIONS", void 0, env);
+      }
+      await runUserBatchMutations(usersDb, buildUserMutation({ ...existing, workerPinFailedAttempts: 0, workerPinLockedUntil: "" }));
+      return jsonResponse(request, { success: true, verified: true }, 200, "POST, OPTIONS", void 0, env);
+    }
+    if (postAction === "admin-create-worker-task") {
+      if (!callerIsAdmin) return jsonResponse(request, { success: false, error: "Administrator permission required." }, 403, "POST, OPTIONS", void 0, env);
+      const workerId = String(body.workerUserId || "").trim();
+      const title = sanitizePlainTextInput(body.title || "", 140);
+      const instructions = sanitizePlainTextInput(body.instructions || "", 4e3);
+      if (!workerId || !title || !instructions) return jsonResponse(request, { success: false, error: "Choose a worker and provide a title and instructions." }, 400, "POST, OPTIONS", void 0, env);
+      const workerRow = await usersDb.prepare(`SELECT raw_json FROM users WHERE id = ? LIMIT 1`).bind(workerId).first();
+      if (!workerRow?.raw_json) return jsonResponse(request, { success: false, error: "Registered worker account not found." }, 404, "POST, OPTIONS", void 0, env);
+      const worker = JSON.parse(workerRow.raw_json);
+      if (worker.role !== "worker") return jsonResponse(request, { success: false, error: "Enable this registered account as a worker first." }, 400, "POST, OPTIONS", void 0, env);
+      const now = nowIso();
+      const task = { id: crypto.randomUUID(), workerUserId: workerId, workerName: worker.name || worker.email, workerEmail: worker.email, createdBy: auth.uid, title, instructions, dueAt: String(body.dueAt || "").slice(0, 40), status: "not_started", comments: [], createdAt: now, updatedAt: now };
+      const saved = await usersDb.prepare(`INSERT INTO worker_tasks (id, worker_user_id, created_by, status, created_at, updated_at, raw_json) VALUES (?, ?, ?, ?, ?, ?, ?)`).bind(task.id, workerId, auth.uid, task.status, now, now, JSON.stringify(task)).run();
+      return jsonResponse(request, { success: saved.success !== false, task }, saved.success === false ? 502 : 201, "POST, OPTIONS", void 0, env);
+    }
+    if (postAction === "worker-update-task") {
+      const existing = rawCallerUser || await findRawUserForAuth(usersDb, auth);
+      if (!existing || existing.role !== "worker") return jsonResponse(request, { success: false, error: "Worker access is not enabled." }, 403, "POST, OPTIONS", void 0, env);
+      const taskId = String(body.taskId || "").trim();
+      const row = await usersDb.prepare(`SELECT raw_json FROM worker_tasks WHERE id = ? LIMIT 1`).bind(taskId).first();
+      if (!row?.raw_json) return jsonResponse(request, { success: false, error: "Task not found." }, 404, "POST, OPTIONS", void 0, env);
+      const task = JSON.parse(row.raw_json);
+      if (task.workerUserId !== existing.id) return jsonResponse(request, { success: false, error: "You cannot update another worker task." }, 403, "POST, OPTIONS", void 0, env);
+      const status = String(body.status || task.status);
+      if (!["not_started", "in_progress", "completed"].includes(status)) return jsonResponse(request, { success: false, error: "Invalid task status." }, 400, "POST, OPTIONS", void 0, env);
+      const comment = sanitizePlainTextInput(body.comment || "", 1e3);
+      const updated = { ...task, status, comments: comment ? [...Array.isArray(task.comments) ? task.comments : [], { id: crypto.randomUUID(), text: comment, createdAt: nowIso(), author: existing.name || existing.email }] : task.comments || [], updatedAt: nowIso() };
+      const saved = await usersDb.prepare(`UPDATE worker_tasks SET status = ?, updated_at = ?, raw_json = ? WHERE id = ? AND worker_user_id = ?`).bind(status, updated.updatedAt, JSON.stringify(updated), taskId, existing.id).run();
+      return jsonResponse(request, { success: saved.success !== false, task: updated }, saved.success === false ? 502 : 200, "POST, OPTIONS", void 0, env);
+    }
+    if (postAction === "admin-delete-worker-task") {
+      if (!callerIsAdmin) return jsonResponse(request, { success: false, error: "Administrator permission required." }, 403, "POST, OPTIONS", void 0, env);
+      const taskId = String(body.taskId || "").trim();
+      const deleted = await usersDb.prepare(`DELETE FROM worker_tasks WHERE id = ?`).bind(taskId).run();
+      return jsonResponse(request, { success: deleted.success !== false }, deleted.success === false ? 502 : 200, "POST, OPTIONS", void 0, env);
+    }
     if (postAction === "create-suggestion") {
       if (!auth) return jsonResponse(request, { success: false, error: "Please sign in to submit a suggestion." }, 401, "POST, OPTIONS", void 0, env);
       const existing = rawCallerUser || await findRawUserForAuth(usersDb, auth);
@@ -3243,7 +3337,7 @@ async function handlePrivateAccountApi(request, url, env) {
             env
           );
         }
-        if (["buyer", "seller"].includes(body.role)) {
+        if (["buyer", "seller", "worker"].includes(body.role)) {
           updated.role = body.role;
         }
       }
