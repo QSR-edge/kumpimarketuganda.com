@@ -253,6 +253,9 @@ export const AdminDashboard: React.FC = () => {
       }
     } catch (err: any) {
       console.warn('Admin data fetch warning:', err);
+      if (activeTab === 'users') {
+        addToast(err?.message || 'Could not load registered users. Check administrator access and the account server.', 'error');
+      }
     } finally {
       setIsLoading(false);
     }
