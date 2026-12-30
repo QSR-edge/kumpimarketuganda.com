@@ -42,7 +42,9 @@ export const WorkerDashboard: React.FC = () => {
       setConfirmPin('');
       addToast(setupMode ? 'Your Worker PIN has been set.' : 'Worker dashboard unlocked.', 'success');
     } catch (err: any) {
-      addToast(err?.message || 'Unable to unlock Worker Dashboard.', 'error');
+      const message = err?.message || 'Unable to unlock Worker Dashboard.';
+      if (String(message).toLowerCase().includes('create your worker pin first')) setSetupMode(true);
+      addToast(message, 'error');
     } finally { setBusy(false); }
   };
 
