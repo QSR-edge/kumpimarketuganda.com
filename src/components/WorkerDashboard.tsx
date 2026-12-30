@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { api } from '../lib/api';
-import { LockKeyhole, ClipboardList, RefreshCw, CheckCircle2 } from 'lucide-react';
+import { LockKeyhole, ClipboardList, CheckCircle2 } from 'lucide-react';
 
 type WorkerTask = {
   id: string; title: string; instructions: string; dueAt?: string;
@@ -55,7 +55,11 @@ export const WorkerDashboard: React.FC = () => {
       setTasks(prev => prev.map(item => item.id === task.id ? updated : item));
       setComments(prev => ({ ...prev, [task.id]: '' }));
       addToast('Task update sent.', 'success');
-    } catch (err: any) { addToast(err?.message || 'Could not update task.', 'error'); }
+    } catch (err: any) {
+      const message = err?.message || 'Could not update task.';
+      if (message.toLowerCase().includes('verify your worker pin again')) { setUnlocked(false); setTasks([]); }
+      addToast(message, 'error');
+    }
     finally { setBusy(false); }
   };
 
