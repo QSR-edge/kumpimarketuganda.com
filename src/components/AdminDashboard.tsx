@@ -119,7 +119,7 @@ export const AdminDashboard: React.FC = () => {
   // Users Data
   const [users, setUsers] = useState<User[]>([]);
   const [userSearch, setUserSearch] = useState('');
-  const [userRoleFilter, setUserRoleFilter] = useState<'all' | 'admin' | 'seller' | 'buyer'>('all');
+  const [userRoleFilter, setUserRoleFilter] = useState<'all' | 'admin' | 'seller' | 'worker' | 'buyer'>('all');
   const [userStatusFilter, setUserStatusFilter] = useState<'all' | 'active' | 'suspended' | 'banned' | 'pending_onboarding'>('all');
   const [selectedUserForKyc, setSelectedUserForKyc] = useState<User | null>(null);
 
